@@ -2,6 +2,7 @@
 import React from 'react';
 import { communicationField } from '@/utils/communicationFields';
 import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
+import ActionSummaryFooter from '@/components/cards/ActionSummaryFooter';
 import FieldRow, { lockedFieldsForRecord, labelColumnStyle } from './FieldRow';
 import { getNestedValue } from './FieldRow';
 import CardRenderer from '@/components/cards/CardRenderer';
@@ -226,28 +227,7 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
               );
             })}
             {col.action_summary && (
-              <div className="mt-2 pt-2" style={{ borderTop: '1px solid var(--db-border-light, #e9ecef)' }}>
-                <div
-                  className="db-font-xs font-medium text-slate-400 cursor-pointer hover:text-blue-600 hover:underline"
-                  onClick={() => {
-                    const actionId = data?.actions?.items?.[0]?.id;
-                    if (actionId) {
-                      window.open(`/action?id=${actionId}`, '_blank');
-                    }
-                  }}
-                  title="Click to open action record"
-                >Next Action</div>
-                <div className="db-font-sm" style={{ color: 'var(--db-text, #212529)' }}>
-                  {data?.actions?.items?.[0]
-                    ? `${typeof data.actions.items[0].action === 'object' ? data.actions.items[0].action?.en : data.actions.items[0].action} — ${data.actions.items[0].status || 'pending'}`
-                    : '—'}
-                </div>
-                {data?.actions?.items?.[0]?.assigned_to && (
-                  <div className="db-font-xs text-slate-400 mt-0.5">
-                    {data.actions.items[0].assigned_to}
-                  </div>
-                )}
-              </div>
+              <ActionSummaryFooter spec={col} data={data} isEditing={isEditing} onChange={onChange} />
             )}
           </div>
           );

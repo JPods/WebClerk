@@ -1,40 +1,29 @@
 /**
- * ActionSummaryFooter — card footer showing the next action for a record.
+ * ActionSummaryFooter — the next action for a record, from refs.links.action[0] (utils/nextAction).
  *
- * Registered in cardRegistry as 'action_summary'.
+ * The Action is not loaded to show it (Bill, 2026-11-27: "for display only in the .refs"); a
+ * click opens the action in its own window, where it is changed. Registered in cardRegistry as
+ * 'action_summary'; the header's three-column cards draw the same component.
  */
 import React from 'react';
 import { registerFooterComponent } from './cardRegistry';
 import type { FooterComponentProps } from './cardRegistry';
+import { nextActionOf, nextActionText } from '@/utils/nextAction';
+import { useFormatting } from '@/context/FormattingContext';
 
 const ActionSummaryFooter: React.FC<FooterComponentProps> = ({ data }) => {
-  const nextAction = data?.actions?.items?.[0];
-  if (!nextAction) return null;
-
-  const actionText = typeof nextAction.action === 'object'
-    ? nextAction.action?.en
-    : nextAction.action;
-
-  // assigned_to is a roster: [{id, name, …}], first entry responsible.
-  const roster = Array.isArray(nextAction.assigned_to) ? nextAction.assigned_to : [];
-  const assignedNames = roster.map((p: { name?: string }) => p?.name).filter(Boolean).join(', ');
-
+  const formatting = useFormatting();
+  const next = nextActionOf(data);
   return (
-    <div className="mt-2 pt-2 border-t db-border-color">
+    <div className="mt-2 pt-2" style={{ borderTop: '1px solid var(--db-border-light, #e9ecef)' }} data-wc="next-action">
       <div
-        className="db-font-xs font-medium db-text-muted cursor-pointer"
-        onClick={() => {
-          const actionId = nextAction.id;
-          if (actionId) window.open(`/action?id=${actionId}`, '_blank');
-        }}
-        title="Click to open action record"
+        className={`db-font-xs font-medium text-slate-400 ${next ? 'cursor-pointer hover:text-blue-600 hover:underline' : ''}`}
+        onClick={() => { if (next) window.open(`/action?id=${next.id}`, '_blank'); }}
+        title={next ? 'Click to open action record' : undefined}
       >Next Action</div>
-      <div className="text-xs db-text">
-        {actionText ? `${actionText} — ${nextAction.status || 'pending'}` : '—'}
+      <div className="db-font-sm" style={{ color: 'var(--db-text, #212529)' }} data-wc="next-action-text">
+        {nextActionText(next, formatting) || '—'}
       </div>
-      {assignedNames && (
-        <div className="db-font-xs db-text-muted mt-0.5">{assignedNames}</div>
-      )}
     </div>
   );
 };

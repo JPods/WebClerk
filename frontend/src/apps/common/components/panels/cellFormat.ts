@@ -10,6 +10,7 @@ import { SHIPPED_FORMATTING, type Formatting } from '@/utils/formatting';
 import type React from 'react';
 import { formatDt, formatEmail, formatPhone, formatZip, formatAddress } from '@/utils/fieldFormatters';
 import type { AddressComponents } from '@/utils/fieldFormatters';
+import { NEXT_ACTION_PATH, firstEntry, nextActionText } from '@/utils/nextAction';
 
 export interface CellType {
   /** The field's behavior type (currency, number, date, select, …) */
@@ -67,6 +68,8 @@ export function readable(val: unknown): string | null {
 
 /** The text a cell shows. Empty is blank: a missing value should not look like a value. */
 export function formatCell(value: unknown, field: string, t: CellType = {}, fmt: Formatting = SHIPPED_FORMATTING): string {
+  // A record's action links: the next action, from the summaries the server keeps in refs.
+  if (field === NEXT_ACTION_PATH) return nextActionText(firstEntry(value), fmt);
   if (value == null || value === '') return '';
   // A column saved as currency is money however the behavior typed it (cash.available was a
   // 'number' and 115.50 showed as 116). Bill, 2026-11-03: money entered or applied shows .00.

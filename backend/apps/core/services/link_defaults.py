@@ -254,15 +254,8 @@ MODEL_LINK_TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     
-    "action": {
-        "keyword_fields": ["name", "description"],
-        "link_template": {
-            "id": "id",
-            "name": "name",
-            "status": "status",
-            "action_type": "action_type",
-        },
-    },
+    # An action's entry is its display summary, built by apps/core/services/action_summary.entry
+    # (Bill, 2026-11-27): one source, so it has no template here.
     
     "warehouse": {
         "keyword_fields": ["name", "code"],

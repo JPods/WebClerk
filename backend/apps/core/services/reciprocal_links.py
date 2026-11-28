@@ -55,7 +55,8 @@ def _linkable(key: str):
 
 
 def _set_side(model_cls, pk: int, key: str, other_id: int, present: bool) -> None:
-    """Add or remove ``{id: other_id}`` in that record's refs.links.<key>, version bumped."""
+    """Add or remove ``{id: other_id}`` in that record's refs.links.<key>, version bumped.
+    Under ``action`` the entries are the actions' display summaries (action_summary.entries)."""
     row = model_cls.objects.filter(pk=pk).values('refs').first()
     if row is None:
         return
@@ -70,6 +71,9 @@ def _set_side(model_cls, pk: int, key: str, other_id: int, present: bool) -> Non
     if present == has:
         return
     current = current + [{'id': other_id}] if present else [r for r in current if str(r.get('id')) != str(other_id)]
+    if key == 'action':   # an action shows as its display summary, next action first (action_summary)
+        from apps.core.services import action_summary
+        current = action_summary.entries([r.get('id') for r in current])
     update = {'refs': {**refs, 'links': {**links, key: current}}}
     if any(f.name == 'version' for f in model_cls._meta.concrete_fields):
         update['version'] = F('version') + 1

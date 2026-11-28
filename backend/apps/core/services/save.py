@@ -713,6 +713,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
                       is_update=is_update, changed=_changed(obj, snapshot))
     verbs.before(ctx)
+    # A record's own action links save as the actions' display summaries (action_summary).
+    from apps.core.services import action_summary
+    action_summary.fill_own(obj, snapshot.get('refs'))
     # What the before hooks assigned is part of what this save changed.
     ctx.changed = _changed(obj, snapshot)
     _values_are_listed(actor, obj, snapshot, model_key)
@@ -741,6 +744,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # Two-sided links: the records this one's action/document links changed list it back.
     from apps.core.services import reciprocal_links
     reciprocal_links.keep(model_key, snapshot.get('refs'), obj)
+    # An action that changed what it shows refreshes its summary on every record it links.
+    if model_key == 'action' and ctx.changed & set(action_summary.SHOWN_FIELDS):
+        action_summary.refresh_linked(obj)
 
     # Keywords are updated synchronously so the response carries the current ones — but
     # written only if they changed. WC2's tail was `If (Modified record) SAVE RECORD`,
