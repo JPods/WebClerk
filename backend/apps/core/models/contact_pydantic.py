@@ -274,6 +274,7 @@ class ContactPrefs(RecordPrefsBase):
 
 class ContactRefsLinks(BaseModel):
     """Communication and relationship cache."""
+    action: list[dict] = Field(default_factory=list)   # [{id, action, assigned_to, dt_deadline, status}] — services/action_summary
     rep: list = Field(default_factory=list)
     item: list = Field(default_factory=list)
     email: list[dict] = Field(default_factory=list)
