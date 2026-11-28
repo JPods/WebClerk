@@ -22194,32 +22194,8 @@
         "selectlists": {
           "role": [
             {
-              "label": "User",
-              "value": "user"
-            },
-            {
-              "label": "Admin",
+              "label": "admin",
               "value": "admin"
-            },
-            {
-              "label": "Buyer",
-              "value": "buyer"
-            },
-            {
-              "label": "Manager",
-              "value": "manager"
-            },
-            {
-              "label": "Viewer",
-              "value": "viewer"
-            },
-            {
-              "label": "employee",
-              "value": "employee"
-            },
-            {
-              "label": "superuser",
-              "value": "superuser"
             },
             {
               "label": "accounting",
@@ -22238,6 +22214,10 @@
               "value": "warehouse"
             },
             {
+              "label": "support",
+              "value": "support"
+            },
+            {
               "label": "agent",
               "value": "agent"
             },
@@ -22250,12 +22230,20 @@
               "value": "customer"
             },
             {
+              "label": "buyer",
+              "value": "buyer"
+            },
+            {
               "label": "vendor",
               "value": "vendor"
             },
             {
               "label": "manufacturer",
               "value": "manufacturer"
+            },
+            {
+              "label": "user",
+              "value": "user"
             }
           ],
           "status": [
