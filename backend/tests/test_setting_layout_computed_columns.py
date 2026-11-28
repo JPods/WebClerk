@@ -57,3 +57,28 @@ def test_tab_names_are_not_filtered_as_fields(django_user_model, customer_policy
     served = filter_setting_layout(Actor(user=user), {
         'purpose': 'wc:model', 'parent_model': 'customer', 'config': config})
     assert served['config']['layout']['tabs'] == tabs
+
+
+@pytest.mark.django_db
+def test_a_column_under_a_path_seen_whole_stays(django_user_model, customer_policy):
+    """refs.links is listed as one path with no leaves beneath, so the next-action column
+    refs.links.action was dropped from every list (found 2026-11-28). A role that does not
+    see refs.links does not get the column."""
+    columns = COLUMNS + [{'field': 'refs.links.action'}]
+
+    def served_for(view):
+        config = {**customer_policy.config,
+                  'layout': {'list': {'default': {'columns': columns}}},
+                  'access': {'roles': {'admin': {'view': view, 'edit': [], 'scope': {}}}}}
+        customer_policy.config = config
+        customer_policy.save()
+        access.clear_cache()
+        user = django_user_model.objects.create_user(
+            email=f'admin-{len(view)}@example.fake', password=get_random_string(20), role='admin',
+            name_first='A', name_last='Dmin')
+        served = filter_setting_layout(Actor(user=user), {
+            'purpose': 'wc:model', 'parent_model': 'customer', 'config': config})
+        return [c['field'] for c in served['config']['layout']['list']['default']['columns']]
+
+    assert 'refs.links.action' in served_for(['id', 'ida', 'company', 'refs.links'])
+    assert 'refs.links.action' not in served_for(['id', 'ida', 'company'])

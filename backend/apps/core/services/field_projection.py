@@ -143,7 +143,11 @@ def filter_setting_layout(actor, setting_data: dict) -> dict:
 
     def column_allowed(col) -> bool:
         field = col if isinstance(col, str) else (col.get('field', '') if isinstance(col, dict) else '')
-        return bool(field) and _reachable(field, allowed)
+        # A column under a path the role sees whole (refs.links is listed as one path, with no
+        # leaves beneath) is seen too: refs.links.action, the next action (2026-11-28).
+        parts = field.split('.')
+        under = any('.'.join(parts[:i]) in allowed for i in range(1, len(parts)))
+        return bool(field) and (under or _reachable(field, allowed))
 
     def filter_tree(node):
         if isinstance(node, list):
