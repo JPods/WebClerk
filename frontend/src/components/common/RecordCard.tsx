@@ -87,7 +87,8 @@ const RecordCard: React.FC<Props> = ({ model, spec, anchor, make, recordId, rest
       if (!live) return;
       const rec = r?.record || r || {};
       // A language map shows as its text; saved, a bare string is the writer's language.
-      const shown = Object.fromEntries(spec.fields.map((f) => [f.field, readable(rec[f.field]) ?? rec[f.field] ?? '']));
+      const shown = Object.fromEntries(spec.fields.map((f) => [f.field,
+        f.field === 'assigned_to' ? rec[f.field] ?? [] : readable(rec[f.field]) ?? rec[f.field] ?? '']));
       setLoaded(shown);
       setValues(restore ? { ...shown, ...restore } : shown);
     });

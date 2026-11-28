@@ -407,6 +407,22 @@ export function useRecordForm(opts: RecordFormOptions) {
     if (model && showsCommunication(modelName, model) && !isEditing) fetchData();
   }), [modelName, isEditing, fetchData]);
 
+  // A save elsewhere can write this record's side of a link on the server, which moves its
+  // version (reciprocal_links). Take the server's refs and version; unsaved edits stay.
+  const heldVersion = useRef<number | undefined>(undefined);
+  heldVersion.current = data?.version;
+  useEffect(() => windowChannel.on('record-saved', async () => {
+    if (!recordId || heldVersion.current === undefined) return;
+    try {
+      const response = await getRecord(modelName, recordId);
+      const record = (response as any)?.record || response;
+      if (!record || record.version === heldVersion.current) return;
+      const pick = (prev: any) => prev && ({ ...prev, refs: record.refs, version: record.version, dt_modified: record.dt_modified });
+      setData(pick);
+      setEditData(pick);
+    } catch { /* the next save reports it */ }
+  }), [modelName, recordId]);
+
   /** What the form shows: the edit copy while editing, with the communication cache entries
    *  the pointers name, and the server's preview totals on the document and its lines. */
   const currentData = useMemo(() => {

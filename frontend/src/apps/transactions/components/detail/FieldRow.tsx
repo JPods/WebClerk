@@ -288,7 +288,9 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, opti
   const isDate = field.startsWith('dt_') || DATE_FIELDS.has(field) || DATE_FIELDS.has(label)
     || fieldType === 'date' || fieldType === 'timestamp';
   // A dt_ with no declared behavior is shown, not typed (declare a plan date in field_behaviors).
-  const widgetType = fieldType || (isDate ? 'timestamp' : undefined);
+  // assigned_to is a roster of people, picked from staff (Bill, 2026-11-28) on every form and card.
+  const isRoster = (field.split('.').pop() || field) === 'assigned_to';
+  const widgetType = isRoster ? 'contact-select' : fieldType || (isDate ? 'timestamp' : undefined);
   const fmtType = detectFormatType(field, label);
   const displayVal = val == null ? '—'
     : isDate ? formatDate(val, fmt)
