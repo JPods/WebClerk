@@ -523,6 +523,13 @@
   min-width: 0;
 }
 
+/* The spare room of a list narrower than its pane. No width: fixed layout gives it what is left. */
+.dg-th-filler,
+.dg-td-filler {
+  padding: 0;
+  border: 0;
+}
+
 .dg-table--fluid {
   table-layout: auto;
   width: 100%;

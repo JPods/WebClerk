@@ -142,6 +142,7 @@ export function DbColumnsTable<T>({
             </td>
           );
         })}
+        {fixedWidths && <td className="dg-td-filler" aria-hidden="true" />}
       </tr>
     );
   };
@@ -165,6 +166,9 @@ export function DbColumnsTable<T>({
                 </th>
               );
             })}
+            {/* Takes the room the columns leave, so a column keeps the width it was given and
+                dragging one moves only that one (Bill, 2026-11-28). */}
+            {fixedWidths && <th className="dg-th-filler" aria-hidden="true" />}
           </tr>
           {headerRows}
         </thead>
