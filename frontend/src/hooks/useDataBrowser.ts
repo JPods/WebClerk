@@ -1086,9 +1086,12 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     const renderedW = th ? th.getBoundingClientRect().width : (colWidths[field] || 120);
     resizingRef.current = { field, startX: e.clientX, startW: Math.round(renderedW) };
     const onMove = (ev: MouseEvent) => {
-      if (!resizingRef.current) return;
-      const newW = Math.max(5, resizingRef.current!.startW + ev.clientX - resizingRef.current!.startX);
-      setColWidths((p) => ({ ...p, [resizingRef.current!.field]: newW }));
+      // Read the drag now: React runs the updater later, and by then mouseup may have cleared
+      // the ref ("Cannot read properties of null (reading 'field')", 2026-11-28).
+      const drag = resizingRef.current;
+      if (!drag) return;
+      const newW = Math.max(5, drag.startW + ev.clientX - drag.startX);
+      setColWidths((p) => ({ ...p, [drag.field]: newW }));
       _showResizeTooltip(ev.clientX, ev.clientY, newW);
     };
     const onUp = () => {
