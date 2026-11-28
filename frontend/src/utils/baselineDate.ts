@@ -1,11 +1,11 @@
 /**
- * dt_created on every form and every list, dt_journaled on the forms that have it (Bill, 2026-11-27).
+ * dt_created on every form, dt_journaled on the forms that have it (Bill, 2026-11-27). A list
+ * shows only the columns its layout names (Bill, 2026-11-28: dt_created "is too much for most lists").
  *
  * Every model inherits dt_created from CoreModel (backend common/models.py: "Forms required
  * baseline"), so it is shown whether or not a layout names it. Bill: "dt_create is not the most
  * import field. So it can go the right side of lists." A form that does not name it gets it at
- * the end of its header's last column; a list that does not name it gets it after its stored
- * columns. A layout that names it keeps it where it is: nothing is reordered or shown twice.
+ * the end of its header's last column. A layout that names it keeps it where it is: nothing is reordered or shown twice.
  */
 export const BASELINE_DATE = 'dt_created';
 /** A form also shows when its record was journalized, on the models that carry that stamp
@@ -40,11 +40,4 @@ export function sectionsWithBaselineDate(layout: FormLayout, hasJournalDate = fa
   const columns = header.columns.map((c: any, i: number) =>
     i === header.columns.length - 1 ? { ...c, fields: [...(c.fields || []), ...fields] } : c);
   return sections.map((s: any, i: number) => (i === at ? { ...header, columns } : s));
-}
-
-/** A list's columns with dt_created after them when they do not name it and the model has it. */
-export function listWithBaselineDate<T extends string | { field: string }>(columns: T[], modelFields: string[]): T[] {
-  const named = columns.some((c) => (typeof c === 'string' ? c : c?.field) === BASELINE_DATE);
-  if (named || !modelFields.includes(BASELINE_DATE)) return columns;
-  return [...columns, BASELINE_DATE as T];
 }
