@@ -147,9 +147,20 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     setContactComm({ field, owner: (response as any)?.record || response, anchor });
   };
   const openContact = (id: number) => windowManager.ensureWindow(`/contact/${id}`, `contact #${id}`);
-  const openField = (field: string, el: HTMLElement) =>
-    copiesContact(field) ? openFromContact(field, el) : form.comm.open(field, el);
-  const opensField = (field: string) => copiesContact(field) || !!communicationField(modelName, field);
+  // An employee's role is its contact's (the contact logs in): the field shows it and opens
+  // that contact, where it is changed (Bill, 2026-11-28).
+  const showsContactRole = (field: string) => modelName === 'employee' && field === 'role';
+  const openField = (field: string, el: HTMLElement) => {
+    if (showsContactRole(field)) {
+      const first = data?.refs?.links?.contact?.[0];   // served as {purpose, contact: {id, …}}
+      const id = first?.contact?.id ?? first?.id;
+      if (id) openContact(id);
+      else dispatch(showToast({ message: 'This employee has no contact yet. Add one under contacts; the role is set there.', type: 'info' }));
+      return;
+    }
+    return copiesContact(field) ? openFromContact(field, el) : form.comm.open(field, el);
+  };
+  const opensField = (field: string) => showsContactRole(field) || copiesContact(field) || !!communicationField(modelName, field);
 
   // Bill, 2026-10-16: a contact whose org search finds nothing makes the org. The backend saves
   // it populated from this contact and links it; it opens in another browser window (opened
