@@ -644,8 +644,9 @@ def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
 
 
 #: What each operations write changes, so the door can check it first (row 9, 2026-11-29):
-#: (model, the param naming the record, required). The record must be one the person acting sees
-#: and their role edits, within its edit scope, and is locked for the action. `None` as the model
+#: (model, the param naming the record or a list of them, required[, 'see']). Each record must be
+#: one the person acting sees and their role edits, within its edit scope, and is locked for the
+#: action; with 'see', only seen (a record the action reads, not changes). `None` as the model
 #: means the param itself names the model (close_transaction's model_name). A create also needs
 #: the role's create right on the model (DOOR_CREATES).
 DOOR_TARGETS = {
@@ -664,6 +665,8 @@ DOOR_TARGETS = {
     "recalculate_totals": [(None, 'transaction_id', True)],
     "close_transaction": [(None, 'id', True)],
     "clone_record": [(None, 'record_id', True)],
+    # Every action moved must be one they may edit; the project only one they can see.
+    "reassign_project": [('action', 'action_ids', True), ('project', 'project_id', True, 'see')],
 }
 DOOR_CREATES = {
     "create_draft_purchase": 'purchase',
@@ -679,12 +682,18 @@ def _door_gate(action_name: str, params: Dict[str, Any]) -> None:
     from apps.core.services.record_serialize import visible_queryset
     from apps.core.services.role_filter import can_create, get_edit_filters, get_user_filter_config
     actor = _acting_actor(params)
-    for model_key, param, required in DOOR_TARGETS.get(action_name, ()):
-        record_id = params.get(param)
-        if record_id in (None, ''):
+    for target in DOOR_TARGETS.get(action_name, ()):
+        model_key, param, required = target[:3]
+        see_only = len(target) > 3 and target[3] == 'see'
+        raw = params.get(param)
+        if raw in (None, '', []):
             if required:
                 raise Refused(400, 'record_required', f'{action_name} needs {param}.', param)
             continue
+        try:
+            ids = sorted({int(v) for v in (raw if isinstance(raw, (list, tuple)) else [raw])})
+        except (TypeError, ValueError):
+            raise Refused(400, 'invalid_id', f'{param} must be record ids.', param)
         model_key = model_key or params.get('model_name')
         try:
             model_cls, model_key, _norm = resolve_model(model_key or '')
@@ -692,16 +701,24 @@ def _door_gate(action_name: str, params: Dict[str, Any]) -> None:
             raise
         except Exception:
             raise Refused(400, 'invalid_model', f'"{model_key}" is not a model.', model_key)
-        rows = visible_queryset(model_key, actor=actor)[1].filter(pk=int(record_id))
-        if not rows.exists():
-            raise Refused(404, 'not_found', f'{model_key} #{record_id} not found.', model_key)
+        rows = visible_queryset(model_key, actor=actor)[1].filter(pk__in=ids)
+        missing = sorted(set(ids) - set(rows.values_list('pk', flat=True)))
+        if missing:
+            raise Refused(404, 'not_found', f'{model_key} {", ".join(f"#{m}" for m in missing)} not found.',
+                          {'model_name': model_key, 'ids': missing})
+        if see_only:
+            continue
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted', f'Your role may not change {model_key} records.', model_key)
         edit_filters = get_edit_filters(actor, model_key)
-        if edit_filters and not rows.filter(Q(**edit_filters)).exists():
-            raise Refused(403, 'edit_filter_denied', f'You can only change {model_key} records assigned to you.',
-                          model_key)
-        list(model_cls.objects.select_for_update().filter(pk=int(record_id)).values_list('pk', flat=True))
+        if edit_filters:
+            allowed = set(rows.filter(Q(**edit_filters)).values_list('pk', flat=True))
+            refused = sorted(set(ids) - allowed)
+            if refused:
+                raise Refused(403, 'edit_filter_denied',
+                              f'You can only change {model_key} records assigned to you; not '
+                              f'{", ".join(f"#{r}" for r in refused)}.', {'model_name': model_key, 'ids': refused})
+        list(model_cls.objects.select_for_update().filter(pk__in=ids).values_list('pk', flat=True))
     if action_name in DOOR_CREATES:
         creates = DOOR_CREATES[action_name] or params.get('model_name')
         if not can_create(actor, creates):

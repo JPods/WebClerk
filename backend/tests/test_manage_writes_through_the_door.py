@@ -100,3 +100,56 @@ def test_cloning_needs_the_create_right():
     order = _order()
     response = _manage(_client('support'), 'clone_record', model_name='order', record_id=order.pk)
     assert response.status_code == 403 and 'create_not_permitted' in str(response.content), response.content
+
+
+# ── reassign_project: each action through the door (the lead, 2026-11-29) ──
+
+def _project_and_actions(n=2):
+    from apps.core.models import Action
+    from apps.transactions.models.project import Project
+    project = Project.objects.create(name='Target', security_level=1)
+    actions = [Action.objects.create(action={'en': f'a{i}'}, security_level=1) for i in range(n)]
+    return project, actions
+
+
+def test_a_role_that_cannot_edit_actions_does_not_move_them():
+    from apps.core.models import Action
+    _grant('action', 'support', {'view': ['id', 'project_id'], 'edit': [], 'scope': {}})
+    _grant('project', 'support', {'view': ['id', 'name'], 'edit': [], 'scope': {}})
+    project, actions = _project_and_actions()
+    response = _manage(_client('support'), 'reassign_project', action_ids=[a.pk for a in actions],
+                       project_id=project.pk)
+    assert response.status_code == 403 and 'edit_not_permitted' in str(response.content), response.content
+    assert not Action.objects.filter(project_id=project.pk).exists()
+
+
+def test_one_action_outside_the_scope_stops_the_whole_batch():
+    from apps.core.models import Action
+    project, actions = _project_and_actions()
+    _grant('action', 'support', {'view': ['id', 'project_id', 'project_name'], 'edit': ['project_id', 'project_name'],
+                                 'scope': {'id__in': [actions[0].pk]}})
+    _grant('project', 'support', {'view': ['id', 'name'], 'edit': [], 'scope': {}})
+    response = _manage(_client('support'), 'reassign_project', action_ids=[a.pk for a in actions],
+                       project_id=project.pk)
+    assert response.status_code == 404 and str(actions[1].pk) in response.json()['message'], response.content
+    assert not Action.objects.filter(project_id=project.pk).exists()
+
+
+def test_a_project_they_cannot_see_is_not_found():
+    project, actions = _project_and_actions()
+    _grant('action', 'support', {'view': ['id', 'project_id', 'project_name'], 'edit': ['project_id', 'project_name'], 'scope': {}})
+    _grant('project', 'support', {'view': ['id', 'name'], 'edit': [], 'scope': {'id': -1}})
+    response = _manage(_client('support'), 'reassign_project', action_ids=[a.pk for a in actions],
+                       project_id=project.pk)
+    assert response.status_code == 404, response.content
+
+
+def test_actions_they_may_edit_move():
+    from apps.core.models import Action
+    project, actions = _project_and_actions()
+    _grant('action', 'support', {'view': ['id', 'project_id', 'project_name'], 'edit': ['project_id', 'project_name'], 'scope': {}})
+    _grant('project', 'support', {'view': ['id', 'name'], 'edit': [], 'scope': {}})
+    response = _manage(_client('support'), 'reassign_project', action_ids=[a.pk for a in actions],
+                       project_id=project.pk)
+    assert response.status_code == 200, response.content
+    assert Action.objects.filter(project_id=project.pk).count() == 2
