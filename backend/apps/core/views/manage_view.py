@@ -65,7 +65,7 @@ from rest_framework import status
 from rest_framework.views import APIView
 
 from apps.core.permissions import IsStaffRole
-from apps.core.services.access import ACCOUNTING_ROLES, EMPLOYEE_ROLES
+from apps.core.services.access import ACCOUNTING_ROLES, CONNECTION_CONSOLE_ROLES, EMPLOYEE_ROLES
 from common.api_responses import api_response
 
 logger = logging.getLogger(__name__)
@@ -956,6 +956,10 @@ _ACTION_DISPATCH = {
     "stale_commitments": lambda p: __import__(
         'apps.transactions.services.close_transaction', fromlist=['stale_commitments']
     ).stale_commitments(days=int(p.get('days', 30))),
+    # The Connection Console (Bill, 2026-11-29): employees read every bundle; admin acts.
+    "get_connection_console": lambda p: __import__(
+        'apps.sync.services.connection_console', fromlist=['console']
+    ).console(p),
     "get_budget_vs_actual": lambda p: __import__(
         'apps.accounts.services.forecast', fromlist=['budget_vs_actual']
     ).budget_vs_actual(
@@ -1005,6 +1009,8 @@ EMPLOYEE_DECISION_ACTIONS = frozenset({
 _ACTION_ROLES = {
     **{name: ACCOUNTING_ROLES for name in ACCOUNTS_WRITE_ACTIONS},
     **{name: EMPLOYEE_ROLES for name in ACCOUNTS_READ_ACTIONS | EMPLOYEE_DECISION_ACTIONS},
+    # Bundles are read by employees; Connections stay admin's (Bill, 2026-11-29).
+    "get_connection_console": CONNECTION_CONSOLE_ROLES,
 }
 
 
@@ -1016,6 +1022,7 @@ def _role_refusal(action_name: str, role) -> Optional[str]:
     who = ', '.join(r for r in allowed if r != 'superuser')
     kind = ('moves money or writes journals' if allowed is ACCOUNTING_ROLES
             else 'is a company decision' if action_name in EMPLOYEE_DECISION_ACTIONS
+            else 'is the Connection Console, for employees' if action_name == 'get_connection_console'
             else 'reads the accounts')
     return (f"'{action_name}' {kind}: it is for {who} (and superuser). "
             f"Your role is {role or 'none'}; ask an admin if your job needs it.")

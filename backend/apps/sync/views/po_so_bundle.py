@@ -50,7 +50,7 @@ def _send_refusal(request, purchase_id: int, connection_id: int):
     from apps.core.services.door import Actor
 
     actor = Actor.from_request(request)
-    if not access.is_admin(actor):
+    if access.own_role(request.user) not in access.CONNECTION_SEND_ROLES:
         return _refuse('admin_required',
                        'An admin sends a purchase to a vendor. Ask an admin to send it; the '
                        'Connection Console shows what was sent and what came back.')
@@ -58,6 +58,18 @@ def _send_refusal(request, purchase_id: int, connection_id: int):
     if not _Purchase.objects.filter(pk=purchase_id).exists():
         return _refuse('not_found', f'Purchase #{purchase_id} not found.', status.HTTP_404_NOT_FOUND)
     return None
+
+
+def _record_actor(bundle, request, verb: str) -> None:
+    """Who sent or approved a bundle, for the Connection Console: config.acted_by."""
+    user = getattr(request, 'user', None)
+    config = dict(bundle.config or {})
+    config['acted_by'] = {'id': getattr(user, 'pk', None), 'verb': verb, 'dt': int(time.time() * 1000),
+                          'name': (' '.join(filter(None, [getattr(user, 'name_first', ''),
+                                                         getattr(user, 'name_last', '')]))
+                                   or getattr(user, 'email', '') or '')}
+    bundle.config = config
+    bundle.save(update_fields=['config', 'dt_modified', 'version'])
 
 
 #: Who releases a sales order made from a received bundle (security audit M3, 2026-11-29).
@@ -133,6 +145,7 @@ class POToSOSendView(APIView):
 
         # Send to vendor
         bundle = Bundle.objects.get(pk=result["bundle_id"])
+        _record_actor(bundle, request, 'sent')
         connection = Connection.objects.get(pk=connection_id)
         conn_config = connection.config if isinstance(connection.config, dict) else {}
         endpoint = conn_config.get("endpoint")
@@ -225,6 +238,9 @@ class BundleApproveView(APIView):
             result = approve_bundle_order(bundle_uuid)
         except ValueError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        approved = Bundle.objects.filter(config__bundle_uuid=bundle_uuid, direction="pull").first()
+        if approved is not None:
+            _record_actor(approved, request, 'approved')
 
         # Attempt callback to buyer with SO id
         connection_id = result.get("connection_id")
