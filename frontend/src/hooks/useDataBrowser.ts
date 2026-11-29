@@ -133,8 +133,9 @@ function _nameGuessFieldSpec(field: string): Partial<FieldSpec> {
     || fl === 'comments' || fl === 'totals' || fl === 'financial')
     return { width: 60, align: 'left' };
 
-  // Default: modest width, left-aligned, no format
-  return { width: 120, align: 'left' };
+  // Default: modest width, no format and no alignment. The cell decides (cellAlign): a number
+  // is right-justified, text left. A 'left' here was saved into every layout it touched.
+  return { width: 120 };
 }
 
 /**

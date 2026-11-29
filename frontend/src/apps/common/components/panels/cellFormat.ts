@@ -129,7 +129,9 @@ const RIGHT_NAMES = /^(total|balance|amount|debit|credit|price|cost|qty|quantity
 
 /** Where a column's values sit: numbers right, dates and flags centered, words left. */
 export function cellAlign(field: string, t: CellType & { align?: 'left' | 'right' | 'center' } = {}, sample?: unknown): 'left' | 'right' | 'center' {
-  if (t.align) return t.align;
+  // A number is right-justified (Bill, 2026-11-28). A 'left' on a numeric column is the old
+  // default the layout editor stamped on every column, not a choice: right and center are kept.
+  if (t.align && !(t.align === 'left' && typeof sample === 'number')) return t.align;
   const type = t.type || t.format || guessType(field);
   if (type && RIGHT.has(type)) return 'right';
   if (type && CENTER.has(type)) return 'center';
