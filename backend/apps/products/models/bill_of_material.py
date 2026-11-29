@@ -112,6 +112,8 @@ class BillOfMaterial(BaseModel):
 
     def save(self, *args, **kwargs):  # pragma: no cover - indirect validation
         creating = self._state.adding
+        from apps.products.services.bom_copies import take_item_copies
+        take_item_copies(self, kwargs)
         # Derive yield_pct from scrap_factor if not set
         if self.yield_pct is None and self.scrap_factor is not None:
             try:

@@ -428,6 +428,9 @@ class Item(StatsMixin, BaseModel):
         from apps.products.services.price_resolver import resolve_cost
         self.margin_pct = resolve_cost(self).margin_pct
         super().save(*args, **kwargs)
+        # Its bill of material lines show its ida and description: they follow it.
+        from apps.products.services.bom_copies import follow_item
+        follow_item(self)
 
     # -------- Helper methods ---------------------------------------------
     def _merge_json_defaults(self):
