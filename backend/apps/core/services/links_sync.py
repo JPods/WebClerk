@@ -46,12 +46,19 @@ from django.db.models import F, Q
 logger = logging.getLogger(__name__)
 
 # ── the rulings, one line each (the lead's defaults, 2026-11-28; Bill to confirm) ──
-#: (a) keys outside a bucket's declared fields: 'report' (left alone, counted).
-LEGACY_KEYS = 'report'
+#: (a) keys outside a bucket's declared fields (Bill, 2026-11-29: "yes"): 'normalize' — an element
+#: carrying one is fixed to the declared shape by the audit's apply, and a legacy key goes only when
+#: its value is recoverable from the original; one that is not is kept and reported. 'report' leaves
+#: them all.
+LEGACY_KEYS = 'normalize'
 #: (b) the nightly audit reports; --apply stays a person's choice.
 AUDIT_APPLIES_NIGHTLY = False
-#: (d) copies the server no longer serves: counted by the audit, never rewritten.
+#: (d) copies the server no longer serves (an org's GET serves its own contacts): never rewritten
+#: by the sweep; the audit's apply clears them (Bill, 2026-11-29). No writer stores them any more.
 DEAD_COPIES = frozenset({('orgbase', 'contact')})
+#: (e) keys in a bucket that declares no copy which the audit's apply clears, keeping {id}: the
+#: stale document names and idas no writer keeps (Bill, 2026-11-29). Any other such key is reported.
+CLEARED_UNDECLARED = frozenset({'name', 'ida'})
 
 SWEEP_LIMIT = 200
 SWEEP_BUDGET_S = 20.0
@@ -175,44 +182,135 @@ def enqueue(obj, changed: Iterable[str]) -> Optional[int]:
 
 # ── the one rewriter ──────────────────────────────────────────────────
 
+def _elements(value) -> list:
+    """A bucket's elements: a list of {id, …}, or one {id, …} held as a dict (a document's org
+    snapshot, denormalize_org_links)."""
+    if isinstance(value, list):
+        return [e for e in value if isinstance(e, dict)]
+    if isinstance(value, dict) and 'id' in value:
+        return [value]
+    return []
+
+
+def _map_bucket(refs: dict, bucket: str, fn) -> tuple[dict, bool]:
+    """refs with fn(element) applied to each element of the bucket, in the bucket's own shape;
+    fn returns the element itself when it leaves it unchanged."""
+    links = refs.get('links') if isinstance(refs.get('links'), dict) else {}
+    current = links.get(bucket)
+    if isinstance(current, dict):
+        new = fn(current) if 'id' in current else current
+        changed, value = new is not current, new
+    elif isinstance(current, list):
+        value = [fn(e) if isinstance(e, dict) else e for e in current]
+        changed = any(a is not b for a, b in zip(value, current))
+    else:
+        return refs, False
+    if not changed:
+        return refs, False
+    return {**refs, 'links': {**links, bucket: value}}, True
+
+
 def _repair(refs: dict, bucket: str, fresh: dict, fields: list) -> tuple[dict, list]:
     """refs with the declared fields of `bucket` elements whose id has an entry in `fresh`
     ({id: link_entry}) set from it; returns (new refs, [field changed, …])."""
-    links = refs.get('links') if isinstance(refs.get('links'), dict) else {}
-    current = links.get(bucket)
-    if not isinstance(current, list):
-        return refs, []
-    changed, out = [], []
-    for element in current:
-        source = fresh.get(str(element.get('id'))) if isinstance(element, dict) else None
+    changed: list = []
+
+    def fix(element):
+        source = fresh.get(str(element.get('id')))
         if source is None:
-            out.append(element)
-            continue
-        element = dict(element)
-        for f in fields:
-            if f in element and element[f] != source.get(f):
-                element[f] = source.get(f)
-                changed.append(f)
-        out.append(element)
-    if not changed:
-        return refs, []
-    return {**refs, 'links': {**links, bucket: out}}, changed
+            return element
+        moved = [f for f in fields if f in element and element[f] != source.get(f)]
+        if not moved:
+            return element
+        changed.extend(moved)
+        return {**element, **{f: source.get(f) for f in moved}}
+    refs, _ = _map_bucket(refs, bucket, fix)
+    return refs, changed
 
 
-def _write_holder(holder, pk, bucket: str, fresh: dict, fields: list) -> list:
-    """Repair one holder's elements under its row lock; the version is bumped (a form holding it
-    reloads first), as a link side is (reciprocal_links). An update, not a save: no stack entry."""
+def _write(holder, pk, change) -> object:
+    """change(refs) -> (new refs, result) under the holder's row lock; written, version bumped (a
+    form holding it reloads first, as a link side is, reciprocal_links), only when refs changed.
+    An update, not a save: nothing it writes goes on the stack."""
     with transaction.atomic():
         row = holder.objects.select_for_update().filter(pk=pk).values('refs').first()
         if row is None or not isinstance(row['refs'], dict):
-            return []
-        refs, changed = _repair(row['refs'], bucket, fresh, fields)
-        if changed:
+            return None
+        refs, result = change(row['refs'])
+        if refs is not row['refs']:
             update = {'refs': refs}
             if any(f.name == 'version' for f in holder._meta.concrete_fields):
                 update['version'] = F('version') + 1
             holder.objects.filter(pk=pk).update(**update)
-    return changed
+    return result
+
+
+def _write_holder(holder, pk, bucket: str, fresh: dict, fields: list) -> list:
+    """Repair one holder's elements of `bucket` (_repair)."""
+    return _write(holder, pk, lambda refs: _repair(refs, bucket, fresh, fields)) or []
+
+
+def _recoverable(key: str, value, original, current: dict) -> bool:
+    """Whether a legacy key's value can be read again from the original: empty; or the original's
+    field of that name, or what its link now gives, holds it; or another of its fields holds it,
+    when the value is long enough (3+) not to match by chance (an address's 'name' is its
+    address_type, an item link's 'code' its ida)."""
+    if value in (None, '', [], {}):
+        return True
+    text = str(value)
+    if str(getattr(original, key, object())) == text or text in {str(v) for v in current.values()}:
+        return True
+    if len(text) < 3:
+        return False
+    return any(str(getattr(original, f.attname, None)) == text for f in type(original)._meta.concrete_fields)
+
+
+def _normalized(element: dict, current: dict, original, fields: list) -> tuple[dict, list, list]:
+    """The element in its declared shape: {id, the link's own keys, every declared field from the
+    original}, a legacy key kept only when its value is not recoverable. (element, dropped, kept)."""
+    out = {'id': element['id']}
+    dropped, kept = [], []
+    for key, value in element.items():
+        if key in LINK_OWN_KEYS:
+            out[key] = value
+        elif key not in fields:
+            (dropped if _recoverable(key, value, original, current) else kept).append(key)
+            if key in kept:
+                out[key] = value
+    out.update({f: current.get(f) for f in fields})
+    return out, dropped, kept
+
+
+#: A contact's computed fields read its own refs.links cache of these (Contact._primary_value).
+CACHED_KINDS = ('phone', 'address', 'domain')
+
+
+def fresh_entry(obj, bucket: str) -> dict:
+    """The link element an original gives now (link_entry), read from its sources. A contact's
+    phone, address_full and domain come from its own refs.links cache, itself a copy: a cache that
+    went stale outside the door would hide drift one level down (a report counted 3 where the repair
+    then found 4, 2026-11-29). The primary Phone, Address and Domain records are overlaid on a copy
+    of the contact first, built by the contact's own cache builder; the stored contact is untouched."""
+    import copy
+    from apps.core.models import Contact
+    from common.denorm_registry import link_entry
+    if not isinstance(obj, Contact):
+        return link_entry(obj, bucket)
+    kinds = Contact._communication_kinds()
+    current = copy.copy(obj)
+    refs = copy.deepcopy(obj.refs) if isinstance(obj.refs, dict) else {}
+    links = refs.setdefault('links', {}) if isinstance(refs.get('links', {}), dict) else {}
+    for kind in CACHED_KINDS:
+        model_cls, pointer, build = kinds[kind]
+        target = getattr(obj, pointer, None)
+        record = model_cls.objects.filter(pk=target).first() if target else None
+        if record is None:
+            continue
+        rows = [r for r in (links.get(kind) or []) if not (isinstance(r, dict) and r.get('id') == target)]
+        links[kind] = [build(record)] + rows
+    refs['links'] = links
+    current.refs = refs
+    return link_entry(current, bucket)
 
 
 class OriginalGone(Exception):
@@ -221,16 +319,17 @@ class OriginalGone(Exception):
 
 def refresh_copies(origin: str, pk: int) -> Counter:
     """Every copy of this original made current: {'<holder>.<bucket>.<field>': elements repaired}."""
-    from common.denorm_registry import link_entry
     model = origin_model(origin)
     obj = model.objects.filter(pk=pk).first() if model is not None else None
     if obj is None:
         raise OriginalGone(f'{origin} #{pk} no longer exists')
     fields, out = declared(origin), Counter()
     for bucket in buckets_for(origin):
-        fresh = {str(pk): link_entry(obj, bucket)}
-        naming = Q(**{f'refs__links__{bucket}__contains': [{'id': pk}]}) | \
-            Q(**{f'refs__links__{bucket}__contains': [{'id': str(pk)}]})
+        fresh = {str(pk): fresh_entry(obj, bucket)}
+        naming = (Q(**{f'refs__links__{bucket}__contains': [{'id': pk}]})
+                  | Q(**{f'refs__links__{bucket}__contains': [{'id': str(pk)}]})
+                  | Q(**{f'refs__links__{bucket}__id': pk})           # one snapshot held as a dict
+                  | Q(**{f'refs__links__{bucket}__id': str(pk)}))
         for holder in models_with_refs():
             name = holder._meta.model_name
             if (name, bucket) in DEAD_COPIES:
@@ -323,12 +422,15 @@ def _previous_repairs() -> set:
 
 def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
     """Every copy compared with its original, per '<holder>.<bucket>.<field>'. apply repairs the
-    drifted declared fields (refresh's own writer); legacy keys and dead copies are only counted."""
-    from common.denorm_registry import link_entry
+    drifted declared fields (refresh's own writer); with LEGACY_KEYS 'normalize' it fixes an element
+    carrying a legacy key to the declared shape (a key that is not recoverable is kept and reported);
+    it clears DEAD_COPIES and the CLEARED_UNDECLARED keys of buckets that declare no copy."""
     origins = bucket_origins()
     checked, drifted, repaired = Counter(), Counter(), Counter()
     missing, legacy, dead, undeclared = Counter(), Counter(), Counter(), Counter()
+    dropped, kept, cleared, normalized = Counter(), Counter(), Counter(), Counter()
     again_watch = _previous_repairs()
+    normalize = apply and LEGACY_KEYS == 'normalize'
     for model in models_with_refs():
         name = model._meta.model_name
         if holder and name != holder:
@@ -339,29 +441,52 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
             links = (row['refs'] or {}).get('links') if isinstance(row['refs'], dict) else None
             if not isinstance(links, dict):
                 continue
-            for bucket, elements in links.items():
-                if bucket in origins and isinstance(elements, list):
+            for bucket, value in links.items():
+                elements = _elements(value)
+                if not elements or bucket in SYNCED_ELSEWHERE:
+                    continue
+                if bucket in origins:
                     by_bucket.setdefault(bucket, []).append((row['pk'], elements))
-                elif bucket not in SYNCED_ELSEWHERE and isinstance(elements, list):
-                    # A bucket with no declared fields copies nothing; a key beyond the link's own
-                    # is a value no writer keeps (an org's quote link holding an old ida as name).
-                    for element in elements:
-                        for key in (element if isinstance(element, dict) else ()):
-                            if key not in LINK_OWN_KEYS:
-                                undeclared[f'{name}.{bucket}.{key}'] += 1
+                    continue
+                # A bucket with no declared fields copies nothing; a key beyond the link's own is a
+                # value no writer keeps (an org's quote link holding an old ida as name).
+                found = [k for e in elements for k in e if k not in LINK_OWN_KEYS]
+                for key in found:
+                    undeclared[f'{name}.{bucket}.{key}'] += 1
+                if apply and any(k in CLEARED_UNDECLARED for k in found):
+                    def clear(refs, bucket=bucket):
+                        gone = []
+
+                        def strip(element):
+                            drop = [k for k in element if k in CLEARED_UNDECLARED]
+                            if not drop:
+                                return element
+                            gone.extend(drop)
+                            return {k: v for k, v in element.items() if k not in CLEARED_UNDECLARED}
+                        return _map_bucket(refs, bucket, strip)[0], gone
+                    for key in _write(model, row['pk'], clear) or []:
+                        cleared[f'{name}.{bucket}.{key}'] += 1
         for bucket, held in by_bucket.items():
             if (name, bucket) in DEAD_COPIES:
                 dead[f'{name}.{bucket}'] += sum(len(e) for _, e in held)
+                if apply:
+                    def drop_bucket(refs, bucket=bucket):
+                        links = {k: v for k, v in (refs.get('links') or {}).items() if k != bucket}
+                        return {**refs, 'links': links}, True
+                    for pk, elements in held:
+                        if _write(model, pk, drop_bucket):
+                            cleared[f'{name}.{bucket}'] += len(elements)
                 continue
             origin = origins[bucket]
             fields, source = declared(origin), origin_model(origin)
-            ids = {str(e.get('id')) for _, els in held for e in els if isinstance(e, dict) and e.get('id') is not None}
+            ids = {str(e.get('id')) for _, els in held for e in els if e.get('id') is not None}
             numeric = [int(i) for i in ids if i.isdigit()]
-            fresh = {str(o.pk): link_entry(o, bucket) for o in source.objects.filter(pk__in=numeric)} if source else {}
+            objects = {str(o.pk): o for o in source.objects.filter(pk__in=numeric)} if source else {}
+            fresh = {k: fresh_entry(o, bucket) for k, o in objects.items()}
             for pk, elements in held:
-                row_fresh = {}
+                row_fresh, row_legacy = {}, False
                 for element in elements:
-                    if not isinstance(element, dict) or element.get('id') is None:
+                    if element.get('id') is None:
                         continue
                     current = fresh.get(str(element.get('id')))
                     if current is None:
@@ -370,28 +495,58 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
                     for key in element:
                         if key not in fields and key not in LINK_OWN_KEYS:
                             legacy[f'{name}.{bucket}.{key}'] += 1
+                            row_legacy = True
                     for f in fields:
                         if f in element:
                             checked[f'{name}.{bucket}.{f}'] += 1
                             if element[f] != current.get(f):
                                 drifted[f'{name}.{bucket}.{f}'] += 1
                                 row_fresh[str(element['id'])] = current
-                if apply and row_fresh:
+                if not apply:
+                    continue
+                if row_fresh:                     # drift first, so the counts say what was stale
                     for f in _write_holder(model, pk, bucket, row_fresh, fields):
                         repaired[f'{name}.{bucket}.{f}'] += 1
+                if normalize and row_legacy:
+                    def shape(refs, bucket=bucket, fields=fields):
+                        notes = {'dropped': [], 'kept': [], 'n': 0}
+
+                        def fix(element):
+                            key = str(element.get('id'))
+                            if key not in fresh or all(k in fields or k in LINK_OWN_KEYS for k in element):
+                                return element
+                            out, gone, stay = _normalized(element, fresh[key], objects[key], fields)
+                            notes['dropped'] += gone
+                            notes['kept'] += stay
+                            if out == element:
+                                return element
+                            notes['n'] += 1
+                            return out
+                        return _map_bucket(refs, bucket, fix)[0], notes
+                    notes = _write(model, pk, shape) or {'dropped': [], 'kept': [], 'n': 0}
+                    for key in notes['dropped']:
+                        dropped[f'{name}.{bucket}.{key}'] += 1
+                    for key in notes['kept']:
+                        kept[f'{name}.{bucket}.{key}'] += 1
+                    normalized[f'{name}.{bucket}'] += notes['n']
     result = {
         'applied': apply,
         'checked': dict(sorted(checked.items())), 'drifted': dict(sorted(drifted.items())),
         'repaired': dict(sorted(repaired.items())),
         'original_missing': dict(sorted(missing.items())),
         'legacy_keys': dict(sorted(legacy.items())), 'legacy_policy': LEGACY_KEYS,
+        'normalized': dict(sorted((k, v) for k, v in normalized.items() if v)),
+        'legacy_dropped': dict(sorted(dropped.items())),
+        'legacy_kept_unrecoverable': dict(sorted(kept.items())),
         'dead_copies': dict(sorted(dead.items())),
         'undeclared': dict(sorted(undeclared.items())),
+        'cleared': dict(sorted(cleared.items())),
         'drifting_again': sorted(k for k in drifted if k in again_watch),
         'totals': {'checked': sum(checked.values()), 'drifted': sum(drifted.values()),
                    'repaired': sum(repaired.values()), 'original_missing': sum(missing.values()),
-                   'legacy_keys': sum(legacy.values()), 'dead_copies': sum(dead.values()),
-                   'undeclared': sum(undeclared.values())},
+                   'legacy_keys': sum(legacy.values()), 'legacy_dropped': sum(dropped.values()),
+                   'legacy_kept_unrecoverable': sum(kept.values()), 'dead_copies': sum(dead.values()),
+                   'undeclared': sum(undeclared.values()), 'cleared': sum(cleared.values())},
     }
     _log('links_audit', result)
     return result

@@ -2,7 +2,8 @@
 
     manage.py audit_links                    # report: checked, drifted, missing, legacy keys, dead copies
     manage.py audit_links --model project    # one holder model
-    manage.py audit_links --apply            # also repair the drifted declared fields
+    manage.py audit_links --apply            # repair drift; normalize legacy keys that are recoverable
+                                             # (others kept, listed); clear dead copies and stale names
 
 Saves announce their changes to Alice's stack; imports and SQL do not, and this is what finds them.
 "drifting again" lists a field that drifted after a repair: a writer outside the door.
@@ -22,11 +23,17 @@ class Command(BaseCommand):
         r = links_sync.audit(apply=opts['apply'], holder=opts['model'])
         t = r['totals']
         self.stdout.write(f"checked {t['checked']}, drifted {t['drifted']}, repaired {t['repaired']}, "
-                          f"original missing {t['original_missing']}, legacy keys {t['legacy_keys']}, "
-                          f"dead copies {t['dead_copies']}, undeclared keys {t['undeclared']}")
+                          f"original missing {t['original_missing']}, legacy keys {t['legacy_keys']} "
+                          f"(dropped {t['legacy_dropped']}, kept {t['legacy_kept_unrecoverable']}), "
+                          f"dead copies {t['dead_copies']}, undeclared keys {t['undeclared']}, cleared {t['cleared']}")
+        apply_says = 'normalized by --apply' if r['legacy_policy'] == 'normalize' else 'left alone'
         for title, part in (('drifted', 'drifted'), ('repaired', 'repaired'), ('original missing', 'original_missing'),
-                            ('legacy keys (left alone)', 'legacy_keys'), ('dead copies (counted only)', 'dead_copies'),
-                            ('keys in buckets that declare no copy (no writer keeps them)', 'undeclared')):
+                            (f'legacy keys ({apply_says} where recoverable)', 'legacy_keys'),
+                            ('elements normalized', 'normalized'), ('legacy keys dropped (recoverable)', 'legacy_dropped'),
+                            ('legacy keys KEPT: not recoverable from the original', 'legacy_kept_unrecoverable'),
+                            ('dead copies (cleared by --apply)', 'dead_copies'),
+                            ('keys in buckets that declare no copy (name/ida cleared by --apply)', 'undeclared'),
+                            ('cleared', 'cleared')):
             if r[part]:
                 self.stdout.write(f'\n{title}:')
                 for key, n in r[part].items():

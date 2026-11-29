@@ -203,8 +203,12 @@ def test_the_audit_reports_drift_legacy_keys_and_dead_copies_and_repairs_only_wi
     report = links_sync.audit(apply=True)
     assert report['repaired']['action.contact.attention'] == 1
     assert _copy(action)['attention'] == ann.attention and _copy(project)['attention'] == ann.attention
+    # (a) normalized: a typed value the original has no home for is kept and reported, never dropped.
     assert _copy(action)['name'] == 'legacy value'
-    assert OrgBase.objects.get(pk=org.pk).refs['links']['contact'][0]['display_name'] == 'stale'
+    assert report['legacy_kept_unrecoverable']['action.contact.name'] == 1
+    # (d) the dead copy is cleared.
+    assert 'contact' not in OrgBase.objects.get(pk=org.pk).refs['links']
+    assert report['cleared']['orgbase.contact'] == 1
 
     # A writer outside the door (SQL) undoes it: the next audit names the field as drifting again.
     Project.objects.filter(pk=project.pk).update(refs={'links': {'contact': [{'id': ann.pk, 'attention': 'SQL'}]}})
@@ -249,3 +253,85 @@ def test_flagged_records_make_one_action_updated_daily_and_closed_when_clean():
     Order.objects.filter(pk=order.pk).update(status='open')
     assert flagged_delete.tell_admin() is None
     assert Action.objects.get(pk=first).status == 'complete'
+
+
+# ── a copy of a copy (2026-11-29: the report said 3 where the repair found 4) ──
+
+def test_a_stale_contact_cache_does_not_hide_an_action_copy_in_report_mode():
+    from apps.communications.models import Phone
+    ann = _contact(name_first='Ann', name_last='Lee')
+    phone = Phone.objects.create(contact_id=ann.pk, number='+19185553234')
+    stale = '918-555-3234'
+    # The phone was normalized outside the door: the contact's own cache and an action's copy of the
+    # contact both still hold the old number.
+    Contact.objects.filter(pk=ann.pk).update(
+        phone_id=phone.pk, refs={'links': {'phone': [{'id': phone.pk, 'number': stale, 'name': ''}]}})
+    action = Action.objects.create(action={'en': 'call'},
+                                   refs={'links': {'contact': [{'id': ann.pk, 'phone': stale}]}})
+    assert Contact.objects.get(pk=ann.pk).phone == stale              # the property reads the cache
+
+    report = links_sync.audit()
+    assert report['drifted']['contact.phone.number'] == 1
+    assert report['drifted']['action.contact.phone'] == 1            # seen without a repair first
+    assert _copy(action)['phone'] == stale                            # report only
+
+    assert links_sync.refresh_copies('contact', ann.pk)['action.contact.phone'] == 1
+    assert _copy(action)['phone'] == '+19185553234'
+    assert Contact.objects.get(pk=ann.pk).refs['links']['phone'][0]['number'] == stale   # its cache is the audit's
+
+
+
+# ── Bill's rulings, 2026-11-29: (a) normalize, (d) clear dead copies, (e) clear stale names ──
+
+def test_normalizing_drops_a_recoverable_legacy_key_and_fills_the_declared_shape():
+    ann = _contact(name_first='Ann', name_last='Lee', title='Buyer')
+    action = Action.objects.create(action={'en': 'call'}, refs={'links': {'contact': [
+        {'id': ann.pk, 'attention': ann.attention, 'name_first': 'Ann', 'purpose': 'owner'}]}})
+    assert links_sync.audit()['legacy_keys']['action.contact.name_first'] == 1
+    report = links_sync.audit(apply=True)
+    element = _copy(action)
+    assert 'name_first' not in element and element['purpose'] == 'owner'          # recoverable: dropped
+    assert element['title'] == 'Buyer' and element['id'] == ann.pk                  # the declared shape
+    assert report['legacy_dropped']['action.contact.name_first'] == 1 and report['normalized']['action.contact'] == 1
+    assert links_sync.audit()['totals']['legacy_keys'] == 0
+
+
+def test_stale_names_in_buckets_that_declare_no_copy_are_cleared_keeping_the_id():
+    org = OrgBase.objects.create(org_type='customer', company='Names Co', refs={'links': {
+        'quote': [{'id': 81, 'name': 'zz-fake-quote'}], 'order': [{'id': 7, 'note': 'kept', 'channel': 'web'}]}})
+    report = links_sync.audit()
+    assert report['undeclared']['orgbase.quote.name'] == 1 and report['undeclared']['orgbase.order.channel'] == 1
+    links_sync.audit(apply=True)
+    links = OrgBase.objects.get(pk=org.pk).refs['links']
+    assert links['quote'] == [{'id': 81}]
+    assert links['order'] == [{'id': 7, 'note': 'kept', 'channel': 'web'}]          # not a ruled key: reported
+
+
+def test_a_documents_org_snapshot_held_as_a_dict_is_kept_in_step():
+    org = OrgBase.objects.create(org_type='customer', company='Old Co')
+    order = Order.objects.create(status='open')
+    Order.objects.filter(pk=order.pk).update(refs={'links': {'customer': {'id': org.pk, 'company': 'Old Co'}}})
+    OrgBase.objects.filter(pk=org.pk).update(company='New Co')
+    assert links_sync.audit()['drifted']['order.customer.company'] == 1
+    assert links_sync.refresh_copies('orgbase', org.pk)['order.customer.company'] == 1
+    assert Order.objects.get(pk=order.pk).refs['links']['customer'] == {'id': org.pk, 'company': 'New Co'}
+
+
+def test_a_contacts_own_cache_is_the_one_link_shape():
+    from apps.communications.models import Address
+    ann = _contact(name_first='Ann', name_last='Lee')
+    Address.objects.create(contact_id=ann.pk, address1='1 Main', address2='Suite 4', city='Tulsa',
+                           address_type='billing')
+    ann.refresh_from_db()
+    ann.rebuild_communication_cache()
+    entry = Contact.objects.get(pk=ann.pk).refs['links']['address'][0]
+    assert entry['address_type'] == 'billing' and entry['address2'] == 'Suite 4' and 'name' not in entry
+
+
+def test_a_short_value_that_only_matches_another_field_by_chance_is_kept():
+    ann = _contact(name_first='Ann', name_last='Lee')
+    action = Action.objects.create(action={'en': 'call'}, refs={'links': {'contact': [
+        {'id': ann.pk, 'attention': ann.attention, 'tier': str(ann.version)}]}})   # '1' equals version by chance
+    report = links_sync.audit(apply=True)
+    assert _copy(action)['tier'] == str(ann.version)
+    assert report['legacy_kept_unrecoverable']['action.contact.tier'] == 1

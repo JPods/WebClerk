@@ -44,7 +44,7 @@ DENORM_REGISTRY: Dict[str, List[str]] = {
     # ── Communication records ───────────────────────────────────────────
     "email":   ["id", "ida", "email", "name", "type", "is_primary", "is_verified", "opt_out"],
     "phone":   ["id", "ida", "number", "country_code", "format", "name", "opt_out"],
-    "address": ["id", "ida", "address1", "city", "state", "zip", "country", "full"],
+    "address": ["id", "ida", "address1", "address2", "city", "state", "zip", "country", "full", "address_type"],
     "domain":  ["id", "ida", "path", "type", "status"],
     # ── Catalog / Inventory ─────────────────────────────────────────────
     "item":      ["ida", "name", "sku", "description", "kind", "uom"],

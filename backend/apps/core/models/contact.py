@@ -350,26 +350,16 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         self.rebuild_communication_cache()
 
     #: The cache: refs.links.<kind> rebuilt from the records, and the primary pointer kept
-    #: on a record the contact owns. (model, pointer, entry builder)
+    #: on a record the contact owns. (model, pointer, entry builder). Each entry is the link
+    #: element every writer builds (denorm_registry.link_entry, one shape: Bill, 2026-11-29); its
+    #: own builder here gave an address and a domain their type as 'name', which the panel never read.
     @staticmethod
     def _communication_kinds():
         from apps.communications.models import Address, Domain, Email, Phone
-        return {
-            'email': (Email, 'email_id', lambda e: {
-                'id': e.id, 'email': e.email, 'name': e.name or '',
-                'is_primary': bool(e.is_primary), 'is_verified': bool(e.is_verified),
-                'opt_out': e.opt_out or ''}),
-            'phone': (Phone, 'phone_id', lambda p: {
-                'id': p.id, 'number': p.number, 'name': p.name or '',
-                'country_code': p.country_code or '', 'format': p.format or '',
-                'opt_out': bool(p.opt_out)}),
-            'domain': (Domain, 'domain_id', lambda d: {
-                'id': d.id, 'path': d.path, 'name': d.type or '', 'status': d.status}),
-            'address': (Address, 'address_id', lambda a: {
-                'id': a.id, 'name': a.address_type or '', 'address1': a.address1,
-                'address2': a.address2, 'city': a.city, 'state': a.state, 'zip': a.zip,
-                'country': a.country, 'full': a.full}),
-        }
+        from common.denorm_registry import link_entry
+        return {kind: (model, pointer, (lambda record, kind=kind: link_entry(record, kind)))
+                for kind, model, pointer in (('email', Email, 'email_id'), ('phone', Phone, 'phone_id'),
+                                             ('domain', Domain, 'domain_id'), ('address', Address, 'address_id'))}
 
     def rebuild_communication_cache(self):
         """Rebuild refs.links.{email,phone,domain,address} from the records this contact owns.

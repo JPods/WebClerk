@@ -280,7 +280,7 @@ class ContactRefsLinks(BaseModel):
     email: list[dict] = Field(default_factory=list)
     order: list = Field(default_factory=list)
     phone: list[dict] = Field(default_factory=list)
-    domain: list[dict] = Field(default_factory=list)   # [{id, path, name, status}] — rebuilt from Domain rows in Contact.save
+    domain: list[dict] = Field(default_factory=list)   # [{id, ida, path, type, status}] — link_entry, rebuilt from Domain rows in Contact.save
     vendor: list = Field(default_factory=list)
     address: list[dict] = Field(default_factory=list)
     contact: list = Field(default_factory=list)
