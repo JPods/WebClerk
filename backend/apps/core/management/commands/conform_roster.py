@@ -49,8 +49,8 @@ class Command(BaseCommand):
         from apps.core.services.save import Actor, Refused, save_record
 
         todo, left = [], []
-        for pk, roster in Action.objects.exclude(assigned_to__in=([], None)).values_list('pk', 'assigned_to').order_by('pk'):
-            if is_conformed(roster):
+        for pk, roster in Action.objects.values_list('pk', 'assigned_to').order_by('pk'):
+            if not roster or is_conformed(roster):                # nobody assigned, or already in the new keys
                 continue
             new = conformed(roster)
             (left if new is None else todo).append((pk, new))
