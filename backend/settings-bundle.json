@@ -7969,18 +7969,6 @@
                 "contact_id": "$user.contact_id"
               }
             },
-            "sales": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "vendor": {
               "edit": [
                 "refs.tags",
@@ -8047,42 +8035,6 @@
               "delete": true,
               "edit_scope": {}
             },
-            "warehouse": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
-            "accounting": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
-            "production": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "manufacturer": {
               "edit": [
                 "status"
@@ -8101,11 +8053,59 @@
               "delete": false,
               "edit_scope": {}
             },
-            "support": {
+            "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -9003,6 +9003,10 @@
             {
               "label": "Canceled",
               "value": "canceled"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -9574,6 +9578,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -10264,6 +10328,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -11680,6 +11748,10 @@
             {
               "label": "Rejected — not actionable",
               "value": "rejected"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -12762,6 +12834,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -13781,6 +13857,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -14164,6 +14244,58 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -14705,6 +14837,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -15111,11 +15247,59 @@
               "delete": true,
               "edit_scope": {}
             },
-            "production": {
+            "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -15842,6 +16026,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -16320,10 +16508,58 @@
               "edit_scope": {}
             },
             "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -17292,6 +17528,10 @@
             {
               "label": "pending",
               "value": "pending"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "gateway": [
@@ -17721,6 +17961,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -18399,6 +18699,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -18811,6 +19115,66 @@
               "scope": {},
               "create": true,
               "delete": true
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           }
         },
@@ -19443,6 +19807,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ]
         },
@@ -20537,6 +20905,10 @@
             {
               "label": "draft",
               "value": "draft"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -21315,18 +21687,6 @@
               "create": false,
               "delete": false
             },
-            "sales": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "customer": {
               "edit": [
                 "company",
@@ -21356,11 +21716,11 @@
               "delete": true,
               "edit_scope": {}
             },
-            "support": {
-              "edit": [
+            "accounting": {
+              "view": [
                 "@all"
               ],
-              "view": [
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -21368,13 +21728,15 @@
               "delete": false,
               "edit_scope": {}
             },
-            "accounting": {
+            "sales": {
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
@@ -21382,9 +21744,11 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
@@ -21392,9 +21756,23 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
               "delete": false,
               "edit_scope": {}
             }
@@ -22304,6 +22682,10 @@
             {
               "label": "inactive",
               "value": "inactive"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -22737,6 +23119,58 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -23240,6 +23674,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -24215,18 +24653,6 @@
               "create": false,
               "delete": false
             },
-            "sales": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "customer": {
               "edit": [],
               "view": [
@@ -24259,22 +24685,58 @@
               "edit_scope": {}
             },
             "accounting": {
-              "edit": [
-                "@accounting_edit"
-              ],
               "view": [
                 "@all"
               ],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
             "support": {
-              "edit": [
+              "view": [
                 "@all"
               ],
-              "view": [
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -25132,6 +25594,10 @@
             {
               "label": "Canceled",
               "value": "canceled"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -26213,6 +26679,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "scope": [
@@ -26696,6 +27166,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -27457,6 +27987,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ]
         },
@@ -27818,6 +28352,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -28386,6 +28980,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -28747,6 +29345,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -29364,6 +30022,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "opt_out": [
@@ -30904,6 +31566,10 @@
             {
               "label": "Retired",
               "value": "retired"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -31985,6 +32651,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "scope": [
@@ -32358,14 +33028,54 @@
               "edit_scope": {}
             },
             "accounting": {
-              "edit": [
+              "view": [
                 "@all"
               ],
-              "view": [
+              "edit": [
                 "@all"
               ],
               "scope": {},
               "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
               "delete": false,
               "edit_scope": {}
             }
@@ -33042,6 +33752,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -33586,6 +34300,48 @@
               "edit_scope": {}
             },
             "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
               "view": [
                 "@all"
               ],
@@ -34345,6 +35101,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -34716,6 +35476,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -35326,6 +36146,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -35717,6 +36541,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -36360,6 +37244,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -36724,6 +37612,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -37160,6 +38108,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -38640,19 +39592,6 @@
               "create": false,
               "delete": false
             },
-            "sales": {
-              "edit": [
-                "refs.tags",
-                "status"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "customer": {
               "edit": [],
               "view": [
@@ -38688,10 +39627,46 @@
               "edit_scope": {}
             },
             "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -38700,11 +39675,10 @@
               "edit_scope": {}
             },
             "support": {
-              "edit": [
-                "refs.tags",
-                "status"
-              ],
               "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -40026,6 +41000,10 @@
             {
               "label": "planned",
               "value": "planned"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -40794,6 +41772,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -41721,6 +42759,10 @@
             {
               "label": "pending",
               "value": "pending"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -42591,16 +43633,6 @@
               "create": false,
               "delete": false
             },
-            "sales": {
-              "edit": [],
-              "view": [
-                "@sales_view"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
             "vendor": {
               "edit": [],
               "view": [
@@ -42664,28 +43696,6 @@
               "delete": true,
               "edit_scope": {}
             },
-            "warehouse": {
-              "edit": [],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
-            "production": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "manufacturer": {
               "edit": [],
               "view": [
@@ -42702,23 +43712,63 @@
               "delete": false,
               "edit_scope": {}
             },
-            "support": {
-              "edit": [],
-              "view": [
-                "@sales_view"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
             "accounting": {
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
               "delete": false,
               "edit_scope": {}
             }
@@ -43685,6 +44735,10 @@
             {
               "label": "Canceled",
               "value": "canceled"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -44057,6 +45111,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -44574,6 +45688,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -44946,6 +46064,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -45506,6 +46684,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -45918,6 +47100,58 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -46543,6 +47777,10 @@
             {
               "label": "processing",
               "value": "processing"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -46965,14 +48203,54 @@
               "edit_scope": {}
             },
             "accounting": {
-              "edit": [
+              "view": [
                 "@all"
               ],
-              "view": [
+              "edit": [
                 "@all"
               ],
               "scope": {},
               "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
               "delete": false,
               "edit_scope": {}
             }
@@ -47691,6 +48969,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -48084,6 +49366,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -48626,6 +49968,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -49308,6 +50654,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -50158,6 +51564,10 @@
             {
               "label": "Canceled",
               "value": "canceled"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -52088,18 +53498,6 @@
               "create": true,
               "delete": false
             },
-            "sales": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "customer": {
               "edit": [
                 "attention",
@@ -52141,41 +53539,6 @@
               "delete": true,
               "edit_scope": {}
             },
-            "warehouse": {
-              "edit": [
-                "status"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
-            "accounting": {
-              "edit": [],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
-            "production": {
-              "edit": [
-                "lines.status",
-                "status"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
             "manufacturer": {
               "edit": [
                 "status"
@@ -52196,11 +53559,59 @@
               "delete": false,
               "edit_scope": {}
             },
-            "support": {
+            "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -53503,6 +54914,10 @@
             {
               "label": "planned",
               "value": "planned"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -54222,6 +55637,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -55144,6 +56619,10 @@
             {
               "label": "pending",
               "value": "pending"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -55902,6 +57381,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -56741,6 +58280,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -57152,6 +58695,56 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -58061,6 +59654,66 @@
               "create": true,
               "delete": true,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -58630,6 +60283,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -59193,9 +60850,11 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
@@ -59203,9 +60862,11 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
@@ -59213,9 +60874,11 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
@@ -59223,9 +60886,11 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             },
@@ -59233,9 +60898,11 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
               "delete": false,
               "edit_scope": {}
             }
@@ -60020,6 +61687,10 @@
             {
               "label": "On Hold",
               "value": "on_hold"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -61723,18 +63394,6 @@
               "create": false,
               "delete": false
             },
-            "sales": {
-              "edit": [
-                "@all"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": true,
-              "delete": false,
-              "edit_scope": {}
-            },
             "customer": {
               "edit": [],
               "view": [
@@ -61769,11 +63428,59 @@
               "delete": true,
               "edit_scope": {}
             },
-            "support": {
+            "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -63080,6 +64787,10 @@
             {
               "label": "planned",
               "value": "planned"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -63800,6 +65511,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -64722,6 +66493,10 @@
             {
               "label": "transferred",
               "value": "transferred"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -65940,28 +67715,6 @@
               "delete": true,
               "edit_scope": {}
             },
-            "warehouse": {
-              "edit": [
-                "status"
-              ],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
-            "production": {
-              "edit": [],
-              "view": [
-                "@all"
-              ],
-              "scope": {},
-              "create": false,
-              "delete": false,
-              "edit_scope": {}
-            },
             "manufacturer": {
               "edit": [],
               "view": [
@@ -65989,9 +67742,59 @@
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
               "delete": false,
               "edit_scope": {}
             }
@@ -67269,6 +69072,10 @@
             {
               "label": "planned",
               "value": "planned"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -67971,6 +69778,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -68811,6 +70678,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -69256,6 +71127,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -69828,6 +71759,10 @@
             {
               "label": "open",
               "value": "open"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -70578,11 +72513,11 @@
               "delete": true,
               "edit_scope": {}
             },
-            "warehouse": {
-              "edit": [
+            "accounting": {
+              "view": [
                 "@all"
               ],
-              "view": [
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -70590,13 +72525,51 @@
               "delete": false,
               "edit_scope": {}
             },
-            "accounting": {
+            "sales": {
               "view": [
                 "@all"
               ],
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
               "delete": false,
               "edit_scope": {}
             }
@@ -71524,6 +73497,10 @@
             {
               "label": "planned",
               "value": "planned"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -72164,6 +74141,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -73056,6 +75093,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -73821,6 +75862,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -74658,6 +76759,10 @@
             {
               "label": "Retired",
               "value": "retired"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -75211,6 +77316,56 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -75909,6 +78064,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -76650,6 +78809,66 @@
               "create": true,
               "delete": true,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -77196,6 +79415,10 @@
             {
               "label": "pending",
               "value": "pending"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -77630,6 +79853,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -78432,6 +80715,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -78909,6 +81196,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -79485,6 +81832,10 @@
             {
               "label": "Scrapped",
               "value": "scrapped"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -80580,6 +82931,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -81045,6 +83400,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -81717,6 +84132,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -82758,6 +85177,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ]
         },
@@ -83117,6 +85540,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -83629,6 +86112,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -83988,6 +86475,58 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -84535,6 +87074,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -84919,6 +87462,58 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -85519,6 +88114,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -85892,6 +88491,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -86652,6 +89311,10 @@
             {
               "label": "received",
               "value": "received"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "channel": [
@@ -87107,6 +89770,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -87651,6 +90374,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -88552,14 +91279,62 @@
               "edit_scope": {}
             },
             "accounting": {
-              "edit": [
-                "@accounting_edit"
-              ],
               "view": [
                 "@all"
               ],
+              "edit": [
+                "@all"
+              ],
               "scope": {},
-              "create": false,
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
               "delete": false,
               "edit_scope": {}
             }
@@ -89412,6 +92187,10 @@
             {
               "label": "Canceled",
               "value": "canceled"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -89922,11 +92701,59 @@
               "delete": true,
               "edit_scope": {}
             },
-            "warehouse": {
+            "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -90462,6 +93289,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -91408,6 +94239,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "scope": [
@@ -92185,11 +95020,59 @@
               "delete": true,
               "edit_scope": {}
             },
-            "production": {
+            "accounting": {
+              "view": [
+                "@all"
+              ],
               "edit": [
                 "@all"
               ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
               "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
                 "@all"
               ],
               "scope": {},
@@ -93459,6 +96342,10 @@
             {
               "label": "complete",
               "value": "complete"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -94197,6 +97084,66 @@
               "scope": {},
               "create": true,
               "delete": true,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
               "edit_scope": {}
             }
           },
@@ -95024,6 +97971,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -98517,6 +101468,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ]
         },
@@ -98846,6 +101801,56 @@
               "scope": {},
               "create": true,
               "delete": true
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           }
         },
@@ -99446,6 +102451,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ]
         },
@@ -101120,6 +104129,66 @@
               "scope": {},
               "create": true,
               "delete": true
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           }
         },
@@ -101709,6 +104778,10 @@
             {
               "label": "Archived",
               "value": "archived"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
