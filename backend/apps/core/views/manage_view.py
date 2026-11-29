@@ -59,12 +59,13 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime, timedelta, timezone as dt_tz
 from decimal import Decimal
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from rest_framework import status
 from rest_framework.views import APIView
 
 from apps.core.permissions import IsStaffRole
+from apps.core.services.access import ACCOUNTING_ROLES, EMPLOYEE_ROLES
 from common.api_responses import api_response
 
 logger = logging.getLogger(__name__)
@@ -965,6 +966,54 @@ _ACTION_DISPATCH = {
     ),
 }
 
+# ---------------------------------------------------------------------------
+# Who may run an action, by role (security audit H1 step one, Bill 2026-11-29).
+#
+# `_manage` handlers take no Actor, so the door's gates never apply to them; this table is the
+# gate. Step one covers money and journals only: "accounts read everyone, edit only accounting,
+# admin+", everyone meaning the employees. Every other action stays open to the staff roles, so
+# people can do their job without being made admin. The full per-action table (plan step 9)
+# extends _ACTION_ROLES; an action not in it keeps the staff-role gate alone.
+#
+# The role read is the login's own (access.own_role), never an act-as role: an agent acting as
+# accounting does not move money.
+# ---------------------------------------------------------------------------
+#: Actions that move money or write journals: admin, accounting and superuser.
+ACCOUNTS_WRITE_ACTIONS = frozenset({
+    "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
+    "unapply_cash_application", "transfer_credit",
+    "journalize_selected", "force_to_balance",
+    "run_eom_close", "reopen_period",
+    "approve_small_sting", "reject_small_sting",
+    "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
+    "acknowledge_credit_override",
+})
+
+#: Actions that read accounts (receivables, payables, journals, cash, commissions): employees.
+ACCOUNTS_READ_ACTIONS = frozenset({
+    "get_collections_dashboard", "get_customer_health", "get_receivable_aging",
+    "get_aged_payables", "get_cash_conversion", "get_cash_forecast", "get_budget_vs_actual",
+    "get_accounting_dashboard", "get_journal_exceptions", "get_eom_status",
+    "get_commission_report", "get_rebate_summary", "check_credit_limit",
+})
+
+_ACTION_ROLES = {
+    **{name: ACCOUNTING_ROLES for name in ACCOUNTS_WRITE_ACTIONS},
+    **{name: EMPLOYEE_ROLES for name in ACCOUNTS_READ_ACTIONS},
+}
+
+
+def _role_refusal(action_name: str, role) -> Optional[str]:
+    """Why this role may not run the action, naming who may; None when it may."""
+    allowed = _ACTION_ROLES.get(action_name)
+    if allowed is None or role in allowed:
+        return None
+    who = ', '.join(r for r in allowed if r != 'superuser')
+    kind = 'moves money or writes journals' if allowed is ACCOUNTING_ROLES else 'reads the accounts'
+    return (f"'{action_name}' {kind}: it is for {who} (and superuser). "
+            f"Your role is {role or 'none'}; ask an admin if your job needs it.")
+
+
 # Actions that require staff/superuser — commission data is internal-only
 _STAFF_ONLY_ACTIONS = {
     "populate_commission",
@@ -1001,6 +1050,18 @@ class ManageWcapiView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 message="missing 'action' field",
                 error={"code": "missing_action"},
+            )
+
+        # Money and journals go by role (H1 step one): the login's own role, not act-as.
+        from apps.core.services.access import own_role
+        refusal = _role_refusal(action_name, own_role(getattr(request, 'user', None)))
+        if refusal:
+            return api_response(
+                success=False,
+                status_code=status.HTTP_403_FORBIDDEN,
+                message=refusal,
+                error={"code": "role_required",
+                       "details": {"action": action_name, "roles": list(_ACTION_ROLES[action_name])}},
             )
 
         # Commission and admin tools: Django staff or superuser on top of a staff role
