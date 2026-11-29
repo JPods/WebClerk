@@ -116,3 +116,29 @@ def test_conform_roster_lists_by_default_and_rewrites_with_apply(capsys):
 
     call_command('conform_roster')
     assert '0 roster(s) to rewrite, 1 left alone' in capsys.readouterr().out
+
+
+def test_conform_roster_gives_the_action_definition_the_new_roster_leaves():
+    from apps.core.management.commands.conform_roster import conformed_access
+    old = {'sets': {'all': ['assigned_to.email', 'assigned_to.id', 'assigned_to.name', 'status']},
+           'roles': {'buyer': {'view': ['assigned_to.name', 'priority'], 'edit': ['priority']},
+                     'admin': {'view': ['@all'], 'edit': ['@all']}}}
+    new = conformed_access(old)
+    assert new['sets']['all'] == ['assigned_to.email', 'assigned_to.id', 'assigned_to.ida', 'assigned_to.attention', 'status']
+    assert new['roles']['buyer'] == {'view': ['assigned_to.attention', 'priority'], 'edit': ['priority']}
+    assert new['roles']['admin'] == {'view': ['@all'], 'edit': ['@all']}
+    assert conformed_access(new) == new                                  # a second pass changes nothing
+    assert old['sets']['all'][2] == 'assigned_to.name'                   # the input is not changed
+
+
+@pytest.mark.parametrize('bundle', ['init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'])
+def test_the_shipped_action_definition_lists_attention_and_ida_and_not_name(bundle):
+    import json
+    from pathlib import Path
+    from django.conf import settings as dj
+    shipped = json.loads((Path(dj.BASE_DIR) / bundle).read_text())
+    action = next(s for s in shipped['settings'] if s.get('ida') == 'wc-model-action')
+    for name, leaves in action['config']['access']['sets'].items():
+        roster = {leaf for leaf in leaves if leaf.startswith('assigned_to.')}
+        assert roster == {'assigned_to.attention', 'assigned_to.email', 'assigned_to.id', 'assigned_to.ida',
+                          'assigned_to.org_id', 'assigned_to.role'}, name
