@@ -11,7 +11,7 @@
  *   4. Reconcile — physical count vs system, variance adjustments
  *
  * Receiving at the dock is one command (Bill, 2026-11-11, readme 108: saving a receipt receives):
- *   POST /wcapi/purchase/<id>/convert/ {to: 'receipt', lines: [{line_id, qty}]} saves the receipt
+ *   POST /wcapi/purchase/<id>/to_receipt/ {lines: [{line_id, qty}]} saves the receipt
  *   — only the lines affected, each at the qty entered, at the PO line's cost — and that save
  *   puts the goods on the shelf in the default warehouse, each layer born at the receipt's cost.
  *   More than is left is taken and flagged to Alice.
@@ -313,11 +313,10 @@ function ReceiveTab() {
     const results: string[] = [];
     let hasError = false;
 
-    // The goods are here: the convert saves the receipt for the lines affected, and that save
+    // The goods are here: purchase~to_receipt saves the receipt for the lines affected, and that save
     // moves on_po -> on_hand and on_rc and creates each layer at the receipt's cost.
     try {
-      const res = await apiClient.post(`/wcapi/purchase/${selectedPO.id}/convert/`, {
-        to: "receipt",
+      const res = await apiClient.post(`/wcapi/purchase/${selectedPO.id}/to_receipt/`, {
         lines: linesToReceive.map((line) => ({
           line_id: line.id,
           qty: receiveQtys[line.id] || 0,

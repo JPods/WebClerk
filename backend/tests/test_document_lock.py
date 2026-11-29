@@ -92,7 +92,7 @@ def test_a_locked_documents_lines_are_not_written(people, order):
 def test_commands_are_refused_but_unlock(people, order):
     _lock(people['admin'], order)
     with pytest.raises(Refused) as refused:
-        run_command(people['admin'], 'convert', 'order', order.pk, {'to': 'invoice'})
+        run_command(people['admin'], 'to_invoice', 'order', order.pk, {})
     assert refused.value.code == 'document_locked'
 
 

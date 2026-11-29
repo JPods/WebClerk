@@ -31,7 +31,7 @@ urlpatterns = [
     # DRF router URLs for CRUD operations
     path('', include(router.urls)),
 
-    # Conversion is a command: POST /wcapi/<source>/<id>/convert/ {to} (services/convert).
+    # A document from a document is a command: POST /wcapi/<source>/<id>/to_<target>/ (services/convert).
 
     # Transfer operations
     path('transfers/validate/', validate_transfer, name='validate_transfer'),

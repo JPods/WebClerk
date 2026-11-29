@@ -44,7 +44,7 @@ def _receive(item, qty, unit):
     po = Purchase.objects.create(vendor_id=_complete_vendor().pk, terms='N30')
     pol = PurchaseLine.objects.create(purchase=po, item={'item_id': item.pk, 'description': item.name},
                                       quantity={'active': qty, 'staged': qty}, cost={'unit': unit, 'precision': 2})
-    out = _run('convert', 'purchase', po.pk, {'to': 'receipt', 'lines': [{'line_id': pol.pk}]})
+    out = _run('to_receipt', 'purchase', po.pk, {'lines': [{'line_id': pol.pk}]})
     return Receipt.objects.get(pk=out['receipt_id'])     # saving it received the goods (R1)
 
 

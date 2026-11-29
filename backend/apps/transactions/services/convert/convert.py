@@ -6,7 +6,7 @@ Document Conversion Chain — the fundamental commerce workflow.
     Quote → Invoice (over-the-counter, skip order)
 
 The one conversion engine (Bill, 2026-09-24: convert is a command,
-``POST /wcapi/<source>/<id>/convert/`` {to, line_ids?, vendor_id?, contact_id?}). There were
+``POST /wcapi/<source>/<id>/to_<target>/`` {line_ids?, vendor_id?, contact_id?}). There were
 four: this one, the endpoint wrappers (transfer_*), convert_engine.execute_transfer (lines
 written outside the door) and transaction_flow.order_to_purchase (a raw copy). Plan: Allie
 readmes/assessments/2026-09-24-one-route-per-verb.md §14, §14a.
@@ -482,7 +482,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
 
 
 def convert_command(ctx) -> Dict[str, Any]:
-    """POST /wcapi/<source>/<id>/convert/ {to, lines?: [{line_id, qty?}], vendor_id?, contact_id?}.
+    """POST /wcapi/<source>/<id>/to_<target>/ {lines?: [{line_id, qty?}], vendor_id?, contact_id?}.
 
     ``lines`` names the source lines affected (Bill, 2026-09-27); the target is saved with
     exactly those. Without it, the target is saved with everything the source has left
@@ -497,7 +497,7 @@ def convert_command(ctx) -> Dict[str, Any]:
     missing = validate_status.incomplete(ctx.obj, ctx.model_key, needs=needs) if needs else []
     if missing:   # a money step: the source is complete or it stays as it is (the team, 2026-11-06)
         raise Refused(409, "incomplete_document",
-                      validate_status.incomplete_coaching(ctx.model_key, f"convert to {to}", missing, needs),
+                      validate_status.incomplete_coaching(ctx.model_key, f"{ctx.model_key}~to_{to}", missing, needs),
                       {"missing": missing})
     named = ctx.data.get("lines")
     line_ids, take = None, None
@@ -649,7 +649,23 @@ def get_conversion_history(
 # ---------------------------------------------------------------------------
 
 
+def _to(target: str):
+    """The base of <source>~to_<target>: the pair is the verb, so the body names no 'to'."""
+    def base(ctx) -> Dict[str, Any]:
+        sent = (ctx.data or {}).get("to")
+        if sent and str(sent).lower() != target:
+            raise _refuse("to_mismatch", f"{ctx.model_key}~to_{target} makes a {target}; leave 'to' out "
+                                         f"(it said {sent!r}).")
+        ctx.data = {**(ctx.data or {}), "to": target}
+        return convert_command(ctx)
+    article = "an" if target[:1] in "aeiou" else "a"
+    base.__doc__ = (f"Make {article} {target} from this document, with the lines it names or all it has left.")
+    return base
+
+
 def register() -> None:
+    """Each PAIRS row is a verb: <source>~to_<target> (Bill, 2026-11-29). A pair not in PAIRS has no
+    command; the door refuses it naming the pairs the source has."""
     from apps.core.services.verbs import register_command
-    for source in {s for s, _t in PAIRS}:
-        register_command(source, "convert", convert_command)
+    for source, target in PAIRS:
+        register_command(source, f"to_{target}", _to(target))

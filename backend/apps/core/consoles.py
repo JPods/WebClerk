@@ -439,7 +439,7 @@ def get_first_sale_scenario() -> Dict[str, Any]:
                 'The 6 the order gave back return to the quote: its line shows 6 remaining.\n\n'
                 'Watch the left panel — quantities will change.'
             ),
-            'action': 'convert_to_order',
+            'action': 'to_order',
             'model': 'order',
             'qty': 9,
             'expected_quantity_change': {
@@ -658,7 +658,7 @@ def get_defaults_walk_scenario() -> Dict[str, Any]:
                 '• Source: the quote\'s source_name\n\n'
                 'Leave the invoice as it is for now — it is born planned.'
             ),
-            'action': 'convert_to_invoice',
+            'action': 'to_invoice',
             'model': 'invoice',
             'expected_fields': {
                 'price_level': 'wholesale',

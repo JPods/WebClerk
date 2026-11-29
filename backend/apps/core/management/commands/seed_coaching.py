@@ -155,7 +155,7 @@ COACHING = {
         'actions': {
             'create': 'Select customer, add line items. Each line needs an item and quantity.',
             'pick': 'Click Reports (🖨) → Pick/Pull Request for warehouse picking list.',
-            'convert': 'To invoice: use the order-to-invoice conversion flow.',
+            'to_invoice': 'order~to_invoice makes the invoice from what the order has left.',
         },
         'warnings': ['Changing an order after pick lists are printed can cause fulfillment errors.'],
         'code_examples': [
@@ -188,7 +188,7 @@ COACHING = {
         },
         'actions': {
             'create': 'Select customer, add line items with items, quantities, and pricing.',
-            'convert': 'If customer accepts, convert quote to order.',
+            'to_order': 'If the customer accepts, quote~to_order makes the order.',
             'print': 'Reports (🖨) → Quote/Quote for professional printable format.',
         },
         'warnings': [],

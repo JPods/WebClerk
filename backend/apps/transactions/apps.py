@@ -41,7 +41,7 @@ class TransactionsConfig(AppConfig):
         from .services import order_commands
         order_commands.register()
 
-        # Convert: one engine, a command on its source (services/convert/convert.py).
+        # to_<model>: one engine, one verb per pair on its source (services/convert/convert.py PAIRS).
         from .services.convert import convert
         convert.register()
 

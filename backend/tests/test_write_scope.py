@@ -199,7 +199,7 @@ def test_a_rep_converts_their_quote_and_the_order_keeps_what_they_cannot_type(wo
     QuoteLine.objects.create(quote=quote, status='OPEN', item={"id_num": 1},
                              quantity={"active": 2}, price={"amount": 1})
 
-    result = verbs.run_command(world['jane'], 'convert', 'quote', quote.pk, {'to': 'order'})
+    result = verbs.run_command(world['jane'], 'to_order', 'quote', quote.pk, {})
     order = Order.objects.get(pk=result['order_id'])
     assert (order.parent_model, order.parent_id) == ('quote', quote.pk)
     assert (order.finance or {}).get('tax', {}).get('rate') == 6.0
@@ -214,5 +214,5 @@ def test_a_rep_cannot_convert_another_reps_quote(world):
                                  rep_id=world['other'].pk, terms='N30')
     QuoteLine.objects.create(quote=quote, status='OPEN', quantity={"active": 1})
     with pytest.raises(Refused) as refused:
-        verbs.run_command(world['jane'], 'convert', 'quote', quote.pk, {'to': 'order'})
+        verbs.run_command(world['jane'], 'to_order', 'quote', quote.pk, {})
     assert refused.value.status in (403, 404)

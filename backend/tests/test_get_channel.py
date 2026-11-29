@@ -79,7 +79,7 @@ def test_action_cannot_reach_a_record_its_caller_cannot_read(db):
     portal = Contact.objects.create(email='portal@example.com', role='customer')
     client = APIClient()
     client.force_authenticate(user=portal)
-    response = client.post(f'/wcapi/quote/{quote.pk}/convert/', {'to': 'order'}, format='json')
+    response = client.post(f'/wcapi/quote/{quote.pk}/to_order/', {}, format='json')
     assert response.status_code == 403
     assert 'command_not_permitted' in str(response.content)
 

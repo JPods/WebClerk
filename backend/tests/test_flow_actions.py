@@ -47,7 +47,7 @@ def test_quote_to_order_action(django_user_model):
     QuoteLine.objects.create(quote=quote, status='OPEN',
                                 item={"id_num": 1}, quantity={"active": 1}, price={"amount": 1})
 
-    resp = client.post(f'/wcapi/quote/{quote.pk}/convert/', {'to': 'order'}, format='json')
+    resp = client.post(f'/wcapi/quote/{quote.pk}/to_order/', {}, format='json')
     assert resp.status_code == 200, resp.content  # type: ignore[attr-defined]
     result = resp.json()['data']['result']
     assert Order.objects.get(pk=result['order_id']).parent_id == quote.pk
@@ -66,7 +66,7 @@ def test_order_to_invoice_action(django_user_model):
     OrderLine.objects.create(order=so, status='OPEN', quantity={"active": 1},
                                   price={"amount": 2}, cost={"extended": 1})
 
-    resp = client.post(f'/wcapi/order/{so.pk}/convert/', {'to': 'invoice'}, format='json')
+    resp = client.post(f'/wcapi/order/{so.pk}/to_invoice/', {}, format='json')
     assert resp.status_code == 200, resp.content  # type: ignore[attr-defined]
     result = resp.json()['data']['result']
     assert 'invoice_id' in result and result['lines_saved'] == 1
@@ -87,8 +87,8 @@ def test_receive_purchase_action(django_user_model):
         item={"item_id": item.id}, quantity={"active": 2, "staged": 2}, cost={"unit": 12.34}
     )
 
-    payload = {"to": "receipt", "lines": [{"line_id": pol.id, "qty": "2.0"}]}
-    resp = client.post(f'/wcapi/purchase/{po.pk}/convert/', payload, format='json')
+    payload = {"lines": [{"line_id": pol.id, "qty": "2.0"}]}
+    resp = client.post(f'/wcapi/purchase/{po.pk}/to_receipt/', payload, format='json')
     assert resp.status_code == 200, resp.content  # type: ignore[attr-defined]
     result = resp.json()['data']['result']
     # Saved with its lines (every conversion is, Bill 2026-11-08).

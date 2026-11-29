@@ -29,7 +29,7 @@ Actions:
   Totals Recalculation:
     recalculate_totals         — recompute header totals from all lines
     recalculate_line           — save one line and recompute its document's totals
-  Document Conversion Chain (converting is POST /wcapi/<source>/<id>/convert/ {to}):
+  Document Conversion Chain (POST /wcapi/<source>/<id>/to_<target>/: quote~to_order and the rest):
     get_conversion_history         — trace parent/child chain for a transaction
   Shipping / Packing Workflow:
     generate_pick_list             — pick list with bin locations for an order

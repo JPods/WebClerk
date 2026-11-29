@@ -45,7 +45,7 @@ def _who(record, moment):
 
 @pytest.mark.django_db
 def test_a_convert_names_the_person_on_the_new_document_and_its_lines(person):
-    result = run_command(Actor(user=person), 'convert', 'quote', _quote().pk, {'to': 'order'})
+    result = run_command(Actor(user=person), 'to_order', 'quote', _quote().pk, {})
     order = Order.objects.get(pk=result['order_id'])
     assert _who(order, 'created') == person.pk
     assert _who(order, 'modified') == person.pk

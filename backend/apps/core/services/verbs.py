@@ -58,7 +58,7 @@ def _command(verb: str):
 
 
 #: The closed list. The commands join as their base services are built: pay, refund and
-#: receive (cash), convert (documents), allocate and release (items) are; recalc, run,
+#: receive (cash), to_<model> (documents), allocate and release (items) are; recalc, run,
 #: export and import are to come. There is no reserve (Bill: no reservation at this time)
 #: and no adjust (an adjustment is a workorder, saved like any document).
 VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
@@ -69,7 +69,13 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'pay': _command('pay'),
     'refund': _command('refund'),
     'receive': _command('receive'),
-    'convert': _command('convert'),
+    # to_<model>: the one way a document is made from a document (Bill, 2026-11-29), each pair a
+    # row in the registry (transactions/services/convert/convert.py PAIRS): quote~to_order,
+    # quote~to_invoice, order~to_invoice, order~to_purchase, purchase~to_receipt.
+    'to_order': _command('to_order'),
+    'to_invoice': _command('to_invoice'),
+    'to_purchase': _command('to_purchase'),
+    'to_receipt': _command('to_receipt'),
     'allocate': _command('allocate'),
     'unallocate': _command('unallocate'),
     'apply_balance': _command('apply_balance'),
@@ -139,8 +145,17 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
     from apps.core.services.unit_of_work import flush, unit_of_work
     spec = COMMANDS.get((model_key, verb))
     if spec is None:
+        commands = sorted(v for m, v in COMMANDS if m == model_key)
+        if verb.startswith('to_'):
+            made = [c for c in commands if c.startswith('to_')]
+            a = lambda word: f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"  # noqa: E731
+            raise Refused(404, 'unknown_pair',
+                          f'{a(model_key).capitalize()} is not made into {a(verb[3:])}. '
+                          + (f'{a(model_key).capitalize()} becomes: ' + ', '.join(f'{model_key}~{c}' for c in made) + '.'
+                             if made else f'Nothing is made from {a(model_key)}.'),
+                          {'pairs': [f'{model_key}~{c}' for c in made]})
         raise Refused(404, 'unknown_command', f'{model_key} has no command {verb!r}.',
-                      {'commands': sorted(v for m, v in COMMANDS if m == model_key)})
+                      {'commands': commands})
     if actor.kind == 'public' and not spec['public']:
         raise Refused(401, 'authentication_required', 'Sign in to do that.', verb)
     from apps.core.services import access

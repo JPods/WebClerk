@@ -66,6 +66,6 @@ def test_a_negative_receipt_line_is_refused():
     # The refusal is the layer's, raw; nothing moves.
     from django.core.exceptions import ValidationError
     with pytest.raises(ValidationError, match='would create a layer holding -3'):
-        _run('convert', 'purchase', po.pk, {'to': 'receipt'})
+        _run('to_receipt', 'purchase', po.pk, {})
     item.refresh_from_db()
     assert item.quantity['on_hand'] == 5
