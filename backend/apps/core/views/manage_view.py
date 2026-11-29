@@ -696,12 +696,10 @@ def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
 #: means the param itself names the model (close_transaction's model_name). A create also needs
 #: the role's create right on the model (DOOR_CREATES).
 DOOR_TARGETS = {
-    "complete_order": [('order', 'order_id', True)],
     "spawn_workorder": [('order', 'order_id', True)],
     "record_production_action": [('order', 'order_id', True)],
     "generate_pick_list": [('order', 'order_id', True)],
     "confirm_pack": [('order', 'order_id', True)],
-    "ship_order": [('order', 'order_id', True)],
     "fulfill_backorder": [('action', 'action_id', True)],
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
     "assign_serial_on_ship": [('serial', 'serial_id', True), ('invoice', 'invoice_id', False)],
@@ -878,7 +876,8 @@ _ACTION_DISPATCH = {
     # ── Order Production (GAP-01) ──
     "spawn_workorder": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['spawn_workorder']).spawn_workorder(p['order_id']),
     "record_production_action": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['record_production_action']).record_production_action(p['order_id'], p['action_text'], p.get('assigned_to')),
-    "complete_order": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['complete_order']).complete_order(p['order_id']),
+    # Thin callers of the door commands order~complete and order~ship (services/order_commands.py).
+    "complete_order": lambda p: _door_command(p, 'complete', 'order', p['order_id'], {}),
     # ── Backorder Management (GAP-04) ──
     "get_open_backorders": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['get_open_backorders']).get_open_backorders(p.get('item_id')),
     "fulfill_backorder": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['fulfill_backorder']).fulfill_backorder(p['action_id'], p['qty_fulfilled']),
@@ -963,7 +962,8 @@ _ACTION_DISPATCH = {
     # ── Shipping / Packing Workflow ──
     "generate_pick_list": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['generate_pick_list']).generate_pick_list(p['order_id']),
     "confirm_pack": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['confirm_pack']).confirm_pack(p['order_id'], p['packed_lines']),
-    "ship_order": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['ship_order']).ship_order(p['order_id'], p.get('shipping_data', {}), p.get('contact_id'), actor=_acting_actor(p)),
+    "ship_order": lambda p: _door_command(p, 'ship', 'order', p['order_id'],
+                                          {k: p[k] for k in ('shipping_data', 'contact_id') if k in p}),
     "get_shipment_status": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['get_shipment_status']).get_shipment_status(p['order_id']),
     # ── Carrier API (rates, labels, tracking) ──
     "get_shipping_rates": lambda p: _carrier_action('get_rates', p),

@@ -37,6 +37,10 @@ class TransactionsConfig(AppConfig):
         from .services import landed_spread
         landed_spread.register()
 
+        # order~complete and order~ship, the first operations writes made door commands (2026-11-29).
+        from .services import order_commands
+        order_commands.register()
+
         # Convert: one engine, a command on its source (services/convert/convert.py).
         from .services.convert import convert
         convert.register()

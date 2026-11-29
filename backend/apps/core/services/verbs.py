@@ -84,7 +84,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'spread': _command('spread'),               # a receipt's charges onto its lines (landed_spread.py)
     'unjournalize': _command('unjournalize'),   # kept, and glaring (Bill, 2026-09-26; §16d)
     'expand': _command('expand'),               # a build line's BOM into lines (workorder plan)
-    'complete': _command('complete'),           # a build moves its stock, all or nothing
+    'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
+                                                # nothing; an order closes, its lines done (order_commands.py)
+    'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)
     'unlock': _command('unlock'),               # an admin or superuser lifts it
     'totals': _command('totals'),               # what a document's unsaved edits will total; writes nothing
@@ -177,6 +179,14 @@ def _command_record(actor: Actor, model_key: str, record_id, admitted: bool = Fa
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted',
                           f'Your role may not change {model_key} records.', model_key)
+        # The edit scope holds for a command as for a save: wide visibility, narrow edit.
+        from apps.core.services.role_filter import get_edit_filters
+        edit_filters = get_edit_filters(actor, model_key)
+        if edit_filters:
+            from django.db.models import Q
+            if not model_cls.objects.filter(pk=record_id).filter(Q(**edit_filters)).exists():
+                raise Refused(403, 'edit_filter_denied', f'You can only change {model_key} records assigned to you.',
+                              model_key)
     obj = model_cls.objects.select_for_update().filter(pk=record_id).first()
     if obj is None:
         raise Refused(404, 'not_found', 'Record not found', 'Record not found')
