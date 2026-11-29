@@ -56,9 +56,12 @@ def test_a_staff_role_reaches_manage():
     assert response.status_code != 403, response.content
 
 
-def test_commission_tools_still_need_django_staff():
-    """The inner tier stands: a staff role without is_staff cannot run commission tools."""
+def test_commission_tools_go_by_role_not_the_staff_flag():
+    """The is_staff tier is gone (row 9, 2026-11-29): is_staff sets a security level, not authority
+    (Bill, 2026-09-23). The commission report is an accounts read: employees, not a rep."""
+    response = _call(_client('rep', is_staff=True), 'post', '/wcapi/_manage/',
+                     {'action': 'get_commission_report', 'params': {}})
+    assert response.status_code == 403 and 'role_required' in str(response.content)
     response = _call(_client('sales'), 'post', '/wcapi/_manage/',
                      {'action': 'get_commission_report', 'params': {}})
-    assert response.status_code == 403
-    assert 'staff_required' in str(response.content)
+    assert 'role_required' not in str(response.content)

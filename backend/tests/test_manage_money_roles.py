@@ -84,7 +84,7 @@ def test_act_as_does_not_lend_an_agent_the_money_role():
     assert _refused_by_role(response)
 
 
-@pytest.mark.parametrize('action', ['get_report_registry', 'get_sales_dashboard', 'get_open_backorders'])
+@pytest.mark.parametrize('action', ['get_report_registry', 'get_shipping_rates', 'get_open_backorders'])
 def test_actions_outside_money_stay_open_to_a_rep(action):
     assert not _refused_by_role(_post(_client('rep'), action))
 

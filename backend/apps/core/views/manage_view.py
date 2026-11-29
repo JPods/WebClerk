@@ -65,7 +65,8 @@ from rest_framework import status
 from rest_framework.views import APIView
 
 from apps.core.permissions import IsStaffRole
-from apps.core.services.access import ACCOUNTING_ROLES, CONNECTION_CONSOLE_ROLES, EMPLOYEE_ROLES
+from apps.core.services.access import (ACCOUNTING_ROLES, CONNECTION_CONSOLE_ROLES, EMPLOYEE_ROLES,
+                                       OPERATIONS_ROLES)
 from common.api_responses import api_response
 
 logger = logging.getLogger(__name__)
@@ -971,17 +972,24 @@ _ACTION_DISPATCH = {
 }
 
 # ---------------------------------------------------------------------------
-# Who may run an action, by role (security audit H1 step one, Bill 2026-11-29).
+# Who may run an action, by role (security audit H1; step one and the full table, row 9,
+# Bill 2026-11-29 and the lead's rulings of the same day).
 #
-# `_manage` handlers take no Actor, so the door's gates never apply to them; this table is the
-# gate. Step one covers money and journals only: "accounts read everyone, edit only accounting,
-# admin+", everyone meaning the employees. Every other action stays open to the staff roles, so
-# people can do their job without being made admin. The full per-action table (plan step 9)
-# extends _ACTION_ROLES; an action not in it keeps the staff-role gate alone.
+# `_manage` handlers did not take an Actor, so the door's gates never applied to them; this table
+# is the gate. Bill's rule: people must be able to do their job, so an action is restricted only
+# where a reason was found, and every action not named below stays open to the staff roles
+# (IsStaffRole). Each group is one named constant, so a ruling changes one line.
 #
 # The role read is the login's own (access.own_role), never an act-as role: an agent acting as
-# accounting does not move money.
+# accounting does not move money. A refusal names the roles that may.
 # ---------------------------------------------------------------------------
+#: Who sends paid carrier requests (buy or void postage): the people who ship.
+CARRIER_ROLES = ('superuser', 'admin', 'warehouse', 'sales', 'support')
+#: Who sends one email to many: admin, sales, support.
+BULK_EMAIL_ROLES = ('superuser', 'admin', 'sales', 'support')
+#: Admin authority: superuser or a login whose own role is admin.
+ADMIN_ROLES = ('superuser', 'admin')
+
 #: Actions that move money or write journals: admin, accounting and superuser.
 ACCOUNTS_WRITE_ACTIONS = frozenset({
     "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
@@ -1006,12 +1014,70 @@ EMPLOYEE_DECISION_ACTIONS = frozenset({
     "acknowledge_credit_override",
 })
 
-_ACTION_ROLES = {
-    **{name: ACCOUNTING_ROLES for name in ACCOUNTS_WRITE_ACTIONS},
-    **{name: EMPLOYEE_ROLES for name in ACCOUNTS_READ_ACTIONS | EMPLOYEE_DECISION_ACTIONS},
-    # Bundles are read by employees; Connections stay admin's (Bill, 2026-11-29).
-    "get_connection_console": CONNECTION_CONSOLE_ROLES,
-}
+#: Reports over every customer, vendor or user, with no row scope (ruling 1): employees, no rep.
+#: A rep's door scope is their own customers; these return everyone's.
+ALL_RECORD_REPORT_ACTIONS = frozenset({
+    "get_sales_by_customer_month", "get_sales_by_customer_year", "get_sales_by_manufacturer_month",
+    "get_summary_by_period", "get_sales_pipeline", "get_sales_dashboard", "get_customer_summary",
+    "get_rep_summary", "find_serials_by_customer", "get_vendor_summary", "get_all_vendor_scores",
+    "compute_vendor_scorecard", "get_purchasing_dashboard", "get_map_violations_report",
+    "get_inventory_usage_by_month", "get_inventory_yearly_summary", "analyze_user_patterns",
+    "get_all_user_patterns", "analyze_search_patterns", "get_pending_summary", "get_dbsr_health",
+    "get_email_health", "execute_report", "export_report",
+})
+
+#: The whole address book as vCards (ruling 2): employees.
+CONTACT_EXPORT_ACTIONS = frozenset({"export_vcard", "export_vcards"})
+
+#: Operations writes — inventory, fulfillment, production, serials, pricing a document (ruling 3):
+#: employees plus agent, no rep. Each also writes through the door as the person acting.
+OPERATIONS_WRITE_ACTIONS = frozenset({
+    "complete_order", "fulfill_backorder", "generate_pick_list", "confirm_pack", "ship_order",
+    "allocate_inventory", "release_allocation", "create_serial_on_receive", "assign_serial_on_ship",
+    "return_serial", "spawn_workorder", "record_production_action", "close_transaction",
+    "create_draft_purchase", "update_vendor_scorecard", "recalculate_totals", "recalculate_line",
+    "apply_line_pricing", "lifecycle_record", "clone_record", "reassign_project",
+})
+
+#: Carrier requests that spend money (ruling 4).
+CARRIER_SPEND_ACTIONS = frozenset({"create_carrier_shipment", "cancel_carrier_shipment"})
+
+#: Email to one person (ruling 5): employees.
+EMAIL_ACTIONS = frozenset({"send_email"})
+#: Email to many (ruling 5).
+BULK_EMAIL_ACTIONS = frozenset({"bulk_send"})
+
+#: Answering and grading support questions, and Alice's observations (rulings 6, 7): employees
+#: plus agent.
+SUPPORT_WORK_ACTIONS = frozenset({
+    "answer_support_qa", "score_support_qa", "escalate_support_qa", "save_alice_observation",
+})
+
+#: System tools, and changes others live with that cannot be taken back: admin.
+ADMIN_ACTIONS = frozenset({
+    "run_admin_tool", "flush_frontend", "scan_code_standards", "scan_changed_files",
+    "get_migration_report", "merge_records", "journal_dedup_delete", "approve_field_change",
+    "promote_search_preset", "post_qa_to_wchq", "generate_kanban_projects",
+})
+
+#: (actions, roles, what the refusal calls them) — the one table the gate and its words read.
+_ACTION_GROUPS = (
+    (ACCOUNTS_WRITE_ACTIONS, ACCOUNTING_ROLES, 'moves money or writes journals'),
+    (ACCOUNTS_READ_ACTIONS, EMPLOYEE_ROLES, 'reads the accounts'),
+    (EMPLOYEE_DECISION_ACTIONS, EMPLOYEE_ROLES, 'is a company decision'),
+    (frozenset({"get_connection_console"}), CONNECTION_CONSOLE_ROLES, 'is the Connection Console, for employees'),
+    (ALL_RECORD_REPORT_ACTIONS, EMPLOYEE_ROLES, "reports on every customer's or vendor's records"),
+    (CONTACT_EXPORT_ACTIONS, EMPLOYEE_ROLES, 'exports the address book'),
+    (OPERATIONS_WRITE_ACTIONS, OPERATIONS_ROLES, 'is operations work'),
+    (CARRIER_SPEND_ACTIONS, CARRIER_ROLES, 'buys or voids postage'),
+    (EMAIL_ACTIONS, EMPLOYEE_ROLES, 'sends email for the company'),
+    (BULK_EMAIL_ACTIONS, BULK_EMAIL_ROLES, 'sends email to many people'),
+    (SUPPORT_WORK_ACTIONS, OPERATIONS_ROLES, 'is support work'),
+    (ADMIN_ACTIONS, ADMIN_ROLES, 'is an admin tool'),
+)
+
+_ACTION_ROLES = {name: roles for actions, roles, _kind in _ACTION_GROUPS for name in actions}
+_ACTION_KIND = {name: kind for actions, _roles, kind in _ACTION_GROUPS for name in actions}
 
 
 def _role_refusal(action_name: str, role) -> Optional[str]:
@@ -1020,23 +1086,10 @@ def _role_refusal(action_name: str, role) -> Optional[str]:
     if allowed is None or role in allowed:
         return None
     who = ', '.join(r for r in allowed if r != 'superuser')
-    kind = ('moves money or writes journals' if allowed is ACCOUNTING_ROLES
-            else 'is a company decision' if action_name in EMPLOYEE_DECISION_ACTIONS
-            else 'is the Connection Console, for employees' if action_name == 'get_connection_console'
-            else 'reads the accounts')
-    return (f"'{action_name}' {kind}: it is for {who} (and superuser). "
+    return (f"'{action_name}' {_ACTION_KIND[action_name]}: it is for {who} (and superuser). "
             f"Your role is {role or 'none'}; ask an admin if your job needs it.")
 
 
-# Actions that require staff/superuser — commission data is internal-only
-_STAFF_ONLY_ACTIONS = {
-    "populate_commission",
-    "accrue_commission",
-    "get_commission_report",
-    "run_admin_tool",
-    "reassign_project",
-    "flush_frontend",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -1077,17 +1130,6 @@ class ManageWcapiView(APIView):
                 error={"code": "role_required",
                        "details": {"action": action_name, "roles": list(_ACTION_ROLES[action_name])}},
             )
-
-        # Commission and admin tools: Django staff or superuser on top of a staff role
-        if action_name in _STAFF_ONLY_ACTIONS:
-            user = getattr(request, 'user', None)
-            if not user or not (user.is_staff or user.is_superuser):
-                return api_response(
-                    success=False,
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    message="staff access required",
-                    error={"code": "staff_required", "details": {"action": action_name}},
-                )
 
         handler = _ACTION_DISPATCH.get(action_name)
         if handler is None:
