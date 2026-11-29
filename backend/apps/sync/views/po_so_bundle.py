@@ -39,39 +39,24 @@ def _refuse(code: str, message: str, status_code=status.HTTP_403_FORBIDDEN) -> R
 
 
 def _send_refusal(request, purchase_id: int, connection_id: int):
-    """Why this login may not send the purchase over the Connection; None when it may.
+    """Why this login may not send the purchase; None when it may.
 
-    Security audit H5 (2026-11-29): any login could push any purchase to any partner. Now the
-    door decides: the purchase must be one the login sees (visible_queryset) and may edit (a
-    role whose purchase block edits, and its edit_scope). The Connection is the purchase
-    vendor's own (its scope names that vendor), or the sender is an admin.
+    Admin and superuser only, over every Connection (Bill, 2026-11-29: "Let's make sending a
+    connection admin only for now ... Once people are used to our connection process, we may
+    expand access"). Any login could send any purchase before (security audit H5). Everyone
+    else sees what was sent in the Connection Console.
     """
-    from django.db.models import Q
     from apps.core.services import access
     from apps.core.services.door import Actor
-    from apps.core.services.record_serialize import visible_queryset
-    from apps.core.services.role_filter import get_allowed_fields, get_edit_filters
 
     actor = Actor.from_request(request)
-    _model, rows = visible_queryset('purchase', actor=actor)
-    purchase = rows.filter(pk=purchase_id).first()
-    if purchase is None:
+    if not access.is_admin(actor):
+        return _refuse('admin_required',
+                       'An admin sends a purchase to a vendor. Ask an admin to send it; the '
+                       'Connection Console shows what was sent and what came back.')
+    from apps.transactions.models import Purchase as _Purchase
+    if not _Purchase.objects.filter(pk=purchase_id).exists():
         return _refuse('not_found', f'Purchase #{purchase_id} not found.', status.HTTP_404_NOT_FOUND)
-    if not get_allowed_fields(actor, 'purchase', mode='edit'):
-        return _refuse('purchase_edit_required',
-                       'Sending a purchase to a vendor is for those who edit purchases; '
-                       f'your role ({actor.role or "none"}) does not.')
-    edit_filters = get_edit_filters(actor, 'purchase')
-    if edit_filters and not rows.filter(pk=purchase_id).filter(Q(**edit_filters)).exists():
-        return _refuse('edit_filter_denied', 'You can only send purchases you may edit.')
-    if access.is_admin(actor):
-        return None
-    connection = Connection.objects.filter(pk=connection_id).first()
-    scope = connection.scope if connection is not None and isinstance(connection.scope, dict) else {}
-    if purchase.vendor_id is None or purchase.vendor_id not in (scope.get('vendor') or []):
-        return _refuse('connection_admin_required',
-                       f'Connection #{connection_id} does not speak for this purchase\'s vendor. '
-                       'Send it over the vendor\'s own Connection, or ask an admin.')
     return None
 
 

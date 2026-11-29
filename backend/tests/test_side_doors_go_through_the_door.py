@@ -113,28 +113,24 @@ def test_a_customer_cannot_send_a_purchase():
     assert Bundle.objects.count() == bundles
 
 
-def test_a_role_that_cannot_edit_purchases_cannot_send_one():
+@pytest.mark.parametrize('role', ['production', 'sales', 'accounting', 'support', 'agent'])
+def test_only_an_admin_sends_a_purchase(role):
+    """Bill, 2026-11-29: "make sending a connection admin only for now" — any Connection, even
+    the vendor's own, and even for a role that edits purchases."""
+    po, conn, vendor = _purchase_and_connection(scope={})
+    conn.scope = {'vendor': [vendor.pk]}
+    conn.save()
+    _grant('purchase', role, {'view': ['id', 'status', 'vendor_id', 'ida'], 'edit': ['status'], 'scope': {}})
+    response, post = _send(_client(role, is_staff=True), po, conn)
+    assert response.status_code == 403 and not post.called, response.content
+    body = str(response.content)
+    assert 'admin' in body and 'Connection Console' in body
+
+
+def test_a_superuser_sends():
     po, conn, _ = _purchase_and_connection()
-    _grant('purchase', 'support', {'view': ['id', 'status', 'vendor_id'], 'edit': [], 'scope': {}})
-    response, post = _send(_client('support'), po, conn)
-    assert response.status_code == 403 and not post.called
-
-
-def test_a_purchaser_sends_only_over_the_vendors_own_connection():
-    """A purchase editor may send over a Connection that speaks for the purchase's vendor;
-    any other Connection is the admin's to choose."""
-    po, other_conn, vendor = _purchase_and_connection(scope={})
-    _grant('purchase', 'production', {'view': ['id', 'status', 'vendor_id', 'ida'],
-                                      'edit': ['status'], 'scope': {}})
-    response, post = _send(_client('production'), po, other_conn)
-    assert response.status_code == 403 and not post.called
-    assert 'admin' in str(response.content)
-
-    other_conn.scope = {'vendor': [vendor.pk]}
-    other_conn.save()
-    response, post = _send(_client('production'), po, other_conn)
-    assert response.status_code == 201, response.content
-    assert post.called
+    response, post = _send(_client('user', is_superuser=True), po, conn)
+    assert response.status_code == 201 and post.called, response.content
 
 
 def test_an_admin_sends_over_any_connection():
