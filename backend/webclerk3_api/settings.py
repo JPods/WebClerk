@@ -280,6 +280,11 @@ WC_INSTANCE_UUID = config('WC_INSTANCE_UUID', default='')
 # WC_HQ support link — works when the database is damaged.
 WCHQ_URL = config('WCHQ_URL', default='https://webclerk.com')
 WCHQ_API_KEY = config('WCHQ_API_KEY', default='')
+# The WC_HQ security advisory (apps/core/services/security_advisory.py). An instance checks HQ's
+# advisory once WCHQ_ADVISORY_PUBLIC_KEY is set. Only WC_HQ sets WCHQ_ADVISORY_FILE: the signed
+# envelope it serves at /wcapi/get/bundle_security_advisory.json. Both empty: nothing is asked, nothing is served.
+WCHQ_ADVISORY_PUBLIC_KEY = config('WCHQ_ADVISORY_PUBLIC_KEY', default='')
+WCHQ_ADVISORY_FILE = config('WCHQ_ADVISORY_FILE', default='')
 # Every instance has three agent logins (role 'agent'); manage.py sync_agent_logins applies them.
 # Athena (security) is mute toward WC_HQ unless there is an attack or an active
 # wchq-conn-upstream Connection (apps/sync/services/connections.wchq_speak).
@@ -816,6 +821,11 @@ CELERY_BEAT_SCHEDULE = {
     'alice-flagged-delete-daily': {
         'task': 'apps.ai_assistant.tasks.flagged_delete_task',
         'schedule': crontab(hour=1, minute=40),
+    },
+    # Athena's security check, then Alice's Action to the admin when it fails (Bill, 2026-11-29).
+    'athena-security-check-daily': {
+        'task': 'apps.ai_assistant.tasks.security_check_task',
+        'schedule': crontab(hour=2, minute=10),
     },
 
     # ── Data backup (daily 3 AM) ────────────────────────────────────

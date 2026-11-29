@@ -671,3 +671,15 @@ def flagged_delete_task():
     from apps.core.services import flagged_delete
     return flagged_delete.tell_admin()
 
+
+@shared_task
+def security_check_task():
+    """Daily at 02:10: Athena's security check (packages against the lock, the scanners, platform
+    settings, public routes, the WC_HQ advisory), then Alice keeps one Action open to the system
+    administrator while it fails (apps/core/services/security_check.py)."""
+    from apps.core.services import security_check
+    result = security_check.run()
+    action_id = security_check.tell_admin(result)
+    return {'verdict': result['verdict'], 'digest': result['digest'], 'action': action_id,
+            'codes': [f['code'] for f in result['findings']]}
+

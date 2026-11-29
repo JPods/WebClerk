@@ -24,7 +24,7 @@ from apps.core.services.door import Actor
 from django.db.models import Q
 
 
-CHECKS = ('django', 'guest', 'rbac', 'connections', 'debug')
+CHECKS = ('django', 'guest', 'rbac', 'connections', 'debug', 'standing')
 
 
 class Command(BaseCommand):
@@ -35,9 +35,19 @@ class Command(BaseCommand):
             '--check', type=str, default='all',
             help=f'Specific check to run: {", ".join(CHECKS)}, or "all"',
         )
+        parser.add_argument('--no-scan', action='store_true',
+                            help='Skip pip-audit and npm audit (they need the network and take a minute).')
+        parser.add_argument('--tell-admin', action='store_true',
+                            help="Open, update or close Alice's Action to the system administrator from the standing check.")
+        parser.add_argument('--json', action='store_true', help='Print the standing check result as JSON and nothing else.')
 
     def handle(self, *args, **options):
         check = options['check']
+        if options['json']:
+            from apps.core.services import security_check
+            import json as _json
+            self.stdout.write(_json.dumps(security_check.run(scan=not options['no_scan']), indent=2))
+            return
         passed = 0
         failed = 0
         warnings = 0
@@ -66,6 +76,10 @@ class Command(BaseCommand):
             p, f, w = self._check_connections()
             passed += p; failed += f; warnings += w
 
+        if check in ('all', 'standing'):
+            p, f, w = self._check_standing(scan=not options['no_scan'], tell=options['tell_admin'])
+            passed += p; failed += f; warnings += w
+
         # Summary
         self.stdout.write(f"\n{'─' * 60}")
         self.stdout.write(
@@ -85,6 +99,28 @@ class Command(BaseCommand):
 
     def _warn(self, msg):
         self.stdout.write(self.style.WARNING(f"  ⚠ {msg}"))
+
+    def _check_standing(self, scan=True, tell=False):
+        """Athena's standing check (apps/core/services/security_check.py): packages against the
+        lock, the scanners, the database role, agent logins, public routes, the WC_HQ advisory.
+        The same check runs daily at 02:10 and Alice tells the admin when it fails."""
+        from apps.core.services import security_check
+        self.stdout.write("\n[Standing check: packages, platform, doors, advisory]")
+        result = security_check.run(scan=scan)
+        passed = failed = warnings = 0
+        for f in result['findings']:
+            line = f"{f['message']}" + (f"  -> {f['fix']}" if f['fix'] else '')
+            if f['severity'] in security_check.FAILING:
+                self._fail(line); failed += 1
+            else:
+                self._warn(f"[{f['severity']}] {line}"); warnings += 1
+        if not failed:
+            self._pass(f"standing check {result['verdict']} (lock {result['lock_sha256'][:12]}, digest {result['digest'][:12]})")
+            passed += 1
+        if tell:
+            action_id = security_check.tell_admin(result)
+            self.stdout.write(f"  Action to the system administrator: {action_id or 'none open'}")
+        return passed, failed, warnings
 
     def _check_debug(self):
         """Verify DEBUG is not True on a production hostname."""

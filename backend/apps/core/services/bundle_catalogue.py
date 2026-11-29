@@ -228,6 +228,13 @@ class BundleSpec:
         self.description = description
 
 
+def pack_security_advisory() -> dict | None:
+    """WC_HQ's signed security advisory (apps/core/services/security_advisory.py), or None when
+    this installation publishes none."""
+    from apps.core.services import security_advisory
+    return security_advisory.served()
+
+
 CATALOGUE: dict[str, BundleSpec] = {
     'gls': BundleSpec(
         'gls', pack_gls, _has_gls,
@@ -241,6 +248,9 @@ CATALOGUE: dict[str, BundleSpec] = {
     'init': BundleSpec(
         'init', pack_init, lambda: _has_settings() and _has_reports(),
         'everything a new database starts from'),
+    'security_advisory': BundleSpec(
+        'security_advisory', pack_security_advisory, lambda: pack_security_advisory() is not None,
+        'which releases are current, signed by WC_HQ'),
 }
 
 # A definition set an installation can ask about -> the bundle that carries it.

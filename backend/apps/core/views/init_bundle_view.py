@@ -71,14 +71,19 @@ class NamedBundleView(View):
             )
 
         try:
-            payload = spec.pack() if _is_hq() else self._from_shipped_file(spec)
+            if name == 'security_advisory':
+                # Not in the shipped file: only an installation that publishes one serves it.
+                payload = spec.pack()
+            else:
+                payload = spec.pack() if _is_hq() else self._from_shipped_file(spec)
         except Exception as exc:
             logger.exception('[INIT_BUNDLE] could not pack bundle "%s"', name)
             return JsonResponse({'error': f'Failed to pack bundle: {exc}'}, status=500)
 
         if payload is None:
             return JsonResponse(
-                {'error': 'init-bundle.json not found — run pack_init_bundle first'},
+                {'error': f'Bundle "{name}" is not published here.' if name == 'security_advisory'
+                          else 'init-bundle.json not found — run pack_init_bundle first'},
                 status=404,
             )
 
