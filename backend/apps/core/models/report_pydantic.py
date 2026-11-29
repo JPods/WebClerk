@@ -5,7 +5,7 @@ Inherits standard bases. Add model-specific fields only.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
@@ -75,6 +75,37 @@ class LibraryOriginal(BaseModel):
         extra = 'forbid'
 
 
+class ReportLog(BaseModel):
+    """How many recent uses the report keeps on metadata.used (Bill, 2026-11-29). Any value is
+    taken here so ReportBehaviour can refuse a wrong one with coaching (0..200, default 20)."""
+    count: Any = None
+
+    class Config:
+        extra = 'forbid'
+
+
+class ReportUseWho(BaseModel):
+    id: Optional[int] = None
+    name: str = ''
+
+    class Config:
+        extra = 'forbid'
+
+
+class ReportUse(BaseModel):
+    """One recent use, newest first on metadata.used; written by services/report_use.py only."""
+    id: Optional[int] = None          # the record printed, when it was one record
+    ida: Optional[str] = None
+    who: ReportUseWho = Field(default_factory=ReportUseWho)
+    when: int = 0                     # UTC epoch ms
+    count: int = 0
+    model: str = ''
+    output: str = ''
+
+    class Config:
+        extra = 'forbid'
+
+
 class ReportConfig(ConfigBase):
     """Extended config for Report records.
 
@@ -131,6 +162,9 @@ class ReportConfig(ConfigBase):
     # -- hooks (Report.save gate + report_hooks.validate_hooks own the shape) --
     hooks: Optional[dict] = None
 
+    # -- the record of use (services/report_use.py) --
+    log: Optional[ReportLog] = None
+
     # -- parade + library --
     parade_feedback: Optional[ParadeFeedback] = None
     library_original: Optional[LibraryOriginal] = None
@@ -139,7 +173,8 @@ class ReportConfig(ConfigBase):
 # -- .metadata (inherits MetadataBase) --------------------------------------
 
 class ReportMetadata(MetadataBase):
-    pass
+    #: Recent uses, newest first: a figure the server keeps (save.SERVER_KEPT_LEAVES).
+    used: list[ReportUse] = Field(default_factory=list)
 
 
 # -- .prefs (inherits RecordPrefsBase) --------------------------------------

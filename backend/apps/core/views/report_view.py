@@ -108,10 +108,7 @@ class ReportDownloadView(APIView):
                     error={"code": "no_sample_data"},
                 )
 
-        # Track usage — increment count on the Report record
-        if not use_sample:
-            self._track_usage(report_name, model_name, request.user)
-
+        from apps.core.services import report_use
         try:
             from apps.core.services.render_report import render_report
             result = render_report(
@@ -119,20 +116,36 @@ class ReportDownloadView(APIView):
                 sample_data=sample_data,
             )
         except ValueError as e:
+            if not use_sample:
+                report_use.record(report_use.report_named(report_name, model_name), request.user,
+                                  output=fmt, model=model_name, ids=[record_id] if record_id else [],
+                                  filters=filters, ok=False, reason=str(e), key=report_name)
             return api_response(
                 success=False,
                 status_code=404,
                 message=str(e),
                 error={"code": "report_not_found"},
             )
-        except Exception:
+        except Exception as e:
             logger.exception("Report rendering failed: %s / %s", report_name, model_name)
+            if not use_sample:
+                report_use.record(report_use.report_named(report_name, model_name), request.user,
+                                  output=fmt, model=model_name, ids=[record_id] if record_id else [],
+                                  filters=filters, ok=False, reason=f'render failed: {type(e).__name__}',
+                                  key=report_name)
             return api_response(
                 success=False,
                 status_code=500,
                 message="Report rendering failed",
                 error={"code": "render_error"},
             )
+
+        # The record of use (services/report_use.py); sample data is not records and is not counted.
+        if not use_sample:
+            used = result.get("used") or {}
+            report_use.record(used.get("report"), request.user, output=fmt, model=used.get("model", model_name),
+                              count=used.get("count", 0), ids=used.get("ids", []), filters=filters,
+                              key=report_name)
 
         if fmt == "html":
             response = HttpResponse(result["html"], content_type="text/html")
@@ -144,56 +157,3 @@ class ReportDownloadView(APIView):
         response["Content-Disposition"] = f'inline; filename="{result["filename"]}"'
         response["X-Report-Pages"] = str(result.get("pages", 0))
         return response
-
-    @staticmethod
-    def _track_usage(report_name: str, model_name: str, user) -> None:
-        """Increment usage count on the Report record.
-
-        Stored in metadata.flow:
-            use_count:      total times this report has been generated
-            last_used_utc:  ISO timestamp of last use
-            used_by:        list of recent user IDs (last 20, deduplicated)
-            first_used_utc: ISO timestamp of first use
-
-        Alice uses this data to coach:
-            - Reports never used → candidates for deactivation
-            - Reports used heavily → protect from accidental deletion
-            - Reports used by one person only → may be too specialized
-            - Two reports with identical use patterns → may be duplicates
-        """
-        from datetime import datetime, timezone
-        try:
-            from apps.core.models import Report
-            report = Report.objects.filter(
-                name=report_name,
-                target_model=model_name,
-                is_active=True,
-                ).first()
-            if not report:
-                return
-
-            meta = report.metadata or {}
-            flow = meta.get('flow', {}) or {}
-
-            now = datetime.now(timezone.utc).isoformat()
-            use_count = (flow.get('use_count') or 0) + 1
-            first_used = flow.get('first_used_utc') or now
-
-            # Track last 20 unique users
-            used_by = flow.get('used_by') or []
-            user_id = getattr(user, 'id', None)
-            if user_id and user_id not in used_by:
-                used_by.append(user_id)
-            used_by = used_by[-20:]  # keep last 20
-
-            flow['use_count'] = use_count
-            flow['last_used_utc'] = now
-            flow['first_used_utc'] = first_used
-            flow['used_by'] = used_by
-
-            meta['flow'] = flow
-            report.metadata = meta
-            report.save(update_fields=['metadata', 'dt_modified'])
-        except Exception:
-            # Never break report generation for a tracking failure
-            pass

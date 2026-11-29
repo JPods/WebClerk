@@ -151,6 +151,23 @@ class LogBehaviour(ModelBehaviour):
         clear_mark(ctx.obj)
 
 
+class ReportBehaviour(ModelBehaviour):
+    """A report keeps config.log.count recent uses on metadata.used (services/report_use.py):
+    a whole number 0..200, refused with coaching otherwise (Bill, 2026-11-29: "Perhaps we allow
+    the users to set a report.config.log.count"). The stack itself no save changes
+    (save.SERVER_KEPT_LEAVES)."""
+
+    def before_save(self, ctx: HookContext) -> None:
+        from apps.core.services.door import Refused
+        from apps.core.services.report_use import count_refusal
+        config = ctx.obj.config if isinstance(ctx.obj.config, dict) else {}
+        log = config.get('log')
+        value = log.get('count') if isinstance(log, dict) else None
+        refusal = count_refusal(value)
+        if refusal:
+            raise Refused(400, 'log_count', refusal, {'field': 'config.log.count', 'value': value})
+
+
 class ActionBehaviour(ModelBehaviour):
     """An action links to whoever filed it and to the documents named in its
     ``_attachments`` signal, schedules from its parents, and pushes its children when its
@@ -320,6 +337,7 @@ def _link_action_attachments(obj, pending) -> Optional[str]:
 def _register_defaults() -> None:
     register('setting', SettingBehaviour())
     register('log', LogBehaviour())
+    register('report', ReportBehaviour())
     register('action', ActionBehaviour())
     for comm in ('email', 'address', 'domain'):
         register(comm, CommunicationBehaviour())

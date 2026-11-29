@@ -457,18 +457,64 @@ def _get_report_registry(params: Dict[str, Any]) -> Dict[str, Any]:
     return list_executable_reports()
 
 
+def _recorded_run(params: Dict[str, Any], output: str, run) -> Dict[str, Any]:
+    """Run a registry report and record the run (services/report_use.py): who, when, how many
+    rows; a failure is recorded with its reason and raised as before."""
+    from apps.core.models import Contact
+    from apps.core.services import report_use
+    key = str(params.get('report_key') or '').strip()
+    user = Contact.objects.filter(pk=params.get('_acting_user_id')).first()
+    report = report_use.report_named(key) if key else None
+    asked = params.get('report_params')
+    try:
+        result = run(params)
+    except Exception as e:
+        report_use.record(report, user, output=output, filters=asked, ok=False,
+                          reason=str(e) or type(e).__name__, key=key)
+        raise
+    body = result.get('result', result) if isinstance(result, dict) else {}
+    rows = body.get('rows') if isinstance(body, dict) else None
+    count = result.get('row_count') if isinstance(result, dict) and 'row_count' in result else (
+        len(rows) if isinstance(rows, list) else 0)
+    report_use.record(report, user, output=output, model=getattr(report, 'target_model', '') or '',
+                      count=int(count or 0), filters=asked, key=key)
+    return result
+
+
 def _execute_report(params: Dict[str, Any]) -> Dict[str, Any]:
     """Execute a report by key via the registry."""
     from apps.core.services.report_registry import execute_report
 
-    return execute_report(params)
+    return _recorded_run(params, 'execute', execute_report)
 
 
 def _export_report(params: Dict[str, Any]) -> Dict[str, Any]:
     """Export report output as JSON."""
     from apps.core.services.report_registry import export_report
 
-    return export_report(params)
+    return _recorded_run(params, 'export', export_report)
+
+
+def _log_report_print(params: Dict[str, Any]) -> Dict[str, Any]:
+    """A document printed in the browser (TransactionPrint, UniversalPrint), which the server never
+    renders: the browser says which report, model and records; the login says who.
+
+    Params: report_id (the print layout's Report, optional), report (its name, when no id),
+    model, record_id or ids, count (default: one per id).
+    """
+    from apps.core.models import Contact, Report
+    from apps.core.services import report_use
+    user = Contact.objects.filter(pk=params.get('_acting_user_id')).first()
+    report = Report.objects.filter(pk=params['report_id']).first() if params.get('report_id') else None
+    ids = params.get('ids') or ([params['record_id']] if params.get('record_id') else [])
+    try:
+        ids = [int(i) for i in ids]
+    except (TypeError, ValueError):
+        raise ValueError('ids and record_id are record ids')
+    count = int(params.get('count') or len(ids))
+    report_use.record(report, user, output='print', model=str(params.get('model') or ''), count=count,
+                      ids=ids, key=str(params.get('report') or ''))
+    return {'logged': True, 'count': count}
 
 
 def _get_orphan_counts(params: dict) -> dict:
@@ -827,6 +873,7 @@ _ACTION_DISPATCH = {
     "get_inventory_yearly_summary": _get_inventory_yearly_summary,
     "get_report_registry": _get_report_registry,
     "execute_report": _execute_report,
+    "log_report_print": _log_report_print,
     "export_report": _export_report,
     # ── Order Production (GAP-01) ──
     "spawn_workorder": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['spawn_workorder']).spawn_workorder(p['order_id']),

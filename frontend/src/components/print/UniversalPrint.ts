@@ -8,6 +8,7 @@
  * Users tweak field mappings in the DataBrowser Setting editor.
  */
 import { formatDt } from '@/utils/fieldFormatters';
+import { manageAction } from '@/api/wcapi';
 import { SHIPPED_FORMATTING, documentFormatting, money, number, type Formatting } from '@/utils/formatting';
 import type {
   PrintLayout, PrintField,
@@ -485,14 +486,28 @@ export function generatePrintHtml(
 // Main export — opens print popup
 // ---------------------------------------------------------------------------
 
+/** Tell the server a document was printed here (Bill, 2026-11-29: "log every report printed, when,
+ *  by who"). The server never renders a browser print, so the browser says which report, model and
+ *  records; the server takes who from the login. Never blocks the print. */
+export function logReportPrint(report: { id?: number; name?: string } | undefined, model: string, data: any): void {
+  const rows: any[] = Array.isArray(data?.rows) ? data.rows : [data];
+  const ids = rows.map((r) => Number(r?.id)).filter((n) => Number.isFinite(n) && n > 0);
+  manageAction('log_report_print', {
+    ...(report?.id ? { report_id: report.id } : {}), report: report?.name || '', model,
+    ids, count: rows.length,
+  }).catch(() => { /* a print is never refused for its own record */ });
+}
+
 export async function openUniversalPrint(
   data: any,
   companyInfo: any,
   layout: PrintLayout,
-  options?: { autoprint?: boolean; reportConfig?: Record<string, unknown>; formatting?: Formatting },
+  options?: { autoprint?: boolean; reportConfig?: Record<string, unknown>; formatting?: Formatting;
+              report?: { id?: number; name?: string } },
 ): Promise<void> {
   const w = window.open('', '_blank', 'width=850,height=1000');
   if (!w) return;
+  logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, data);
 
   // The form hands its formatting along; a dialog with only the record resolves it here.
   const fmt = options?.formatting ?? (layout.model && !Array.isArray(data?.rows)

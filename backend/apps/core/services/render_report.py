@@ -1379,6 +1379,16 @@ def render_report(
             "filters": filters or {},
         }
 
+    # What was printed, for the record of use (report_use.py): one record or a list.
+    if record_id and sample_data is None:
+        printed_ids, printed_count = [record_id], 1
+    elif sample_data is None and isinstance(data.get("records"), list):
+        printed_ids = [r.get("id") if isinstance(r, dict) else getattr(r, "pk", None) for r in data["records"]]
+        printed_ids, printed_count = [i for i in printed_ids if i is not None], len(data["records"])
+    else:
+        printed_ids, printed_count = [], 0
+    used = {"report": report_def, "model": effective_model, "count": printed_count, "ids": printed_ids}
+
     # 3) Render HTML
     #    If the report has user-authored content, render it according to editor_type
     editor_type = getattr(report_def, 'editor_type', 'plain') or 'plain'
@@ -1393,7 +1403,7 @@ def render_report(
         html = _template_generic(data, company, report_name)
 
     if fmt == "html":
-        return {"html": html, "filename": _make_filename(report_name, record_id, "html"), "pages": 0}
+        return {"html": html, "filename": _make_filename(report_name, record_id, "html"), "pages": 0, "used": used}
 
     # 4) Convert to PDF
     doc = weasyprint.HTML(string=html).render()
@@ -1406,6 +1416,7 @@ def render_report(
         "pdf_bytes": pdf_bytes,
         "filename": filename,
         "pages": page_count,
+        "used": used,
     }
 
 

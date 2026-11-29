@@ -5,7 +5,7 @@ import { formatDt } from '@/utils/fieldFormatters';
 import { formatCurrency } from '@/utils/stringUtils';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
-import { esc } from '@/components/print/UniversalPrint';
+import { esc, logReportPrint } from '@/components/print/UniversalPrint';
 
 /**
  * Open a print-ready window rendering any transaction as clean HTML.
@@ -27,6 +27,7 @@ export async function openPrintWindow(
 ): Promise<void> {
   const w = window.open('', '_blank', 'width=800,height=1000');
   if (!w) return;
+  logReportPrint({ name: `${modelName} print` }, modelName, data);
   w.document.write('<html><body><p>Loading...</p></body></html>');
   // Resolve conditions text from Setting by id
   let conditionsText = '';

@@ -68,51 +68,26 @@ class GlExportView(APIView):
                 error={'code': 'unknown_format', 'available': list(REPORT_NAME_MAP.keys())},
             )
 
+        from apps.core.services import report_use
+        report = report_use.report_named(report_name, 'gl_journal')
+        asked = {'period': period, 'division': division}
         try:
             content, filename, content_type = gl_export(period, adapter, division)
-        except Exception:
+        except Exception as e:
             logger.exception("GL export failed: %s / %s", report_name, period)
+            report_use.record(report, request.user, output='export', model='gl_journal', filters=asked,
+                              ok=False, reason=f'export failed: {type(e).__name__}', key=report_name)
             return api_response(
                 success=False, status_code=500,
                 message="GL export failed",
                 error={'code': 'export_error'},
             )
 
-        # Track usage on the Report record
-        self._track_usage(report_name, request.user)
+        # The record of use (services/report_use.py): who exported which period.
+        rows = content.count(b'\n' if isinstance(content, bytes) else '\n')
+        report_use.record(report, request.user, output='export', model='gl_journal',
+                          count=max(rows - 1, 0), filters=asked, key=report_name)
 
         response = HttpResponse(content, content_type=content_type)
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
-
-    @staticmethod
-    def _track_usage(report_name: str, user) -> None:
-        """Increment usage count on the Report record."""
-        from datetime import datetime, timezone
-        try:
-            from apps.core.models import Report
-            report = Report.objects.filter(
-                name=report_name, target_model='gl_journal',
-                is_active=True, ).first()
-            if not report:
-                return
-
-            meta = report.metadata or {}
-            flow = meta.get('flow', {}) or {}
-
-            now = datetime.now(timezone.utc).isoformat()
-            flow['use_count'] = (flow.get('use_count') or 0) + 1
-            flow['last_used_utc'] = now
-            flow.setdefault('first_used_utc', now)
-
-            used_by = flow.get('used_by') or []
-            user_id = getattr(user, 'id', None)
-            if user_id and user_id not in used_by:
-                used_by.append(user_id)
-            flow['used_by'] = used_by[-20:]
-
-            meta['flow'] = flow
-            report.metadata = meta
-            report.save(update_fields=['metadata', 'dt_modified'])
-        except Exception:
-            pass

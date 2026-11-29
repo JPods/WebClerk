@@ -311,7 +311,7 @@ const ReportsDialog: React.FC<Props> = ({
         const layout = form || await fetchPrintLayout(model);
         const hasDataTable = layout?.sections?.some((s: any) => s.type === 'data_table');
 
-        const printOpts = { reportConfig: report.config || {} };
+        const printOpts = { reportConfig: report.config || {}, report: { id: report.id, name: report.name } };
 
         if (hasDataTable && listRecords?.length) {
           // List report — pass current list records as rows

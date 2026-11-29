@@ -25,6 +25,7 @@ import { fetchPrintLayout } from '../../hooks/usePrintLayout';
 import QueryBuilderPanel from '../../components/common/QueryBuilderPanel';
 import { useItemImagePopup } from '@/components/common/ItemImagePopup';
 import { TouchBar, TOUCH_MODELS } from './TouchBar';
+import ReportUses from './ReportUses';
 import { MatchCandidatesPanel } from './MatchCandidatesPanel';
 import { GroupedDetailFields } from './GroupedDetailFields';
 import { JsonSchemaTree } from '../../components/widgets/JsonSchemaTree';
@@ -1122,6 +1123,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
             {/* SpawnLinks removed — replaced by + link tab in standard panels */}
 
             {/* Related models render as LinkedRecordsPanels via refs.links — no generic panel */}
+
+            {/* A report's recent uses, read-only (the server keeps metadata.used). */}
+            {db.selectedRecord && detailModel === 'report' && (
+              <ReportUses record={db.selectedRecord as Record<string, any>} />
+            )}
 
             {/* JSON envelope panel — tree editors for metadata, prefs, config, refs: part of the
                 detail (staff only); a form has its own json_tree. */}

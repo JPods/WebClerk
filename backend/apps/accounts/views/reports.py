@@ -52,6 +52,12 @@ class AgedReceivablesView(APIView):
             as_of_date=as_of,
             customer_ids=customer_ids,
         )
+        from apps.core.services import report_use
+        rows = next((report.get(k) for k in ('rows', 'customers', 'results') if isinstance(report, dict)
+                     and isinstance(report.get(k), list)), [])
+        report_use.record(report_use.report_named('aged_receivables'), request.user, output='report',
+                          model='customer', count=len(rows), ids=customer_ids or [],
+                          filters={'as_of': as_of_str, 'customer_id': customer_id}, key='aged_receivables')
         return Response(report)
 
 
@@ -85,4 +91,8 @@ class CustomerStatementView(APIView):
             )
 
         report = customer_statement(cid, as_of_date=as_of)
+        from apps.core.services import report_use
+        report_use.record(report_use.report_named('statement'), request.user, output='report',
+                          model='customer', count=1, ids=[cid], filters={'as_of': as_of_str},
+                          key='statement')
         return Response(report)

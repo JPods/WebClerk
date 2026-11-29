@@ -219,6 +219,8 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     # the payload or not." So it filters the input; it does not refuse the save.
     sent = data
     data, denied_fields = _enumerated_edit(actor, obj, model_key, data)
+    data, kept_denied = _strip_server_kept(obj, model_key, data)
+    denied_fields = list(denied_fields) + kept_denied
     if server_set_fields:
         data.update(server_set_fields)
     if denied_fields:
@@ -242,6 +244,38 @@ def _echoes_stored(obj, key: str, value) -> bool:
         return _same_as_stored(obj, key, value)
     except Exception:  # noqa: BLE001 — a field that cannot be compared is reported, not hidden
         return False
+
+
+#: Leaves the server keeps, which no save from a person changes, an admin's included: written
+#: only by their own service under a row lock (a campaign's tally is the field-level case). A
+#: payload that sends one has it dropped; a changed value is named in "Not saved".
+SERVER_KEPT_LEAVES = {
+    'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
+}
+
+
+def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
+    """(data without the server-kept leaves, the ones the payload tried to change)."""
+    paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
+    if not paths or not data:
+        return data, []
+    data = dict(data)
+    changed = []
+    for path in paths:
+        top, leaf = path.split('.', 1)
+        stored = (getattr(obj, top, None) or {}).get(leaf) if isinstance(getattr(obj, top, None), dict) else None
+        sent = None
+        if path in data:
+            sent = data.pop(path)
+        elif isinstance(data.get(top), dict) and leaf in data[top]:
+            branch = dict(data[top])
+            sent = branch.pop(leaf)
+            data[top] = branch
+        else:
+            continue
+        if sent != stored:
+            changed.append(path)
+    return data, changed
 
 
 def not_saved_message(actor: Actor, obj) -> Optional[str]:
