@@ -10,9 +10,13 @@ The core algorithm:
 Distance calculation uses the Haversine formula (accurate enough for
 1-10 mile radius — no need for PostGIS).
 """
+import ipaddress
 import logging
 import math
+import socket
 import time
+from typing import Optional
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import httpx
@@ -26,6 +30,30 @@ INSTANCE_TIMEOUT = 5
 # Miles to degrees (approximate at mid-latitudes)
 MILES_TO_DEG_LAT = 1 / 69.0
 MILES_TO_DEG_LNG_AT_40 = 1 / 54.6  # varies with latitude
+
+
+def target_refusal(url: str) -> Optional[str]:
+    """Why search must not fetch this store's api_url; None when it may (audit M1, 2026-11-29).
+
+    Search is public and fetches each store's api_url for an anonymous caller. Only https to a
+    named host whose every address is public: a store pointed at this machine, the local network
+    or a cloud metadata address would have this server read them for anyone who searched.
+    Redirects are not followed (query_instance_inventory), so a public host cannot send the
+    request inward afterwards. The address is checked when the request is made; a name that
+    resolves differently a moment later is the remaining gap, narrowed by the short timeout.
+    """
+    parts = urlsplit(url or '')
+    if parts.scheme != 'https' or not parts.hostname:
+        return 'only https to a named host'
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return 'host does not resolve'
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split('%')[0])
+        if not ip.is_global or ip.is_multicast:
+            return f'{parts.hostname} is a private or reserved address'
+    return None
 
 
 def haversine_miles(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -181,13 +209,18 @@ def query_instance_inventory(instance: dict, query: str) -> dict:
     api_url = instance['api_url'].rstrip('/')
     url = f"{api_url}/get/item_variant/"
 
+    refused = target_refusal(api_url)
+    if refused:
+        logger.warning("WebServing: not querying %s: %s", api_url, refused)
+        return {**instance, 'items': [], 'error': 'refused target'}
+
     headers = {'X-Forwarded-Proto': 'https'}
     token = instance.get('athena_token', '')
     if token:
         headers['Authorization'] = f'Athena {token}'
 
     try:
-        with httpx.Client(timeout=INSTANCE_TIMEOUT, follow_redirects=True) as client:
+        with httpx.Client(timeout=INSTANCE_TIMEOUT, follow_redirects=False) as client:
             resp = client.get(url, params={'search': query, 'limit': 20}, headers=headers)
             resp.raise_for_status()
             data = resp.json()

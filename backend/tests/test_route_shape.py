@@ -167,10 +167,7 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/sync/receive/',
     'wcapi/transfers/validate/',
     'wcapi/upload/',
-    'wcapi/webserving/heartbeat/',
-    'wcapi/webserving/register/',
     'wcapi/webserving/search/',
-    'wcapi/webserving/stats/',
 })
 
 
