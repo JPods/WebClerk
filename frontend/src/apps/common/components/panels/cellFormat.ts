@@ -127,20 +127,26 @@ const RIGHT = new Set(['currency', 'number', 'percent']);
 const CENTER = new Set(['date', 'datetime', 'timestamp', 'boolean']);
 const RIGHT_NAMES = /^(total|balance|amount|debit|credit|price|cost|qty|quantity|version|priority|sequence|difficulty|health_rating|security_level|line_number|count_accessed|percent_complete|burndown|linkage)$/;
 
+/** Branches whose leaves are numbers (price.retail, quantity.on_hand, totals.total). Money is
+ *  served as text ("14.95"), so the value alone does not say it is a number. */
+const NUMBER_BRANCHES = /^(price|cost|quantity|totals|tally)$/;
+const underNumbers = (field: string) => field.split('.').slice(0, -1).some((part) => NUMBER_BRANCHES.test(part));
+
 /** Where a column's values sit: numbers right, dates and flags centered, words left. */
 export function cellAlign(field: string, t: CellType & { align?: 'left' | 'right' | 'center' } = {}, sample?: unknown): 'left' | 'right' | 'center' {
   // A number is right-justified (Bill, 2026-11-28). A 'left' on a numeric column is the old
   // default the layout editor stamped on every column, not a choice: right and center are kept.
-  if (t.align && !(t.align === 'left' && typeof sample === 'number')) return t.align;
+  const isNumber = typeof sample === 'number' || underNumbers(field);
+  if (t.align && !(t.align === 'left' && isNumber)) return t.align;
   const type = t.type || t.format || guessType(field);
   if (type && RIGHT.has(type)) return 'right';
   if (type && CENTER.has(type)) return 'center';
-  if (type) return 'left';
+  if (type && !isNumber) return 'left';
   const leaf = (field.split('.').pop() || field).toLowerCase();
   if (leaf.startsWith('dt_') || leaf.includes('date')) return 'center';
   if (RIGHT_NAMES.test(leaf)) return 'right';
   if (/^is_/.test(leaf)) return 'center';
-  if (typeof sample === 'number') return 'right';
+  if (isNumber) return 'right';
   if (typeof sample === 'boolean') return 'center';
   return 'left';
 }

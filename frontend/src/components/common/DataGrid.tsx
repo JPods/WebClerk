@@ -684,7 +684,10 @@ export default function DataGrid(props: DataGridProps) {
   // --- The columns: one per field, formatted and aligned as in every list (cellFormat) ---
   const gridColumns = useMemo<DbColumnDef<any>[]>(() => columns.map((f) => {
     const rich = richColMap.get(f);
-    const sample = records.slice(0, 5).map((r) => r[f]).find((v) => v != null);
+    // A nested column (price.retail) is read down its path: r['price.retail'] is nothing, and
+    // without a sample a number was never seen as one and stayed left (Bill, 2026-11-28).
+    const at = (r: any) => (f in r ? r[f] : f.split('.').reduce((o: any, k: string) => o?.[k], r));
+    const sample = records.slice(0, 5).map(at).find((v) => v != null && v !== '');
     return {
       key: f,
       label: fieldSpecs[f]?.label || fieldBehaviors[f]?.label || fieldLabel(f),
