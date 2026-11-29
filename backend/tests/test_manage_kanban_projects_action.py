@@ -23,7 +23,7 @@ def _create_user(role: str = "support"):
 
 
 def test_generate_kanban_projects_snaps_to_wednesday(client):
-    user = _create_user("support")  # _manage is staff-only (Bill, 2026-09-28)
+    user = _create_user("admin")  # generate_kanban_projects is an admin tool (row 9, 2026-11-29)
     client.force_login(user)
 
     resp = client.post(

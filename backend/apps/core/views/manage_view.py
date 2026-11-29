@@ -636,6 +636,78 @@ def _get_bootstrap_dt(params):
     return {'dt_changed': 0}
 
 
+def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
+    """Run one of the door's own commands as the person acting (verbs.run_command): it checks the
+    record is theirs to see and their role edits the model, locks it, and runs its hooks."""
+    from apps.core.services.verbs import run_command
+    return run_command(_acting_actor(params), verb, model_key, int(record_id), payload)
+
+
+#: What each operations write changes, so the door can check it first (row 9, 2026-11-29):
+#: (model, the param naming the record, required). The record must be one the person acting sees
+#: and their role edits, within its edit scope, and is locked for the action. `None` as the model
+#: means the param itself names the model (close_transaction's model_name). A create also needs
+#: the role's create right on the model (DOOR_CREATES).
+DOOR_TARGETS = {
+    "complete_order": [('order', 'order_id', True)],
+    "spawn_workorder": [('order', 'order_id', True)],
+    "record_production_action": [('order', 'order_id', True)],
+    "generate_pick_list": [('order', 'order_id', True)],
+    "confirm_pack": [('order', 'order_id', True)],
+    "ship_order": [('order', 'order_id', True)],
+    "fulfill_backorder": [('action', 'action_id', True)],
+    "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
+    "assign_serial_on_ship": [('serial', 'serial_id', True), ('invoice', 'invoice_id', False)],
+    "return_serial": [('serial', 'serial_id', True)],
+    "update_vendor_scorecard": [('vendor', 'vendor_id', True)],
+    "create_draft_purchase": [('vendor', 'vendor_id', True)],
+    "recalculate_totals": [(None, 'transaction_id', True)],
+    "close_transaction": [(None, 'id', True)],
+    "clone_record": [(None, 'record_id', True)],
+}
+DOOR_CREATES = {
+    "create_draft_purchase": 'purchase',
+    "clone_record": None,            # the model it clones
+}
+
+
+def _door_gate(action_name: str, params: Dict[str, Any]) -> None:
+    """The door's record checks for an operations write, before its handler runs; raises Refused.
+    Locks the target rows: the caller holds the transaction."""
+    from django.db.models import Q
+    from apps.core.services.door import Refused, resolve_model
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.role_filter import can_create, get_edit_filters, get_user_filter_config
+    actor = _acting_actor(params)
+    for model_key, param, required in DOOR_TARGETS.get(action_name, ()):
+        record_id = params.get(param)
+        if record_id in (None, ''):
+            if required:
+                raise Refused(400, 'record_required', f'{action_name} needs {param}.', param)
+            continue
+        model_key = model_key or params.get('model_name')
+        try:
+            model_cls, model_key, _norm = resolve_model(model_key or '')
+        except Refused:
+            raise
+        except Exception:
+            raise Refused(400, 'invalid_model', f'"{model_key}" is not a model.', model_key)
+        rows = visible_queryset(model_key, actor=actor)[1].filter(pk=int(record_id))
+        if not rows.exists():
+            raise Refused(404, 'not_found', f'{model_key} #{record_id} not found.', model_key)
+        if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
+            raise Refused(403, 'edit_not_permitted', f'Your role may not change {model_key} records.', model_key)
+        edit_filters = get_edit_filters(actor, model_key)
+        if edit_filters and not rows.filter(Q(**edit_filters)).exists():
+            raise Refused(403, 'edit_filter_denied', f'You can only change {model_key} records assigned to you.',
+                          model_key)
+        list(model_cls.objects.select_for_update().filter(pk=int(record_id)).values_list('pk', flat=True))
+    if action_name in DOOR_CREATES:
+        creates = DOOR_CREATES[action_name] or params.get('model_name')
+        if not can_create(actor, creates):
+            raise Refused(403, 'create_not_permitted', f'Your role may not create {creates} records.', creates)
+
+
 _ACTION_DISPATCH = {
     "file_small_sting": _file_small_sting,
     "approve_small_sting": _approve_small_sting,
@@ -926,14 +998,12 @@ _ACTION_DISPATCH = {
         months_ahead=min(max(int(p.get('months', 6)), 1), 24),
     ),
     # Allocation is a person's act, recorded with who and why (Bill, 2026-09-19).
-    "allocate_inventory": lambda p: __import__(
-        'apps.products.services.inventory.inventory_allocate', fromlist=['allocate']
-    ).allocate(int(p['item_id']), p['qty'], acted_by=p.get('acted_by', ''),
-               reason=p.get('reason', ''), order_id=p.get('order_id')),
-    "release_allocation": lambda p: __import__(
-        'apps.products.services.inventory.inventory_allocate', fromlist=['release']
-    ).release(int(p['item_id']), p['qty'], acted_by=p.get('acted_by', ''),
-              reason=p.get('reason', ''), order_id=p.get('order_id')),
+    # The item's own door commands (POST /wcapi/item/<id>/allocate/, /unallocate/): the door
+    # checks the item, locks it and names who acted (row 9, 2026-11-29).
+    "allocate_inventory": lambda p: _door_command(p, 'allocate', 'item', p['item_id'],
+                                                  {k: p.get(k) for k in ('qty', 'reason', 'order_id')}),
+    "release_allocation": lambda p: _door_command(p, 'unallocate', 'item', p['item_id'],
+                                                  {k: p.get(k) for k in ('qty', 'reason', 'order_id')}),
     "allocation_history": lambda p: __import__(
         'apps.products.services.inventory.inventory_allocate', fromlist=['allocation_history']
     ).allocation_history(int(p['item_id']), limit=int(p.get('limit', 50))),
@@ -951,7 +1021,7 @@ _ACTION_DISPATCH = {
         'apps.transactions.services.close_transaction', fromlist=['close_transaction']
     ).close_transaction(
         p['model_name'], int(p['id']),
-        reason=p.get('reason', ''), acted_by=p.get('acted_by', ''),
+        reason=p.get('reason', ''), acted_by=p['_acted_by'],
         status=p.get('status', 'complete'),
     ),
     "stale_commitments": lambda p: __import__(
@@ -1144,9 +1214,19 @@ class ManageWcapiView(APIView):
         params = dict(params or {})
         params['_acting_user_id'] = request.user.pk if getattr(request, 'user', None) and request.user.is_authenticated else None
 
+        # Who acted, from the login, never from the client (row 9): handlers that record it read this.
+        user = getattr(request, 'user', None)
+        params['_acted_by'] = (getattr(user, 'email', '') or str(getattr(user, 'pk', ''))) if user else ''
+
+        from django.db import transaction
         from apps.core.services.door import Refused
         try:
-            result = handler(params)
+            if action_name in DOOR_TARGETS or action_name in DOOR_CREATES:
+                with transaction.atomic():
+                    _door_gate(action_name, params)
+                    result = handler(params)
+            else:
+                result = handler(params)
         except Refused as refused:
             # A door's refusal is the answer, with its own status and code — not a 500.
             return api_response(success=False, status_code=refused.status,
