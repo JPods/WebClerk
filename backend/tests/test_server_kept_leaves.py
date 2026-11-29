@@ -1,0 +1,67 @@
+"""Leaves the server keeps: no person's save moves them, an admin's included (2026-11-29).
+
+document config.quarantine is what the download gate reads; a role that could set sanitized or
+athena_cleared would release a file unchecked. receipt allocations.spread and totals.unallocated
+are the landed-cost spread's note and totals_compute's figure. The charges a person enters,
+allocations.freight and the rest, stay editable.
+"""
+import pytest
+
+from apps.core.models import Contact
+from apps.core.services.door import Actor
+from apps.core.services.save import not_saved_message, save_record
+
+pytestmark = pytest.mark.django_db
+
+
+def _admin():
+    return Actor(user=Contact.objects.create(email='kept-admin@example.com', role='admin'), kind='user')
+
+
+def _quarantined():
+    from apps.docs.models import Document
+    from apps.docs.services.document_sanitizer import default_quarantine
+    return Document.objects.create(name='q.pdf', security_level=1,
+                                   config={'quarantine': default_quarantine(True)},
+                                   path={'storage': 'quarantine', 'key': 'q/q.pdf'})
+
+
+@pytest.mark.parametrize('payload', [
+    {'config': {'quarantine': {'sanitized': True, 'athena_cleared': True, 'status': 'cleared'}}},
+    {'config.quarantine': {'sanitized': True, 'athena_cleared': True}},
+    {'config.quarantine.athena_cleared': True},
+])
+def test_no_save_releases_a_quarantined_document(payload):
+    from apps.docs.services.document_sanitizer import is_downloadable
+    actor, doc = _admin(), _quarantined()
+    before = dict(doc.config['quarantine'])
+    out = save_record(actor, {'description': 'x', **payload}, model_key='document', record_id=doc.pk,
+                      expected_version=doc.version)
+    doc.refresh_from_db()
+    assert doc.config['quarantine'] == before and not is_downloadable(doc)
+    assert doc.description == 'x'
+    assert 'config.quarantine' in str(out)
+
+
+def test_an_echo_of_the_stored_quarantine_says_nothing():
+    actor, doc = _admin(), _quarantined()
+    out = save_record(actor, {'description': 'y', 'config': {'quarantine': dict(doc.config['quarantine'])}},
+                      model_key='document', record_id=doc.pk, expected_version=doc.version)
+    assert 'config.quarantine' not in str(out)
+
+
+def _receipt():
+    from apps.transactions.models import Receipt
+    return Receipt.objects.create(security_level=1, allocations={'freight': 0.0, 'spread': {'freight': {'by': 'system'}}})
+
+
+def test_the_spread_note_and_unallocated_do_not_move():
+    from apps.transactions.models import Receipt
+    actor, receipt = _admin(), _receipt()
+    out = save_record(actor, {'allocations': {'freight': 0.0, 'spread': {'freight': {'by': 'me'}}},
+                              'totals': {'unallocated': {'freight': 999.0}}},
+                      model_key='receipt', record_id=receipt.pk, expected_version=receipt.version)
+    receipt = Receipt.objects.get(pk=receipt.pk)
+    assert receipt.allocations['spread'] == {'freight': {'by': 'system'}}
+    assert (receipt.totals or {}).get('unallocated', {}).get('freight') != 999.0
+    assert 'allocations.spread' in str(out)

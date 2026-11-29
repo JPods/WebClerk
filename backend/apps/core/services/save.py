@@ -251,6 +251,14 @@ def _echoes_stored(obj, key: str, value) -> bool:
 #: payload that sends one has it dropped; a changed value is named in "Not saved".
 SERVER_KEPT_LEAVES = {
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
+    # The quarantine record the download gate reads (document_sanitizer: is_downloadable): only the
+    # sanitizer and Athena's clearance write it. A role that could set sanitized or athena_cleared
+    # would release a file unchecked (2026-11-29).
+    'document': ('config.quarantine',),
+    # The landed-cost spread's own note (landed_spread.py) and what the lines do not carry
+    # (totals_compute.py): figures the server writes. A person enters the charges themselves,
+    # allocations.freight / duty / handling / vat, which stay editable.
+    'receipt': ('allocations.spread', 'totals.unallocated'),
 }
 
 
@@ -264,18 +272,27 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
     for path in paths:
         top, leaf = path.split('.', 1)
         stored = (getattr(obj, top, None) or {}).get(leaf) if isinstance(getattr(obj, top, None), dict) else None
-        sent = None
+        sent, found = None, False
         if path in data:
-            sent = data.pop(path)
-        elif isinstance(data.get(top), dict) and leaf in data[top]:
+            sent, found = data.pop(path), True
+        if isinstance(data.get(top), dict) and leaf in data[top]:
             branch = dict(data[top])
-            sent = branch.pop(leaf)
+            sent, found = branch.pop(leaf), True
             data[top] = branch
-        else:
-            continue
-        if sent != stored:
+        deeper = [k for k in data if isinstance(k, str) and k.startswith(f'{path}.')]
+        for key in deeper:                         # config.quarantine.sanitized and the like
+            value = data.pop(key)
+            if _leaf_value(stored, key[len(path) + 1:]) != value:
+                changed.append(key)
+        if found and sent != stored:
             changed.append(path)
     return data, changed
+
+
+def _leaf_value(branch, dotted: str):
+    for part in dotted.split('.'):
+        branch = branch.get(part) if isinstance(branch, dict) else None
+    return branch
 
 
 def not_saved_message(actor: Actor, obj) -> Optional[str]:
