@@ -19,6 +19,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.apps import apps
+from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -239,7 +240,7 @@ class HealthScorer:
                               .get("dt", 0))
                     if mod_ms:
                         from datetime import datetime
-                        mod_dt = datetime.fromtimestamp(mod_ms / 1000, tz=timezone.utc)
+                        mod_dt = datetime.fromtimestamp(mod_ms / 1000, tz=dt_timezone.utc)
                         return mod_dt >= cutoff
                 # Fallback to Django auto-field
                 dt_modified = getattr(obj, "dt_modified", None) or getattr(obj, "modified_at", None)

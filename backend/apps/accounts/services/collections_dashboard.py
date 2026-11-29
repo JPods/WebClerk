@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 
 from django.apps import apps as dj_apps
 from django.db.models import Sum, Count, Q, F, Avg
+from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -316,7 +317,7 @@ def _get_cash_velocity(customer_id: int) -> Dict[str, Any]:
         if pmt.dt_cash and pmt.invoice and pmt.invoice.dt_created:
             # invoice.dt_created is epoch ms, dt_cash is DateTimeField
             invoice_dt = timezone.datetime.fromtimestamp(
-                pmt.invoice.dt_created / 1000, tz=timezone.utc,
+                pmt.invoice.dt_created / 1000, tz=dt_timezone.utc,
             )
             delta = (pmt.dt_cash - invoice_dt).days
             if delta >= 0:

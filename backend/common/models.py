@@ -41,6 +41,7 @@ from django.db import models, transaction
 from django.db.models import F, Value
 from django.db.models.expressions import Func
 from django.contrib.postgres.indexes import GinIndex
+from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 from django.db.models.fields.json import KeyTextTransform
 import logging
@@ -798,7 +799,7 @@ class MetadataMixin(models.Model):
             return None
         dt_verified_ms = self.metadata.get("history", {}).get("verified", {}).get("dt", 0)
         if dt_verified_ms:
-            return timezone.datetime.fromtimestamp(dt_verified_ms / 1000, tz=timezone.utc)
+            return timezone.datetime.fromtimestamp(dt_verified_ms / 1000, tz=dt_timezone.utc)
 
 
 class RefsMixin(models.Model):

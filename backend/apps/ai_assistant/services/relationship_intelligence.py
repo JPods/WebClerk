@@ -27,6 +27,7 @@ from typing import Any
 
 from django.apps import apps
 from django.db.models import Avg, Count, F, Max, Min, Q, Sum
+from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -225,7 +226,7 @@ class RelationshipIntelligence:
         if hasattr(contact, 'dt_created') and contact.dt_created:
             from datetime import datetime
             if isinstance(contact.dt_created, (int, float)) and contact.dt_created > 0:
-                created_dt = datetime.fromtimestamp(contact.dt_created / 1000, tz=timezone.utc)
+                created_dt = datetime.fromtimestamp(contact.dt_created / 1000, tz=dt_timezone.utc)
                 profile['created_days_ago'] = (now - created_dt).days
 
         # Order history
@@ -241,7 +242,7 @@ class RelationshipIntelligence:
                 if latest and latest.dt_created:
                     from datetime import datetime
                     if isinstance(latest.dt_created, (int, float)) and latest.dt_created > 0:
-                        last_dt = datetime.fromtimestamp(latest.dt_created / 1000, tz=timezone.utc)
+                        last_dt = datetime.fromtimestamp(latest.dt_created / 1000, tz=dt_timezone.utc)
                         profile['last_order_days_ago'] = (now - last_dt).days
 
                 cutoff_90 = now - timedelta(days=90)
@@ -496,7 +497,7 @@ class RelationshipIntelligence:
             if verified_dt:
                 from datetime import datetime
                 try:
-                    last_verified = datetime.fromtimestamp(verified_dt / 1000, tz=timezone.utc)
+                    last_verified = datetime.fromtimestamp(verified_dt / 1000, tz=dt_timezone.utc)
                     days_since = (self._now - last_verified).days
                     if days_since > 90:
                         triggers.append(VENDOR_TRIGGERS[2])  # catalog_stale
