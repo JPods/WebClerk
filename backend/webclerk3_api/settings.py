@@ -342,7 +342,9 @@ REST_FRAMEWORK = {
 from datetime import timedelta
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    # 24 hours, not 7 days (Bill, 2026-11-29). Each refresh mints a new one, so a device in use
+    # stays signed in; a device left alone for a day is signed out. Logout cancels every device.
+    'REFRESH_TOKEN_LIFETIME': timedelta(hours=24),
     # Rotation stays manual (CookieTokenRefreshView mints a new refresh each time) and the old one
     # is NOT blacklisted on refresh: two tabs share one cookie and refresh at once, and the
     # second would be refused (the race that removed the blacklist before). Revocation is at

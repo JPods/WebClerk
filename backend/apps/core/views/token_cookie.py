@@ -14,7 +14,9 @@ from rest_framework.response import Response
 # ── Cookie config ────────────────────────────────────────────────
 REFRESH_COOKIE_NAME = "refresh_token"
 REFRESH_COOKIE_PATH = "/wcapi/"          # sent on /wcapi/token_refresh/ and /wcapi/logout/
-REFRESH_COOKIE_MAX_AGE = 7 * 24 * 60 * 60  # 7 days — matches SIMPLE_JWT REFRESH_TOKEN_LIFETIME
+# The cookie lives exactly as long as the refresh token it carries: one figure, in settings.
+from django.conf import settings as _settings
+REFRESH_COOKIE_MAX_AGE = int(_settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds())
 REFRESH_COOKIE_SAMESITE = "Lax"          # Lax allows same-site navigations; Strict blocks them
 REFRESH_COOKIE_HTTPONLY = True
 REFRESH_COOKIE_SECURE = not getattr(settings, "DEBUG", False)
