@@ -21303,6 +21303,36 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -33490,6 +33520,16 @@
               "create": true,
               "delete": true,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -42603,6 +42643,16 @@
               "view": [
                 "@sales_view"
               ],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
               "scope": {},
               "create": false,
               "delete": false,
@@ -59074,6 +59124,56 @@
               "create": true,
               "delete": true,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -65820,6 +65920,16 @@
               "create": false,
               "delete": false,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -70413,6 +70523,16 @@
               ],
               "scope": {},
               "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
               "delete": false,
               "edit_scope": {}
             }

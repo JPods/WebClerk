@@ -21885,6 +21885,36 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -57625,6 +57655,26 @@
               "view": "*",
               "create": false,
               "delete": false
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
