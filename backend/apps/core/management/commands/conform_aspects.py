@@ -16,7 +16,7 @@ Steps
             written into action (source_agent, sprint_week, …) → metadata, where
             allie-reflect.py reads them; languages {} → []; user stamps with a
             non-numeric id keep their email and lose the id;
-            assigned_to {en: name} / [names] → [{id, org_id, name, email, role}]
+            assigned_to {en: name} / [names] → [{id, ida, attention, org_id, email, role}]
             matched to contacts by name or email (unmatched names are listed).
   records   project objective / tasks / logistics stored as plain text → the
             schema (text kept in summary / notes; goal and success_criteria →
@@ -193,14 +193,15 @@ class Command(BaseCommand):
             from apps.core.constants.model_registry import MODEL_REGISTRY
             Contact = MODEL_REGISTRY['contact'].import_model()
             idx = {}
-            for c in Contact.objects.values('id', 'name_first', 'name_last', 'email',
+            for c in Contact.objects.values('id', 'ida', 'attention', 'name_first', 'name_last', 'email',
                                             'role', 'customer_id', 'vendor_id'):
+                full = ' '.join(x for x in (c['name_first'], c['name_last']) if x)
                 entry = {
-                    'id': c['id'], 'org_id': c['customer_id'] or c['vendor_id'],
-                    'name': ' '.join(x for x in (c['name_first'], c['name_last']) if x),
+                    'id': c['id'], 'ida': c['ida'] or '', 'attention': c['attention'] or full,
+                    'org_id': c['customer_id'] or c['vendor_id'],
                     'email': c['email'] or '', 'role': c['role'] or '',
                 }
-                keys = {entry['name'].lower(), (c['name_first'] or '').lower()}
+                keys = {entry['attention'].lower(), full.lower(), (c['name_first'] or '').lower()}
                 if c['email']:
                     keys |= {c['email'].lower(), c['email'].split('@')[0].lower()}
                 for k in keys - {''}:
@@ -225,7 +226,7 @@ class Command(BaseCommand):
                 roster.append(AssignedPerson(**hits[0]).model_dump())
             else:
                 unmatched.add(f'{name} ({len(hits)} matches)')
-                roster.append(AssignedPerson(name=name).model_dump())
+                roster.append(AssignedPerson(attention=name).model_dump())
         return roster
 
     def step_records(self, apply: bool):

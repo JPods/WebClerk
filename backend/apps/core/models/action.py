@@ -122,14 +122,15 @@ class Action(BaseModel):
     def _normalize_roster(self):
         """Bring assigned_to to the roster shape and resolve each person.
 
-        assigned_to = [{id, org_id, name, email, role}], first entry responsible
-        (common.schemas.action_aspects.AssignedPerson). A person is resolved by
-        id, then exact email, then a full name that matches exactly one contact.
-        No partial-name guessing: with customers and vendors reading actions, a
-        wrong match shows a record to the wrong organisation. An unresolved
-        person keeps the name given and no id.
+        assigned_to = [{id, ida, attention, org_id, email, role}], first entry
+        responsible (common.schemas.action_aspects.AssignedPerson). A person is
+        resolved by id, then exact email, then an attention that matches exactly
+        one contact. No partial guessing: with customers and vendors reading
+        actions, a wrong match shows a record to the wrong organisation. An
+        unresolved person keeps the attention given and no id.
         """
         from apps.core.models import Contact
+        from pydantic import ValidationError
         from common.schemas.action_aspects import AssignedPerson
 
         value = self.assigned_to
@@ -143,28 +144,33 @@ class Action(BaseModel):
 
         roster = []
         for entry in value:
-            person = {'name': entry} if isinstance(entry, str) else dict(entry or {})
+            person = {'attention': entry} if isinstance(entry, str) else dict(entry or {})
             contact = None
             if person.get('id'):
                 contact = Contact.objects.filter(id=person['id']).first()
             if contact is None and person.get('email'):
                 contact = Contact.objects.filter(email__iexact=person['email'].strip()).first()
-            if contact is None and person.get('name'):
-                parts = person['name'].split()
-                if len(parts) >= 2:
-                    hits = Contact.objects.filter(
-                        name_first__iexact=parts[0], name_last__iexact=' '.join(parts[1:]))[:2]
-                    contact = hits[0] if len(hits) == 1 else None
+            if contact is None and (person.get('attention') or '').strip():
+                hits = Contact.objects.filter(attention__iexact=person['attention'].strip())[:2]
+                contact = hits[0] if len(hits) == 1 else None
             if contact is not None:
                 person.update({
                     'id': contact.id,
+                    'ida': contact.ida or '',
+                    'attention': contact.attention
+                                 or ' '.join(x for x in (contact.name_first, contact.name_last) if x)
+                                 or person.get('attention', ''),
                     'org_id': contact.customer_id or contact.vendor_id,
-                    'name': ' '.join(x for x in (contact.name_first, contact.name_last) if x)
-                            or person.get('name', ''),
                     'email': contact.email or '',
                     'role': person.get('role') or contact.role or '',
                 })
-            roster.append(AssignedPerson.model_validate(person).model_dump())
+            try:
+                roster.append(AssignedPerson.model_validate(person).model_dump())
+            except ValidationError as e:
+                keys = ', '.join(sorted(set(person) - set(AssignedPerson.model_fields)))
+                raise ValueError(
+                    f'assigned_to takes id, ida, attention, org_id, email and role for each '
+                    f'person; it does not take {keys or "that value"}.') from e
         self.assigned_to = roster
 
     def _capture_original_state(self):

@@ -214,7 +214,7 @@ function toGanttActions(rows: any[]): GanttAction[] {
       difficulty: r.difficulty || 4,
       kanban_column: r.kanban_column || 'Backlog',
       assigned_to: Array.isArray(r.assigned_to)
-        ? r.assigned_to.map((a: any) => a.name || a.email || '').join(', ')
+        ? r.assigned_to.map((a: any) => a.attention || a.email || '').join(', ')
         : '',
       depends_on: extractDeps(r),
       card_number: r.ida || r.card_number || String(idx + 1),

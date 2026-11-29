@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LocalizedText(BaseModel):
@@ -63,10 +63,16 @@ class AssignedPerson(BaseModel):
 
     org_id is the person's organisation: it is how a customer or vendor login
     finds the actions they are on (kanban), scoped to their own org.
-    Same {id, name} shape the ContactSelectWidget reads and writes.
+    attention is the contact's attention, the name a person is shown by; ida is the
+    contact's ida (Bill, 2026-11-28: "assigned by attention, with ida and id"). The same
+    {id, ida, attention} the ContactSelectWidget reads and writes. No other key is taken:
+    a writer that still sends ``name`` is refused, not read as nobody.
     """
+    model_config = ConfigDict(extra='forbid')
+
     id: Optional[int] = None                 # contact id
+    ida: str = ''                            # contact ida
+    attention: str = ''
     org_id: Optional[int] = None
-    name: str = ''
     email: str = ''
     role: str = ''                           # customer, vendor, rep, sales, admin, agent …

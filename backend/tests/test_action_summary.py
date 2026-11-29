@@ -14,8 +14,8 @@ from apps.orgs.models import OrgBase
 
 pytestmark = pytest.mark.django_db
 
-ANN = {'id': 9, 'name': 'Ann Lee', 'role': 'sales', 'email': 'ann@example.com', 'org_id': 0}
-BOB = {'id': 10, 'name': 'Bob Ray', 'role': 'sales', 'email': 'bob@example.com', 'org_id': 0}
+ANN = {'id': 9, 'attention': 'Ann Lee', 'role': 'sales', 'email': 'ann@example.com', 'org_id': 0}
+BOB = {'id': 10, 'attention': 'Bob Ray', 'role': 'sales', 'email': 'bob@example.com', 'org_id': 0}
 
 
 def _client():

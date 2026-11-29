@@ -49,14 +49,18 @@ export function valueAt(record: unknown, field: string): unknown {
 export function readable(val: unknown): string | null {
   if (Array.isArray(val)) {
     if (!val.length) return '';
-    return val.every((v) => v && typeof v === 'object' && 'name' in (v as object))
-      ? val.map((v) => String((v as { name: unknown }).name ?? '')).filter(Boolean).join(', ')
-      : null;
+    // People (an assigned_to roster) are said by attention; other record references by name.
+    for (const key of ['attention', 'name'] as const) {
+      if (val.every((v) => v && typeof v === 'object' && key in (v as object))) {
+        return val.map((v) => String((v as Record<string, unknown>)[key] ?? '')).filter(Boolean).join(', ');
+      }
+    }
+    return null;
   }
   if (val && typeof val === 'object') {
     const obj = val as Record<string, unknown>;
     if (!Object.keys(obj).length) return '';
-    if (obj.name || obj.display_name) return String(obj.name || obj.display_name);
+    if (obj.attention || obj.name || obj.display_name) return String(obj.attention || obj.name || obj.display_name);
     const lang = (navigator.language || 'en').slice(0, 2);
     if (typeof obj[lang] === 'string') return obj[lang] as string;
     if (typeof obj.en === 'string') return obj.en;

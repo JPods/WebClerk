@@ -233,14 +233,7 @@ class ActionAdmin(ScalarFirstFieldsetMixin, SchemaLabelsAdminMixin, admin.ModelA
                 return entry
             if not isinstance(entry, dict):
                 return None
-            return (
-                entry.get('name')
-                or entry.get('full_name')
-                or entry.get('display_name')
-                or entry.get('title')
-                or entry.get('email')
-                or entry.get('ida')
-            )
+            return entry.get('attention') or entry.get('email') or entry.get('ida')
 
         if isinstance(assigned, dict):
             return pick_name(assigned) or '-'

@@ -42,7 +42,7 @@ export type ActionModelFields = {
   actions?: Record<string, any>;
 };
 
-export type TaskAssignee = { id: string; name: string };
+export type TaskAssignee = { id: string; attention: string };
 
 export type TaskFormFieldValue = string | boolean | TaskAttachment[] | TaskAssignee[];
 

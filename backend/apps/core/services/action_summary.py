@@ -5,7 +5,7 @@ A record that links an action lists it in ``refs.links.action[]`` as a display s
 changed in a dialog. It is for display only in the .refs."
 
 - ``action``: the action's first text (``en`` when present, else the first value).
-- ``assigned_to``: the first assignee's name, '' when none.
+- ``assigned_to``: the first assignee's attention, '' when none.
 - ``dt_deadline``: as stored (epoch ms), 0 when none.
 - ``status``: the action's status (Bill, 2026-11-27: "Add status").
 
@@ -47,9 +47,9 @@ def _first_text(value) -> str:
     return str(value or '')
 
 
-def _first_name(assigned) -> str:
+def _first_attention(assigned) -> str:
     if isinstance(assigned, list) and assigned and isinstance(assigned[0], dict):
-        return str(assigned[0].get('name') or '')
+        return str(assigned[0].get('attention') or '')
     return ''
 
 
@@ -58,7 +58,7 @@ def entry(row: dict) -> dict:
     return {
         'id': row['id'],
         'action': _first_text(row.get('action')),
-        'assigned_to': _first_name(row.get('assigned_to')),
+        'assigned_to': _first_attention(row.get('assigned_to')),
         'dt_deadline': int(row.get('dt_deadline') or 0),
         'status': str(row.get('status') or ''),
     }

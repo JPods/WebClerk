@@ -8,10 +8,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 const getRecords = vi.fn();
 vi.mock('../../api/wcapi', () => ({ getRecords: (...a: any[]) => getRecords(...a) }));
 
-import { ContactSelectWidget, contactName } from './ContactSelectWidget';
+import { ContactSelectWidget, contactAttention } from './ContactSelectWidget';
 
-const staff = { id: 8, attention: 'Bill James', is_staff: true };
-const outside = { id: 11045, attention: 'Jordan placeholder contact', company: 'Jordan' };
+const staff = { id: 8, ida: '8', attention: 'Bill James', is_staff: true };
+const outside = { id: 11045, ida: '11045', attention: 'Jordan placeholder contact', company: 'Jordan' };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -30,15 +30,15 @@ const search = async (text: string) => {
 };
 
 describe('ContactSelectWidget', () => {
-  it('names a contact by attention, then first and last name, then id', () => {
-    expect(contactName({ id: 1, attention: 'A B' })).toBe('A B');
-    expect(contactName({ id: 1, name_first: 'A', name_last: 'B' })).toBe('A B');
-    expect(contactName({ id: 7 })).toBe('Contact #7');
+  it('takes a contact\'s attention, then first and last name, then id', () => {
+    expect(contactAttention({ id: 1, attention: 'A B' })).toBe('A B');
+    expect(contactAttention({ id: 1, name_first: 'A', name_last: 'B' })).toBe('A B');
+    expect(contactAttention({ id: 7 })).toBe('Contact #7');
   });
 
   it('finds a contact who is not staff and adds it to the roster', async () => {
     const onChange = vi.fn();
-    render(<ContactSelectWidget name="assigned_to" value={[{ id: 8, name: 'Bill James' }]} onChange={onChange} />);
+    render(<ContactSelectWidget name="assigned_to" value={[{ id: 8, ida: '8', attention: 'Bill James', org_id: null, email: '', role: 'admin' }]} onChange={onChange} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
     await search('jor');
@@ -46,8 +46,8 @@ describe('ContactSelectWidget', () => {
     fireEvent.click(screen.getByRole('button', { name: /Jordan placeholder contact/ }));
 
     expect(onChange).toHaveBeenCalledWith([
-      { id: 8, name: 'Bill James' },
-      { id: 11045, name: 'Jordan placeholder contact' },
+      { id: 8, ida: '8', attention: 'Bill James' },
+      { id: 11045, ida: '11045', attention: 'Jordan placeholder contact' },
     ]);
   });
 
@@ -63,12 +63,26 @@ describe('ContactSelectWidget', () => {
   });
 
   it('does not offer a contact already on the roster', async () => {
-    render(<ContactSelectWidget name="assigned_to" value={[{ id: 11045, name: 'Jordan placeholder contact' }]} onChange={vi.fn()} />);
+    render(<ContactSelectWidget name="assigned_to" value={[{ id: 11045, ida: '11045', attention: 'Jordan placeholder contact' }]} onChange={vi.fn()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
     await search('jor');
     expect(screen.queryByRole('button', { name: /Jordan placeholder contact/ })).toBeNull();
     expect(screen.getByText('no contact found')).toBeTruthy();
+  });
+
+  it('shows a person by attention, with ida and id on the chip', async () => {
+    render(<ContactSelectWidget name="assigned_to" value={[{ id: 11045, ida: 'JO-1', attention: 'Jordan placeholder contact' }]} onChange={vi.fn()} disabled />);
+    const chip = screen.getByText('Jordan placeholder contact');
+    expect(chip.getAttribute('title')).toBe('Jordan placeholder contact · ida JO-1 · id 11045');
+  });
+
+  it('adds a staff person from the list by attention, with ida and id', async () => {
+    const onChange = vi.fn();
+    render(<ContactSelectWidget name="assigned_to" value={[]} onChange={onChange} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '8' } });
+    expect(onChange).toHaveBeenCalledWith([{ id: 8, ida: '8', attention: 'Bill James' }]);
   });
 
   it('offers no search when the field is read only', () => {

@@ -71,7 +71,7 @@ def calculate_burndown(project_id: int) -> dict:
         elif isinstance(at, dict):
             assigned = at.get("lead", "")
         elif isinstance(at, list) and at:
-            assigned = at[0].get("name", "") if isinstance(at[0], dict) else str(at[0])
+            assigned = at[0].get("attention", "") if isinstance(at[0], dict) else str(at[0])
 
         # Duration in days — from field or calculated from dates
         duration = a["duration"]

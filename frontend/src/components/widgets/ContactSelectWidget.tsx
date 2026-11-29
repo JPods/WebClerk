@@ -1,7 +1,8 @@
 /**
  * ContactSelectWidget — multi-contact picker with chips.
  *
- * assigned_to is an array of {id, name}. First entry is the Responsible Person.
+ * assigned_to is an array of {id, ida, attention}: a person is assigned by attention, with ida
+ * and id (Bill, 2026-11-28). First entry is the Responsible Person.
  * Label-as-select: the field name IS the add-contact dropdown; it offers staff.
  * Any contact may be assigned (Bill, 2026-11-28): the search box beside it finds
  * a contact of any organization by keyword.
@@ -14,11 +15,11 @@ import { getRecords } from "../../api/wcapi";
 const chipClass =
   "inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-100 dark:ring-indigo-500/40";
 
-type AssignEntry = { id?: number; name?: string };
-type Found = { id: number; name: string; company: string };
+type AssignEntry = { id?: number; ida?: string; attention?: string };
+type Found = { id: number; ida: string; attention: string; company: string };
 
-/** The name a contact is shown and assigned by. */
-export function contactName(r: any): string {
+/** The attention a contact is shown and assigned by. */
+export function contactAttention(r: any): string {
   return r?.attention || `${r?.name_first || ''} ${r?.name_last || ''}`.trim() || `Contact #${r?.id}`;
 }
 
@@ -31,10 +32,10 @@ function parseValue(value: any): AssignEntry[] {
 
   if (Array.isArray(value)) {
     return value.map(v =>
-      typeof v === "string" ? { name: v } :
-      (v && typeof v === "object") ? { id: v.id ? Number(v.id) : undefined, name: v.name || v.label } :
-      { name: String(v) }
-    ).filter(e => e.name);
+      typeof v === "string" ? { attention: v } :
+      (v && typeof v === "object") ? { id: v.id ? Number(v.id) : undefined, ida: v.ida ? String(v.ida) : undefined, attention: v.attention } :
+      { attention: String(v) }
+    ).filter(e => e.attention || e.id);
   }
 
   if (typeof value === "string") {
@@ -42,23 +43,11 @@ function parseValue(value: any): AssignEntry[] {
       const parsed = JSON.parse(value.replace(/'/g, '"'));
       return parseValue(parsed);
     } catch { /* no-op */ }
-    return [{ name: value }];
+    return [{ attention: value }];
   }
 
-  // {lead, team} — old kanban format
-  if (typeof value === "object" && value.lead) {
-    const entries: AssignEntry[] = [{ name: value.lead }];
-    if (Array.isArray(value.team)) {
-      for (const t of value.team) {
-        const n = typeof t === "string" ? t : t?.name;
-        if (n && n !== value.lead) entries.push({ name: n });
-      }
-    }
-    return entries;
-  }
-
-  if (typeof value === "object" && (value.id || value.name)) {
-    return [{ id: value.id ? Number(value.id) : undefined, name: value.name }];
+  if (typeof value === "object" && (value.id || value.attention)) {
+    return parseValue([value]);
   }
 
   return [];
@@ -68,17 +57,17 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
   name, value, onChange, disabled, mode, record,
 }) => {
   const entries = parseValue(value);
-  const [options, setOptions] = useState<{ id: string; label: string }[]>([]);
+  const [options, setOptions] = useState<{ id: string; ida: string; label: string }[]>([]);
 
   useEffect(() => {
     (async () => {
-      const seen = new Map<string, string>();
+      const seen = new Map<string, { ida: string; label: string }>();
 
       // Source 1: is_staff contacts
       try {
         const res = await getRecords('contact', { is_staff: true, is_active: true, limit: 200 }) as any;
         for (const r of (res?.results || [])) {
-          seen.set(String(r.id), contactName(r));
+          seen.set(String(r.id), { ida: String(r.ida ?? ''), label: contactAttention(r) });
         }
       } catch { /* no-op */ }
 
@@ -90,7 +79,7 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
           if (Array.isArray(arr)) {
             for (const a of arr) {
               if (a.id && !seen.has(String(a.id))) {
-                seen.set(String(a.id), a.name || a.label || `Contact #${a.id}`);
+                seen.set(String(a.id), { ida: String(a.ida ?? ''), label: a.attention || a.name || a.label || `Contact #${a.id}` });
               }
             }
           }
@@ -102,12 +91,12 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
       if (Array.isArray(recArr)) {
         for (const a of recArr) {
           if (a.id && !seen.has(String(a.id))) {
-            seen.set(String(a.id), a.name || a.label || `Contact #${a.id}`);
+            seen.set(String(a.id), { ida: String(a.ida ?? ''), label: a.attention || a.name || a.label || `Contact #${a.id}` });
           }
         }
       }
 
-      setOptions(Array.from(seen.entries()).map(([id, label]) => ({ id, label })));
+      setOptions(Array.from(seen.entries()).map(([id, o]) => ({ id, ...o })));
     })();
   }, [record]);
 
@@ -123,7 +112,8 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
         const res = await getRecords('contact', { keyword: q, is_active: true, limit: SEARCH_LIMIT }) as any;
         if (current) {
           setFound((res?.results || []).map((r: any) => ({
-            id: Number(r.id), name: contactName(r), company: typeof r.company === 'string' ? r.company : '',
+            id: Number(r.id), ida: String(r.ida ?? ''), attention: contactAttention(r),
+            company: typeof r.company === 'string' ? r.company : '',
           })));
         }
       } catch {
@@ -137,32 +127,32 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
   const handleOpenContact = useCallback((e: AssignEntry) => {
     if (e.id) {
       window.open(`/contact/${e.id}`, '_blank');
-    } else if (e.name) {
-      // Legacy data without id — search by name
-      getRecords('contact', { keyword: e.name, is_active: true, limit: 5 }).then((res: any) => {
+    } else if (e.attention) {
+      // A person the server could not match to one contact: search by the attention given
+      getRecords('contact', { keyword: e.attention, is_active: true, limit: 5 }).then((res: any) => {
         const matches = res?.results || [];
         if (matches.length >= 1) {
           window.open(`/contact/${matches[0].id}`, '_blank');
         } else {
-          alert(`No active contact found for "${e.name}".`);
+          alert(`No active contact found for "${e.attention}".`);
         }
-      }).catch(() => { alert(`Could not search for "${e.name}".`); });
+      }).catch(() => { alert(`Could not search for "${e.attention}".`); });
     }
   }, []);
 
   if (mode === "print") {
-    return <span className="text-[inherit]">{entries.map(e => e.name).join(", ") || "—"}</span>;
+    return <span className="text-[inherit]">{entries.map(e => e.attention || `#${e.id}`).join(", ") || "—"}</span>;
   }
 
   // Shared chip renderer — click name opens contact, always clickable
   const renderChip = (e: AssignEntry, i: number, showRemove: boolean) => (
-    <span key={e.id || e.name || i} className={chipClass}>
+    <span key={e.id || e.attention || i} className={chipClass}>
       {i === 0 && entries.length > 1 && <span title="Responsible Person" className="mr-1">★</span>}
       <span
         style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' as const }}
         onClick={(ev) => { ev.stopPropagation(); handleOpenContact(e); }}
-        title={`Open ${e.name || 'contact'} record`}
-      >{e.name || `#${e.id}`}</span>
+        title={[e.attention || 'contact', e.ida && `ida ${e.ida}`, e.id && `id ${e.id}`].filter(Boolean).join(' · ')}
+      >{e.attention || `#${e.id}`}</span>
       {showRemove && (
         <button type="button" className="ml-1 text-indigo-500 hover:text-rose-500"
           onClick={(ev) => { ev.stopPropagation(); onChange(entries.filter((_, j) => j !== i)); }}>×</button>
@@ -189,10 +179,10 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
     const opt = options.find(o => o.id === contactId);
     if (!opt) return;
     if (entries.some(e => String(e.id) === contactId)) return;
-    onChange([...entries, { id: Number(contactId), name: opt.label }]);
+    onChange([...entries, { id: Number(contactId), ida: opt.ida, attention: opt.label }]);
   };
   const addFound = (c: Found) => {
-    if (!entries.some(e => Number(e.id) === c.id)) onChange([...entries, { id: c.id, name: c.name }]);
+    if (!entries.some(e => Number(e.id) === c.id)) onChange([...entries, { id: c.id, ida: c.ida, attention: c.attention }]);
     setQuery("");
   };
   const offered = (found || []).filter(c => !entries.some(e => Number(e.id) === c.id));
@@ -227,7 +217,9 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
             <li key={c.id}>
               <button type="button" onClick={() => addFound(c)}
                 className="w-full px-1.5 py-0.5 text-left hover:bg-indigo-50 dark:hover:bg-indigo-500/20 dark:text-white">
-                {c.name}{c.company && <span className="ml-2 text-gray-500 dark:text-gray-400">{c.company}</span>}
+                {c.attention}
+                {c.company && <span className="ml-2 text-gray-500 dark:text-gray-400">{c.company}</span>}
+                <span className="ml-2 text-gray-400">{c.ida || c.id}</span>
               </button>
             </li>
           ))}

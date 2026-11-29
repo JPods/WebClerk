@@ -334,10 +334,10 @@ export const mapApiActionToGanttTask = (
     columnTitle: action.kanban_column || undefined,
     priority: mapPriorityLabel(action.priority),
     priorityValue: typeof action.priority === "number" ? action.priority : undefined,
-    assignee: action.assigned_to?.[0]?.name,
+    assignee: action.assigned_to?.[0]?.attention,
     assignedTo: Array.isArray(action.assigned_to) ? action.assigned_to.map((a: any) => ({
       id: a.id ?? a.contact_id,
-      name: a.name ?? a.attention,
+      name: a.attention,
       is_staff: a.is_staff,
       config: a.config?.ui?.badge ? { ui: { badge: a.config.ui.badge } } : undefined,
       prefs: a.prefs?.badge ? { badge: a.prefs.badge } : undefined,

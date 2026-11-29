@@ -269,7 +269,7 @@ export interface ActionEntry {
   dt_start?: number | string;
   dt_deadline?: number | string;
   dt_completed?: number | string;
-  assigned_to?: Array<{ id: string; name: string }>;
+  assigned_to?: Array<{ id: string; ida?: string; attention: string }>;
   is_active?: boolean;
   // Dependency & critical path fields
   depends_on_display?: string[];  // IDA or card numbers of dependencies

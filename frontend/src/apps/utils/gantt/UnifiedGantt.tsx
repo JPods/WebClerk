@@ -832,8 +832,8 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
 
       const column = board.columns[state.columnId] ?? board.columns[FALLBACK_COLUMN_ID];
       const assignedTo = state.assigned_to?.length
-        ? state.assigned_to.map((a) => ({ id: a.id, name: a.name }))
-        : baseTask.assigned_to?.map((assignment: any) => ({ name: assignment.name })) ?? [];
+        ? state.assigned_to.map((a) => ({ id: a.id, attention: a.attention }))
+        : baseTask.assigned_to?.map((assignment: any) => ({ attention: assignment.name })) ?? [];
 
       const dueTimestamp = toTimestampMilliseconds(state.dt_deadline);
       const startTimestamp = toTimestampMilliseconds(state.dt_start);
@@ -1896,7 +1896,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
           dt_end_original: mapped.dtEndOriginal instanceof Date ? mapped.dtEndOriginal.toISOString() : null,
           is_critical: mapped.isCritical || false,
           slack_days: mapped.slack ?? null,
-          assigned_to: (mapped.assignedTo || []).map(a => ({ id: a.id, name: a.name })),
+          assigned_to: (mapped.assignedTo || []).map(a => ({ id: a.id, attention: a.name })),
           dependencies: mapped.refParents || [],
         };
       }),

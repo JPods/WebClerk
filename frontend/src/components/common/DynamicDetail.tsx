@@ -592,7 +592,7 @@ function DynamicDetail({
         } else if (cfg.type === "date" && val) {
           payload[key] = { mode: "update", value: new Date(val).getTime() };
         } else if (cfg.type === "contact-select") {
-          // assigned_to is an array of {id, name} — send as-is
+          // assigned_to is an array of {id, ida, attention} — send as-is
           payload[key] = { mode: "update", value: Array.isArray(val) ? val : [] };
         } else if (cfg.type === "select" || cfg.type === "number" || cfg.type === "currency") {
           payload[key] = { mode: "update", value: typeof val === "string" ? (isNaN(Number(val)) ? val : Number(val)) : val };

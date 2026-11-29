@@ -223,7 +223,7 @@ const rawKanbanData: ApiKanbanItem[] = [
     due_by: null,
     assigned_to: [
       {
-        name: "techno riju",
+        attention: "techno riju",
       },
     ],
     linkage: 0,

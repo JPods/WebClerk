@@ -235,7 +235,7 @@ export interface ActionItem {
   project_name?: string;
   project_id?: number;
   kanban_column?: string;
-  assigned_to?: Array<{ id: string | number; name: string }>;
+  assigned_to?: Array<{ id: string | number; ida?: string; attention: string }>;
   completed_at?: number | string;
   completed_by?: number;
   extra?: Record<string, unknown>;

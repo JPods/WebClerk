@@ -218,7 +218,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
     if (!existing) {
       onFieldChange("assigned_to", [
         ...(formState.assigned_to || []),
-        { id: selectedId, name: label },
+        { id: selectedId, attention: label },
       ]);
     }
     setAssigneeSelection("");
@@ -621,7 +621,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                       key={a.id}
                       className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 db-font-xs font-semibold text-indigo-700 ring-1 ring-indigo-200"
                     >
-                      {a.name}
+                      {a.attention}
                       <button
                         type="button"
                         className="ml-2 text-indigo-500 hover:text-rose-500"

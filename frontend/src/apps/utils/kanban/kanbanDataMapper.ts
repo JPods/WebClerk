@@ -9,7 +9,8 @@ import type {
 
 export interface ApiKanbanAssignment {
   id?: string | number;
-  name?: string;
+  ida?: string;
+  attention?: string;
   [key: string]: unknown;
 }
 
@@ -485,7 +486,7 @@ export const createBoardDataFromApi = (items: ApiKanbanItem[]): BoardData => {
     const assignedToRecords = Array.isArray(rawAssigned)
       ? rawAssigned.map((person, index) => ({
           id: person?.id !== undefined ? String(person.id) : `${item.id}-assignee-${index}`,
-          name: person?.name ?? `Assignee ${index + 1}`,
+          name: person?.attention ?? `Assignee ${index + 1}`,
         }))
       : typeof rawAssigned === 'string' && rawAssigned
         ? [{ id: `${item.id}-assignee-0`, name: rawAssigned }]
