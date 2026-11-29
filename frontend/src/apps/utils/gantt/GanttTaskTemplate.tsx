@@ -16,7 +16,7 @@
  *   Bottom bar — percent complete (filled portion of bar)
  *   Person name — right-aligned in their assigned color
  */
-import { type FC, useState, useCallback } from "react";
+import { type CSSProperties, type FC, useState, useCallback, useLayoutEffect, useRef } from "react";
 import { formatDt } from '@/utils/fieldFormatters';
 import type { GanttMappedTask, AssignedUser } from "./ganttDataMapper";
 import { useStaffBadgePrefsOptional } from "../../../context/StaffBadgePrefsContext";
@@ -118,6 +118,27 @@ export const setGanttCriticalPathHighlight = (v: boolean) => { _criticalPathHigh
 export const setGanttAssigneeFilter = (v: string | null) => { _assigneeFilter = v; };
 export const setGanttOnOpenDetail = (fn: ((id: string) => void) | null) => { _onOpenDetail = fn; };
 
+/** How much of a label, from its left edge, lies on its bar (px). The rest runs past the bar's end. */
+export function labelOnBar(barRight: number, labelLeft: number): number {
+  return Math.max(0, Math.round(barRight - labelLeft));
+}
+
+/**
+ * A label is read on two grounds: on its bar it takes the bar's contrast colour (inherited), past the
+ * bar's end it lies on the chart and takes the theme's text colour. Before the bar is measured the
+ * whole label takes the bar's colour.
+ */
+export function labelStyle(onBar: number | null): CSSProperties {
+  const edge = onBar === null ? "100%" : `${onBar}px`;
+  return {
+    color: "inherit",
+    backgroundImage: `linear-gradient(to right, currentColor ${edge}, var(--db-text) ${edge})`,
+    WebkitBackgroundClip: "text",
+    backgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+  };
+}
+
 interface GanttTaskTemplateProps {
   data: GanttMappedTask;
 }
@@ -172,6 +193,21 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
     }
   }, [task.id]);
 
+  // Where the label leaves its bar, measured again whenever the bar's width changes (zoom, drag).
+  const barRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [onBar, setOnBar] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const bar = barRef.current, label = labelRef.current;
+    if (!bar || !label) return;
+    const measure = () => setOnBar(labelOnBar(bar.getBoundingClientRect().right, label.getBoundingClientRect().left));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, [task.text, isCritical, priority]);
+
   // Build hover tooltip text
   const tooltipLines = [
     task.text,
@@ -221,7 +257,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
             marginLeft: "6px",
             whiteSpace: "nowrap",
             fontSize: "inherit",
-            color: "inherit",
+            color: "var(--db-text)",                     // beside the diamond, on the chart
             overflow: "visible",
           }}
         >
@@ -254,6 +290,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
 
   return (
     <div
+      ref={barRef}
       onClick={handleClick}
       title={tooltipLines}
       style={{
@@ -384,13 +421,14 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
 
         {/* Task Text */}
         <span
+          ref={labelRef}
           style={{
             overflow: "visible",
             whiteSpace: "nowrap",
             flex: 1,
             fontSize: "inherit",
-            color: "inherit",
             pointerEvents: "auto",
+            ...labelStyle(onBar),
           }}
         >
           {task.text}

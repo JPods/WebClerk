@@ -126,16 +126,16 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
           {task.ida && (
             <span className="db-font-xs" style={{ color: 'var(--db-text-dim)' }}>{task.ida}</span>
           )}
-        <div className="flex items-start gap-2">
-          <div>
-            <div className="mb-2 flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <div className="min-w-0">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="rounded-md px-2 py-0.5 db-font-xs font-mono font-semibold" style={{ background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' }}>
                 #{task.id}
               </span>
               {task.project_name && (
-                <div ref={moveRef} style={{ position: "relative", display: "inline-block" }}>
+                <div ref={moveRef} style={{ position: "relative", display: "inline-block", maxWidth: "100%" }}>
                   <p
-                    className="db-font-xs rounded-full bg-[var(--db-badge-blue-bg)] px-2.5 py-0.5 text-[var(--db-accent)]"
+                    className="db-font-xs max-w-full truncate rounded-full bg-[var(--db-badge-blue-bg)] px-2.5 py-0.5 text-[var(--db-accent)]"
                     style={{ cursor: moveToOptions?.length ? "pointer" : "default" }}
                     onClick={(e) => {
                       if (!moveToOptions?.length) return;
@@ -196,7 +196,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
             )}
           </div>
         </div>
-        <span className={clsx("rounded-full px-3 py-1 db-font-xs font-semibold", priorityClass)}>{priorityText}</span>
+        <span className={clsx("shrink-0 rounded-full px-3 py-1 db-font-xs font-semibold", priorityClass)}>{priorityText}</span>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3 db-font-xs" style={{ color: 'var(--db-text-muted)' }}>
