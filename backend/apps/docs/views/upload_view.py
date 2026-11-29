@@ -337,12 +337,9 @@ class DocumentDeleteView(APIView):
         if not doc:
             raise Http404("document not found")
 
-        # Only staff or the document owner can delete
-        if not request.user.is_staff:
-            config = doc.config if isinstance(doc.config, dict) else {}
-            owner_id = config.get('owner_id') or doc.record_id
-            if str(owner_id) != str(request.user.pk):
-                return Response({'error': 'Permission denied'}, status=403)
+        # The delete door decides who may (visible row, the role's delete right). This view's
+        # own rule (the is_staff flag, or an "owner" read from the parent's record_id) refused an
+        # admin without the flag, and the door below refused the rest anyway (2026-11-29).
 
         # The record goes through the delete door; the file goes only once the record is
         # gone for good. Removing the file first (as this did) left a record pointing at
