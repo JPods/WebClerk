@@ -28,6 +28,7 @@ class Address(BaseModel):
     state = models.CharField(max_length=255, blank=True)
     zip = models.CharField(max_length=255, blank=True)
     full = models.CharField(max_length=1000, blank=True)
+    attention = models.CharField(max_length=100, blank=True, help_text="The contact's attention, copied here for lists")
 
     # all metadata changes occur in common.models.BaseModel
 
@@ -142,6 +143,8 @@ class Address(BaseModel):
             pass
 
     def save(self, *args, **kwargs):  # type: ignore[override]
+        from apps.communications.services.attention import take_attention
+        take_attention(self, kwargs)
         # Normalize country to ISO 3166-1 alpha-2
         raw_country = (getattr(self, 'country', '') or '').strip().upper()
         if raw_country and len(raw_country) > 2:

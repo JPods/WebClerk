@@ -9585,6 +9585,11 @@
             "customer": {
               "contact_id": "$user.contact_id"
             }
+          },
+          "sets": {
+            "all": [
+              "attention"
+            ]
           }
         },
         "layout": {
@@ -10244,6 +10249,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "attention": {
+            "type": "readonly",
+            "label": "attention"
           }
         },
         "enrichment": {},
@@ -27492,6 +27501,11 @@
             "customer": {
               "contact_id": "$user.contact_id"
             }
+          },
+          "sets": {
+            "all": [
+              "attention"
+            ]
           }
         },
         "layout": {
@@ -27995,6 +28009,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "attention": {
+            "type": "readonly",
+            "label": "attention"
           }
         },
         "enrichment": {},
@@ -80531,7 +80549,12 @@
               "email"
             ]
           },
-          "query_scope": {}
+          "query_scope": {},
+          "sets": {
+            "all": [
+              "attention"
+            ]
+          }
         },
         "layout": {
           "card": {
@@ -81244,6 +81267,10 @@
           "email_message_id": {
             "type": "text",
             "label": "email message id"
+          },
+          "attention": {
+            "type": "readonly",
+            "label": "attention"
           }
         },
         "enrichment": {},

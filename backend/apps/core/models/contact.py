@@ -280,6 +280,9 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         # The orgs it is primary contact of show its name and email: they follow it.
         from apps.orgs.services.contact_linking import follow_contact
         follow_contact(self.pk)
+        # Its phones and emails show its attention: they follow it too.
+        from apps.communications.services.attention import follow_attention
+        follow_attention(self.pk, self.attention)
 
     @staticmethod
     def _norm_comm_value(value):

@@ -50,6 +50,7 @@ class Touch(BaseModel):
         help_text="Inbound or outbound"
     )
 
+    attention = models.CharField(max_length=100, blank=True, help_text="The contact's attention, copied here for lists")
     subject = models.CharField(
         max_length=255,
         blank=True,
@@ -202,6 +203,8 @@ class Touch(BaseModel):
             self.dt_next = 0
 
     def save(self, *args, **kwargs):
+        from apps.communications.services.attention import take_attention
+        take_attention(self, kwargs)
         self._resolve_org_from_contact()
         super().save(*args, **kwargs)
         # Compute dt_next AFTER super().save() because CoreModel sets dt_created there

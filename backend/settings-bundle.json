@@ -9430,6 +9430,7 @@
               "address2",
               "address3",
               "address_type",
+              "attention",
               "city",
               "comments.partner.key",
               "comments.partner.mgs",
@@ -10314,6 +10315,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "attention": {
+            "type": "readonly",
+            "label": "attention"
           }
         },
         "enrichment": {},
@@ -28210,6 +28215,7 @@
               "actions.what",
               "actions.when",
               "actions.who",
+              "attention",
               "comments.partner.key",
               "comments.partner.mgs",
               "comments.partner.source",
@@ -28932,6 +28938,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "attention": {
+            "type": "readonly",
+            "label": "attention"
           }
         },
         "enrichment": {},
@@ -88339,6 +88349,7 @@
               "actions.what",
               "actions.when",
               "actions.who",
+              "attention",
               "channel",
               "comments.partner.key",
               "comments.partner.mgs",
@@ -89285,6 +89296,10 @@
           "email_message_id": {
             "type": "text",
             "label": "email message id"
+          },
+          "attention": {
+            "type": "readonly",
+            "label": "attention"
           }
         },
         "enrichment": {},
