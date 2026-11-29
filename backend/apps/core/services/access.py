@@ -136,6 +136,11 @@ def act_as_role(user, meta: dict) -> Optional[str]:
         raise PermissionDenied(f'act-as is for agents; this login is {mine!r}')
     if wanted not in ROLES or wanted == 'superuser':
         raise PermissionDenied(f'cannot act as {wanted!r}')
+    # Reads only (security audit M7, Bill 2026-11-29): act-as shows an agent what a role sees.
+    # It applied to writes, so an agent wrote as admin with only a console line to show for it.
+    if (meta.get('REQUEST_METHOD') or 'GET').upper() not in ('GET', 'HEAD', 'OPTIONS'):
+        raise PermissionDenied(f'act-as is for reading; send this {meta.get("REQUEST_METHOD")} '
+                               f'without X-WC-Act-As, and it is made as you ({mine}).')
     logger.info('[ACCESS] agent user=%s acting as %s: %s %s', user.id, wanted,
                 meta.get('REQUEST_METHOD', ''), meta.get('PATH_INFO', ''))
     return wanted
