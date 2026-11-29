@@ -34,12 +34,23 @@ describe('RecordFiles', () => {
     expect(form.get('parent_id')).toBe('3');
   });
 
-  it('says the file is checked once it is uploaded', async () => {
+  it("shows the server's words after an upload: received, waiting for review", async () => {
     getRecords.mockResolvedValue({ results: [] });
-    post.mockResolvedValue({ data: { document_id: 9 } });
+    post.mockResolvedValue({ data: { message: 'The file was received and is waiting for review. It can be opened once it is cleared.' } });
     render(<RecordFiles model="order" recordId={4} />);
     fireEvent.change(await screen.findByLabelText('Add a photo or PDF'),
                      { target: { files: [new File(['x'], 'photo.jpg', { type: 'image/jpeg' })] } });
-    await waitFor(() => expect(screen.getByText(/photo.jpg uploaded/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/waiting for review/)).toBeTruthy());
+  });
+
+  it('a held file is listed with its state and has no download', async () => {
+    getRecords.mockResolvedValue({ results: [
+      { id: 7, name: 'held.png', downloadable: false, review_state: 'waiting_for_review' },
+      { id: 8, name: 'ok.pdf', downloadable: true, review_state: 'cleared' },
+    ] });
+    render(<RecordFiles model="invoice" recordId={1} />);
+    expect(await screen.findByText('Waiting for review')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'held.png' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'ok.pdf' })).toBeTruthy();
   });
 });

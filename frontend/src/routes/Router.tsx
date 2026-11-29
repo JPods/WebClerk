@@ -32,6 +32,7 @@ const TokenBuilderPage = React.lazy(() => import("./TokenBuilderPage"));
 const FlightSimConsole = React.lazy(() => import("../pages/admin/FlightSimConsole"));
 const DefaultsConsole = React.lazy(() => import("../pages/admin/DefaultsConsole"));
 const ConnectionConsole = React.lazy(() => import("../pages/admin/ConnectionConsole"));
+const HeldDocuments = React.lazy(() => import("../pages/admin/HeldDocuments"));
 const JournalizeReport = React.lazy(() => import("../pages/admin/JournalizeReport"));
 const ParadeOfReportsPage = React.lazy(() => import("../pages/admin/ParadeOfReportsPage"));
 const ParadeComponent = React.lazy(() => import("../pages/tools/ParadeComponent"));
@@ -129,6 +130,7 @@ const Router: React.FC = () => {
           <Route path="flight-simulator" element={<S><FlightSimConsole /></S>} />
           <Route path="defaults" element={<S><DefaultsConsole /></S>} />
           <Route path="connection-console" element={<S><ConnectionConsole /></S>} />
+          <Route path="held-documents" element={<S><HeldDocuments /></S>} />
           <Route path="journalize/:model" element={<S><JournalizeReport /></S>} />
           <Route path="flight-sim" element={<S><FlightSimConsole /></S>} />
           <Route path="flight-sim/inventory" element={<S><FlightSimConsole /></S>} />

@@ -30,7 +30,7 @@ import { stashClosedDraft } from '@/hooks/closedDrafts';
 import { registerToastAction } from '@/utils/toastActions';
 import { COMMUNICATION_FIELDS, communicationField } from '@/utils/communicationFields';
 import { selectCompanyInfo, selectLogos } from '@/store/slices/companySlice';
-import { convertedTarget, type ConvertedTarget } from '@/apps/transactions/utils/convertedTarget';
+import { madeDocument, type MadeDocument } from '@/apps/transactions/utils/madeDocument';
 import { useCustomerSearch, partyOf } from '@/apps/transactions/components/detail/CustomerSearch';
 import HeaderRenderer from '@/apps/transactions/components/detail/HeaderRenderer';
 import { unlockableFields } from '@/utils/documentDate';
@@ -507,7 +507,7 @@ const DbForm: React.FC<DbFormProps> = (props) => {
   const params = useParams<{ model?: string; id?: string }>();
   const hostModel = (props.modelName as string) || params.model || '';
   const hostId = (props.recordId as number) || (params.id ? Number(params.id) : 0);
-  const [opened, setOpened] = useState<ConvertedTarget | null>(null);
+  const [opened, setOpened] = useState<MadeDocument | null>(null);
 
   // The host moved to another record: show that one. (A host following our own jump
   // through onNavigate lands on the record already opened.)
@@ -516,7 +516,7 @@ const DbForm: React.FC<DbFormProps> = (props) => {
   }, [hostModel, hostId]);
 
   const onWorkflowComplete = useCallback((result: any) => {
-    const target = convertedTarget(result);
+    const target = madeDocument(result);
     if (target) {
       setOpened(target);
       props.onNavigate?.(target.model, target.id);

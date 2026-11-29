@@ -15,8 +15,24 @@ import { getRecords, refusedFrom } from '../../api/wcapi';
 
 type Rec = Record<string, any>;
 
+/** What a person reads beside a file they cannot open yet, by the server's review_state. */
+const HELD_LABEL: Record<string, string> = {
+  waiting_for_review: 'Waiting for review', waiting_for_check: 'Waiting to be checked', refused: 'Refused by the checks',
+};
+
 const sizeText = (bytes?: number) =>
   !bytes ? '' : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+/** A held file's refusal comes back as a Blob (the download asks for one); read its words. */
+async function heldText(e: any): Promise<string> {
+  const body = e?.response?.data;
+  try {
+    const parsed = body instanceof Blob ? JSON.parse(await body.text()) : body;
+    return parsed?.message || parsed?.detail || '';
+  } catch {
+    return '';
+  }
+}
 
 /** The refusal as the server worded it (upload answers {detail, code}). */
 export function uploadRefusal(e: any): string {
@@ -44,8 +60,9 @@ const RecordFiles: React.FC<{ model: string; recordId: number }> = ({ model, rec
       a.href = url; a.download = doc.name || `document-${doc.id}`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (e) {
-      setMessage({ text: refusedFrom(e, 'The file could not be downloaded').message, kind: 'error' });
+    } catch (e: any) {
+      const said = await heldText(e);
+      setMessage({ text: said || refusedFrom(e, 'The file could not be opened').message, kind: 'error' });
     }
   };
 
@@ -57,8 +74,10 @@ const RecordFiles: React.FC<{ model: string; recordId: number }> = ({ model, rec
     form.append('target_model', model);
     form.append('parent_id', String(recordId));
     try {
-      await apiClient.post('/wcapi/upload/', form);
-      setMessage({ text: `${file.name} uploaded. It is checked before anyone opens it.`, kind: 'ok' });
+      const res = await apiClient.post('/wcapi/upload/', form);
+      // The server says what happens next: received, and opened once it is cleared.
+      const said = (res?.data as any)?.message;
+      setMessage({ text: said || `${file.name} was received.`, kind: 'ok' });
       load();
     } catch (e) {
       setMessage({ text: uploadRefusal(e), kind: 'error' });
@@ -71,7 +90,13 @@ const RecordFiles: React.FC<{ model: string; recordId: number }> = ({ model, rec
         <ul className="wc-console-file-list">
           {files.map((f) => (
             <li key={f.id}>
-              <button type="button" className="wc-console-link" onClick={() => download(f)}>{f.name || `File ${f.id}`}</button>
+              {/* The server says whether a file can be opened (Bill, 2026-11-29: see that it was
+                  received, not pull back a harmful file before Athena clears it). */}
+              {f.downloadable === false ? (
+                <span>{f.name || `File ${f.id}`} <span className="wc-console-hint">{HELD_LABEL[f.review_state] || 'Waiting for review'}</span></span>
+              ) : (
+                <button type="button" className="wc-console-link" onClick={() => download(f)}>{f.name || `File ${f.id}`}</button>
+              )}
               {' '}<span className="wc-console-hint">{sizeText(f.size_bytes)}</span>
             </li>
           ))}

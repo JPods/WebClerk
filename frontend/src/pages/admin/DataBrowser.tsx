@@ -16,7 +16,7 @@ import DataGrid from '../../components/common/DataGrid';
 import { getRecords, savesField } from '../../api/wcapi';
 import ToolbarIcon from '../../components/common/ToolbarIcon';
 import { WorkflowSelect } from '../../components/common/WorkflowSelect';
-import { convertedTarget, type ConvertedTarget } from '../../apps/transactions/utils/convertedTarget';
+import { madeDocument, type MadeDocument } from '../../apps/transactions/utils/madeDocument';
 import { TB } from '../../components/common/toolbarActions';
 import DedupPanel from '../../components/common/DedupPanel';
 import { useReportShortcuts } from '../../hooks/useReportShortcuts';
@@ -285,7 +285,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   // What a workflow convert made, shown in the detail pane with its review lines until another
   // record is picked. The toolbar's Workflow only refreshed the list: To Purchase left an empty
   // purchase and To Receipt opened nothing (Bill, 2026-10-25/26).
-  const [converted, setConverted] = useState<ConvertedTarget | null>(null);
+  const [converted, setConverted] = useState<MadeDocument | null>(null);
   useEffect(() => { setConverted(null); }, [db.selectedModel, db.selectedId]);
   const detailSaveRef = useRef<(() => void) | null>(null);
   const detailCancelRef = useRef<(() => void) | null>(null);
@@ -847,7 +847,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               <WorkflowSelect modelName={converted?.model ?? db.selectedModel}
                               record={converted ? { id: converted.id } : db.selectedRecord}
                               onComplete={(result: any) => {
-                                const target = convertedTarget(result);
+                                const target = madeDocument(result);
                                 if (target) setConverted(target);
                                 db.fetchRecords();
                               }} />
