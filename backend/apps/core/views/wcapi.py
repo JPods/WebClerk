@@ -215,7 +215,9 @@ class WCAPIGetView(APIView):
         meta = get_model_meta(line_key)
         return line_key if meta else None
 
-    def _action_attachments_map(self, action_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+    def _action_attachments_map(self, action_ids: List[int], actor=None) -> Dict[int, List[Dict[str, Any]]]:
+        """Each action's attached documents, only those the viewer's door shows them (2026-11-29:
+        a staff-only document's name reached a customer through the action list)."""
         if not action_ids:
             return {}
 
@@ -259,9 +261,12 @@ class WCAPIGetView(APIView):
             for row in doc_entries
             if isinstance(row.get("record_id"), int)
         }
+        if actor is None:
+            return {action_id: [] for action_id in action_ids}       # no viewer, no documents
+        from apps.core.services.record_serialize import visible_queryset
         documents = {
             doc.id: doc
-            for doc in Document.objects.filter(id__in=document_ids)
+            for doc in visible_queryset('document', actor=actor)[1].filter(id__in=document_ids)
         }
 
         result: Dict[int, List[Dict[str, Any]]] = {action_id: [] for action_id in action_ids}
@@ -1092,7 +1097,8 @@ class WCAPIGetView(APIView):
                     payload.pop("results", None)
 
             if self._normalize_model_key(model_key) == "action":
-                payload["attachments"] = self._action_attachments_map([obj.pk]).get(obj.pk, [])
+                payload["attachments"] = self._action_attachments_map(
+                    [obj.pk], actor=Actor.from_request(request)).get(obj.pk, [])
             
             # Apply RBAC field filtering for single record
             if request.user and request.user.is_authenticated:
@@ -1270,7 +1276,7 @@ class WCAPIGetView(APIView):
 
         if self._normalize_model_key(model_key) == "action":
             action_ids = [obj.pk for obj in items if isinstance(getattr(obj, "pk", None), int)]
-            attachment_map = self._action_attachments_map(action_ids)
+            attachment_map = self._action_attachments_map(action_ids, actor=Actor.from_request(request))
             for payload in results:
                 action_id = payload.get("id")
                 if isinstance(action_id, int):
