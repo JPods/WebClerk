@@ -65,3 +65,19 @@ def test_the_spread_note_and_unallocated_do_not_move():
     assert receipt.allocations['spread'] == {'freight': {'by': 'system'}}
     assert (receipt.totals or {}).get('unallocated', {}).get('freight') != 999.0
     assert 'allocations.spread' in str(out)
+
+
+@pytest.mark.parametrize('model', ['invoice', 'order', 'purchase', 'quote', 'workorder'])
+def test_the_other_documents_keep_them_too(model):
+    from apps.core.services.save import SERVER_KEPT_LEAVES
+    assert set(SERVER_KEPT_LEAVES[model]) == {'allocations.spread', 'totals.unallocated'}
+
+
+def test_an_order_save_does_not_write_a_spread_note():
+    from apps.transactions.models import Order
+    actor = _admin()
+    order = Order.objects.create(security_level=1, allocations={})
+    out = save_record(actor, {'allocations': {'spread': {'freight': {'by': 'me'}}}},
+                      model_key='order', record_id=order.pk, expected_version=order.version)
+    order.refresh_from_db()
+    assert 'spread' not in (order.allocations or {}) and 'allocations.spread' in str(out)

@@ -259,6 +259,10 @@ SERVER_KEPT_LEAVES = {
     # (totals_compute.py): figures the server writes. A person enters the charges themselves,
     # allocations.freight / duty / handling / vat, which stay editable.
     'receipt': ('allocations.spread', 'totals.unallocated'),
+    # The same leaves sit on every document through the shared schema; no service writes them
+    # outside receipts, so the server owns them wherever they appear (the lead, 2026-11-29).
+    **{m: ('allocations.spread', 'totals.unallocated')
+       for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
 }
 
 
