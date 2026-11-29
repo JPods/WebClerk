@@ -178,6 +178,92 @@ def cover_stored_values() -> list:
     return missing
 
 
+# ── rewriting the value records hold ──────────────────────────────────
+
+def holding(name: str) -> dict:
+    """{model_name: how many records} store `name` in source_name."""
+    out = {}
+    for m in models_naming_campaigns():
+        n = m.objects.filter(**{FIELD: name}).count()
+        if n:
+            out[m._meta.model_name] = n
+    return out
+
+
+def rewrite_value(old: str, new: str, *, why: str) -> dict:
+    """Every record holding `old` in source_name takes `new`: {model_name: count}.
+
+    A system write, not a save through the door, and said so: source_name is where a record came
+    from, not a books field, so a journalized invoice takes it too (the door refuses to edit a
+    journalized document whole; its amounts and GL rows are untouched here). Each record's version
+    is bumped and dt_modified stamped, as a link side is (reciprocal_links), so a form holding it
+    reloads before saving; one audit Log row per model names the ids, the old and the new value,
+    and why. The one writer for a value change across records: merge uses it, and a rename would.
+    """
+    from django.db.models import F
+    from apps.core.models.log import Log
+    if not old or not new or old == new:
+        return {}
+    now = _now_ms()
+    out = {}
+    for m in models_naming_campaigns():
+        qs = m.objects.filter(**{FIELD: old})
+        ids = list(qs.values_list('pk', flat=True))
+        if not ids:
+            continue
+        update = {FIELD: new}
+        names = {f.name for f in m._meta.concrete_fields}
+        if 'version' in names:
+            update['version'] = F('version') + 1
+        if 'dt_modified' in names:
+            update['dt_modified'] = now
+        m.objects.filter(pk__in=ids).update(**update)
+        key = m._meta.model_name
+        Log.write('audit', 'source_name_rewritten', model_name=key, name=f'{old} -> {new}',
+                  changes={FIELD: {'old': old, 'new': new}},
+                  details={'why': why, 'count': len(ids), 'ids': ids})
+        out[key] = len(ids)
+    return out
+
+
+def merge(from_name: str, to_name: str) -> dict:
+    """Campaign `from_name` joins `to_name`: its records take to_name (rewrite_value), the from
+    campaign is removed, the to campaign is counted again. {model_name: records moved}."""
+    from django.db import transaction
+    from apps.core.services.delete import delete_record
+    from apps.core.services.door import Actor, Refused
+    Campaign = _model()
+    source = Campaign.objects.filter(name=from_name).first()
+    target = Campaign.objects.filter(name=to_name).first()
+    if source is None or target is None:
+        missing = from_name if source is None else to_name
+        raise Refused(404, 'campaign_not_found', f"No campaign named '{missing}' to merge.",
+                      {'name': missing})
+    if source.pk == target.pk:
+        return {}
+    with transaction.atomic():
+        moved = rewrite_value(from_name, to_name, why=f"campaign '{from_name}' merged into '{to_name}'")
+        delete_record(Actor.system('campaign merge'), 'campaign', source.pk, visible_only=False)
+        recount(Campaign.objects.get(pk=target.pk))
+    clear()
+    return moved
+
+
+def close(name: str) -> bool:
+    """Take a campaign off the source_name list; records keep the value. False if it was closed."""
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.save import save_record
+    campaign = _model().objects.filter(name=name).first()
+    if campaign is None:
+        raise Refused(404, 'campaign_not_found', f"No campaign named '{name}' to close.", {'name': name})
+    if campaign.status == 'closed':
+        return False
+    save_record(Actor.system('campaign close'), {'status': 'closed'}, model_key='campaign',
+                record_id=campaign.pk, expected_version=campaign.version)
+    clear()
+    return True
+
+
 # ── the tally ──────────────────────────────────────────────────────────
 
 def _period_q(model_key: str, campaign):

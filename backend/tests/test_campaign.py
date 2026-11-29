@@ -285,3 +285,75 @@ def test_no_definition_keeps_a_source_name_list():
     Setting.objects.filter(pk=setting.pk).update(config=config)
     MIGRATION.drop_stored_lists(django_apps, None)
     assert 'source_name' not in (Setting.objects.get(pk=setting.pk).config.get('selectlists') or {})
+
+
+# ── merge and clean-up (Bill, 2026-11-28: "merge and clean up") ───────
+
+def _held(name):
+    from apps.core.models import Contact as C
+    return (C.objects.filter(source_name=name).count(), OrgBase.objects.filter(source_name=name).count(),
+            Invoice.objects.filter(source_name=name).count())
+
+
+def test_a_merge_moves_every_record_to_the_kept_name_journalized_invoices_too():
+    from apps.core.models.log import Log
+    _campaign('trade show test'), _campaign('trade_show_test')
+    contact = Contact.objects.create(email='m@example.com', source_name='trade show test')
+    org = OrgBase.objects.create(org_type='customer', company='Merge Co', source_name='trade show test')
+    invoice = Invoice.objects.create(status='released')
+    Invoice.objects.filter(pk=invoice.pk).update(source_name='trade show test', dt_journaled=1_700_000_000_000,
+                                                 totals={'amount': 40.0, 'cost': 10.0, 'margin': 30.0})
+    before = {k: type(o).objects.get(pk=o.pk).version for k, o in (('c', contact), ('o', org), ('i', invoice))}
+
+    moved = campaigns.merge('trade show test', 'trade_show_test')
+    assert moved == {'contact': 1, 'orgbase': 1, 'invoice': 1}
+    assert _held('trade show test') == (0, 0, 0) and _held('trade_show_test') == (1, 1, 1)
+    journalized = Invoice.objects.get(pk=invoice.pk)
+    assert journalized.dt_journaled == 1_700_000_000_000 and journalized.totals['amount'] == 40.0
+    after = {k: type(o).objects.get(pk=o.pk).version for k, o in (('c', contact), ('o', org), ('i', invoice))}
+    assert all(after[k] == before[k] + 1 for k in before)          # an open form reloads first
+    assert not Campaign.objects.filter(name='trade show test').exists()
+    kept = Campaign.objects.get(name='trade_show_test')
+    assert (kept.tally['leads'], kept.tally['customers'], kept.tally['invoices']) == (1, 1, 1)
+    rows = Log.objects.filter(purpose='audit', action='source_name_rewritten')
+    assert {r.model_name: r.config['details']['ids'] for r in rows} == \
+        {'contact': [contact.pk], 'orgbase': [org.pk], 'invoice': [invoice.pk]}
+
+
+def test_a_merge_names_campaigns_that_exist():
+    _campaign('only one')
+    with pytest.raises(Refused) as refused:
+        campaigns.merge('only one', 'nowhere')
+    assert refused.value.code == 'campaign_not_found'
+    assert Campaign.objects.filter(name='only one').exists()
+
+
+def test_closing_takes_a_campaign_off_the_list_and_records_keep_it():
+    _campaign('fable-assessor-test')
+    Contact.objects.create(email='n@example.com', source_name='fable-assessor-test')
+    assert campaigns.close('fable-assessor-test') is True and campaigns.close('fable-assessor-test') is False
+    assert Campaign.objects.get(name='fable-assessor-test').status == 'closed'
+    assert 'fable-assessor-test' not in select_lists.lists('contact').get('source_name', ())
+    assert Contact.objects.filter(source_name='fable-assessor-test').count() == 1
+
+
+def test_the_command_reports_counts_and_writes_only_with_apply(capsys):
+    from django.core.management.base import CommandError
+    _campaign('web test'), _campaign('website test'), _campaign('junk test')
+    Contact.objects.create(email='o@example.com', source_name='web test')
+    Order.objects.filter(pk=Order.objects.create(status='open').pk).update(source_name='web test')
+
+    call_command('merge_campaigns', 'web test=website test', '--close', 'junk test')
+    out = capsys.readouterr().out
+    assert "would merge 'web test' into 'website test': 2 records (contact 1, order 1)" in out
+    assert "would close 'junk test'" in out and 'Nothing written' in out
+    assert Campaign.objects.filter(name='web test').exists() and Campaign.objects.get(name='junk test').status == 'active'
+
+    call_command('merge_campaigns', 'web test=website test', '--close', 'junk test', '--apply')
+    out = capsys.readouterr().out
+    assert "merged 'web test' into 'website test': 2 records" in out and "closed 'junk test'" in out
+    assert not Campaign.objects.filter(name='web test').exists()
+    assert Order.objects.filter(source_name='website test').count() == 1
+
+    with pytest.raises(CommandError):
+        call_command('merge_campaigns', 'nothere=website test')
