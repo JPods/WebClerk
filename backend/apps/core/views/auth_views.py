@@ -15,7 +15,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiExample
 
 from common.api_responses import api_response
-from apps.core.views.token_cookie import set_refresh_cookie, clear_refresh_cookie
+from apps.core.views.token_cookie import REFRESH_COOKIE_NAME, set_refresh_cookie, clear_refresh_cookie
 from apps.orgs.models import OrgBase, OrgType
 
 User = get_user_model()
@@ -179,6 +179,25 @@ class AuthLoginView(APIView):
         200: LogoutResponseSerializer,
     }
 )
+def revoke_refresh_tokens(raw_token) -> int:
+    """Blacklist every outstanding refresh token of the user the given one belongs to. Returns
+    how many were revoked; 0 for no token, an invalid one, or nothing left to revoke."""
+    if not raw_token:
+        return 0
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+    from rest_framework_simplejwt.tokens import UntypedToken
+    try:
+        user_id = UntypedToken(raw_token, verify=False).payload.get('user_id')
+        UntypedToken(raw_token)                       # signature and expiry must hold
+    except Exception:
+        return 0
+    revoked = 0
+    for outstanding in OutstandingToken.objects.filter(user_id=user_id).exclude(blacklistedtoken__isnull=False):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+        revoked += 1
+    return revoked
+
+
 class AuthLogoutView(APIView):
     # Allow logout even if the client has no valid auth; this keeps the endpoint
     # idempotent for SPA logout flows where tokens may already be cleared client-side.
@@ -192,6 +211,11 @@ class AuthLogoutView(APIView):
         except Exception:
             # Ignore backend/session logout errors to keep response deterministic
             pass
+        # Revoke: the refresh token presented (cookie, or body for mobile) names the user, and
+        # every outstanding refresh token of theirs is blacklisted, so one stolen earlier cannot
+        # keep minting access (security audit M11, 2026-11-29). Signing out signs out every
+        # device. No token, a bad one, or one already revoked still logs out.
+        revoke_refresh_tokens(request.COOKIES.get(REFRESH_COOKIE_NAME) or (request.data or {}).get("refresh"))
         resp = api_response(data=None, message="logged out")
         clear_refresh_cookie(resp)
         return resp

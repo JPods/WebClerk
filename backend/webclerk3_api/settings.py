@@ -124,6 +124,7 @@ INSTALLED_APPS = [
     'django_json_widget',
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',   # logout revokes refresh tokens (audit M11)
     # 'rest_framework_simplejwt.token_blacklist',  # Removed — we don't blacklist tokens (see cookie_token_refresh.py)
     'django_filters',
     'drf_spectacular',
@@ -342,8 +343,13 @@ from datetime import timedelta
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    'ROTATE_REFRESH_TOKENS': False,       # We handle rotation manually in CookieTokenRefreshView
-    'BLACKLIST_AFTER_ROTATION': False,     # token_blacklist app is not installed
+    # Rotation stays manual (CookieTokenRefreshView mints a new refresh each time) and the old one
+    # is NOT blacklisted on refresh: two tabs share one cookie and refresh at once, and the
+    # second would be refused (the race that removed the blacklist before). Revocation is at
+    # logout: token_blacklist is installed, logout blacklists the user's outstanding refresh
+    # tokens, and every refresh checks the blacklist (security audit M11, 2026-11-29).
+    'ROTATE_REFRESH_TOKENS': False,
+    'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
@@ -820,6 +826,11 @@ CELERY_BEAT_SCHEDULE = {
     'alice-flagged-delete-daily': {
         'task': 'apps.ai_assistant.tasks.flagged_delete_task',
         'schedule': crontab(hour=1, minute=40),
+    },
+    # Expired refresh tokens leave the blacklist tables (token_blacklist, audit M11).
+    'flush-expired-tokens-nightly': {
+        'task': 'apps.support.scheduler.tasks.task_flush_expired_tokens',
+        'schedule': crontab(hour=2, minute=30),
     },
     # Athena's security check, then Alice's Action to the admin when it fails (Bill, 2026-11-29).
     'athena-security-check-daily': {

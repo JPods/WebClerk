@@ -817,3 +817,10 @@ def task_cash_flow_patterns(self):
             run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
+
+@shared_task
+def task_flush_expired_tokens():
+    """Nightly: expired refresh tokens leave the outstanding and blacklisted tables
+    (simplejwt's flushexpiredtokens; the token blacklist, security audit M11, 2026-11-29)."""
+    from django.core.management import call_command
+    call_command('flushexpiredtokens')
