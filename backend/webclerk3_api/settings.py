@@ -834,6 +834,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.support.scheduler.tasks.task_flush_expired_tokens',
         'schedule': crontab(hour=2, minute=30),
     },
+    # Reps are outside the report loop: one Action to the admin, once (Bill, 2026-11-29).
+    'alice-reports-reps-daily': {
+        'task': 'apps.ai_assistant.tasks.reports_reps_task',
+        'schedule': crontab(hour=1, minute=50),
+    },
     # Athena's security check, then Alice's Action to the admin when it fails (Bill, 2026-11-29).
     'athena-security-check-daily': {
         'task': 'apps.ai_assistant.tasks.security_check_task',

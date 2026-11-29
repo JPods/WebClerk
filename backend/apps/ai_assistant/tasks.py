@@ -673,6 +673,14 @@ def flagged_delete_task():
 
 
 @shared_task
+def reports_reps_task():
+    """Daily at 01:50: one Action to the system administrator while there are rep logins, saying
+    reps are outside the report loop and where to widen it (apps/core/services/reports_reps.py)."""
+    from apps.core.services import reports_reps
+    return reports_reps.tell_admin()
+
+
+@shared_task
 def security_check_task():
     """Daily at 02:10: Athena's security check (packages against the lock, the scanners, platform
     settings, public routes, the WC_HQ advisory), then Alice keeps one Action open to the system
