@@ -245,8 +245,8 @@ DD_CARD_CONFIG = {
             "link": "/campaign",
             "metrics": [
                 {"field": "id", "agg": "count", "label": "Count"},
-                {"field": "count_customers_actual", "agg": "sum", "label": "Customers"},
-                {"field": "value_invoices", "agg": "sum", "label": "Revenue", "format": "currency"},
+                {"field": "tally.customers", "agg": "sum", "label": "customers"},
+                {"field": "tally.value_invoices", "agg": "sum", "label": "value_invoices", "format": "currency"},
             ],
         },
         "audit": {

@@ -754,12 +754,9 @@ _ACTION_DISPATCH = {
     "return_serial": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['return_serial']).return_serial(p['serial_id'], p.get('reason', ''), p.get('warehouse_id')),
     "get_serial_history": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['get_serial_history']).get_serial_history(p['serial_id']),
     "find_serials_by_customer": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['find_serials_by_customer']).find_serials_by_customer(p['customer_id']),
-    # ── Campaign ROI (GAP-10) ──
-    "create_campaign": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['create_campaign']).create_campaign(p['name'], __import__('decimal').Decimal(str(p.get('budget', 0))), p.get('channel', ''), p.get('start_date'), p.get('end_date'), p.get('description', '')),
-    "record_campaign_spend": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['record_campaign_spend']).record_campaign_spend(p['campaign_id'], __import__('decimal').Decimal(str(p['amount']))),
-    "calculate_campaign_roi": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['calculate_campaign_roi']).calculate_campaign_roi(p['campaign_id']),
-    "get_all_campaigns": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['get_all_campaigns']).get_all_campaigns(),
-    "link_transaction_to_campaign": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['link_transaction_to_campaign']).link_transaction_to_campaign(p['model_name'], p['record_id'], p['campaign_id']),
+    # ── Campaigns: the support.Campaign records (apps/support/services/campaigns). A campaign is made,
+    #    costed and closed through its door; a record names one in source_name. ──
+    "tally_campaigns": lambda p: {'tallied': __import__('apps.support.services.campaigns', fromlist=['recount_all']).recount_all(p.get('ids'))},
     # ── Journalize: a record posts through its door command, POST /wcapi/<model>/<id>/journalize/
     #    (journal_commands). The Journalize report's run posts the ticked rows, each through that
     #    door on its own (Bill, 2026-11-07: never automatic — a person chooses and posts). ──
@@ -785,10 +782,6 @@ _ACTION_DISPATCH = {
     # ── Credit Check ──
     "check_credit_limit": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['check_credit_limit']).check_credit_limit(p['customer_id'], p.get('new_amount', 0)),
     "acknowledge_credit_override": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['acknowledge_credit_override']).acknowledge_credit_override(p['transaction_id'], p['model_name'], p['contact_id'], p.get('reason', '')),
-    # ── Campaign Enhancement (ORG-06) ──
-    "attribute_customer_campaign": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['attribute_customer_to_campaign']).attribute_customer_to_campaign(p['customer_id'], p['campaign_id']),
-    "get_campaign_cac": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['get_campaign_cac']).get_campaign_cac(p['campaign_id']),
-    "get_campaign_margin_velocity": lambda p: __import__('apps.transactions.services.campaign_report', fromlist=['get_campaign_margin_velocity']).get_campaign_margin_velocity(p['campaign_id']),
     # ── Manufacturer Rebate (ORG-07) ──
     "accrue_manufacturer_rebate": lambda p: __import__('apps.orgs.services.rebate_accrual', fromlist=['accrue_manufacturer_rebate']).accrue_manufacturer_rebate(p['manufacturer_id'], p.get('period_start_ms'), p.get('period_end_ms')),
     "get_rebate_summary": lambda p: __import__('apps.orgs.services.rebate_accrual', fromlist=['get_rebate_summary']).get_rebate_summary(),

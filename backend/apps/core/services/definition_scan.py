@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 from apps.core.constants.model_registry import get_model_meta
+from apps.core.services import select_lists
 
 #: Form fields opened in a card, never typed, so the door never sees them.
 CARD_FIELDS = frozenset({'email', 'phone', 'address_full', 'domain', 'attention'})
@@ -67,7 +68,9 @@ def scan_definition(model_key: str, config: dict) -> Dict[str, List[str]]:
         name = f['field']
         beh = behaviors.get(name) or {}
         kind = f.get('type') or beh.get('type')
-        if kind == 'select' and not lists.get(name) and name not in seen:
+        # source_name's list is the campaigns, served with the definition (select_lists.served).
+        if kind == 'select' and not lists.get(name) and name not in seen \
+                and not select_lists.owned_by_campaigns(model_key, name):
             out['no_list'].append(f'{model_key}.{name}'); seen.add(name)
     for name, beh in behaviors.items():
         if beh.get('type') == 'lookup' and get_model_meta(beh.get('model') or '') is None:

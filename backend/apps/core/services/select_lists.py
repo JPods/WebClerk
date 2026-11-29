@@ -7,18 +7,15 @@ Code that writes a value not on the list is refused (Bill, 2026-11-04): that is 
 writer, and letting it add the value as it saved put two spellings on the lists. Code adds a
 value on purpose with add_value (a purpose it introduces), logged. A login flagged is_staff may
 change any list (Bill, 2026-10-29). A field with no list, and an empty value, are never checked.
+
+source_name is the one list no definition stores: it is the active campaigns (Bill, 2026-11-28:
+"The list of active campaign records should comprise the source_name list";
+apps/support/services/campaigns.py). lists() reads it for the door, served() puts it in the
+definition a screen reads, and adding a value makes a campaign.
 """
 from __future__ import annotations
 
 from typing import Any, Optional
-
-#: Where a contact, an org or a document came from — one list for every model that has
-#: source_name (Bill, 2026-11-07: consistency). The seed gives it to each definition; a
-#: staff member edits a model's own copy (add_value, replace_list).
-SOURCE_NAMES = [('direct', 'Direct'), ('referral', 'Referral'), ('social_media', 'Social Media'),
-                ('website', 'Website'), ('trade_show', 'Trade Show'), ('cold_call', 'Cold Call'),
-                ('email_campaign', 'Email Campaign'), ('repeat', 'Repeat Customer'),
-                ('partner', 'Partner'), ('other', 'Other')]
 
 from django.db import transaction
 
@@ -37,9 +34,52 @@ def _key(name: str) -> str:
 
 
 def lists(name: str) -> dict[str, frozenset]:
-    """{field: its listed values} for model `name` (cached; definition.py)."""
+    """{field: its listed values} for model `name` (cached; definition.py). source_name, on a
+    model whose source_name says where a record came from, is the active campaigns; none
+    active, no list."""
     from apps.core.services import definition
-    return definition.part(_key(name), ('selectlists',), _build)
+    stored = definition.part(_key(name), ('selectlists',), _build)
+    if not _campaign_listed(name):
+        return stored
+    from apps.support.services import campaigns
+    out = {f: v for f, v in stored.items() if f != campaigns.FIELD}
+    values = campaigns.active_values()
+    if values:
+        out[campaigns.FIELD] = values
+    return out
+
+
+def _campaign_listed(name: str) -> bool:
+    from apps.core.utils.registry import resolve
+    from apps.support.services import campaigns
+    try:
+        return campaigns.lists_source_name(resolve(_key(name)))
+    except Exception:
+        return False
+
+
+def owned_by_campaigns(name: str, field: str) -> bool:
+    """Whether this field's list is the campaigns, not a stored list."""
+    from apps.support.services import campaigns
+    return field == campaigns.FIELD and _campaign_listed(name)
+
+
+def served(actor, setting_data: dict) -> dict:
+    """A model definition as a screen reads it: config.selectlists.source_name is the active
+    campaigns (what lists() checks against), never a stored copy."""
+    if not isinstance(setting_data, dict) or setting_data.get('purpose') != 'wc:model':
+        return setting_data
+    target = setting_data.get('parent_model') or ''
+    config = setting_data.get('config')
+    if not target or not isinstance(config, dict) or not _campaign_listed(target):
+        return setting_data
+    from apps.support.services import campaigns
+    selectlists = {f: v for f, v in (config.get('selectlists') or {}).items() if f != campaigns.FIELD} \
+        if isinstance(config.get('selectlists'), dict) else {}
+    options = campaigns.options()
+    if options:
+        selectlists[campaigns.FIELD] = options
+    return {**setting_data, 'config': {**config, 'selectlists': selectlists}}
 
 
 def unlisted(name: str, values: dict[str, Any]) -> dict[str, Any]:
@@ -83,7 +123,12 @@ def _write(name: str, field: str, change, actor) -> list:
 
 
 def add_value(name: str, field: str, value, *, actor=None, label: Optional[str] = None) -> list:
-    """Add one value to a field's list (no-op when it is there). actor None = the code."""
+    """Add one value to a field's list (no-op when it is there). actor None = the code.
+    On the source_name list the value is a campaign: one is made, through the door as the
+    caller."""
+    if owned_by_campaigns(name, field):
+        from apps.support.services import campaigns
+        return campaigns.add(str(value).strip(), actor=actor)
     def add(options):
         if str(value) in {str(o.get('value') if isinstance(o, dict) else o) for o in options}:
             return options
@@ -94,6 +139,10 @@ def add_value(name: str, field: str, value, *, actor=None, label: Optional[str] 
 def replace_list(name: str, field: str, options: list, *, actor) -> list:
     """Rename, remove or reorder: the field's list becomes `options` ([{value, label}])."""
     from apps.core.services.door import Refused
+    if owned_by_campaigns(name, field):
+        raise Refused(400, 'list_is_campaigns',
+                      'The source_name list is the active campaigns: rename, close or add a '
+                      'campaign on the campaign list.', {'model_name': _key(name), 'field': field})
     if not isinstance(options, list) or not all(isinstance(o, dict) and 'value' in o for o in options):
         raise Refused(400, 'list_invalid', 'A list is [{"value": …, "label": …}, …].', options)
     return _write(name, field, lambda _old: [{'value': o['value'], 'label': o.get('label') or str(o['value'])}

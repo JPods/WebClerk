@@ -393,6 +393,10 @@ def default_access(key: str) -> dict:
     it. Every other role starts with nothing and is granted by an admin.
     """
     from apps.core.services import field_leaves as fl
+    if key == 'campaign':
+        # Bill, 2026-11-28: "campaigns view everyone, edit sales, admin+".
+        from apps.support.services.campaigns import access as campaign_access
+        return campaign_access()
     leaves = sorted(fl.model_leaves(key)['leaves'])
     full = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True, 'delete': True}
     agent = dict(full, delete=False)

@@ -491,24 +491,15 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
     # ── Campaign ──
     elif model_name == "campaign":
         data = {
-            "ida": "CMP-2026-HOMESHOW",
+            "name": "Home and Garden Show 2026",
             "status": "active",
-            "dt_created": 1780358400000,
-            "description": "2026 Home & Garden Show — Charlotte Convention Center",
-            "config": {
-                "channel": "Trade Show",
-                "budget": 15000.00,
-                "spend_to_date": 12450.00,
-                "start_date": "2026-03-15",
-                "end_date": "2026-03-17",
-            },
-            "totals": {
-                "leads": 142,
-                "conversions": 23,
-                "revenue": 48720.00,
-                "roi": 2.25,
-                "cac": 541.30,
-            },
+            "dt_start": 1773532800000,
+            "dt_end": 1773792000000,
+            "publication": "Charlotte Convention Center",
+            "issue": "March 2026",
+            "cost": "15000.00",
+            "plan": {"leads": 150, "customers": 25, "orders": 20, "value_orders": 40000.0,
+                     "invoices": 20, "value_invoices": 40000.0, "cost": 15000.0},
         }
 
     # ── Question/Answer ──

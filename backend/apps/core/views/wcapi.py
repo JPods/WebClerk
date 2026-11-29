@@ -1099,7 +1099,8 @@ class WCAPIGetView(APIView):
                 payload = filter_response_data(Actor.from_request(request), model_key, payload)
                 if self._normalize_model_key(model_key) == 'setting':
                     from apps.core.services.field_projection import filter_setting_layout
-                    payload = filter_setting_layout(Actor.from_request(request), payload)
+                    from apps.core.services.select_lists import served
+                    payload = served(Actor.from_request(request), filter_setting_layout(Actor.from_request(request), payload))
 
             # Contact detail UI depends on full refs for related links/tags panels.
             # Force canonical refs payload after field projection so React always
@@ -1256,7 +1257,8 @@ class WCAPIGetView(APIView):
                 # Filter setting layout columns to role-allowed fields
                 if self._normalize_model_key(model_key) == 'setting':
                     from apps.core.services.field_projection import filter_setting_layout
-                    payload = filter_setting_layout(Actor.from_request(request), payload)
+                    from apps.core.services.select_lists import served
+                    payload = served(Actor.from_request(request), filter_setting_layout(Actor.from_request(request), payload))
             results.append(payload)
 
         # Calculated fields (config.calculated): the server works them out for this page.

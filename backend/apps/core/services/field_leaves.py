@@ -55,6 +55,8 @@ NEVER_EXPOSED = frozenset({'connection.encryption', 'sync_bundle.encryption'})
 FIELD_SCHEMAS: dict[str, str] = {
     'comments': 'common.schemas.envelopes:CommentsBase',
     'actions': 'common.schemas.envelopes:ActionsBase',
+    'campaign.plan': 'apps.support.models.campaign_pydantic:CampaignPlan',
+    'campaign.tally': 'apps.support.models.campaign_pydantic:CampaignTally',
     'item.price': f'{_TE}:ItemPrice',
     'item.cost': f'{_TE}:ItemCost',
     'item.catalog': f'{_TE}:ItemCatalog',

@@ -30,6 +30,14 @@ def _with_options(node, path, out, lists=None):
     return out
 
 
+def _listed(model, config):
+    """The fields with a list: the definition's own, and source_name, whose list is the active
+    campaigns, served with the definition (select_lists.served; Bill, 2026-11-28)."""
+    from apps.core.services.select_lists import owned_by_campaigns
+    lists = set(config.get('selectlists') or {})
+    return lists | ({'source_name'} if model and owned_by_campaigns(model, 'source_name') else set())
+
+
 def test_layouts_json_carries_no_options():
     layouts = json.loads((ROOT / 'apps/core/layouts/layouts.json').read_text())
     assert _with_options(layouts, '', []) == []
@@ -42,7 +50,7 @@ def test_the_shipped_bundles_carry_no_layout_options(bundle):
     for item in data['settings']:
         if item.get('purpose') == 'wc:model':
             config = item.get('config') or {}
-            _with_options(config.get('layout'), item.get('parent_model', '?'), found, set(config.get('selectlists') or {}))
+            _with_options(config.get('layout'), item.get('parent_model', '?'), found, _listed(item.get('parent_model'), config))
     assert found == []
 
 
@@ -50,5 +58,5 @@ def test_the_shipped_bundles_carry_no_layout_options(bundle):
 def test_the_stored_definitions_carry_no_layout_options():
     found = []
     for s in Setting.objects.filter(purpose='wc:model'):
-        _with_options((s.config or {}).get('layout'), s.parent_model, found, set((s.config or {}).get('selectlists') or {}))
+        _with_options((s.config or {}).get('layout'), s.parent_model, found, _listed(s.parent_model, s.config or {}))
     assert found == []

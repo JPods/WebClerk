@@ -46,7 +46,6 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this order with fresh dates?',
       params: (r) => ({ model_name: 'order', record_id: r.id, include_children: true }) },
-    { key: 'link_transaction_to_campaign', label: 'Link Campaign', needsDialog: true },
   ],
   invoice: [
     // One door: the journalize command refuses an incomplete or unreleased invoice with coaching.
@@ -57,7 +56,6 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this invoice with fresh dates?',
       params: (r) => ({ model_name: 'invoice', record_id: r.id, include_children: true }) },
-    { key: 'link_transaction_to_campaign', label: 'Link Campaign', needsDialog: true },
   ],
   purchase: [
     { key: 'convert_to_receipt', label: 'To Receipt', command: 'convert',
@@ -75,7 +73,6 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this quote with fresh dates?',
       params: (r) => ({ model_name: 'quote', record_id: r.id, include_children: true }) },
-    { key: 'link_transaction_to_campaign', label: 'Link Campaign', needsDialog: true },
   ],
   receipt: [
     // Spread is not here: it is a button in the receipt's landed panel, above the methods it

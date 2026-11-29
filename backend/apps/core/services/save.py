@@ -536,7 +536,9 @@ def _values_are_listed(actor: Actor, obj, snapshot: Dict[str, Any], model_key: s
                       f"Not on the {model_key} list: {names}. Code wrote it: fix the writer, or a "
                       f"staff member adds the value to the list first.",
                       {'model_name': model_key, 'unlisted': off, 'may_add': {}})
-    may_add = {f: definition.may_change(actor) for f in off}
+    from apps.support.services import campaigns
+    may_add = {f: (campaigns.may_add(actor) if select_lists.owned_by_campaigns(model_key, f)
+                   else definition.may_change(actor)) for f in off}
     ask = ('Add it to the list and save again?' if all(may_add.values())
            else 'Choose a listed value, or ask a staff member to add it.')
     raise Refused(400, 'value_not_listed', f"Not on the {model_key} list yet: {names}. {ask}",

@@ -133,6 +133,12 @@ class Command(BaseCommand):
                                      dry_run=options['dry_run'])
             else:
                 self._load_data(data, demo_source, dry_run=options['dry_run'])
+            if not options['dry_run']:
+                # The records came in outside the door: every source_name they hold gets its
+                # campaign (Bill, 2026-11-28: the active campaigns are the source_name list).
+                from apps.support.services import campaigns
+                made = campaigns.cover_stored_values()
+                self.stdout.write(f"Campaigns: {len(made)} made for source_name values the data holds")
 
     def _load_preserved(self, data, labels, demo_source, dry_run=False):
         """Load rows with their original primary keys so every FK and JSON id stays valid.

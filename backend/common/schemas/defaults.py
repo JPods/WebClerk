@@ -76,6 +76,8 @@ _APP_SCHEMA_MAP = {
     'linkage':                       'apps.docs.models.linkage_entry_pydantic',
     'question_answer':               'apps.docs.models.question_answer_pydantic',
     'tag':                           'apps.docs.models.tag_pydantic',
+    # support
+    'campaign':                      'apps.support.models.campaign_pydantic',
     # orgs
     'customer':                      'apps.orgs.models.customer_pydantic',
     'employee':                      'apps.orgs.models.employee_pydantic',

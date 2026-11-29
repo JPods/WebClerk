@@ -6,6 +6,8 @@ class SupportConfig(AppConfig):
     verbose_name = "Support"
 
     def ready(self):
+        from .behaviours import register_support
+        register_support()
         try:
             from .signals import register_action_signals
             register_action_signals()

@@ -355,7 +355,9 @@ def get_field_behaviors(model_key, field_map=None, overrides=None):
             behaviors[name] = {'type': 'select'}
             continue
         if name == 'source_name':
-            behaviors[name] = {'type': 'select'}
+            # Where a record came from: a select whose list is the active campaigns. An item
+            # cross-reference's source_name is the supplier's name for the item: text.
+            behaviors[name] = {'type': 'text' if model_key == 'item_xref' else 'select'}
             continue
         if name == 'purpose':
             # A model's purposes are its definition's list (config.selectlists.purpose): the
@@ -580,6 +582,5 @@ SEED_PURPOSES = {
         'wc:cash_gateway', 'wc:shipping_service', 'wc:security', 'wc:dd_card', 'wc:escalation',
         'wc:hook_points', 'wc:ai', 'wc:page_help', 'wc:ui', 'wc:db_defaults', 'wc:keywords',
         'wc:feature', 'wc:schema_map', 'wc:collaborate', 'wc:qa_counters',
-        'wc:qa_questions', 'wc:test_parade', 'device_status', 'accounting_interface',
-        'user:campaign')],
+        'wc:qa_questions', 'wc:test_parade', 'device_status', 'accounting_interface')],
 }

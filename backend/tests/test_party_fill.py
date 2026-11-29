@@ -155,8 +155,8 @@ def test_an_orgs_priority_and_days_reach_its_quote_over_the_models(admin, compan
 
 def test_a_customers_source_name_reaches_the_quote(admin, company):
     """Readme 106 B: source_name on every org, copied to a document like terms."""
-    from apps.core.services import select_lists
-    select_lists.replace_list('quote', 'source_name', [{'value': 'referral'}, {'value': 'website'}], actor=_as(admin))
+    from apps.support.services import campaigns          # the source_name list (Bill, 2026-11-28)
+    campaigns.add('referral'), campaigns.add('website')
     fair = Customer.objects.create(company='Fair Co', source_name='Referral')
     q = _pick(admin, _quote(admin), 'quote', 'customer', fair)
     assert q.source_name == 'referral'
@@ -194,7 +194,8 @@ def test_a_role_with_all_writes_an_orgs_defaults_and_source_through_the_door(adm
     setting.config = {**setting.config, 'access': default_access('customer')}
     setting._setting_create_authorized = True
     setting.save()
-    select_lists.replace_list('customer', 'source_name', [{'value': 'referral'}, {'value': 'website'}], actor=_as(admin))
+    from apps.support.services import campaigns          # the source_name list (Bill, 2026-11-28)
+    campaigns.add('referral'), campaigns.add('website')
     select_lists.replace_list('order', 'ship_via', [{'value': 'ups'}, {'value': 'usps'}], actor=_as(admin))
     west = Customer.objects.create(company='West Co')
     saved = save_record(_as(admin), {'id': west.pk, 'version': west.version, 'source_name': 'referral',

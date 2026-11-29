@@ -343,18 +343,6 @@ REPORTS = [
         },
     },
     {
-        'name': 'Campaign ROI',
-        'description': 'Campaign spend vs attributed contacts, orders, and revenue',
-        'category': 'sales_analysis',
-        'target_model': 'campaign',
-        'config': {
-            'data_source': 'campaign_roi',
-            'fields': ['campaign.name', 'campaign.source_type', 'campaign.region',
-                        'campaign.spend', 'contacts_attributed', 'orders_attributed',
-                        'revenue_attributed', 'roi_pct', 'cost_per_acquisition'],
-        },
-    },
-    {
         'name': 'Customer Profitability',
         'description': 'Revenue, COGS, margin, and days-to-pay by customer',
         'category': 'sales_analysis',

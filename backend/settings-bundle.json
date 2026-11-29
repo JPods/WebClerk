@@ -2,7 +2,7 @@
   "version": "1.0",
   "source": "pack_settings_bundle",
   "dt_exported": "2026-09-16T23:07:17.557979+00:00",
-  "record_count": 96,
+  "record_count": 97,
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
@@ -22705,48 +22705,6 @@
               "value": "sale"
             }
           ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
-          ],
           "transaction_role": [
             {
               "value": "warranty_holder",
@@ -25677,48 +25635,6 @@
             {
               "value": "manufacturing",
               "label": "Manufacturing"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
             },
             {
               "value": "other",
@@ -31654,48 +31570,6 @@
             {
               "value": "manufacturing",
               "label": "Manufacturing"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
             },
             {
               "value": "other",
@@ -40559,49 +40433,7 @@
           },
           "source_name": {
             "type": "select",
-            "label": "source name",
-            "options": [
-              {
-                "label": "Direct",
-                "value": "direct"
-              },
-              {
-                "label": "Referral",
-                "value": "referral"
-              },
-              {
-                "label": "Social Media",
-                "value": "social_media"
-              },
-              {
-                "label": "Website",
-                "value": "website"
-              },
-              {
-                "label": "Trade Show",
-                "value": "trade_show"
-              },
-              {
-                "label": "Cold Call",
-                "value": "cold_call"
-              },
-              {
-                "label": "Email Campaign",
-                "value": "email_campaign"
-              },
-              {
-                "label": "Repeat Customer",
-                "value": "repeat"
-              },
-              {
-                "label": "Partner",
-                "value": "partner"
-              },
-              {
-                "label": "Other",
-                "value": "other"
-              }
-            ]
+            "label": "source name"
           },
           "totals.cost": {
             "type": "currency",
@@ -41058,56 +40890,6 @@
             {
               "label": "Sample",
               "value": "sample"
-            }
-          ],
-          "source_name": [
-            {
-              "label": "Direct",
-              "value": "direct"
-            },
-            {
-              "label": "Referral",
-              "value": "referral"
-            },
-            {
-              "label": "Social Media",
-              "value": "social_media"
-            },
-            {
-              "label": "Website",
-              "value": "website"
-            },
-            {
-              "label": "Trade Show",
-              "value": "trade_show"
-            },
-            {
-              "label": "Cold Call",
-              "value": "cold_call"
-            },
-            {
-              "label": "Email Campaign",
-              "value": "email_campaign"
-            },
-            {
-              "label": "Repeat Customer",
-              "value": "repeat"
-            },
-            {
-              "label": "Partner",
-              "value": "partner"
-            },
-            {
-              "label": "Other",
-              "value": "other"
-            },
-            {
-              "label": "fable-assessor",
-              "value": "fable-assessor"
-            },
-            {
-              "label": "web",
-              "value": "web"
             }
           ],
           "invoice_type": [
@@ -46664,7 +46446,7 @@
             "label": "source model name"
           },
           "source_name": {
-            "type": "select",
+            "type": "text",
             "label": "source name"
           }
         },
@@ -46706,48 +46488,6 @@
             {
               "label": "User defined",
               "value": "user_defined"
-            }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
-            },
-            {
-              "value": "other",
-              "label": "Other"
             }
           ]
         },
@@ -51657,48 +51397,6 @@
               "value": "other",
               "label": "Other"
             }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
           ]
         },
         "field_groups": [
@@ -54477,49 +54175,7 @@
           },
           "source_name": {
             "type": "select",
-            "label": "source name",
-            "options": [
-              {
-                "label": "Direct",
-                "value": "direct"
-              },
-              {
-                "label": "Referral",
-                "value": "referral"
-              },
-              {
-                "label": "Social Media",
-                "value": "social_media"
-              },
-              {
-                "label": "Website",
-                "value": "website"
-              },
-              {
-                "label": "Trade Show",
-                "value": "trade_show"
-              },
-              {
-                "label": "Cold Call",
-                "value": "cold_call"
-              },
-              {
-                "label": "Email Campaign",
-                "value": "email_campaign"
-              },
-              {
-                "label": "Repeat Customer",
-                "value": "repeat"
-              },
-              {
-                "label": "Partner",
-                "value": "partner"
-              },
-              {
-                "label": "Other",
-                "value": "other"
-              }
-            ]
+            "label": "source name"
           },
           "totals.cost": {
             "type": "currency",
@@ -54972,52 +54628,6 @@
             {
               "label": "Sample",
               "value": "sample"
-            }
-          ],
-          "source_name": [
-            {
-              "label": "Direct",
-              "value": "direct"
-            },
-            {
-              "label": "Referral",
-              "value": "referral"
-            },
-            {
-              "label": "Social Media",
-              "value": "social_media"
-            },
-            {
-              "label": "Website",
-              "value": "website"
-            },
-            {
-              "label": "Trade Show",
-              "value": "trade_show"
-            },
-            {
-              "label": "Cold Call",
-              "value": "cold_call"
-            },
-            {
-              "label": "Email Campaign",
-              "value": "email_campaign"
-            },
-            {
-              "label": "Repeat Customer",
-              "value": "repeat"
-            },
-            {
-              "label": "Partner",
-              "value": "partner"
-            },
-            {
-              "label": "Other",
-              "value": "other"
-            },
-            {
-              "label": "web",
-              "value": "web"
             }
           ],
           "parent_model": [
@@ -58368,48 +57978,6 @@
             {
               "value": "manufacturing",
               "label": "Manufacturing"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
             },
             {
               "value": "other",
@@ -64358,49 +63926,7 @@
           },
           "source_name": {
             "type": "select",
-            "label": "source name",
-            "options": [
-              {
-                "label": "Direct",
-                "value": "direct"
-              },
-              {
-                "label": "Referral",
-                "value": "referral"
-              },
-              {
-                "label": "Social Media",
-                "value": "social_media"
-              },
-              {
-                "label": "Website",
-                "value": "website"
-              },
-              {
-                "label": "Trade Show",
-                "value": "trade_show"
-              },
-              {
-                "label": "Cold Call",
-                "value": "cold_call"
-              },
-              {
-                "label": "Email Campaign",
-                "value": "email_campaign"
-              },
-              {
-                "label": "Repeat Customer",
-                "value": "repeat"
-              },
-              {
-                "label": "Partner",
-                "value": "partner"
-              },
-              {
-                "label": "Other",
-                "value": "other"
-              }
-            ]
+            "label": "source name"
           },
           "totals.cost": {
             "type": "currency",
@@ -64845,52 +64371,6 @@
             {
               "label": "Sample",
               "value": "sample"
-            }
-          ],
-          "source_name": [
-            {
-              "label": "Direct",
-              "value": "direct"
-            },
-            {
-              "label": "Referral",
-              "value": "referral"
-            },
-            {
-              "label": "Social Media",
-              "value": "social_media"
-            },
-            {
-              "label": "Website",
-              "value": "website"
-            },
-            {
-              "label": "Trade Show",
-              "value": "trade_show"
-            },
-            {
-              "label": "Cold Call",
-              "value": "cold_call"
-            },
-            {
-              "label": "Email Campaign",
-              "value": "email_campaign"
-            },
-            {
-              "label": "Repeat Customer",
-              "value": "repeat"
-            },
-            {
-              "label": "Partner",
-              "value": "partner"
-            },
-            {
-              "label": "Other",
-              "value": "other"
-            },
-            {
-              "label": "web",
-              "value": "web"
             }
           ],
           "parent_model": [
@@ -68649,49 +68129,7 @@
           },
           "source_name": {
             "type": "select",
-            "label": "source name",
-            "options": [
-              {
-                "label": "Direct",
-                "value": "direct"
-              },
-              {
-                "label": "Referral",
-                "value": "referral"
-              },
-              {
-                "label": "Social Media",
-                "value": "social_media"
-              },
-              {
-                "label": "Website",
-                "value": "website"
-              },
-              {
-                "label": "Trade Show",
-                "value": "trade_show"
-              },
-              {
-                "label": "Cold Call",
-                "value": "cold_call"
-              },
-              {
-                "label": "Email Campaign",
-                "value": "email_campaign"
-              },
-              {
-                "label": "Repeat Customer",
-                "value": "repeat"
-              },
-              {
-                "label": "Partner",
-                "value": "partner"
-              },
-              {
-                "label": "Other",
-                "value": "other"
-              }
-            ]
+            "label": "source name"
           },
           "totals.cost": {
             "type": "currency",
@@ -69130,48 +68568,6 @@
             {
               "label": "Sample",
               "value": "sample"
-            }
-          ],
-          "source_name": [
-            {
-              "label": "Direct",
-              "value": "direct"
-            },
-            {
-              "label": "Referral",
-              "value": "referral"
-            },
-            {
-              "label": "Social Media",
-              "value": "social_media"
-            },
-            {
-              "label": "Website",
-              "value": "website"
-            },
-            {
-              "label": "Trade Show",
-              "value": "trade_show"
-            },
-            {
-              "label": "Cold Call",
-              "value": "cold_call"
-            },
-            {
-              "label": "Email Campaign",
-              "value": "email_campaign"
-            },
-            {
-              "label": "Repeat Customer",
-              "value": "repeat"
-            },
-            {
-              "label": "Partner",
-              "value": "partner"
-            },
-            {
-              "label": "Other",
-              "value": "other"
             }
           ],
           "parent_model": [
@@ -73591,48 +72987,6 @@
               "label": "Will Call"
             }
           ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
-          ],
           "price_level": [
             {
               "value": "retail",
@@ -76847,48 +76201,6 @@
             {
               "value": "manufacturing",
               "label": "Manufacturing"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
             },
             {
               "value": "other",
@@ -83045,10 +82357,6 @@
             {
               "label": "accounting_interface",
               "value": "accounting_interface"
-            },
-            {
-              "label": "user:campaign",
-              "value": "user:campaign"
             }
           ]
         },
@@ -92285,48 +91593,6 @@
               "value": "other",
               "label": "Other"
             }
-          ],
-          "source_name": [
-            {
-              "value": "direct",
-              "label": "Direct"
-            },
-            {
-              "value": "referral",
-              "label": "Referral"
-            },
-            {
-              "value": "social_media",
-              "label": "Social Media"
-            },
-            {
-              "value": "website",
-              "label": "Website"
-            },
-            {
-              "value": "trade_show",
-              "label": "Trade Show"
-            },
-            {
-              "value": "cold_call",
-              "label": "Cold Call"
-            },
-            {
-              "value": "email_campaign",
-              "label": "Email Campaign"
-            },
-            {
-              "value": "repeat",
-              "label": "Repeat Customer"
-            },
-            {
-              "value": "partner",
-              "label": "Partner"
-            },
-            {
-              "value": "other",
-              "label": "Other"
-            }
           ]
         },
         "field_groups": [
@@ -95926,49 +95192,7 @@
           },
           "source_name": {
             "type": "select",
-            "label": "source name",
-            "options": [
-              {
-                "label": "Direct",
-                "value": "direct"
-              },
-              {
-                "label": "Referral",
-                "value": "referral"
-              },
-              {
-                "label": "Social Media",
-                "value": "social_media"
-              },
-              {
-                "label": "Website",
-                "value": "website"
-              },
-              {
-                "label": "Trade Show",
-                "value": "trade_show"
-              },
-              {
-                "label": "Cold Call",
-                "value": "cold_call"
-              },
-              {
-                "label": "Email Campaign",
-                "value": "email_campaign"
-              },
-              {
-                "label": "Repeat Customer",
-                "value": "repeat"
-              },
-              {
-                "label": "Partner",
-                "value": "partner"
-              },
-              {
-                "label": "Other",
-                "value": "other"
-              }
-            ]
+            "label": "source name"
           },
           "totals.cost": {
             "type": "currency",
@@ -96405,48 +95629,6 @@
             {
               "label": "Sample",
               "value": "sample"
-            }
-          ],
-          "source_name": [
-            {
-              "label": "Direct",
-              "value": "direct"
-            },
-            {
-              "label": "Referral",
-              "value": "referral"
-            },
-            {
-              "label": "Social Media",
-              "value": "social_media"
-            },
-            {
-              "label": "Website",
-              "value": "website"
-            },
-            {
-              "label": "Trade Show",
-              "value": "trade_show"
-            },
-            {
-              "label": "Cold Call",
-              "value": "cold_call"
-            },
-            {
-              "label": "Email Campaign",
-              "value": "email_campaign"
-            },
-            {
-              "label": "Repeat Customer",
-              "value": "repeat"
-            },
-            {
-              "label": "Partner",
-              "value": "partner"
-            },
-            {
-              "label": "Other",
-              "value": "other"
             }
           ],
           "parent_model": [
@@ -104963,7 +104145,1067 @@
         "depends_on": {},
         "related_ids": []
       }
+    },
+    {
+      "uuid": "8f04c96d-30a9-4242-a7f3-78699790dbb0",
+      "ida": "wc-model-campaign",
+      "name": "Campaign Model Definition",
+      "scope": "system",
+      "purpose": "wc:model",
+      "parent_model": "campaign",
+      "explanation": "Model definition for Campaign. Governs named layouts (list columns, detail fields, ui sections), field behaviors, schema metadata, and access configuration.",
+      "paths": {
+        "model": "apps/support/models/campaign.py",
+        "schema": "apps/support/models/campaign_pydantic.py"
+      },
+      "config": {
+        "access": {
+          "sets": {
+            "all": [
+              "actions.extra",
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "comments.partner.key",
+              "comments.partner.mgs",
+              "comments.partner.source",
+              "comments.partner.time",
+              "comments.partner.user",
+              "comments.partner.user_id",
+              "comments.process.key",
+              "comments.process.mgs",
+              "comments.process.source",
+              "comments.process.time",
+              "comments.process.user",
+              "comments.process.user_id",
+              "comments.public.key",
+              "comments.public.mgs",
+              "comments.public.source",
+              "comments.public.time",
+              "comments.public.user",
+              "comments.public.user_id",
+              "config.is_new",
+              "cost",
+              "dt_approved",
+              "dt_created",
+              "dt_end",
+              "dt_last_used",
+              "dt_modified",
+              "dt_start",
+              "health_rating",
+              "id",
+              "ida",
+              "is_active",
+              "is_archived",
+              "issue",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.details",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.documents",
+              "metadata.erosions",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.flow",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.lock.by.id",
+              "metadata.health.lock.by.name",
+              "metadata.health.lock.dt",
+              "metadata.health.lock.reason",
+              "metadata.health.lock.status_before",
+              "metadata.health.lock_history.by.id",
+              "metadata.health.lock_history.by.name",
+              "metadata.health.lock_history.dt",
+              "metadata.health.lock_history.reason",
+              "metadata.health.lock_history.status_before",
+              "metadata.health.lock_history.unlock_reason",
+              "metadata.health.lock_history.unlocked_by.id",
+              "metadata.health.lock_history.unlocked_by.name",
+              "metadata.health.lock_history.unlocked_dt",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.original",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.publish",
+              "metadata.resources",
+              "metadata.security",
+              "metadata.small_stings",
+              "metadata.source",
+              "metadata.temp",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "metadata.versioning.size_activity",
+              "name",
+              "plan.cost",
+              "plan.customers",
+              "plan.invoices",
+              "plan.leads",
+              "plan.orders",
+              "plan.value_invoices",
+              "plan.value_orders",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.filters",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.relative_period",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "publication",
+              "purpose",
+              "refs.demo_source",
+              "refs.keywords",
+              "refs.links",
+              "refs.source.id",
+              "refs.source.order_line_id",
+              "refs.source.purchase_line_id",
+              "refs.source.quote_line_id",
+              "refs.source.type",
+              "refs.tags",
+              "security_level",
+              "status",
+              "tally.cost_invoices",
+              "tally.customers",
+              "tally.dt_tallied",
+              "tally.invoices",
+              "tally.leads",
+              "tally.margin",
+              "tally.orders",
+              "tally.value_invoices",
+              "tally.value_orders",
+              "times_used",
+              "uuid",
+              "version"
+            ],
+            "entered": [
+              "actions.extra",
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "comments.partner.key",
+              "comments.partner.mgs",
+              "comments.partner.source",
+              "comments.partner.time",
+              "comments.partner.user",
+              "comments.partner.user_id",
+              "comments.process.key",
+              "comments.process.mgs",
+              "comments.process.source",
+              "comments.process.time",
+              "comments.process.user",
+              "comments.process.user_id",
+              "comments.public.key",
+              "comments.public.mgs",
+              "comments.public.source",
+              "comments.public.time",
+              "comments.public.user",
+              "comments.public.user_id",
+              "config.is_new",
+              "cost",
+              "dt_approved",
+              "dt_created",
+              "dt_end",
+              "dt_last_used",
+              "dt_modified",
+              "dt_start",
+              "health_rating",
+              "id",
+              "ida",
+              "is_active",
+              "is_archived",
+              "issue",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.details",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.documents",
+              "metadata.erosions",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.flow",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.lock.by.id",
+              "metadata.health.lock.by.name",
+              "metadata.health.lock.dt",
+              "metadata.health.lock.reason",
+              "metadata.health.lock.status_before",
+              "metadata.health.lock_history.by.id",
+              "metadata.health.lock_history.by.name",
+              "metadata.health.lock_history.dt",
+              "metadata.health.lock_history.reason",
+              "metadata.health.lock_history.status_before",
+              "metadata.health.lock_history.unlock_reason",
+              "metadata.health.lock_history.unlocked_by.id",
+              "metadata.health.lock_history.unlocked_by.name",
+              "metadata.health.lock_history.unlocked_dt",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.original",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.publish",
+              "metadata.resources",
+              "metadata.security",
+              "metadata.small_stings",
+              "metadata.source",
+              "metadata.temp",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "metadata.versioning.size_activity",
+              "name",
+              "plan.cost",
+              "plan.customers",
+              "plan.invoices",
+              "plan.leads",
+              "plan.orders",
+              "plan.value_invoices",
+              "plan.value_orders",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.filters",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.relative_period",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "publication",
+              "purpose",
+              "refs.demo_source",
+              "refs.keywords",
+              "refs.links",
+              "refs.source.id",
+              "refs.source.order_line_id",
+              "refs.source.purchase_line_id",
+              "refs.source.quote_line_id",
+              "refs.source.type",
+              "refs.tags",
+              "security_level",
+              "status",
+              "times_used",
+              "uuid",
+              "version"
+            ]
+          },
+          "roles": {
+            "superuser": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@entered"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": true,
+              "edit_scope": {}
+            },
+            "admin": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@entered"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": true,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@entered"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "agent": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            }
+          }
+        },
+        "behaviors": {
+          "id": {
+            "type": "readonly",
+            "label": "id"
+          },
+          "uuid": {
+            "type": "readonly",
+            "label": "uuid"
+          },
+          "ida": {
+            "type": "readonly",
+            "label": "ida"
+          },
+          "dt_created": {
+            "type": "readonly",
+            "label": "dt created"
+          },
+          "dt_modified": {
+            "type": "readonly",
+            "label": "dt modified"
+          },
+          "version": {
+            "type": "readonly",
+            "label": "version"
+          },
+          "is_active": {
+            "type": "boolean",
+            "label": "is active"
+          },
+          "security_level": {
+            "type": "readonly",
+            "label": "security level"
+          },
+          "dt_approved": {
+            "type": "timestamp",
+            "label": "dt approved"
+          },
+          "comments": {
+            "type": "json-tree",
+            "label": "comments"
+          },
+          "times_used": {
+            "type": "readonly",
+            "label": "times used"
+          },
+          "dt_last_used": {
+            "type": "timestamp",
+            "label": "dt last used"
+          },
+          "purpose": {
+            "type": "text",
+            "label": "purpose"
+          },
+          "status": {
+            "type": "select",
+            "label": "status"
+          },
+          "config": {
+            "type": "json-tree",
+            "label": "config"
+          },
+          "is_archived": {
+            "type": "readonly",
+            "label": "is archived"
+          },
+          "metadata": {
+            "type": "json-tree",
+            "label": "metadata"
+          },
+          "refs": {
+            "type": "json-tree",
+            "label": "refs"
+          },
+          "prefs": {
+            "type": "json-tree",
+            "label": "prefs"
+          },
+          "actions": {
+            "type": "json-tree",
+            "label": "actions"
+          },
+          "health_rating": {
+            "type": "readonly",
+            "label": "health rating"
+          },
+          "name": {
+            "type": "text",
+            "label": "name"
+          },
+          "dt_start": {
+            "type": "date",
+            "label": "dt start"
+          },
+          "dt_end": {
+            "type": "date",
+            "label": "dt end"
+          },
+          "publication": {
+            "type": "text",
+            "label": "publication"
+          },
+          "issue": {
+            "type": "text",
+            "label": "issue"
+          },
+          "cost": {
+            "type": "number",
+            "label": "cost"
+          },
+          "plan": {
+            "type": "json",
+            "label": "plan"
+          },
+          "tally": {
+            "type": "json",
+            "label": "tally"
+          }
+        },
+        "field_groups": [
+          {
+            "key": "identity",
+            "label": "Identity",
+            "fields": [
+              "ida",
+              "times_used",
+              "purpose",
+              "name",
+              "publication",
+              "issue",
+              "plan",
+              "tally"
+            ]
+          },
+          {
+            "key": "status",
+            "label": "Status",
+            "fields": [
+              "is_active",
+              "status",
+              "is_archived"
+            ]
+          },
+          {
+            "key": "dates",
+            "label": "Dates",
+            "fields": [
+              "dt_created",
+              "dt_modified",
+              "dt_approved",
+              "dt_last_used",
+              "dt_start",
+              "dt_end"
+            ]
+          },
+          {
+            "key": "system",
+            "label": "System",
+            "fields": [
+              "id",
+              "uuid",
+              "version",
+              "security_level",
+              "health_rating"
+            ]
+          },
+          {
+            "key": "json",
+            "label": "Data",
+            "fields": [
+              "comments",
+              "config",
+              "metadata",
+              "refs",
+              "prefs",
+              "actions",
+              "cost"
+            ]
+          }
+        ],
+        "selectlists": {
+          "purpose": [
+            {
+              "value": "user_defined",
+              "label": "User defined"
+            }
+          ],
+          "status": [
+            {
+              "value": "active",
+              "label": "active"
+            },
+            {
+              "value": "closed",
+              "label": "closed"
+            },
+            {
+              "value": "delete",
+              "label": "delete"
+            }
+          ]
+        },
+        "default_collapsed": [
+          "system",
+          "dates",
+          "json"
+        ],
+        "enrichment": {},
+        "layout": {
+          "active": {
+            "list": "default",
+            "column": "default",
+            "detail": "default",
+            "form": "default"
+          },
+          "list": {
+            "default": {
+              "detail": "default",
+              "form": "default",
+              "columns": [
+                {
+                  "field": "name",
+                  "label": "name",
+                  "width": 200,
+                  "align": "left",
+                  "visible": true
+                },
+                {
+                  "field": "publication",
+                  "label": "publication",
+                  "width": 140,
+                  "align": "left",
+                  "visible": true
+                },
+                {
+                  "field": "cost",
+                  "label": "cost",
+                  "width": 90,
+                  "align": "right",
+                  "visible": true
+                },
+                {
+                  "field": "tally.leads",
+                  "label": "leads",
+                  "width": 70,
+                  "align": "right",
+                  "visible": true
+                },
+                {
+                  "field": "tally.customers",
+                  "label": "customers",
+                  "width": 80,
+                  "align": "right",
+                  "visible": true
+                },
+                {
+                  "field": "tally.orders",
+                  "label": "orders",
+                  "width": 70,
+                  "align": "right",
+                  "visible": true
+                },
+                {
+                  "field": "tally.value_invoices",
+                  "label": "value_invoices",
+                  "width": 110,
+                  "align": "right",
+                  "visible": true
+                },
+                {
+                  "field": "tally.margin",
+                  "label": "margin",
+                  "width": 100,
+                  "align": "right",
+                  "visible": true
+                },
+                {
+                  "field": "dt_end",
+                  "label": "dt_end",
+                  "width": 100,
+                  "align": "center",
+                  "visible": true,
+                  "format": "date"
+                },
+                {
+                  "field": "status",
+                  "label": "status",
+                  "width": 80,
+                  "align": "center",
+                  "visible": true
+                },
+                {
+                  "field": "refs.links.action",
+                  "label": "action",
+                  "width": 260,
+                  "align": "left",
+                  "visible": true
+                }
+              ]
+            }
+          },
+          "form": {
+            "default": {
+              "list": "default",
+              "detail": "default",
+              "model": "campaign",
+              "family": "core",
+              "edit_rules": {
+                "status_field": "status",
+                "locked_statuses": []
+              },
+              "sections": [
+                {
+                  "type": "header",
+                  "layout": "three-column",
+                  "columns": [
+                    {
+                      "title": "campaign",
+                      "fields": [
+                        {
+                          "field": "name",
+                          "label": "name"
+                        },
+                        {
+                          "field": "status",
+                          "label": "status"
+                        },
+                        {
+                          "field": "publication",
+                          "label": "publication"
+                        },
+                        {
+                          "field": "issue",
+                          "label": "issue"
+                        },
+                        {
+                          "field": "cost",
+                          "label": "cost"
+                        },
+                        {
+                          "field": "dt_start",
+                          "label": "dt_start",
+                          "type": "date"
+                        },
+                        {
+                          "field": "dt_end",
+                          "label": "dt_end",
+                          "type": "date"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "plan",
+                      "fields": [
+                        {
+                          "field": "plan.leads",
+                          "label": "leads"
+                        },
+                        {
+                          "field": "plan.customers",
+                          "label": "customers"
+                        },
+                        {
+                          "field": "plan.orders",
+                          "label": "orders"
+                        },
+                        {
+                          "field": "plan.value_orders",
+                          "label": "value_orders"
+                        },
+                        {
+                          "field": "plan.invoices",
+                          "label": "invoices"
+                        },
+                        {
+                          "field": "plan.value_invoices",
+                          "label": "value_invoices"
+                        },
+                        {
+                          "field": "plan.cost",
+                          "label": "cost"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "tally",
+                      "fields": [
+                        {
+                          "field": "tally.leads",
+                          "label": "leads"
+                        },
+                        {
+                          "field": "tally.customers",
+                          "label": "customers"
+                        },
+                        {
+                          "field": "tally.orders",
+                          "label": "orders"
+                        },
+                        {
+                          "field": "tally.value_orders",
+                          "label": "value_orders"
+                        },
+                        {
+                          "field": "tally.invoices",
+                          "label": "invoices"
+                        },
+                        {
+                          "field": "tally.value_invoices",
+                          "label": "value_invoices"
+                        },
+                        {
+                          "field": "tally.cost_invoices",
+                          "label": "cost_invoices"
+                        },
+                        {
+                          "field": "tally.margin",
+                          "label": "margin"
+                        },
+                        {
+                          "field": "tally.dt_tallied",
+                          "label": "dt_tallied",
+                          "type": "date"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "panel",
+                  "label": "comments",
+                  "content": "comments",
+                  "config": {
+                    "channels": [
+                      {
+                        "key": "process",
+                        "label": "process",
+                        "color": "var(--db-accent-green)"
+                      },
+                      {
+                        "key": "public",
+                        "label": "public",
+                        "color": "var(--db-accent)"
+                      },
+                      {
+                        "key": "partner",
+                        "label": "foreign",
+                        "color": "var(--db-accent-purple)"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "tabs",
+                  "tabs": [
+                    {
+                      "label": "actions",
+                      "content": "actions"
+                    },
+                    {
+                      "label": "documents",
+                      "content": "documents"
+                    },
+                    {
+                      "label": "files",
+                      "content": "files"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "panel": [
+            {
+              "field": "name",
+              "label": "name",
+              "width": 200,
+              "align": "left"
+            },
+            {
+              "field": "publication",
+              "label": "publication",
+              "width": 140,
+              "align": "left"
+            },
+            {
+              "field": "dt_start",
+              "label": "dt_start",
+              "width": 100,
+              "align": "center",
+              "format": "date"
+            },
+            {
+              "field": "dt_end",
+              "label": "dt_end",
+              "width": 100,
+              "align": "center",
+              "format": "date"
+            },
+            {
+              "field": "status",
+              "label": "status",
+              "width": 80,
+              "align": "center"
+            }
+          ],
+          "column": {
+            "default": {
+              "detail": "default",
+              "form": "default",
+              "columns": [
+                {
+                  "field": "ida",
+                  "label": "ida",
+                  "width": 100,
+                  "align": "left"
+                },
+                {
+                  "field": "name",
+                  "label": "name",
+                  "width": 160,
+                  "align": "left"
+                },
+                {
+                  "field": "cost",
+                  "label": "cost",
+                  "width": 100,
+                  "align": "right"
+                },
+                {
+                  "field": "purpose",
+                  "label": "purpose",
+                  "width": 140,
+                  "align": "left"
+                },
+                {
+                  "field": "dt_end",
+                  "label": "dt_end",
+                  "width": 100,
+                  "align": "center",
+                  "format": "date"
+                },
+                {
+                  "field": "dt_start",
+                  "label": "dt_start",
+                  "width": 100,
+                  "align": "center",
+                  "format": "date"
+                }
+              ]
+            }
+          },
+          "detail": {
+            "default": {
+              "list": "default",
+              "form": "default",
+              "fields": [
+                "ida",
+                "is_active",
+                "purpose",
+                "status",
+                "health_rating",
+                "name",
+                "dt_start",
+                "dt_end",
+                "publication",
+                "issue",
+                "cost",
+                "comments",
+                "plan",
+                "tally",
+                "dt_created",
+                "dt_modified",
+                "dt_approved",
+                "dt_last_used"
+              ]
+            }
+          },
+          "card": {
+            "identity": {
+              "title": "identity",
+              "fields": [
+                {
+                  "field": "ida",
+                  "label": "ida"
+                },
+                {
+                  "field": "name",
+                  "label": "name"
+                },
+                {
+                  "field": "status",
+                  "label": "status"
+                },
+                {
+                  "field": "purpose",
+                  "label": "purpose"
+                }
+              ]
+            },
+            "details": {
+              "title": "details",
+              "fields": [
+                {
+                  "field": "cost",
+                  "label": "cost"
+                },
+                {
+                  "field": "health_rating",
+                  "label": "health_rating"
+                },
+                {
+                  "field": "issue",
+                  "label": "issue"
+                },
+                {
+                  "field": "publication",
+                  "label": "publication"
+                }
+              ]
+            },
+            "schedule": {
+              "title": "schedule",
+              "fields": [
+                {
+                  "field": "dt_approved",
+                  "label": "dt_approved",
+                  "type": "date"
+                },
+                {
+                  "field": "dt_created",
+                  "label": "dt_created",
+                  "type": "date"
+                },
+                {
+                  "field": "dt_end",
+                  "label": "dt_end",
+                  "type": "date"
+                },
+                {
+                  "field": "dt_last_used",
+                  "label": "dt_last_used",
+                  "type": "date"
+                },
+                {
+                  "field": "dt_modified",
+                  "label": "dt_modified",
+                  "type": "date"
+                },
+                {
+                  "field": "dt_start",
+                  "label": "dt_start",
+                  "type": "date"
+                }
+              ]
+            }
+          },
+          "tabs": [
+            "contacts",
+            "actions",
+            "touches",
+            "documents",
+            "files"
+          ]
+        },
+        "searches": [],
+        "defaults": {
+          "fields": {},
+          "formatting": {}
+        },
+        "orderby": []
+      }
     }
   ],
-  "settings_count": 96
+  "settings_count": 97
 }
