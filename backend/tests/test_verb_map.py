@@ -35,4 +35,4 @@ def test_the_training_document_is_made_once_and_kept_current():
     docs = Document.objects.filter(name=verb_map.DOCUMENT_NAME)
     assert docs.count() == 1
     doc = docs.get()
-    assert doc.status == 'published' and doc.body == verb_map.markdown()
+    assert doc.status == 'active' and doc.body == verb_map.markdown()

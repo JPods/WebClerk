@@ -125,17 +125,20 @@ class Command(BaseCommand):
         from apps.core.services.new import new_record
         from apps.core.services.save import Actor, save_record
         from apps.docs.models import Document
+        from django.db import transaction
         actor = Actor.system(source='verb_map')
         doc = Document.objects.filter(name=DOCUMENT_NAME).order_by('id').first()
-        if doc is None:
-            made = new_record(actor, 'document', {})
-            pk = getattr(made, 'obj_id', None) or getattr(getattr(made, 'obj', None), 'pk', None) or made.get('id')
-            doc = Document.objects.get(pk=pk)
-        if doc.body == text and doc.status == 'published':
+        if doc is not None and doc.body == text and doc.status == 'active':
             self.stdout.write(f'Document {doc.pk} is already current.')
             return
-        save_record(actor, {'id': doc.pk, 'version': doc.version, 'name': DOCUMENT_NAME, 'body': text,
-                            'description': 'Every verb: its model~verb name, its address, and what it does. Made by manage.py verb_map.',
-                            'status': 'published', 'confidential': 'internal', 'security_level': 1,
-                            'mime_type': 'text/markdown'}, model_key='document')
+        # One transaction: a refused save must not leave the empty record `new` made.
+        with transaction.atomic():
+            if doc is None:
+                made = new_record(actor, 'document', {})
+                pk = getattr(made, 'obj_id', None) or getattr(getattr(made, 'obj', None), 'pk', None) or made.get('id')
+                doc = Document.objects.get(pk=pk)
+            save_record(actor, {'id': doc.pk, 'version': doc.version, 'name': DOCUMENT_NAME, 'body': text,
+                                'description': 'Every verb: its model~verb name, its address, and what it does. Made by manage.py verb_map.',
+                                'status': 'active', 'confidential': 'internal', 'security_level': 1,
+                                'mime_type': 'text/markdown'}, model_key='document')
         self.stdout.write(self.style.SUCCESS(f'Wrote document {doc.pk}: {DOCUMENT_NAME}'))
