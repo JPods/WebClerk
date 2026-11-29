@@ -25,11 +25,13 @@ def _png() -> bytes:
 
 @pytest.fixture
 def box(tmp_path, settings):
-    """A private data folder and a signed-in person; the scanner's answer is set per test."""
+    """A private data folder and a signed-in person; the scanner's answer is set per test.
+    An admin: the door decides who downloads (audit H4), and these tests are about quarantine."""
     settings.DATA_DIR = tmp_path
     from django.contrib.auth import get_user_model
     user = get_user_model().objects.create_user(
-        email="q@test.example", password="x", name_first="Q", name_last="T", username="")
+        email="q@test.example", password="x", name_first="Q", name_last="T", username="",
+        role="admin")
     client = APIClient()
     client.force_authenticate(user)
     state = {"scan": ("clean", [])}

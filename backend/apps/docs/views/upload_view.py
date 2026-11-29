@@ -255,6 +255,19 @@ class DocumentUploadView(APIView):
         return Response(payload, status=status.HTTP_201_CREATED)
 
 
+def _door_shows(request, document_id: int) -> bool:
+    """Whether the door lets this login read the document: a block for its role, and the row
+    inside visible_queryset (security level, block, scope)."""
+    from apps.core.services import access
+    from apps.core.services.door import Actor
+    from apps.core.services.record_serialize import visible_queryset
+    actor = Actor.from_request(request)
+    if actor.is_guarded and access.block_for(actor, 'document') is None:
+        return False
+    _model, rows = visible_queryset('document', actor=actor)
+    return rows.filter(pk=document_id).exists()
+
+
 class DocumentDownloadView(APIView):
     authentication_classes = [JWTAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
@@ -264,15 +277,12 @@ class DocumentDownloadView(APIView):
         if not doc:
             raise Http404("document not found")
 
-        # Row-level access: staff sees all; others only see their own or public docs
-        if not request.user.is_staff:
-            config = doc.config if isinstance(doc.config, dict) else {}
-            owner_id = config.get('owner_id') or doc.record_id
-            security = getattr(doc, 'security_level', 0) or 0
-            confidential = getattr(doc, 'confidential', False)
-            if confidential or security > 0:
-                if str(owner_id) != str(request.user.pk):
-                    raise Http404("document not found")
+        # The door decides who reads a document, as it does for its record (security audit
+        # H4, 2026-11-29): the role's block, then the three read gates. This view's own rule let
+        # any login take a level-0 document, compared a parent record's id with a contact's, and
+        # read the text field `confidential` as a flag. Not visible is not found.
+        if not _door_shows(request, document_id):
+            raise Http404("document not found")
 
         # Quarantine gate — document must be sanitized (and Athena-cleared if required)
         from apps.docs.services.document_sanitizer import is_downloadable

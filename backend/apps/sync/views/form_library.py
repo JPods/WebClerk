@@ -288,6 +288,13 @@ class FormLibraryRestoreView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        # Reports are admin-edited; so is putting one back to its library copy (security audit
+        # M4, 2026-11-29: any login could overwrite a Report's form).
+        from apps.core.services import access
+        from apps.core.services.door import Actor
+        if not access.is_admin(Actor.from_request(request)):
+            return api_response(success=False, status_code=403, message='Restoring a form is for an admin.',
+                                error={'code': 'admin_required', 'details': 'Restoring a form is for an admin.'})
         report_id = request.data.get('report_id')
         if not report_id:
             return api_response(success=False, status_code=400, error={'code': 'report_id_is_required', 'details': 'report_id is required'})
