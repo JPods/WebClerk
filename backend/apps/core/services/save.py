@@ -217,13 +217,41 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     # Role-based write-field filtering. Bill, 2026-09-20: "If it is not enumerated as
     # edit, the back end should never read it as being there regardless of if it is in
     # the payload or not." So it filters the input; it does not refuse the save.
+    sent = data
     data, denied_fields = _enumerated_edit(actor, obj, model_key, data)
     if server_set_fields:
         data.update(server_set_fields)
     if denied_fields:
         console_logger.info("[SAVE] Not enumerated as edit for %s, ignored: %s",
                             model_key, ", ".join(denied_fields))
+        # Ignored, as ruled, and said (Bill, 2026-11-28: "a message is a good idea"): a save
+        # that changes nothing the person asked for must not look like one that did. An echo
+        # of the stored value is no request to change it and is not mentioned.
+        obj._not_saved = sorted(k for k in denied_fields if not _echoes_stored(obj, k, (sent or {}).get(k)))
     return data
+
+
+def _echoes_stored(obj, key: str, value) -> bool:
+    """True when the payload only repeats what the record already holds for this field."""
+    if '.' in key or not hasattr(obj, key):
+        return False
+    stored = getattr(obj, key, None)
+    if isinstance(value, (dict, list)):
+        return value == stored
+    try:
+        return _same_as_stored(obj, key, value)
+    except Exception:  # noqa: BLE001 — a field that cannot be compared is reported, not hidden
+        return False
+
+
+def not_saved_message(actor: Actor, obj) -> Optional[str]:
+    """What to tell a person whose save named fields their role may not change."""
+    names = getattr(obj, '_not_saved', None)
+    if not names:
+        return None
+    role = actor.role or 'your'
+    return (f"Not saved: {', '.join(names)}. The {role} role may not change "
+            f"{'it' if len(names) == 1 else 'them'}; an admin can.")
 
 
 #: Payload keys that are not fields: the envelope, and the collection the door walks.
@@ -714,6 +742,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # user's hook for this slot. Everything after the base is what every model gets.
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
                       is_update=is_update, changed=_changed(obj, snapshot))
+    not_saved = not_saved_message(actor, obj)
+    if not_saved:
+        ctx.messages.append(not_saved)
     verbs.before(ctx)
     # A record's own action links save as the actions' display summaries (action_summary).
     from apps.core.services import action_summary
