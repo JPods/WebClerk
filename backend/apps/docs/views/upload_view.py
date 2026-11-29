@@ -141,8 +141,21 @@ class DocumentUploadView(APIView):
         filename = _safe_filename(upload.name)
         mime_type = upload.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
+        # Who may attach to which record, and how much (Bill, 2026-11-29; upload_policy.py).
+        from apps.core.services.door import Actor
+        from apps.core.services.record_serialize import visible_queryset
+        from apps.docs.services import upload_policy
+        actor = Actor.from_request(request)
+        refusal = (upload_policy.parent_refusal(actor, target_model, parent_id)
+                   or upload_policy.portal_refusal(actor, upload, mime_type, target_model, parent_id))
+        if refusal is not None:
+            return Response({"detail": refusal.message, "code": refusal.code}, status=refusal.status)
+
         checksum = _compute_checksum(upload)
-        existing = Document.objects.filter(checksum=checksum).first()
+        # The same bytes already stored: reuse that document only if this login may see it.
+        # Matching any document handed back another owner's id, name and url.
+        _model, visible = visible_queryset('document', actor=actor)
+        existing = visible.filter(checksum=checksum).first()
         if existing:
             existing_path = existing.path if isinstance(existing.path, dict) else {}
             existing_url = existing_path.get("url") if isinstance(existing_path, dict) else None
@@ -229,7 +242,8 @@ class DocumentUploadView(APIView):
 
         url = f"/wcapi/document/{doc.id}/"
         doc.path["url"] = url
-        doc.save(update_fields=["path"])
+        upload_policy.stamp_upload(doc, actor)
+        doc.save(update_fields=["path", "config", "refs", "confidential", "security_level"])
 
         quarantine = sanitize_document(doc, file_path=file_path)
         storage = {"key": doc.path["key"], "storage": doc.path["storage"]}
