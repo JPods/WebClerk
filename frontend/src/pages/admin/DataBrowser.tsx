@@ -563,7 +563,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
             setShowModelPicker((p) => { const n = !p; if (n) setTimeout(() => modelInputRef.current?.focus(), 50); return n; });
           }}
           onMouseDown={(e) => { if (e.shiftKey) { e.preventDefault(); } }}
-          title="Cmd/Ctrl+Shift+M · Shift+click: JSON schema">{db.modelLabel} <span className="db-model-count">({db.modelNames.length})</span></button>
+          title="Cmd/Ctrl+Shift+M · Shift+click: JSON schema">{db.modelLabel}</button>
         <input data-wc="db-search" className="db-search" type="text" placeholder="Search records..." value={db.searchTerm} onChange={(e) => db.setSearchTerm(e.target.value)} />
 
         {/* Date range */}
