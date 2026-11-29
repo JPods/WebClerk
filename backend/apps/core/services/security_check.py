@@ -73,10 +73,7 @@ KNOWN_PUBLIC = (
     'wcapi/sync/receive/',
     'wcapi/token/',
     'wcapi/token_refresh/',
-    'wcapi/webserving/heartbeat/',
-    'wcapi/webserving/register/',
     'wcapi/webserving/search/',
-    'wcapi/webserving/stats/',
 )
 
 
