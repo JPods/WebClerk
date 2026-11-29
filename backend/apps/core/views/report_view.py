@@ -82,6 +82,15 @@ class ReportDownloadView(APIView):
                     error={"code": "invalid_filters"},
                 )
 
+        # Who may run it, on which record (services/report_access.py): the door decides.
+        from apps.core.services import report_access, report_use as _ru
+        from apps.core.services.door import Actor
+        refused = report_access.refusal(Actor.from_request(request), _ru.report_named(report_name, model_name),
+                                        model_name, record_id)
+        if refused:
+            code_status, code, message = refused
+            return api_response(success=False, status_code=code_status, message=message, error={"code": code})
+
         # Load sample data if requested (parade onboarding)
         use_sample = request.query_params.get("sample", "").lower() == "true"
         sample_data = None
