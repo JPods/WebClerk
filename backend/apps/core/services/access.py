@@ -354,6 +354,15 @@ PORTAL_CUSTOMER_ACCESS = {
                'scope': {'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
                'edit_scope': {'contact_id': '$user.contact_id'},
                'create': True, 'delete': False},
+    # Their own documents, published to them (Bill, 2026-11-29: "view and download their own
+    # documents published at their security_level"): confidential 'public' and the level gate
+    # (0 < level <= ceiling). Theirs = refs.links.customer, stamped from the parent record
+    # (apps/docs/services/document_owner.py). Uploading is the upload route's, not create here.
+    'document': {'view': ['id', 'name', 'description', 'mime_type', 'size_bytes', 'target_model',
+                          'record_id', 'status', 'dt_created', 'confidential', 'security_level'],
+                 'edit': [], 'scope': {'confidential': 'public',
+                                       'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
+                 'create': False, 'delete': False},
     # Unpublished items are security_level 0, staff only: the catalog is what is published.
     'item': {'view': ['catalog.categories', 'catalog.web.short', 'catalog.web.slug',
                       'catalog.web.title', 'description', 'id', 'ida', 'kind', 'name',
