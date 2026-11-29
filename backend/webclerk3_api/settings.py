@@ -155,6 +155,7 @@ MIDDLEWARE = [
     'common.middleware.ActorMiddleware',                         # request.actor, lazy: built after DRF auth
     'common.middleware.CloudflareAccessMiddleware',             # CF email header → auto-login
     'django.contrib.messages.middleware.MessageMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',   # sends X_FRAME_OPTIONS (audit M6)
     'common.middleware.HttpsEnforcementMiddleware',             # HTTPS-only on wcapi/sync
     'common.middleware.WriteGateMiddleware',
     'common.middleware.SecretGuardMiddleware',                  # refuse passwords typed into shared records
@@ -644,7 +645,11 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_REDIRECT_EXEMPT = [r'^wcapi/ai/device-status/$', r'^wcapi/health/$', r'^wcapi/_settings_health/$']
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
-X_FRAME_OPTIONS = 'DENY'
+# SAMEORIGIN, not DENY (security audit M6, 2026-11-29): the app frames its own pages — the admin
+# dashboard frames admin changelists, the report parade frames /wcapi/parade-preview/, and the
+# parade form and list tools frame the app's routes. Other sites still may not frame it. The
+# setting sent nothing until XFrameOptionsMiddleware was added to MIDDLEWARE.
+X_FRAME_OPTIONS = 'SAMEORIGIN'
 
 LANGUAGES = [
     ('en', 'English'),

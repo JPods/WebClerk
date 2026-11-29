@@ -132,8 +132,10 @@ class Command(BaseCommand):
              'django.middleware.csrf.CsrfViewMiddleware' in settings.MIDDLEWARE),
             ('SecurityMiddleware',
              'django.middleware.security.SecurityMiddleware' in settings.MIDDLEWARE),
-            ('X_FRAME_OPTIONS',
-             getattr(settings, 'X_FRAME_OPTIONS', '') == 'DENY'),
+            # The setting sends nothing without the middleware (audit M6): check both.
+            ('X-Frame-Options sent (middleware + DENY or SAMEORIGIN)',
+             'django.middleware.clickjacking.XFrameOptionsMiddleware' in settings.MIDDLEWARE
+             and getattr(settings, 'X_FRAME_OPTIONS', '') in ('DENY', 'SAMEORIGIN')),
             ('SECURE_HSTS_SECONDS > 0',
              getattr(settings, 'SECURE_HSTS_SECONDS', 0) > 0),
             ('SECURE_HSTS_INCLUDE_SUBDOMAINS',

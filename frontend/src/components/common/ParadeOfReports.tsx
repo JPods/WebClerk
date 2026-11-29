@@ -17,6 +17,19 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { manageAction } from '@/api/wcapi';
 import './ParadeOfReports.css';
 
+/** The parade frames the server's preview page. render_url is absolute (Alice opens it in
+ *  Chrome); framed, it must be this page's own origin, since the server sends
+ *  X-Frame-Options: SAMEORIGIN (audit M6). The path rides the dev proxy and the same host. */
+function sameOriginPath(url: string | null | undefined): string {
+  if (!url) return '';
+  try {
+    const u = new URL(url, window.location.origin);
+    return `${u.pathname}${u.search}`;
+  } catch {
+    return '';
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -312,7 +325,7 @@ export function ParadeOfReports({ open, onClose, fontSize }: Props) {
             <>
               <iframe
                 ref={iframeRef}
-                src={currentReport.render_url || ''}
+                src={sameOriginPath(currentReport.render_url)}
                 className="por-preview"
                 title={currentReport.name}
               />
