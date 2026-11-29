@@ -72,19 +72,39 @@ def _safe(val, default="") -> str:
     return str(val)
 
 
+def _address_text(address) -> str:
+    """One line from an address as the models store it: text as it is; a structured address
+    (street1, street2, city, state, zip) joined; anything else empty."""
+    if isinstance(address, str):
+        return address.strip()
+    if not isinstance(address, dict):
+        return ''
+    city_line = ' '.join(p for p in [', '.join(p for p in [address.get('city') or '', address.get('state') or ''] if p),
+                                      address.get('zip') or address.get('postal_code') or ''] if p)
+    return ', '.join(p for p in [address.get('street1') or address.get('street') or '',
+                                 address.get('street2') or '', city_line] if p)
+
+
 def _get_company_info() -> Dict[str, str]:
-    """Pull company info from the primary_organization Setting if available."""
-    try:
-        Setting = django_apps.get_model("core", "Setting")
-        qs = Setting.objects.filter(
-            Q(name__icontains="primary_organization") | Q(name__icontains="company"),
-            is_active=True,
-        ).first()
-        if qs and hasattr(qs, "config") and isinstance(qs.config, dict):
-            return qs.config
-    except Exception:
-        pass
-    return {"name": ""}
+    """The company as the templates print it: the company profile's config.company, its values as
+    text, HTML-escaped (2026-11-29). It took the first Setting named like "company" and used its
+    whole config, where top-level email is the SMTP block, a dict, and the company's address is
+    structured: every template sharing the header raised a TypeError on wc_demo."""
+    from html import escape
+    from apps.core.services.company_profile import company_config
+    company = company_config('company')
+    if not isinstance(company, dict):
+        company = {}
+    def text(value) -> str:
+        return escape(value.strip()) if isinstance(value, str) else ''
+    return {
+        'name': text(company.get('name') or company.get('legal_name') or ''),
+        'address': escape(company.get('address_full') if isinstance(company.get('address_full'), str)
+                          and company.get('address_full') else _address_text(company.get('address'))),
+        'phone': text(company.get('phone')),
+        'email': text(company.get('email')),
+        'website': text(company.get('website')),
+    }
 
 
 def _get_model_class(model_name: str):

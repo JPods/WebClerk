@@ -23,7 +23,12 @@ def demo(tmp_path, settings):
     from apps.transactions.models import Invoice
     from tests.test_customer_documents import _portal_blocks
     _portal_blocks()
-    Setting.objects.get_or_create(purpose='wc:company_profile', defaults={'name': 'Company', 'config': {}})
+    # The company profile in the shape wc_demo stores it (structured address, SMTP block at email):
+    # the renderer crashed on that shape when the profile was a flat dict here.
+    from tests.test_render_company_profile_shape import STORED
+    profile, _ = Setting.objects.get_or_create(purpose='wc:company_profile', defaults={'name': 'Company Profile'})
+    profile.name, profile.config, profile.is_active = 'Company Profile', {**(profile.config or {}), **STORED}, True
+    profile.save()
     Contact.objects.create(email='sysadmin@example.com', role='admin', name_first='Sys')
     ours, theirs = Customer.objects.create(company='Demo One'), Customer.objects.create(company='Demo Two')
     inv_ours = Invoice.objects.create(customer_id=ours.pk, security_level=1)
