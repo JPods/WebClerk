@@ -18,6 +18,7 @@ import hashlib
 import io
 import logging
 from pathlib import Path
+from urllib.parse import quote
 
 from django.conf import settings
 
@@ -40,101 +41,47 @@ def get_image_root() -> Path:
     return root
 
 
+#: The models whose images this anonymous route serves (security audit M5, 2026-11-29): the
+#: frontend asks for item images only. Any other model is not found.
+IMAGE_MODELS = ('item',)
+
+
 def resolve_image(model_name: str, ida: str, size: str = 'tn') -> dict:
     """
-    Resolve an image through the three-source pipeline.
+    Resolve an image through the three-source pipeline: local file, remote library, placeholder.
 
-    Alice writes metadata.images on each record to cache the resolution:
-      metadata.images = {
-        "source": "local" | "remote:SupplierName" | "placeholder",
-        "tn": true, "md": true, "hr": false
-      }
+    Writes no record (security audit M5, 2026-11-29). It used to write metadata.images on any
+    model's record, found by ida, for an anonymous caller, outside the door. A remote image is
+    still kept as a local file under the image root, so the library is asked once.
 
-    Once metadata.images.source is set, we skip the probe and go direct.
-    Alice updates metadata.images when she learns about new image sources
-    or when a supplier library changes.
+    A remote library is asked only for an item that exists, so the path parts are a real ida,
+    not the caller's choice; an ida that names no item gets the same placeholder as an item with
+    no image, so the route does not say which idas exist.
 
     Returns {found: bool, path: str|None, bytes: bytes|None, source: str}
     """
     if size not in VALID_SIZES:
         return {'found': False, 'error': f"Invalid size '{size}'. Use: {', '.join(sorted(VALID_SIZES))}"}
+    if model_name not in IMAGE_MODELS:
+        return {'found': False, 'error': f"No images for '{model_name}'."}
 
     filename = f'{size}.jpg'
-
-    # ── Fast path: check config.images on the record ──
-    cached_source = _get_cached_source(model_name, ida)
-    if cached_source:
-        if cached_source == 'local':
-            local = _check_local(model_name, ida, filename)
-            if local:
-                return local
-        elif cached_source == 'placeholder':
-            return _generate_placeholder(model_name, ida, size)
-        # If cached source was remote but file is now local (cached), check local first
-        local = _check_local(model_name, ida, filename)
-        if local:
-            return local
-
-    # ── Full probe: local → remote → placeholder ──
 
     # 1. Local library
     local = _check_local(model_name, ida, filename)
     if local:
-        _set_cached_source(model_name, ida, 'local', size)
         return local
 
-    # 2. Remote library (Connection-based)
-    remote = _check_remote_library(model_name, ida, filename)
-    if remote:
-        # Cache locally for next time
-        _cache_locally(model_name, ida, filename, remote['bytes'])
-        _set_cached_source(model_name, ida, remote['source'], size)
-        return remote
+    # 2. Remote library (Connection-based), for an item that exists
+    Model = _resolve_model(model_name)
+    if Model is not None and Model._base_manager.filter(ida=ida).exists():
+        remote = _check_remote_library(model_name, ida, filename)
+        if remote:
+            _cache_locally(model_name, ida, filename, remote['bytes'])
+            return remote
 
-    # 3. Placeholder — don't cache 'placeholder' as source so we re-probe
-    #    next time (Alice may add images later)
+    # 3. Placeholder
     return _generate_placeholder(model_name, ida, size)
-
-
-def _get_cached_source(model_name: str, ida: str) -> str | None:
-    """Read metadata.images.source from the record.
-
-    metadata.images structure: {source: str, tn: bool, md: bool, hires: bool}
-    """
-    try:
-        Model = _resolve_model(model_name)
-        if not Model:
-            return None
-        record = Model.objects.filter(ida=ida).values_list('metadata', flat=True).first()
-        if record and isinstance(record, dict):
-            images = record.get('images')
-            if images and isinstance(images, dict):
-                return images.get('source') or None
-    except Exception:
-        pass
-    return None
-
-
-def _set_cached_source(model_name: str, ida: str, source: str, size: str = None):
-    """Write metadata.images on the record so future lookups skip the probe.
-
-    Structure: {source, tn, md, hires}
-    """
-    try:
-        Model = _resolve_model(model_name)
-        if not Model:
-            return
-        record = Model.objects.filter(ida=ida).first()
-        if record:
-            metadata = record.metadata or {}
-            images = metadata.get('images') or {'source': '', 'tn': False, 'md': False, 'hr': False}
-            images['source'] = source
-            if size:
-                images[size] = True
-            metadata['images'] = images
-            Model.objects.filter(pk=record.pk).update(metadata=metadata)
-    except Exception as e:
-        logger.debug(f"Could not cache image source on {model_name}/{ida}: {e}")
 
 
 def _resolve_model(model_name: str):
@@ -184,10 +131,10 @@ def _check_remote_library(model_name: str, ida: str, filename: str) -> dict | No
         if not base_url:
             continue
 
-        url = f"{base_url.rstrip('/')}/{model_name}/{ida}/{filename}"
+        url = f"{base_url.rstrip('/')}/{quote(model_name, safe='')}/{quote(ida, safe='')}/{filename}"
         try:
             import requests as req
-            resp = req.get(url, timeout=5)
+            resp = req.get(url, timeout=5, allow_redirects=False)
             if resp.status_code == 200 and resp.headers.get('content-type', '').startswith('image/'):
                 logger.info(f"Image found at remote library: {url}")
                 return {

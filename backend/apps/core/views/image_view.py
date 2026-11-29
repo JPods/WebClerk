@@ -7,6 +7,8 @@ GET /wcapi/image/{model}/{ida}/hires.jpg
 
 Returns image bytes with cache headers. Falls through:
   local → remote library → placeholder (SVG).
+
+Item images only, and it writes no record (security audit M5, 2026-11-29).
 """
 
 from django.http import HttpResponse, HttpResponseNotFound
@@ -33,6 +35,8 @@ class ImageView(APIView):
             )
 
         result = resolve_image(model_name, ida, size)
+        if result.get('error'):
+            return HttpResponseNotFound(result['error'])
 
         if not result.get('bytes'):
             return HttpResponseNotFound('Image not found')
