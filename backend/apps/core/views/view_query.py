@@ -8,7 +8,7 @@ Read-only — all writes go through the source model.
 import json
 import logging
 from django.db import connection
-from rest_framework.permissions import IsAuthenticated
+from apps.core.permissions import IsEmployee
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from common.api_responses import api_response
@@ -49,8 +49,12 @@ def _get_view_columns(view_name: str) -> list[str]:
 
 
 class ViewQueryView(APIView):
-    """Query a registered PostgreSQL VIEW with pagination, sort, filter."""
-    permission_classes = [IsAuthenticated]
+    """Query a registered PostgreSQL VIEW with pagination, sort, filter.
+
+    Employees only (security audit M10, 2026-11-29): a view's rows carry no role field list and
+    no row scope, so this is an all-customer read; any login reached it before.
+    """
+    permission_classes = [IsEmployee]
 
     def get(self, request):
         view_name = request.query_params.get('view', '').strip().lower()

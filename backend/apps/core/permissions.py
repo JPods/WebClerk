@@ -258,3 +258,20 @@ class IsStaffRole(DRFBasePermission):
         from apps.core.services.access import STAFF_ROLES
         from apps.core.services.door import Actor
         return Actor.from_request(request).role in STAFF_ROLES
+
+
+class IsEmployee(DRFBasePermission):
+    """The company's own people (access.EMPLOYEE_ROLES): admin, accounting, sales, production,
+    warehouse, support, and superuser. Not rep or agent, never a portal role. The login's own
+    role, never an act-as one.
+
+    For routes that answer with every customer's or every record's data and no row scope (the
+    lead's ruling 1, 2026-11-29: all-customer reports are employees only).
+    """
+    message = ("This is for the company's employees (admin, accounting, sales, production, "
+               "warehouse, support). Ask an admin if your job needs it.")
+    code = 'employee_required'
+
+    def has_permission(self, request, view):
+        from apps.core.services.access import EMPLOYEE_ROLES, own_role
+        return own_role(getattr(request, 'user', None)) in EMPLOYEE_ROLES
