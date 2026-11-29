@@ -719,8 +719,6 @@ DOOR_TARGETS = {
     "record_production_action": [('order', 'order_id', True)],
     "fulfill_backorder": [('action', 'action_id', True)],
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
-    "assign_serial_on_ship": [('serial', 'serial_id', True), ('invoice', 'invoice_id', False)],
-    "return_serial": [('serial', 'serial_id', True)],
     "update_vendor_scorecard": [('vendor', 'vendor_id', True)],
     "create_draft_purchase": [('vendor', 'vendor_id', True)],
     "recalculate_totals": [(None, 'transaction_id', True)],
@@ -905,8 +903,11 @@ _ACTION_DISPATCH = {
     "get_item_inventory_summary": lambda p: __import__('apps.products.services.inventory.inventory_stacks', fromlist=['get_item_inventory_summary']).get_item_inventory_summary(p['item_id'], p.get('warehouse_id')),
     # ── Serial Lifecycle (GAP-03) ──
     "create_serial_on_receive": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['create_serial_on_receive']).create_serial_on_receive(p['item_id'], p['serial_number'], p.get('vendor_id'), p.get('purchase_id'), p.get('purchase_line_id'), p.get('unit_cost', '0'), p.get('warehouse_id'), p.get('model_ida', '')),
-    "assign_serial_on_ship": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['assign_serial_on_ship']).assign_serial_on_ship(p['serial_id'], p['customer_id'], p.get('invoice_id'), p.get('invoice_line_id'), p.get('warranty_months', 12)),
-    "return_serial": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['return_serial']).return_serial(p['serial_id'], p.get('reason', ''), p.get('warehouse_id')),
+    # Thin callers of serial~issue and serial~return (services/serial/serial_commands.py).
+    "assign_serial_on_ship": lambda p: _door_command(p, 'issue', 'serial', p['serial_id'], {
+        k: p[k] for k in ('customer_id', 'invoice_id', 'invoice_line_id', 'warranty_months') if k in p}),
+    "return_serial": lambda p: _door_command(p, 'return', 'serial', p['serial_id'], {
+        k: p[k] for k in ('reason', 'warehouse_id') if k in p}),
     "get_serial_history": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['get_serial_history']).get_serial_history(p['serial_id']),
     "find_serials_by_customer": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['find_serials_by_customer']).find_serials_by_customer(p['customer_id']),
     # ── Campaigns: the support.Campaign records (apps/support/services/campaigns). A campaign is made,

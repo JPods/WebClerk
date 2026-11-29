@@ -26,10 +26,8 @@ def default_serial_config() -> dict:
     what document moved it, and what it cost. Full words, no codes.
     """
     return {
-        "customer_id": None,
+        # The customer, invoice and order are refs.links (link_entry), not config (2026-11-29).
         "vendor_id": None,
-        "invoice_id": None,
-        "order_id": None,
         "purchase_id": None,
         "sales_line_ref": None,
         "purchase_line_ref": None,
@@ -149,12 +147,39 @@ class Serial(BaseModel):
         self.save()
         self.log_action('Received on purchase order', doc_type='purchase', doc_id=purchase_id)
 
+    #: The sale-side links a serial carries, in refs.links the standard way (link_entry).
+    SALE_LINKS = (('customer', 'orgs', 'Customer'), ('invoice', 'transactions', 'Invoice'),
+                  ('order', 'transactions', 'Order'))
+
+    def set_sale_links(self, **ids) -> None:
+        """refs.links.<bucket> = [link_entry(record)] for each id given; None clears the bucket.
+        In memory; the caller saves."""
+        from django.apps import apps as dj_apps
+        from common.denorm_registry import link_entry
+        refs = dict(self.refs) if isinstance(self.refs, dict) else {}
+        links = dict(refs.get('links') or {})
+        for bucket, app, model in self.SALE_LINKS:
+            if bucket not in ids:
+                continue
+            record_id = ids[bucket]
+            record = dj_apps.get_model(app, model).objects.filter(pk=record_id).first() if record_id else None
+            if record is None:
+                links.pop(bucket, None)
+            else:
+                links[bucket] = [link_entry(record, bucket)]
+        refs['links'] = links
+        self.refs = refs
+
+    def sale_link_id(self, bucket: str):
+        """The id a sale-side link names, or None."""
+        refs = self.refs if isinstance(self.refs, dict) else {}
+        entries = (refs.get('links') or {}).get(bucket) or []
+        return entries[0].get('id') if entries and isinstance(entries[0], dict) else None
+
     def make_available(self):
         """Put into available inventory after inspection or return processing."""
         cfg = self.config or default_serial_config()
-        cfg['customer_id'] = None
-        cfg['invoice_id'] = None
-        cfg['order_id'] = None
+        self.set_sale_links(customer=None, invoice=None, order=None)
         cfg['sales_line_ref'] = None
         cfg['dt_shipped'] = None
         cfg['days_on_plan'] = 0
@@ -168,8 +193,7 @@ class Serial(BaseModel):
     def reserve_for_order(self, customer_id, order_id, sales_line_ref=None, price: float = 0.0, discount: float = 0.0):
         """Reserve for a sales order (not yet shipped)."""
         cfg = self.config or default_serial_config()
-        cfg['customer_id'] = customer_id
-        cfg['order_id'] = order_id
+        self.set_sale_links(customer=customer_id, order=order_id)
         cfg['sales_line_ref'] = sales_line_ref
         cfg['price'] = price
         cfg['discount'] = discount
@@ -182,8 +206,7 @@ class Serial(BaseModel):
         """Issue (ship) on invoice."""
         now = timezone.now()
         cfg = self.config or default_serial_config()
-        cfg['customer_id'] = customer_id
-        cfg['invoice_id'] = invoice_id
+        self.set_sale_links(customer=customer_id, invoice=invoice_id)
         cfg['sales_line_ref'] = sales_line_ref
         cfg['price'] = price
         cfg['cost'] = cost
@@ -214,11 +237,16 @@ class Serial(BaseModel):
         from apps.transactions.services import line_contacts
         line_contacts.onto_serial(self, sales_line_ref)
 
+    #: What a returned unit waits for (2026-11-29: a return is not put back on the shelf unchecked;
+    #: Bill to rule what makes it available again, and who may).
+    RETURNED_WAITS_FOR = 'inspection: a returned unit is not sold again until it is inspected'
+
     def return_from_customer(self, invoice_id=None, notes: str = ''):
         """Return from customer. Moves to returned status pending inspection."""
         self.status = 'returned'
         self.save()
-        self.log_action('Returned from customer', doc_type='invoice', doc_id=invoice_id, notes=notes)
+        self.log_action('Returned from customer', doc_type='invoice', doc_id=invoice_id,
+                        notes='; '.join(p for p in (notes, f'waiting for {self.RETURNED_WAITS_FOR}') if p))
 
     def mark_damaged(self, notes: str = ''):
         """Mark as damaged -- not available for sale."""

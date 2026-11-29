@@ -85,98 +85,6 @@ def receive_serial(
 
 
 @transaction.atomic
-def issue_to_sale(
-    serial_id: int,
-    *,
-    customer_id: Optional[int] = None,
-    invoice_id: Optional[int] = None,
-    invoice_line_id: Optional[int] = None,
-    order_id: Optional[int] = None,
-    price: Optional[Decimal] = None,
-    discount: Optional[Decimal] = None,
-) -> Serial:
-    """Issue a serial to a sale (invoice/order). Sets warranty start date."""
-    serial = Serial.objects.select_for_update().get(id=serial_id)
-
-    serial.status = STATUS_ISSUED
-    now = _now_ms()
-
-    # Warranty: calculate end date from today + warranty_days
-    warranty = serial.warranty or {}
-    warranty_days = warranty.get('days', 0)
-    if warranty_days:
-        warranty['dt_start'] = now
-        warranty['dt_end'] = now + (warranty_days * 86400000)  # ms
-        warranty['date_start'] = date.today().isoformat()
-        warranty['date_end'] = (date.today() + timedelta(days=warranty_days)).isoformat()
-    serial.warranty = warranty
-
-    # Config: sale details
-    config = serial.config or {}
-    config['dt_issued'] = now
-    config['price'] = float(price) if price else 0
-    config['discount'] = float(discount) if discount else 0
-    serial.config = config
-
-    # Refs: customer and invoice linkage
-    refs = serial.refs if isinstance(serial.refs, dict) else {}
-    links = refs.get('links', {})
-    if customer_id:
-        links['customer_id'] = customer_id
-    if invoice_id:
-        links['invoice_id'] = invoice_id
-    if invoice_line_id:
-        links['invoice_line_id'] = invoice_line_id
-    if order_id:
-        links['order_id'] = order_id
-    refs['links'] = links
-    serial.refs = refs
-
-    serial.save(update_fields=['status', 'warranty', 'config', 'refs'])
-
-    serial.log_action('issued', doc_type='invoice' if invoice_id else '', doc_id=invoice_id,
-                      org_id=customer_id, price=float(price) if price else 0)
-    return serial
-
-
-@transaction.atomic
-def return_from_sale(
-    serial_id: int,
-    *,
-    reason: str = 'Customer return',
-    invoice_id: Optional[int] = None,
-) -> Serial:
-    """Return/salvage a serial from a sale. Resets to Available."""
-    serial = Serial.objects.select_for_update().get(id=serial_id)
-
-    serial.status = STATUS_AVAILABLE
-
-    # Clear customer linkage but preserve vendor/PO history
-    refs = serial.refs if isinstance(serial.refs, dict) else {}
-    links = refs.get('links', {})
-    links.pop('customer_id', None)
-    links.pop('invoice_id', None)
-    links.pop('invoice_line_id', None)
-    links.pop('order_id', None)
-    refs['links'] = links
-    serial.refs = refs
-
-    # Clear warranty active dates (warranty days definition stays)
-    warranty = serial.warranty or {}
-    warranty.pop('dt_start', None)
-    warranty.pop('dt_end', None)
-    warranty.pop('date_start', None)
-    warranty.pop('date_end', None)
-    serial.warranty = warranty
-
-    serial.save(update_fields=['status', 'refs', 'warranty'])
-
-    serial.log_action('returned', doc_type='invoice' if invoice_id else '', doc_id=invoice_id,
-                      notes=reason or '')
-    return serial
-
-
-@transaction.atomic
 def reference_existing(
     item_id: int,
     serial_number: str,
@@ -208,15 +116,18 @@ def reference_existing(
         serial.status = STATUS_REFERENCED
         serial.save(update_fields=['status'])
 
-    # Link to customer and document
-    refs = serial.refs if isinstance(serial.refs, dict) else {}
-    links = refs.get('links', {})
+    # Link to customer and document, in refs.links the standard way (link_entry, 2026-11-29).
     if customer_id:
-        links['customer_id'] = customer_id
-    if document_id:
-        links[f'{document_type}_id'] = document_id
-    refs['links'] = links
-    serial.refs = refs
+        serial.set_sale_links(customer=customer_id)
+    if document_id and document_type:
+        from apps.core.services.door import resolve_model
+        from common.denorm_registry import link_entry
+        model_cls, key, _norm = resolve_model(document_type)
+        record = model_cls.objects.filter(pk=document_id).first()
+        if record is not None:
+            refs = dict(serial.refs or {})
+            refs['links'] = {**(refs.get('links') or {}), key: [link_entry(record, key)]}
+            serial.refs = refs
     serial.save(update_fields=['refs'])
 
     serial.log_action('referenced', doc_type=document_type or '', doc_id=document_id,
@@ -253,7 +164,7 @@ def list_by_item(item_id: int, *, status: Optional[str] = None) -> list[Serial]:
 def search_by_customer(customer_id: int) -> list[Serial]:
     """Find all serials currently issued to a customer."""
     return list(Serial.objects.filter(
-        refs__links__customer_id=customer_id,
+        refs__links__customer__contains=[{'id': customer_id}],
         status=STATUS_ISSUED,
     ).order_by('-dt_created'))
 
@@ -323,7 +234,7 @@ def _build_warranty(days: int, start_today: bool = False) -> dict:
 
 
 __all__ = [
-    'receive_serial', 'issue_to_sale', 'return_from_sale', 'reference_existing',
+    'receive_serial', 'reference_existing',
     'change_status', 'list_by_item', 'search_by_customer', 'search_by_vendor',
     'search_by_serial_number', 'get_history', 'warranty_due', 'warranty_expired',
     'STATUS_AVAILABLE', 'STATUS_ISSUED', 'STATUS_PENDING_SALE',

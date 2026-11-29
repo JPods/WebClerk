@@ -159,11 +159,12 @@ def _named_on_another_line(line, doc: str, contact_id: int) -> bool:
 
 
 def _serials_of(line):
-    """The serials an invoice line issued (Serial.issue_on_invoice stamps both ids)."""
+    """The serials an invoice line issued (Serial.issue_on_invoice stamps the line and links the invoice)."""
     from apps.products.models.serial import Serial
     if document_key(line) != 'invoice' or not line.pk:
         return Serial.objects.none()
-    return Serial.objects.filter(config__sales_line_ref=line.pk, config__invoice_id=line.invoice_id)
+    return Serial.objects.filter(config__sales_line_ref=line.pk,
+                                 refs__links__invoice__contains=[{'id': line.invoice_id}])
 
 
 def write_serial(serial, new_entries: List[Dict[str, Any]]) -> None:

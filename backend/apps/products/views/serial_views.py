@@ -65,41 +65,39 @@ class SerialReceiveView(APIView):
                             status_code=201, message='Serial received')
 
 
+def _door(request, verb: str, serial_id: int, payload: dict):
+    """Run serial~<verb> as the person asking; a refusal is the door's answer."""
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.verbs import run_command
+    try:
+        return run_command(Actor.from_request(request), verb, 'serial', serial_id, payload), None
+    except Refused as refused:
+        return None, api_response(success=False, status_code=refused.status, message=refused.message,
+                                  error=refused.as_error())
+
+
 class SerialIssueView(APIView):
-    """Issue a serial to a sale (invoice/order)."""
+    """serial~issue: a thin caller of the door command (services/serial/serial_commands.py)."""
     permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_issue")
     def post(self, request, serial_id: int):
-        get_object_or_404(Serial, pk=serial_id)
         d = request.data
-        serial = svc.issue_to_sale(
-            serial_id=serial_id,
-            customer_id=d.get('customer_id'),
-            invoice_id=d.get('invoice_id'),
-            invoice_line_id=d.get('invoice_line_id'),
-            order_id=d.get('order_id'),
-            price=Decimal(str(d['price'])) if d.get('price') else None,
-            discount=Decimal(str(d['discount'])) if d.get('discount') else None,
-        )
-        return api_response(data={'id': serial.id, 'status': serial.status, 'warranty': serial.warranty},
-                            message='Serial issued')
+        result, refused = _door(request, 'issue', serial_id, {k: d[k] for k in
+                                ('customer_id', 'invoice_id', 'invoice_line_id', 'warranty_months') if k in d})
+        return refused or api_response(data=result, message='Serial issued')
 
 
 class SerialReturnView(APIView):
-    """Return a serial from a sale."""
+    """serial~return: a thin caller of the door command. The unit waits, returned, for inspection."""
     permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_return")
     def post(self, request, serial_id: int):
-        get_object_or_404(Serial, pk=serial_id)
         d = request.data
-        serial = svc.return_from_sale(
-            serial_id=serial_id,
-            reason=d.get('reason', 'Customer return'),
-            invoice_id=d.get('invoice_id'),
-        )
-        return api_response(data={'id': serial.id, 'status': serial.status}, message='Serial returned')
+        result, refused = _door(request, 'return', serial_id,
+                                {k: d[k] for k in ('reason', 'warehouse_id') if k in d})
+        return refused or api_response(data=result, message='Serial returned; waiting for inspection')
 
 
 class SerialReferenceView(APIView):

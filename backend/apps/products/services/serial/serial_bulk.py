@@ -137,10 +137,7 @@ def bulk_receive_serials(payload: dict) -> dict:
             status='received',
             site={'warehouse_id': warehouse_id} if warehouse_id else {},
             config={
-                'customer_id': None,
                 'vendor_id': vendor_id,
-                'invoice_id': None,
-                'order_id': None,
                 'purchase_id': purchase_id,
                 'purchase_line_ref': purchase_line_id,
                 'sales_line_ref': None,

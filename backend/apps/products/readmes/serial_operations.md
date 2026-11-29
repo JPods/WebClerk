@@ -21,7 +21,7 @@ Serial
   ├── config               → JSON: {cost, dt_received, dt_issued, price, discount}
   ├── site                 → JSON: location/warehouse info
   ├── qr_code              → scannable code
-  ├── refs.links           → {vendor_id, po_id, customer_id, invoice_id, order_id}
+  ├── refs.links           → customer, invoice, order: [link_entry] (2026-11-29); vendor_id, po_id still plain keys from receive (moves with the serial-on-receipt work)
   └── inventory_layer FK   → cost layer this unit came from
 
 config.actions[] (one entry per event, Serial.log_action)
@@ -40,12 +40,12 @@ config.actions[] (one entry per event, Serial.log_action)
               │
               ▼
         ┌─────────────┐
-        │  available   │◄──── return_from_sale()
+        │  available   │◄──── serial~return
         └──────┬──────┘
                │
      ┌─────────┼─────────┐
      │         │         │
-issue_to_sale()│  reference_existing()
+serial~issue│  reference_existing()
      │         │         │
      ▼         │         ▼
 ┌─────────┐    │   ┌────────────┐
@@ -93,28 +93,21 @@ serial = receive_serial(
 # → config.actions: action='received', doc_type='purchase', doc_id=po_id, org_id=vendor_id, cost
 ```
 
-### Issue to Sale
+### Issue to Sale — serial~issue
 ```python
-serial = issue_to_sale(
-    serial_id=serial.id,
-    customer_id=55, invoice_id=200, price=Decimal('12.99')
-)
-# → status='issued'
-# → warranty.dt_start = now, warranty.dt_end = now + 365 days
-# → refs.links.customer_id=55, refs.links.invoice_id=200
-# → config.actions: action='issued', doc_type='invoice', doc_id=invoice_id, org_id=customer_id, price
+POST /wcapi/serial/<id>/issue/  {customer_id: 55, invoice_id: 200, invoice_line_id?, warranty_months?: 12}
+# → status='issued' (Serial.issue_on_invoice)
+# → warranty dt_start / dt_end from warranty.days
+# → refs.links.customer = [link_entry(customer)], refs.links.invoice = [link_entry(invoice)]
+# → config.actions: 'Issued in invoice'
 ```
 
-### Return from Sale
+### Return from Sale — serial~return
 ```python
-serial = return_from_sale(serial_id=serial.id, reason='Defective')
-# → status='available'
-# → customer/invoice/order refs cleared
-# → warranty dates cleared (days definition preserved)
-# → config.actions: action='returned', doc_type='invoice', doc_id=invoice_id, notes=reason
-```
-
-### Reference Existing (customer-owned)
+POST /wcapi/serial/<id>/return/  {reason?: 'Defective', warehouse_id?}
+# → status='returned' (Serial.return_from_customer): waiting for inspection before it is sold again
+#   (what makes it available again is Bill's to rule, 2026-11-29)
+# → config.actions: 'Returned from customer', with what it waits for
 ```python
 serial = reference_existing(
     item_id=250, serial_number='CUST-SN-999',
@@ -206,7 +199,7 @@ All relationships stored in `refs.links` — same pattern as everywhere in WC3:
 }
 ```
 
-Queryable via Django JSON lookups: `Serial.objects.filter(refs__links__customer_id=55)`
+Queryable via Django JSON lookups: `Serial.objects.filter(refs__links__customer__contains=[{'id': 55}])` (refs.links.<bucket> = [link_entry], 2026-11-29)
 
 ---
 

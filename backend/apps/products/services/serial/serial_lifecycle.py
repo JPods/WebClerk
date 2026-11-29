@@ -81,8 +81,8 @@ def return_serial(
     with transaction.atomic():
         serial = Serial.objects.get(pk=serial_id)
         serial.site = {'warehouse_id': return_to_warehouse_id}
-        serial.return_from_customer(invoice_id=(serial.config or {}).get('invoice_id'), notes=reason)
-    return {'serial_id': serial.pk, 'status': serial.status}
+        serial.return_from_customer(invoice_id=serial.sale_link_id('invoice'), notes=reason)
+    return {'serial_id': serial.pk, 'status': serial.status, 'waiting_for': Serial.RETURNED_WAITS_FOR}
 
 
 def get_serial_history(serial_id: int) -> Dict:
@@ -108,7 +108,7 @@ def find_serials_by_customer(customer_id: int) -> List[Dict]:
     Returns: [{serial_id, serial_number, model_ida, status, warranty}]
     """
     serials = Serial.objects.filter(
-        config__customer_id=customer_id,
+        refs__links__customer__contains=[{'id': customer_id}],
         status='issued',
         )
     return [{
