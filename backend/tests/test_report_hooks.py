@@ -11,10 +11,10 @@ from apps.core.services import report_hooks as rh
 
 
 POINTS = {
-    'invoice.save_pre': {'may_set': ['terms'], 'may_block': True},
-    'invoice.save_post': {'may_set': ['metadata.review.*', 'comments.*'], 'may_create': ['action'],
+    'invoice~save_pre': {'may_set': ['terms'], 'may_block': True},
+    'invoice~save_post': {'may_set': ['metadata.review.*', 'comments.*'], 'may_create': ['action'],
                           'may_run': ['RPT-B']},
-    'invoice.report_after': {'may_set': ['metadata.review.*'], 'may_run': ['*']},
+    'invoice~report_after': {'may_set': ['metadata.review.*'], 'may_run': ['*']},
 }
 
 
@@ -61,7 +61,7 @@ def clear(report):
 
 def test_hooks_need_authorization(db, registry):
     report = Report(ida='RPT-X', name='X', category='function',
-                    config={'hooks': {'point': 'invoice.save_pre',
+                    config={'hooks': {'point': 'invoice~save_pre',
                                       'before': [{'require': 'terms'}]}})
     with pytest.raises(ValidationError):
         report.save()
@@ -73,7 +73,7 @@ def test_report_without_hooks_saves_freely(db):
 
 
 def test_authorization_does_not_persist(db, registry):
-    report = make_report('RPT-ONCE', {'point': 'invoice.save_pre', 'before': [{'require': 'terms'}]})
+    report = make_report('RPT-ONCE', {'point': 'invoice~save_pre', 'before': [{'require': 'terms'}]})
     report.config['hooks']['before'].append({'require': 'customer_id'})
     report.config = dict(report.config)
     with pytest.raises(ValidationError):
@@ -83,28 +83,28 @@ def test_authorization_does_not_persist(db, registry):
 # ── the registry gate ────────────────────────────────────────────────────────
 
 def test_undeclared_point_refused(db, registry):
-    problems = rh.validate_hooks({'point': 'contact.save_pre', 'before': [{'require': 'email'}]})
+    problems = rh.validate_hooks({'point': 'contact~save_pre', 'before': [{'require': 'email'}]})
     assert any('not declared' in p for p in problems)
 
 
 def test_set_outside_may_set_refused(db, registry):
-    problems = rh.validate_hooks({'point': 'invoice.save_pre',
+    problems = rh.validate_hooks({'point': 'invoice~save_pre',
                                   'before': [{'set': {'total': 0}}]})
     assert any("set 'total' is not allowed" in p for p in problems)
 
 
 def test_block_needs_may_block(db, registry):
-    problems = rh.validate_hooks({'point': 'invoice.save_post', 'after': [{'block': 'no'}]})
+    problems = rh.validate_hooks({'point': 'invoice~save_post', 'after': [{'block': 'no'}]})
     assert any('may not block' in p for p in problems)
 
 
 def test_unknown_verb_refused(db, registry):
-    problems = rh.validate_hooks({'point': 'invoice.save_pre', 'before': [{'delete_all': True}]})
+    problems = rh.validate_hooks({'point': 'invoice~save_pre', 'before': [{'delete_all': True}]})
     assert any('unknown key' in p for p in problems)
 
 
 def test_wildcard_path_allows_children(db, registry):
-    assert rh.validate_hooks({'point': 'invoice.save_post',
+    assert rh.validate_hooks({'point': 'invoice~save_post',
                               'after': [{'set': {'metadata.review.flag': True}}]}) == []
 
 
@@ -112,7 +112,7 @@ def test_wildcard_path_allows_children(db, registry):
 
 def test_uncleared_hooks_do_not_run(db, registry, invoice):
     report = make_report('RPT-UNCLEARED',
-                         {'point': 'invoice.save_post', 'after': [{'set': {'metadata.review.flag': True}}]},
+                         {'point': 'invoice~save_post', 'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     result = rh.run_phase(report, 'after', record=invoice)
     assert not result.ran
@@ -120,7 +120,7 @@ def test_uncleared_hooks_do_not_run(db, registry, invoice):
 
 
 def test_editing_hooks_drops_clearance(db, registry):
-    report = make_report('RPT-EDIT', {'point': 'invoice.save_post',
+    report = make_report('RPT-EDIT', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]})
     assert rh.is_cleared(report)
 
@@ -137,7 +137,7 @@ def test_editing_hooks_drops_clearance(db, registry):
 # ── the verbs ────────────────────────────────────────────────────────────────
 
 def test_set_writes_json_path(db, registry, invoice):
-    report = make_report('RPT-SET', {'point': 'invoice.save_post',
+    report = make_report('RPT-SET', {'point': 'invoice~save_post',
                                      'after': [{'set': {'metadata.review.flag': True}}]})
     result = rh.run_phase(report, 'after', record=invoice)
     assert result.ok
@@ -146,7 +146,7 @@ def test_set_writes_json_path(db, registry, invoice):
 
 def test_when_condition_skips(db, registry, invoice):
     invoice.status = 'draft'
-    report = make_report('RPT-WHEN', {'point': 'invoice.save_post',
+    report = make_report('RPT-WHEN', {'point': 'invoice~save_post',
                                       'after': [{'when': {'status': 'released'},
                                                  'set': {'metadata.review.flag': True}}]})
     rh.run_phase(report, 'after', record=invoice)
@@ -155,7 +155,7 @@ def test_when_condition_skips(db, registry, invoice):
 
 def test_require_blocks_when_point_may_block(db, registry, invoice):
     invoice.terms = ''
-    report = make_report('RPT-REQ', {'point': 'invoice.save_pre',
+    report = make_report('RPT-REQ', {'point': 'invoice~save_pre',
                                      'before': [{'require': 'terms',
                                                  'message': 'Released invoices need terms'}]})
     with pytest.raises(rh.HookBlocked) as caught:
@@ -164,14 +164,14 @@ def test_require_blocks_when_point_may_block(db, registry, invoice):
 
 
 def test_failed_validate_without_may_block_is_recorded(db, registry, invoice):
-    report = make_report('RPT-REC', {'point': 'invoice.save_post',
+    report = make_report('RPT-REC', {'point': 'invoice~save_post',
                                      'after': [{'require': 'nonexistent_field'}]})
     result = rh.run_phase(report, 'after', record=invoice)
     assert not result.ok and result.errors
 
 
 def test_token_rendering(db, registry, invoice):
-    report = make_report('RPT-TOK', {'point': 'invoice.save_post',
+    report = make_report('RPT-TOK', {'point': 'invoice~save_post',
                                      'after': [{'set': {'metadata.review.by': '{{report.ida}}'}}]})
     rh.run_phase(report, 'after', record=invoice)
     assert invoice.metadata['review']['by'] == 'RPT-TOK'
@@ -181,12 +181,12 @@ def test_comment_needs_its_channel_settable(db, registry, invoice):
     """add_comment writes comments.<channel>; a point that may not set it refuses the hook at
     save time, so the rule never reaches the engine."""
     with pytest.raises(ValidationError):
-        make_report('RPT-NOTE', {'point': 'invoice.report_after',
+        make_report('RPT-NOTE', {'point': 'invoice~report_after',
                                  'after': [{'add_comment': 'flagged'}]})
 
 
 def test_comment_written_when_allowed(db, registry, invoice):
-    report = make_report('RPT-NOTE-OK', {'point': 'invoice.save_post',
+    report = make_report('RPT-NOTE-OK', {'point': 'invoice~save_post',
                                          'after': [{'add_comment': 'flagged by {{report.ida}}'}]})
     result = rh.run_phase(report, 'after', record=invoice)
     assert result.ok
@@ -199,9 +199,9 @@ def test_comment_written_when_allowed(db, registry, invoice):
 # ── chaining ─────────────────────────────────────────────────────────────────
 
 def test_report_calls_report(db, registry, invoice):
-    make_report('RPT-B', {'point': 'invoice.report_after',
+    make_report('RPT-B', {'point': 'invoice~report_after',
                           'after': [{'set': {'metadata.review.second': True}}]})
-    caller = make_report('RPT-A', {'point': 'invoice.save_post',
+    caller = make_report('RPT-A', {'point': 'invoice~save_post',
                                    'after': [{'run_report': 'RPT-B'}]})
     result = rh.run_phase(caller, 'after', record=invoice)
     assert 'RPT-B' in result.called
@@ -211,17 +211,17 @@ def test_report_calls_report(db, registry, invoice):
 def test_undeclared_target_refused_at_save(db, registry, invoice):
     """may_run lists which reports a point may call. An unlisted target is
     refused when the hook is saved."""
-    make_report('RPT-C', {'point': 'invoice.report_after', 'after': [{'set': {'metadata.review.x': 1}}]})
+    make_report('RPT-C', {'point': 'invoice~report_after', 'after': [{'set': {'metadata.review.x': 1}}]})
     with pytest.raises(ValidationError):
-        make_report('RPT-A2', {'point': 'invoice.save_post', 'after': [{'run_report': 'RPT-C'}]})
+        make_report('RPT-A2', {'point': 'invoice~save_post', 'after': [{'run_report': 'RPT-C'}]})
 
 
 def test_undeclared_target_refused_at_run(db, registry, invoice):
     """Registry edits do not retroactively bless a stored hook: the engine checks
     may_run again before it calls anything."""
-    caller = make_report('RPT-A3', {'point': 'invoice.save_post', 'after': [{'run_report': 'RPT-B'}]})
-    registry.config = {'points': {**POINTS, 'invoice.save_post': {
-        **POINTS['invoice.save_post'], 'may_run': []}}}
+    caller = make_report('RPT-A3', {'point': 'invoice~save_post', 'after': [{'run_report': 'RPT-B'}]})
+    registry.config = {'points': {**POINTS, 'invoice~save_post': {
+        **POINTS['invoice~save_post'], 'may_run': []}}}
     registry.save()
 
     result = rh.run_phase(caller, 'after', record=invoice)
@@ -229,14 +229,14 @@ def test_undeclared_target_refused_at_run(db, registry, invoice):
 
 
 def test_cycle_refused(db, registry, invoice):
-    make_report('RPT-LOOP2', {'point': 'invoice.report_after', 'after': [{'run_report': 'RPT-LOOP1'}]})
-    first = make_report('RPT-LOOP1', {'point': 'invoice.report_after', 'after': [{'run_report': 'RPT-LOOP2'}]})
+    make_report('RPT-LOOP2', {'point': 'invoice~report_after', 'after': [{'run_report': 'RPT-LOOP1'}]})
+    first = make_report('RPT-LOOP1', {'point': 'invoice~report_after', 'after': [{'run_report': 'RPT-LOOP2'}]})
     result = rh.run_phase(first, 'after', record=invoice)
     assert any('cycle refused' in e for e in result.errors)
 
 
 def test_self_call_refused(db, registry, invoice):
-    report = make_report('RPT-SELF', {'point': 'invoice.report_after',
+    report = make_report('RPT-SELF', {'point': 'invoice~report_after',
                                       'after': [{'run_report': 'RPT-SELF'}]})
     result = rh.run_phase(report, 'after', record=invoice)
     assert any('cycle refused' in e for e in result.errors)
@@ -245,18 +245,18 @@ def test_self_call_refused(db, registry, invoice):
 # ── health ───────────────────────────────────────────────────────────────────
 
 def test_suspended_hook_is_skipped(db, registry, invoice):
-    report = make_report('RPT-SUS', {'point': 'invoice.save_post',
+    report = make_report('RPT-SUS', {'point': 'invoice~save_post',
                                      'after': [{'set': {'metadata.review.flag': True}}]})
     report.metadata = {**(report.metadata or {}), 'hook_health': {'suspended': True, 'strikes': 3}}
     report._hooks_authorized = True
     report.save()
-    assert report not in rh.hooks_for_point('invoice.save_post')
+    assert report not in rh.hooks_for_point('invoice~save_post')
 
 
 # ── WCHQ token binding ───────────────────────────────────────────────────────
 
 def test_forged_token_refused(db, registry):
-    report = make_report('RPT-FORGE', {'point': 'invoice.save_post',
+    report = make_report('RPT-FORGE', {'point': 'invoice~save_post',
                                        'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     answer = rh.apply_clearance(report, 'not-the-real-token')
@@ -265,8 +265,8 @@ def test_forged_token_refused(db, registry):
 
 
 def test_token_from_another_payload_refused(db, registry):
-    other = rh.expected_token(rh.hook_hash({'point': 'invoice.save_post', 'after': []}))
-    report = make_report('RPT-SWAP', {'point': 'invoice.save_post',
+    other = rh.expected_token(rh.hook_hash({'point': 'invoice~save_post', 'after': []}))
+    report = make_report('RPT-SWAP', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     assert rh.apply_clearance(report, other)['status'] == 'error'
@@ -274,7 +274,7 @@ def test_token_from_another_payload_refused(db, registry):
 
 
 def test_valid_token_clears(db, registry):
-    report = make_report('RPT-OK', {'point': 'invoice.save_post',
+    report = make_report('RPT-OK', {'point': 'invoice~save_post',
                                     'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     assert rh.apply_clearance(report, rh.expected_token(rh.hook_hash(report.config['hooks'])))['status'] == 'cleared'
@@ -288,7 +288,7 @@ from apps.ai_assistant.services import hook_review as hr
 
 
 def test_send_queues_a_bundle(db, registry):
-    report = make_report('RPT-SEND', {'point': 'invoice.save_post',
+    report = make_report('RPT-SEND', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     answer = hr.send_review_request(report, note='first submission')
@@ -306,7 +306,7 @@ def test_send_queues_a_bundle(db, registry):
 
 def test_send_without_connection_is_a_fault(db, registry, upstream):
     upstream.delete()
-    report = make_report('RPT-NOCONN', {'point': 'invoice.save_post',
+    report = make_report('RPT-NOCONN', {'point': 'invoice~save_post',
                                         'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     answer = hr.send_review_request(report)
@@ -317,7 +317,7 @@ def test_send_without_connection_is_a_fault(db, registry, upstream):
 def test_manual_transport_writes_a_bundle(db, registry, upstream):
     upstream.config = {**upstream.config, 'transport': 'manual'}
     upstream.save()
-    report = make_report('RPT-CARRY', {'point': 'invoice.save_post',
+    report = make_report('RPT-CARRY', {'point': 'invoice~save_post',
                                        'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     answer = hr.send_review_request(report)
@@ -325,7 +325,7 @@ def test_manual_transport_writes_a_bundle(db, registry, upstream):
 
 
 def test_ack_then_answer_clears(db, registry):
-    report = make_report('RPT-FLOW', {'point': 'invoice.save_post',
+    report = make_report('RPT-FLOW', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     payload_hash = rh.hook_hash(report.config['hooks'])
@@ -344,7 +344,7 @@ def test_ack_then_answer_clears(db, registry):
 
 
 def test_denial_leaves_hook_dark(db, registry):
-    report = make_report('RPT-DENY', {'point': 'invoice.save_post',
+    report = make_report('RPT-DENY', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     hr.receive({'kind': hr.KIND_ANSWER, 'report_ida': 'RPT-DENY', 'reason': 'sets a field it should not'})
@@ -354,7 +354,7 @@ def test_denial_leaves_hook_dark(db, registry):
 
 
 def test_revoke_stops_a_live_hook(db, registry, invoice):
-    report = make_report('RPT-REVOKE', {'point': 'invoice.save_post',
+    report = make_report('RPT-REVOKE', {'point': 'invoice~save_post',
                                         'after': [{'set': {'metadata.review.flag': True}}]})
     assert rh.is_cleared(report)
 
@@ -367,7 +367,7 @@ def test_revoke_stops_a_live_hook(db, registry, invoice):
 
 
 def test_answer_for_another_payload_ignored(db, registry):
-    report = make_report('RPT-STALE', {'point': 'invoice.save_post',
+    report = make_report('RPT-STALE', {'point': 'invoice~save_post',
                                        'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     answer = hr.receive({'kind': hr.KIND_ANSWER, 'report_ida': 'RPT-STALE',
@@ -378,7 +378,7 @@ def test_answer_for_another_payload_ignored(db, registry):
 
 # ── append_log + dry run ─────────────────────────────────────────────────────
 
-LOG_POINTS = {**POINTS, 'invoice.save_post': {**POINTS['invoice.save_post'],
+LOG_POINTS = {**POINTS, 'invoice~save_post': {**POINTS['invoice~save_post'],
                                               'may_log': ['record_saves']}}
 
 
@@ -391,7 +391,7 @@ def log_registry(registry):
 
 def test_append_log_writes_a_line(db, log_registry, invoice, tmp_path, settings):
     settings.WORK_DIR = str(tmp_path)
-    report = make_report('RPT-LOG', {'point': 'invoice.save_post',
+    report = make_report('RPT-LOG', {'point': 'invoice~save_post',
                                      'after': [{'append_log': {'log': 'record_saves',
                                                                'ida': '{{report.ida}}'}}]})
     result = rh.run_phase(report, 'after', record=invoice)
@@ -404,20 +404,20 @@ def test_append_log_writes_a_line(db, log_registry, invoice, tmp_path, settings)
 
 
 def test_undeclared_log_refused(db, log_registry):
-    problems = rh.validate_hooks({'point': 'invoice.save_post',
+    problems = rh.validate_hooks({'point': 'invoice~save_post',
                                   'after': [{'append_log': {'log': 'somewhere_else'}}]})
     assert any("may not write log" in p for p in problems)
 
 
 def test_log_name_cannot_be_a_path(db, log_registry):
-    problems = rh.validate_hooks({'point': 'invoice.save_post',
+    problems = rh.validate_hooks({'point': 'invoice~save_post',
                                   'after': [{'append_log': {'log': '../../etc/passwd'}}]})
     assert any('log name of letters' in p for p in problems)
 
 
 def test_dry_run_writes_nothing(db, log_registry, tmp_path, settings):
     settings.WORK_DIR = str(tmp_path)
-    outcome = rh.dry_run({'point': 'invoice.save_post',
+    outcome = rh.dry_run({'point': 'invoice~save_post',
                           'after': [{'set': {'metadata.review.flag': True}},
                                     {'append_log': {'log': 'record_saves'}},
                                     {'add_comment': 'x'}]}, model_key='invoice')
@@ -428,7 +428,7 @@ def test_dry_run_writes_nothing(db, log_registry, tmp_path, settings):
 
 
 def test_dry_run_reports_a_block(db, registry):
-    outcome = rh.dry_run({'point': 'invoice.save_pre',
+    outcome = rh.dry_run({'point': 'invoice~save_pre',
                           'before': [{'require': 'terms', 'message': 'needs terms'}]},
                          model_key='invoice', phase='before')
     assert outcome['blocked'] == 'needs terms'
@@ -454,7 +454,7 @@ def quiet_advisers(monkeypatch):
 
 def test_straightforward_hook_clears_immediately(db, log_registry, quiet_advisers):
     payload = {'kind': hr.KIND_REQUEST, 'instance_uuid': 'inst-1', 'report_ida': 'RPT-HQ1',
-               'hook_hash': 'abc123', 'hooks': {'point': 'invoice.save_post',
+               'hook_hash': 'abc123', 'hooks': {'point': 'invoice~save_post',
                                                 'after': [{'append_log': {'log': 'record_saves'}}]}}
     answer = hq.review_request(payload)
     assert answer['status'] == 'cleared'
@@ -465,7 +465,7 @@ def test_straightforward_hook_clears_immediately(db, log_registry, quiet_adviser
 def test_blocking_hook_is_held_for_a_person(db, log_registry, quiet_advisers):
     payload = {'kind': hr.KIND_REQUEST, 'instance_uuid': 'inst-1', 'report_ida': 'RPT-HQ2',
                'hook_hash': 'def456',
-               'hooks': {'point': 'invoice.save_pre',
+               'hooks': {'point': 'invoice~save_pre',
                          'before': [{'require': 'terms', 'message': 'needs terms'}]}}
     answer = hq.review_request(payload)
     assert answer['status'] == 'held'
@@ -475,7 +475,7 @@ def test_blocking_hook_is_held_for_a_person(db, log_registry, quiet_advisers):
 
 def test_unreachable_adviser_holds_the_review(db, log_registry, no_advisers):
     payload = {'kind': hr.KIND_REQUEST, 'instance_uuid': 'inst-1', 'report_ida': 'RPT-HQ3',
-               'hook_hash': 'ghi789', 'hooks': {'point': 'invoice.save_post',
+               'hook_hash': 'ghi789', 'hooks': {'point': 'invoice~save_post',
                                                 'after': [{'append_log': {'log': 'record_saves'}}]}}
     answer = hq.review_request(payload)
     assert answer['status'] == 'held'
@@ -484,7 +484,7 @@ def test_unreachable_adviser_holds_the_review(db, log_registry, no_advisers):
 
 def test_sign_off_sends_the_answer(db, log_registry, no_advisers):
     payload = {'kind': hr.KIND_REQUEST, 'instance_uuid': 'inst-1', 'report_ida': 'RPT-HQ4',
-               'hook_hash': 'jkl012', 'hooks': {'point': 'invoice.save_post',
+               'hook_hash': 'jkl012', 'hooks': {'point': 'invoice~save_post',
                                                 'after': [{'append_log': {'log': 'record_saves'}}]}}
     held = hq.review_request(payload)
     assert hq.awaiting_signoff().count() == 1
@@ -500,7 +500,7 @@ def test_sign_off_sends_the_answer(db, log_registry, no_advisers):
 
 def test_denied_sign_off_sends_a_reason(db, log_registry, no_advisers):
     payload = {'kind': hr.KIND_REQUEST, 'instance_uuid': 'inst-1', 'report_ida': 'RPT-HQ5',
-               'hook_hash': 'mno345', 'hooks': {'point': 'invoice.save_post',
+               'hook_hash': 'mno345', 'hooks': {'point': 'invoice~save_post',
                                                 'after': [{'append_log': {'log': 'record_saves'}}]}}
     held = hq.review_request(payload)
     answer = hq.sign_off(held['review_id'], approved=False, by='bill', reason='not needed')
@@ -511,7 +511,7 @@ def test_denied_sign_off_sends_a_reason(db, log_registry, no_advisers):
 def test_unknown_verb_is_caught_at_hq(db, log_registry, quiet_advisers):
     payload = {'kind': hr.KIND_REQUEST, 'instance_uuid': 'inst-1', 'report_ida': 'RPT-HQ6',
                'hook_hash': 'pqr678',
-               'hooks': {'point': 'invoice.save_post', 'after': [{'delete_everything': True}]}}
+               'hooks': {'point': 'invoice~save_post', 'after': [{'delete_everything': True}]}}
     answer = hq.review_request(payload)
     assert answer['status'] == 'held'
     assert any(q['kind'] == 'unknown_verb' for q in answer['questions'])
@@ -535,7 +535,7 @@ class FakeStaff:
 
 
 def test_athena_offers_a_token(db, log_registry):
-    report = make_report('RPT-ATH1', {'point': 'invoice.save_post',
+    report = make_report('RPT-ATH1', {'point': 'invoice~save_post',
                                       'after': [{'append_log': {'log': 'record_saves'}}]},
                          cleared=False)
     offered = ah.offer(report)
@@ -546,7 +546,7 @@ def test_athena_offers_a_token(db, log_registry):
 
 def test_athena_clearance_runs_the_hook(db, log_registry, invoice, tmp_path, settings):
     settings.WORK_DIR = str(tmp_path)
-    report = make_report('RPT-ATH2', {'point': 'invoice.save_post',
+    report = make_report('RPT-ATH2', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     assert not rh.is_cleared(report)
@@ -560,7 +560,7 @@ def test_athena_clearance_runs_the_hook(db, log_registry, invoice, tmp_path, set
 
 
 def test_only_a_superuser_may_clear_locally(db, log_registry):
-    report = make_report('RPT-ATH3', {'point': 'invoice.save_post',
+    report = make_report('RPT-ATH3', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     answer = ah.accept(report, by=FakeStaff())
@@ -569,7 +569,7 @@ def test_only_a_superuser_may_clear_locally(db, log_registry):
 
 
 def test_concerns_are_named_and_recorded(db, registry):
-    report = make_report('RPT-ATH4', {'point': 'invoice.save_pre',
+    report = make_report('RPT-ATH4', {'point': 'invoice~save_pre',
                                       'before': [{'require': 'terms', 'message': 'needs terms'}]},
                          cleared=False)
     offered = ah.offer(report)
@@ -584,7 +584,7 @@ def test_concerns_are_named_and_recorded(db, registry):
 
 
 def test_local_token_does_not_pass_as_wchq(db, log_registry):
-    report = make_report('RPT-ATH5', {'point': 'invoice.save_post',
+    report = make_report('RPT-ATH5', {'point': 'invoice~save_post',
                                       'after': [{'append_log': {'log': 'record_saves'}}]},
                          cleared=False)
     local = rh.expected_token(rh.hook_hash(report.config['hooks']), rh.ISSUER_ATHENA)
@@ -593,7 +593,7 @@ def test_local_token_does_not_pass_as_wchq(db, log_registry):
 
 
 def test_editing_drops_local_clearance_too(db, log_registry):
-    report = make_report('RPT-ATH6', {'point': 'invoice.save_post',
+    report = make_report('RPT-ATH6', {'point': 'invoice~save_post',
                                       'after': [{'append_log': {'log': 'record_saves'}}]},
                          cleared=False)
     ah.accept(report, by=FakeSuper())
@@ -609,7 +609,7 @@ def test_editing_drops_local_clearance_too(db, log_registry):
 
 
 def test_withdraw_stops_a_local_hook(db, log_registry, invoice):
-    report = make_report('RPT-ATH7', {'point': 'invoice.save_post',
+    report = make_report('RPT-ATH7', {'point': 'invoice~save_post',
                                       'after': [{'set': {'metadata.review.flag': True}}]},
                          cleared=False)
     ah.accept(report, by=FakeSuper())
@@ -620,7 +620,7 @@ def test_withdraw_stops_a_local_hook(db, log_registry, invoice):
 
 
 def test_a_command_hook_gets_its_moments_budget_not_a_reports():
-    """A user hook on a command (cash.pay_pre, quote.convert_post) has no slot budget of its
+    """A user hook on a command (cash~pay_pre, quote~to_order_post) has no slot budget of its
     own; it takes its moment's — a quick pre, a short post — never a report's 30 s."""
     from apps.core.services.report_hooks import BUDGETS, budget_for
     assert budget_for('pay_pre', 'before') == BUDGETS['pre']

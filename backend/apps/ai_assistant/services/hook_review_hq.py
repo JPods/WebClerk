@@ -85,9 +85,13 @@ def _structure_findings(hooks: dict) -> List[dict]:
 
     findings = []
     point = hooks.get('point') or ''
-    if not point or '.' not in point:
+    from apps.core.services.report_hooks import old_form, point_model
+    if old_form(point):
         findings.append({'kind': 'unknown_point', 'by': 'structure',
-                         'detail': f"point '{point}' is not a model.phase pair"})
+                         'detail': f"point '{point}' is written the old way: write it '{old_form(point)}'"})
+    elif not point or not point_model(point):
+        findings.append({'kind': 'unknown_point', 'by': 'structure',
+                         'detail': f"point '{point}' is not a model~verb_moment pair"})
     known = set(RULE_ACTIONS) | set(CONDITIONS) | set(MODIFIERS)
     for phase in ('before', 'during', 'after'):
         for index, rule in enumerate(hooks.get(phase) or []):
@@ -109,7 +113,8 @@ def _test_functions(hooks: dict) -> dict:
     from apps.core.services.report_hooks import dry_run
 
     point = hooks.get('point') or ''
-    model_key = point.split('.')[0] if '.' in point else ''
+    from apps.core.services.report_hooks import point_model
+    model_key = point_model(point)
     phases = [p for p in ('before', 'during', 'after') if hooks.get(p)]
     runs = {}
     problems: List[str] = []

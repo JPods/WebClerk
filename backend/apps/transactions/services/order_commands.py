@@ -3,7 +3,7 @@ Users will need their hooks").
 
 order~complete and order~ship run as every command does (verbs.run_command): the record must be
 one the person sees and their role edits, within its edit scope; the row is locked; the code and
-user hooks run before and after (order.complete_pre / _post, order.ship_pre / _post); the save
+user hooks run before and after (order~complete_pre / _post, order~ship_pre / _post); the save
 writes the audit Log, the change report. `_manage` complete_order and ship_order are thin callers.
 """
 from __future__ import annotations

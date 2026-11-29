@@ -12,7 +12,7 @@ its id. The values come afterwards, as a save (``PUT /wcapi/<model>/<id>/``).
   Bill 2026-11-07 — one home for every model's defaults, not role-filtered). A rule that needs
   logic (rep = the actor, a status, a copy from a parent) is the model's code hook.
 - **The mark** ``config.is_new`` is set before the hooks (``save._mark_new``), so the code
-  hook and the user's ``<model>.save_pre`` Report case on ``if config.is_new``. The next
+  hook and the user's ``<model>~save_pre`` Report case on ``if config.is_new``. The next
   save removes it; Alice sweeps records that keep it.
 - **No values.** A body carrying fields is refused with coaching; the underscore signals a
   model's behaviour declares pass, for its hook to read.

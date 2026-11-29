@@ -9,7 +9,7 @@
   "properties": {
     "point": {
       "type": "string",
-      "pattern": "^[a-z_]+\\.(save_pre|save_post|report_before|report_during|report_after)$",
+      "pattern": "^[a-z_]+~[a-z_]+_(pre|post)$|^[a-z_]+~report_(before|during|after)$",
       "description": "Where this hook attaches, as model.phase. Must be declared in the wc:hook_points Setting."
     },
     "before": {"$ref": "#/$defs/rules", "description": "Once on the selection; the pre-save phase for model saves."},

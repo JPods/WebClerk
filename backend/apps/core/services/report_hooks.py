@@ -5,7 +5,7 @@ run by this engine. There is no exec(): a hook can do exactly what the verb tabl
 below allows, on exactly the fields the hook-point registry allows.
 
     config.hooks = {
-        "point": "invoice.save_pre",
+        "point": "invoice~save_pre",
         "before": [ ...rules... ],     # once, on the selection
         "during": [ ...rules... ],     # per record, while gathered
         "after":  [ ...rules... ],     # per record, once results are known
@@ -136,6 +136,28 @@ def is_cleared(report) -> bool:
 
 # ── registry ─────────────────────────────────────────────────────────────────
 
+#: A hook point is <model>~<verb>_<moment> (Bill, 2026-11-29: a tilde joins a model and its verb
+#: in everything written; a dot is a field path). One form; the old dot form is refused.
+POINT_JOINER = '~'
+
+
+def point_name(model_key: str, verb_moment: str) -> str:
+    return f'{model_key}{POINT_JOINER}{verb_moment}'
+
+
+def old_form(point: str) -> Optional[str]:
+    """The new spelling of a point written the old way (invoice.save_pre), else None."""
+    if isinstance(point, str) and POINT_JOINER not in point and re.fullmatch(r'[a-z_]+\.[a-z_]+', point):
+        model, rest = point.split('.', 1)
+        return point_name(model, rest)
+    return None
+
+
+def point_model(point: str) -> str:
+    """The model a point is on: the part before the tilde."""
+    return point.split(POINT_JOINER, 1)[0] if isinstance(point, str) and POINT_JOINER in point else ''
+
+
 def get_hook_points() -> dict:
     """Declared attach points. Superusers own this Setting; an undeclared point
     can neither be saved on a report nor run."""
@@ -175,6 +197,11 @@ def validate_hooks(hooks: dict) -> List[str]:
     point = hooks.get('point')
     if not point:
         problems.append('config.hooks.point is required')
+    renamed = old_form(point) if point else None
+    if renamed:
+        problems.append(f"hook point '{point}' is written the old way: write it '{renamed}' "
+                        f"(a tilde joins the model and its verb; a dot is a field path)")
+        return problems
     declared = point_rules(point) if point else None
     if point and declared is None:
         problems.append(f"hook point '{point}' is not declared in {HOOK_POINTS_PURPOSE}")
@@ -629,13 +656,13 @@ class HookSlotConflict(Exception):
 
 
 def slot_point(model_key: str, verb: str, moment: str) -> str:
-    """The slot a user hook fills: ``<model>.<verb>_<pre|post>`` (WC2's ``OnSave_<Table>``)."""
-    return f'{model_key}.{verb}_{moment}'
+    """The slot a user hook fills: ``<model>~<verb>_<pre|post>`` (WC2's ``OnSave_<Table>``)."""
+    return point_name(model_key, f'{verb}_{moment}')
 
 
 def run_hooks(model_key: str, verb: str, moment: str, record, changed=None,
               user=None) -> HookResult:
-    """Run the one report in the slot ``<model>.<verb>_<moment>`` for one record.
+    """Run the one report in the slot ``<model>~<verb>_<moment>`` for one record.
 
     moment is 'pre' or 'post'. A pre rule that blocks raises HookBlocked; two reports in
     one slot raise HookSlotConflict. Nothing here opens a dialog or waits on a network call.

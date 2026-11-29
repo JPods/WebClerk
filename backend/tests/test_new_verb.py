@@ -73,13 +73,13 @@ def test_the_code_hook_sees_the_mark_and_the_next_save_does_not(naked):
 
 
 def test_a_user_before_hook_cases_on_the_mark():
-    points = {'item.save_pre': {'may_set': ['metadata.review.*'], 'may_block': True}}
+    points = {'item~save_pre': {'may_set': ['metadata.review.*'], 'may_block': True}}
     registry = Setting(name='Hook Points', purpose=rh.HOOK_POINTS_PURPOSE, scope='system',
                        config={'points': points})
     registry._setting_create_authorized = True
     registry.save()
     report = Report(ida='RPT-NEW', name='RPT-NEW', category='function', config={'hooks': {
-        'point': 'item.save_pre', 'athena': {'required': False},
+        'point': 'item~save_pre', 'athena': {'required': False},
         'before': [{'when': {'config.is_new': True},
                     'set': {'metadata.review.populated': 'yes'}}]}})
     report._hooks_authorized = True

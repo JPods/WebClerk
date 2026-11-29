@@ -20,12 +20,12 @@ from apps.core.services.save import save_record
 pytestmark = pytest.mark.django_db
 
 POINTS = {
-    'item.save_pre': {'may_set': ['metadata.review.*'], 'may_block': True},
-    'item.save_post': {'may_set': ['metadata.review.*'], 'may_create': ['action']},
-    'item.delete_pre': {'may_set': [], 'may_block': True},
-    'item.delete_post': {'may_set': ['metadata.review.*']},
-    'action.save_post': {'may_set': [], 'may_create': ['action']},
-    'invoice.report_after': {'may_set': []},
+    'item~save_pre': {'may_set': ['metadata.review.*'], 'may_block': True},
+    'item~save_post': {'may_set': ['metadata.review.*'], 'may_create': ['action']},
+    'item~delete_pre': {'may_set': [], 'may_block': True},
+    'item~delete_post': {'may_set': ['metadata.review.*']},
+    'action~save_post': {'may_set': [], 'may_create': ['action']},
+    'invoice~report_after': {'may_set': []},
 }
 
 
@@ -78,7 +78,7 @@ def _item(ida='t-verb-1', **extra):
 
 def test_user_hooks_run_when_the_model_has_code_hooks(registry, recorder):
     """The defect this replaces: a model with a code hook silently skipped its user hooks."""
-    user_hook('RPT-POST', {'point': 'item.save_post',
+    user_hook('RPT-POST', {'point': 'item~save_post',
                            'after': [{'set': {'metadata.review.flag': 'seen'}}]})
     item = _item()
     item.refresh_from_db()
@@ -100,9 +100,9 @@ def test_the_five_steps_run_in_order(registry):
         def after_save(self, ctx: HookContext) -> None:
             seen.append(('code after', review(ctx), ctx.obj.pk))
 
-    user_hook('RPT-ORDER-PRE', {'point': 'item.save_pre',
+    user_hook('RPT-ORDER-PRE', {'point': 'item~save_pre',
                                 'before': [{'set': {'metadata.review.pre': 'user before'}}]})
-    user_hook('RPT-ORDER-POST', {'point': 'item.save_post',
+    user_hook('RPT-ORDER-POST', {'point': 'item~save_post',
                                  'after': [{'set': {'metadata.review.post': 'user after'}}]})
     register('item', Order())
     try:
@@ -119,7 +119,7 @@ def test_the_five_steps_run_in_order(registry):
 
 
 def test_a_user_before_hook_refuses_after_the_code_hook_ran(registry, recorder):
-    user_hook('RPT-PRE', {'point': 'item.save_pre',
+    user_hook('RPT-PRE', {'point': 'item~save_pre',
                           'before': [{'block': 'Items are frozen this week.'}]})
     with pytest.raises(Refused) as caught:
         _item('t-verb-frozen')
@@ -133,7 +133,7 @@ def test_a_user_before_hook_refuses_after_the_code_hook_ran(registry, recorder):
 def test_after_hooks_run_only_when_the_base_succeeded(registry, recorder):
     item = _item('t-verb-del')
     recorder.clear()
-    user_hook('RPT-DEL', {'point': 'item.delete_pre', 'before': [{'block': 'Keep it.'}]})
+    user_hook('RPT-DEL', {'point': 'item~delete_pre', 'before': [{'block': 'Keep it.'}]})
     with pytest.raises(Refused):
         delete_record(Actor.system(), 'item', item.pk)
     assert recorder == ['code before delete']
@@ -150,9 +150,9 @@ def test_delete_runs_the_same_structure(registry, recorder):
 # ── one report per slot ───────────────────────────────────────────────
 
 def test_a_second_report_in_a_taken_slot_is_refused_with_coaching(registry):
-    user_hook('RPT-FIRST', {'point': 'item.save_post', 'after': []})
+    user_hook('RPT-FIRST', {'point': 'item~save_post', 'after': []})
     with pytest.raises(ValidationError) as caught:
-        user_hook('RPT-SECOND', {'point': 'item.save_post', 'after': []})
+        user_hook('RPT-SECOND', {'point': 'item~save_post', 'after': []})
     message = str(caught.value)
     assert 'RPT-FIRST' in message and 'run_report' in message
 
@@ -160,23 +160,23 @@ def test_a_second_report_in_a_taken_slot_is_refused_with_coaching(registry):
 def test_the_database_holds_one_active_report_per_slot_even_around_the_gate(registry):
     """Two concurrent saves can both pass the gate's check; the index refuses the second."""
     from django.db import IntegrityError, transaction
-    user_hook('RPT-ONE', {'point': 'item.save_post', 'after': []})
-    user_hook('RPT-TWO', {'point': 'item.delete_post', 'after': []})
+    user_hook('RPT-ONE', {'point': 'item~save_post', 'after': []})
+    user_hook('RPT-TWO', {'point': 'item~delete_post', 'after': []})
     with pytest.raises(IntegrityError), transaction.atomic():
         Report.objects.filter(ida='RPT-TWO').update(
-            config={'hooks': {'point': 'item.save_post', 'after': []}})
+            config={'hooks': {'point': 'item~save_post', 'after': []}})
 
 
 def test_the_old_report_made_inactive_frees_the_slot(registry):
-    user_hook('RPT-OLD', {'point': 'item.save_post', 'after': []})
+    user_hook('RPT-OLD', {'point': 'item~save_post', 'after': []})
     Report.objects.filter(ida='RPT-OLD').update(is_active=False)
-    user_hook('RPT-NEW', {'point': 'item.save_post', 'after': []})
+    user_hook('RPT-NEW', {'point': 'item~save_post', 'after': []})
 
 
 # ── what "changed" means ──────────────────────────────────────────────
 
 def test_when_changed_fires_on_a_real_change_only(registry):
-    user_hook('RPT-CHG', {'point': 'item.save_post', 'after': [
+    user_hook('RPT-CHG', {'point': 'item~save_post', 'after': [
         {'when_changed': 'name', 'set': {'metadata.review.renamed': True}}]})
     item = _item('t-verb-chg')
     Item = type(item)
@@ -244,7 +244,7 @@ def test_after_hooks_start_from_what_derived_work_wrote():
 
 
 def test_when_changed_sees_json_fields(registry):
-    user_hook('RPT-JSON', {'point': 'item.save_post', 'after': [
+    user_hook('RPT-JSON', {'point': 'item~save_post', 'after': [
         {'when_changed': 'comments', 'set': {'metadata.review.config_changed': True}}]})
     item = _item('t-verb-json')
     type(item).objects.filter(pk=item.pk).update(metadata={})
@@ -294,7 +294,7 @@ def test_a_failing_after_hook_keeps_the_save_and_opens_one_critical_action():
     item = Item.objects.get(ida='t-verb-broken')
     assert item.name == 'Kept', "the save stands; what the failing hook wrote is rolled back"
     assert any('the hook is broken' in m for m in first.messages)
-    faults = Action.objects.filter(refs__hook_fault__key='item.save_post:code')
+    faults = Action.objects.filter(refs__hook_fault__key='item~save_post:code')
     assert faults.count() == 1, 'one open action per failing hook, not one per save'
     assert faults.get().priority == 4
 
@@ -303,11 +303,11 @@ def test_a_failing_user_after_hook_keeps_the_save_and_rolls_back_what_it_wrote(r
     """A user hook records its problems rather than raising; what it did write before the
     problem is rolled back all the same, and the admins get one action."""
     from apps.core.models import Action
-    report = user_hook('RPT-BAD', {'point': 'item.save_post',
+    report = user_hook('RPT-BAD', {'point': 'item~save_post',
                                    'after': [{'set': {'metadata.review.ok': True}}]})
     # The registry narrowed after clearance: the second rule's path is no longer settable.
     Report.objects.filter(pk=report.pk).update(config={'hooks': {
-        'point': 'item.save_post', 'athena': {'required': False},
+        'point': 'item~save_post', 'athena': {'required': False},
         'after': [{'set': {'metadata.review.ok': True}}, {'set': {'name': 'not allowed'}}]}})
 
     result = save_record(Actor.system(), {'model_name': 'item', 'name': 'Kept',
@@ -320,7 +320,7 @@ def test_a_failing_user_after_hook_keeps_the_save_and_rolls_back_what_it_wrote(r
     assert item.name == 'Kept', 'the save stands'
     assert not (item.metadata or {}).get('review'), 'the allowed set was rolled back with it'
     assert any("set 'name' not allowed" in m for m in result.messages)
-    faults = Action.objects.filter(refs__hook_fault__key='item.save_post:user')
+    faults = Action.objects.filter(refs__hook_fault__key='item~save_post:user')
     assert faults.count() == 1 and faults.get().priority == 4
 
 
@@ -329,9 +329,9 @@ def test_a_hook_made_record_runs_its_own_hook_once_and_no_deeper(registry):
     action's hook (depth 1) makes another; the second action's hook (depth 2) is refused.
     The refusal is an after-hook failure: the action stands and the admins are told."""
     from apps.core.models import Action
-    user_hook('RPT-ITEM-ACT', {'point': 'item.save_post',
+    user_hook('RPT-ITEM-ACT', {'point': 'item~save_post',
                                'after': [{'create_action': {'name': 'from item'}}]})
-    user_hook('RPT-ACT-ACT', {'point': 'action.save_post',
+    user_hook('RPT-ACT-ACT', {'point': 'action~save_post',
                               'after': [{'create_action': {'name': 'from action'}}]})
     item = _item('t-verb-depth')
 
@@ -343,20 +343,20 @@ def test_a_hook_made_record_runs_its_own_hook_once_and_no_deeper(registry):
     assert from_action.count() == 1, 'the hook-made action ran its own hook once'
     assert not made.filter(refs__source__model='action',
                            refs__source__id=from_action.get().pk).exists(), 'and no deeper'
-    fault = Action.objects.get(refs__hook_fault__key='action.save_post:user')
+    fault = Action.objects.get(refs__hook_fault__key='action~save_post:user')
     assert 'hook_depth' in str(fault.description) or 'nest' in str(fault.description)
 
 
 def test_a_non_slot_point_may_hold_more_than_one_report(registry):
     """The one-report index covers <model>.<verb>_pre|post only — other points are not slots."""
-    user_hook('RPT-NOSLOT-1', {'point': 'invoice.report_after', 'after': []})
-    user_hook('RPT-NOSLOT-2', {'point': 'invoice.report_after', 'after': []})
+    user_hook('RPT-NOSLOT-1', {'point': 'invoice~report_after', 'after': []})
+    user_hook('RPT-NOSLOT-2', {'point': 'invoice~report_after', 'after': []})
     assert Report.objects.filter(ida__startswith='RPT-NOSLOT', is_active=True).count() == 2
 
 
 def test_user_hooks_run_on_delete_after_the_record_is_gone(registry):
     item = _item('t-verb-del-post')
-    user_hook('RPT-DEL-POST', {'point': 'item.delete_post',
+    user_hook('RPT-DEL-POST', {'point': 'item~delete_post',
                                'after': [{'set': {'metadata.review.gone': True}}]})
     seen = {}
 

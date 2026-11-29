@@ -153,9 +153,9 @@ class Report(BaseModel):
         from django.core.exceptions import ValidationError
         import re
         point = (hooks or {}).get('point') if isinstance(hooks, dict) else None
-        # A verb slot is <model>.<verb>_pre / _post. A report's own points
-        # (invoice.report_after) are shared by the reports that run there.
-        if not point or not self.is_active or not re.fullmatch(r'\w+\.\w+_(pre|post)', point):
+        # A verb slot is <model>~<verb>_pre / _post. A report's own points
+        # (invoice~report_after) are shared by the reports that run there.
+        if not point or not self.is_active or not re.fullmatch(r'\w+~\w+_(pre|post)', point):
             return
         holder = (Report.objects.filter(is_active=True, config__hooks__point=point)
                   .exclude(pk=self.pk).order_by('pk').first())

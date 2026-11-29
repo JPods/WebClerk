@@ -14,26 +14,26 @@ from apps.core.models import Report, Setting
 
 POINTS = {
     # Watching: a hook that only records what happened.
-    'invoice.save_post': {
+    'invoice~save_post': {
         'may_set': ['metadata.review.*', 'comments.*'],
         'may_create': ['action'],
         'may_log': ['record_saves'],
         'may_run': [],
     },
-    'order.save_post': {
+    'order~save_post': {
         'may_set': ['metadata.review.*', 'comments.*'],
         'may_create': [],
         'may_log': ['record_saves'],
         'may_run': [],
     },
-    'contact.save_post': {
+    'contact~save_post': {
         'may_set': ['metadata.review.*', 'comments.*'],
         'may_create': [],
         'may_log': ['record_saves'],
         'may_run': [],
     },
     # Guarding: a hook that can stop a save. Narrow on purpose.
-    'invoice.save_pre': {
+    'invoice~save_pre': {
         'may_set': [],
         'may_block': True,
         'may_create': [],
@@ -41,7 +41,7 @@ POINTS = {
         'may_run': [],
     },
     # Reporting: a hook that marks the records a report selected.
-    'invoice.report_after': {
+    'invoice~report_after': {
         'may_set': ['metadata.review.*', 'comments.*'],
         'may_create': ['action'],
         'may_log': ['report_marks'],
@@ -50,7 +50,7 @@ POINTS = {
 }
 
 EXAMPLE_HOOK = {
-    'point': 'invoice.save_post',
+    'point': 'invoice~save_post',
     'after': [
         {'append_log': {
             'log': 'record_saves',

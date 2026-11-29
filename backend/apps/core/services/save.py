@@ -21,10 +21,10 @@ Phases, in order:
     2 authorize  staff-only models, open-read models, edit filters, transaction rights,
                  the contact guard, and the role write-field filter
     3 assign     field assignment, envelope validation, model payload validation
-    4 before     the model's code hook, then the user hook in <model>.save_pre
+    4 before     the model's code hook, then the user hook in <model>~save_pre
     5 persist    obj.save(); the tail every record gets (org links, lines, erosions)
     6 flush      derived work (a document's totals and ledger), so the after hooks see it
-    7 after      the model's code hook, then the user hook in <model>.save_post; keywords
+    7 after      the model's code hook, then the user hook in <model>~save_post; keywords
     8 result     the record, its messages, and what the caller should be told
 
 Plan and review: Allie ``readmes/assessments/2026-09-22-save-door-steps-1-2.md``.

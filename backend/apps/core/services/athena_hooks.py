@@ -41,7 +41,8 @@ def offer(report) -> Dict[str, Any]:
                 'message': 'The hook does not validate — nothing to clear yet.'}
 
     point = hooks.get('point') or ''
-    model_key = point.split('.')[0] if '.' in point else ''
+    from apps.core.services.report_hooks import point_model
+    model_key = point_model(point)
     runs = {phase: dry_run(hooks, model_key=model_key, phase=phase)
             for phase in ('before', 'during', 'after') if hooks.get(phase)}
 
