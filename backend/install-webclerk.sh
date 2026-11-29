@@ -166,7 +166,10 @@ else
 fi
 
 "$WC3_DIR/venv/bin/pip" install --upgrade pip -q
-"$WC3_DIR/venv/bin/pip" install -r "$WC3_DIR/requirements.txt" -q
+# Hash-checked install (security audit H7): a package whose bytes differ from the lock is refused.
+"$WC3_DIR/venv/bin/pip" install --require-hashes -r "$WC3_DIR/requirements.lock" -q
+# jpods-mimic comes from git at a fixed commit; pip refuses git packages in hash mode.
+grep "git+" "$WC3_DIR/requirements.txt" | "$WC3_DIR/venv/bin/pip" install --no-deps -r /dev/stdin -q
 ok "Python dependencies installed"
 
 # ── Step 4: React frontend ──────────────────────────────────────
@@ -182,7 +185,7 @@ fi
 
 if [ -n "$R25_DIR" ]; then
     cd "$R25_DIR"
-    npm install --silent 2>/dev/null
+    npm ci --silent 2>/dev/null
     npm run build 2>/dev/null
     ok "React frontend built"
     cd "$WC3_DIR"

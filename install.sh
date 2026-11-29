@@ -43,7 +43,10 @@ fi
 
 echo "Installing Python dependencies..."
 venv/bin/pip install --upgrade pip -q
-venv/bin/pip install -r requirements.txt -q
+# Hash-checked install (security audit H7): a package whose bytes differ from the lock is refused.
+venv/bin/pip install --require-hashes -r requirements.lock -q
+# jpods-mimic comes from git at a fixed commit; pip refuses git packages in hash mode.
+grep "git+" requirements.txt | venv/bin/pip install --no-deps -r /dev/stdin -q
 echo "  $(venv/bin/pip list --format=columns 2>/dev/null | wc -l | tr -d ' ') packages installed"
 
 # Create .env from template if it doesn't exist
@@ -105,7 +108,7 @@ echo "── Frontend ──"
 cd "$FRONTEND_DIR"
 
 echo "Installing Node dependencies..."
-npm install --silent 2>&1 | tail -3
+npm ci --silent 2>&1 | tail -3   # exactly the lockfile (security audit H7)
 
 # Create .env from template if it doesn't exist
 if [ ! -f ".env" ]; then

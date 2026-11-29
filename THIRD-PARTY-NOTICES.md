@@ -15,8 +15,8 @@ Last updated: 2026-09-03
 
 | Library | Version | License | Purpose |
 |---------|---------|---------|---------|
-| [Django](https://djangoproject.com) | 5.2.8 | BSD-3-Clause | Web framework |
-| [Django REST Framework](https://django-rest-framework.org) | 3.16.0 | BSD | API layer |
+| [Django](https://djangoproject.com) | 5.2.19 | BSD-3-Clause | Web framework |
+| [Django REST Framework](https://django-rest-framework.org) | 3.18.3 | BSD | API layer |
 | [djangorestframework-simplejwt](https://github.com/jazzband/djangorestframework-simplejwt) | 5.5.0 | MIT | JWT authentication |
 | [django-cors-headers](https://github.com/adamchainz/django-cors-headers) | 4.7.0 | MIT | CORS handling |
 | [django-filter](https://github.com/carltongibson/django-filter) | 25.1 | BSD | Queryset filtering |
@@ -25,10 +25,10 @@ Last updated: 2026-09-03
 | [Celery](https://docs.celeryq.dev) | 5.5.3 | BSD-3-Clause | Distributed task queue |
 | [Redis](https://github.com/redis/redis-py) | 6.4.0 | MIT | Cache and message broker client |
 | [psycopg2-binary](https://www.psycopg.org) | 2.9.10 | LGPL (with exceptions) | PostgreSQL adapter |
-| [Pillow](https://python-pillow.org) | 12.1.0 | HPND (MIT-like) | Image processing, sanitization re-encoding |
+| [Pillow](https://python-pillow.org) | 13.0.0 | HPND (MIT-like) | Image processing, sanitization re-encoding |
 | [Pydantic](https://docs.pydantic.dev) | 2.13.5 | MIT | Data validation, JSON schemas |
-| [cryptography](https://cryptography.io) | 46.0.3 | Apache-2.0 / BSD-3-Clause | Encryption, Athena signing |
-| [PyJWT](https://pyjwt.readthedocs.io) | 2.9.0 | MIT | JSON Web Token handling |
+| [cryptography](https://cryptography.io) | 50.0.2 | Apache-2.0 / BSD-3-Clause | Encryption, Athena signing |
+| [PyJWT](https://pyjwt.readthedocs.io) | 2.15.1 | MIT | JSON Web Token handling |
 | [google-api-python-client](https://github.com/googleapis/google-api-python-client) | 2.147.0 | Apache-2.0 | Google Calendar sync |
 | [google-auth-oauthlib](https://github.com/googleapis/google-auth-library-python-oauthlib) | 1.2.1 | Apache-2.0 | Google OAuth flow |
 | [Stripe](https://github.com/stripe/stripe-python) | 11.3.0 | MIT | Payment gateway |
@@ -46,7 +46,7 @@ Last updated: 2026-09-03
 | [Flower](https://flower.readthedocs.io) | 2.0.1 | BSD-3-Clause | Celery monitoring |
 | [httpx](https://www.python-httpx.org) | 0.28.1 | BSD-3-Clause | Async HTTP client |
 | [python-decouple](https://github.com/HBNetwork/python-decouple) | 3.8 | MIT | Environment config |
-| [pytest](https://pytest.org) | 8.3.2 | MIT | Testing framework |
+| [pytest](https://pytest.org) | 9.2.0 | MIT | Testing framework |
 | [pytest-django](https://pytest-django.readthedocs.io) | 4.9.0 | BSD-3-Clause | Django test integration |
 | [factory-boy](https://factoryboy.readthedocs.io) | 3.3.3 | MIT | Test fixture generation |
 | [nameparser](https://github.com/derek73/python-nameparser) | 2.2.0 | LGPL-2.1 | Contact name parsing |
@@ -79,7 +79,7 @@ Last updated: 2026-09-03
 | [Lucide React](https://lucide.dev) | 0.518.x | ISC | Icon library |
 | [React Icons](https://react-icons.github.io/react-icons) | 5.x | MIT | Icon library |
 | [date-fns](https://date-fns.org) | 4.x | MIT | Date utilities |
-| [Zod](https://zod.dev) | 3.x | MIT | Schema validation |
+| [Zod](https://zod.dev) | 4.x | MIT | Schema validation |
 | [React Hook Form](https://react-hook-form.com) | 7.x | MIT | Form handling |
 | [@hookform/resolvers](https://github.com/react-hook-form/resolvers) | 5.x | MIT | Form validation resolvers (Zod) |
 | [React DnD](https://react-dnd.github.io/react-dnd) | 16.x | MIT | Drag and drop (Kanban) |
