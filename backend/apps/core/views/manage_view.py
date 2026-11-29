@@ -986,7 +986,6 @@ ACCOUNTS_WRITE_ACTIONS = frozenset({
     "run_eom_close", "reopen_period",
     "approve_small_sting", "reject_small_sting",
     "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
-    "acknowledge_credit_override",
 })
 
 #: Actions that read accounts (receivables, payables, journals, cash, commissions): employees.
@@ -997,9 +996,15 @@ ACCOUNTS_READ_ACTIONS = frozenset({
     "get_commission_report", "get_rebate_summary", "check_credit_limit",
 })
 
+#: Company decisions any employee may make (Bill, 2026-11-29: a credit override "is an internal
+#: company issue"): employees, not rep, agent or portal.
+EMPLOYEE_DECISION_ACTIONS = frozenset({
+    "acknowledge_credit_override",
+})
+
 _ACTION_ROLES = {
     **{name: ACCOUNTING_ROLES for name in ACCOUNTS_WRITE_ACTIONS},
-    **{name: EMPLOYEE_ROLES for name in ACCOUNTS_READ_ACTIONS},
+    **{name: EMPLOYEE_ROLES for name in ACCOUNTS_READ_ACTIONS | EMPLOYEE_DECISION_ACTIONS},
 }
 
 
@@ -1009,7 +1014,9 @@ def _role_refusal(action_name: str, role) -> Optional[str]:
     if allowed is None or role in allowed:
         return None
     who = ', '.join(r for r in allowed if r != 'superuser')
-    kind = 'moves money or writes journals' if allowed is ACCOUNTING_ROLES else 'reads the accounts'
+    kind = ('moves money or writes journals' if allowed is ACCOUNTING_ROLES
+            else 'is a company decision' if action_name in EMPLOYEE_DECISION_ACTIONS
+            else 'reads the accounts')
     return (f"'{action_name}' {kind}: it is for {who} (and superuser). "
             f"Your role is {role or 'none'}; ask an admin if your job needs it.")
 

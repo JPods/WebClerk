@@ -34,7 +34,8 @@ def _refused_by_role(response):
 
 
 def test_every_listed_action_is_a_real_action():
-    missing = (manage_view.ACCOUNTS_WRITE_ACTIONS | manage_view.ACCOUNTS_READ_ACTIONS) - set(manage_view._ACTION_DISPATCH)
+    missing = (manage_view.ACCOUNTS_WRITE_ACTIONS | manage_view.ACCOUNTS_READ_ACTIONS
+               | manage_view.EMPLOYEE_DECISION_ACTIONS) - set(manage_view._ACTION_DISPATCH)
     assert not missing
 
 
@@ -86,3 +87,15 @@ def test_act_as_does_not_lend_an_agent_the_money_role():
 @pytest.mark.parametrize('action', ['get_report_registry', 'get_sales_dashboard', 'get_open_backorders'])
 def test_actions_outside_money_stay_open_to_a_rep(action):
     assert not _refused_by_role(_post(_client('rep'), action))
+
+
+@pytest.mark.parametrize('role', ['sales', 'production', 'warehouse', 'support', 'accounting', 'admin'])
+def test_every_employee_may_override_a_credit_limit(role):
+    """Bill, 2026-11-29: a credit override "is an internal company issue" — the company's
+    employees decide, not the software."""
+    assert not _refused_by_role(_post(_client(role, is_staff=True), 'acknowledge_credit_override'))
+
+
+@pytest.mark.parametrize('role', ['rep', 'agent'])
+def test_rep_and_agent_do_not_override_a_credit_limit(role):
+    assert _refused_by_role(_post(_client(role, is_staff=True), 'acknowledge_credit_override'))
