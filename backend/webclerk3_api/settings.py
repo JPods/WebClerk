@@ -54,18 +54,17 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 if not DEBUG and SECRET_KEY == _SECRET_KEY_FALLBACK:
     raise RuntimeError('SECRET_KEY not set — refusing to start in production with insecure fallback')
 
-# DEBUG hostname guard — refuse to start with DEBUG=True on a production hostname.
-# Prevents CF_ACCESS_DEV_EMAIL backdoor from being possible in production.
-# Security policy §3: "make the backdoor impossible, not just unlikely"
-if DEBUG:
-    import socket as _sock
-    _hostname = _sock.gethostname().lower()
-    _PROD_INDICATORS = ('.webclerk.com', 'andi', 'prod', 'staging')
-    if any(ind in _hostname for ind in _PROD_INDICATORS):
-        raise RuntimeError(
-            f'DEBUG=True on production hostname "{_hostname}" — '
-            f'refusing to start. Set DEBUG=False in .env'
-        )
+# DEBUG guard by setting, not hostname (security audit M2, Bill 2026-11-29): DEBUG=True starts
+# only where DATA_SET_KIND says the data is not live (dev, demo, training). A hostname list missed
+# any production machine not named like one. DATA_SET_KIND defaults to live, so a server that
+# names nothing never runs DEBUG. Keeps the CF_ACCESS_DEV_EMAIL backdoor impossible in production
+# (security policy §3: "make the backdoor impossible, not just unlikely").
+DEBUG_DATA_SET_KINDS = ('dev', 'demo', 'training')
+if DEBUG and config('DATA_SET_KIND', default='live').strip().lower() not in DEBUG_DATA_SET_KINDS:
+    raise RuntimeError(
+        'DEBUG=True with DATA_SET_KIND=live (or unset) — refusing to start. DEBUG is for dev, demo '
+        'and training data only: set DEBUG=False, or DATA_SET_KIND to what this data really is.'
+    )
 
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.webclerk.com']
 
