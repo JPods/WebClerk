@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Any, cast
+from apps.core.permissions import IsOperations  # any login reached these (2026-11-29)
 from rest_framework.views import APIView
 from rest_framework import status, permissions
 from django.shortcuts import get_object_or_404
@@ -20,7 +21,7 @@ from rest_framework import serializers
 
 class SerialListByItemView(APIView):
     """List all serials for an item, optionally filtered by status."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(
         operation_id="products_serial_list_by_item",
@@ -43,7 +44,7 @@ class SerialListByItemView(APIView):
 
 class SerialReceiveView(APIView):
     """Receive a serialized unit on a PO."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_receive")
     def post(self, request, item_id: int):
@@ -66,7 +67,7 @@ class SerialReceiveView(APIView):
 
 class SerialIssueView(APIView):
     """Issue a serial to a sale (invoice/order)."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_issue")
     def post(self, request, serial_id: int):
@@ -87,7 +88,7 @@ class SerialIssueView(APIView):
 
 class SerialReturnView(APIView):
     """Return a serial from a sale."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_return")
     def post(self, request, serial_id: int):
@@ -103,7 +104,7 @@ class SerialReturnView(APIView):
 
 class SerialReferenceView(APIView):
     """Attach a customer-owned serial to a document without formal receive."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_reference")
     def post(self, request, item_id: int):
@@ -123,7 +124,7 @@ class SerialReferenceView(APIView):
 
 class SerialHistoryView(APIView):
     """Full event history for a serial unit."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_history")
     def get(self, request, serial_id: int):
@@ -134,7 +135,7 @@ class SerialHistoryView(APIView):
 
 class SerialSearchView(APIView):
     """Search serials by serial number, customer, or vendor."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(
         operation_id="products_serial_search",
@@ -168,7 +169,7 @@ class SerialSearchView(APIView):
 
 class SerialWarrantyView(APIView):
     """Find serials with warranty expiring or expired."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(
         operation_id="products_serial_warranty",
@@ -194,7 +195,7 @@ class SerialWarrantyView(APIView):
 
 class SerialStatusChangeView(APIView):
     """Generic status change with audit logging."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_serial_status_change")
     def post(self, request, serial_id: int):

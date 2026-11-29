@@ -1,6 +1,7 @@
 """Bulk inventory lookup for line card panels (L button, QuickQuote)."""
 from __future__ import annotations
 
+from apps.core.permissions import IsOperations  # any login reached these (2026-11-29)
 from rest_framework.views import APIView
 from rest_framework import permissions
 from common.api_responses import api_response
@@ -13,7 +14,7 @@ class BulkItemInventoryView(APIView):
     Returns inventory summary for multiple items in a single call.
     Powers the line card "L" button (inventory peek) and QuickQuote panel.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     def get(self, request):
         ids_param = request.query_params.get('ids', '')

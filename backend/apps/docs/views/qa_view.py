@@ -9,6 +9,7 @@ Endpoints:
 - GET  /api/docs/qa/{parent_model}/{parent_id}/ - Get QA records for a parent
 """
 
+from apps.core.permissions import IsStaffRole
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -153,7 +154,8 @@ class ParentQAView(APIView):
         "records": [ ... QuestionAnswer records ... ]
     }
     """
-    permission_classes = [IsAuthenticated]
+    # Staff roles (2026-11-29): any login read the QA answers of any record.
+    permission_classes = [IsStaffRole]
 
     def get(self, request, parent_model, parent_id):
         template_name = request.query_params.get('template_name')

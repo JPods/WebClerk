@@ -11,10 +11,10 @@ class RangeModelConverter:
     wcapi/<model>/<field>/<from>/<to>/ sits in core's urls, which load before the apps', so it
     caught any four-segment path below wcapi/: /wcapi/sync/bundle/<uuid>/approve/ never reached
     its view (2026-11-29). The prefixes named here are refused, so the app's own route answers.
-    Only sync for now; the other shadowed routes (ai, docs, products) are listed for a look at
-    each view before they open.
+    Each prefix opened after a look at the views it un-shadows (2026-11-29): sync; then ai,
+    docs and products, whose views were gated first (tests/test_shadowed_routes_open_behind_roles.py).
     """
-    MOUNTED_PREFIXES = ('sync',)
+    MOUNTED_PREFIXES = ('sync', 'ai', 'docs', 'products')
     regex = r'(?!(?:' + '|'.join(MOUNTED_PREFIXES) + r')/)[^/]+'
 
     def to_python(self, value):

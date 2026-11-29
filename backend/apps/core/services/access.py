@@ -59,6 +59,9 @@ ACCOUNTING_ROLES = ('superuser', 'admin', 'accounting')
 #: admin+" — "everyone" is the employees). Not rep or agent: a rep sells for us from outside, and
 #: an agent works through the roles it is given.
 EMPLOYEE_ROLES = ('superuser', 'admin', 'accounting', 'sales', 'production', 'warehouse', 'support')
+#: Operations — inventory, fulfillment, production, serials, BOM (the lead's ruling 3, 2026-11-29):
+#: the employees plus agent (Alice works operations). Not rep, never a portal role.
+OPERATIONS_ROLES = EMPLOYEE_ROLES + ('agent',)
 #: The Connection Console (Bill, 2026-11-29): "readable by all employees to see both outbound and
 #: inbound pending and actioned". Bundles are read there; Connections themselves stay admin's.
 CONNECTION_CONSOLE_ROLES = EMPLOYEE_ROLES

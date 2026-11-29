@@ -20,6 +20,7 @@ import logging
 
 from django.core.management import call_command
 from django.http import StreamingHttpResponse, JsonResponse
+from apps.core.permissions import IsAdminRole
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.views import APIView
@@ -1258,7 +1259,8 @@ class EpisodeBulkReviewView(APIView):
         "reviewed_by": "athena"
     }
     """
-    permission_classes = [IsAdminUser]
+    # Admin (2026-11-29): IsAdminUser is the is_staff flag, a security level, not admin.
+    permission_classes = [IsAdminRole]
 
     def post(self, request):
         from .models import Episode

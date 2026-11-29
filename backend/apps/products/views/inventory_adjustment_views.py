@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from decimal import Decimal
+from apps.core.permissions import IsOperations  # any login reached these (2026-11-29)
 from rest_framework.views import APIView
 from rest_framework import permissions, status
 from rest_framework.response import Response
@@ -26,7 +27,7 @@ class InventoryAdjustmentHistoryView(APIView):
 
     Return adjustment history for an item.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     def get(self, request):
         item_id = request.query_params.get('item_id')
@@ -63,7 +64,7 @@ class InventoryLayersView(APIView):
 
     Return FIFO/LIFO cost layers for an item, grouped by warehouse.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     def get(self, request):
         item_id = request.query_params.get('item_id')

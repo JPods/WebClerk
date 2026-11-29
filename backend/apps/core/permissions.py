@@ -275,3 +275,27 @@ class IsEmployee(DRFBasePermission):
     def has_permission(self, request, view):
         from apps.core.services.access import EMPLOYEE_ROLES, own_role
         return own_role(getattr(request, 'user', None)) in EMPLOYEE_ROLES
+
+
+class IsOperations(DRFBasePermission):
+    """Operations work — inventory, BOM, serials, fulfillment (access.OPERATIONS_ROLES): the
+    employees and agent, by the login's own role. Not rep or a portal role."""
+    message = ("This is operations work, for employees (admin, accounting, sales, production, "
+               "warehouse, support) and agents. Ask an admin if your job needs it.")
+    code = 'operations_required'
+
+    def has_permission(self, request, view):
+        from apps.core.services.access import OPERATIONS_ROLES, own_role
+        return own_role(getattr(request, 'user', None)) in OPERATIONS_ROLES
+
+
+class IsAdminRole(DRFBasePermission):
+    """Admin authority (access.is_admin): a superuser, or a login whose own role is admin. Not
+    the Django is_staff flag, which sets a security level (Bill, 2026-09-23)."""
+    message = "This is for an admin."
+    code = 'admin_required'
+
+    def has_permission(self, request, view):
+        from apps.core.services import access
+        from apps.core.services.door import Actor
+        return access.is_admin(Actor.from_request(request))

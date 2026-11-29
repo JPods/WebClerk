@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, cast
+from apps.core.permissions import IsOperations  # any login reached these (2026-11-29)
 from rest_framework.views import APIView
 from rest_framework import status, permissions
 from django.shortcuts import get_object_or_404
@@ -15,7 +16,7 @@ from rest_framework import serializers
 
 
 class BOMListCreateView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(
         operation_id="products_bom_list",
@@ -64,7 +65,7 @@ class BOMListCreateView(APIView):
 
 
 class BOMDetailView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     def get_object(self, pk: int) -> BillOfMaterial:
         return get_object_or_404(BillOfMaterial, pk=pk)
@@ -94,7 +95,7 @@ class BOMDetailView(APIView):
 
 
 class BOMRecalcCostView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(
         operation_id="products_bom_recalc_cost",
@@ -109,7 +110,7 @@ class BOMRecalcCostView(APIView):
 
 class BOMExpandTreeView(APIView):
     """Multi-level BOM tree expansion — flat list with level tracking and costs."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(
         operation_id="products_bom_expand_tree",
@@ -181,7 +182,7 @@ class BOMExpandTreeView(APIView):
 
 class BOMWhereUsedView(APIView):
     """Find all top-level assemblies that contain this item."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_bom_where_used")
     def get(self, request, item_id: int):
@@ -194,7 +195,7 @@ class BOMWhereUsedView(APIView):
 
 class BOMPropagateCostView(APIView):
     """Propagate cost recalculation up through all ancestor assemblies."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsOperations]
 
     @extend_schema(operation_id="products_bom_propagate_cost")
     def post(self, request, item_id: int):
