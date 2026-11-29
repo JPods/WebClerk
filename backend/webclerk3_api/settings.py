@@ -798,6 +798,20 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.ai_assistant.tasks.bundle_defects_task',
         'schedule': crontab(hour=1, minute=20),
     },
+    # Alice Sweep (links_sync.py): copies of changed records rewritten when load is low; the
+    # nightly audit of every copy, then a sweep whatever the load; records flagged 'delete'.
+    'alice-links-sweep': {
+        'task': 'apps.ai_assistant.tasks.links_sweep_task',
+        'schedule': crontab(minute='*/10'),
+    },
+    'alice-links-nightly': {
+        'task': 'apps.ai_assistant.tasks.links_nightly_task',
+        'schedule': crontab(hour=1, minute=30),
+    },
+    'alice-flagged-delete-daily': {
+        'task': 'apps.ai_assistant.tasks.flagged_delete_task',
+        'schedule': crontab(hour=1, minute=40),
+    },
 
     # ── Data backup (daily 3 AM) ────────────────────────────────────
     'export-data-backup-daily': {

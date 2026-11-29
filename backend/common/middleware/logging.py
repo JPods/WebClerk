@@ -13,6 +13,9 @@ class RequestLogMiddleware(MiddlewareMixin):
     def process_request(self, request):
         request._req_start = time.time()
         request.request_id = uuid.uuid4().hex[:12]
+        # Counted for work that waits for a quiet time (apps/core/services/load.py).
+        from apps.core.services.load import count_request
+        count_request(request._req_start)
 
         path = request.path
         method = request.method

@@ -58877,6 +58877,10 @@
             {
               "label": "Log — an entry whose first write failed",
               "value": "log_write"
+            },
+            {
+              "value": "links_refresh",
+              "label": "Links — a record changed that other records copy; Alice's sweep rewrites the copies"
             }
           ]
         },

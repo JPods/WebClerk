@@ -28,6 +28,9 @@ LEDGER_SYNC_PURPOSE = 'ledger_sync'
 BUNDLE_OUT_PURPOSE = 'sync_bundle_out'
 # A Log entry whose write failed inside a business save (audit_signals): applied to the log later.
 LOG_WRITE_PURPOSE = 'log_write'
+# A record whose fields other records copy into refs.links changed: Alice's sweep rewrites the
+# copies when load is low (apps/core/services/links_sync.py). One open entry per record.
+LINKS_REFRESH_PURPOSE = 'links_refresh'
 
 PURPOSES = {
     LINE_ADD: 'Inventory — a line added moves its item',
@@ -41,6 +44,7 @@ PURPOSES = {
     LEDGER_SYNC_PURPOSE: 'Ledger — a document to post to an outside ledger',
     BUNDLE_OUT_PURPOSE: 'Sync — a bundle to send over a connection',
     LOG_WRITE_PURPOSE: 'Log — an entry whose first write failed',
+    LINKS_REFRESH_PURPOSE: "Links — a record changed that other records copy; Alice's sweep rewrites the copies",
 }
 
 # Applied to the item by _apply_inventory.
@@ -115,6 +119,13 @@ class Pending(CoreModel):
                 condition=models.Q(changes__has_key='gateway_event_id'),
                 name='uniq_pending_gateway_event',
             ),
+            # One open links_refresh entry per record: a second change merges into it
+            # (links_sync.enqueue), so two saves at once cannot stack two.
+            models.UniqueConstraint(
+                fields=['model_name', 'record_id'],
+                condition=models.Q(purpose=LINKS_REFRESH_PURPOSE, dt_processed=0),
+                name='uniq_pending_links_refresh_open',
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -135,6 +146,10 @@ class Pending(CoreModel):
         """
         if self.is_processed():
             return True
+
+        # ── Copies to refresh: Alice's sweep does it when load is low, never at save ──
+        if self.purpose == LINKS_REFRESH_PURPOSE:
+            return False
 
         # ── A log entry whose first write failed (audit_signals) ────
         if self.purpose == LOG_WRITE_PURPOSE:

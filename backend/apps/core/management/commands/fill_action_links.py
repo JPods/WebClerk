@@ -7,18 +7,9 @@ save door keeps them; this fills the ones already there.
     manage.py fill_action_links            # lists what it would change
     manage.py fill_action_links --apply    # writes them (version bumped, as a link side is)
 """
-from django.apps import apps
-from django.db import DEFAULT_DB_ALIAS, connection, router
 from django.core.management.base import BaseCommand
 
-
-def models_with_refs():
-    """The commerce database's models that carry links: concrete, with a table here (another
-    database's, and a model registered without a table, are not linked)."""
-    tables = set(connection.introspection.table_names())
-    return [m for m in apps.get_models()
-            if not m._meta.abstract and not m._meta.proxy and router.db_for_read(m) in (None, DEFAULT_DB_ALIAS)
-            and m._meta.db_table in tables and any(f.name == 'refs' for f in m._meta.concrete_fields)]
+from apps.core.services.links_sync import models_with_refs
 
 
 class Command(BaseCommand):

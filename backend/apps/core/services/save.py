@@ -780,6 +780,11 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # An action that changed what it shows refreshes its summary on every record it links.
     if model_key == 'action' and ctx.changed & set(action_summary.SHOWN_FIELDS):
         action_summary.refresh_linked(obj)
+    # A changed field other records copy into their refs.links goes on Alice's stack: her sweep
+    # rewrites the copies when load is low (links_sync.py). A new record has no copies yet.
+    if ctx.is_update:
+        from apps.core.services import links_sync
+        links_sync.enqueue(obj, ctx.changed)
 
     # Keywords are updated synchronously so the response carries the current ones — but
     # written only if they changed. WC2's tail was `If (Modified record) SAVE RECORD`,

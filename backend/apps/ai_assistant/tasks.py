@@ -641,3 +641,33 @@ def bundle_defects_task() -> list:
     Action to the system administrator (apps/core/services/bundle_import.py escalate)."""
     from apps.core.services import bundle_import
     return bundle_import.escalate()
+
+
+# ─── Alice: copied values and flagged records (Bill, 2026-11-28) ─────
+
+@shared_task
+def links_sweep_task() -> dict:
+    """Every 10 minutes: when load is low, Alice refreshes the refs.links copies of records on her
+    stack (apps/core/services/links_sync.sweep); otherwise the run is skipped and says why."""
+    from apps.core.services import links_sync
+    return links_sync.sweep()
+
+
+@shared_task
+def links_nightly_task() -> dict:
+    """Daily at 01:30: the audit of every copy (report only unless AUDIT_APPLIES_NIGHTLY), then a
+    sweep whatever the load — the night is the quiet time, and where the request counter cannot be
+    read this is the only sweep that runs."""
+    from apps.core.services import links_sync
+    report = links_sync.audit(apply=links_sync.AUDIT_APPLIES_NIGHTLY)
+    swept = links_sync.sweep(force=True, why='nightly window')
+    return {'audit': report['totals'], 'drifting_again': report['drifting_again'], 'sweep': swept}
+
+
+@shared_task
+def flagged_delete_task():
+    """Daily at 01:40: one Action to the system administrator naming the records flagged 'delete'
+    per model (apps/core/services/flagged_delete.py)."""
+    from apps.core.services import flagged_delete
+    return flagged_delete.tell_admin()
+

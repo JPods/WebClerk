@@ -1,0 +1,39 @@
+"""Compare every refs.links copy with its original (apps/core/services/links_sync.audit).
+
+    manage.py audit_links                    # report: checked, drifted, missing, legacy keys, dead copies
+    manage.py audit_links --model project    # one holder model
+    manage.py audit_links --apply            # also repair the drifted declared fields
+
+Saves announce their changes to Alice's stack; imports and SQL do not, and this is what finds them.
+"drifting again" lists a field that drifted after a repair: a writer outside the door.
+"""
+from django.core.management.base import BaseCommand
+
+
+class Command(BaseCommand):
+    help = 'Report (and with --apply repair) refs.links copies that differ from their originals.'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--model', default=None, help='Only this holder model (model_name)')
+        parser.add_argument('--apply', action='store_true', help='Repair drifted declared fields')
+
+    def handle(self, *args, **opts):
+        from apps.core.services import links_sync
+        r = links_sync.audit(apply=opts['apply'], holder=opts['model'])
+        t = r['totals']
+        self.stdout.write(f"checked {t['checked']}, drifted {t['drifted']}, repaired {t['repaired']}, "
+                          f"original missing {t['original_missing']}, legacy keys {t['legacy_keys']}, "
+                          f"dead copies {t['dead_copies']}, undeclared keys {t['undeclared']}")
+        for title, part in (('drifted', 'drifted'), ('repaired', 'repaired'), ('original missing', 'original_missing'),
+                            ('legacy keys (left alone)', 'legacy_keys'), ('dead copies (counted only)', 'dead_copies'),
+                            ('keys in buckets that declare no copy (no writer keeps them)', 'undeclared')):
+            if r[part]:
+                self.stdout.write(f'\n{title}:')
+                for key, n in r[part].items():
+                    self.stdout.write(f'  {key}: {n}')
+        if r['drifting_again']:
+            self.stdout.write('\ndrifting again after a repair (a writer outside the door):')
+            for key in r['drifting_again']:
+                self.stdout.write(f'  {key}')
+        if not opts['apply']:
+            self.stdout.write('\nNothing written. Run with --apply to repair.')
