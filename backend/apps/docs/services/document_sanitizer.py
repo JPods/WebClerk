@@ -71,6 +71,35 @@ def is_downloadable(doc) -> bool:
     return path.get("storage") != "quarantine"
 
 
+#: What a person is told about a document they cannot open yet, by its review_state.
+HELD_MESSAGES = {
+    'waiting_for_review': ('The file was received and is waiting for review. It can be opened once '
+                           'it is cleared.'),
+    'waiting_for_check': ('The file was received and is waiting to be checked. It can be opened once '
+                          'it is cleared.'),
+    'refused': 'The file was received but refused by the checks, so it will not be opened.',
+}
+
+
+def held_message(doc) -> str:
+    """Plain words for why this document cannot be opened yet, with the checks' own reason when
+    they gave one (a scanner that was not running, what refused it)."""
+    message = HELD_MESSAGES.get(doc.review_state, HELD_MESSAGES['waiting_for_check'])
+    reason = ((doc.config or {}).get('quarantine') or {}).get('reason') if isinstance(doc.config, dict) else ''
+    return f'{message} ({reason})' if reason and doc.review_state != 'waiting_for_review' else message
+
+
+def held_reason(doc) -> str:
+    """Why a document is held, for the admin's list: what it waits for, and what the checks found."""
+    q = (doc.config or {}).get('quarantine') or {}
+    state = doc.review_state
+    why = {'waiting_for_review': "Waiting for Athena's review.",
+           'waiting_for_check': 'Waiting for a check that could not run yet (the virus scanner).',
+           'refused': 'Refused by the checks.'}.get(state, '')
+    found = q.get('reason') or '; '.join(q.get('threats_found') or [])
+    return f'{why} {found}'.strip()
+
+
 def athena_required_for_installation() -> bool:
     """Check whether this installation requires Athena clearance.
 

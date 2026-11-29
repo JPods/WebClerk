@@ -266,6 +266,11 @@ class DocumentUploadView(APIView):
             "quarantine": quarantine,
             "document": _serialize_document(doc),
         }
+        # The uploader is told it worked, and when it can be opened (Bill, 2026-11-29).
+        doc.refresh_from_db()
+        from apps.docs.services.document_sanitizer import held_message
+        payload.update(review_state=doc.review_state, downloadable=doc.downloadable,
+                       message=(f"{doc.name} was received." if doc.downloadable else held_message(doc)))
         return Response(payload, status=status.HTTP_201_CREATED)
 
 
@@ -301,10 +306,9 @@ class DocumentDownloadView(APIView):
         # Quarantine gate — document must be sanitized (and Athena-cleared if required)
         from apps.docs.services.document_sanitizer import is_downloadable
         if not is_downloadable(doc):
-            q = (doc.config or {}).get("quarantine", {})
+            from apps.docs.services.document_sanitizer import held_message
             return Response(
-                {"error": "Document is in quarantine", "quarantine_status": q.get("status", "pending"),
-                 "reason": q.get("reason", "")},
+                {"detail": held_message(doc), "code": "document_held", "review_state": doc.review_state},
                 status=status.HTTP_403_FORBIDDEN,
             )
         inline = (doc.mime_type or "").lower() in INLINE_TYPES

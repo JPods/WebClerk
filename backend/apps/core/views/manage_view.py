@@ -495,6 +495,25 @@ def _export_report(params: Dict[str, Any]) -> Dict[str, Any]:
     return _recorded_run(params, 'export', export_report)
 
 
+def _get_held_documents(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Documents held in quarantine and why, for an admin (Bill, 2026-11-29: an admin "can see the
+    list of held documents and why each is held, and can delete one. Nothing more"). Clearing is
+    Athena's alone; deleting goes through the document delete view."""
+    from apps.docs.models import Document
+    from apps.docs.services.document_sanitizer import held_reason
+    limit = max(1, min(int(params.get('limit') or 100), 500))
+    held = [d for d in Document.objects.filter(path__storage='quarantine').order_by('-pk')[:limit * 2]
+            if not d.downloadable][:limit]
+    rows = []
+    for doc in held:
+        upload = (doc.config or {}).get('upload') or {}
+        rows.append({'id': doc.pk, 'name': doc.name, 'mime_type': doc.mime_type, 'size_bytes': doc.size_bytes,
+                     'parent': {'model': doc.target_model or '', 'id': doc.record_id},
+                     'review_state': doc.review_state, 'why': held_reason(doc),
+                     'uploaded_by': upload.get('contact_id'), 'dt_created': doc.dt_created})
+    return {'results': rows, 'total': len(rows)}
+
+
 def _log_report_print(params: Dict[str, Any]) -> Dict[str, Any]:
     """A document printed in the browser (TransactionPrint, UniversalPrint), which the server never
     renders: the browser says which report, model and records; the login says who.
@@ -872,6 +891,7 @@ _ACTION_DISPATCH = {
     "get_report_registry": _get_report_registry,
     "execute_report": _execute_report,
     "log_report_print": _log_report_print,
+    "get_held_documents": _get_held_documents,
     "export_report": _export_report,
     # ── Order Production (GAP-01) ──
     "spawn_workorder": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['spawn_workorder']).spawn_workorder(p['order_id']),
@@ -1191,7 +1211,7 @@ SUPPORT_WORK_ACTIONS = frozenset({
 ADMIN_ACTIONS = frozenset({
     "run_admin_tool", "flush_frontend", "scan_code_standards", "scan_changed_files",
     "get_migration_report", "merge_records", "journal_dedup_delete", "approve_field_change",
-    "promote_search_preset", "post_qa_to_wchq", "generate_kanban_projects",
+    "promote_search_preset", "post_qa_to_wchq", "generate_kanban_projects", "get_held_documents",
 })
 
 #: (actions, roles, what the refusal calls them) — the one table the gate and its words read.

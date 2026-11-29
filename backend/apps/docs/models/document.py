@@ -72,6 +72,30 @@ class Document(BaseModel):
         return self.name or f"Document {self.id}"
 
     # --- helpers ---------------------------------------------------------
+    #: Served with the record, from the server, so the browser never guesses whether a file can be
+    #: opened (Bill, 2026-11-29: "They need to see they were successful, but not be able to pull back
+    #: a harmful document"). Shown to any role that may view the record's id.
+    COMPUTED_FIELDS = ['review_state', 'downloadable']
+    COMPUTED_FROM = {'review_state': 'id', 'downloadable': 'id'}
+
+    #: config.quarantine.status -> what a person is told.
+    REVIEW_STATES = {'pending': 'waiting_for_check', 'sanitized': 'waiting_for_review',
+                     'failed': 'refused', 'cleared': 'cleared'}
+
+    @property
+    def review_state(self) -> str:
+        """cleared | waiting_for_review | waiting_for_check | refused; cleared for a document that
+        never went through quarantine (written before it, or not an upload)."""
+        q = (self.config or {}).get('quarantine') if isinstance(self.config, dict) else None
+        if not q:
+            return 'cleared'
+        return self.REVIEW_STATES.get(q.get('status'), 'waiting_for_check')
+
+    @property
+    def downloadable(self) -> bool:
+        from apps.docs.services.document_sanitizer import is_downloadable
+        return is_downloadable(self)
+
     def increment_access(self, by: int = 1, update_history: bool = True):
         """Atomically increment access counter and optionally stamp metadata.history.accessed."""
         if not self.pk:
