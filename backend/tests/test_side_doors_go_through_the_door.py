@@ -153,17 +153,9 @@ def _received_bundle():
 
 
 def _approve(role):
-    """Called on the view: /wcapi/sync/bundle/<uuid>/approve/ is shadowed today by the
-    range-query route (wcapi/<model>/<field>/<from>/<to>/), so no request reaches it. The role
-    check is in place for when the route is reached again."""
-    from rest_framework.test import APIRequestFactory, force_authenticate
-    from apps.sync.views.po_so_bundle import BundleApproveView
-    user = Contact.objects.create(email=f'{role}-{Contact.objects.count()}@example.com', role=role)
-    request = APIRequestFactory().post('/wcapi/sync/bundle/b-uuid-1/approve/', {}, format='json')
-    force_authenticate(request, user=user)
+    """Through the URL: the route was shadowed by the range-query pattern until 2026-11-29."""
     with mock.patch('apps.sync.views.po_so_bundle.http_requests.post') as post:
-        response = BundleApproveView.as_view()(request, bundle_uuid='b-uuid-1')
-    response.render()
+        response = _client(role).post('/wcapi/sync/bundle/b-uuid-1/approve/', {}, format='json')
     return response, post
 
 
@@ -211,3 +203,43 @@ def test_an_admin_restores_a_form():
     assert response.status_code == 200, response.content
     report.refresh_from_db()
     assert report.config['form'] == {'library': True}
+
+
+# ── the sync routes reach their views (shadowed by the range-query route until 2026-11-29) ──
+
+@pytest.mark.parametrize('path,view', [
+    ('/wcapi/sync/bundle/b-uuid-1/approve/', 'BundleApproveView'),
+    ('/wcapi/sync/bundle/b-uuid-1/status/', 'BundleStatusView'),
+    ('/wcapi/sync/po-status/7/b-uuid-1/', 'POStatusPollView'),
+])
+def test_each_sync_route_resolves_to_its_own_view(path, view):
+    from django.urls import resolve
+    match = resolve(path)
+    assert getattr(match.func, 'view_class', match.func).__name__ == view
+
+
+def test_the_range_query_still_answers_for_a_model():
+    from django.urls import resolve
+    match = resolve('/wcapi/order/dt_created/1/2/')
+    assert getattr(match.func, 'view_class', match.func).__name__ == 'RangeQueryView'
+
+
+def test_the_status_route_wants_the_partner_key():
+    _received_bundle()
+    assert APIClient().get('/wcapi/sync/bundle/b-uuid-1/status/').status_code == 401
+
+
+@pytest.mark.parametrize('role', ['sales', 'accounting', 'customer'])
+def test_polling_a_partner_for_status_is_admin_only(role):
+    """It calls the vendor over the Connection and writes the purchase: a sending act."""
+    po, _conn, _ = _purchase_and_connection()
+    with mock.patch('apps.sync.services.po_status_poll.poll_bundle_status') as poll:
+        response = _client(role).get(f'/wcapi/sync/po-status/{po.pk}/b-uuid-1/')
+    assert response.status_code == 403 and not poll.called, response.content
+
+
+def test_an_admin_polls_a_partner_for_status():
+    po, _conn, _ = _purchase_and_connection()
+    with mock.patch('apps.sync.services.po_status_poll.poll_bundle_status', return_value={'status': 'released'}) as poll:
+        response = _client('admin').get(f'/wcapi/sync/po-status/{po.pk}/b-uuid-1/')
+    assert response.status_code == 200 and poll.called, response.content

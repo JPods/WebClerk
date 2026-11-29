@@ -430,7 +430,16 @@ class POStatusPollView(APIView):
     """
 
     def get(self, request, pk=None, bundle_uuid=None):
-        from apps.sync.services.po_status_poll import poll_bundle_status
+        # It calls the vendor over the Connection and writes the purchase: a sending act, so
+        # admin only like sending (Bill, 2026-11-29). Shadowed until then, so never reached.
+        from apps.core.services import access
+        from apps.core.services.door import Actor
+        if not access.is_admin(Actor.from_request(request)):
+            return _refuse('admin_required',
+                           'An admin asks a vendor for a purchase\'s status. The Connection '
+                           'Console shows what has come back.')
+        from apps.sync.services import po_status_poll
+        poll_bundle_status = po_status_poll.poll_bundle_status
         try:
             result = poll_bundle_status(
                 purchase_id=int(pk),

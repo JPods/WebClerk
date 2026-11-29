@@ -2,7 +2,29 @@
 # Convention: _ prefix = system plumbing (React-to-WC3 metadata/config)
 #             no prefix = data CRUD + auth
 # See: readmes/topics/architecture/wcapi-system-endpoints.md
-from django.urls import path
+from django.urls import path, register_converter
+
+
+class RangeModelConverter:
+    """A model name for the range-query route, never an app's mounted prefix.
+
+    wcapi/<model>/<field>/<from>/<to>/ sits in core's urls, which load before the apps', so it
+    caught any four-segment path below wcapi/: /wcapi/sync/bundle/<uuid>/approve/ never reached
+    its view (2026-11-29). The prefixes named here are refused, so the app's own route answers.
+    Only sync for now; the other shadowed routes (ai, docs, products) are listed for a look at
+    each view before they open.
+    """
+    MOUNTED_PREFIXES = ('sync',)
+    regex = r'(?!(?:' + '|'.join(MOUNTED_PREFIXES) + r')/)[^/]+'
+
+    def to_python(self, value):
+        return value
+
+    def to_url(self, value):
+        return value
+
+
+register_converter(RangeModelConverter, 'range_model')
 from apps.core.views.cookie_token_refresh import CookieTokenRefreshView
 from apps.core.token_views import RoleTokenObtainPairView
 
@@ -60,7 +82,7 @@ urlpatterns = [
          __import__('apps.core.views.field_rules_view', fromlist=['FieldRulesView']).FieldRulesView.as_view(),
          name="wcapi-field-rules"),
 
-    path("wcapi/<str:model_name>/<str:field>/<str:from_val>/<str:to_val>/", RangeQueryView.as_view(), name="wcapi-range-query"),
+    path("wcapi/<range_model:model_name>/<str:field>/<str:from_val>/<str:to_val>/", RangeQueryView.as_view(), name="wcapi-range-query"),
     path("wcapi/report/run/", ReportDownloadView.as_view(), name="wcapi-report-run"),
 
     # ── System plumbing (_ prefix — React-to-WC3 metadata/config) ──

@@ -30,7 +30,7 @@ OUT_OF_RULE = frozenset({
 KNOWN_VIOLATIONS = frozenset({
     'wcapi/',
     'wcapi/<drf_format_suffix:format>',
-    'wcapi/<str:model_name>/<str:field>/<str:from_val>/<str:to_val>/',
+    'wcapi/<range_model:model_name>/<str:field>/<str:from_val>/<str:to_val>/',
     'wcapi/<str:model_name>/fields/',
     'wcapi/^invoice/(?P<pk>[^/.]+)/cash_status/$',
     'wcapi/^invoice/(?P<pk>[^/.]+)/cash_status\\.(?P<format>[a-z0-9]+)/?$',
