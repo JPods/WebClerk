@@ -717,8 +717,6 @@ def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
 DOOR_TARGETS = {
     "spawn_workorder": [('order', 'order_id', True)],
     "record_production_action": [('order', 'order_id', True)],
-    "generate_pick_list": [('order', 'order_id', True)],
-    "confirm_pack": [('order', 'order_id', True)],
     "fulfill_backorder": [('action', 'action_id', True)],
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
     "assign_serial_on_ship": [('serial', 'serial_id', True), ('invoice', 'invoice_id', False)],
@@ -980,8 +978,10 @@ _ACTION_DISPATCH = {
     # ── Document Conversion Chain ──
     "get_conversion_history": lambda p: __import__('apps.transactions.services.convert.convert', fromlist=['get_conversion_history']).get_conversion_history(p['transaction_id'], p['model_name']),
     # ── Shipping / Packing Workflow ──
-    "generate_pick_list": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['generate_pick_list']).generate_pick_list(p['order_id']),
-    "confirm_pack": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['confirm_pack']).confirm_pack(p['order_id'], p['packed_lines']),
+    # Thin callers of order~pick and order~pack (services/order_commands.py).
+    "generate_pick_list": lambda p: _door_command(p, 'pick', 'order', p['order_id'], {})['lines'],
+    "confirm_pack": lambda p: _door_command(p, 'pack', 'order', p['order_id'],
+                                            {'packed_lines': p.get('packed_lines') or []}),
     "ship_order": lambda p: _door_command(p, 'ship', 'order', p['order_id'],
                                           {k: p[k] for k in ('shipping_data', 'contact_id') if k in p}),
     "get_shipment_status": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['get_shipment_status']).get_shipment_status(p['order_id']),

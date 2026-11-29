@@ -93,6 +93,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
                                                 # nothing; an order closes, its lines done (order_commands.py)
     'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
+    'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
+    'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)
     'unlock': _command('unlock'),               # an admin or superuser lifts it
     'totals': _command('totals'),               # what a document's unsaved edits will total; writes nothing
