@@ -108,11 +108,21 @@ def keep(model_key: str, before_refs, obj) -> None:
 def forget(model_key: str, obj) -> None:
     """``obj`` is being deleted: the records it is linked with no longer list it."""
     refs = getattr(obj, 'refs', None)
-    if _linkable(model_key) is None:
-        return
-    for other_key in _keys(refs):
+    for other_key in (_keys(refs) if _linkable(model_key) is not None else ()):
         other_cls = _linkable(other_key)
         if other_cls is None:
             continue
         for pk in _ids(refs, other_key):
             _set_side(other_cls, pk, model_key, obj.pk, False)
+    # A link written on one side only (ai_audit's refs.links.item on an Audit, made outside the
+    # door, which the item never lists back) is not in the deleted record's refs: the records that
+    # name it are found and the link comes off them too, so no link outlives its record (Bill,
+    # 2026-11-29: "Remove: 439 links point at records that no longer exist").
+    from apps.core.services import links_sync
+    keys = {model_key} | set(links_sync.buckets_for(links_sync.origin_key(type(obj)) or ''))
+    for key in keys:
+        naming = links_sync.Q(**{f'refs__links__{key}__contains': [{'id': obj.pk}]}) | \
+            links_sync.Q(**{f'refs__links__{key}__contains': [{'id': str(obj.pk)}]})
+        for holder in links_sync.models_with_refs():
+            for pk in holder.objects.filter(naming).values_list('pk', flat=True):
+                _set_side(holder, pk, key, obj.pk, False)

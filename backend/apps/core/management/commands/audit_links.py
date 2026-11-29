@@ -25,9 +25,13 @@ class Command(BaseCommand):
         self.stdout.write(f"checked {t['checked']}, drifted {t['drifted']}, repaired {t['repaired']}, "
                           f"original missing {t['original_missing']}, legacy keys {t['legacy_keys']} "
                           f"(dropped {t['legacy_dropped']}, kept {t['legacy_kept_unrecoverable']}), "
-                          f"dead copies {t['dead_copies']}, undeclared keys {t['undeclared']}, cleared {t['cleared']}")
+                          f"dead copies {t['dead_copies']}, undeclared keys {t['undeclared']}, cleared {t['cleared']}, "
+                          f"removed {t['removed']}, unresolved {t['unresolved_buckets']}, ids not numbers {t['ids_not_numbers']}")
         apply_says = 'normalized by --apply' if r['legacy_policy'] == 'normalize' else 'left alone'
-        for title, part in (('drifted', 'drifted'), ('repaired', 'repaired'), ('original missing', 'original_missing'),
+        for title, part in (('drifted', 'drifted'), ('repaired', 'repaired'), ('original missing (removed by --apply)' if r['missing_policy'] == 'remove' else 'original missing', 'original_missing'),
+                            ('links removed: their record no longer exists', 'removed'),
+                            ('buckets whose model cannot be resolved (never pruned)', 'unresolved_buckets'),
+                            ('ids that are not numbers (never pruned)', 'ids_not_numbers'),
                             (f'legacy keys ({apply_says} where recoverable)', 'legacy_keys'),
                             ('elements normalized', 'normalized'), ('legacy keys dropped (recoverable)', 'legacy_dropped'),
                             ('legacy keys KEPT: not recoverable from the original', 'legacy_kept_unrecoverable'),

@@ -59,6 +59,12 @@ DEAD_COPIES = frozenset({('orgbase', 'contact')})
 #: (e) keys in a bucket that declares no copy which the audit's apply clears, keeping {id}: the
 #: stale document names and idas no writer keeps (Bill, 2026-11-29). Any other such key is reported.
 CLEARED_UNDECLARED = frozenset({'name', 'ida'})
+#: Links to a record that no longer exists (Bill, 2026-11-29: "Remove: 439 links point at records
+#: that no longer exist"): 'remove' — the audit's apply takes the element off and logs which holder
+#: lost which ids. Gone means no row at all (the model's base manager, no role, no filter); a bucket
+#: whose model cannot be resolved, or an id that is not a number, is reported and never pruned.
+#: 'report' leaves them.
+MISSING_ORIGINALS = 'remove'
 
 SWEEP_LIMIT = 200
 SWEEP_BUDGET_S = 20.0
@@ -429,6 +435,8 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
     checked, drifted, repaired = Counter(), Counter(), Counter()
     missing, legacy, dead, undeclared = Counter(), Counter(), Counter(), Counter()
     dropped, kept, cleared, normalized = Counter(), Counter(), Counter(), Counter()
+    removed, unresolved, odd_ids = Counter(), Counter(), Counter()
+    pruned_trace: dict = {}
     again_watch = _previous_repairs()
     normalize = apply and LEGACY_KEYS == 'normalize'
     for model in models_with_refs():
@@ -479,18 +487,27 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
                 continue
             origin = origins[bucket]
             fields, source = declared(origin), origin_model(origin)
+            if source is None:                 # cannot say what is gone: reported, never pruned
+                unresolved[f'{name}.{bucket}'] += sum(len(e) for _, e in held)
+                continue
             ids = {str(e.get('id')) for _, els in held for e in els if e.get('id') is not None}
             numeric = [int(i) for i in ids if i.isdigit()]
-            objects = {str(o.pk): o for o in source.objects.filter(pk__in=numeric)} if source else {}
+            # Every row, whatever a role sees or a manager filters: gone means no row.
+            objects = {str(o.pk): o for o in source._base_manager.filter(pk__in=numeric)}
             fresh = {k: fresh_entry(o, bucket) for k, o in objects.items()}
             for pk, elements in held:
-                row_fresh, row_legacy = {}, False
+                row_fresh, row_legacy, row_gone = {}, False, set()
                 for element in elements:
                     if element.get('id') is None:
                         continue
-                    current = fresh.get(str(element.get('id')))
+                    key = str(element.get('id'))
+                    if not key.isdigit():
+                        odd_ids[f'{name}.{bucket}'] += 1
+                        continue
+                    current = fresh.get(key)
                     if current is None:
                         missing[f'{name}.{bucket}'] += 1
+                        row_gone.add(key)
                         continue
                     for key in element:
                         if key not in fields and key not in LINK_OWN_KEYS:
@@ -504,6 +521,30 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
                                 row_fresh[str(element['id'])] = current
                 if not apply:
                     continue
+                if row_gone and MISSING_ORIGINALS == 'remove':
+                    def prune(refs, bucket=bucket, row_gone=row_gone):
+                        taken = []
+
+                        def keep(element):
+                            return not (isinstance(element, dict) and str(element.get('id')) in row_gone)
+                        links = refs.get('links') if isinstance(refs.get('links'), dict) else {}
+                        value = links.get(bucket)
+                        if isinstance(value, dict):
+                            if keep(value):
+                                return refs, taken
+                            taken.append(value.get('id'))
+                            return {**refs, 'links': {k: v for k, v in links.items() if k != bucket}}, taken
+                        if not isinstance(value, list):
+                            return refs, taken
+                        left = [e for e in value if keep(e)]
+                        taken = [e.get('id') for e in value if not keep(e)]
+                        if not taken:
+                            return refs, taken
+                        return {**refs, 'links': {**links, bucket: left}}, taken
+                    taken = _write(model, pk, prune) or []
+                    if taken:
+                        removed[f'{name}.{bucket}'] += len(taken)
+                        pruned_trace.setdefault((name, bucket), {})[str(pk)] = taken
                 if row_fresh:                     # drift first, so the counts say what was stale
                     for f in _write_holder(model, pk, bucket, row_fresh, fields):
                         repaired[f'{name}.{bucket}.{f}'] += 1
@@ -529,11 +570,21 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
                     for key in notes['kept']:
                         kept[f'{name}.{bucket}.{key}'] += 1
                     normalized[f'{name}.{bucket}'] += notes['n']
+    if pruned_trace:
+        from apps.core.models.log import Log
+        for (holder_name, bucket), records in sorted(pruned_trace.items()):
+            Log.write('audit', 'links_pruned', model_name=holder_name, name=f'refs.links.{bucket}',
+                      changes={f'refs.links.{bucket}': {'removed': records}},
+                      details={'why': 'the linked record no longer exists', 'records': len(records),
+                               'links': sum(len(v) for v in records.values())})
     result = {
         'applied': apply,
         'checked': dict(sorted(checked.items())), 'drifted': dict(sorted(drifted.items())),
         'repaired': dict(sorted(repaired.items())),
-        'original_missing': dict(sorted(missing.items())),
+        'original_missing': dict(sorted(missing.items())), 'missing_policy': MISSING_ORIGINALS,
+        'removed': dict(sorted(removed.items())),
+        'unresolved_buckets': dict(sorted(unresolved.items())),
+        'ids_not_numbers': dict(sorted(odd_ids.items())),
         'legacy_keys': dict(sorted(legacy.items())), 'legacy_policy': LEGACY_KEYS,
         'normalized': dict(sorted((k, v) for k, v in normalized.items() if v)),
         'legacy_dropped': dict(sorted(dropped.items())),
@@ -546,7 +597,9 @@ def audit(*, apply: bool = False, holder: Optional[str] = None) -> dict:
                    'repaired': sum(repaired.values()), 'original_missing': sum(missing.values()),
                    'legacy_keys': sum(legacy.values()), 'legacy_dropped': sum(dropped.values()),
                    'legacy_kept_unrecoverable': sum(kept.values()), 'dead_copies': sum(dead.values()),
-                   'undeclared': sum(undeclared.values()), 'cleared': sum(cleared.values())},
+                   'undeclared': sum(undeclared.values()), 'cleared': sum(cleared.values()),
+                   'removed': sum(removed.values()), 'unresolved_buckets': sum(unresolved.values()),
+                   'ids_not_numbers': sum(odd_ids.values())},
     }
     _log('links_audit', result)
     return result

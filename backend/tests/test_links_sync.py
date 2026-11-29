@@ -335,3 +335,60 @@ def test_a_short_value_that_only_matches_another_field_by_chance_is_kept():
     report = links_sync.audit(apply=True)
     assert _copy(action)['tier'] == str(ann.version)
     assert report['legacy_kept_unrecoverable']['action.contact.tier'] == 1
+
+
+# ── links to records that no longer exist (Bill, 2026-11-29: "Remove") ──
+
+def test_apply_removes_links_to_records_that_are_gone_and_logs_which_ids_went():
+    ann = _contact(name_first='Ann', name_last='Lee')
+    project = Project.objects.create(name='Fit-out', refs={'links': {'contact': [
+        {'id': ann.pk, 'attention': ann.attention}, {'id': 987_654}, {'id': 987_655}]}})
+    version = Project.objects.get(pk=project.pk).version
+    report = links_sync.audit()
+    assert report['original_missing']['project.contact'] == 2 and report['missing_policy'] == 'remove'
+    assert len(Project.objects.get(pk=project.pk).refs['links']['contact']) == 3          # report only
+
+    report = links_sync.audit(apply=True)
+    assert report['removed']['project.contact'] == 2
+    project.refresh_from_db()
+    assert [e['id'] for e in project.refs['links']['contact']] == [ann.pk] and project.version == version + 1
+    row = Log.objects.filter(purpose='audit', action='links_pruned', model_name='project').latest('id')
+    assert row.config['changes']['refs.links.contact']['removed'] == {str(project.pk): [987_654, 987_655]}
+    assert links_sync.audit()['totals']['original_missing'] == 0
+
+
+def test_an_archived_or_inactive_record_is_not_gone():
+    hidden = _contact(name_first='Hid', name_last='Den')
+    Contact.objects.filter(pk=hidden.pk).update(is_active=False)
+    project = Project.objects.create(name='Kept', refs={'links': {'contact': [{'id': hidden.pk}]}})
+    report = links_sync.audit(apply=True)
+    assert 'project.contact' not in report['original_missing']
+    assert Project.objects.get(pk=project.pk).refs['links']['contact'] == [{'id': hidden.pk}]
+
+
+def test_a_bucket_whose_model_cannot_be_resolved_and_an_id_that_is_not_a_number_are_never_pruned(monkeypatch):
+    project = Project.objects.create(name='Odd', refs={'links': {'contact': [{'id': 'abc'}, {'id': 987_656}]}})
+    report = links_sync.audit(apply=True)
+    assert report['ids_not_numbers']['project.contact'] == 1
+    assert [e['id'] for e in Project.objects.get(pk=project.pk).refs['links']['contact']] == ['abc']
+
+    Project.objects.filter(pk=project.pk).update(refs={'links': {'contact': [{'id': 987_657}]}})
+    real = links_sync.origin_model
+    monkeypatch.setattr(links_sync, 'origin_model', lambda origin: None if origin == 'contact' else real(origin))
+    report = links_sync.audit(apply=True)
+    assert report['unresolved_buckets']['project.contact'] == 1 and 'project.contact' not in report['removed']
+    assert Project.objects.get(pk=project.pk).refs['links']['contact'] == [{'id': 987_657}]
+
+
+def test_deleting_a_record_takes_a_one_sided_link_to_it_off_the_records_that_name_it():
+    from apps.docs.models import Tag
+    admin = Contact.objects.create(email=f'adm-{secrets.token_hex(3)}@example.com', role='admin', name_first='Ada')
+    tag = Tag.objects.create(name='pallet 7', security_level=1)
+    # Written outside the door, as ai_audit writes an Audit's item link: the tag does not list it back.
+    action = Action.objects.create(action={'en': 'count'}, refs={'links': {'tag': [{'id': tag.pk}]}})
+    assert not (Tag.objects.get(pk=tag.pk).refs or {}).get('links', {}).get('action')
+    client = APIClient()
+    client.force_authenticate(admin)
+    r = client.delete(f'/wcapi/tag/{tag.pk}/', HTTP_HOST='localhost')
+    assert r.status_code in (200, 204), r.content[:300]
+    assert Action.objects.get(pk=action.pk).refs['links']['tag'] == []
