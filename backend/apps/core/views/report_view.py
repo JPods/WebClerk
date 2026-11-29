@@ -40,6 +40,9 @@ class ReportDownloadView(APIView):
         report_name = request.query_params.get("report", "").strip()
         model_name = request.query_params.get("model", "").strip()
         record_id = request.query_params.get("id")
+        # Do not send ?format=: DRF reads it as a renderer choice (URL_FORMAT_OVERRIDE) and answers
+        # 404 before this view runs, so format=html cannot reach here (2026-11-29). Nothing sends
+        # it today; the HTML output needs that parameter renamed or the override turned off.
         fmt = request.query_params.get("format", "pdf").strip().lower()
         filters_raw = request.query_params.get("filters")
 
