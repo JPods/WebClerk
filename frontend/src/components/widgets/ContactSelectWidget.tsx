@@ -2,7 +2,9 @@
  * ContactSelectWidget — multi-contact picker with chips.
  *
  * assigned_to is an array of {id, name}. First entry is the Responsible Person.
- * Label-as-select: the field name IS the add-contact dropdown.
+ * Label-as-select: the field name IS the add-contact dropdown; it offers staff.
+ * Any contact may be assigned (Bill, 2026-11-28): the search box beside it finds
+ * a contact of any organization by keyword.
  * Chips below show assigned contacts — click name to open record.
  */
 import { useState, useEffect, useCallback } from "react";
@@ -13,6 +15,16 @@ const chipClass =
   "inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-100 dark:ring-indigo-500/40";
 
 type AssignEntry = { id?: number; name?: string };
+type Found = { id: number; name: string; company: string };
+
+/** The name a contact is shown and assigned by. */
+export function contactName(r: any): string {
+  return r?.attention || `${r?.name_first || ''} ${r?.name_last || ''}`.trim() || `Contact #${r?.id}`;
+}
+
+const SEARCH_MIN = 2;      // characters before a search is sent
+const SEARCH_WAIT_MS = 250;
+const SEARCH_LIMIT = 20;
 
 function parseValue(value: any): AssignEntry[] {
   if (!value) return [];
@@ -66,8 +78,7 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
       try {
         const res = await getRecords('contact', { is_staff: true, is_active: true, limit: 200 }) as any;
         for (const r of (res?.results || [])) {
-          const label = r.attention || `${r.name_first || ''} ${r.name_last || ''}`.trim() || `Contact #${r.id}`;
-          seen.set(String(r.id), label);
+          seen.set(String(r.id), contactName(r));
         }
       } catch { /* no-op */ }
 
@@ -99,6 +110,28 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
       setOptions(Array.from(seen.entries()).map(([id, label]) => ({ id, label })));
     })();
   }, [record]);
+
+  // Any contact, by keyword. The last search asked is the one shown.
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Found[] | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < SEARCH_MIN) { setFound(null); return; }
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await getRecords('contact', { keyword: q, is_active: true, limit: SEARCH_LIMIT }) as any;
+        if (current) {
+          setFound((res?.results || []).map((r: any) => ({
+            id: Number(r.id), name: contactName(r), company: typeof r.company === 'string' ? r.company : '',
+          })));
+        }
+      } catch {
+        if (current) setFound([]);
+      }
+    }, SEARCH_WAIT_MS);
+    return () => { current = false; clearTimeout(timer); };
+  }, [query]);
 
   // Open a contact record — by id directly, by name search if no id
   const handleOpenContact = useCallback((e: AssignEntry) => {
@@ -158,6 +191,11 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
     if (entries.some(e => String(e.id) === contactId)) return;
     onChange([...entries, { id: Number(contactId), name: opt.label }]);
   };
+  const addFound = (c: Found) => {
+    if (!entries.some(e => Number(e.id) === c.id)) onChange([...entries, { id: c.id, name: c.name }]);
+    setQuery("");
+  };
+  const offered = (found || []).filter(c => !entries.some(e => Number(e.id) === c.id));
 
   return (
     <div>
@@ -174,6 +212,27 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
           .map(o => <option key={o.id} value={o.id}>{o.label}</option>)
         }
       </select>
+      <input
+        type="search"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        placeholder="any contact"
+        aria-label={`${name}: search any contact`}
+        className="ml-2 w-28 px-1 py-0 text-[0.85em] border border-gray-300 rounded bg-white dark:bg-gray-800 dark:border-gray-600 dark:text-white"
+      />
+      {found && (
+        <ul className="my-0.5 max-h-40 overflow-auto rounded border border-gray-300 bg-white text-[0.85em] dark:bg-gray-800 dark:border-gray-600">
+          {offered.length === 0 && <li className="px-1.5 py-0.5 text-gray-400">no contact found</li>}
+          {offered.map(c => (
+            <li key={c.id}>
+              <button type="button" onClick={() => addFound(c)}
+                className="w-full px-1.5 py-0.5 text-left hover:bg-indigo-50 dark:hover:bg-indigo-500/20 dark:text-white">
+                {c.name}{c.company && <span className="ml-2 text-gray-500 dark:text-gray-400">{c.company}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex flex-wrap gap-1 min-h-[20px]">
         {entries.map((e, i) => renderChip(e, i, true))}
       </div>
