@@ -15,6 +15,7 @@ import { formatCurrency, formatDate } from '@/utils/stringUtils';
 import SpreedlyCardForm from '../../apps/transactions/components/SpreedlyCardForm';
 import { fetchGatewayConfig } from '../../apps/transactions/models/cash/services/cashApi';
 import { Modal } from '@/components/ui/modal';
+import RecordFiles from './RecordFiles';
 
 type Rec = Record<string, any>;
 type Tab = 'home' | 'order' | 'invoices' | 'support' | 'account';
@@ -47,6 +48,20 @@ const Table: React.FC<{ head: string[]; rows: React.ReactNode[][]; empty: string
       <tbody>{rows.map((cells, i) => <tr key={i}>{cells.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
     </table>
   );
+
+/** Files on one of their records, in a dialog: what is published to them, and an upload. */
+const FilesDialog: React.FC<{ model: string; record: Rec; onClose: () => void }> = ({ model, record, onClose }) => (
+  <Modal isOpen onClose={onClose} className="wc-console-dialog">
+    <h3 className="wc-portal-section-title">Files for {record.ida || `${model} ${record.id}`}</h3>
+    <RecordFiles model={model} recordId={record.id} />
+    <button type="button" onClick={onClose}>Done</button>
+  </Modal>
+);
+
+/** A record's "Files" button; the dialog opens on it. */
+const FilesButton: React.FC<{ onOpen: () => void; label?: string }> = ({ onOpen, label }) => (
+  <button type="button" className="wc-console-link" onClick={onOpen} aria-label={label}>Files</button>
+);
 
 /* ── Order: the catalog, a cart, place the order ─────────────────────────── */
 const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
@@ -183,6 +198,7 @@ const PayDialog: React.FC<{ invoice: Rec; cardReady: boolean; onClose: () => voi
 
 const InvoicesPanel: React.FC<{ invoices: Rec[]; onPaid: () => void }> = ({ invoices, onPaid }) => {
   const [paying, setPaying] = useState<Rec | null>(null);
+  const [filesOf, setFilesOf] = useState<Rec | null>(null);
   const [cardReady, setCardReady] = useState(false);
   useEffect(() => {
     fetchGatewayConfig().then((c) => setCardReady(Boolean(c?.environment_key))).catch(() => setCardReady(false));
@@ -191,9 +207,11 @@ const InvoicesPanel: React.FC<{ invoices: Rec[]; onPaid: () => void }> = ({ invo
   return (
     <>
       {paying && <PayDialog invoice={paying} cardReady={cardReady} onClose={() => setPaying(null)} onPaid={onPaid} />}
-      <Table head={['Invoice', 'Date', 'Total', 'Balance', '']} empty="No invoices yet."
+      {filesOf && <FilesDialog model="invoice" record={filesOf} onClose={() => setFilesOf(null)} />}
+      <Table head={['Invoice', 'Date', 'Total', 'Balance', '', '']} empty="No invoices yet."
              rows={invoices.map((i) => [i.ida, when(i), money(i.totals?.total), money(owed(i)),
-               owed(i) > 0 ? <button type="button" onClick={() => setPaying(i)}>Pay</button> : 'Paid'])} />
+               owed(i) > 0 ? <button type="button" onClick={() => setPaying(i)}>Pay</button> : 'Paid',
+               <FilesButton onOpen={() => setFilesOf(i)} label={`Files for ${i.ida}`} />])} />
     </>
   );
 };
@@ -202,6 +220,7 @@ const InvoicesPanel: React.FC<{ invoices: Rec[]; onPaid: () => void }> = ({ invo
 const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requests, onAdded }) => {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [filesOf, setFilesOf] = useState<Rec | null>(null);
   const [message, setMessage] = useState<{ text: string; kind: 'error' | 'ok' } | null>(null);
   const open = requests.filter((r) => !CLOSED.includes(String(r.status || '').toLowerCase()));
   const full = open.length >= OPEN_REQUEST_LIMIT;
@@ -240,8 +259,10 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
         )}
         <Notice text={message?.text ?? null} kind={message?.kind} />
       </div>
-      <Table head={['Request', 'Date', 'Status', 'Latest reply']} empty="No requests yet."
-             rows={requests.map((r) => [r.description?.en || r.ida, when(r), r.status || 'open', lastReply(r)])} />
+      {filesOf && <FilesDialog model="action" record={filesOf} onClose={() => setFilesOf(null)} />}
+      <Table head={['Request', 'Date', 'Status', 'Latest reply', '']} empty="No requests yet."
+             rows={requests.map((r) => [r.description?.en || r.ida, when(r), r.status || 'open', lastReply(r),
+               <FilesButton onOpen={() => setFilesOf(r)} label={`Files for request ${r.ida || r.id}`} />])} />
     </>
   );
 };
@@ -309,6 +330,7 @@ const CustomerConsole: React.FC = () => {
   const [invoices, setInvoices] = useState<Rec[]>([]);
   const [requests, setRequests] = useState<Rec[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [filesOf, setFilesOf] = useState<{ model: string; record: Rec } | null>(null);
 
   const load = useCallback(() => {
     const list = (model: string) => getRecords(model, { limit: 50, sort: '-dt_created' }).then((r) => r?.results || []);
@@ -354,8 +376,10 @@ const CustomerConsole: React.FC = () => {
           </div>
           <section className="wc-portal-section">
             <h3 className="wc-portal-section-title">Recent orders</h3>
-            <Table head={['Order', 'Date', 'Status', 'Total']} empty="No orders yet."
-                   rows={orders.slice(0, 10).map((o) => [o.ida, when(o), o.status || '', money(o.totals?.total)])} />
+            {filesOf && <FilesDialog model={filesOf.model} record={filesOf.record} onClose={() => setFilesOf(null)} />}
+            <Table head={['Order', 'Date', 'Status', 'Total', '']} empty="No orders yet."
+                   rows={orders.slice(0, 10).map((o) => [o.ida, when(o), o.status || '', money(o.totals?.total),
+                     <FilesButton onOpen={() => setFilesOf({ model: 'order', record: o })} label={`Files for ${o.ida}`} />])} />
           </section>
           {quotes.length > 0 && (
             <section className="wc-portal-section">

@@ -150,3 +150,16 @@ def test_the_backfill_reports_then_stamps(orgs):
     out = StringIO()
     call_command('stamp_document_customers', stdout=out)
     assert 'Would stamp 0' in out.getvalue()
+
+
+def test_the_portal_lists_one_records_files(orgs):
+    """The portal's Files dialog asks for one record's documents (target_model, record_id)."""
+    ours, _ = orgs
+    first, second = _invoice(ours), _invoice(ours)
+    mine = _document(first)
+    other = _document(second)
+    body = _login(ours).get('/wcapi/document/', {'target_model': 'invoice', 'record_id': first.pk}).json()
+    data = body.get('data', body)
+    rows = data.get('results') or data.get('records') or [] if isinstance(data, dict) else data
+    ids = {r['id'] for r in rows}
+    assert mine.pk in ids and other.pk not in ids
