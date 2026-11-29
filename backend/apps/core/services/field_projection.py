@@ -90,8 +90,9 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
     actor = as_actor(actor)
     if access.is_open_read(model_name):
         return data if actor.role else {}
+    from apps.core.services.record_serialize import strip_never_served
     allowed = get_allowed_fields(actor, model_name, mode="view")
-    out = filter_data_by_fields(data, allowed)
+    out = strip_never_served(model_name, filter_data_by_fields(data, allowed))
     # A computed value (Contact.phone, OrgBase.address_full, …) is not a column a Setting
     # names; it is served to a role that may view the field it is derived from.
     derived = _computed_from(model_name)

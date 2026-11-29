@@ -11,12 +11,36 @@ from apps.core.utils import registry
 #: signed in is last_login.
 NEVER_SERVED = frozenset({'password'})
 
+#: Leaves no record-API answer carries, per model, whatever a role may view or the fields asked
+#: for. A document's inline content is the file itself: bytes go only through its download, which
+#: checks quarantine (2026-11-29: an admin's config view served a held file's bytes).
+NEVER_SERVED_LEAVES = {
+    'document': ('config.inline_content_b64', 'config.inline_encoding'),
+}
+
+
+def strip_never_served(model_name: str, data):
+    """data without the leaves NEVER_SERVED_LEAVES names for this model (in place, and returned)."""
+    from apps.core.services import access
+    paths = NEVER_SERVED_LEAVES.get(access.model_key(model_name) or model_name, ())
+    if not paths or not isinstance(data, dict):
+        return data
+    for path in paths:
+        data.pop(path, None)
+        top, leaf = path.split('.', 1)
+        branch = data.get(top)
+        if isinstance(branch, dict) and leaf in branch:
+            branch = dict(branch)
+            branch.pop(leaf, None)
+            data[top] = branch
+    return data
+
 
 def to_dict(obj: Model, *, allow: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     data = _to_dict(obj, allow=allow)
     for name in NEVER_SERVED:
         data.pop(name, None)
-    return data
+    return strip_never_served(obj._meta.model_name, data)
 
 
 def _to_dict(obj: Model, *, allow: Optional[Iterable[str]] = None) -> Dict[str, Any]:
