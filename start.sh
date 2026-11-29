@@ -8,6 +8,10 @@ FRONTEND_DIR="$SCRIPT_DIR/frontend"
 # Logs live in the work folder, the sibling of data/ (backend/common/work_folders.json).
 LOG_DIR="$(dirname "$SCRIPT_DIR")/work/logs"
 mkdir -p "$LOG_DIR"
+# The beat schedule lives in the work folder too. In /tmp the system cleared it under a running
+# worker (2026-11-26: "disk I/O error"), and the worker ran no task for two and a half days.
+BEAT_DIR="$(dirname "$SCRIPT_DIR")/work/celery"
+mkdir -p "$BEAT_DIR"
 
 # Track child PIDs for cleanup
 PIDS=()
@@ -77,7 +81,7 @@ venv/bin/python -m celery -A webclerk3_api worker \
   -P solo \
   --without-heartbeat \
   -B \
-  -s /tmp/celerybeat-webclerk3-schedule \
+  -s "$BEAT_DIR/celerybeat-schedule" \
   >> "$LOG_DIR/celery.log" 2>&1 &
 PIDS+=($!)
 echo "Celery:    started (log: ../work/logs/celery.log)"
