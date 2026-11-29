@@ -401,7 +401,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
   const canRemoveTranslation = translations.length > 1;
 
   const controlBaseClass =
-    "w-full h-10 rounded-xl px-3 py-2 db-font-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 db-input";
+    "w-full h-10 rounded-xl px-3 py-2 db-font-sm shadow-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--db-accent)] db-input";
   const controlClass = `mt-1 ${controlBaseClass}`;
   const textareaClass = `${controlBaseClass} mt-1 h-5 min-h-[1.5rem] resize-y`;
 
@@ -420,7 +420,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
             onClick={() => setModalSide("left")}
             disabled={isSaving}
             aria-label="Move modal to left side"
-            className="flex h-full w-6 items-center justify-center transition hover:text-indigo-600 disabled:cursor-not-allowed"
+            className="flex h-full w-6 items-center justify-center transition hover:text-[var(--db-accent)] disabled:cursor-not-allowed"
             style={{ borderLeft: '1px solid var(--db-border)', borderRight: '1px solid var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text-muted)' }}
           >
             <svg
@@ -489,7 +489,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
           onPaste={handlePaste}
         >
           {modalError && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 db-font-sm text-rose-700">
+            <div className="rounded-2xl border border-[var(--db-accent-red)] bg-[var(--db-badge-red-bg)] px-3 py-2 db-font-sm text-[var(--db-badge-red-text)]">
               {modalError}
             </div>
           )}
@@ -550,7 +550,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                 </div>
 
                 <div
-                  className="relative rounded-lg border border-dashed px-3 py-2 transition hover:border-indigo-400"
+                  className="relative rounded-lg border border-dashed px-3 py-2 transition hover:border-[var(--db-accent)]"
                   style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface-alt)' }}
                   onDragOver={handleDragOver}
                   onDrop={handleDrop}
@@ -602,7 +602,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                         <button
                           type="button"
                           onClick={() => removeAttachment(attachment.id)}
-                          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 db-font-xs text-white opacity-0 transition-opacity group-hover:opacity-100"
+                          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--db-accent-red)] db-font-xs text-white opacity-0 transition-opacity group-hover:opacity-100"
                           disabled={isSaving}
                           aria-label={`Remove ${attachment.name}`}
                         >
@@ -619,12 +619,12 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                   {(formState.assigned_to || []).map((a: any) => (
                     <span
                       key={a.id}
-                      className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 db-font-xs font-semibold text-indigo-700 ring-1 ring-indigo-200"
+                      className="inline-flex items-center rounded-full bg-[var(--db-badge-blue-bg)] px-3 py-1 db-font-xs font-semibold text-[var(--db-accent)] ring-1 ring-[var(--db-border)]"
                     >
                       {a.attention}
                       <button
                         type="button"
-                        className="ml-2 text-indigo-500 hover:text-rose-500"
+                        className="ml-2 text-[var(--db-accent)] hover:text-[var(--db-badge-red-text)]"
                         onClick={() => {
                           const next = (formState.assigned_to || []).filter(
                             (x: any) => x.id !== a.id,
@@ -638,7 +638,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                   ))}
                 </div>
                 <select
-                  className="font-mono text-[0.85em] bg-transparent border-none cursor-pointer text-indigo-600 font-semibold outline-none"
+                  className="font-mono text-[0.85em] bg-transparent border-none cursor-pointer text-[var(--db-accent)] font-semibold outline-none"
                   style={{ fontSize: 'inherit', padding: 0 }}
                   value={assigneeSelection}
                   onChange={handleAssigneeSelect}
@@ -767,7 +767,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                 </div>
                 <div>
                   <select
-                    className="font-mono text-[0.85em] bg-transparent border-none cursor-pointer text-indigo-600 font-semibold outline-none"
+                    className="font-mono text-[0.85em] bg-transparent border-none cursor-pointer text-[var(--db-accent)] font-semibold outline-none"
                     style={{ fontSize: 'inherit', padding: 0 }}
                     value={formState.projectId ?? ""}
                     onChange={(event) =>
@@ -796,9 +796,9 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                   const base =
                     "flex-1 min-w-[96px] rounded-lg border px-2.5 py-1.5 db-font-xs font-semibold transition sm:flex-none";
                   const activeClass =
-                    "border-indigo-500 bg-indigo-600 text-white shadow";
+                    "border-[var(--db-accent)] bg-[var(--db-btn-primary)] text-white shadow";
                   const inactiveClass =
-                    "hover:border-indigo-400 hover:text-indigo-600";
+                    "hover:border-[var(--db-accent)] hover:text-[var(--db-accent)]";
                   return (
                     <button
                       key={option.value}
@@ -832,7 +832,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex-1 min-w-[180px] space-y-1">
                   <select
-                    className="font-mono text-[0.85em] bg-transparent border-none cursor-pointer text-indigo-600 font-semibold outline-none"
+                    className="font-mono text-[0.85em] bg-transparent border-none cursor-pointer text-[var(--db-accent)] font-semibold outline-none"
                     style={{ fontSize: 'inherit', padding: 0 }}
                     value={activeTranslation?.id || ""}
                     onChange={(event) =>
@@ -851,7 +851,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                   <button
                     type="button"
                     onClick={onLanguagePickerToggle}
-                    className="rounded-xl border border-dashed px-3 py-2 db-font-sm font-semibold transition hover:border-indigo-400 hover:text-indigo-500 disabled:cursor-not-allowed"
+                    className="rounded-xl border border-dashed px-3 py-2 db-font-sm font-semibold transition hover:border-[var(--db-accent)] hover:text-[var(--db-accent)] disabled:cursor-not-allowed"
                     style={{ borderColor: 'var(--db-border)', color: 'var(--db-text-muted)' }}
                     disabled={isSaving}
                   >
@@ -864,7 +864,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                       type="button"
                       onClick={() => onRemoveTranslation(activeTranslation.id)}
                       disabled={!canRemoveTranslation || isSaving}
-                      className="rounded-xl border border-rose-200 px-3 py-2 db-font-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-rose-100 disabled:text-rose-300"
+                      className="rounded-xl border border-[var(--db-accent-red)] px-3 py-2 db-font-sm font-semibold text-[var(--db-badge-red-text)] transition hover:bg-[var(--db-badge-red-bg)] disabled:cursor-not-allowed disabled:border-rose-100 disabled:text-[var(--db-badge-red-text)]"
                     >
                       Remove
                     </button>
@@ -919,7 +919,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                         <button
                           type="button"
                           onClick={onLanguagePickerSubmit}
-                          className="rounded-lg bg-indigo-600 px-3 py-2 db-font-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-indigo-400"
+                          className="rounded-lg bg-[var(--db-btn-primary)] px-3 py-2 db-font-sm font-semibold text-white shadow-sm transition hover:bg-[var(--db-btn-primary-hover)] disabled:cursor-not-allowed disabled:bg-[var(--db-accent)]"
                           disabled={isSaving}
                         >
                           Add
@@ -936,7 +936,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
                       </div>
                     </div>
                     {languagePickerState.error && (
-                      <p className="mt-2 db-font-xs font-semibold text-rose-600">
+                      <p className="mt-2 db-font-xs font-semibold text-[var(--db-badge-red-text)]">
                         {languagePickerState.error}
                       </p>
                     )}
@@ -981,7 +981,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
             type="submit"
             form={formId}
             disabled={isSaving}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 db-font-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-indigo-400"
+            className="inline-flex items-center gap-2 rounded-lg bg-[var(--db-btn-primary)] px-4 py-2 db-font-sm font-semibold text-white shadow-sm transition hover:bg-[var(--db-btn-primary-hover)] disabled:cursor-not-allowed disabled:bg-[var(--db-accent)]"
           >
             {submitLabel}
           </button>
@@ -994,7 +994,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
             onClick={() => setModalSide("right")}
             disabled={isSaving}
             aria-label="Move modal to right side"
-            className="flex h-full w-6 items-center justify-center transition hover:text-indigo-600 disabled:cursor-not-allowed"
+            className="flex h-full w-6 items-center justify-center transition hover:text-[var(--db-accent)] disabled:cursor-not-allowed"
             style={{ borderLeft: '1px solid var(--db-border)', borderRight: '1px solid var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text-muted)' }}
           >
             <svg

@@ -58,7 +58,7 @@ const staffBadgeColors = [
   { bg: "#e0e7ff", text: "#4338ca" },  // indigo
 ];
 
-const defaultAssigneeBadge = { bg: "#f3f4f6", text: "#374151" };
+const defaultAssigneeBadge = { bg: "var(--db-badge-muted-bg)", text: "var(--db-badge-muted-text)" };
 
 const staffColorCache = new Map<string | number, number>();
 let nextStaffColorIndex = 0;
@@ -198,7 +198,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
           overflow: "visible",
           pointerEvents: "auto",
           opacity: isDimmed ? 0.25 : 1,
-          outline: emphasized ? "2px solid #3b82f6" : "none",
+          outline: emphasized ? "2px solid var(--db-accent)" : "none",
           outlineOffset: "-1px",
           transition: "outline 0.2s ease, opacity 0.3s ease",
           zIndex: emphasized ? 10 : undefined,
@@ -212,7 +212,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
             backgroundColor: priorityColor,
             transform: "rotate(45deg)",
             flexShrink: 0,
-            border: isCritical ? "2px solid #dc2626" : "1px solid rgba(0,0,0,0.2)",
+            border: isCritical ? "2px solid var(--db-accent-red)" : "1px solid var(--db-border)",
           }}
         />
         {/* Text */}
@@ -264,7 +264,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
         overflow: "visible",
         pointerEvents: "none",
         opacity: isDimmed ? 0.25 : 1,
-        outline: emphasized ? "2px solid #3b82f6" : "none",
+        outline: emphasized ? "2px solid var(--db-accent)" : "none",
         outlineOffset: "-1px",
         transition: "outline 0.2s ease, opacity 0.3s ease",
         zIndex: emphasized ? 10 : undefined,
@@ -311,7 +311,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
           style={{
             height: "100%",
             width: `${Math.min(100, Math.max(0, percentComplete))}%`,
-            backgroundColor: percentComplete >= 100 ? "#22c55e" : "#3b82f6",
+            backgroundColor: percentComplete >= 100 ? "var(--db-accent-green)" : "var(--db-accent)",
             transition: "width 0.3s ease",
           }}
           title={`${percentComplete}% complete`}
@@ -424,8 +424,8 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
               borderRadius: "3px",
               fontSize: "0.7em",
               fontWeight: 600,
-              backgroundColor: slippageDays > 0 ? "#fef2f2" : "#f0fdf4",
-              color: slippageDays > 0 ? "#dc2626" : "#16a34a",
+              backgroundColor: slippageDays > 0 ? "var(--db-badge-red-bg)" : "var(--db-badge-green-bg)",
+              color: slippageDays > 0 ? "var(--db-badge-red-text)" : "var(--db-badge-green-text)",
               flexShrink: 0,
               pointerEvents: "auto",
             }}

@@ -19,10 +19,10 @@ import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { formatDt } from '@/utils/fieldFormatters';
 
 const priorityPalette: Record<TaskPriority, string> = {
-  low: "bg-emerald-500/10 text-emerald-600",
-  medium: "bg-amber-500/10 text-amber-600",
-  high: "bg-orange-500/10 text-orange-600",
-  critical: "bg-rose-500/10 text-rose-600",
+  low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
+  medium: "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]",
+  high: "db-tint-orange",
+  critical: "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]",
 };
 
 
@@ -571,9 +571,9 @@ const TrashDropZone: React.FC<{ isDeleting?: boolean }> = ({ isDeleting = false 
         className={clsx(
           "flex items-center gap-3 rounded-2xl border-2 border-dashed px-5 py-4 shadow-xl backdrop-blur transition",
           isActive
-            ? "border-rose-400/80 bg-rose-50 text-rose-700"
+            ? "border-[var(--db-accent-red)] bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]"
             : "",
-          isDeleting && "ring-2 ring-rose-300/60"
+          isDeleting && "ring-2 ring-[var(--db-accent-red)]"
         )}
         style={isActive ? undefined : { borderColor: 'var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text-muted)' }}
       >
@@ -581,7 +581,7 @@ const TrashDropZone: React.FC<{ isDeleting?: boolean }> = ({ isDeleting = false 
           className={clsx(
             "flex h-12 w-12 items-center justify-center rounded-xl border-2 text-xl font-semibold transition",
             isActive
-              ? "border-rose-300 bg-rose-100 text-rose-700"
+              ? "border-[var(--db-accent-red)] bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]"
               : ""
           )}
           style={isActive ? undefined : { borderColor: 'var(--db-border)', background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' }}
@@ -641,10 +641,10 @@ const spsDropdownStyle: CSSProperties = {
   minWidth: 280,
   maxHeight: 420,
   overflowY: "auto",
-  background: "var(--color-gray-800, #1e293b)",
-  border: "1px solid var(--color-gray-600, #475569)",
+  background: "var(--db-surface)",
+  border: "1px solid var(--db-border)",
   borderRadius: 6,
-  boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+  boxShadow: "0 8px 24px var(--db-overlay)",
   marginTop: 2,
   padding: "4px 0",
 };
@@ -656,13 +656,13 @@ const spsItemStyle: CSSProperties = {
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-  color: "#d1d5db",
+  color: "var(--db-text)",
 };
 
 const spsItemSelectedStyle: CSSProperties = {
   ...spsItemStyle,
-  background: "var(--color-blue-900, #1e3a5f)",
-  color: "#93c5fd",
+  background: "var(--db-row-selected)",
+  color: "var(--db-accent)",
   fontWeight: 600,
 };
 
@@ -672,7 +672,7 @@ const spsSectionHeaderStyle: CSSProperties = {
   fontWeight: 700,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
-  color: "#9ca3af",
+  color: "var(--db-text-dim)",
   cursor: "pointer",
   userSelect: "none",
   display: "flex",
@@ -687,7 +687,7 @@ const spsSectionHeaderFixedStyle: CSSProperties = {
 
 const spsDividerStyle: CSSProperties = {
   height: 1,
-  background: "var(--color-gray-700, #374151)",
+  background: "var(--db-border-light)",
   margin: "3px 8px",
 };
 
@@ -752,7 +752,7 @@ const SegmentedProjectSelector: React.FC<SegmentedProjectSelectorProps> = ({
         key={p.id}
         style={isSelected ? spsItemSelectedStyle : spsItemStyle}
         title={label}
-        onMouseEnter={(e) => { if (!isSelected) (e.currentTarget.style.background = "var(--color-gray-700, #334155)"); }}
+        onMouseEnter={(e) => { if (!isSelected) (e.currentTarget.style.background = "var(--db-row-hover)"); }}
         onMouseLeave={(e) => { if (!isSelected) (e.currentTarget.style.background = "transparent"); }}
         onClick={() => handleSelect(p.id)}
       >
@@ -806,7 +806,7 @@ const SegmentedProjectSelector: React.FC<SegmentedProjectSelectorProps> = ({
           {/* All option */}
           <div
             style={selectedId === "" ? spsItemSelectedStyle : spsItemStyle}
-            onMouseEnter={(e) => { if (selectedId !== "") (e.currentTarget.style.background = "var(--color-gray-700, #334155)"); }}
+            onMouseEnter={(e) => { if (selectedId !== "") (e.currentTarget.style.background = "var(--db-row-hover)"); }}
             onMouseLeave={(e) => { if (selectedId !== "") (e.currentTarget.style.background = "transparent"); }}
             onClick={() => handleSelect("")}
           >
@@ -1557,20 +1557,20 @@ const KanbanBoardPage: React.FC = () => {
       </div>
 
       {projectFetchError && (
-        <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 db-font-sm text-amber-700">
+        <div className="flex items-center justify-between rounded-2xl border border-[var(--db-accent-gold)] bg-[var(--db-badge-gold-bg)] px-4 py-3 db-font-sm text-[var(--db-badge-gold-text)]">
           <span>{projectFetchError}</span>
           <button type="button" onClick={() => void fetchProjects()}
-            style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: 'pointer', fontSize: 'calc(var(--wc-font-size, 13px) - 1px)', fontWeight: 600, color: '#e8c870' }}
+            style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: 'pointer', fontSize: 'calc(var(--wc-font-size, 13px) - 1px)', fontWeight: 600, color: 'var(--db-badge-gold-text)' }}
           >↩ Retry</button>
         </div>
       )}
 
       {fetchError && (
-        <div className="flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 db-font-sm text-rose-700">
+        <div className="flex items-center justify-between rounded-2xl border border-[var(--db-accent-red)] bg-[var(--db-badge-red-bg)] px-4 py-3 db-font-sm text-[var(--db-badge-red-text)]">
           <span>{fetchError}</span>
           <button type="button"
             onClick={() => void fetchActions({ projectId: selectedProjectId || undefined, contactId: selectedContactId || undefined })}
-            style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: 'pointer', fontSize: 'calc(var(--wc-font-size, 13px) - 1px)', fontWeight: 600, color: '#e05252' }}
+            style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: 'pointer', fontSize: 'calc(var(--wc-font-size, 13px) - 1px)', fontWeight: 600, color: 'var(--db-badge-red-text)' }}
           >↩ Retry</button>
         </div>
       )}
@@ -1638,7 +1638,7 @@ const KanbanBoardPage: React.FC = () => {
 
       {/* Generate Kanban Projects Modal */}
       {isGenerateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--db-overlay)]">
           <div className="mx-4 w-full max-w-md rounded-xl p-6 shadow-2xl" style={{ background: 'var(--db-surface)' }}>
             <h3 className="mb-4 text-lg font-semibold" style={{ color: 'var(--db-text)' }}>
               Generate Kanban Projects
@@ -1652,7 +1652,7 @@ const KanbanBoardPage: React.FC = () => {
                     value={generateCategory}
                     onChange={(e) => setGenerateCategory(e.target.value)}
                     placeholder="kanban"
-                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 db-input"
+                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                   />
                 </label>
                 <label className="block">
@@ -1662,7 +1662,7 @@ const KanbanBoardPage: React.FC = () => {
                     value={generateName}
                     onChange={(e) => setGenerateName(e.target.value)}
                     placeholder="optional"
-                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 db-input"
+                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                   />
                 </label>
               </div>
@@ -1673,7 +1673,7 @@ const KanbanBoardPage: React.FC = () => {
                     type="date"
                     value={generateStartDate}
                     onChange={(e) => setGenerateStartDate(e.target.value)}
-                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 db-input"
+                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                   />
                 </label>
                 <label className="block">
@@ -1682,7 +1682,7 @@ const KanbanBoardPage: React.FC = () => {
                     type="date"
                     value={generateEndDate}
                     onChange={(e) => setGenerateEndDate(e.target.value)}
-                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 db-input"
+                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                   />
                 </label>
               </div>
@@ -1695,7 +1695,7 @@ const KanbanBoardPage: React.FC = () => {
                     max={100}
                     value={generateCount}
                     onChange={(e) => setGenerateCount(Math.max(1, Math.min(100, Number(e.target.value))))}
-                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 db-input"
+                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                   />
                 </label>
                 <label className="block">
@@ -1706,21 +1706,21 @@ const KanbanBoardPage: React.FC = () => {
                     max={365}
                     value={generateInterval}
                     onChange={(e) => setGenerateInterval(Math.max(1, Number(e.target.value)))}
-                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 db-input"
+                    className="w-full rounded-lg px-3 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                   />
                 </label>
               </div>
               <div className="rounded-lg p-3 db-font-xs" style={{ background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' }}>
                 Will create <strong>{generateCount}</strong> project(s) named{" "}
-                <code className="text-indigo-600">{generatedProjectName}</code>,
+                <code className="text-[var(--db-accent)]">{generatedProjectName}</code>,
                 starting <strong>{generateStartDate}</strong>, every <strong>{generateInterval}</strong> day(s).
               </div>
               {generateResult && (
                 <div className={clsx(
                   "rounded-lg p-3 db-font-sm font-medium",
                   generateResult.startsWith("Error")
-                    ? "bg-red-50 text-red-700"
-                    : "bg-green-50 text-green-700",
+                    ? "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]"
+                    : "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
                 )}>
                   {generateResult}
                 </div>
@@ -1740,7 +1740,7 @@ const KanbanBoardPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleGenerateProjects()}
                 disabled={isGenerating || !generateStartDate}
-                className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 db-font-sm font-semibold text-white shadow-sm hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-[var(--db-accent-gold)] px-4 py-2 db-font-sm font-semibold text-white shadow-sm hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isGenerating ? "Generating..." : "Generate"}
               </button>

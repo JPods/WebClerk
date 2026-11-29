@@ -235,10 +235,10 @@ const rawKanbanData: ApiKanbanItem[] = [
 const initialBoardState = createBoardDataFromApi(rawKanbanData);
 
 const priorityPalette: Record<TaskPriority, string> = {
-  low: "bg-emerald-500/10 text-emerald-600",
-  medium: "bg-amber-500/10 text-amber-600",
-  high: "bg-orange-500/10 text-orange-600",
-  critical: "bg-rose-500/10 text-rose-600",
+  low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
+  medium: "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]",
+  high: "db-tint-orange",
+  critical: "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]",
 };
 
 interface OnDragEndArgs {
@@ -410,7 +410,7 @@ const KanbanBoardDataPage: React.FC = () => {
             <select
               value={columnsPerRow}
               onChange={(event) => setColumnsPerRow(Number(event.target.value))}
-              className="rounded-md bg-transparent px-2 py-1 db-font-xs font-semibold focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+              className="rounded-md bg-transparent px-2 py-1 db-font-xs font-semibold focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)]"
               style={{ border: '1px solid var(--db-border)', color: 'var(--db-text)' }}
             >
               {columnDensityOptions.map((option) => (
@@ -466,7 +466,7 @@ const KanbanBoardDataPage: React.FC = () => {
               languageSummary.map((code) => (
                 <span
                   key={code}
-                  className="inline-flex items-center rounded-full bg-indigo-500/10 px-3 py-1 db-font-xs font-semibold text-indigo-600"
+                  className="inline-flex items-center rounded-full bg-[var(--db-badge-blue-bg)] px-3 py-1 db-font-xs font-semibold text-[var(--db-accent)]"
                 >
                   {code.toUpperCase()}
                 </span>

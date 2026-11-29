@@ -2117,7 +2117,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                           placeholder="Search projects..."
                           value={projectSearchTerm}
                           onChange={(e) => setProjectSearchTerm(e.target.value)}
-                          className="w-full rounded px-2 py-1 text-xs outline-none focus:border-indigo-400"
+                          className="w-full rounded px-2 py-1 text-xs outline-none focus:border-[var(--db-accent)]"
                           style={{ border: '1px solid var(--db-border)', background: 'var(--db-surface-alt)', color: 'var(--db-text)' }}
                           autoFocus
                         />
@@ -2147,13 +2147,13 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                           <button
                             key={p.id}
                             className={`w-full text-left px-3 py-1.5 text-xs flex items-center gap-2 hover:opacity-80 ${
-                              isSelected ? "bg-indigo-50/50" : ""
+                              isSelected ? "bg-[var(--db-badge-blue-bg)]" : ""
                             }`}
                             onClick={() => handleProjectToggle(p.id)}
                           >
                             <span
                               className="w-2.5 h-2.5 rounded-sm flex-shrink-0"
-                              style={{ backgroundColor: isSelected ? color : "transparent", border: `1.5px solid ${isSelected ? color : "#d1d5db"}` }}
+                              style={{ backgroundColor: isSelected ? color : "transparent", border: `1.5px solid ${isSelected ? color : "var(--db-border)"}` }}
                             />
                             <span className="truncate" style={{ color: 'var(--db-text)' }}>{p.name || p.intent || `#${p.id}`}</span>
                             {p.actionCount != null && (
@@ -2403,7 +2403,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                 className={combineClassNames(
                   "rounded-md p-1.5 transition",
                   showAdminTools
-                    ? "bg-amber-100 text-amber-700"
+                    ? "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]"
                     : ""
                 )}
                 style={showAdminTools ? undefined : { color: 'var(--db-text-dim)' }}
@@ -2422,13 +2422,13 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
 
             {/* Admin toolbox — visible only when toggled via Shift-click */}
             {showAdminTools && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5">
-                <span className="text-xs font-medium text-amber-700">Admin:</span>
+              <div className="flex items-center gap-2 rounded-lg border border-[var(--db-accent-gold)] bg-[var(--db-badge-gold-bg)] px-3 py-1.5">
+                <span className="text-xs font-medium text-[var(--db-badge-gold-text)]">Admin:</span>
                 <button
                   type="button"
                   onClick={handleSetBaseline}
                   disabled={ganttData.tasks.length === 0}
-                  className="rounded-md bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-200 disabled:opacity-50"
+                  className="rounded-md bg-[var(--db-badge-gold-bg)] px-2 py-1 text-xs font-medium text-[var(--db-badge-gold-text)] transition hover:opacity-80 disabled:opacity-50"
                   title="Save current start dates as baseline for slippage comparison"
                 >
                   Set Baseline
@@ -2462,7 +2462,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                           alert("Failed to save: " + (e?.message || e));
                         });
                       }}
-                      className="rounded-md bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-200"
+                      className="rounded-md bg-[var(--db-badge-gold-bg)] px-2 py-1 text-xs font-medium text-[var(--db-badge-gold-text)] transition hover:opacity-80"
                       title="Pin current settings as this project's default view"
                     >
                       Set Default View
@@ -2487,7 +2487,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                           setProjectMetadata({ ...meta });
                         }).catch((e: any) => console.warn("[Gantt] Failed to save sprint config:", e));
                       }}
-                      className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800"
+                      className="rounded-md border border-[var(--db-accent-gold)] bg-[var(--db-badge-gold-bg)] px-2 py-1 text-xs text-[var(--db-badge-gold-text)]"
                       title="Set sprint boundary day — shows dashed vertical lines"
                     >
                       <option value="">No Sprints</option>
@@ -2507,12 +2507,12 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
           
           {/* Error display */}
           {error && (
-            <div className="mx-6 mt-4 flex shrink-0 items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <div className="mx-6 mt-4 flex shrink-0 items-center justify-between rounded-lg border border-[var(--db-accent-red)] bg-[var(--db-badge-red-bg)] px-4 py-3 text-sm text-[var(--db-badge-red-text)]">
               <span>{error}</span>
               <button
                 type="button"
                 onClick={() => refetchAll()}
-                className="rounded-md border border-rose-300 px-3 py-1 text-xs font-semibold transition hover:bg-rose-100"
+                className="rounded-md border border-[var(--db-accent-red)] px-3 py-1 text-xs font-semibold transition hover:bg-[var(--db-badge-red-bg)]"
               >
                 Retry
               </button>
@@ -2549,7 +2549,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
             ) : isLoading && ganttData.tasks.length === 0 ? (
               <div className="flex h-full items-center justify-center">
                 <div className="text-center">
-                  <div className="mb-4 h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600 mx-auto" />
+                  <div className="mb-4 h-8 w-8 animate-spin rounded-full border-4 border-[var(--db-border)] border-t-[var(--db-accent)] mx-auto" />
                   <p className="text-sm" style={{ color: 'var(--db-text-muted)' }}>Loading tasks...</p>
                 </div>
               </div>
@@ -2617,7 +2617,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                   <>
                   {/* Drag handle — tall enough to grab at any zoom */}
                   <div
-                    className="h-3 cursor-row-resize hover:bg-indigo-300 flex-shrink-0 transition-colors"
+                    className="h-3 cursor-row-resize hover:bg-[var(--db-resize-handle)] flex-shrink-0 transition-colors"
                     style={{ background: 'var(--db-border)' }}
                     onMouseDown={(e) => {
                       e.preventDefault();

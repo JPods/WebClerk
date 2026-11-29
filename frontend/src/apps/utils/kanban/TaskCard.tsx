@@ -16,10 +16,10 @@ export interface MoveToProjectOption {
 }
 
 const priorityStyles: Record<TaskPriority, string> = {
-  low: "bg-emerald-100 text-emerald-700",
-  medium: "bg-amber-100 text-amber-700",
-  high: "bg-orange-100 text-orange-700",
-  critical: "bg-rose-100 text-rose-700",
+  low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
+  medium: "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]",
+  high: "db-tint-orange",
+  critical: "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]",
 };
 
 const priorityLabel: Record<TaskPriority, string> = {
@@ -117,7 +117,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
         {
           // Hide the original card while dragging so only the drag preview shows
           "opacity-0": isDragging,
-          "ring-2 ring-indigo-400": isOver && canDrop,
+          "ring-2 ring-[var(--db-accent)]": isOver && canDrop,
         }
       )}
       style={{ background: 'var(--db-surface-alt)' }}
@@ -135,7 +135,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
               {task.project_name && (
                 <div ref={moveRef} style={{ position: "relative", display: "inline-block" }}>
                   <p
-                    className="db-font-xs rounded-full bg-indigo-100 px-2.5 py-0.5 text-indigo-700"
+                    className="db-font-xs rounded-full bg-[var(--db-badge-blue-bg)] px-2.5 py-0.5 text-[var(--db-accent)]"
                     style={{ cursor: moveToOptions?.length ? "pointer" : "default" }}
                     onClick={(e) => {
                       if (!moveToOptions?.length) return;
@@ -150,9 +150,9 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
                     <div style={{
                       position: "absolute", top: "100%", left: 0, zIndex: 9999,
                       minWidth: 220, maxHeight: 300, overflowY: "auto",
-                      background: "var(--color-gray-800, #1e293b)",
-                      border: "1px solid var(--color-gray-600, #475569)",
-                      borderRadius: 6, boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+                      background: "var(--db-surface)",
+                      border: "1px solid var(--db-border)",
+                      borderRadius: 6, boxShadow: "0 8px 24px var(--db-overlay)",
                       marginTop: 2, padding: "4px 0",
                     }}>
                       {(() => {
@@ -167,15 +167,15 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
                         };
                         return Object.entries(groups).map(([group, opts], gi) => (
                           <div key={group}>
-                            {gi > 0 && <div style={{ height: 1, background: "#374151", margin: "3px 8px" }} />}
-                            <div style={{ padding: "4px 10px 2px", fontSize: 'calc(var(--wc-font-size, 13px) - 4px)', fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#9ca3af" }}>
+                            {gi > 0 && <div style={{ height: 1, background: "var(--db-border-light)", margin: "3px 8px" }} />}
+                            <div style={{ padding: "4px 10px 2px", fontSize: 'calc(var(--wc-font-size, 13px) - 4px)', fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--db-text-dim)" }}>
                               {groupLabels[group] ?? group}
                             </div>
                             {opts.map((opt) => (
                               <div
                                 key={opt.id}
-                                style={{ padding: "4px 10px", fontSize: 'calc(var(--wc-font-size, 13px) - 2px)', cursor: "pointer", color: "#d1d5db", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                                onMouseEnter={(e) => (e.currentTarget.style.background = "#334155")}
+                                style={{ padding: "4px 10px", fontSize: 'calc(var(--wc-font-size, 13px) - 2px)', cursor: "pointer", color: "var(--db-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--db-row-hover)")}
                                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                                 onClick={(e) => { e.stopPropagation(); handleMove(opt); }}
                               >
@@ -229,7 +229,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
 
         {/* Duration display */}
         {(task.duration != null || (task.dt_start && task.dt_deadline)) && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2 py-1 db-font-xs font-medium text-purple-600">
+          <span className="inline-flex items-center gap-1 rounded-full db-tint-purple px-2 py-1 db-font-xs font-medium ">
             <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
@@ -252,8 +252,8 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
           </span>
         )}
         {progressLabel && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-1 db-font-xs font-semibold text-indigo-600">
-            <span className="h-2 w-2 rounded-full bg-indigo-400" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--db-badge-blue-bg)] px-2 py-1 db-font-xs font-semibold text-[var(--db-accent)]">
+            <span className="h-2 w-2 rounded-full bg-[var(--db-accent)]" />
             {progressLabel}
           </span>
         )}

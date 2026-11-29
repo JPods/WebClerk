@@ -282,20 +282,20 @@ export const GanttProjectSelector: React.FC<GanttProjectSelectorProps> = ({
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           disabled={disabled || isLoading}
-          className="w-full rounded-lg px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="w-full rounded-lg px-3 py-1.5 text-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] disabled:cursor-not-allowed disabled:opacity-50"
           style={{ border: '1px solid var(--db-border)', background: 'var(--db-surface-alt)', color: 'var(--db-text)', '--tw-placeholder-opacity': 1 } as React.CSSProperties}
         />
       </div>
 
       {/* Action buttons — minimal style matching DataBrowser toolbars */}
-      <div className="flex items-center gap-1 px-3 py-1" style={{ fontSize: 'inherit', color: '#9cdcfe', borderBottom: '1px solid var(--db-border)' }}>
+      <div className="flex items-center gap-1 px-3 py-1" style={{ fontSize: 'inherit', color: 'var(--db-accent)', borderBottom: '1px solid var(--db-border)' }}>
         <button type="button" onClick={handleSelectAll}
           disabled={disabled || isLoading || filteredProjects.length === 0}
-          style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.4 : 1, fontSize: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', color: '#9cdcfe' }}
+          style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.4 : 1, fontSize: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', color: 'var(--db-accent)' }}
         >📋 {allFilteredSelected ? "Deselect" : "Select All"}</button>
         <button type="button" onClick={handleClear}
           disabled={disabled || isLoading || selectedIds.length === 0}
-          style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: disabled ? 'default' : 'pointer', opacity: (disabled || selectedIds.length === 0) ? 0.4 : 1, fontSize: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', color: '#9cdcfe' }}
+          style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: disabled ? 'default' : 'pointer', opacity: (disabled || selectedIds.length === 0) ? 0.4 : 1, fontSize: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', color: 'var(--db-accent)' }}
         >✕ Clear</button>
         {hasHierarchy && (
           <button type="button"
@@ -305,7 +305,7 @@ export const GanttProjectSelector: React.FC<GanttProjectSelectorProps> = ({
               setUI('gantt.show_all_levels', next);
             }}
             disabled={disabled || isLoading}
-            style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.4 : 1, fontSize: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', color: '#9cdcfe' }}
+            style={{ padding: '4px 8px', border: '1px solid transparent', borderRadius: 4, background: 'transparent', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.4 : 1, fontSize: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', color: 'var(--db-accent)' }}
           >{showAllLevels ? "▴ Top Only" : "▾ Sub-Projects"}</button>
         )}
       </div>
@@ -314,7 +314,7 @@ export const GanttProjectSelector: React.FC<GanttProjectSelectorProps> = ({
       <div className="flex-1 overflow-y-auto">
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--db-border)] border-t-[var(--db-accent)]" />
           </div>
         ) : filteredProjects.length === 0 ? (
           <div className="px-4 py-8 text-center text-sm" style={{ color: 'var(--db-text-muted)' }}>

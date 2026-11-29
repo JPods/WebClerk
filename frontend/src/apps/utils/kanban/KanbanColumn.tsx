@@ -54,7 +54,7 @@ const KanbanColumnComponent: React.FC<KanbanColumnProps> = ({ column, tasks, onD
       className={clsx(
         "flex h-full min-h-[420px] w-full flex-col rounded-3xl p-4 shadow-sm transition",
         {
-          "ring-2 ring-indigo-400/70": isOver && canDrop,
+          "ring-2 ring-[var(--db-accent)]": isOver && canDrop,
         },
         className
       )}
@@ -66,14 +66,14 @@ const KanbanColumnComponent: React.FC<KanbanColumnProps> = ({ column, tasks, onD
           <p className="db-font-xs" style={{ color: 'var(--db-text-dim)' }}>
             {tasks.length} task{tasks.length === 1 ? "" : "s"}
             {typeof column.wip_limit === "number" && (
-              <span className="ml-2 inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 db-font-xs font-semibold text-amber-600">
+              <span className="ml-2 inline-flex items-center rounded-full bg-[var(--db-badge-gold-bg)] px-2 py-0.5 db-font-xs font-semibold text-[var(--db-badge-gold-text)]">
                 WIP {tasks.length}/{column.wip_limit}
               </span>
             )}
           </p>
         </div>
         <div className="flex items-center gap-2 db-font-xs" style={{ color: 'var(--db-text-dim)' }}>
-          <span className="inline-flex h-2 w-2 rounded-full bg-indigo-400" />
+          <span className="inline-flex h-2 w-2 rounded-full bg-[var(--db-accent)]" />
           {progress}% avg. percent_complete
         </div>
       </header>

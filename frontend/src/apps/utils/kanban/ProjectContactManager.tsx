@@ -212,7 +212,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[var(--db-overlay)] p-4">
       <div className="relative w-full max-w-2xl rounded-2xl shadow-xl" style={{ background: 'var(--db-surface)' }}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid var(--db-border)' }}>
@@ -239,7 +239,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
         {/* Body */}
         <div className="max-h-[60vh] overflow-y-auto px-6 py-4">
           {saveError && (
-            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 db-font-sm text-rose-700">
+            <div className="mb-4 rounded-lg border border-[var(--db-accent-red)] bg-[var(--db-badge-red-bg)] px-4 py-3 db-font-sm text-[var(--db-badge-red-text)]">
               {saveError}
             </div>
           )}
@@ -281,8 +281,8 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
                       </select>
                     ) : (
                       <span className={`rounded-full px-2 py-0.5 db-font-xs font-medium ${
-                        contact.authority === 'read_write' ? 'bg-blue-100 text-blue-700' :
-                        contact.authority === 'add_to_comment' ? 'bg-green-100 text-green-700' :
+                        contact.authority === 'read_write' ? 'bg-[var(--db-badge-blue-bg)] text-[var(--db-badge-blue-text)]' :
+                        contact.authority === 'add_to_comment' ? 'bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]' :
                         ''
                       }`} style={contact.authority !== 'read_write' && contact.authority !== 'add_to_comment' ? { background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' } : undefined}>
                         {AUTHORITY_OPTIONS.find(o => o.value === contact.authority)?.label || 'View'}
@@ -292,7 +292,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRemoveContact(contact.id)}
-                        className="rounded p-1 transition hover:bg-rose-100 hover:text-rose-600"
+                        className="rounded p-1 transition hover:bg-[var(--db-badge-red-bg)] hover:text-[var(--db-badge-red-text)]"
                         style={{ color: 'var(--db-text-dim)' }}
                         title="Remove contact"
                       >
@@ -321,12 +321,12 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
                   placeholder="Search contacts by name or email..."
                   value={searchQuery}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg px-4 py-2 db-font-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/50 db-input"
+                  className="w-full rounded-lg px-4 py-2 db-font-sm focus:border-[var(--db-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--db-accent)] db-input"
                 />
               </div>
 
               {availableError && (
-                <p className="mb-3 db-font-sm text-rose-600">
+                <p className="mb-3 db-font-sm text-[var(--db-badge-red-text)]">
                   {availableError}
                 </p>
               )}
@@ -365,7 +365,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddContact(contact)}
-                        className="rounded p-1 transition hover:bg-emerald-100 hover:text-emerald-600"
+                        className="rounded p-1 transition hover:bg-[var(--db-badge-green-bg)] hover:text-[var(--db-badge-green-text)]"
                         style={{ color: 'var(--db-text-dim)' }}
                         title="Add contact"
                       >
@@ -387,7 +387,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
 
           {/* Read-only notice for non-editors */}
           {!canEdit && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 db-font-sm text-amber-700">
+            <div className="rounded-lg border border-[var(--db-accent-gold)] bg-[var(--db-badge-gold-bg)] px-4 py-3 db-font-sm text-[var(--db-badge-gold-text)]">
               <p>
                 <strong>View Only:</strong> Your role does not permit editing project contacts.
                 Contact an administrator or project manager to make changes.
@@ -411,7 +411,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
               type="button"
               onClick={handleSave}
               disabled={isSaving || !hasChanges}
-              className="rounded-lg bg-indigo-600 px-4 py-2 db-font-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-[var(--db-btn-primary)] px-4 py-2 db-font-sm font-semibold text-white transition hover:bg-[var(--db-btn-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isSaving ? "Saving..." : "Save Changes"}
             </button>

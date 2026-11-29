@@ -185,6 +185,17 @@ layer(base);
    sets the same value. */
 :root { --db-font-size: var(--wc-font-size, 13px); }
 
+/* Tints the theme has no badge pair for. Kanban and gantt chips use them; every other chip reads
+   --db-badge-*-bg and --db-badge-*-text from theme.css, so all follow light and dark. */
+.db-tint-orange {
+  color: color-mix(in srgb, var(--db-accent-gold) 55%, var(--db-accent-red));
+  background: color-mix(in srgb, var(--db-accent-gold) 12%, color-mix(in srgb, var(--db-accent-red) 10%, transparent));
+}
+.db-tint-purple {
+  color: var(--db-accent-purple);
+  background: color-mix(in srgb, var(--db-accent-purple) 16%, transparent);
+}
+
 :root[data-theme="dark"], :root.dark {
   --wc-bg: var(--db-bg);
   --wc-surface: var(--db-surface);

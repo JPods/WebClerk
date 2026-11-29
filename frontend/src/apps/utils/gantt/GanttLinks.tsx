@@ -163,7 +163,7 @@ export const GanttLinks: FC<GanttLinksProps> = ({
             markerHeight="8"
             orient="auto-start-reverse"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280" />
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--db-text-dim)" />
           </marker>
           <marker
             id="gantt-arrow-critical"
@@ -174,7 +174,7 @@ export const GanttLinks: FC<GanttLinksProps> = ({
             markerHeight="8"
             orient="auto-start-reverse"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626" />
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--db-accent-red)" />
           </marker>
         </defs>
 
@@ -183,7 +183,7 @@ export const GanttLinks: FC<GanttLinksProps> = ({
             key={String(p.id)}
             d={p.d}
             fill="none"
-            stroke={p.isCritical ? "#dc2626" : "#9ca3af"}
+            stroke={p.isCritical ? "var(--db-accent-red)" : "var(--db-text-dim)"}
             strokeWidth={p.isCritical ? 2 : 1.5}
             strokeDasharray={p.isCritical ? undefined : "none"}
             markerEnd={`url(#${p.isCritical ? "gantt-arrow-critical" : "gantt-arrow"})`}
@@ -205,7 +205,7 @@ export const GanttLinks: FC<GanttLinksProps> = ({
             style={{ left: contextMenu.x, top: contextMenu.y, background: 'var(--db-surface)', border: '1px solid var(--db-border)' }}
           >
             <button
-              className="w-full text-left px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
+              className="w-full text-left px-3 py-1.5 text-sm text-[var(--db-badge-red-text)] hover:bg-[var(--db-badge-red-bg)]"
               onClick={handleDeleteClick}
             >
               Delete Link

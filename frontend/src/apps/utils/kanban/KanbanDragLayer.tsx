@@ -58,7 +58,7 @@ interface KanbanDragLayerProps {
   return (
     <div style={layerStyles}>
         <div style={getItemStyles(sourceOffset)}>
-        <div className="w-72 rounded-xl border border-indigo-200 p-4 shadow-2xl ring-2 ring-indigo-200/80 backdrop-blur" style={{ background: 'var(--db-surface)' }}>
+        <div className="w-72 rounded-xl border border-[var(--db-border)] p-4 shadow-2xl ring-2 ring-[var(--db-border)] backdrop-blur" style={{ background: 'var(--db-surface)' }}>
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
               <p className="db-font-sm font-semibold" style={{ color: 'var(--db-text)' }}>{task.title}</p>
@@ -71,10 +71,10 @@ interface KanbanDragLayerProps {
                 className={clsx(
                   "inline-flex rounded-full px-2.5 py-1 db-font-xs font-semibold",
                   {
-                    "bg-emerald-100 text-emerald-700": task.priority === "low",
-                    "bg-amber-100 text-amber-700": task.priority === "medium",
-                    "bg-orange-100 text-orange-700": task.priority === "high",
-                    "bg-rose-100 text-rose-700": task.priority === "critical",
+                    "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]": task.priority === "low",
+                    "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]": task.priority === "medium",
+                    "db-tint-orange": task.priority === "high",
+                    "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]": task.priority === "critical",
                   }
                 )}
               >
@@ -84,8 +84,8 @@ interface KanbanDragLayerProps {
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2 db-font-xs" style={{ color: 'var(--db-text-muted)' }}>
             {typeof task.percent_complete === "number" && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-1 font-semibold text-indigo-600">
-                <span className="h-2 w-2 rounded-full bg-indigo-400" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--db-badge-blue-bg)] px-2 py-1 font-semibold text-[var(--db-accent)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--db-accent)]" />
                 {Math.round(Math.max(0, Math.min(100, task.percent_complete)))}%
               </span>
             )}

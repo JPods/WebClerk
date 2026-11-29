@@ -339,7 +339,7 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
         {sprintLines.map((x, i) => (
           <div
             key={`sprint-${i}`}
-            className="absolute top-0 bottom-0 border-l-2 border-dashed border-blue-300"
+            className="absolute top-0 bottom-0 border-l-2 border-dashed border-[var(--db-accent)]"
             style={{ left: x }}
           />
         ))}
@@ -350,8 +350,8 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
             className="absolute top-0 bottom-0 z-[5]"
             style={{ left: todayX }}
           >
-            <div className="w-0.5 h-full bg-red-500" />
-            <div className="absolute -top-5 -left-3 text-[10px] font-bold text-red-500 select-none">
+            <div className="w-0.5 h-full bg-[var(--db-accent-red)]" />
+            <div className="absolute -top-5 -left-3 text-[10px] font-bold text-[var(--db-badge-red-text)] select-none">
               Today
             </div>
           </div>
@@ -369,9 +369,9 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
                 top: task.$y + 2,
                 width: task.$w,
                 height: task.$h,
-                backgroundColor: colors?.bg || "#dbeafe",
-                borderLeft: `3px solid ${colors?.border || "#3b82f6"}`,
-                color: colors?.text || "#111827",
+                backgroundColor: colors?.bg || "var(--db-badge-blue-bg)",
+                borderLeft: `3px solid ${colors?.border || "var(--db-accent)"}`,
+                color: colors?.text || "var(--db-text)",
                 cursor: onUpdateTask ? "grab" : "pointer",
                 minWidth: 4,
               }}
