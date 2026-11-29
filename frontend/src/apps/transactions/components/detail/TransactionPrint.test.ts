@@ -23,3 +23,26 @@ describe("a customer's currency reaches its quote's print", () => {
     expect(formatValue(1296.23, 'number', SHIPPED_FORMATTING)).toBe('1,296.23');
   });
 });
+
+describe('the print page shows record text as text (security audit H6, 2026-11-29)', () => {
+  const evil = '<img src=x onerror="alert(1)">';
+  const hostile = {
+    ida: `Q-1${evil}`, status: evil, company: evil, terms: evil, conditions_description: evil,
+    comments: { public: evil }, customer_name: evil,
+    totals: { amount: 1, total: 1 },
+    lines: [{ item: { ida_item: evil, description: evil }, quantity: { active: evil, remaining: evil },
+              price: { unit: 1 }, totals: { amount: 1 } }],
+  };
+  const layout: any = { sections: [{ type: 'header', columns: [{ title: evil, fields: [{ field: 'customer_name', label: evil }] }] }] };
+  const co = { name: evil, address: { street1: evil, city: evil }, phone: evil };
+
+  it('a description holding <img onerror> comes out as text, never as an element', () => {
+    const html = renderPrintHtml(hostile, co, { invoice_comment: evil }, 'quote', layout, evil);
+    expect(html).not.toMatch(/<img src=x/i);
+    expect(html).not.toContain('onerror="');
+    expect(html).toContain('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
+    // The page's own markup is still markup.
+    expect(html).toContain('<table>');
+    expect(html).toContain('<img src="/images/logo/webclerk.png"');
+  });
+});

@@ -5,11 +5,16 @@ import { formatDt } from '@/utils/fieldFormatters';
 import { formatCurrency } from '@/utils/stringUtils';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
+import { esc } from '@/components/print/UniversalPrint';
 
 /**
  * Open a print-ready window rendering any transaction as clean HTML.
  * Reads column titles, field labels, and sell/exec family from the layout JSON.
  * Same data, same layout, purpose-built for output.
+ *
+ * Every value from a record, the company or the layout goes through esc(): the page is written
+ * into a window of the app's own origin, so text printed as HTML ran as whoever printed it
+ * (security audit H6, 2026-11-29).
  */
 export async function openPrintWindow(
   data: any,
@@ -94,9 +99,9 @@ export function renderPrintHtml(
     const fields = (col.fields || []).map((f: any) => {
       const val = getFieldValue(f.field);
       if (!val && !f.label) return '';
-      return `<div class="row"><span class="lbl">${f.label || f.field}</span><span>${val || ''}</span></div>`;
+      return `<div class="row"><span class="lbl">${esc(f.label || f.field)}</span><span>${esc(val)}</span></div>`;
     }).join('');
-    return `<div><h3>${col.title}</h3>${fields}</div>`;
+    return `<div><h3>${esc(col.title)}</h3>${fields}</div>`;
   };
 
   const headerHtml = columns.map(renderColumn).join('');
@@ -111,12 +116,12 @@ export function renderPrintHtml(
     const unitVal = isSellSide ? (price.unit ?? 0) : (cost.unit ?? 0);
     const extVal = l.totals?.amount ?? 0;
     return `<tr>
-      <td>${item.ida_item || ''}</td>
-      <td style="text-align:right">${qty.active ?? ''}</td>
-      <td style="text-align:right;font-style:italic">${qty.remaining ?? ''}</td>
-      <td>${item.description || ''}</td>
-      <td style="text-align:right">${unitVal ? number(unitVal, fmt, 2) : ''}</td>
-      <td style="text-align:right;font-style:italic">${extVal ? number(extVal, fmt) : ''}</td>
+      <td>${esc(item.ida_item)}</td>
+      <td style="text-align:right">${esc(qty.active)}</td>
+      <td style="text-align:right;font-style:italic">${esc(qty.remaining)}</td>
+      <td>${esc(item.description)}</td>
+      <td style="text-align:right">${unitVal ? esc(number(unitVal, fmt, 2)) : ''}</td>
+      <td style="text-align:right;font-style:italic">${extVal ? esc(number(extVal, fmt)) : ''}</td>
     </tr>`;
   }).join('');
 
@@ -129,7 +134,7 @@ export function renderPrintHtml(
 
   const printName = `${modelName.toUpperCase()}_${d.ida}_${(d.company || '').replace(/\s+/g, '_')}`;
 
-  return `<!DOCTYPE html><html><head><title>${printName}</title>
+  return `<!DOCTYPE html><html><head><title>${esc(printName)}</title>
     <style>body{font-family:-apple-system,system-ui,sans-serif;font-size:12px;color:#1a1a1a;margin:0.5in;line-height:1.4}
     table{width:100%;border-collapse:collapse}th,td{padding:4px 8px;border-bottom:1px solid #e2e8f0}
     th{text-align:left;font-size:11px;color:#64748b;border-bottom:2px solid #cbd5e1}
@@ -145,18 +150,18 @@ export function renderPrintHtml(
     .terms{margin-top:16px;padding-top:8px;border-top:1px solid #e2e8f0;font-size:10px;color:#64748b}
     @media print{@page{margin:0.5in;size:letter}}</style></head><body>
     <div class="top"><div><img src="/images/logo/webclerk.png" alt="" style="height:36px;margin-bottom:4px">
-    <div class="co">${co?.name || co?.legal_name || 'Company'}</div>
-    <div class="co-addr">${co?.address?.street1 || ''}${co?.address?.street2 ? ', ' + co.address.street2 : ''}</div>
-    <div class="co-addr">${[co?.address?.city, co?.address?.state, co?.address?.zip].filter(Boolean).join(', ')}</div>
-    <div class="co-addr">${[co?.phone, co?.email, co?.website].filter(Boolean).join(' · ')}</div></div>
-    <div><div class="doc-type">${modelName.toUpperCase()}</div><div class="doc-id">${d.ida}</div><div style="font-size:11px;color:#64748b">${d.status}</div></div></div>
+    <div class="co">${esc(co?.name || co?.legal_name || 'Company')}</div>
+    <div class="co-addr">${esc(co?.address?.street1)}${co?.address?.street2 ? ', ' + esc(co.address.street2) : ''}</div>
+    <div class="co-addr">${esc([co?.address?.city, co?.address?.state, co?.address?.zip].filter(Boolean).join(', '))}</div>
+    <div class="co-addr">${esc([co?.phone, co?.email, co?.website].filter(Boolean).join(' · '))}</div></div>
+    <div><div class="doc-type">${esc(modelName.toUpperCase())}</div><div class="doc-id">${esc(d.ida)}</div><div style="font-size:11px;color:#64748b">${esc(d.status)}</div></div></div>
     <div class="hdr">${headerHtml}</div>
-    <table><thead><tr><th>item</th><th style="text-align:right">qty</th><th style="text-align:right;font-style:italic">remain</th><th>description</th><th style="text-align:right">${priceLabel}</th><th style="text-align:right;font-style:italic">extended</th></tr></thead>
+    <table><thead><tr><th>item</th><th style="text-align:right">qty</th><th style="text-align:right;font-style:italic">remain</th><th>description</th><th style="text-align:right">${esc(priceLabel)}</th><th style="text-align:right;font-style:italic">extended</th></tr></thead>
     <tbody>${lineRows}</tbody>
-    <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${totalQty}</td><td></td><td></td><td></td><td style="text-align:right">${number(totalExt, fmt)}</td></tr></tfoot></table>
-    <div class="footer"><span>tax: ${formatCurrency(totals.tax ?? 0, fmt)}</span><span>ship: ${formatCurrency(totals.shipping ?? 0, fmt)}</span><span>|</span><span class="total">total: ${formatCurrency(totals.total ?? totalExt, fmt)}</span></div>
-    ${d.comments?.public ? `<div class="terms"><strong>Notes:</strong> ${d.comments.public}</div>` : ''}
-    ${d.conditions_description ? `<div class="terms"><strong>Conditions:</strong> <em>${d.conditions_description}</em><br>${conditionsText}</div>` : ''}
-    ${d.terms || documentText?.invoice_comment ? `<div class="terms">${d.terms ? '<strong>Terms:</strong> ' + d.terms : ''}${documentText?.invoice_comment ? '<br>' + documentText.invoice_comment : ''}</div>` : ''}
+    <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${esc(totalQty)}</td><td></td><td></td><td></td><td style="text-align:right">${esc(number(totalExt, fmt))}</td></tr></tfoot></table>
+    <div class="footer"><span>tax: ${esc(formatCurrency(totals.tax ?? 0, fmt))}</span><span>ship: ${esc(formatCurrency(totals.shipping ?? 0, fmt))}</span><span>|</span><span class="total">total: ${esc(formatCurrency(totals.total ?? totalExt, fmt))}</span></div>
+    ${d.comments?.public ? `<div class="terms"><strong>Notes:</strong> ${esc(d.comments.public)}</div>` : ''}
+    ${d.conditions_description ? `<div class="terms"><strong>Conditions:</strong> <em>${esc(d.conditions_description)}</em><br>${esc(conditionsText)}</div>` : ''}
+    ${d.terms || documentText?.invoice_comment ? `<div class="terms">${d.terms ? '<strong>Terms:</strong> ' + esc(d.terms) : ''}${documentText?.invoice_comment ? '<br>' + esc(documentText.invoice_comment) : ''}</div>` : ''}
     </body></html>`;
 }

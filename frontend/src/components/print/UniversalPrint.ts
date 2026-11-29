@@ -82,8 +82,12 @@ function resolveField(data: any, field: PrintField): string {
 // HTML helpers
 // ---------------------------------------------------------------------------
 
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Record text as HTML text: every value a print page interpolates goes through this (one
+ *  escaper for both print renderers; security audit H6, 2026-11-29). null/undefined print empty. */
+export function esc(s: unknown): string {
+  if (s == null) return '';
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function styleAttr(field: PrintField): string {
