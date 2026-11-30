@@ -52,7 +52,7 @@ CLOSES = {'quote': ('complete', 'canceled'), 'order': ('canceled',), 'purchase':
 
 
 def close(ctx) -> Dict[str, Any]:
-    """Close the document and release what it still commits; {reason, status?}.
+    """Close the document and release what it still commits; {reason, status}, both required.
 
     close_transaction, the one door a commitment leaves through. An order closes only to canceled
     (completing an order is order~complete, with its alerts); quote, purchase and workorder close to
@@ -66,7 +66,14 @@ def close(ctx) -> Dict[str, Any]:
     model_key = ctx.obj._meta.model_name
     allowed = CLOSES[model_key]
     data = ctx.data or {}
-    status = data.get('status') or allowed[0]
+    status = data.get('status')
+    if not status:
+        # No default: an order is not canceled, nor a purchase completed, by leaving a word out
+        # (the lead, 2026-11-29). Before, _manage close_transaction defaulted to 'complete'.
+        way = ' To complete an order use order~complete.' if model_key == 'order' else ''
+        raise Refused(409, 'close_status_required',
+                      f'Say how the {model_key} closes: "status" is {" or ".join(chr(34) + x + chr(34) for x in allowed)}.{way}',
+                      {'statuses': list(allowed)})
     if status not in allowed:
         if model_key == 'order' and status == 'complete':
             raise Refused(409, 'complete_with_order_complete',

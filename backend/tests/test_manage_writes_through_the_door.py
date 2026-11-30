@@ -81,7 +81,8 @@ def test_who_closed_it_is_the_login_not_the_client():
     _grant('order', 'sales', {'view': ['id', 'status'], 'edit': ['status'], 'scope': {}})
     order = _order(status='planned')
     response = _manage(_client('sales', 'real.person@example.com'), 'close_transaction',
-                       model_name='order', id=order.pk, reason='done', acted_by='someone.else@example.com')
+                       model_name='order', id=order.pk, reason='done', status='canceled',
+                       acted_by='someone.else@example.com')
     assert response.status_code == 200, response.content
     assert 'someone.else' not in str(Order.objects.get(pk=order.pk).__dict__)
     assert 'real.person@example.com' in str(Order.objects.get(pk=order.pk).__dict__)

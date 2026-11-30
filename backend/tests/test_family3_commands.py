@@ -132,3 +132,16 @@ def test_a_purchase_closes_complete_and_a_reason_is_required():
                        format='json').status_code == 200
     p.refresh_from_db()
     assert p.status == 'complete'
+
+
+
+@pytest.mark.parametrize('model', ['order', 'purchase'])
+def test_close_without_a_status_is_refused_never_a_default(order, model):
+    from apps.transactions.models import Purchase
+    record = order[0] if model == 'order' else Purchase.objects.create(security_level=1, status='released')
+    response = _client().post(f'/wcapi/{model}/{record.pk}/close/', {'reason': 'x'}, format='json')
+    assert response.status_code == 409 and 'close_status_required' in str(response.content)
+    if model == 'order':
+        assert 'order~complete' in response.json()['message']
+    record.refresh_from_db()
+    assert record.status == 'released'
