@@ -1,0 +1,109 @@
+"""<any>~clone: the copy made through the door as the person acting (the lead, 2026-11-29)."""
+from unittest import mock
+
+import pytest
+from rest_framework.test import APIClient
+
+from apps.core.models import Contact
+from apps.core.models.log import Log
+
+pytestmark = pytest.mark.django_db
+
+
+def _client(role='admin'):
+    user = Contact.objects.create(email=f'{role}-{Contact.objects.count()}@example.com', role=role)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+@pytest.fixture
+def order():
+    from apps.orgs.models import Customer
+    from apps.products.models import Item
+    from apps.transactions.models import Order, OrderLine
+    customer = Customer.objects.create(company='Clone Co')
+    item = Item.objects.create(name='Widget', ida='CL-1', quantity={'on_hand': 50, 'on_so': 0})
+    o = Order.objects.create(customer_id=customer.pk, security_level=1, status='complete', terms='N30')
+    OrderLine.objects.create(order=o, line_number=10, item={'item_id': item.pk, 'ida': 'CL-1'}, item_fk=item,
+                             quantity={'active': 3, 'is_complete': True},
+                             price={'unit': 10.0, 'precision': 2, 'is_fixed': True})
+    Order.objects.filter(pk=o.pk).update(dt_journaled=123)          # journalized after its lines
+    o.refresh_from_db()
+    item.refresh_from_db()
+    item.quantity = {**(item.quantity or {}), 'on_so': 0}
+    item.save()
+    return o, item
+
+
+def test_a_clone_is_a_fresh_document_with_its_lines_through_the_door(order):
+    o, item = order
+    from apps.core.services.behaviours import behaviour_for
+    cls = type(behaviour_for('order'))
+    with mock.patch.object(cls, 'before_clone', create=True) as before, \
+         mock.patch.object(cls, 'after_clone', create=True) as after:
+        response = _client().post(f'/wcapi/order/{o.pk}/clone/', {}, format='json')
+    assert response.status_code == 200, response.content
+    assert before.call_count == 1 and after.call_count == 1
+    result = response.json()['data']['result']
+    from apps.transactions.models import Order
+    copy = Order.objects.get(pk=result['clone_id'])
+    assert copy.pk != o.pk and copy.customer_id == o.customer_id and copy.terms == 'N30'
+    assert copy.status != 'complete' and copy.dt_journaled == 0 and not copy.parent_id
+    assert copy.refs['cloned_from'] == {'model': 'order', 'id': o.pk, 'ida': o.ida or ''}
+    [line] = list(copy.lines.all())
+    assert line.quantity['active'] == 3 and line.quantity['remaining'] == 3 and not line.quantity.get('is_complete')
+    assert line.price['unit'] == 10.0                                       # a fixed price is kept
+    item.refresh_from_db()
+    assert item.quantity['on_so'] == 3                                     # the new line commits, as a person's would
+    assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=copy.pk).exists()
+
+
+def test_what_the_role_may_not_write_is_named_not_copied(order):
+    from tests.test_order_commands import _grant
+    o, _item = order
+    _grant('order', 'sales', {'view': ['@all'], 'edit': ['customer_id', 'status', 'terms'],
+                              'scope': {}, 'create': True})
+    response = _client('sales').post(f'/wcapi/order/{o.pk}/clone/', {'include_children': False}, format='json')
+    assert response.status_code == 200, response.content
+    result = response.json()['data']['result']
+    from apps.transactions.models import Order
+    copy = Order.objects.get(pk=result['clone_id'])
+    assert copy.customer_id == o.customer_id and copy.terms == 'N30'
+    assert result['not_saved']                                             # named, not silent
+
+
+def test_a_clone_needs_the_create_right_and_leaves_nothing_when_refused(order):
+    from tests.test_order_commands import _grant
+    from apps.transactions.models import Order
+    o, _item = order
+    before = Order.objects.count()
+    _grant('order', 'support', {'view': ['@all'], 'edit': ['status'], 'scope': {}, 'create': False})
+    response = _client('support').post(f'/wcapi/order/{o.pk}/clone/', {}, format='json')
+    assert response.status_code == 403 and 'create_not_permitted' in str(response.content)
+    assert Order.objects.count() == before
+
+
+def test_an_action_clone_is_not_born_complete():
+    from apps.core.models.action import Action
+    a = Action.objects.create(purpose='general', status='complete', action={'en': 'Call back'}, security_level=1)
+    response = _client().post(f'/wcapi/action/{a.pk}/clone/', {}, format='json')
+    assert response.status_code == 200, response.content
+    copy = Action.objects.get(pk=response.json()['data']['result']['clone_id'])
+    from apps.core.services.record_clone import first_status
+    assert copy.action == {'en': 'Call back'} and copy.status != 'complete'
+    assert copy.status == (first_status('action') or copy.status)
+
+
+def test_a_copy_that_would_lack_a_required_value_is_refused_and_nothing_is_made(order):
+    from tests.test_order_commands import _grant
+    from apps.transactions.models import Order
+    from apps.core.services import record_clone
+    o, _item = order
+    before = Order.objects.count()
+    _grant('order', 'sales', {'view': ['@all'], 'edit': ['status', 'terms'], 'scope': {}, 'create': True})
+    with mock.patch.object(record_clone, '_required', return_value={'customer_id'}):
+        response = _client('sales').post(f'/wcapi/order/{o.pk}/clone/', {'include_children': False}, format='json')
+    assert response.status_code == 403 and 'clone_incomplete' in str(response.content)
+    assert 'customer_id' in response.json()['message']
+    assert Order.objects.count() == before                                 # the record `new` made is gone too

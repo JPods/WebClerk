@@ -95,12 +95,14 @@ def test_a_superuser_who_unlocks_the_journal_mark_may_change_it(django_user_mode
 
 def test_a_clone_of_a_journalized_invoice_is_not_journalized():
     """R11 / H5."""
-    from apps.core.services.record_clone import clone_record
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
     from apps.transactions.models import Invoice
     invoice, _ = _invoice_with_line()
     _journalize(invoice)
-    result = clone_record('invoice', invoice.pk, include_children=True)
-    assert 'error' not in result, result
+    admin = Contact.objects.create(email='clone-admin@example.com', role='admin')
+    result = run_command(Actor(user=admin, kind='user'), 'clone', 'invoice', invoice.pk, {'include_children': True})
     assert Invoice.objects.get(pk=result['clone_id']).dt_journaled == 0
 
 

@@ -693,12 +693,10 @@ DOOR_TARGETS = {
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
     "update_vendor_scorecard": [('vendor', 'vendor_id', True)],
     "create_draft_purchase": [('vendor', 'vendor_id', True)],
-    "clone_record": [(None, 'record_id', True)],
     # Every action moved must be one they may edit; the project only one they can see.
 }
 DOOR_CREATES = {
     "create_draft_purchase": 'purchase',
-    "clone_record": None,            # the model it clones
 }
 
 
@@ -973,7 +971,8 @@ _ACTION_DISPATCH = {
     "bulk_send": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['bulk_send']).bulk_send(p['template_id'], p['record_model'], p['record_ids']),
     "get_available_templates": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['get_available_templates']).get_available_templates(p.get('model_name')),
     # ── Clone / Duplicate ──
-    "clone_record": lambda p: __import__('apps.core.services.record_clone', fromlist=['clone_record']).clone_record(p['model_name'], p['record_id'], p.get('include_children', True), p.get('contact_id')),
+    "clone_record": lambda p: _door_command(p, 'clone', p['model_name'], p['record_id'],
+                                            {'include_children': p.get('include_children', True)}),
     # ── Inventory Pending (ONE PATH — Pending.try_apply on save) ──
     "get_pending_for_item": lambda p: list(
         __import__('apps.core.models', fromlist=['Pending']).Pending.objects.filter(

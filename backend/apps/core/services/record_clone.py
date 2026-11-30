@@ -1,25 +1,26 @@
-"""
-Clone Service — duplicate any record with its children.
+"""<any>~clone: a fresh copy of a record and its lines, made as the person acting would make it
+(the lead, 2026-11-29: "the partial copy. It is the person's own edit through the door").
 
-Creates a fresh copy with new id/ida, updated timestamps, and cleared
-applied actions. Lines are copied with fresh line numbers.
+    POST /wcapi/<model>/<id>/clone/  {include_children?: true}
 
-Usage:
-    clone_record('order', 42, include_children=True)
-    → creates a new order with all lines, fresh dates, status='planned'
+The copy is `new` on the model, then one save_record with the source's values and, for a
+document, its lines in the save's `lines` payload. The door decides what the person's role may
+write; anything it does not take is named in "Not saved". All in one transaction: a refused save
+leaves no empty record behind, and a copy that would lack a required value is refused with what
+is missing rather than saved half-made.
+
+What a copy does not take from its source: id, uuid, ida, dates, version, journal mark, parent
+link, totals (the save computes them), commission accrual, applied cash, and the system's own
+metadata. Its status is the model's first listed status. refs.cloned_from {model, id, ida} is
+written by the door. A sell document's lines are priced again by the customer (reprice.reprice_line);
+a line a person fixed keeps its price.
 """
 from __future__ import annotations
 
-import time
-from django.apps import apps as dj_apps
-from django.db import transaction
+import copy
+from typing import Any, Dict, List
 
-
-def _now_ms():
-    return int(time.time() * 1000)
-
-
-# Model → (line model name, FK field name on the line)
+#: Documents and their line model's foreign key to the header.
 CHILDREN_MAP = {
     'order': ('OrderLine', 'order'),
     'invoice': ('InvoiceLine', 'invoice'),
@@ -27,238 +28,197 @@ CHILDREN_MAP = {
     'purchase': ('PurchaseLine', 'purchase'),
     'workorder': ('WorkOrderLine', 'workorder'),
 }
-
-# Fields to reset on cloned records
-RESET_FIELDS = {
-    'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'version',
-    'dt_journaled', 'parent_id', 'parent_model',
+#: The models a clone is made of (each registers <model>~clone).
+CLONEABLE = tuple(CHILDREN_MAP) + ('action',)
+#: Never copied: identity, time, the journal, the parent, and what the save computes.
+SKIP_FIELDS = {
+    'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'version', 'dt_journaled', 'dt_approved',
+    'parent_id', 'parent_model', 'totals', 'total', 'balance', 'metadata', 'times_used', 'dt_last_used',
+    'status', 'search_vector', 'line_increment',
 }
-
-# Fields to clear (set to default) on cloned records
-CLEAR_ON_CLONE = {
-    'status': 'planned',
-    'dt_journaled': 0,
-}
+#: What a line copy carries: what a person enters on a line. The rest (physical, dimensions,
+#: totals) the line derives from its item and its document, as a new line does.
+LINE_COPY = ('item', 'item_fk_id', 'quantity', 'price', 'cost', 'tax', 'line_type', 'price_level',
+             'line_number', 'refs', 'assigned_to_id')
 
 
-def clone_record(model_name: str, record_id: int, include_children: bool = True, contact_id: int = None) -> dict:
-    """Clone a record and optionally its child lines.
+def first_status(model_key: str):
+    """The model's first listed status, in the definition's order; None if it lists none."""
+    from apps.core.models import Setting
+    s = Setting.objects.filter(purpose='wc:model', parent_model=model_key).first()
+    options = (((s.config or {}).get('selectlists') or {}).get('status') or []) if s else []
+    for o in options:
+        value = o.get('value') if isinstance(o, dict) else o
+        if value and value != 'delete':
+            return value
+    return None
 
-    Creates a fresh copy with:
-    - New id, uuid, ida (auto-generated on save)
-    - Current timestamps
-    - Status reset to 'planned'
-    - Balance reset to 0
-    - dt_journaled = 0 (a clone is never born journalized)
-    - parent_id/parent_model cleared
-    - Commission accrual reset (accrued=False)
-    - Lines copied with fresh ids and line numbers
 
-    Args:
-        model_name: 'order', 'invoice', 'quote', 'purchase', 'workorder', or any model
-        record_id: PK of the record to clone
-        include_children: if True, also clone child lines
-        contact_id: who initiated the clone (for audit)
+def _values(record, skip) -> Dict[str, Any]:
+    out = {}
+    for field in record._meta.concrete_fields:
+        name = field.attname if getattr(field, 'many_to_one', False) else field.name
+        if field.name in skip or name in skip or field.primary_key:
+            continue
+        value = getattr(record, name, None)
+        if value in (None, '', [], {}):
+            continue
+        out[name] = copy.deepcopy(value)
+    return out
 
-    Returns: {clone_id, clone_ida, model_name, lines_cloned, source_id}
-    """
-    # Resolve the model
-    model_map = {
-        'order': ('transactions', 'Order'),
-        'invoice': ('transactions', 'Invoice'),
-        'quote': ('transactions', 'Quote'),
-        'purchase': ('transactions', 'Purchase'),
-        'workorder': ('transactions', 'WorkOrder'),
-        'item': ('products', 'Item'),
-        'customer': ('orgs', 'OrgBase'),
-        'contact': ('core', 'Contact'),
-        'action': ('core', 'Action'),
-    }
 
-    if model_name in model_map:
-        app, model = model_map[model_name]
-        Model = dj_apps.get_model(app, model)
-    else:
-        # Try to find via model registry
-        try:
-            from apps.core.constants.model_registry import get_model_meta
-            meta = get_model_meta(model_name)
-            if meta:
-                Model = meta.import_model()
-            else:
-                return {'error': f'Unknown model: {model_name}'}
-        except Exception:
-            return {'error': f'Cannot resolve model: {model_name}'}
+def _fresh_commission(values: dict) -> None:
+    comm = values.get('commission')
+    if isinstance(comm, dict):
+        values['commission'] = {**comm, 'accrued': False, 'dt_accrued': 0}
 
-    try:
-        source = Model.objects.get(pk=record_id)
-    except Model.DoesNotExist:
-        return {'error': f'{model_name} {record_id} not found'}
 
-    lines_cloned = 0
+def _line_payload(line, fk: str) -> Dict[str, Any]:
+    values = {k: copy.deepcopy(getattr(line, k)) for k in LINE_COPY
+              if getattr(line, k, None) not in (None, '', [], {})}
+    _fresh_commission(values)
+    refs = dict(values.get('refs') or {})
+    refs.pop('links', None)                           # derived by the line's own save (item, contact)
+    source = refs.pop('source', None)
+    if source:
+        refs['cloned_from'] = source                   # a clone is standalone; its origin is history
+    values.pop('refs', None)
+    if refs:
+        values['refs'] = refs
+    quantity = dict(values.get('quantity') or {})
+    if quantity:
+        active = quantity.get('active', quantity.get('staged', 0))
+        values['quantity'] = {k: v for k, v in quantity.items() if k not in ('remaining', 'is_complete')}
+        values['quantity'].update(active=active, staged=active)
+    return values
 
-    with transaction.atomic():
-        # Clone the header
-        clone = Model()
 
-        # Copy all fields except the ones we reset
-        for field in source._meta.get_fields():
-            if not hasattr(field, 'column'):
-                continue  # skip relations without columns
-            name = field.name
-            if name in RESET_FIELDS:
+def _writable(value, path: str, allowed: set, dropped: list):
+    """The part of `value` at `path` the role may write: a leaf is kept when it or a field above it
+    is in `allowed`; what is left out is added to `dropped` (dotted paths)."""
+    if path in allowed:
+        return value
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            kept = _writable(v, f'{path}.{k}', allowed, dropped)
+            if kept is not None:
+                out[k] = kept
+        return out or None
+    dropped.append(path)
+    return None
+
+
+def _offer(actor, model_key: str, values: dict, lines: list) -> tuple:
+    """(values, lines, not_saved): only what the person's role may write is offered to the door,
+    which would refuse a whole document save over one line leaf. The rest is named, not copied."""
+    from apps.core.services.role_filter import get_allowed_fields
+    allowed = set(get_allowed_fields(actor, model_key, mode='edit')) if actor.is_guarded else None
+    if allowed is None:
+        return values, lines, []
+    dropped: list = []
+    kept = {}
+    for k, v in values.items():
+        part = _writable(v, k, allowed, dropped)
+        if part is not None:
+            kept[k] = part
+    kept_lines = []
+    for line in lines:
+        one = {}
+        for k, v in line.items():
+            if k.startswith('_'):
+                one[k] = v
                 continue
-            try:
-                setattr(clone, name, getattr(source, name))
-            except Exception:
-                pass
+            part = _writable(v, f'lines.{k}', allowed, dropped)
+            if part is not None:
+                one[k] = part
+        kept_lines.append(one)
+    return kept, kept_lines, sorted(set(dropped))
 
-        # Apply resets
-        clone.pk = None
-        clone.id = None
-        if hasattr(clone, 'uuid'):
-            clone.uuid = None  # CoreModel.save() generates new uuid
-        if hasattr(clone, 'ida'):
-            clone.ida = ''  # CoreModel.save() generates new ida
 
-        for field, default in CLEAR_ON_CLONE.items():
-            if hasattr(clone, field):
-                setattr(clone, field, default)
+def _required(model_cls, behaviour) -> set:
+    names = set(getattr(behaviour, 'NEW_REQUIRES', ()) or ())
+    for f in model_cls._meta.concrete_fields:
+        if not f.blank and not f.null and not f.has_default() and not f.primary_key and f.name not in SKIP_FIELDS:
+            names.add(f.attname if getattr(f, 'many_to_one', False) else f.name)
+    return names
 
-        # balance is derived from totals; a clone has no cash applied yet
-        if isinstance(getattr(clone, 'totals', None), dict) and 'received' in clone.totals:
-            from apps.transactions.services.cash.cash_pending import cash_state
-            total = clone.totals.get('total') or 0
-            clone.totals = {**clone.totals, 'received': 0, 'balance': total,
-                            'cash_state': cash_state(total, 0)}
 
-        # Clear parent link (this is a new record, not a conversion)
-        if hasattr(clone, 'parent_id'):
-            clone.parent_id = None
-        if hasattr(clone, 'parent_model'):
-            clone.parent_model = None
-
-        # Reset commission accrual
-        if hasattr(clone, 'commission'):
-            comm = clone.commission or {}
-            if isinstance(comm, dict):
-                comm['accrued'] = False
-                comm['dt_accrued'] = 0
-                clone.commission = comm
-
-        # Clear metadata applied actions, GL postings, shipping
-        if hasattr(clone, 'metadata'):
-            meta = clone.metadata or {}
-            if isinstance(meta, dict):
-                meta.pop('gl_accounts', None)
-                meta.pop('shipping', None)
-                meta.pop('credit_warnings', None)
-                meta.pop('eom', None)
-                # Keep versioning, flow, history for reference
-                meta['cloned_from'] = {
-                    'model': model_name,
-                    'id': record_id,
-                    'ida': getattr(source, 'ida', ''),
-                    'dt_cloned': _now_ms(),
-                    'cloned_by': contact_id,
-                }
-                clone.metadata = meta
-
-        # Reset totals
-        if hasattr(clone, 'totals'):
-            totals = clone.totals or {}
-            if isinstance(totals, dict):
-                totals['received'] = 0
-                totals['balance'] = totals.get('total', 0)
-                clone.totals = totals
-
-        clone.save()
-
-        # Clone children (lines)
-        if include_children and model_name in CHILDREN_MAP:
-            line_model_name, parent_fk = CHILDREN_MAP[model_name]
-            LineModel = dj_apps.get_model('transactions', line_model_name)
-            source_lines = LineModel.objects.filter(**{f'{parent_fk}_id': record_id}).order_by('line_number')
-
-            for line in source_lines:
-                line_clone = LineModel()
-
-                for field in line._meta.get_fields():
-                    if not hasattr(field, 'column'):
-                        continue
-                    name = field.name
-                    if name in RESET_FIELDS:
-                        continue
-                    try:
-                        setattr(line_clone, name, getattr(line, name))
-                    except Exception:
-                        pass
-
-                line_clone.pk = None
-                line_clone.id = None
-                if hasattr(line_clone, 'uuid'):
-                    line_clone.uuid = None
-                if hasattr(line_clone, 'ida'):
-                    line_clone.ida = ''
-
-                # Set parent FK to the new clone
-                setattr(line_clone, f'{parent_fk}_id', clone.pk)
-
-                # A clone is standalone: the parent line link is removed, and the
-                # origin becomes history (Bill, 2026-09-17). To make another child,
-                # start from the parent.
-                line_clone.parent_line_id = None
-                refs = dict(line_clone.refs or {}) if isinstance(line_clone.refs, dict) else {}
-                source = refs.pop('source', None)
-                if source:
-                    refs['cloned_from'] = source
-                line_clone.refs = refs
-                quantity = dict(line_clone.quantity or {}) if isinstance(line_clone.quantity, dict) else {}
-                if quantity:
-                    # standalone: staged is its own creation snapshot (D2), nothing consumed yet
-                    quantity['staged'] = quantity.get('active', quantity.get('staged', 0))
-                    quantity['remaining'] = quantity.get('active', 0)
-                    line_clone.quantity = quantity
-
-                # Reset line commission accrual
-                if hasattr(line_clone, 'commission'):
-                    lcomm = line_clone.commission or {}
-                    if isinstance(lcomm, dict):
-                        lcomm['accrued'] = False
-                        lcomm['dt_accrued'] = 0
-                        line_clone.commission = lcomm
-
-                line_clone.save()
-                lines_cloned += 1
-
-            # Re-price all cloned lines with current pricing
-            try:
-                from apps.products.services.price_resolver import apply_line_pricing
+def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[str, Any]:
+    """Make the copy through the door as `actor`; one transaction (see the module doc)."""
+    from django.db import transaction
+    from apps.core.services.behaviours import behaviour_for
+    from apps.core.services.door import Refused
+    from apps.core.services.new import new_record
+    from apps.core.services.save import save_record
+    model_cls = type(source)
+    behaviour = behaviour_for(model_key)
+    values = _values(source, SKIP_FIELDS)
+    _fresh_commission(values)
+    status = first_status(model_key)
+    if not status:
+        default = model_cls._meta.get_field('status').get_default() if hasattr(source, 'status') else None
+        status = default or None
+    if status:
+        values['status'] = status
+    lines: List[Dict[str, Any]] = []
+    if include_children and model_key in CHILDREN_MAP:
+        from django.apps import apps as dj_apps
+        line_name, fk = CHILDREN_MAP[model_key]
+        line_cls = dj_apps.get_model('transactions', line_name)
+        lines = [{**_line_payload(line, fk), '_dirty': True}
+                 for line in line_cls.objects.filter(**{f'{fk}_id': source.pk}).order_by('line_number', 'pk')]
+    cloned_from = {'model': model_key, 'id': source.pk, 'ida': getattr(source, 'ida', '') or ''}
+    refs = dict(values.pop('refs', None) or {})
+    refs['cloned_from'] = cloned_from
+    requires = tuple(getattr(behaviour, 'NEW_REQUIRES', ()) or ())
+    values, lines, offered_out = _offer(actor, model_key, values, lines)
+    with transaction.atomic():
+        made = new_record(actor, model_key, {k: values[k] for k in requires if k in values})
+        record_id = getattr(made, 'obj_id', None)
+        obj = model_cls.objects.get(pk=record_id)
+        payload = {k: v for k, v in values.items() if k not in requires}
+        if lines:
+            payload['lines'] = lines
+        result = save_record(actor, payload, model_key=model_key, record_id=record_id,
+                             expected_version=obj.version, server_set={'refs': refs})
+        obj.refresh_from_db()
+        not_saved = set(getattr(result.obj, '_not_saved', None) or []) | set(offered_out)
+        source_had = _values(source, SKIP_FIELDS)
+        missing = sorted(n for n in _required(model_cls, behaviour) - {'status'}
+                         if n in source_had and getattr(obj, n, None) in (None, ''))
+        if missing:
+            raise Refused(403, 'clone_incomplete',
+                          f'The copy would lack {", ".join(missing)}, which your role may not write; nothing was made.',
+                          {'missing': missing})
+        repriced = []
+        if lines and hasattr(obj, 'price_level') and hasattr(obj, 'customer_id'):
+            from apps.transactions.services.reprice import reprice_line
+            for line in obj.lines.all().order_by('line_number', 'pk'):
+                outcome, entry = reprice_line(line, obj)
+                if outcome == 'repriced':
+                    repriced.append(entry)
+            if repriced:
                 from apps.transactions.services.pricing.totals_compute import recalculate_totals
+                recalculate_totals(obj.pk, model_key)
+    obj.refresh_from_db()
+    return {'clone_id': obj.pk, 'clone_ida': getattr(obj, 'ida', '') or '', 'model_name': model_key,
+            'source_id': source.pk, 'source_ida': cloned_from['ida'],
+            'lines_cloned': obj.lines.count() if lines else 0, 'repriced': repriced,
+            'not_saved': sorted(not_saved), 'messages': list(getattr(result, 'messages', None) or [])}
 
-                line_model_key = model_name + '_line'
-                customer_id = getattr(clone, 'customer_id', None)
-                cloned_lines = LineModel.objects.filter(**{f'{parent_fk}_id': clone.pk})
 
-                for cl in cloned_lines:
-                    try:
-                        apply_line_pricing(line_model_key, cl.pk, customer_id=customer_id)
-                    except Exception:
-                        pass  # keep original price if re-pricing fails
+def clone_command(ctx) -> Dict[str, Any]:
+    """A fresh copy of the record (and its lines), made through the door as the person acting.
 
-                # Recalculate header totals with updated prices
-                recalculate_totals(clone.pk, model_name)
-            except Exception:
-                pass  # totals service may not be available
+    {include_children?: true}. What the role may not write is named in "Not saved"; a copy that
+    would lack a required value is refused, and nothing is made.
+    """
+    data = ctx.data or {}
+    return clone(ctx.actor, ctx.model_key, ctx.obj, include_children=data.get('include_children', True) is not False)
 
-    # Refresh to get auto-generated ida
-    clone.refresh_from_db()
 
-    return {
-        'clone_id': clone.pk,
-        'clone_ida': getattr(clone, 'ida', ''),
-        'model_name': model_name,
-        'source_id': record_id,
-        'source_ida': getattr(source, 'ida', ''),
-        'lines_cloned': lines_cloned,
-    }
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    for model_key in CLONEABLE:
+        register_command(model_key, 'clone', clone_command)

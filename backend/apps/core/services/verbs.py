@@ -105,6 +105,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'reprice': _command('reprice'),             # <line>~reprice: priced again by customer and level
     'close': _command('close'),                 # <document>~close: released and closed; an order cancels only
     'reassign': _command('reassign'),           # project~reassign: Actions moved onto the project, each through the door
+    'clone': _command('clone'),                 # <any>~clone: a fresh copy made through the door (record_clone.py)
     'clear': _command('clear'),                 # document~clear: Athena's review, then the file is served
     'reject': _command('reject'),               # document~reject: Athena refuses it; never served
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)

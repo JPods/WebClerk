@@ -48,6 +48,9 @@ class TransactionsConfig(AppConfig):
         # Family 4: project~reassign (services/project_commands.py).
         from .services import project_commands
         project_commands.register()
+        # <any>~clone: the copy made through the door (core/services/record_clone.py).
+        from apps.core.services import record_clone
+        record_clone.register()
 
         # to_<model>: one engine, one verb per pair on its source (services/convert/convert.py PAIRS).
         from .services.convert import convert
