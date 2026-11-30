@@ -81,10 +81,30 @@ urlpatterns = [
     # path('explorer/', include('explorer.urls')),  # TODO: install django-sql-explorer in lib/python3.13
 ]
 
-# Serve static and media files in development (images, logos, etc.)
+# Static files in development. MEDIA_ROOT is not served (2026-11-29): it served copied supplier
+# documents and old test uploads to anyone. Item images have /wcapi/_image/; the company's logos
+# (stored as media/company/logos/<file>) have their own route, which serves that folder only.
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+LOGO_TYPES = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico')
+
+
+def company_logo(request, name):
+    """A company logo, by file name, from MEDIA_ROOT/company/logos only; anything else is not found."""
+    from django.http import Http404
+    root = os.path.realpath(os.path.join(str(settings.MEDIA_ROOT), 'company', 'logos'))
+    full = os.path.realpath(os.path.join(root, name))
+    if not full.startswith(root + os.sep) or not name.lower().endswith(LOGO_TYPES) or not os.path.isfile(full):
+        raise Http404('no such logo')
+    response = FileResponse(open(full, 'rb'))
+    response['X-Content-Type-Options'] = 'nosniff'
+    if name.lower().endswith('.svg'):
+        response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    return response
+
+
+urlpatterns += [path('media/company/logos/<str:name>', company_logo, name='company-logo')]
 
 # JSON-only error handlers
 handler400 = "django.views.defaults.bad_request"
