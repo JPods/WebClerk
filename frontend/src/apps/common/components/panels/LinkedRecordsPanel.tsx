@@ -110,6 +110,9 @@ const MODEL_ICONS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 /** The one inline record search: type, pick a row (assign, pick, a contact panel's assign). */
+/** Documents made from an Action carry it and its serial (purchases, work orders, cash, returns). */
+export const BORN_UNDER_ACTION = ['purchase', 'workorder', 'cash', 'invoice'];
+
 export const RecordSearchInline: React.FC<{
   linkedModel: string;
   excludeIds: Set<number>;
@@ -350,11 +353,17 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     return () => { cancelled = true; };
   }, [editable, parentModel, parentId, linkedModel]);
   const orgContact = linkedModel === 'contact' && ORG_ROLES.includes(parentModel);
-  const addOptions = useMemo(() => !editable || !parentId ? null : orgContact || byField
+  // Made from an Action (a unit's claim or service): the server links the Action and its serial
+  // onto the new record (Bill, 2026-11-29); the Action lists it too.
+  const underAction = parentModel === 'action' && BORN_UNDER_ACTION.includes(linkedModel);
+  const addOptions = useMemo(() => !editable || !parentId ? null : underAction
+    ? { parent: { link: 'action' as const, id: parentId }, values: inherited,
+        afterMade: async (id: number) => { await saveLinks([...linkedIds, id]); } }
+    : orgContact || byField
     ? { parent: { field: byField || `${parentModel}_id`, id: parentId } }
     : { values: inherited,
         afterMade: async (id: number) => { await saveLinks([...linkedIds, id]); } },
-  [editable, parentId, orgContact, byField, parentModel, linkedModel, inherited, linkedIds, saveLinks]);
+  [editable, parentId, underAction, orgContact, byField, parentModel, linkedModel, inherited, linkedIds, saveLinks]);
   const { onAdd: onAddCard, addCard } = usePanelAdd(linkedModel, addOptions);
   // + add by picking (a BOM's child item): the row is made with the parent and the pick at once.
   const [picking, setPicking] = useState(false);

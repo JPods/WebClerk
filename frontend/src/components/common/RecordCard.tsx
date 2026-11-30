@@ -23,7 +23,10 @@ import { readable } from '@/apps/common/components/panels/cellFormat';
 
 export interface ParentLink {
   /** The new record's field that links it to the parent (customer_id, contact_id). */
-  field: string;
+  field?: string;
+  /** Or the parent's refs.links bucket, for a parent no field points at: 'action' (the server
+   *  writes the Action and the units it services onto the new record). */
+  link?: 'action';
   id: number;
 }
 

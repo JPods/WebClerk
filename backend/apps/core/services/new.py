@@ -20,6 +20,12 @@ its id. The values come afterwards, as a save (``PUT /wcapi/<model>/<id>/``).
   (a customer's contacts, a contact's phones), so it is saved already pointing at it and
   keeps its ``is_new`` mark until the user's first save (Bill, 2026-10-30). The field must be
   the model's link to another record, and the role must be allowed to write it.
+- **Born under an Action.** ``_parent: {link: 'action', id}`` — a purchase, work order, cash or
+  return made while servicing a unit (Bill, 2026-11-29: "That action record may trigger
+  purchases, workorder, cash, return ... the primary serial management is an action"). The door
+  writes refs.links.action = the Action, and refs.links.serial = each unit the Action links, so
+  what was done for one unit totals from the serial and from the Action. The caller must be able
+  to read the Action; one that does not exist, or is not theirs to read, is refused.
 
 Plan: Allie ``readmes/assessments/2026-09-26-new-verb.md``.
 """
@@ -66,11 +72,16 @@ def new_record(actor: Actor, model_key: str, payload: dict):
     data: Dict[str, Any] = {}
     data.update({k: v for k, v in payload.items()
                  if (k.startswith('_') and k != '_parent') or k in accepts})
+    server_set = None
     if payload.get('_parent') is not None:
-        data.update(_born_under(_model_cls, model_key, payload['_parent']))
+        born = _born_under(_model_cls, model_key, payload['_parent'], actor)
+        if 'refs' in born:
+            server_set = born                  # the door's links, never the caller's body
+        else:
+            data.update(born)
     data['model_name'] = model_key
     try:
-        return save_record(actor, data, model_key=model_key, new=True)
+        return save_record(actor, data, model_key=model_key, new=True, server_set=server_set)
     except (IntegrityError, ObjectDoesNotExist) as e:
         # A model that cannot be saved empty and declares nothing: coached, never a 500.
         # The fix is its behaviour's NEW_REQUIRES, or its is_new case populating it.
@@ -81,14 +92,44 @@ def new_record(actor: Actor, model_key: str, payload: dict):
                       {'model_name': model_key, 'detail': detail})
 
 
-def _born_under(model_cls, model_key: str, link) -> Dict[str, Any]:
+#: Parents a record is born under by refs.links rather than a field, and the buckets of the
+#: parent's own links the new record carries with it.
+LINK_PARENTS = {'action': ('serial',)}
+
+
+def _born_linked(link: str, parent_id: int, actor) -> Dict[str, Any]:
+    from common.denorm_registry import link_entry
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.door import resolve_model
+    if link not in LINK_PARENTS:
+        raise Refused(400, 'parent_link', f'A record is born linked under: {", ".join(LINK_PARENTS)}; not {link}.',
+                      {'link': link})
+    parent_cls, parent_key, _n = resolve_model(link)
+    if not parent_cls.objects.filter(pk=parent_id).exists():
+        raise Refused(404, 'parent_not_found', f'{parent_key} {parent_id} does not exist.', {'link': link, 'id': parent_id})
+    if not visible_queryset(parent_key, actor=actor)[1].filter(pk=parent_id).exists():
+        raise Refused(404, 'parent_not_found', f'{parent_key} {parent_id} is not one you can read.',
+                      {'link': link, 'id': parent_id})
+    parent = parent_cls.objects.get(pk=parent_id)
+    own = ((parent.refs or {}).get('links') or {}) if isinstance(parent.refs, dict) else {}
+    links = {link: [link_entry(parent, link)]}
+    for bucket in LINK_PARENTS[link]:
+        if own.get(bucket):
+            links[bucket] = [dict(e) for e in own[bucket]]
+    return {'refs': {'links': links}}
+
+
+def _born_under(model_cls, model_key: str, link, actor=None) -> Dict[str, Any]:
     """``{<fk>_id: id}`` for a ``_parent`` signal; refused unless the field links to a record
-    that exists. Whether the role may write it is the save's field filter, as for any value."""
+    that exists. Whether the role may write it is the save's field filter, as for any value.
+    ``{link, id}``: the parent's refs.links, written by the door (_born_linked)."""
     from common.schemas.carrier import CarrierError, read_carrier
     try:
         parent = read_carrier({'_parent': link}).parent
     except CarrierError as e:
         raise Refused(400, 'carrier_signal', str(e), {'_parent': link})
+    if parent.link:
+        return _born_linked(parent.link, parent.id, actor)
     name = parent.field[:-3] if parent.field.endswith('_id') else parent.field
     try:
         field = model_cls._meta.get_field(name)

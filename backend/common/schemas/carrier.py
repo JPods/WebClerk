@@ -21,16 +21,24 @@ from __future__ import annotations
 
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
 class ParentLink(BaseModel):
-    """The record a new one is born under: the field on the new record that points at it."""
+    """The record a new one is born under: the field on the new record that points at it, or (for a
+    parent no field points at: an Action) the refs.links bucket it is linked under."""
 
     model_config = ConfigDict(extra='forbid')
 
-    field: str = Field(description="The new record's field that links it (customer_id, contact_id).")
+    field: Optional[str] = Field(None, description="The new record's field that links it (customer_id, contact_id).")
+    link: Optional[str] = Field(None, description="A parent linked in refs.links, not by a field: 'action'.")
     id: int = Field(description="The parent record's id.")
+
+    @model_validator(mode='after')
+    def _one_way(self):
+        if bool(self.field) == bool(self.link):
+            raise ValueError('_parent names the parent by "field" or by "link", one of them')
+        return self
 
 
 class CarrierBase(BaseModel):
