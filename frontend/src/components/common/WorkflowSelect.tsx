@@ -9,6 +9,7 @@ import React, { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
+import OrderOpenLinesDialog, { type OpenLines } from './OrderOpenLinesDialog';
 
 interface ActionDef {
   key: string;
@@ -40,9 +41,10 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'spawn_workorder', label: 'To Work Order',
       confirm: 'Post this order to a work order?',
       params: (r) => ({ order_id: r.id }) },
-    { key: 'complete_order', label: 'Complete',
-      confirm: 'Mark this order as complete?',
-      params: (r) => ({ order_id: r.id }) },
+    // No blind confirm: an order with open lines is refused with them, and the two-step dialog
+    // sends the count the person saw (OrderOpenLinesDialog; Bill, 2026-11-29).
+    { key: 'complete_order', label: 'Complete', command: 'complete', reload: true,
+      params: () => ({}) },
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this order with fresh dates?',
       params: (r) => ({ model_name: 'order', record_id: r.id, include_children: true }) },
@@ -129,6 +131,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [loading, setLoading] = useState(false);
   const [unallocatedAsk, setUnallocatedAsk] = useState<UnallocatedAsk | null>(null);
   const [postUnallocated, setPostUnallocated] = useState(false);
+  const [openLines, setOpenLines] = useState<{ action: ActionDef; found: OpenLines } | null>(null);
   const actions = ACTION_CONFIGS[modelName] || [];
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}) => {
@@ -145,6 +148,13 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       if (action.reload) onRefresh?.();
     } catch (err: any) {
       const refusal = refusedFrom(err, `${action.label} failed`);
+      const error = err?.response?.data?.error;
+      if (action.command === 'complete' && (refusal.code === 'open_lines' || refusal.code === 'count_changed')
+          && error && Array.isArray(error.open_lines)) {
+        setOpenLines({ action, found: error as OpenLines });
+        if (refusal.code === 'count_changed') dispatch(showToast({ message: refusal.message, type: 'error' }));
+        return;
+      }
       const unallocated = (refusal.details as any)?.unallocated;
       if (action.command === 'journalize' && refusal.code === 'unallocated_charges' && unallocated && typeof unallocated === 'object') {
         // Not refused for good: the person sees what is unapplied and may post it (Bill, 2026-11-25).
@@ -170,8 +180,6 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     // A conversion asks no quantities (Bill, 2026-11-13): the server takes what each line has
     // left, an invoice up to what is in stock, and says what did not ship.
     if (action.confirm && !confirm(action.confirm)) return;
-    // Destructive actions require a second confirmation
-    if (action.key === 'complete_order' && !confirm('CONFIRM: This will lock the order. Proceed?')) return;
     if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
     await run(action);
   }, [actions, record, dispatch, run, onSaveFirst]);
@@ -225,6 +233,10 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   return (
     <>
     {askDialog}
+    {openLines && (
+      <OrderOpenLinesDialog found={openLines.found} busy={loading} onCancel={() => setOpenLines(null)}
+        onConfirm={(count) => { const { action } = openLines; setOpenLines(null); run(action, { confirm_open_lines: count }); }} />
+    )}
     <select
       onChange={handleChange}
       disabled={loading || !record?.id}

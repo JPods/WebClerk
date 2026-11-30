@@ -12,9 +12,14 @@ from typing import Any, Dict
 
 
 def complete(ctx) -> Dict[str, Any]:
-    """order~complete: the order closes, its lines fulfilled or canceled (production_fulfill)."""
+    """Complete the order; open lines are canceled only when the caller confirms how many it saw.
+
+    {confirm_open_lines?: N}. Without it an order with open lines is refused (409 open_lines) with
+    the lines, their backorders, what is packed and not shipped, the value, and the documents made
+    from the order; with it, close_transaction cancels and releases them (production_fulfill).
+    """
     from apps.transactions.services.production_fulfill import complete_order
-    return complete_order(ctx.obj.pk)
+    return complete_order(ctx.obj.pk, (ctx.data or {}).get('confirm_open_lines'), actor=ctx.actor)
 
 
 def ship(ctx) -> Dict[str, Any]:

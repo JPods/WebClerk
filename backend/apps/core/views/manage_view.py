@@ -902,7 +902,8 @@ _ACTION_DISPATCH = {
     "spawn_workorder": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['spawn_workorder']).spawn_workorder(p['order_id']),
     "record_production_action": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['record_production_action']).record_production_action(p['order_id'], p['action_text'], p.get('assigned_to')),
     # Thin callers of the door commands order~complete and order~ship (services/order_commands.py).
-    "complete_order": lambda p: _door_command(p, 'complete', 'order', p['order_id'], {}),
+    "complete_order": lambda p: _door_command(p, 'complete', 'order', p['order_id'],
+                                              {k: p[k] for k in ('confirm_open_lines',) if k in p}),
     # ── Backorder Management (GAP-04) ──
     "get_open_backorders": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['get_open_backorders']).get_open_backorders(p.get('item_id')),
     "fulfill_backorder": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['fulfill_backorder']).fulfill_backorder(p['action_id'], p['qty_fulfilled']),
