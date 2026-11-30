@@ -24,7 +24,15 @@ interface ActionDef {
   saveFirst?: boolean;
   /** The command rewrites this record: reload it afterwards. */
   reload?: boolean;
+  /** The command runs on another record (a claim Action's serial); null hides the entry. */
+  on?: (record: any) => { model: string; id: number } | null;
 }
+
+/** The serial a claim or service Action is for (refs.links.serial, the standard shape). */
+export const serialOf = (r: any): { model: string; id: number } | null => {
+  const id = r?.refs?.links?.serial?.[0]?.id;
+  return ['warranty_claim', 'serial_service'].includes(r?.purpose) && id ? { model: 'serial', id: Number(id) } : null;
+};
 
 /** A receipt's charges left over after its lines' landed shares (totals.unallocated): the
  *  journalize refusal unallocated_charges names them, and the person ticks to post them anyway. */
@@ -96,6 +104,28 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       confirm: "Post this workorder's stock moves (parts, build, scrap, counts) to the GL? This locks it.",
       params: () => ({}) },
   ],
+  // A unit's claim and service are Actions (Bill, 2026-11-29); serial_service.py.
+  serial: [
+    { key: 'serial_claim', label: 'Claim', command: 'claim', reload: true,
+      confirm: 'Open a warranty claim on this unit? Out of warranty it opens marked chargeable.',
+      params: () => ({}) },
+    { key: 'serial_service', label: 'Service', command: 'service', reload: true,
+      confirm: 'Open a service on this unit (linked to its open claim)?', params: () => ({}) },
+    { key: 'serial_resolve_customer', label: 'Resolve: back to the customer', command: 'resolve', reload: true,
+      confirm: 'The unit goes back to its customer, and its open claim and service are completed.',
+      params: () => ({ outcome: 'to_customer' }) },
+    { key: 'serial_resolve_stock', label: 'Resolve: back to stock', command: 'resolve', reload: true,
+      confirm: 'The unit goes back to stock (available), and its open claim and service are completed.',
+      params: () => ({ outcome: 'to_stock' }) },
+    { key: 'serial_resolve_scrap', label: 'Resolve: scrapped', command: 'resolve', reload: true,
+      confirm: 'The unit is scrapped, and its open claim and service are completed.',
+      params: () => ({ outcome: 'scrapped' }) },
+  ],
+  action: [
+    { key: 'serial_service_from_claim', label: 'Service this unit', command: 'service', on: serialOf, reload: true,
+      confirm: 'Open a service on the unit this claim is for?',
+      params: (r) => (r?.purpose === 'warranty_claim' ? { claim_id: r.id } : {}) },
+  ],
   item: [
     // One name, one meaning: the commerce dashboard's get_inventory_summary is the company's; this is the item's.
     { key: 'get_item_inventory_summary', label: 'Inventory Summary',
@@ -132,14 +162,16 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [unallocatedAsk, setUnallocatedAsk] = useState<UnallocatedAsk | null>(null);
   const [postUnallocated, setPostUnallocated] = useState(false);
   const [openLines, setOpenLines] = useState<{ action: ActionDef; found: OpenLines } | null>(null);
-  const actions = ACTION_CONFIGS[modelName] || [];
+  const actions = (ACTION_CONFIGS[modelName] || []).filter((a) => !a.on || a.on(record) !== null);
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}) => {
     try {
       setLoading(true);
       const params = { ...(action.params ? action.params(record || {}) : {}), ...extra };
+      const target = action.on ? action.on(record) : { model: modelName, id: record.id };
+      if (!target) return;
       const result = action.command
-        ? await callCommand(modelName, record.id, action.command, params)
+        ? await callCommand(target.model, target.id, action.command, params)
         : await callManage(action.key, params);
       // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
       const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];

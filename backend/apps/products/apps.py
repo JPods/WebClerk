@@ -11,5 +11,6 @@ class ProductsConfig(AppConfig):
         from .behaviours import register_products
         register_products()
         # serial~issue and serial~return (services/serial/serial_commands.py, 2026-11-29).
-        from .services.serial import serial_commands
+        from .services.serial import serial_commands, serial_service
         serial_commands.register()
+        serial_service.register()

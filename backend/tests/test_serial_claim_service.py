@@ -1,0 +1,159 @@
+"""A serial's claim and service are Actions; serial~resolve states the outcome (Bill, 2026-11-29)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from rest_framework.test import APIClient
+
+from apps.core.models import Contact
+from apps.core.models.action import Action
+from apps.core.models.log import Log
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def operations_work_serials():
+    """As the shipped definition and wc_demo have it: the operations roles edit serials. Action
+    rights are not granted: the serial verbs open and complete their Actions themselves."""
+    from tests.test_order_commands import _grant
+    _grant('serial', 'warehouse', {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True})
+
+
+@pytest.fixture
+def unit():
+    from apps.orgs.models import Customer
+    from apps.products.models import Item, Serial
+    from apps.transactions.models import Invoice
+    customer = Customer.objects.create(company='Claim Co')
+    item = Item.objects.create(name='Pump', ida='PUMP-1')
+    invoice = Invoice.objects.create(customer_id=customer.pk, security_level=1)
+    serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-100', status='issued',
+                                   security_level=1,
+                                   warranty={'days': 365, 'dt_end': (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()})
+    serial.set_sale_links(customer=customer.pk, invoice=invoice.pk)
+    serial.save()
+    return serial, customer, invoice
+
+
+def _client(role='warehouse'):
+    import uuid
+    user = Contact.objects.create(email=f'{role}-{uuid.uuid4().hex[:8]}@example.com', role=role)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def _run(client, serial, verb, **body):
+    response = client.post(f'/wcapi/serial/{serial.pk}/{verb}/', body, format='json')
+    if response.status_code >= 500 or (response.status_code == 404 and b'not_found' in response.content):
+        raise AssertionError(f'{verb}: {response.status_code} {response.content[:400]!r}')
+    return response
+
+
+def _linked(action, bucket):
+    return [l['id'] for l in ((action.refs or {}).get('links') or {}).get(bucket) or []]
+
+
+def test_a_claim_is_an_action_linking_serial_customer_and_invoice(unit):
+    serial, customer, invoice = unit
+    response = _run(_client(), serial, 'claim', notes='leaks')
+    assert response.status_code == 200, response.content
+    result = response.json()['data']['result']
+    claim = Action.objects.get(pk=result['claim_id'])
+    assert claim.purpose == 'warranty_claim' and claim.status == 'open'
+    assert _linked(claim, 'serial') == [serial.pk] and _linked(claim, 'customer') == [customer.pk]
+    assert _linked(claim, 'invoice') == [invoice.pk]
+    assert claim.config['serial']['in_warranty'] is True and claim.config['serial']['chargeable'] is False
+    serial.refresh_from_db()
+    assert serial.status == 'warranty' and _linked(serial, 'action') == [claim.pk]
+    assert serial.config['actions'][-1]['action'] == 'Warranty claim opened'
+    assert Log.objects.filter(purpose='audit', model_name__iexact='action', record_id=claim.pk).exists()
+
+
+def test_out_of_warranty_the_claim_still_opens_chargeable(unit):
+    serial = unit[0]
+    serial.warranty = {'days': 1, 'dt_end': (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}
+    serial.save()
+    response = _run(_client(), serial, 'claim')
+    assert response.status_code == 200, response.content
+    result = response.json()['data']['result']
+    assert result['chargeable'] is True and Action.objects.get(pk=result['claim_id']).config['serial']['chargeable']
+
+
+def test_a_unit_in_stock_has_no_claim(unit):
+    serial = unit[0]
+    serial.status = 'available'
+    serial.save()
+    response = _run(_client(), serial, 'claim')
+    assert response.status_code == 409 and 'not_with_a_customer' in str(response.content)
+
+
+def test_service_links_the_claim_and_more_than_one_may_open(unit):
+    serial = unit[0]
+    client = _client()
+    claim_id = _run(client, serial, 'claim').json()['data']['result']['claim_id']
+    first = _run(client, serial, 'service', notes='replace seal').json()['data']['result']
+    second = _run(client, serial, 'service', notes='test run').json()['data']['result']
+    for sid in (first['service_id'], second['service_id']):
+        svc = Action.objects.get(pk=sid)
+        assert svc.purpose == 'serial_service' and _linked(svc, 'action') == [claim_id] and _linked(svc, 'serial') == [serial.pk]
+    serial.refresh_from_db()
+    assert serial.status == 'in_service' and set(_linked(serial, 'action')) == {claim_id, first['service_id'], second['service_id']}
+
+
+@pytest.mark.parametrize('outcome,status', [('to_customer', 'issued'), ('to_stock', 'available'), ('scrapped', 'scrapped')])
+def test_resolve_states_the_outcome_and_completes_the_actions(unit, outcome, status):
+    serial = unit[0]
+    client = _client()
+    claim_id = _run(client, serial, 'claim').json()['data']['result']['claim_id']
+    service_id = _run(client, serial, 'service').json()['data']['result']['service_id']
+    result = _run(client, serial, 'resolve', outcome=outcome).json()['data']['result']
+    serial.refresh_from_db()
+    assert serial.status == status and sorted(result['actions_completed']) == sorted([claim_id, service_id])
+    for pk in (claim_id, service_id):
+        a = Action.objects.get(pk=pk)
+        assert a.status == 'complete' and a.config['serial']['outcome'] == outcome
+    if outcome == 'to_stock':
+        assert not _linked(serial, 'customer')
+
+
+def test_resolve_needs_an_outcome(unit):
+    response = _run(_client(), unit[0], 'resolve')
+    assert response.status_code == 400 and 'to_customer' in str(response.content), response.content
+
+
+def test_a_portal_customer_does_not_run_them(unit):
+    serial, customer, _invoice = unit
+    user = Contact.objects.create(email='portal-claim@example.com', role='customer', customer_id=customer.pk)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    assert _run(client, serial, 'claim').status_code in (403, 404)
+
+
+def test_every_new_status_is_on_the_shipped_list():
+    import json
+    from pathlib import Path
+    from apps.products.models.serial import SERIAL_STATUS_CHOICES
+    backend = Path(__file__).resolve().parents[1]
+    for name in ('init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'):
+        bundle = json.loads((backend / name).read_text())
+        [d] = [s for s in bundle['settings'] if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'serial']
+        listed = {o['value'] for o in d['config']['selectlists']['status']}
+        assert {v for v, _l in SERIAL_STATUS_CHOICES} <= listed, (name, listed)
+
+
+
+@pytest.mark.parametrize('verb,body', [('claim', {}), ('service', {}), ('resolve', {'outcome': 'to_stock'})])
+def test_each_verb_fires_its_hooks_and_writes_the_serials_change_report(unit, verb, body):
+    from unittest import mock
+    from apps.core.services.behaviours import behaviour_for
+    serial = unit[0]
+    if verb == 'resolve':
+        _run(_client(), serial, 'claim')
+    cls = type(behaviour_for('serial'))
+    with mock.patch.object(cls, f'before_{verb}', create=True) as before, \
+         mock.patch.object(cls, f'after_{verb}', create=True) as after:
+        response = _run(_client(), serial, verb, **body)
+    assert response.status_code == 200, response.content
+    assert before.call_count == 1 and after.call_count == 1 and before.call_args.args[0].verb == verb
+    assert Log.objects.filter(purpose='audit', model_name__iexact='serial', record_id=serial.pk).exists()

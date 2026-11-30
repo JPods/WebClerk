@@ -14,6 +14,7 @@ SERIAL_STATUS_CHOICES = [
     ('returned', 'Returned'),
     ('referenced', 'Referenced'),
     ('warranty', 'Warranty'),
+    ('in_service', 'In service'),
     ('damaged', 'Damaged'),
     ('scrapped', 'Scrapped'),
 ]

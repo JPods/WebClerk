@@ -91,14 +91,18 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'unjournalize': _command('unjournalize'),   # kept, and glaring (Bill, 2026-09-26; §16d)
     'expand': _command('expand'),               # a build line's BOM into lines (workorder plan)
     'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
-                                                # nothing; an order closes, its lines done (order_commands.py)
+                                                # nothing; an order's open lines completed as the complete
+                                                # tick completes them, after two confirmations (order_commands.py)
     'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
-    'pick': _command('pick'),
+    'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'issue': _command('issue'),                 # serial~issue: to a customer on an invoice (serial_commands.py)
-    'return': _command('return'),
+    'return': _command('return'),               # serial~return: back from the customer, waiting for inspection
+    'claim': _command('claim'),                 # serial~claim: a warranty claim, an Action (serial_service.py)
+    'service': _command('service'),             # serial~service: a service Action on the unit (serial_service.py)
+    'resolve': _command('resolve'),             # serial~resolve: the unit's outcome; its claim and service done
     'clear': _command('clear'),                 # document~clear: Athena's review, then the file is served
-    'reject': _command('reject'),               # document~reject: Athena refuses it; never served               # serial~return: back from the customer, waiting for inspection                   # order~pick: the lines to pick and their bins; writes nothing
+    'reject': _command('reject'),               # document~reject: Athena refuses it; never served
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)
     'unlock': _command('unlock'),               # an admin or superuser lifts it
     'totals': _command('totals'),               # what a document's unsaved edits will total; writes nothing

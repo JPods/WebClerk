@@ -12,6 +12,7 @@ SERIAL_STATUSES = [
     {"value": "returned", "label": "Returned", "description": "Came back from customer, pending inspection"},
     {"value": "referenced", "label": "Referenced", "description": "Linked to a document without physical movement"},
     {"value": "warranty", "label": "Warranty", "description": "Active warranty claim in progress"},
+    {"value": "in_service", "label": "In service", "description": "Being serviced: an open service Action on the unit"},
     {"value": "damaged", "label": "Damaged", "description": "Marked damaged, not available for sale"},
     {"value": "scrapped", "label": "Scrapped", "description": "Written off"},
 ]
