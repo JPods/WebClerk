@@ -155,7 +155,8 @@ def open_lines(order) -> Dict:
                       .exclude(status__in=BACKORDER_CLOSED)]
         item = line.item if isinstance(line.item, dict) else {}
         lines.append({'line_id': line.pk, 'line_number': line.line_number,
-                      'item': item.get('ida') or item.get('name') or '', 'active': active,
+                      'item': item.get('ida_item') or item.get('ida') or item.get('name') or item.get('description') or '',
+                      'active': active,
                       'invoiced': round(active - remaining, 6), 'remaining': remaining,
                       'value': round(remaining * unit, 2), 'packed': packed.get(line.pk, 0),
                       'backorders': backorders})

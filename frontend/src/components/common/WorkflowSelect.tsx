@@ -303,7 +303,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
         color: 'var(--db-text, #212529)',
         border: '1px solid var(--db-border, #dee2e6)',
       }}
-      title="Workflow operations"
+      title="Workflow: act on this record"
     >
       <option value="">Workflow</option>
       {actions.map(a => (
