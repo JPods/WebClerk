@@ -150,7 +150,7 @@ def _tell(record, admin: dict):
             f'is in WORK_DIR/{path or "bundles"}; the full list is the bundle record\'s response.'
             f'\n\n{shown}{more}\n\nWhen they are resolved, load it again: '
             f'python manage.py import_bundle --rerun {record.pk}')},
-        status='planned',
+        status='open',
         priority=3,
         assigned_to=[{'id': admin['id']}],
         refs={'alice': {'source': PURPOSE, 'bundle_id': record.pk}},

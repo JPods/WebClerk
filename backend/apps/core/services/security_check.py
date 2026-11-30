@@ -326,7 +326,7 @@ def tell_admin(result: Optional[dict] = None) -> Optional[int]:
         select_lists.add_value('action', 'purpose', PURPOSE, label='Security check')
     title, body = _text(result)
     if action is None:
-        action = Action(purpose=PURPOSE, status='planned', priority=1, assigned_to=[{'id': admin['id']}],
+        action = Action(purpose=PURPOSE, status='open', priority=1, assigned_to=[{'id': admin['id']}],
                         refs={'alice': {'source': PURPOSE}})
     action.action = {'en': title}
     action.description = {'en': body}

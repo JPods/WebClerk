@@ -293,8 +293,8 @@ def post_qa_to_wchq(params: dict[str, Any]) -> dict[str, Any]:
     try:
         bundle = Bundle.objects.create(
             connection=conn,
-            direction='outbound',
-            status='ok',
+            direction='push',
+            status='success',
             payload=payload,
             size=len(str(payload)),
             duration=int((time.perf_counter() - started) * 1000),

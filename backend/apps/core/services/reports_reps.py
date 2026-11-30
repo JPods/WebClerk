@@ -74,7 +74,7 @@ def tell_admin() -> Optional[int]:
     if select_lists.unlisted('action', {'purpose': PURPOSE}):
         select_lists.add_value('action', 'purpose', PURPOSE, label='Reps and reports')
     if action is None or not _is_open(action):
-        action = Action(purpose=PURPOSE, status='planned', priority=3, assigned_to=[{'id': admin['id']}],
+        action = Action(purpose=PURPOSE, status='open', priority=3, assigned_to=[{'id': admin['id']}],
                         refs={'alice': {'source': PURPOSE}})
     title, body = _text(n)
     action.action = {'en': title}

@@ -142,7 +142,7 @@ class RegisterInstallationView(View):
                 Email.objects.create(
                     contact=contact,
                     email=email,
-                    purpose='primary',
+                    purpose='work',
                     is_active=True,
                 )
             except Exception:

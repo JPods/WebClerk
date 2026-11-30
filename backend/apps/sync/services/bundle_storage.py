@@ -25,12 +25,10 @@ from common.work_folders import work_folder, work_root
 
 logger = logging.getLogger(__name__)
 
-DIRECTION_MAP = {
+DIRECTION_MAP = {          # a bundle's direction is push, pull or sync (BUNDLE_DIRECTION_CHOICES)
     "push": "outgoing",
     "pull": "incoming",
     "sync": "incoming",
-    "outbound": "outgoing",
-    "inbound": "incoming",
 }
 
 # Models that have bundle folders. Others go to "general".

@@ -223,7 +223,7 @@ class Command(BaseCommand):
             defaults={
                 "type": "api",
                 "status": "active",
-                "purpose": "inbound",
+                "purpose": "ingest",
                 "config": {
                     "token": NATALIE_TOKEN,
                     "agent": "natalie",

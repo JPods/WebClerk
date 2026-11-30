@@ -413,7 +413,7 @@ class Command(BaseCommand):
                     amount=pay_amount,
                     dt_cash=timezone.now(),
                     method=method,
-                    category='Sales',
+                    category='standard',
                     reference_number=method,
                     comments={'process': [{'user': 'system', 'mgs': f'Demo cash for {cycle["invoice_ida"]}'}]},
                     status=pay_status,

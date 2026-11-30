@@ -59,7 +59,7 @@ def verify_domain_via_connection(path: str, connection_name: str | None = None) 
     try:
         e = Bundle.objects.create(
             connection=cast(Any, conn),
-            direction="outbound",
+            direction="push",
             model_name="contact",
             config=masked_cfg,
             status=status,

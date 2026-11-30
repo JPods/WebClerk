@@ -115,7 +115,7 @@ def _ask_admins(chosen: dict, before) -> None:
                 'login, as system administrator: bundle import defects and other installation '
                 'problems go to them. To name someone else, edit config.system_admin '
                 '{"name", "id"} on the Company Profile setting. Close this when settled.')},
-            status='planned',
+            status='open',
             priority=2,
             assigned_to=[{'id': admin.id}],
             refs={'alice': {'source': 'system_admin', 'named': chosen}},

@@ -16,7 +16,7 @@ Connection expectations:
     }
 
 Bundle fields recorded:
-- direction: 'outbound'
+- direction: 'push'
 - payload: { "email": <email> }
 - config: shallow copy of Connection.config with secrets masked
 - response: normalized result: { provider, status, deliverability, reason, raw? }
@@ -95,7 +95,7 @@ def verify_email_via_connection(email: str, connection_name: str | None = None) 
     try:
         e = Bundle.objects.create(
             connection=cast(Any, conn),
-            direction="outbound",
+            direction="push",
             model_name="contact",
             config=masked_cfg,
             status=status,

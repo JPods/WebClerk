@@ -124,7 +124,7 @@ export default function AliceDashboard() {
         })));
 
         // User's actions (open, assigned to them)
-        const aRes = await getRecords('action', { kanban_column: 'todo', ordering: '-priority', limit: 20 }) as any;
+        const aRes = await getRecords('action', { kanban_column: 'Backlog', ordering: '-priority', limit: 20 }) as any;
         setActions(aRes?.results || []);
 
         // Training documents

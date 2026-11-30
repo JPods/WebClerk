@@ -192,8 +192,8 @@ def _write_for_carrying(connection, report, payload) -> dict:
     written where a person can carry it."""
     from apps.sync.models.bundle import Bundle
     bundle = Bundle.objects.create(
-        connection=connection, direction='outbound', purpose='hook_review',
-        status='exported', model_name='report',
+        connection=connection, direction='push', purpose='hook_review',
+        status='success', model_name='report',
         config={'report_ida': report.ida, 'hook_hash': payload['hook_hash']},
     )
     bundle.save_payload_to_disk(payload)

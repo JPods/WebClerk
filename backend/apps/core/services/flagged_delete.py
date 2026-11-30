@@ -64,7 +64,7 @@ def tell_admin() -> Optional[int]:
         select_lists.add_value('action', 'purpose', PURPOSE, label='Records flagged delete')
     title, body = _text(found)
     if action is None:
-        action = Action(purpose=PURPOSE, status='planned', priority=3, assigned_to=[{'id': admin['id']}],
+        action = Action(purpose=PURPOSE, status='open', priority=3, assigned_to=[{'id': admin['id']}],
                         refs={'alice': {'source': PURPOSE}})
     action.action = {'en': title}
     action.description = {'en': body}

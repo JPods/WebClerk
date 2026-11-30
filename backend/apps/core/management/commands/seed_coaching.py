@@ -381,7 +381,7 @@ COACHING = {
             {'title': 'List open tasks', 'language': 'javascript', 'code': "await getRecords('action', { kanban_column: 'in_progress', ordering: '-priority' });"},
         ],
         'api_reference': {
-            'list': "GET /wcapi/get/?model_name=action&kanban_column=todo&ordering=-priority",
+            'list': "GET /wcapi/get/?model_name=action&kanban_column=Backlog&ordering=-priority",
         },
     },
 

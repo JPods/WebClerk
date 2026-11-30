@@ -12827,6 +12827,10 @@
             {
               "label": "console_capture",
               "value": "console_capture"
+            },
+            {
+              "label": "User",
+              "value": "user"
             }
           ],
           "status": [
@@ -12901,6 +12905,14 @@
             {
               "label": "Question for Bill",
               "value": "bill_question"
+            },
+            {
+              "label": "Field change request",
+              "value": "field_change_request"
+            },
+            {
+              "label": "Response grade",
+              "value": "response_grade"
             }
           ],
           "priority": [
@@ -17489,6 +17501,10 @@
             {
               "label": "write_off",
               "value": "write_off"
+            },
+            {
+              "label": "Credit transfer",
+              "value": "credit_transfer"
             }
           ],
           "status": [
@@ -17549,6 +17565,10 @@
             {
               "label": "Spreedly",
               "value": "spreedly"
+            },
+            {
+              "label": "Donation",
+              "value": "donation"
             }
           ],
           "purpose": [
@@ -20894,6 +20914,10 @@
             {
               "label": "Cash Gateway",
               "value": "gateway"
+            },
+            {
+              "label": "WC_HQ installation",
+              "value": "wchq_installation"
             }
           ],
           "status": [
@@ -20926,6 +20950,10 @@
             {
               "label": "sync",
               "value": "sync"
+            },
+            {
+              "label": "Catalog source",
+              "value": "catalog_source"
             }
           ]
         },
@@ -22703,6 +22731,10 @@
             {
               "label": "sale",
               "value": "sale"
+            },
+            {
+              "label": "WC_HQ registration",
+              "value": "wchq_registration"
             }
           ],
           "transaction_role": [
@@ -27874,6 +27906,14 @@
             {
               "label": "wc3_go_live",
               "value": "wc3_go_live"
+            },
+            {
+              "label": "Hook review",
+              "value": "hook_review"
+            },
+            {
+              "label": "Serial trends",
+              "value": "serial_trends"
             }
           ],
           "confidential": [
@@ -34963,6 +35003,10 @@
             {
               "label": "Other",
               "value": "other"
+            },
+            {
+              "label": "Accrual",
+              "value": "accrual"
             }
           ],
           "source": [
@@ -34985,6 +35029,10 @@
             {
               "label": "Integration",
               "value": "integration"
+            },
+            {
+              "label": "Rebate",
+              "value": "rebate"
             }
           ],
           "status": [
@@ -48719,6 +48767,10 @@
             {
               "label": "AR",
               "value": "AR"
+            },
+            {
+              "label": "AP",
+              "value": "AP"
             }
           ],
           "status": [
@@ -48769,6 +48821,10 @@
             {
               "label": "Other",
               "value": "other"
+            },
+            {
+              "label": "Receipt",
+              "value": "receipt"
             }
           ]
         },
@@ -49742,6 +49798,10 @@
             {
               "label": "transaction_flow",
               "value": "transaction_flow"
+            },
+            {
+              "label": "Attachment",
+              "value": "attachment"
             }
           ]
         },
@@ -84518,6 +84578,10 @@
             {
               "label": "User defined",
               "value": "user_defined"
+            },
+            {
+              "label": "Hook review",
+              "value": "hook_review"
             }
           ],
           "direction": [
@@ -84550,6 +84614,30 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "Pending",
+              "value": "pending"
+            },
+            {
+              "label": "Queued",
+              "value": "queued"
+            },
+            {
+              "label": "Running",
+              "value": "running"
+            },
+            {
+              "label": "Success",
+              "value": "success"
+            },
+            {
+              "label": "Warning",
+              "value": "warning"
+            },
+            {
+              "label": "Error",
+              "value": "error"
             }
           ]
         },
@@ -95636,6 +95724,10 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "Planned",
+              "value": "planned"
             }
           ],
           "purpose": [

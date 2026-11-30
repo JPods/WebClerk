@@ -448,10 +448,10 @@ def _record_bundle(
 
         b = Bundle.objects.create(
             connection=conn,
-            direction="outbound",
+            direction="push",
             model_name="contact",
             config=_mask_config(cfg),
-            status="ok" if result.get("status") == "verified" else "warning",
+            status="success" if result.get("status") == "verified" else "warning",
             response={**result, "review": {"status": "pending"}},
             duration=0,
             size=len(str(payload)) + len(str(result)),

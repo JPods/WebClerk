@@ -134,7 +134,7 @@ class Command(BaseCommand):
             if address_id:
                 address, created = Address.objects.get_or_create(
                     id=address_id,
-                    defaults={'full': f'Address {address_id}', 'address1': f'Street {address_id}', 'city': 'City', 'state': 'ST', 'zip': '12345'}
+                    defaults={'full': f'Address {address_id}', 'address1': f'Street {address_id}', 'city': 'City', 'state': 'TX', 'zip': '12345'}
                 )
                 status = 'CREATED' if created else 'EXISTED'
                 self.stdout.write(f'Address ID {address_id}: full={address.full}, city={address.city} - {status}')

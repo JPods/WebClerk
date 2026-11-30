@@ -46,10 +46,10 @@ def trigger_safety_alert(event_type: str, details: Dict[str, Any] | None = None,
     try:
         ex = Bundle.objects.create(
             connection=conn,
-            direction="outbound",
+            direction="push",
             model_name="action",
             config=masked_cfg,
-            status="ok",
+            status="success",
             response=resp,
             duration=int((time.perf_counter() - started) * 1000),
             size=len(str(payload)),
