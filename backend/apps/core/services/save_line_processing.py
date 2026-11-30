@@ -216,6 +216,37 @@ def _line_not_found(line_id, model_key: str, header_id):
                    {'line_id': line_id, 'model_name': model_key, 'id': header_id})
 
 
+def _same_number(a, b) -> bool:
+    try:
+        return abs(float(a or 0) - float(b or 0)) < 1e-9
+    except (TypeError, ValueError):
+        return False
+
+
+def _remaining_overwritten(line_obj, line_data: dict, before: dict | None = None):
+    """A typed remaining the normalizer did not keep (2026-11-29: it was dropped in silence).
+    remaining is calculated, ordered less what was invoiced; a person completes a line with its
+    complete box. Typed means remaining is what the edit changed: a save that also changes active
+    or is_complete carries the screen's own preview of remaining, and the server's figure wins."""
+    sent = line_data.get('quantity') if isinstance(line_data.get('quantity'), dict) else {}
+    if 'remaining' not in sent or sent.get('remaining') in (None, ''):
+        return None
+    before = before or {}
+    for key in ('active', 'is_complete'):
+        if key in sent and sent.get(key) != before.get(key) and \
+                not (key == 'active' and _same_number(sent.get(key), before.get(key))):
+            return None
+    try:
+        typed = float(sent['remaining'])
+    except (TypeError, ValueError):
+        return None
+    kept = float(((line_obj.quantity or {}).get('remaining')) or 0)
+    if abs(typed - kept) < 1e-9:
+        return None
+    return (f"Not saved: line {getattr(line_obj, 'line_number', '') or line_obj.pk} quantity.remaining "
+            f"{typed:g}. Remaining is calculated (ordered less invoiced: {kept:g}); tick c to complete the line.")
+
+
 def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
     """Write the lines named in ``data['lines']`` for header ``obj`` (already saved).
 
@@ -250,6 +281,8 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
     by_uuid = {str(line.uuid): line.pk for line in held.values() if getattr(line, 'uuid', None)}
     first_number = next_number = getattr(obj, 'line_increment', None) or 10
     new_line_ids: list[int] = []
+    notes: list[str] = []
+    obj._line_notes = notes
     changed = 0
 
     for line_data in lines_data:
@@ -340,11 +373,15 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                           {'line_id': line_obj.pk, 'expected': sent_version,
                            'current': getattr(line_obj, 'version', None)})
         held_identity = _item_identity(line_obj)
+        before_quantity = dict(line_obj.quantity or {})
         _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=True,
                           model_key=model_key)
         _derive_item_fk(line_obj, line_data)
         _refuse_identity_change(line_obj, held_identity, model_key)
         line_obj.save()
+        note = _remaining_overwritten(line_obj, line_data, before_quantity)
+        if note:
+            notes.append(note)
         changed += 1
 
     if next_number != first_number and hasattr(obj, 'line_increment'):

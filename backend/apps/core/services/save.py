@@ -1029,7 +1029,7 @@ def _post_persist(obj, data: dict, model_key: str, actor: Optional[Actor] = None
     # A source line's own door writes its release; the line engine writes only lines.
     from apps.core.services.save_line_processing import process_lines
     process_lines(obj, data, model_key, actor=actor)
-    return _sync_erosions(obj)
+    return list(getattr(obj, '_line_notes', None) or []) + _sync_erosions(obj)
 
 
 def _sync_erosions(obj) -> List[str]:
