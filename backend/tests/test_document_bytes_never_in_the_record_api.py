@@ -48,4 +48,6 @@ def test_no_record_api_answer_carries_the_bytes(held, ask):
 def test_the_download_still_serves_a_cleared_file():
     doc = Document.objects.create(name='ok.txt', security_level=1,
                                   config={'inline_content_b64': base64.b64encode(b'ok').decode('ascii')})
+    from tests.helpers.athena import athena_clears
+    athena_clears()
     assert _admin().get(f'/wcapi/document/{doc.pk}/download/').content == b'ok'

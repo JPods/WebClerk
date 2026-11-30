@@ -502,8 +502,12 @@ def _get_held_documents(params: Dict[str, Any]) -> Dict[str, Any]:
     from apps.docs.models import Document
     from apps.docs.services.document_sanitizer import held_reason
     limit = max(1, min(int(params.get('limit') or 100), 500))
-    held = [d for d in Document.objects.filter(path__storage='quarantine').order_by('-pk')[:limit * 2]
+    # Held: a document with a quarantine record that cannot be served, wherever its file lies (one
+    # whose stamp failed after clearance is already in permanent storage).
+    from apps.docs.services.athena_pass import waiting_legacy
+    held = [d for d in Document.objects.filter(config__has_key='quarantine').order_by('-pk')[:limit * 5]
             if not d.downloadable][:limit]
+    held += waiting_legacy()[:max(0, limit - len(held))]
     rows = []
     for doc in held:
         upload = (doc.config or {}).get('upload') or {}

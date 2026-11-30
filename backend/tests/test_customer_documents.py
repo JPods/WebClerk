@@ -70,6 +70,8 @@ def _document(parent, *, level=1, confidential='public'):
 
 
 def _download(client, doc):
+    from tests.helpers.athena import athena_clears
+    athena_clears()                         # no stamp, no file: Athena's pass first (Bill, 2026-11-29)
     return client.get(f'/wcapi/document/{doc.pk}/download/')
 
 

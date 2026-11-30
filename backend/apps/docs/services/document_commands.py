@@ -43,8 +43,9 @@ def clear(ctx) -> Dict[str, Any]:
     from apps.docs.services.document_sanitizer import athena_clear_document
     _refuse_unless_athena(ctx, 'clear')
     doc = ctx.obj
+    from apps.docs.services import document_stamp
     q = (doc.config or {}).get('quarantine') or {}
-    if q.get('status') == 'cleared' and q.get('athena_cleared'):
+    if q.get('status') == 'cleared' and q.get('athena_cleared') and document_stamp.verify(doc)[0]:
         return {'document_id': doc.pk, 'review_state': doc.review_state, 'already': True}
     if not q.get('sanitized'):
         raise Refused(409, 'not_sanitized', 'The upload checks have not passed yet; Athena reviews '
@@ -53,10 +54,14 @@ def clear(ctx) -> Dict[str, Any]:
     if not result.ok:
         raise Refused(409, 'review_failed', 'Athena did not clear it: ' + '; '.join(result.reasons),
                       {'reasons': result.reasons, 'checks': result.checks})
-    athena_clear_document(doc, reviewer_id=ctx.actor.user_id or 0)
+    if not (q.get('status') == 'cleared' and q.get('athena_cleared')):
+        athena_clear_document(doc, reviewer_id=ctx.actor.user_id or 0)
+    # Her stamp on the bytes as they now lie (after the move to permanent storage): no stamp, no file.
+    stamp = document_stamp.sign(doc, ctx.actor.user_id)
     config = dict(doc.config or {})
-    config['quarantine'] = {**config['quarantine'], 'athena_checks': result.checks,
-                            'cleared_from': CLEARED_FROM_LOCAL}
+    quarantine = {k: v for k, v in config['quarantine'].items() if k != 'stamp_failed'}
+    config['quarantine'] = {**quarantine, 'athena_checks': result.checks, 'cleared_from': CLEARED_FROM_LOCAL,
+                            'stamp': stamp, 'reason': ''}
     type(doc).objects.filter(pk=doc.pk).update(config=config)
     doc.config = config
     return {'document_id': doc.pk, 'review_state': doc.review_state, 'checks': result.checks}

@@ -56,11 +56,13 @@ def test_the_download_serves_only_from_the_uploads_root(world, key):
     admin.force_authenticate(user=Contact.objects.create(email='path-admin@example.com', role='admin'))
     download = admin.get(f'/wcapi/document/{doc.pk}/download/')
     body = b''.join(download.streaming_content) if hasattr(download, 'streaming_content') else download.content
-    assert download.status_code == 404 and SECRET not in body
+    assert download.status_code in (403, 404) and SECRET not in body
 
 
 def test_an_ordinary_uploaded_file_still_serves(world):
     client, doc = world
+    from tests.helpers.athena import athena_clears
+    athena_clears()                         # no stamp, no file (Bill, 2026-11-29)
     download = client.get(f'/wcapi/document/{doc.pk}/download/')
     assert download.status_code == 200
 

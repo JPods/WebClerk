@@ -67,6 +67,8 @@ def test_a_document_above_the_readers_level_is_not_served():
 
 def test_an_admin_downloads():
     doc = _document(security_level=1)
+    from tests.helpers.athena import athena_clears
+    athena_clears()                         # no stamp, no file (Bill, 2026-11-29)
     response = _download(_client('admin'), doc)
     assert response.status_code == 200 and response.content == b'the bytes'
 

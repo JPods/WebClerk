@@ -88,7 +88,11 @@ class Document(BaseModel):
         never went through quarantine (written before it, or not an upload)."""
         q = (self.config or {}).get('quarantine') if isinstance(self.config, dict) else None
         if not q:
-            return 'cleared'
+            # Written before quarantine: a stored file waits for Athena's pass; a link to someone
+            # else's file is never served; a text record has no file (the lead, 2026-11-29).
+            from apps.docs.services.document_stamp import FILE, file_kind
+            kind = file_kind(self)
+            return 'waiting_for_review' if kind == FILE else kind
         return self.REVIEW_STATES.get(q.get('status'), 'waiting_for_check')
 
     @property

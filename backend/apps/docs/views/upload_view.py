@@ -318,10 +318,22 @@ class DocumentDownloadView(APIView):
         from apps.docs.services.document_sanitizer import is_downloadable
         if not is_downloadable(doc):
             from apps.docs.services.document_sanitizer import held_message
+            if doc.review_state == 'no_file':
+                return Response({"detail": held_message(doc), "code": "no_file", "review_state": "no_file"},
+                                status=status.HTTP_404_NOT_FOUND)
             return Response(
                 {"detail": held_message(doc), "code": "document_held", "review_state": doc.review_state},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        # Athena's stamp, verified before any byte is served: her signature, and the bytes on disk
+        # still the ones she cleared. A stamp that fails sends the document back to her queue.
+        if (doc.config or {}).get("quarantine"):
+            from apps.docs.services import document_stamp
+            ok, code = document_stamp.verify(doc)
+            if not ok:
+                document_stamp.hold_again(doc, code)
+                return Response({"detail": document_stamp.REASONS.get(code, code), "code": "stamp_" + code,
+                                 "review_state": doc.review_state}, status=status.HTTP_403_FORBIDDEN)
         inline = (doc.mime_type or "").lower() in INLINE_TYPES
 
         inline_bytes = _decode_inline_content(doc)

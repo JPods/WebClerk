@@ -121,6 +121,8 @@ def test_the_record_api_never_serves_a_documents_bytes_even_when_cleared(tmp_pat
     doc = Document.objects.create(name='c.txt', security_level=1, config={'inline_content_b64': body})
     admin = _login('admin')
     assert body.encode() not in admin.get(f'/wcapi/document/{doc.pk}/').content
+    from tests.helpers.athena import athena_clears
+    athena_clears()
     assert admin.get(f'/wcapi/document/{doc.pk}/download/').content == b'cleared bytes'
 
 

@@ -61,20 +61,27 @@ def is_downloadable(doc) -> bool:
     config = doc.config if isinstance(doc.config, dict) else {}
     q = config.get("quarantine")
     if not q:
-        # Legacy documents without quarantine — allow (they predate the system)
-        return True
+        # Written before quarantine: nothing serves without Athena's stamp (the lead, 2026-11-29).
+        # A stored file waits for her pass; a link or a text record has no file to serve.
+        return False
     if q.get("status") in ("rejected", "failed"):
         return False                     # refused by the checks or by Athena: never served
     if not q.get("sanitized"):
         return False
     if not q.get("athena_cleared"):
         return False                     # every document through Athena (Bill, 2026-11-29)
+    from apps.docs.services.document_stamp import has_stamp
+    if not has_stamp(doc):
+        return False                     # no stamp, no file; the download verifies it in full
     path = doc.path if isinstance(doc.path, dict) else {}
     return path.get("storage") != "quarantine"
 
 
 #: What a person is told about a document they cannot open yet, by its review_state.
 HELD_MESSAGES = {
+    'link': ("This document points to a file on someone else's server; WebClerk shows the link and "
+             "does not serve the file."),
+    'no_file': 'This document has no file; its text is the record.',
     'waiting_for_review': ('The file was received and is waiting for review. It can be opened once '
                            'it is cleared.'),
     'waiting_for_check': ('The file was received and is waiting to be checked. It can be opened once '
