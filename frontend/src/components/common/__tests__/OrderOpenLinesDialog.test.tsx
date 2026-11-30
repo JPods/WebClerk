@@ -12,16 +12,16 @@ const found: OpenLines = {
 };
 found.packed_not_shipped = [found.open_lines[1]];
 
-describe('order~complete two-level confirmation (Bill, 2026-11-29)', () => {
+describe('order~complete two-level confirmation (Bill, 2026-11-29; quantities 2026-11-30)', () => {
   it('names the packed goods, the documents left open, then states count and value before sending the count', () => {
     const onConfirm = vi.fn();
     render(<OrderOpenLinesDialog found={found} onCancel={() => {}} onConfirm={onConfirm} />);
     expect(screen.getByRole('alert').textContent).toContain('already in a box');
     expect(screen.getByText(/purchase PO-4/)).toBeTruthy();
-    fireEvent.click(screen.getByText(/Reduce remaining to zero/));
+    fireEvent.click(screen.getByText(/Cancel the remaining and complete/));
     expect(screen.getByText(secondConfirm(found))).toBeTruthy();
-    expect(secondConfirm(found)).toContain('2 open line(s), 62.00 USD, to zero');
-    expect(secondConfirm(found)).not.toMatch(/cancel/i);
+    expect(secondConfirm(found)).toContain('2 open line(s), 62.00 USD');
+    expect(secondConfirm(found)).toContain('becomes what was invoiced');
     fireEvent.click(screen.getByText('Complete 2 line(s) and the order'));
     expect(onConfirm).toHaveBeenCalledWith(2);
   });

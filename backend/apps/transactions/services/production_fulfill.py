@@ -113,11 +113,13 @@ def record_production_action(actor, order_id: int, action_text: str, assigned_to
     return {'action_id': action.pk}
 
 
-#: What completing does to an open line (Bill, 2026-11-29): exactly what a person does who ticks
-#: a line's complete box ("c") and saves. quantity.active is unchanged; remaining becomes zero.
-COMPLETING_DOES = ("Each open line is completed as if you ticked its complete box (c) and saved: the "
-                   "remaining quantity goes to zero, the ordered quantity (active) is unchanged, and the "
-                   "line's own save releases its remaining from on_so. Then the order's status becomes "
+#: What completing does to an open line (Bill, 2026-11-30: "After order~complete it should be
+#: 1 active, 0 remaining ... and quantity.cancel = 4"). The ordered quantity becomes what was
+#: invoiced, the rest is kept as quantity.cancel, remaining is zero. This is more than the line's
+#: complete tick (c), which leaves active alone.
+COMPLETING_DOES = ("Each open line is cut to what was invoiced: its ordered quantity (active) becomes the "
+                   "invoiced quantity, the rest is kept on the line as canceled (quantity.cancel), and "
+                   "remaining goes to zero. The order's total follows. Then the order's status becomes "
                    "complete. Backorders and documents made from this order are not changed.")
 BACKORDER_CLOSED = ('complete', 'canceled')
 
@@ -168,14 +170,15 @@ def open_lines(order) -> Dict:
 
 
 def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, actor=None) -> Dict:
-    """order~complete (Bill, 2026-11-29): alerts first, then exactly the person's own edit.
+    """order~complete (Bill, 2026-11-29; quantities 2026-11-30): alerts first, then the edit.
 
     With open lines and no confirmation it is refused (409 open_lines) with the lines and what
     completing does; confirm_open_lines must equal the open lines now (409 count_changed). Then
-    each open line goes through the save door as the screen's complete tick sends it
-    ({id, _dirty, quantity: {..., is_complete: true, remaining: 0}}), as the person acting: the
-    same normalizer, the same Pending. quantity.active is never touched. Then the status becomes
-    complete through the door. Nothing else: no release of its own, no backorder change.
+    each open line goes through the save door, as the person acting, with
+    quantity.active = what was invoiced, quantity.cancel += what was remaining, is_complete true
+    (the normalizer then makes remaining zero): the same normalizer and the same Pending as a
+    person's own edit of the quantity. Then the status becomes complete through the door.
+    Nothing else: no release of its own, no backorder change.
     """
     from apps.core.services.door import Refused
     order = Order.objects.get(pk=order_id)
@@ -184,8 +187,8 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
     found = open_lines(order)
     n = found['open_line_count']
     if n and confirm_open_lines is None:
-        raise Refused(409, 'open_lines', f"{n} line(s) are still open. Completing reduces their remaining "
-                      f"quantity to zero ({found['value']:.2f} {found['currency']}).".replace(' )', ')'),
+        raise Refused(409, 'open_lines', f"{n} line(s) are still open. Completing cuts each to what was "
+                      f"invoiced and cancels the rest ({found['value']:.2f} {found['currency']}).".replace(' )', ')'),
                       extra=found)
     if n and int(confirm_open_lines) != n:
         raise Refused(409, 'count_changed', f"You confirmed {confirm_open_lines} open line(s); there are {n} now. "
@@ -196,7 +199,9 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
             lines = []
             for row in found['open_lines']:
                 line = OrderLine.objects.get(pk=row['line_id'])
-                quantity = {**(line.quantity or {}), 'is_complete': True, 'remaining': 0}
+                was = line.quantity or {}
+                quantity = {**was, 'active': row['invoiced'], 'is_complete': True, 'remaining': 0,
+                            'cancel': round(float(was.get('cancel') or 0) + row['remaining'], 6)}
                 lines.append({'id': line.pk, '_dirty': True, 'quantity': quantity})
             order.refresh_from_db()
             save_record(acting, {'lines': lines}, model_key='order', record_id=order.pk,
@@ -211,8 +216,8 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
     report = {'order_id': order.pk, 'ida': order.ida, 'by': getattr(user, 'email', None) or acting.kind,
               'dt': int(time.time() * 1000),
               'lines': [{'line_id': l['line_id'], 'line_number': l['line_number'], 'item': l['item'],
-                         'active': l['active'], 'invoiced': l['invoiced'], 'remaining_before': l['remaining'],
-                         'remaining': 0, 'value': l['value'], 'packed': l['packed'],
+                         'active_before': l['active'], 'active': l['invoiced'], 'invoiced': l['invoiced'],
+                         'remaining_before': l['remaining'], 'remaining': 0, 'cancel': l['remaining'], 'value': l['value'], 'packed': l['packed'],
                          'backorders_left_open': [b['id'] for b in l['backorders']]}
                         for l in found['open_lines']],
               'value': found['value'], 'currency': found['currency'],
@@ -220,7 +225,7 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
     from apps.core.models.log import Log
     if n:       # with no open line the status save's own audit row is the whole story
         Log.write_or_queue('audit', 'order~complete', user=user, model_name='order', record_id=order.pk,
-                           name=f"order~complete {order.ida}: {n} open line(s) to zero remaining", details=report)
+                           name=f"order~complete {order.ida}: {n} open line(s) cut to what was invoiced", details=report)
     return {'order_id': order.pk, 'status': 'complete', 'completed_lines': n, 'value': found['value'],
             'currency': found['currency'], 'made_from_left_open': found['made_from_left_open'],
             'report': report}

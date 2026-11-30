@@ -1,8 +1,8 @@
 """order~complete with open lines: refused with what completing would do; confirmed, each open line
-is saved exactly as a person's complete tick saves it (Bill, 2026-11-29: "If approved, then the
-service behave just like a user reducing the quanity.remaining to zero. quanity.acive is
-unchanged. a pending record is created just as if the user manually changed the
-quantity.remaining.")."""
+is cut to what was invoiced, through the save door like a person's own edit of the quantity
+(Bill, 2026-11-30: "I invoiced 1 unit. So there are 5 active, 4 remaining. After order~complete it
+should be 1 active, 0 remaining", "and quantity.cancel = 4"). This replaces his 2026-11-29 ruling
+that active is unchanged."""
 from unittest import mock
 
 import pytest
@@ -60,7 +60,7 @@ def test_with_open_lines_it_refuses_and_says_what_completing_does(order):
     assert found['open_line_count'] == 2 and [l['line_id'] for l in found['open_lines']] == [one.pk, two.pk]
     assert found['open_lines'][0]['backorders'] == [{'id': backorder.pk, 'qty_remaining': 5.0}]
     assert found['packed_not_shipped'][0]['line_id'] == two.pk and found['packed_not_shipped'][0]['packed'] == 3
-    assert found['value'] == 62.0 and 'remaining quantity goes to zero' in found['completing_does']
+    assert found['value'] == 62.0 and 'becomes the invoiced quantity' in found['completing_does']
     assert found['made_from_left_open'] == [{'model': 'purchase', 'id': po.pk, 'ida': po.ida, 'status': 'released'}]
     o.refresh_from_db()
     assert o.status == 'released'
@@ -72,7 +72,7 @@ def test_a_wrong_count_is_refused(order):
     assert response.status_code == 409 and response.json()['error']['code'] == 'count_changed'
 
 
-def test_confirmed_it_completes_each_line_active_unchanged_and_nothing_else_changes(order):
+def test_confirmed_it_cuts_each_line_to_what_was_invoiced_and_nothing_else_changes(order):
     o, one, two, widget, gadget, backorder, po = order
     before = {i.pk: dict(i.quantity) for i in (widget, gadget)}
     with mock.patch('apps.transactions.behaviours.OrderBehaviour.before_complete', create=True) as hook_before, \
@@ -82,7 +82,9 @@ def test_confirmed_it_completes_each_line_active_unchanged_and_nothing_else_chan
     assert hook_before.call_count == 1 and hook_after.call_count == 1
     for line, active in ((one, 5.0), (two, 3.0)):
         line.refresh_from_db()
-        assert line.quantity['active'] == active and line.quantity['remaining'] == 0 and line.quantity['is_complete']
+        q = line.quantity                              # nothing was invoiced: all of it is canceled
+        assert q['active'] == 0 and q['cancel'] == active and q['staged'] == active
+        assert q['remaining'] == 0 and q['is_complete']
     widget.refresh_from_db(); gadget.refresh_from_db(); o.refresh_from_db(); backorder.refresh_from_db(); po.refresh_from_db()
     assert widget.quantity['on_so'] == before[widget.pk]['on_so'] - 5
     assert gadget.quantity['on_so'] == before[gadget.pk]['on_so'] - 3
@@ -94,7 +96,8 @@ def test_confirmed_it_completes_each_line_active_unchanged_and_nothing_else_chan
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=o.pk).exists()
     # The report: what each line was before, returned and kept in the Log (Bill, 2026-11-29).
     report = response.json()['data']['result']['report']
-    assert [(l['active'], l['remaining_before'], l['remaining']) for l in report['lines']] == [(5.0, 5.0, 0), (3.0, 3.0, 0)]
+    assert [(l['active_before'], l['active'], l['cancel'], l['remaining']) for l in report['lines']] == \
+        [(5.0, 0.0, 5.0, 0), (3.0, 0.0, 3.0, 0)]
     assert report['ida'] == o.ida and report['by'] and report['value'] > 0
     kept = Log.objects.get(purpose='audit', action='order~complete', record_id=o.pk)
     assert kept.config['details']['lines'] == report['lines'] and kept.user_id
@@ -127,7 +130,7 @@ def _pendings(item):
             for p in Pending.objects.filter(model_name='item', record_id=str(item.pk)).order_by('pk')]
 
 
-def test_order_complete_is_the_same_as_ticking_each_line_by_hand():
+def test_order_complete_is_the_same_as_a_person_cutting_each_line_by_hand():
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     by_hand, line_a, item_a, admin_a = _part_invoiced_order('a')
@@ -135,7 +138,8 @@ def test_order_complete_is_the_same_as_ticking_each_line_by_hand():
     assert line_a.quantity['remaining'] == line_b.quantity['remaining'] == 3.0
     assert item_a.quantity == item_b.quantity
 
-    quantity = {**line_a.quantity, 'is_complete': True, 'remaining': 0}       # the screen's c tick
+    # A person edits the ordered quantity down to what was invoiced, and ticks complete.
+    quantity = {**line_a.quantity, 'active': 2.0, 'cancel': 3.0, 'is_complete': True, 'remaining': 0}
     save_record(Actor(user=admin_a, kind='user'), {'lines': [{'id': line_a.pk, '_dirty': True, 'quantity': quantity}]},
                 model_key='order', record_id=by_hand.pk, expected_version=by_hand.version)
     by_hand.refresh_from_db()
@@ -150,7 +154,8 @@ def test_order_complete_is_the_same_as_ticking_each_line_by_hand():
         o.refresh_from_db()
     line_a.refresh_from_db(); line_b.refresh_from_db(); item_a.refresh_from_db(); item_b.refresh_from_db()
     assert by_hand.status == by_command.status == 'complete'
-    assert line_a.quantity == line_b.quantity and line_a.quantity['active'] == 5.0 and line_a.quantity['remaining'] == 0
+    assert line_a.quantity == line_b.quantity
+    assert (line_a.quantity['active'], line_a.quantity['cancel'], line_a.quantity['remaining'], line_a.quantity['staged']) == (2.0, 3.0, 0, 5.0)
     assert _pendings(item_a) == _pendings(item_b) and _pendings(item_a)
     assert item_a.quantity == item_b.quantity
 

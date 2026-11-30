@@ -1,11 +1,11 @@
 /**
  * OrderOpenLinesDialog — order~complete with open lines: two confirmations, then each open line is
- * completed exactly as ticking its complete box (c) and saving would (Bill, 2026-11-29): remaining
- * goes to zero, ordered (active) is unchanged. Step 1 lists ordered, invoiced and remaining per
+ * cut to what was invoiced (Bill, 2026-11-30): ordered (active) becomes the invoiced quantity, the
+ * rest is kept as quantity.cancel, remaining goes to zero. Step 1 lists ordered, invoiced and remaining per
  * line, what is packed and not shipped, and the documents made from the order (left as they are).
  * Step 2 states the count and the value. The server refuses if the open lines changed between.
  *
- * LastChecked: 2026-11-29 | WhereUsed: WorkflowSelect (order Complete) | WhoCreated: Claude
+ * LastChecked: 2026-11-30 | WhereUsed: WorkflowSelect (order Complete) | WhoCreated: Claude
  */
 import React, { useState } from 'react';
 
@@ -21,8 +21,8 @@ export interface OpenLines {
 
 export interface CompleteReport {
   order_id: number; ida: string; by: string; dt: number; value: number; currency: string;
-  lines: { line_id: number; line_number: number; item: string; active: number; invoiced: number;
-    remaining_before: number; remaining: number; value: number; packed: number; backorders_left_open: number[] }[];
+  lines: { line_id: number; line_number: number; item: string; active_before: number; active: number; invoiced: number;
+    remaining_before: number; remaining: number; cancel: number; value: number; packed: number; backorders_left_open: number[] }[];
   made_from_left_open: { model: string; id: number; ida: string; status: string }[];
 }
 
@@ -30,7 +30,7 @@ export const money = (v: number, currency: string) => `${Number(v || 0).toFixed(
 
 /** The second confirmation's sentence: the count and the value, never only the count. */
 export const secondConfirm = (f: OpenLines) =>
-  `Reduce the remaining quantity of ${f.open_line_count} open line(s), ${money(f.value, f.currency)}, to zero and complete the order? Ordered quantities are unchanged.`;
+  `Cancel the remaining quantity of ${f.open_line_count} open line(s), ${money(f.value, f.currency)}, and complete the order? Each line's ordered quantity becomes what was invoiced.`;
 
 const box: React.CSSProperties = {
   background: 'var(--db-surface, #fff)', color: 'var(--db-text, #212529)', border: '1px solid var(--db-border, #dee2e6)',
@@ -79,7 +79,7 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button type="button" onClick={onCancel}>Keep the order open</button>
                 <button type="button" onClick={() => setStep(2)} style={{ background: '#dc2626', color: '#fff', borderRadius: 4, padding: '2px 10px' }}>
-                  Reduce remaining to zero and complete…</button>
+                  Cancel the remaining and complete…</button>
               </div>
             </>
           ) : (
@@ -109,17 +109,17 @@ export const OrderCompleteReport: React.FC<{ report: CompleteReport; onClose: ()
     <div style={box}>
       <div style={{ fontWeight: 600, marginBottom: 4 }}>Order {report.ida} completed</div>
       <div style={{ marginBottom: 8, fontSize: 12 }}>
-        By {report.by}, {new Date(report.dt).toLocaleString()}. {report.lines.length} line(s) reduced to zero remaining,
-        {' '}{money(report.value, report.currency)} not invoiced. Ordered quantities are unchanged.
+        By {report.by}, {new Date(report.dt).toLocaleString()}. {report.lines.length} line(s) cut to what was invoiced,
+        {' '}{money(report.value, report.currency)} canceled.
       </div>
       <table style={{ borderCollapse: 'collapse', marginBottom: 8, width: '100%', fontSize: 12 }}>
-        <thead><tr>{['line', 'item', 'ordered (active)', 'invoiced', 'remaining before', 'remaining now', 'value', 'backorders left open'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
+        <thead><tr>{['line', 'item', 'ordered before', 'ordered now (active)', 'invoiced', 'canceled', 'remaining now', 'value canceled', 'backorders left open'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
         <tbody>
           {report.lines.map((l) => (
             <tr key={l.line_id}>
               <td style={cell}>{l.line_number}</td><td style={{ ...cell, textAlign: 'left' }}>{l.item}</td>
-              <td style={cell}>{l.active}</td><td style={cell}>{l.invoiced}</td><td style={cell}>{l.remaining_before}</td>
-              <td style={cell}>{l.remaining}</td><td style={cell}>{money(l.value, report.currency)}</td>
+              <td style={cell}>{l.active_before}</td><td style={cell}>{l.active}</td><td style={cell}>{l.invoiced}</td>
+              <td style={cell}>{l.cancel}</td><td style={cell}>{l.remaining}</td><td style={cell}>{money(l.value, report.currency)}</td>
               <td style={cell}>{l.backorders_left_open.map((b) => `#${b}`).join(', ')}</td>
             </tr>
           ))}

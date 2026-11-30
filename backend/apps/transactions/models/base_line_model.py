@@ -82,6 +82,7 @@ def default_quantity(transaction_type: str | None = None) -> Dict[str, Any]:
       - precision:  decimal places for quantity math
       - is_blanket: blanket/open-ended quantity (optional)
       - increment:  minimum order increment (optional), used the blanket order fulfillment
+      - cancel:     quantity order~complete took off active (present only when it did)
 
     Quantity flow for standalone lines (no parent):
       All types: active=10 → staged=10, remaining=10
@@ -176,6 +177,13 @@ def normalize_quantity_map(
         out["is_complete"] = bool(src["is_complete"])
     if "is_blanket" in src:
         out["is_blanket"] = bool(src["is_blanket"])
+    # cancel: what order~complete took off active (Bill, 2026-11-30). Kept only where it exists,
+    # so a line that was never cut short carries no such key. No calculation reads it.
+    if src.get("cancel"):
+        try:
+            out["cancel"] = float(src["cancel"])
+        except (TypeError, ValueError):
+            pass
     if "increment" in src:
         try:
             out["increment"] = float(src["increment"]) if src["increment"] is not None else 0

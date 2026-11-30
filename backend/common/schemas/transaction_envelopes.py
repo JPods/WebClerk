@@ -597,6 +597,11 @@ class LineQuantity(BaseModel):
         description="Minimum order increment for blanket order fulfillment",
         json_schema_extra={'widget': 'number'},
     )
+    cancel: float = Field(
+        0.0, title="Qty Canceled",
+        description="Quantity order~complete took off active: ordered and never invoiced. Stored only when above zero",
+        json_schema_extra={'widget': 'number'},
+    )
     custom: dict = Field(default_factory=dict, title="Custom", description="User-defined extensions — Alice tracks and documents")
 
     class Config:
