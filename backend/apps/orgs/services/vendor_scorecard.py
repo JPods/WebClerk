@@ -304,39 +304,46 @@ def compute_vendor_scorecard(vendor_id: int, period_days: int = 90) -> dict:
     }
 
 
-def update_vendor_scorecard(vendor_id: int) -> dict:
-    """Compute scorecard and persist it in vendor.financial.vendor.scorecard."""
-    from apps.orgs.models import OrgBase
+def score(ctx) -> dict:
+    """Compute the vendor's scorecard and keep it: {period_days? (90)}.
 
-    scorecard = compute_vendor_scorecard(vendor_id)
-    if "error" in scorecard:
-        return scorecard
-
-    try:
-        vendor = OrgBase.objects.get(pk=vendor_id)
-    except OrgBase.DoesNotExist:
-        return {"error": f"Vendor {vendor_id} not found"}
-
-    fin = vendor.financial or {}
-    if "vendor" not in fin:
-        fin["vendor"] = {}
-
-    fin["vendor"]["scorecard"] = {
-        "on_time_pct": scorecard["on_time_pct"],
-        "fill_rate_pct": scorecard["fill_rate_pct"],
-        "quality_score": scorecard["quality_score"],
-        "pricing_accuracy_pct": scorecard["pricing_accuracy_pct"],
-        "overall_score": scorecard["overall_score"],
-        "period_days": scorecard["period_days"],
-        "dt_computed": int(timezone.now().timestamp() * 1000),
-    }
-
-    vendor.financial = fin
-    vendor.save(update_fields=["financial", "dt_modified"])
-    logger.info("Vendor scorecard updated for vendor_id=%s, overall=%.1f",
-                vendor_id, scorecard["overall_score"])
-
+    The scorecard (financial.vendor.scorecard) is the command's to write: no save writes a score
+    (save.SERVER_KEPT_LEAVES). The vendor need only be seen, by an employee (the lead, 2026-11-30:
+    no portal login, vendor- or customer-side). Each score writes a Log row (audit, vendor~score)
+    with its figures: vendors are not audited models.
+    """
+    from apps.core.models.log import Log
+    from apps.core.services.door import Refused
+    from apps.core.services.record_serialize import visible_queryset
+    vendor = ctx.obj
+    if not visible_queryset('vendor', actor=ctx.actor)[1].filter(pk=vendor.pk).exists():
+        raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+    period = int((ctx.data or {}).get('period_days') or 90)
+    scorecard = compute_vendor_scorecard(vendor.pk, period)
+    if 'error' in scorecard:
+        raise Refused(404, 'not_found', scorecard['error'])
+    kept = {k: scorecard[k] for k in ('on_time_pct', 'fill_rate_pct', 'quality_score',
+                                      'pricing_accuracy_pct', 'overall_score', 'period_days')}
+    kept['dt_computed'] = int(timezone.now().timestamp() * 1000)
+    fin = dict(vendor.financial or {})
+    fin['vendor'] = {**(fin.get('vendor') or {}), 'scorecard': kept}
+    type(vendor).objects.filter(pk=vendor.pk).update(financial=fin)
+    Log.write('audit', 'vendor~score', user=getattr(ctx.actor, 'user', None), model_name='vendor',
+              record_id=vendor.pk, name=(getattr(vendor, 'company', '') or '')[:200], details=kept)
+    logger.info("Vendor scorecard updated for vendor_id=%s, overall=%.1f", vendor.pk, kept['overall_score'])
     return scorecard
+
+
+def _employees_only(actor) -> bool:
+    """A score measures the vendor and edits nothing a person enters: an employee who sees the vendor
+    may run it, without the vendor edit right. A portal login never (run_command refuses it first)."""
+    from apps.core.services import access
+    return getattr(actor, 'role', None) in access.EMPLOYEE_ROLES
+
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('vendor', 'score', score, admit=_employees_only)
 
 
 def get_all_vendor_scores() -> list[dict]:

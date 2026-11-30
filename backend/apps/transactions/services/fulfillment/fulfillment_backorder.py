@@ -84,36 +84,44 @@ def get_open_backorders(item_id: int = None) -> List[Dict]:
     return results
 
 
-def fulfill_backorder(action_id: int, qty_fulfilled: int) -> Dict:
-    """Record fulfillment against a backorder entry.
+def fulfill(ctx) -> Dict:
+    """Count units fulfilled against a backorder; at zero left the Action is complete. {qty}.
 
-    If fully fulfilled, closes the action.
-
-    Returns: {action_id, qty_remaining, status}
+    A count only (the lead, 2026-11-30): no stock moves and the order line is not touched. Refused:
+    an Action that is not a backorder, a qty of 0 or less, a qty above what is left. The count
+    (metadata.qty_fulfilled) is the command's to write; the status change at zero goes through the
+    save door as the person acting.
     """
-    action = Action.objects.get(pk=action_id)
-    meta = action.metadata or {}
+    from apps.core.services.door import Refused
+    action = ctx.obj
+    meta = dict(action.metadata or {})
+    if action.project_ida != 'backorders' or not meta.get('order_line_id'):
+        raise Refused(409, 'not_a_backorder', f'Action {action.pk} is not a backorder.')
+    try:
+        qty = float((ctx.data or {}).get('qty'))
+    except (TypeError, ValueError):
+        qty = 0
+    if qty <= 0:
+        raise Refused(400, 'qty_required', 'Say how many were fulfilled: "qty", above 0.')
+    left = float(meta.get('qty_backordered') or 0) - float(meta.get('qty_fulfilled') or 0)
+    if qty > left + 1e-9:
+        raise Refused(409, 'over_fulfilled', f'{left:g} left on this backorder; {qty:g} is more than that.',
+                      {'left': left, 'qty': qty})
+    meta['qty_fulfilled'] = float(meta.get('qty_fulfilled') or 0) + qty
+    Action.objects.filter(pk=action.pk).update(metadata=meta)
+    remaining = round(left - qty, 6)
+    if remaining <= 0:
+        action.refresh_from_db()
+        save_record(ctx.actor, {'status': 'complete', 'kanban_column': 'Complete'}, model_key='action',
+                    record_id=action.pk, expected_version=action.version)
+    action.refresh_from_db()
+    return {'action_id': action.pk, 'qty_fulfilled': meta['qty_fulfilled'], 'qty_remaining': max(remaining, 0),
+            'status': action.status}
 
-    prev_fulfilled = meta.get('qty_fulfilled', 0)
-    total_fulfilled = prev_fulfilled + qty_fulfilled
-    qty_backordered = meta.get('qty_backordered', 0)
-    qty_remaining = max(0, qty_backordered - total_fulfilled)
 
-    meta['qty_fulfilled'] = total_fulfilled
-    action.metadata = meta
-    action.dt_modified = _now_ms()
-
-    if qty_remaining <= 0:
-        action.status = 'complete'
-        action.kanban_column = 'Complete'
-
-    action.save(update_fields=['metadata', 'status', 'kanban_column', 'dt_modified'])
-
-    return {
-        'action_id': action.pk,
-        'qty_remaining': qty_remaining,
-        'status': action.status,
-    }
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('action', 'fulfill', fulfill)
 
 
 def get_backorder_summary_by_item() -> List[Dict]:

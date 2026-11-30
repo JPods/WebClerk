@@ -51,6 +51,9 @@ class TransactionsConfig(AppConfig):
         # <any>~clone: the copy made through the door (core/services/record_clone.py).
         from apps.core.services import record_clone
         record_clone.register()
+        # action~fulfill: units counted against a backorder (fulfillment/fulfillment_backorder.py).
+        from .services.fulfillment import fulfillment_backorder
+        fulfillment_backorder.register()
 
         # to_<model>: one engine, one verb per pair on its source (services/convert/convert.py PAIRS).
         from .services.convert import convert

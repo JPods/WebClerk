@@ -689,9 +689,7 @@ def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
 DOOR_TARGETS = {
     "spawn_workorder": [('order', 'order_id', True)],
     "record_production_action": [('order', 'order_id', True)],
-    "fulfill_backorder": [('action', 'action_id', True)],
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
-    "update_vendor_scorecard": [('vendor', 'vendor_id', True)],
     # Every action moved must be one they may edit; the project only one they can see.
 }
 DOOR_CREATES = {
@@ -862,7 +860,7 @@ _ACTION_DISPATCH = {
                                               {k: p[k] for k in ('confirm_open_lines',) if k in p}),
     # ── Backorder Management (GAP-04) ──
     "get_open_backorders": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['get_open_backorders']).get_open_backorders(p.get('item_id')),
-    "fulfill_backorder": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['fulfill_backorder']).fulfill_backorder(p['action_id'], p['qty_fulfilled']),
+    "fulfill_backorder": lambda p: _door_command(p, 'fulfill', 'action', p['action_id'], {'qty': p.get('qty_fulfilled')}),
     "get_backorder_summary": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_backorder', fromlist=['get_backorder_summary_by_item']).get_backorder_summary_by_item(),
     # ── Inventory Stacks FIFO/LIFO (GAP-02) ──
     # One name, one meaning: get_inventory_summary is the commerce dashboard's (above); this is one item's.
@@ -895,7 +893,7 @@ _ACTION_DISPATCH = {
     "get_commission_report": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['get_commission_report']).get_commission_report(p['period_start'], p['period_end'], p.get('rep_id'), p.get('model_name', 'invoice')),
     # ── Vendor Scorecard ──
     "compute_vendor_scorecard": lambda p: __import__('apps.orgs.services.vendor_scorecard', fromlist=['compute_vendor_scorecard']).compute_vendor_scorecard(p['vendor_id'], p.get('period_days', 90)),
-    "update_vendor_scorecard": lambda p: __import__('apps.orgs.services.vendor_scorecard', fromlist=['update_vendor_scorecard']).update_vendor_scorecard(p['vendor_id']),
+    "update_vendor_scorecard": lambda p: _door_command(p, 'score', 'vendor', p['vendor_id'], {}),
     "get_all_vendor_scores": lambda p: __import__('apps.orgs.services.vendor_scorecard', fromlist=['get_all_vendor_scores']).get_all_vendor_scores(),
     # ── Suggest Purchase ──
     "get_items_below_reorder": lambda p: __import__('apps.products.services.suggest_purchase', fromlist=['get_items_below_reorder']).get_items_below_reorder(p.get('warehouse_id')),

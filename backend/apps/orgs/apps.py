@@ -10,3 +10,6 @@ class OrgsConfig(AppConfig):
         from .services import party_from_contact
         register_orgs()
         party_from_contact.register()
+        # vendor~score: the scorecard computed and kept (services/vendor_scorecard.py).
+        from .services import vendor_scorecard
+        vendor_scorecard.register()
