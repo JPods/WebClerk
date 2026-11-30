@@ -60,14 +60,29 @@ class ImportRefused(Exception):
     """The import cannot proceed as asked — say why rather than guess."""
 
 
-def deep_merge_baseline(current: dict, incoming: dict) -> dict:
-    """Add the keys the owner does not have. Never replace one they do."""
+def _option_key(option):
+    return option.get('value') if isinstance(option, dict) else option
+
+
+def union_options(current: list, incoming: list) -> list:
+    """A select list from two seeds: the owner's entries, in their order and with their labels,
+    then each incoming value the owner's list does not have. Nothing removed or relabelled."""
+    have = {_option_key(o) for o in current}
+    return list(current) + [o for o in incoming if _option_key(o) not in have]
+
+
+def deep_merge_baseline(current: dict, incoming: dict, _lists: bool = False) -> dict:
+    """Add the keys the owner does not have. Never replace one they do. Under `selectlists`, a
+    list both carry is a union (2026-11-29: a fresh install kept the 5 seeded document purposes
+    and never received the bundle's 21, support_qa among them)."""
     merged = dict(current)
     for key, value in incoming.items():
         if key not in merged:
             merged[key] = value
+        elif _lists and isinstance(merged[key], list) and isinstance(value, list):
+            merged[key] = union_options(merged[key], value)
         elif isinstance(merged[key], dict) and isinstance(value, dict):
-            merged[key] = deep_merge_baseline(merged[key], value)
+            merged[key] = deep_merge_baseline(merged[key], value, _lists=(key == 'selectlists'))
     return merged
 
 

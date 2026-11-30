@@ -28,24 +28,6 @@ logger = logging.getLogger(__name__)
 WCHQ_SETTINGS_URL = 'https://webclerk.com/wcapi/settings-bundle/'
 
 
-def _deep_merge_baseline(current: dict, incoming: dict) -> dict:
-    """Merge incoming baseline into current — add missing keys, never replace existing.
-
-    This is the core principle: WC_HQ provides the baseline structure.
-    User customizations always win. New keys from HQ are added silently.
-    """
-    merged = dict(current)
-    for key, value in incoming.items():
-        if key not in merged:
-            # Key missing from user's record — add from baseline
-            merged[key] = value
-        elif isinstance(merged[key], dict) and isinstance(value, dict):
-            # Both are dicts — recurse
-            merged[key] = _deep_merge_baseline(merged[key], value)
-        # else: user has this key — leave it alone
-    return merged
-
-
 def _is_foundational(record) -> bool:
     """Check if a DB record is marked as foundational (from init bundle)."""
     meta = getattr(record, 'metadata', None) or {}
