@@ -11,6 +11,7 @@ import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
+import ProductionNoteDialog from './ProductionNoteDialog';
 
 interface ActionDef {
   key: string;
@@ -25,8 +26,10 @@ interface ActionDef {
   saveFirst?: boolean;
   /** The command rewrites this record: reload it afterwards. */
   reload?: boolean;
+  /** Shown only when this holds for the record. */
+  when?: (record: any) => boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue';
+  dialog?: 'serial_issue' | 'production_note';
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
   on?: (record: any) => { model: string; id: number } | null;
 }
@@ -101,7 +104,9 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       params: () => ({}) },
   ],
   workorder: [
-    { key: 'record_production_action', label: 'Add Production Note', needsDialog: true },
+    // The note is the order's (refs.links.order): a work order made from an order offers it.
+    { key: 'record_production_action', label: 'Add Production Note', dialog: 'production_note',
+      when: (r) => r?.parent_model === 'order' && !!r?.parent_id },
     // Bill, 2026-09-28: a workorder journalizes on command, each event once.
     { key: 'journalize', label: 'Journalize', command: 'journalize',
       confirm: "Post this workorder's stock moves (parts, build, scrap, counts) to the GL? This locks it.",
@@ -168,7 +173,8 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [openLines, setOpenLines] = useState<{ action: ActionDef; found: OpenLines } | null>(null);
   const [dialogFor, setDialogFor] = useState<ActionDef | null>(null);
   const [completeReport, setCompleteReport] = useState<CompleteReport | null>(null);
-  const actions = (ACTION_CONFIGS[modelName] || []).filter((a) => !a.on || a.on(record) !== null);
+  const actions = (ACTION_CONFIGS[modelName] || [])
+    .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record)));
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}) => {
     try {
@@ -275,6 +281,10 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   return (
     <>
     {askDialog}
+    {dialogFor?.dialog === 'production_note' && (
+      <ProductionNoteDialog busy={loading} onCancel={() => setDialogFor(null)}
+        onAdd={(text) => { const action = dialogFor; setDialogFor(null); run(action, { order_id: record?.parent_id, action_text: text }); }} />
+    )}
     {dialogFor?.dialog === 'serial_issue' && (
       <SerialIssueDialog busy={loading} onCancel={() => setDialogFor(null)}
         onIssue={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />

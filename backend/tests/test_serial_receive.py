@@ -44,7 +44,8 @@ def test_received_on_a_purchase_the_serial_carries_its_item_purchase_and_vendor(
     assert s.refs['source']['purchase_line_id'] == 55 and s.config['cost'] == 120
     assert not {'vendor_id', 'purchase_id', 'purchase_line_ref'} & set(s.config)
     assert s.config['actions'][-1]['action'] == 'Received on purchase order'
-    assert Log.objects.filter(purpose='audit', model_name__iexact='serial', record_id=s.pk).exists()
+    entry = Log.objects.filter(purpose='audit', model_name__iexact='serial', record_id=s.pk).order_by('pk').first()
+    assert entry is not None and entry.user_id == Contact.objects.order_by('-pk').first().pk   # the person
 
 
 def test_the_rest_receive_view_is_the_same_path(world):

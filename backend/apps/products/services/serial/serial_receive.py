@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from apps.core.services.door import acts
+
 
 def receive(ctx) -> Dict[str, Any]:
     """Receive the new unit into stock: cost, warranty days, warehouse, the receipt's line."""
@@ -34,6 +36,7 @@ def receive(ctx) -> Dict[str, Any]:
     return {'serial_id': serial.pk, 'serial_ida': serial.serial_ida, 'status': serial.status}
 
 
+@acts
 def receive_unit(actor, item_id: int, serial_ida: str, *, purchase_id: Optional[int] = None,
                  vendor_id: Optional[int] = None, purchase_line_id: Optional[int] = None, cost: float = 0.0,
                  warranty_days: int = 0, warehouse_id: Optional[int] = None, model_ida: str = '',

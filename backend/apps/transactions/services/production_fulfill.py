@@ -84,27 +84,36 @@ def spawn_workorder(order_id: int) -> Dict:
     return {'workorder_id': wo.pk, 'line_count': line_count, 'status': 'planned'}
 
 
-def record_production_action(order_id: int, action_text: str, assigned_to: int = None) -> Dict:
-    """Create an Action record for production tracking.
+from apps.core.services.door import acts  # noqa: E402 (record_production_action runs as the person)
 
-    Used to track progress on order fulfillment — material draws,
-    QC checks, packaging, etc.
 
-    Returns: {action_id}
+@acts
+def record_production_action(actor, order_id: int, action_text: str, assigned_to: int = None) -> Dict:
+    """A production note on an order: an Action, purpose 'production', made as the person acting.
+
+    `new` action born under the order (_parent {link: 'order'}: refs.links.order and the order's
+    customer, written by the door), then one save with its purpose, text, status (open,
+    InProcess), the order's priority and whom it is assigned to (the lead, 2026-11-30; family 7 A). The order must be one
+    the person can read.
     """
+    from apps.core.services import select_lists
+    from apps.core.services.door import Refused
+    from apps.core.services.new import new_record
+    text = (action_text or '').strip()
+    if not text:
+        raise Refused(400, 'action_text_required', 'Say what was done: "action_text".')
+    if select_lists.unlisted('action', {'purpose': 'production'}):
+        select_lists.add_value('action', 'purpose', 'production', label='Production note on an order')
     order = Order.objects.get(pk=order_id)
-
-    action = save_record(Actor.system(source='production'), dict(
-        action={'en': action_text},
-        status='open',
-        kanban_column='InProcess',
-        priority=order.priority or 1,
-        project_name=f'Order #{order.ida or order.pk}',
-        project_ida=f'order-{order.pk}',
-        contact_id=assigned_to,
-        metadata={'source': {'model': 'order', 'id': order.pk}},
-    ), model_key='action').obj
-
+    with transaction.atomic():
+        made = new_record(actor, 'action', {'_parent': {'link': 'order', 'id': order.pk}})
+        from apps.core.models.action import Action
+        action = Action.objects.get(pk=made.obj_id)
+        values = {'purpose': 'production', 'action': {'en': text}, 'status': 'open',
+                  'kanban_column': 'InProcess', 'priority': order.priority or 1}
+        if assigned_to:
+            values['assigned_to'] = [{'id': int(assigned_to)}]
+        save_record(actor, values, model_key='action', record_id=action.pk, expected_version=action.version)
     return {'action_id': action.pk}
 
 
