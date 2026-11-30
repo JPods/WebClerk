@@ -113,3 +113,19 @@ def test_collapse_moves_second_words_through_the_door_report_first(capsys):
     a.refresh_from_db()
     assert (a.status, a.kanban_column) == ('open', 'Backlog')
     assert Log.objects.filter(purpose='audit', model_name__iexact='action', record_id=a.pk).exists()
+
+
+@pytest.mark.xfail(strict=True, reason="Waiting for a ruling (the lead, 2026-11-30): the bundles list 'draft' first on "
+                   "every document, and no lifecycle (validate_status.TRANSITIONS) has it. Drop 'draft' from the "
+                   "document lists or add it to TRANSITIONS; then remove this mark.")
+def test_every_listed_document_status_has_a_lifecycle_entry():
+    import json
+    from apps.transactions.services.validate_status import TERMINAL, TRANSITIONS
+    bundle = json.loads((APPS.parent / 'init-bundle.json').read_text())
+    for s in bundle['settings']:
+        model = s.get('parent_model')
+        if s.get('purpose') != 'wc:model' or model not in TRANSITIONS:
+            continue
+        listed = {o['value'] for o in (s['config'].get('selectlists') or {}).get('status') or []}
+        known = set(TRANSITIONS[model]) | {t for ts in TRANSITIONS[model].values() for t in ts} | TERMINAL | {'delete'}
+        assert 'draft' not in listed or 'draft' in known, model
