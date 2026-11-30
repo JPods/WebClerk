@@ -28,9 +28,6 @@ def _now_ms():
     return int(time.time() * 1000)
 
 
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.usefixtures('chart_of_accounts')
-
 def _clone(model_key, record_id):
     """A clone through the door command, as an admin (record_clone, 2026-11-29)."""
     from apps.core.models import Contact
@@ -40,6 +37,9 @@ def _clone(model_key, record_id):
         Contact.objects.create(role='admin', email='seq-clone-admin@example.com')
     return run_command(Actor(user=admin, kind='user'), 'clone', model_key, record_id, {'include_children': True})
 
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures('chart_of_accounts')
 class TestSequence002(TestCase):
     """Full commerce cycle test."""
 
