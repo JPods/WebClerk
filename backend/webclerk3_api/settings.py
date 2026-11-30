@@ -839,6 +839,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.ai_assistant.tasks.athena_document_pass_task',
         'schedule': crontab(minute='*/15'),
     },
+    # Documents waiting for Athena: one Action to the admin, counts updated daily (Bill, 2026-11-29).
+    'alice-documents-waiting-review-daily': {
+        'task': 'apps.ai_assistant.tasks.documents_waiting_review_task',
+        'schedule': crontab(hour=2, minute=0),
+    },
     # Reps are outside the report loop: one Action to the admin, once (Bill, 2026-11-29).
     'alice-reports-reps-daily': {
         'task': 'apps.ai_assistant.tasks.reports_reps_task',

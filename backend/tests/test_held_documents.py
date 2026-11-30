@@ -37,7 +37,7 @@ def review_on(tmp_path, settings):
     _portal_blocks()
     sec = Setting.objects.filter(purpose='wc:security').first() or Setting(purpose='wc:security', name='Security')
     sec._setting_create_authorized = True
-    sec.is_active, sec.config = True, {**(sec.config or {}), 'athena_document_review': True}
+    sec.is_active = True
     sec.save()
     with mock.patch.object(san, 'clamav_scan', return_value=('clean', [])):
         yield
@@ -163,3 +163,32 @@ def test_an_admin_lists_held_documents_and_why(review_on, ours):
 def test_only_an_admin_lists_held_documents(review_on, role):
     response = _login(role).post('/wcapi/_manage/', {'action': 'get_held_documents', 'params': {}}, format='json')
     assert response.status_code == 403
+
+
+# ── A5: Alice's one Action, and the count on the page ────────────────────
+
+def test_alice_keeps_one_action_with_the_waiting_count_and_closes_it_at_zero(review_on, ours, settings):
+    from apps.core.models import Action
+    from apps.docs.services import review_queue
+    Contact.objects.create(email='queue-admin@example.com', role='admin', name_first='Ada')
+    customer = _login('customer', ours)
+    _upload(customer, _invoice(ours))               # the same bytes again reuse one document
+    first = review_queue.tell_admin()
+    action = Action.objects.get(pk=first)
+    assert action.refs['alice']['waiting'] == 1 and action.purpose == review_queue.PURPOSE
+    assert '1 document(s) wait' in action.description['en'] and 'no Athena login' in action.description['en']
+    assert review_queue.tell_admin() == first                        # updated, not another
+    settings.ATHENA_WC_EMAIL = 'athena@queue-test.internal'
+    Contact.objects.create(email='athena@queue-test.internal', role='agent')
+    from apps.docs.services import athena_pass
+    athena_pass.run()
+    assert review_queue.tell_admin() is None
+    assert Action.objects.get(pk=first).status == 'complete'
+    assert Action.objects.filter(purpose=review_queue.PURPOSE).count() == 1
+
+
+def test_the_held_page_carries_the_count(review_on, ours):
+    _upload(_login('customer', ours), _invoice(ours))
+    data = _login('admin').post('/wcapi/_manage/', {'action': 'get_held_documents', 'params': {}},
+                                format='json').json()['data']
+    assert data['queue']['waiting'] == 1 and data['queue']['oldest_hours'] is not None

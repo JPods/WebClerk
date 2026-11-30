@@ -517,7 +517,8 @@ def _get_held_documents(params: Dict[str, Any]) -> Dict[str, Any]:
                      'uploaded_by': upload.get('contact_id'), 'dt_created': doc.dt_created})
     from apps.docs.services.athena_pass import athena_login
     athena = athena_login() is not None
-    return {'results': rows, 'total': len(rows), 'athena': athena,
+    from apps.docs.services.review_queue import summary
+    return {'results': rows, 'total': len(rows), 'athena': athena, 'queue': summary(),
             'note': '' if athena else ('This installation has no Athena login, so nothing is reviewed: '
                                        'every file stays held until one exists.')}
 

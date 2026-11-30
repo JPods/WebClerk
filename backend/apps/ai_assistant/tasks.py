@@ -682,6 +682,14 @@ def athena_document_pass_task():
 
 
 @shared_task
+def documents_waiting_review_task():
+    """Daily at 02:00: one Action to the system administrator with how many documents wait for
+    Athena's review and how long the oldest has waited; closed at zero (apps/docs/services/review_queue.py)."""
+    from apps.docs.services import review_queue
+    return review_queue.tell_admin()
+
+
+@shared_task
 def reports_reps_task():
     """Daily at 01:50: one Action to the system administrator while there are rep logins, saying
     reps are outside the report loop and where to widen it (apps/core/services/reports_reps.py)."""
