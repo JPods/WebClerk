@@ -635,6 +635,31 @@ def _reject_small_sting(params: dict) -> dict:
                               receipt_id=params.get('receipt_id'), reason=params.get('reason', ''))
 
 
+class _acting_as:
+    """The person acting is the door's acting actor while a _manage action runs (door._ACTING, as
+    door.acts sets it for a verb); nobody when no one is signed in."""
+
+    def __init__(self, params):
+        self.user_id = params.get('_acting_user_id')
+        self.token = None
+
+    def __enter__(self):
+        if not self.user_id:
+            return self
+        from apps.core.models import Contact
+        from apps.core.services.door import _ACTING, Actor
+        user = Contact.objects.filter(pk=self.user_id).first()
+        if user is not None:
+            self.token = _ACTING.set(Actor(user=user, kind='user', source='manage'))
+        return self
+
+    def __exit__(self, *exc):
+        if self.token is not None:
+            from apps.core.services.door import _ACTING
+            _ACTING.reset(self.token)
+        return False
+
+
 def _acting_actor(params):
     """The person running a command, as the door's Actor. A command that writes through
     the door needs someone to write as; none is a refusal, not a system write."""
@@ -1270,12 +1295,16 @@ class ManageWcapiView(APIView):
         from django.db import transaction
         from apps.core.services.door import Refused
         try:
-            if action_name in DOOR_TARGETS or action_name in DOOR_CREATES:
-                with transaction.atomic():
-                    _door_gate(action_name, params)
+            # Every action runs as the person acting (door.acts), so a Log row written anywhere inside
+            # (a directly called service's save, its audit row) names them (2026-11-30: rows with no
+            # user where a person acted were a hole).
+            with _acting_as(params):
+                if action_name in DOOR_TARGETS or action_name in DOOR_CREATES:
+                    with transaction.atomic():
+                        _door_gate(action_name, params)
+                        result = handler(params)
+                else:
                     result = handler(params)
-            else:
-                result = handler(params)
         except Refused as refused:
             # A door's refusal is the answer, with its own status and code — not a 500.
             return api_response(success=False, status_code=refused.status,

@@ -52,8 +52,10 @@ class SerialReceiveView(APIView):
         from apps.products.services.serial.serial_receive import receive_unit
         get_object_or_404(Item, pk=item_id)
         d = request.data
+        from apps.core.services.door import acts
         try:
-            return self._receive(request, item_id, d, Actor, receive_unit)
+            # As the person asking: the saves' audit rows name them (door.acts).
+            return acts(lambda actor: self._receive(request, item_id, d, Actor, receive_unit))(Actor.from_request(request))
         except Refused as refused:
             return api_response(success=False, status_code=refused.status, message=refused.message,
                                 error=refused.as_error())

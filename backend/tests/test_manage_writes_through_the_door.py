@@ -154,3 +154,47 @@ def test_actions_they_may_edit_move():
                        project_id=project.pk)
     assert response.status_code == 200, response.content
     assert Action.objects.filter(project_id=project.pk).count() == 2
+
+
+# ── every _manage action runs as the person acting (2026-11-30) ──────────
+
+def test_a_directly_called_service_writes_its_audit_row_as_the_person():
+    """journalize_selected calls its service directly, not through a door command."""
+    from unittest import mock
+    from apps.core.models.log import Log
+    from apps.core.services.door import acting_actor
+    seen = {}
+
+    def fake_post_selected(actor, model, ids, options):
+        seen['acting'] = acting_actor()
+        Log.write('audit', 'probe', model_name='invoice', record_id=1)
+        return {'posted': 0}
+
+    with mock.patch('apps.accounts.services.journalize_report.post_selected', fake_post_selected):
+        response = _manage(_client('admin', 'acting.person@example.com'), 'journalize_selected', model='invoice', ids=[])
+    assert response.status_code == 200, response.content
+    person = Contact.objects.get(email='acting.person@example.com')
+    assert seen['acting'] is not None and seen['acting'].user_id == person.pk
+    assert Log.objects.get(purpose='audit', action='probe').user_id == person.pk
+
+
+def test_approve_small_sting_writes_as_the_person():
+    from unittest import mock
+    from apps.core.services.door import acting_actor
+    seen = {}
+
+    def fake(actor, **kwargs):
+        seen['acting'] = acting_actor()
+        return {'ok': True}
+
+    with mock.patch('apps.accounts.services.small_sting.approve_small_sting', fake):
+        response = _manage(_client('admin', 'sting.person@example.com'), 'approve_small_sting', action_id=1)
+    person = Contact.objects.get(email='sting.person@example.com')
+    assert seen.get('acting') is not None and seen['acting'].user_id == person.pk, response.content
+
+
+def test_no_one_signed_in_means_no_acting_person():
+    from apps.core.services.door import acting_actor
+    from apps.core.views.manage_view import _acting_as
+    with _acting_as({'_acting_user_id': None}):
+        assert acting_actor() is None

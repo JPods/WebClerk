@@ -84,10 +84,6 @@ def spawn_workorder(order_id: int) -> Dict:
     return {'workorder_id': wo.pk, 'line_count': line_count, 'status': 'planned'}
 
 
-from apps.core.services.door import acts  # noqa: E402 (record_production_action runs as the person)
-
-
-@acts
 def record_production_action(actor, order_id: int, action_text: str, assigned_to: int = None) -> Dict:
     """A production note on an order: an Action, purpose 'production', made as the person acting.
 
