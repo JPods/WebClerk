@@ -106,6 +106,17 @@ def document_file(doc) -> Optional[str]:
     return full if full.startswith(root + os.sep) else None
 
 
+def servable_file(doc) -> Optional[str]:
+    """The file the download may serve: under the uploads/document root only (2026-11-29). Never the
+    rest of DATA_DIR (backups, exports, snapshots) and never the quarantine folder; a path outside
+    WebClerk's storage is a link to someone else's file and is not served."""
+    full = document_file(doc)
+    if not full:
+        return None
+    root = os.path.realpath(_uploads_root())
+    return full if full.startswith(root + os.sep) else None
+
+
 def _serialize_document(doc: Document) -> Dict[str, Any]:
     return {
         "id": doc.id,
@@ -322,7 +333,7 @@ class DocumentDownloadView(APIView):
             response["X-Content-Type-Options"] = "nosniff"
             return response
 
-        full_path = document_file(doc)
+        full_path = servable_file(doc)
         if not full_path or not os.path.exists(full_path):
             raise Http404("file not found")
         doc.increment_access()

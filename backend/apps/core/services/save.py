@@ -251,10 +251,16 @@ def _echoes_stored(obj, key: str, value) -> bool:
 #: payload that sends one has it dropped; a changed value is named in "Not saved".
 SERVER_KEPT_LEAVES = {
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
+    # Where a document's file lies: only the upload and the sanitizer write it. A save that could
+    # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the
+    # download served it (2026-11-29). A whole field: every leaf beneath it is kept.
+    'document': ('path', 'config.quarantine'),
+    # Where a bundle's payload lies (bundle_storage writes it): an admin could otherwise aim it at
+    # another JSON file under WORK_DIR and have it imported, or sent to a partner (2026-11-29).
+    'sync_bundle': ('config.payload_path',),
     # The quarantine record the download gate reads (document_sanitizer: is_downloadable): only the
     # sanitizer and Athena's clearance write it. A role that could set sanitized or athena_cleared
     # would release a file unchecked (2026-11-29).
-    'document': ('config.quarantine',),
     # The landed-cost spread's own note (landed_spread.py) and what the lines do not carry
     # (totals_compute.py): figures the server writes. A person enters the charges themselves,
     # allocations.freight / duty / handling / vat, which stay editable.
@@ -274,6 +280,14 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
     data = dict(data)
     changed = []
     for path in paths:
+        if '.' not in path:                        # a whole field, and every leaf beneath it
+            stored = getattr(obj, path, None)
+            for key in [k for k in data if isinstance(k, str) and (k == path or k.startswith(f'{path}.'))]:
+                value = data.pop(key)
+                compare = stored if key == path else _leaf_value(stored, key[len(path) + 1:])
+                if value != compare:
+                    changed.append(key)
+            continue
         top, leaf = path.split('.', 1)
         stored = (getattr(obj, top, None) or {}).get(leaf) if isinstance(getattr(obj, top, None), dict) else None
         sent, found = None, False
