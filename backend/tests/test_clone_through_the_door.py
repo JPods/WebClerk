@@ -49,7 +49,9 @@ def test_a_clone_is_a_fresh_document_with_its_lines_through_the_door(order):
     from apps.transactions.models import Order
     copy = Order.objects.get(pk=result['clone_id'])
     assert copy.pk != o.pk and copy.customer_id == o.customer_id and copy.terms == 'N30'
-    assert copy.status != 'complete' and copy.dt_journaled == 0 and not copy.parent_id
+    assert copy.status == 'planned' and copy.dt_journaled == 0 and not copy.parent_id
+    from apps.transactions.services.validate_status import TRANSITIONS
+    assert 'released' in TRANSITIONS['order'][copy.status]                 # its lifecycle goes on from there
     assert copy.refs['cloned_from'] == {'model': 'order', 'id': o.pk, 'ida': o.ida or ''}
     [line] = list(copy.lines.all())
     assert line.quantity['active'] == 3 and line.quantity['remaining'] == 3 and not line.quantity.get('is_complete')

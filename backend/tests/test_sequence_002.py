@@ -290,9 +290,7 @@ class TestSequence002(TestCase):
         # Verify clone has fresh data
         Order = apps.get_model('transactions', 'Order')
         clone = Order.objects.get(pk=result['clone_id'])
-        from apps.core.services.record_clone import first_status
-        self.assertEqual(clone.status, first_status('order') or Order._meta.get_field('status').get_default(),
-                         "A clone opens in the model's first listed status")
+        self.assertEqual(clone.status, 'planned', "A document clone starts where its lifecycle starts")
         self.assertEqual(clone.dt_journaled, 0, 'A clone is never born journalized')
         self.assertIsNone(clone.parent_id, 'Clone should have no parent')
 

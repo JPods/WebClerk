@@ -11,7 +11,8 @@ is missing rather than saved half-made.
 
 What a copy does not take from its source: id, uuid, ida, dates, version, journal mark, parent
 link, totals (the save computes them), commission accrual, applied cash, and the system's own
-metadata. Its status is the model's first listed status. refs.cloned_from {model, id, ida} is
+metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
+model's is its first listed status. refs.cloned_from {model, id, ida} is
 written by the door. A sell document's lines are priced again by the customer (reprice.reprice_line);
 a line a person fixed keeps its price.
 """
@@ -155,7 +156,9 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
     behaviour = behaviour_for(model_key)
     values = _values(source, SKIP_FIELDS)
     _fresh_commission(values)
-    status = first_status(model_key)
+    # A document starts where its lifecycle starts (validate_status.TRANSITIONS: 'planned'); a list's
+    # first entry ('draft' in the bundles) is a status no transition leads out of (2026-11-30).
+    status = getattr(model_cls, 'STATUS_PLANNED', None) or first_status(model_key)
     if not status:
         default = model_cls._meta.get_field('status').get_default() if hasattr(source, 'status') else None
         status = default or None
