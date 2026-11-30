@@ -45,6 +45,10 @@ class TransactionsConfig(AppConfig):
         from .services import recalc_commands
         recalc_commands.register()
 
+        # Family 4: project~reassign (services/project_commands.py).
+        from .services import project_commands
+        project_commands.register()
+
         # to_<model>: one engine, one verb per pair on its source (services/convert/convert.py PAIRS).
         from .services.convert import convert
         convert.register()
