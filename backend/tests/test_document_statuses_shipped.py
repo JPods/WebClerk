@@ -42,3 +42,15 @@ def test_ask_answer_score_and_search_on_a_database_built_from_the_shipped_bundle
     assert seen == ['draft', 'published', 'needs_review']
     for status in seen:
         assert select_lists.unlisted('document', {'status': status}) == {}, status
+
+
+
+def test_a_held_hook_review_is_needs_review_and_on_the_list():
+    """One word for one state (the lead, 2026-11-29): no writer says 'in_review'."""
+    bundle = json.loads((BACKEND / 'init-bundle.json').read_text())
+    [definition] = [s for s in bundle['settings'] if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'document']
+    listed = {o['value'] for o in definition['config']['selectlists']['status']}
+    for rel in ('apps/ai_assistant/services/hook_review_hq.py', 'apps/core/management/commands/conform_envelopes.py'):
+        text = (BACKEND / rel).read_text()
+        assert 'in_review' not in text and "'needs_review'" in text, rel
+    assert {'needs_review', 'archived'} <= listed

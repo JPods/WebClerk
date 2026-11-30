@@ -81,7 +81,7 @@ def _relocate(key, obj, env, changes):
                 changes['config.keywords → refs.keywords'] += 1
         if obj.purpose == 'hook_review' and config.get('status') in ('awaiting_signoff', 'auto_cleared', 'cleared', 'denied'):
             state = config.pop('status')
-            obj.status = 'in_review' if state == 'awaiting_signoff' else 'archived'
+            obj.status = 'needs_review' if state == 'awaiting_signoff' else 'archived'
             if state != 'awaiting_signoff':
                 config['decision'] = state
             changes['hook review config.status → status/decision'] += 1
