@@ -157,3 +157,16 @@ def test_each_verb_fires_its_hooks_and_writes_the_serials_change_report(unit, ve
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and after.call_count == 1 and before.call_args.args[0].verb == verb
     assert Log.objects.filter(purpose='audit', model_name__iexact='serial', record_id=serial.pk).exists()
+
+
+def test_a_unit_in_stock_is_issued_then_claimed_as_bill_will_from_the_screen(unit):
+    serial, customer, invoice = unit
+    serial.status, serial.warranty = 'available', {}
+    serial.save()
+    client = _client()
+    issued = _run(client, serial, 'issue', customer_id=customer.pk, invoice_id=invoice.pk, warranty_months=12)
+    assert issued.status_code == 200, issued.content
+    serial.refresh_from_db()
+    assert serial.status == 'issued' and serial.warranty.get('dt_end')
+    result = _run(client, serial, 'claim').json()['data']['result']
+    assert result['in_warranty'] is True and result['chargeable'] is False

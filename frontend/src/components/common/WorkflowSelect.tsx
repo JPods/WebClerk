@@ -10,6 +10,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
 import OrderOpenLinesDialog, { type OpenLines } from './OrderOpenLinesDialog';
+import SerialIssueDialog from './SerialIssueDialog';
 
 interface ActionDef {
   key: string;
@@ -24,6 +25,8 @@ interface ActionDef {
   saveFirst?: boolean;
   /** The command rewrites this record: reload it afterwards. */
   reload?: boolean;
+  /** A dialog gathers the command's body first. */
+  dialog?: 'serial_issue';
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
   on?: (record: any) => { model: string; id: number } | null;
 }
@@ -106,6 +109,7 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   ],
   // A unit's claim and service are Actions (Bill, 2026-11-29); serial_service.py.
   serial: [
+    { key: 'serial_issue', label: 'Issue', command: 'issue', reload: true, dialog: 'serial_issue' },
     { key: 'serial_claim', label: 'Claim', command: 'claim', reload: true,
       confirm: 'Open a warranty claim on this unit? Out of warranty it opens marked chargeable.',
       params: () => ({}) },
@@ -162,6 +166,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [unallocatedAsk, setUnallocatedAsk] = useState<UnallocatedAsk | null>(null);
   const [postUnallocated, setPostUnallocated] = useState(false);
   const [openLines, setOpenLines] = useState<{ action: ActionDef; found: OpenLines } | null>(null);
+  const [dialogFor, setDialogFor] = useState<ActionDef | null>(null);
   const actions = (ACTION_CONFIGS[modelName] || []).filter((a) => !a.on || a.on(record) !== null);
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}) => {
@@ -204,6 +209,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     const action = actions.find(a => a.key === key);
     if (!action) return;
 
+    if (action.dialog) { setDialogFor(action); return; }
     if (action.needsDialog) {
       dispatch(showToast({ message: `${action.label}: dialog not yet implemented in toolbar`, type: 'info' }));
       return;
@@ -265,6 +271,10 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   return (
     <>
     {askDialog}
+    {dialogFor?.dialog === 'serial_issue' && (
+      <SerialIssueDialog busy={loading} onCancel={() => setDialogFor(null)}
+        onIssue={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
+    )}
     {openLines && (
       <OrderOpenLinesDialog found={openLines.found} busy={loading} onCancel={() => setOpenLines(null)}
         onConfirm={(count) => { const { action } = openLines; setOpenLines(null); run(action, { confirm_open_lines: count }); }} />
