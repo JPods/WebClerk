@@ -8,3 +8,5 @@ class DocsConfig(AppConfig):
     def ready(self):
         from .behaviours import register_docs
         register_docs()
+        from .services import document_commands
+        document_commands.register()

@@ -63,6 +63,8 @@ def is_downloadable(doc) -> bool:
     if not q:
         # Legacy documents without quarantine — allow (they predate the system)
         return True
+    if q.get("status") in ("rejected", "failed"):
+        return False                     # refused by the checks or by Athena: never served
     if not q.get("sanitized"):
         return False
     if q.get("athena_required") and not q.get("athena_cleared"):

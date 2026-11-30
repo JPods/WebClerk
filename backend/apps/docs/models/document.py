@@ -80,7 +80,7 @@ class Document(BaseModel):
 
     #: config.quarantine.status -> what a person is told.
     REVIEW_STATES = {'pending': 'waiting_for_check', 'sanitized': 'waiting_for_review',
-                     'failed': 'refused', 'cleared': 'cleared'}
+                     'failed': 'refused', 'rejected': 'refused', 'cleared': 'cleared'}
 
     @property
     def review_state(self) -> str:

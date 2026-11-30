@@ -1,0 +1,92 @@
+"""document~clear and document~reject: Athena's alone (Bill, 2026-11-29: "every document needs to be
+cleared through Athena. If it is a one person company, they still need to have documents cleaned
+... We should not make a hole.").
+
+Only the installation's Athena login (settings.ATHENA_WC_EMAIL) runs them; every other login, admin
+and superuser included, is refused with who clears and what state the document is in. Clear runs
+Athena's review itself (athena_review: PDF streams, Office macros, type against the record) and
+refuses a file that fails it: never a bare stamp. Reject keeps the record and never serves the file.
+Both run the command sequence: authorize, lock, hooks before and after, the write, the audit Log.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Dict
+
+#: Where a clearance came from; HQ's cleaning service is the later seam (Bill, 2026-11-29).
+CLEARED_FROM_LOCAL = 'athena'
+
+
+def is_athena(actor) -> bool:
+    from django.conf import settings
+    email = (getattr(settings, 'ATHENA_WC_EMAIL', '') or '').strip().lower()
+    user = getattr(actor, 'user', None)
+    return bool(email) and bool(user) and (getattr(user, 'email', '') or '').strip().lower() == email
+
+
+def _refuse_unless_athena(ctx, verb: str) -> None:
+    from apps.core.services.door import Refused
+    if not is_athena(ctx.actor):
+        raise Refused(403, 'athena_only',
+                      f'Documents are cleared by Athena, not by a person. This one is '
+                      f'{ctx.obj.review_state.replace("_", " ")}; Athena reviews it on her pass.',
+                      {'review_state': ctx.obj.review_state, 'verb': f'document~{verb}'})
+
+
+def clear(ctx) -> Dict[str, Any]:
+    """Athena reviews the held document and, if it passes every check, releases it to be served.
+
+    A file that fails a check is refused, with the checks' reasons, and stays held.
+    """
+    from apps.core.services.door import Refused
+    from apps.docs.services import athena_review
+    from apps.docs.services.document_sanitizer import athena_clear_document
+    _refuse_unless_athena(ctx, 'clear')
+    doc = ctx.obj
+    q = (doc.config or {}).get('quarantine') or {}
+    if q.get('status') == 'cleared' and q.get('athena_cleared'):
+        return {'document_id': doc.pk, 'review_state': doc.review_state, 'already': True}
+    if not q.get('sanitized'):
+        raise Refused(409, 'not_sanitized', 'The upload checks have not passed yet; Athena reviews '
+                      'only what they passed.', {'review_state': doc.review_state})
+    result = athena_review.review(doc)
+    if not result.ok:
+        raise Refused(409, 'review_failed', 'Athena did not clear it: ' + '; '.join(result.reasons),
+                      {'reasons': result.reasons, 'checks': result.checks})
+    athena_clear_document(doc, reviewer_id=ctx.actor.user_id or 0)
+    config = dict(doc.config or {})
+    config['quarantine'] = {**config['quarantine'], 'athena_checks': result.checks,
+                            'cleared_from': CLEARED_FROM_LOCAL}
+    type(doc).objects.filter(pk=doc.pk).update(config=config)
+    doc.config = config
+    return {'document_id': doc.pk, 'review_state': doc.review_state, 'checks': result.checks}
+
+
+def reject(ctx) -> Dict[str, Any]:
+    """Athena refuses the document: the record stays, the file is never served, with the reason.
+
+    {reason}.
+    """
+    from apps.core.services.door import Refused
+    _refuse_unless_athena(ctx, 'reject')
+    reason = ((ctx.data or {}).get('reason') or '').strip()
+    if not reason:
+        raise Refused(400, 'reason_required', 'Say why the document is rejected: "reason".')
+    doc = ctx.obj
+    config = dict(doc.config or {})
+    q = dict(config.get('quarantine') or {})
+    q.update(status='rejected', reason=reason, athena_cleared=False, rejected_by=ctx.actor.user_id,
+             rejected_at=int(time.time() * 1000), cleared_from=CLEARED_FROM_LOCAL)
+    config['quarantine'] = q
+    type(doc).objects.filter(pk=doc.pk).update(config=config)
+    doc.config = config
+    return {'document_id': doc.pk, 'review_state': doc.review_state, 'reason': reason}
+
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    # Athena reviews every held document, whatever its level or scope: she is admitted past the
+    # record's role gate for these two verbs only (verbs.register_command admit), as the import
+    # approvers are on a bundle. Every other login meets the gate as usual, then the base refuses it.
+    register_command('document', 'clear', clear, admit=is_athena)
+    register_command('document', 'reject', reject, admit=is_athena)

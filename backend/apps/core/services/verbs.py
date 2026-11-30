@@ -96,7 +96,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
     'pick': _command('pick'),
     'issue': _command('issue'),                 # serial~issue: to a customer on an invoice (serial_commands.py)
-    'return': _command('return'),               # serial~return: back from the customer, waiting for inspection                   # order~pick: the lines to pick and their bins; writes nothing
+    'return': _command('return'),
+    'clear': _command('clear'),                 # document~clear: Athena's review, then the file is served
+    'reject': _command('reject'),               # document~reject: Athena refuses it; never served               # serial~return: back from the customer, waiting for inspection                   # order~pick: the lines to pick and their bins; writes nothing
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)
     'unlock': _command('unlock'),               # an admin or superuser lifts it
     'totals': _command('totals'),               # what a document's unsaved edits will total; writes nothing
