@@ -22,7 +22,7 @@ def _quarantined():
     from apps.docs.models import Document
     from apps.docs.services.document_sanitizer import default_quarantine
     return Document.objects.create(name='q.pdf', security_level=1,
-                                   config={'quarantine': default_quarantine(True)},
+                                   config={'quarantine': default_quarantine()},
                                    path={'storage': 'quarantine', 'key': 'q/q.pdf'})
 
 

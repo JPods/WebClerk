@@ -222,9 +222,9 @@ class DocumentUploadView(APIView):
 
         # Quarantine: every new upload starts in quarantine
         from apps.docs.services.document_sanitizer import (
-            default_quarantine, athena_required_for_installation, sanitize_document,
+            default_quarantine, sanitize_document,
         )
-        config_data["quarantine"] = default_quarantine(athena_required_for_installation())
+        config_data["quarantine"] = default_quarantine()
 
         doc = Document.objects.create(
             name=filename,

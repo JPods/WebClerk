@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 # Quarantine helpers
 # ---------------------------------------------------------------------------
 
-def default_quarantine(athena_required: bool = True) -> dict:
+def default_quarantine() -> dict:
     """Return a fresh quarantine envelope."""
     return {
         "status": "pending",
@@ -47,7 +47,7 @@ def default_quarantine(athena_required: bool = True) -> dict:
         "alice_cleared_at": None,
         "athena_cleared": False,
         "athena_cleared_at": None,
-        "athena_required": athena_required,
+        "athena_required": True,            # always (Bill, 2026-11-29): every document through Athena
         "threats_found": [],
         "actions_taken": [],
         "virus_scan": "",
@@ -67,8 +67,8 @@ def is_downloadable(doc) -> bool:
         return False                     # refused by the checks or by Athena: never served
     if not q.get("sanitized"):
         return False
-    if q.get("athena_required") and not q.get("athena_cleared"):
-        return False
+    if not q.get("athena_cleared"):
+        return False                     # every document through Athena (Bill, 2026-11-29)
     path = doc.path if isinstance(doc.path, dict) else {}
     return path.get("storage") != "quarantine"
 
@@ -101,28 +101,6 @@ def held_reason(doc) -> str:
     found = q.get('reason') or '; '.join(q.get('threats_found') or [])
     return f'{why} {found}'.strip()
 
-
-def athena_required_for_installation() -> bool:
-    """Check whether this installation requires Athena clearance.
-
-    Reads the wc:security Setting. WCHQ sets athena_required=true.
-    Individual installations default to false (recommended, not required).
-    """
-    try:
-        from apps.core.models import Setting
-        sec = Setting.objects.filter(
-            purpose='wc:security', is_active=True
-        ).first()
-        if sec and isinstance(sec.config, dict):
-            return bool(sec.config.get("athena_document_review", False))
-    except Exception:
-        pass
-    return False
-
-
-# ---------------------------------------------------------------------------
-# Sanitization by type
-# ---------------------------------------------------------------------------
 
 def sanitize_svg(content: bytes) -> tuple[bytes, list[str]]:
     """Strip scripts, event handlers, foreignObject from SVG.
@@ -311,9 +289,8 @@ def sanitize_document(doc, file_path: str | None = None) -> dict:
     """Check a quarantined document; release it if it passes and no Athena clearance is
     owed. Safe to run again on a document that is still waiting. Returns the quarantine dict."""
     config = doc.config if isinstance(doc.config, dict) else {}
-    athena_req = athena_required_for_installation()
-    q = {**default_quarantine(athena_req), **(config.get("quarantine") or {})}
-    q["athena_required"] = athena_req
+    q = {**default_quarantine(), **(config.get("quarantine") or {})}
+    q["athena_required"] = True
     mime = (doc.mime_type or "").lower()
     now_ms = int(timezone.now().timestamp() * 1000)
 
@@ -358,7 +335,9 @@ def sanitize_document(doc, file_path: str | None = None) -> dict:
                 actions.append("checksum_updated")
             doc.size_bytes = os.path.getsize(file_path)
         q.update(sanitized=True, sanitized_at=now_ms, reason="")
-        if q["athena_required"] and not q.get("athena_cleared"):
+        # Every upload waits for Athena's pass (Bill, 2026-11-29: "every document needs to be clear
+        # through Athena"); her document~clear releases it. There is no switch to skip her.
+        if not q.get("athena_cleared"):
             q["status"] = "sanitized"
         else:
             release(doc)

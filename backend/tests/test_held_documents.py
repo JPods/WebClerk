@@ -124,15 +124,27 @@ def test_the_record_api_never_serves_a_documents_bytes_even_when_cleared(tmp_pat
     assert admin.get(f'/wcapi/document/{doc.pk}/download/').content == b'cleared bytes'
 
 
-def test_with_review_off_a_clean_file_serves_as_today(tmp_path, settings, ours):
+def test_there_is_no_switch_every_clean_upload_is_held_until_athena_clears_it(tmp_path, settings, ours):
     settings.DATA_DIR = tmp_path
+    settings.ATHENA_WC_EMAIL = 'athena@held-test.internal'
     from tests.test_customer_documents import _portal_blocks
+    from apps.docs.services import athena_pass, document_sanitizer
     _portal_blocks()
+    assert not hasattr(document_sanitizer, 'athena_required_for_installation')
     with mock.patch.object(san, 'clamav_scan', return_value=('clean', [])):
         client = _login('customer', ours)
         body = _upload(client, _invoice(ours)).json().get('data', {})
-    assert body['review_state'] == 'cleared' and body['downloadable'] is True
+    assert body['review_state'] == 'waiting_for_review' and body['downloadable'] is False
+    Contact.objects.create(email='athena@held-test.internal', role='agent')
+    athena_pass.run()
     assert client.get(f"/wcapi/document/{body['document_id']}/download/").status_code == 200
+
+
+def test_the_held_list_says_when_there_is_no_athena_login(review_on, ours):
+    _upload(_login('customer', ours), _invoice(ours))
+    data = _login('admin').post('/wcapi/_manage/', {'action': 'get_held_documents', 'params': {}},
+                                format='json').json()['data']
+    assert data['athena'] is False and 'no Athena login' in data['note']
 
 
 def test_an_admin_lists_held_documents_and_why(review_on, ours):

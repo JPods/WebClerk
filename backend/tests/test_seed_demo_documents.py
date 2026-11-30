@@ -65,6 +65,12 @@ def test_the_report_adds_nothing(demo):
 def test_a_customer_lists_and_downloads_its_own_invoice_pdf_and_not_anothers(demo):
     ours, theirs, inv_ours, inv_theirs = demo
     _run('--apply')
+    # Every document waits for Athena (Bill, 2026-11-29): her pass clears the seeded files.
+    from django.conf import settings
+    from apps.docs.services import athena_pass
+    settings.ATHENA_WC_EMAIL = 'athena@seed-test.internal'
+    Contact.objects.create(email='athena@seed-test.internal', role='agent')
+    athena_pass.run()
     mine = Document.objects.get(purpose='demo_seed', target_model='invoice', record_id=inv_ours.pk)
     other = Document.objects.get(purpose='demo_seed', target_model='invoice', record_id=inv_theirs.pk)
     assert mine.config['quarantine']['status'] == 'cleared' and (mine.confidential, mine.security_level) == ('public', 1)

@@ -97536,7 +97536,6 @@
       "config": {
         "clamav_socket": "/tmp/clamd.sock",
         "clamav_enabled": true,
-        "athena_document_review": true,
         "athena_verify_interval_hours": 4
       },
       "metadata": {

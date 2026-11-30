@@ -511,7 +511,11 @@ def _get_held_documents(params: Dict[str, Any]) -> Dict[str, Any]:
                      'parent': {'model': doc.target_model or '', 'id': doc.record_id},
                      'review_state': doc.review_state, 'why': held_reason(doc),
                      'uploaded_by': upload.get('contact_id'), 'dt_created': doc.dt_created})
-    return {'results': rows, 'total': len(rows)}
+    from apps.docs.services.athena_pass import athena_login
+    athena = athena_login() is not None
+    return {'results': rows, 'total': len(rows), 'athena': athena,
+            'note': '' if athena else ('This installation has no Athena login, so nothing is reviewed: '
+                                       'every file stays held until one exists.')}
 
 
 def _log_report_print(params: Dict[str, Any]) -> Dict[str, Any]:

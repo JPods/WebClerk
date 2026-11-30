@@ -115,9 +115,15 @@ def test_a_customer_uploads_a_photo_to_their_invoice_and_sees_it(box, ours):
     response = _upload(client, _invoice(ours))
     assert response.status_code == 201, response.content
     doc = Document.objects.get(pk=response.json().get('data', response.json())['document_id'])
-    assert doc.config['quarantine']['status'] == 'cleared'
+    assert doc.config['quarantine']['status'] == 'sanitized'          # held for Athena
     assert (doc.confidential, doc.security_level) == ('public', 1)
     assert [e['id'] for e in doc.refs['links']['customer']] == [ours.pk]
+    assert client.get(f'/wcapi/document/{doc.pk}/download/').status_code == 403
+    from django.conf import settings
+    from apps.docs.services import athena_pass
+    settings.ATHENA_WC_EMAIL = 'athena@uploads-test.internal'
+    Contact.objects.create(email='athena@uploads-test.internal', role='agent')
+    athena_pass.run()
     assert client.get(f'/wcapi/document/{doc.pk}/download/').status_code == 200
 
 

@@ -29,9 +29,12 @@ def athena_login():
 
 
 def waiting():
-    """Documents the upload checks passed that wait for Athena."""
+    """Documents the upload checks passed that Athena has not cleared: held ones, and any released
+    without her under the old switch (Bill, 2026-11-29: those are reviewed by the same pass)."""
     from apps.docs.models import Document
-    return Document.objects.filter(config__quarantine__status='sanitized').order_by('pk')
+    return (Document.objects.filter(config__quarantine__sanitized=True)
+            .exclude(config__quarantine__athena_cleared=True)
+            .exclude(config__quarantine__status__in=['rejected', 'failed']).order_by('pk'))
 
 
 def run(apply: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:

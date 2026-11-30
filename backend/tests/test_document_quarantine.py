@@ -28,6 +28,7 @@ def box(tmp_path, settings):
     """A private data folder and a signed-in person; the scanner's answer is set per test.
     An admin: the door decides who downloads (audit H4), and these tests are about quarantine."""
     settings.DATA_DIR = tmp_path
+    settings.ATHENA_WC_EMAIL = ATHENA
     from django.contrib.auth import get_user_model
     user = get_user_model().objects.create_user(
         email="q@test.example", password="x", name_first="Q", name_last="T", username="",
@@ -37,6 +38,19 @@ def box(tmp_path, settings):
     state = {"scan": ("clean", [])}
     with mock.patch.object(san, "clamav_scan", side_effect=lambda path: state["scan"]):
         yield client, state, tmp_path
+
+
+ATHENA = "athena@quarantine-test.internal"
+
+
+def _cleared_by_athena(doc):
+    """Every document is cleared through Athena (Bill, 2026-11-29): her pass, as her login."""
+    from apps.core.models import Contact
+    from apps.docs.services import athena_pass
+    Contact.objects.get_or_create(email=ATHENA, defaults={"role": "agent"})
+    athena_pass.run()
+    doc.refresh_from_db()
+    return doc
 
 
 def _upload(client, name, content, mime):
@@ -55,6 +69,9 @@ def _files(root, folder):
 def test_a_clean_file_is_checked_then_moved_to_permanent_storage(box):
     client, state, root = box
     doc = _upload(client, "terms.pdf", PDF, "application/pdf")
+    assert doc.config["quarantine"]["status"] == "sanitized" and doc.path["storage"] == "quarantine"
+    assert client.get(f"/wcapi/document/{doc.id}/download/").status_code == 403
+    doc = _cleared_by_athena(doc)
     q = doc.config["quarantine"]
     assert (q["status"], q["sanitized"], q["virus_scan"]) == ("cleared", True, "clean")
     assert q["released_at"] and "PDF has /OpenAction (allowed)" in q["threats_found"]
@@ -78,10 +95,12 @@ def test_no_scanner_is_not_a_pass(box):
     r = client.get(f"/wcapi/document/{doc.id}/download/")
     assert r.status_code == 403 and "waiting for a virus scan" in str(r.json())
 
-    # the scanner comes up; the recheck releases what was waiting
+    # the scanner comes up; the recheck passes it to Athena, whose pass releases it
     state["scan"] = ("clean", [])
     call_command("quarantine", "--recheck")
     doc.refresh_from_db()
+    assert doc.config["quarantine"]["status"] == "sanitized"
+    doc = _cleared_by_athena(doc)
     assert doc.config["quarantine"]["status"] == "cleared" and doc.path["storage"] == "local"
     assert _files(root, "quarantine") == []
     assert client.get(f"/wcapi/document/{doc.id}/download/").status_code == 200
@@ -92,7 +111,7 @@ def test_an_image_is_made_safe_by_its_own_check_without_a_scanner(box):
     client, state, root = box
     state["scan"] = ("not_run", ["virus scanner not reachable"])
     doc = _upload(client, "photo.png", _png() + b"<script>hidden</script>", "image/png")
-    assert doc.config["quarantine"]["status"] == "cleared"
+    assert doc.config["quarantine"]["status"] == "sanitized"      # made safe; waits for Athena
     stored = (root / doc.path["key"]).read_bytes()
     assert b"hidden" not in stored and stored.startswith(b"\x89PNG")
     assert doc.metadata["virus"]["status"] == "skipped"
@@ -128,15 +147,13 @@ def test_an_infected_file_is_refused_whatever_its_type(box):
 
 
 @pytest.mark.django_db
-def test_where_athena_is_required_the_file_waits_for_her(box):
+def test_every_file_waits_for_athena(box):
     client, state, root = box
-    with mock.patch.object(san, "athena_required_for_installation", return_value=True):
-        doc = _upload(client, "terms.pdf", PDF, "application/pdf")
+    doc = _upload(client, "terms.pdf", PDF, "application/pdf")
     assert doc.config["quarantine"]["status"] == "sanitized"
     assert doc.path["storage"] == "quarantine"
     assert client.get(f"/wcapi/document/{doc.id}/download/").status_code == 403
-    san.athena_clear_document(doc, reviewer_id=7)
-    doc.refresh_from_db()
+    doc = _cleared_by_athena(doc)
     assert doc.config["quarantine"]["status"] == "cleared" and doc.path["storage"] == "local"
     assert _files(root, "quarantine") == []
     assert client.get(f"/wcapi/document/{doc.id}/download/").status_code == 200
@@ -145,12 +162,12 @@ def test_where_athena_is_required_the_file_waits_for_her(box):
 @pytest.mark.django_db
 def test_a_page_is_handed_over_as_a_download_never_shown_in_place(box):
     client, state, root = box
-    doc = _upload(client, "page.html", b"<html><script>alert(1)</script></html>", "text/html")
+    doc = _cleared_by_athena(_upload(client, "page.html", b"<html><script>alert(1)</script></html>", "text/html"))
     r = client.get(f"/wcapi/document/{doc.id}/download/")
     assert r.status_code == 200
     assert r["Content-Disposition"].startswith("attachment")
     assert r["X-Content-Type-Options"] == "nosniff"
-    picture = _upload(client, "photo.png", _png(), "image/png")
+    picture = _cleared_by_athena(_upload(client, "photo.png", _png(), "image/png"))
     assert client.get(f"/wcapi/document/{picture.id}/download/")["Content-Disposition"].startswith("inline")
 
 
