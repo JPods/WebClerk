@@ -254,7 +254,8 @@ SERVER_KEPT_LEAVES = {
     # Where a document's file lies: only the upload and the sanitizer write it. A save that could
     # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the
     # download served it (2026-11-29). A whole field: every leaf beneath it is kept.
-    'document': ('path', 'config.quarantine'),
+    # The download count and its who-and-when are the download's to write (2026-11-29).
+    'document': ('path', 'config.quarantine', 'count_accessed', 'metadata.history'),
     # Where a bundle's payload lies (bundle_storage writes it): an admin could otherwise aim it at
     # another JSON file under WORK_DIR and have it imported, or sent to a partner (2026-11-29).
     'sync_bundle': ('config.payload_path',),

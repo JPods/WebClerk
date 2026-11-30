@@ -97,8 +97,9 @@ class Document(BaseModel):
         from apps.docs.services.document_sanitizer import is_downloadable
         return is_downloadable(self)
 
-    def increment_access(self, by: int = 1, update_history: bool = True):
-        """Atomically increment access counter and optionally stamp metadata.history.accessed."""
+    def increment_access(self, by: int = 1, update_history: bool = True, contact_id: int = 0):
+        """Atomically increment access counter and optionally stamp metadata.history.accessed
+        with when and by whom (the download counts here; upload_view._log_download)."""
         if not self.pk:
             return
         type(self).objects.filter(pk=self.pk).update(count_accessed=F('count_accessed') + by)
@@ -107,7 +108,7 @@ class Document(BaseModel):
             now_ms = int(timezone.now().timestamp() * 1000)
             meta = self.metadata or {}
             hist = meta.setdefault('history', {})
-            hist['accessed'] = {'dt': now_ms, 'contact_id': 0}
+            hist['accessed'] = {'dt': now_ms, 'contact_id': contact_id}
             type(self).objects.filter(pk=self.pk).update(metadata=meta)
 
     def rebuild_search_vector(self, commit: bool = True):

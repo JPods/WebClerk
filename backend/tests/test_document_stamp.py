@@ -146,3 +146,37 @@ def test_a_legacy_stored_file_is_checked_and_stamped_in_place_never_moved(held, 
     assert doc.path['key'] == 'uploads/document/old.png'      # never moved
     assert doc.config['quarantine']['legacy'] is True and doc.config['quarantine']['stamp']
     assert _download(doc).status_code == 200
+
+
+# ── every download counted, every refusal logged (Bill, 2026-11-29) ──────
+
+def test_a_served_download_is_counted_and_logged_with_who(held):
+    from apps.core.models.log import Log
+    athena_pass.run()
+    admin = Contact.objects.create(email='counter@example.com', role='admin')
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    assert client.get(f'/wcapi/document/{held.pk}/download/').status_code == 200
+    held.refresh_from_db()
+    assert held.count_accessed == 1 and held.metadata['history']['accessed']['contact_id'] == admin.pk
+    entry = Log.objects.get(purpose='document_download', record_id=held.pk)
+    assert entry.action == 'downloaded' and entry.config['details']['who'] == admin.pk
+
+
+def test_a_refused_download_is_logged_with_the_reason_and_not_counted(held):
+    from apps.core.models.log import Log
+    assert _download(held).status_code == 403
+    held.refresh_from_db()
+    assert held.count_accessed == 0
+    entry = Log.objects.get(purpose='document_download', record_id=held.pk)
+    assert entry.action == 'refused' and entry.config['details']['code'] == 'document_held' and entry.config['details']['reason']
+
+
+def test_no_save_writes_the_download_count(held):
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    admin = Contact.objects.create(email='count-saver@example.com', role='admin')
+    save_record(Actor(user=admin, kind='user'), {'count_accessed': 999}, model_key='document',
+                record_id=held.pk, expected_version=held.version)
+    held.refresh_from_db()
+    assert held.count_accessed == 0

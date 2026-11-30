@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import base64
+import logging
 import hashlib
 import mimetypes
 import os
+import time
 import zlib
 import uuid
 from datetime import datetime
@@ -22,6 +24,8 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from apps.docs.models import Document
 from common.models import default_document_metadata
+
+logger = logging.getLogger(__name__)
 
 
 def _uploads_root() -> str:
@@ -298,6 +302,27 @@ def _door_shows(request, document_id: int) -> bool:
     return rows.filter(pk=document_id).exists()
 
 
+DOWNLOAD_LOG = 'document_download'
+
+
+def _log_download(request, doc, ok: bool, code: str = '', reason: str = '') -> None:
+    """Every download, served or refused, in the Log with who and when (Bill, 2026-11-29). A served
+    one also counts on the document: count_accessed and metadata.history.accessed {dt, contact_id}
+    (Document.increment_access, the model's own counter; server-kept)."""
+    from apps.core.models.log import Log
+    user = getattr(request, 'user', None)
+    details = {'document_id': doc.pk, 'who': getattr(user, 'pk', None), 'when': int(time.time() * 1000)}
+    if not ok:
+        details.update(code=code, reason=(reason or '')[:500])
+    try:
+        Log.write(DOWNLOAD_LOG, 'downloaded' if ok else 'refused', user=user, model_name='document',
+                  record_id=doc.pk, name=(doc.name or '')[:200], details=details)
+    except Exception:                                   # the download stands; the miss is reported
+        logger.exception('document download log not written: document %s', doc.pk)
+    if ok:
+        doc.increment_access(contact_id=getattr(user, 'pk', 0) or 0)
+
+
 class DocumentDownloadView(APIView):
     authentication_classes = [JWTAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
@@ -319,8 +344,10 @@ class DocumentDownloadView(APIView):
         if not is_downloadable(doc):
             from apps.docs.services.document_sanitizer import held_message
             if doc.review_state == 'no_file':
+                _log_download(request, doc, False, 'no_file', held_message(doc))
                 return Response({"detail": held_message(doc), "code": "no_file", "review_state": "no_file"},
                                 status=status.HTTP_404_NOT_FOUND)
+            _log_download(request, doc, False, 'document_held', held_message(doc))
             return Response(
                 {"detail": held_message(doc), "code": "document_held", "review_state": doc.review_state},
                 status=status.HTTP_403_FORBIDDEN,
@@ -332,13 +359,14 @@ class DocumentDownloadView(APIView):
             ok, code = document_stamp.verify(doc)
             if not ok:
                 document_stamp.hold_again(doc, code)
+                _log_download(request, doc, False, 'stamp_' + code, document_stamp.REASONS.get(code, code))
                 return Response({"detail": document_stamp.REASONS.get(code, code), "code": "stamp_" + code,
                                  "review_state": doc.review_state}, status=status.HTTP_403_FORBIDDEN)
         inline = (doc.mime_type or "").lower() in INLINE_TYPES
 
         inline_bytes = _decode_inline_content(doc)
         if inline_bytes is not None:
-            doc.increment_access()
+            _log_download(request, doc, True)
             response = HttpResponse(inline_bytes, content_type=doc.mime_type or "application/octet-stream")
             response["Content-Disposition"] = (
                 f'{"inline" if inline else "attachment"}; filename="{_safe_filename(doc.name)}"')
@@ -347,8 +375,9 @@ class DocumentDownloadView(APIView):
 
         full_path = servable_file(doc)
         if not full_path or not os.path.exists(full_path):
+            _log_download(request, doc, False, 'not_found', 'the file is not in WebClerk storage')
             raise Http404("file not found")
-        doc.increment_access()
+        _log_download(request, doc, True)
         response = FileResponse(open(full_path, "rb"), as_attachment=not inline,
                                 filename=doc.name or None, content_type=doc.mime_type or None)
         response["X-Content-Type-Options"] = "nosniff"
