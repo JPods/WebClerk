@@ -124,6 +124,26 @@ def test_an_order_closes_only_to_canceled_and_complete_names_order_complete(orde
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=o.pk).exists()
 
 
+def test_an_order_with_a_live_invoice_is_not_canceled_until_the_invoice_is_void(order):
+    """Bill, 2026-11-30: canceling an order "can only be done if there are no journalized invoices
+    for that order. In which case the invoices would have to first be canceled, then the order." """
+    from apps.transactions.models import Invoice
+    o = order[0]
+    invoice = Invoice.objects.create(customer_id=o.customer_id, security_level=1, status='released',
+                                     parent_model='order', parent_id=o.pk, dt_journaled=1796000000000)
+    client = _client()
+    body = {'status': 'canceled', 'reason': 'customer withdrew'}
+    response = client.post(f'/wcapi/order/{o.pk}/close/', body, format='json')
+    assert response.status_code == 409 and response.json()['error']['code'] == 'order_has_invoices'
+    assert 'unjournalize' in str(response.json())
+    o.refresh_from_db()
+    assert o.status != 'canceled'
+    Invoice.objects.filter(pk=invoice.pk).update(status='void', dt_journaled=0)
+    assert client.post(f'/wcapi/order/{o.pk}/close/', body, format='json').status_code == 200
+    o.refresh_from_db()
+    assert o.status == 'canceled'
+
+
 def test_a_purchase_closes_complete_and_a_reason_is_required():
     from apps.transactions.models import Purchase
     p = Purchase.objects.create(security_level=1, status='released')

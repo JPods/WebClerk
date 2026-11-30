@@ -178,6 +178,15 @@ def _write(line, item_id: int, deltas: Dict[str, float], *, reason: str, layer=N
     config = {'line_id': line.pk, 'line_model': line._meta.model_name,
               'source_type': _header_model_name(line.parent) if line.parent else '',
               'source_id': getattr(line.parent, 'pk', None)}
+    # What the line's own quantity was and is (Bill, 2026-11-30: looking at the Pending for
+    # order~complete, "The quantity change is not visible"). changes holds what the item is to
+    # move; this is the line edit that caused it. Read by people; no applier reads it.
+    was = getattr(line, '_loaded', None)
+    now = line.quantity if isinstance(line.quantity, dict) else {}
+    after = {k: now.get(k) for k in ('active', 'remaining', 'cancel') if now.get(k) is not None}
+    config['line_quantity'] = {
+        'before': {'active': was.get('active'), 'remaining': was.get('remaining')} if was else None,
+        'after': after}
     event = None
     if line._meta.model_name in EVENT_LINES and deltas.get('on_hand'):
         # The applier appends this to the line's events[] in the apply that moves the stock,

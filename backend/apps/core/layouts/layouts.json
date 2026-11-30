@@ -16542,56 +16542,128 @@
      {
       "align": "left",
       "field": "ida",
-      "width": 100,
+      "label": "ida",
+      "width": 80,
       "visible": true
      },
      {
       "align": "left",
       "field": "purpose",
-      "width": 140,
+      "label": "purpose",
+      "width": 150,
       "visible": true
      },
      {
       "align": "left",
-      "field": "reason",
-      "width": 140,
+      "field": "name",
+      "label": "name",
+      "width": 220,
       "visible": true
      },
      {
       "align": "left",
-      "field": "cancel_reason",
+      "field": "model_name",
+      "label": "model_name",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "align": "left",
+      "field": "record_id",
+      "label": "record_id",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "align": "left",
+      "field": "changes.reason",
+      "label": "reason",
       "width": 120,
       "visible": true
      },
      {
-      "align": "left",
-      "field": "dt_applied",
-      "width": 120,
-      "format": "date",
+      "align": "right",
+      "field": "changes.on_hand",
+      "label": "on_hand",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "changes.on_so",
+      "label": "on_so",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "changes.on_po",
+      "label": "on_po",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "changes.on_wo",
+      "label": "on_wo",
+      "width": 80,
       "visible": true
      },
      {
       "align": "left",
-      "field": "inventory_layer",
-      "width": 120,
+      "field": "config.source_type",
+      "label": "source",
+      "width": 100,
       "visible": true
      },
      {
       "align": "left",
-      "field": "qty",
-      "width": 120,
+      "field": "config.source_id",
+      "label": "source id",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "config.line_quantity.before.active",
+      "label": "line active was",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "config.line_quantity.after.active",
+      "label": "line active",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "config.line_quantity.after.remaining",
+      "label": "line remaining",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "align": "right",
+      "field": "config.line_quantity.after.cancel",
+      "label": "line cancel",
+      "width": 90,
       "visible": true
      },
      {
       "align": "left",
-      "field": "request_ref",
-      "width": 120,
-      "visible": true
+      "field": "dt_processed",
+      "label": "dt_processed",
+      "width": 110,
+      "visible": true,
+      "format": "date"
      },
      {
       "align": "left",
-      "field": "state",
-      "width": 120,
+      "field": "attempts",
+      "label": "attempts",
+      "width": 70,
       "visible": true
      }
     ]

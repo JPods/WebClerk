@@ -83,12 +83,33 @@ def close(ctx) -> Dict[str, Any]:
     reason = (data.get('reason') or '').strip()
     if not reason:
         raise Refused(400, 'reason_required', f'Say why the {model_key} closes: "reason".')
+    if model_key == 'order':
+        # Bill, 2026-11-30: canceling an order "can only be done if there are no journalized
+        # invoices for that order. In which case the invoices would have to first be canceled,
+        # then the order." So a live invoice refuses it, and the refusal says which and why.
+        from apps.transactions.models import Invoice
+        live = list(Invoice.objects.filter(parent_model='order', parent_id=ctx.obj.pk)
+                    .exclude(status__in=INVOICE_GONE).order_by('pk'))
+        if live:
+            posted = [i for i in live if i.dt_journaled]
+            named = ', '.join(i.ida or f'#{i.pk}' for i in live[:8])
+            how = (f' {len(posted)} of them are journalized: unjournalize each, then void it.' if posted
+                   else ' Void each invoice first.')
+            raise Refused(409, 'order_has_invoices',
+                          f'This order has {len(live)} invoice(s) ({named}), so it cannot be canceled.{how} '
+                          'To end an order that was partly invoiced, use order~complete.',
+                          {'invoices': [{'id': i.pk, 'ida': i.ida, 'status': i.status,
+                                         'journalized': bool(i.dt_journaled)} for i in live]})
     user = getattr(ctx.actor, 'user', None)
     acted_by = (getattr(user, 'email', '') or f'contact {getattr(user, "pk", "")}') if user else 'system'
     try:
         return close_transaction(model_key, ctx.obj.pk, reason=reason, acted_by=acted_by, status=status)
     except ValidationError as e:
         raise Refused(400, 'close_refused', '; '.join(e.messages), getattr(e, 'message_dict', None))
+
+
+#: An invoice in one of these no longer stands against its order.
+INVOICE_GONE = ('void', 'delete', 'canceled')
 
 
 def register() -> None:
