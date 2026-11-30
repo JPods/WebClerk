@@ -48,21 +48,27 @@ class SerialReceiveView(APIView):
 
     @extend_schema(operation_id="products_serial_receive")
     def post(self, request, item_id: int):
+        from apps.core.services.door import Actor, Refused
+        from apps.products.services.serial.serial_receive import receive_unit
         get_object_or_404(Item, pk=item_id)
         d = request.data
-        serial = svc.receive_serial(
-            item_id=item_id,
-            serial_number=d.get('serial_number', ''),
-            vendor_id=d.get('vendor_id'),
-            po_id=d.get('po_id'),
-            po_line_id=d.get('po_line_id'),
-            model_number=d.get('model_number', ''),
-            cost=Decimal(str(d['cost'])) if d.get('cost') else None,
-            warranty_days=int(d.get('warranty_days', 0)),
-            site=d.get('site'),
-        )
-        return api_response(data={'id': serial.id, 'serial_ida': serial.serial_ida, 'status': serial.status},
-                            status_code=201, message='Serial received')
+        try:
+            return self._receive(request, item_id, d, Actor, receive_unit)
+        except Refused as refused:
+            return api_response(success=False, status_code=refused.status, message=refused.message,
+                                error=refused.as_error())
+
+    def _receive(self, request, item_id, d, Actor, receive_unit):
+        # One receive path (serial_receive.receive_unit, 2026-11-30): purchase_id / vendor_id name the
+        # parents; po_id and po_line_id are gone with the old link keys.
+        result = receive_unit(Actor.from_request(request), item_id, d.get('serial_number', ''),
+                              purchase_id=d.get('purchase_id'), vendor_id=d.get('vendor_id'),
+                              purchase_line_id=d.get('purchase_line_id'), cost=float(d.get('cost') or 0),
+                              warranty_days=int(d.get('warranty_days', 0)),
+                              warehouse_id=(d.get('site') or {}).get('warehouse_id') or d.get('warehouse_id'),
+                              model_ida=d.get('model_number', ''))
+        return api_response(data={'id': result['serial_id'], 'serial_ida': result['serial_ida'],
+                                  'status': result['status']}, status_code=201, message='Serial received')
 
 
 def _door(request, verb: str, serial_id: int, payload: dict):

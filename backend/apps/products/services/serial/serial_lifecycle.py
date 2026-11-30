@@ -14,36 +14,6 @@ from django.db import transaction
 from apps.products.models.serial import Serial
 
 
-def create_serial_on_receive(
-    item_id: int,
-    serial_number: str,
-    vendor_id: int = None,
-    purchase_id: int = None,
-    purchase_line_id: int = None,
-    unit_cost: str = '0',
-    warehouse_id: int = None,
-    model_ida: str = '',
-) -> Dict:
-    """Create a serial record when receiving goods on a PO.
-
-    Returns: {serial_id, serial_number, status}
-    """
-    with transaction.atomic():
-        serial = Serial.objects.create(
-            item_id=item_id,
-            serial_ida=serial_number,
-            model_ida=model_ida,
-            site={'warehouse_id': warehouse_id},
-        )
-        serial.receive(
-            vendor_id=vendor_id,
-            purchase_id=purchase_id,
-            purchase_line_ref=purchase_line_id,
-            cost=float(unit_cost or 0),
-        )
-    return {'serial_id': serial.pk, 'serial_number': serial_number, 'status': serial.status}
-
-
 def assign_serial_on_ship(
     serial_id: int,
     customer_id: int,

@@ -39,3 +39,5 @@ def register() -> None:
     from apps.core.services.verbs import register_command
     register_command('serial', 'issue', issue)
     register_command('serial', 'return', return_)
+    from apps.products.services.serial.serial_receive import receive
+    register_command('serial', 'receive', receive)

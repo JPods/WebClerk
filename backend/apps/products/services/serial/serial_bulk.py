@@ -90,89 +90,30 @@ def validate_serial_load(payload: dict) -> list[str]:
 
 
 @transaction.atomic
-def bulk_receive_serials(payload: dict) -> dict:
-    """Create Serial records from a serial load JSON and set quantity.active = count.
+def bulk_receive_serials(actor, payload: dict) -> dict:
+    """Receive every serial of a serial load as the person acting, each through the one receive path
+    (serial_receive.receive_unit, 2026-11-30), and set quantity.active on the purchase line.
 
-    Args:
-        payload: Serial load JSON (see schema above)
-
-    Returns:
-        {
-            "item_id": int,
-            "count": int,
-            "serial_ids": [int, ...],
-            "errors": [str, ...]  (empty on success)
-        }
+    Returns {item_id, count, serial_ids, errors}; a load with errors receives nothing.
     """
+    from apps.products.services.serial.serial_receive import receive_unit
     errors = validate_serial_load(payload)
     if errors:
         return {'item_id': None, 'count': 0, 'serial_ids': [], 'errors': errors}
 
     item = Item.objects.get(ida=payload['item_ida'])
-    now = timezone.now()
-    now_ms = int(now.timestamp() * 1000)
-
-    # Header defaults
-    vendor_id = payload.get('vendor_id')
-    purchase_id = payload.get('purchase_id')
     purchase_line_id = payload.get('purchase_line_id')
-    warehouse_id = payload.get('warehouse_id')
     header_cost = float(payload.get('cost', 0.0))
     warranty_days = payload.get('warranty_days', 0)
-
     serial_ids = []
-
     for entry in payload['serials']:
-        # Per-entry overrides
-        unit_cost = float(entry.get('cost', header_cost))
-        unit_warranty = entry.get('warranty_days', warranty_days)
-
-        serial = Serial(
-            item_id=item.pk,
-            item_ida=item.ida or str(item.pk),
-            serial_ida=entry['serial_ida'],
-            model_ida=entry.get('model_ida', ''),
-            description=entry.get('description', ''),
-            qr_code=entry.get('qr_code', ''),
-            status='received',
-            site={'warehouse_id': warehouse_id} if warehouse_id else {},
-            config={
-                'vendor_id': vendor_id,
-                'purchase_id': purchase_id,
-                'purchase_line_ref': purchase_line_id,
-                'sales_line_ref': None,
-                'cost': unit_cost,
-                'price': 0.0,
-                'discount': 0.0,
-                'dt_received': now.isoformat(),
-                'dt_shipped': None,
-                'days_on_plan': 0,
-                'floor_plan': {'is_active': False, 'dt_expires': None, 'plan_line': None},
-                'actions': [
-                    {
-                        'action': 'Received on purchase order',
-                        'dt': now_ms,
-                        'status_before': None,
-                        'status_after': 'received',
-                        'doc_type': 'purchase',
-                        'doc_id': purchase_id,
-                        'cost': unit_cost,
-                        'notes': entry.get('notes', ''),
-                        'by': 'alice',
-                    }
-                ],
-            },
-        )
-
-        if unit_warranty:
-            serial.warranty = {
-                'days': unit_warranty,
-                'dt_start': None,
-                'dt_end': None,
-            }
-
-        serial.save()
-        serial_ids.append(serial.pk)
+        result = receive_unit(
+            actor, item.pk, entry['serial_ida'], purchase_id=payload.get('purchase_id'),
+            vendor_id=payload.get('vendor_id'), purchase_line_id=purchase_line_id,
+            cost=float(entry.get('cost', header_cost)), warranty_days=int(entry.get('warranty_days', warranty_days) or 0),
+            warehouse_id=payload.get('warehouse_id'), model_ida=entry.get('model_ida', ''),
+            description=entry.get('description', ''), qr_code=entry.get('qr_code', ''), notes=entry.get('notes', ''))
+        serial_ids.append(result['serial_id'])
 
     # Set quantity.active on the purchase line if provided
     if purchase_line_id:

@@ -35,56 +35,6 @@ STATUS_IN_SERVICE = 'in_service'
 # ---------------------------------------------------------------------------
 
 @transaction.atomic
-def receive_serial(
-    item_id: int,
-    serial_number: str,
-    *,
-    vendor_id: Optional[int] = None,
-    po_id: Optional[int] = None,
-    po_line_id: Optional[int] = None,
-    model_number: str = '',
-    cost: Optional[Decimal] = None,
-    warranty_days: int = 0,
-    site: Optional[dict] = None,
-) -> Serial:
-    """Receive a serialized unit on a PO. Creates the serial record as Available."""
-    item = Item.objects.get(id=item_id)
-
-    serial = Serial.objects.create(
-        item_id=item.pk,
-        item_ida=item.ida or '',
-        serial_ida=serial_number,
-        model_ida=model_number,
-        description=f"{item.name} S/N {serial_number}",
-        status=STATUS_AVAILABLE,
-        warranty=_build_warranty(warranty_days),
-        site=site or {},
-        config={
-            'cost': float(cost) if cost else 0,
-            'dt_received': _now_ms(),
-        },
-    )
-
-    # Store vendor/PO linkage in refs
-    refs_links = serial.refs.get('links', {}) if isinstance(serial.refs, dict) else {}
-    if vendor_id:
-        refs_links['vendor_id'] = vendor_id
-    if po_id:
-        refs_links['po_id'] = po_id
-    if po_line_id:
-        refs_links['po_line_id'] = po_line_id
-    if isinstance(serial.refs, dict):
-        serial.refs['links'] = refs_links
-    else:
-        serial.refs = {'links': refs_links}
-    serial.save(update_fields=['refs'])
-
-    serial.log_action('received', doc_type='purchase' if po_id else '', doc_id=po_id,
-                      org_id=vendor_id, cost=float(cost) if cost else 0)
-    return serial
-
-
-@transaction.atomic
 def reference_existing(
     item_id: int,
     serial_number: str,
@@ -172,7 +122,7 @@ def search_by_customer(customer_id: int) -> list[Serial]:
 def search_by_vendor(vendor_id: int) -> list[Serial]:
     """Find all serials received from a vendor."""
     return list(Serial.objects.filter(
-        refs__links__vendor_id=vendor_id,
+        refs__links__vendor__contains=[{'id': vendor_id}],
     ).order_by('-dt_created'))
 
 
@@ -234,7 +184,7 @@ def _build_warranty(days: int, start_today: bool = False) -> dict:
 
 
 __all__ = [
-    'receive_serial', 'reference_existing',
+    'reference_existing',
     'change_status', 'list_by_item', 'search_by_customer', 'search_by_vendor',
     'search_by_serial_number', 'get_history', 'warranty_due', 'warranty_expired',
     'STATUS_AVAILABLE', 'STATUS_ISSUED', 'STATUS_PENDING_SALE',

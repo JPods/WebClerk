@@ -689,7 +689,6 @@ def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
 DOOR_TARGETS = {
     "spawn_workorder": [('order', 'order_id', True)],
     "record_production_action": [('order', 'order_id', True)],
-    "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
     # Every action moved must be one they may edit; the project only one they can see.
 }
 DOOR_CREATES = {
@@ -866,7 +865,10 @@ _ACTION_DISPATCH = {
     # One name, one meaning: get_inventory_summary is the commerce dashboard's (above); this is one item's.
     "get_item_inventory_summary": lambda p: __import__('apps.products.services.inventory.inventory_stacks', fromlist=['get_item_inventory_summary']).get_item_inventory_summary(p['item_id'], p.get('warehouse_id')),
     # ── Serial Lifecycle (GAP-03) ──
-    "create_serial_on_receive": lambda p: __import__('apps.products.services.serial.serial_lifecycle', fromlist=['create_serial_on_receive']).create_serial_on_receive(p['item_id'], p['serial_number'], p.get('vendor_id'), p.get('purchase_id'), p.get('purchase_line_id'), p.get('unit_cost', '0'), p.get('warehouse_id'), p.get('model_ida', '')),
+    "create_serial_on_receive": lambda p: __import__('apps.products.services.serial.serial_receive', fromlist=['receive_unit']).receive_unit(
+        _acting_actor(p), p['item_id'], p['serial_number'], purchase_id=p.get('purchase_id'), vendor_id=p.get('vendor_id'),
+        purchase_line_id=p.get('purchase_line_id'), cost=float(p.get('unit_cost') or 0),
+        warehouse_id=p.get('warehouse_id'), model_ida=p.get('model_ida', '')),
     # Thin callers of serial~issue and serial~return (services/serial/serial_commands.py).
     "assign_serial_on_ship": lambda p: _door_command(p, 'issue', 'serial', p['serial_id'], {
         k: p[k] for k in ('customer_id', 'invoice_id', 'invoice_line_id', 'warranty_months') if k in p}),

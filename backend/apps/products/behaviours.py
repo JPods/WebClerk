@@ -3,6 +3,13 @@ from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
 
+class SerialBehaviour(ModelBehaviour):
+    """A serial is born with its number under its item (a value link: a serial outlives its item),
+    and under the purchase or vendor it came from (2026-11-30; serial_receive.receive_unit)."""
+    NEW_REQUIRES = ('serial_ida',)
+    VALUE_PARENTS = {'item_id': 'item'}
+
+
 class BillOfMaterialBehaviour(ModelBehaviour):
     NEW_REQUIRES = ('parent_item_id', 'child_item_id')
 
@@ -62,6 +69,7 @@ class InventoryLayerBehaviour(ModelBehaviour):
 
 
 def register_products() -> None:
+    register('serial', SerialBehaviour())
     register('inventory_layer', InventoryLayerBehaviour())
     register('bill_of_material', BillOfMaterialBehaviour())
     register('item_xref', ItemXrefBehaviour())

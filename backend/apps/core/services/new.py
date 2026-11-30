@@ -74,11 +74,17 @@ def new_record(actor: Actor, model_key: str, payload: dict):
                  if (k.startswith('_') and k != '_parent') or k in accepts})
     server_set = None
     if payload.get('_parent') is not None:
-        born = _born_under(_model_cls, model_key, payload['_parent'], actor)
-        if 'refs' in born:
-            server_set = born                  # the door's links, never the caller's body
-        else:
-            data.update(born)
+        parents = payload['_parent'] if isinstance(payload['_parent'], list) else [payload['_parent']]
+        links: Dict[str, Any] = {}
+        for parent in parents:
+            born = _born_under(_model_cls, model_key, parent, actor)
+            if 'refs' in born:
+                for bucket, entries in born['refs']['links'].items():
+                    links.setdefault(bucket, []).extend(e for e in entries if e not in links.get(bucket, []))
+            else:
+                data.update(born)
+        if links:
+            server_set = {'refs': {'links': links}}    # the door's links, never the caller's body
     data['model_name'] = model_key
     try:
         return save_record(actor, data, model_key=model_key, new=True, server_set=server_set)
@@ -94,29 +100,55 @@ def new_record(actor: Actor, model_key: str, payload: dict):
 
 #: Parents a record is born under by refs.links rather than a field, and the buckets of the
 #: parent's own links the new record carries with it.
-LINK_PARENTS = {'action': ('serial',)}
+LINK_PARENTS = {
+    'action': ('serial',),              # made while servicing a unit (2026-11-29)
+    'purchase': ('vendor',),            # a serial received on a purchase, with its vendor (2026-11-30)
+    'vendor': (),                       # a serial received from a vendor without a purchase
+    'order': ('customer',),             # a production Action on an order, with its customer
+}
 
 
 def _born_linked(link: str, parent_id: int, actor) -> Dict[str, Any]:
     from common.denorm_registry import link_entry
-    from apps.core.services.record_serialize import visible_queryset
-    from apps.core.services.door import resolve_model
     if link not in LINK_PARENTS:
         raise Refused(400, 'parent_link', f'A record is born linked under: {", ".join(LINK_PARENTS)}; not {link}.',
                       {'link': link})
-    parent_cls, parent_key, _n = resolve_model(link)
-    if not parent_cls.objects.filter(pk=parent_id).exists():
-        raise Refused(404, 'parent_not_found', f'{parent_key} {parent_id} does not exist.', {'link': link, 'id': parent_id})
-    if not visible_queryset(parent_key, actor=actor)[1].filter(pk=parent_id).exists():
-        raise Refused(404, 'parent_not_found', f'{parent_key} {parent_id} is not one you can read.',
-                      {'link': link, 'id': parent_id})
-    parent = parent_cls.objects.get(pk=parent_id)
+    parent = _readable(link, parent_id, actor, {'link': link, 'id': parent_id})
     own = ((parent.refs or {}).get('links') or {}) if isinstance(parent.refs, dict) else {}
     links = {link: [link_entry(parent, link)]}
     for bucket in LINK_PARENTS[link]:
         if own.get(bucket):
             links[bucket] = [dict(e) for e in own[bucket]]
+        elif getattr(parent, f'{bucket}_id', None):
+            # The parent names it by its own field (a purchase's vendor_id, an order's customer_id).
+            from apps.core.services.door import resolve_model
+            related = resolve_model(bucket)[0].objects.filter(pk=getattr(parent, f'{bucket}_id')).first()
+            if related is not None:
+                links[bucket] = [link_entry(related, bucket)]
     return {'refs': {'links': links}}
+
+
+def _readable(parent_key: str, parent_id: int, actor, how: dict):
+    """The parent record, refused (404, nothing made) when it does not exist or the caller cannot read it."""
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.door import resolve_model
+    parent_cls, parent_key, _n = resolve_model(parent_key)
+    record = parent_cls.objects.filter(pk=parent_id).first()
+    if record is None:
+        raise Refused(404, 'parent_not_found', f'{parent_key} {parent_id} does not exist.', how)
+    if actor is not None and not visible_queryset(parent_key, actor=actor)[1].filter(pk=parent_id).exists():
+        raise Refused(404, 'parent_not_found', f'{parent_key} {parent_id} is not one you can read.', how)
+    return record
+
+
+def _born_by_value(field: str, parent_key: str, parent_id: int, actor) -> Dict[str, Any]:
+    """{field: id} (and the parent's ida beside it, when the model keeps one) for a value-link parent."""
+    record = _readable(parent_key, parent_id, actor, {'field': field, 'id': parent_id})
+    out: Dict[str, Any] = {field: record.pk}
+    ida_field = field[:-3] + '_ida' if field.endswith('_id') else ''
+    if ida_field and getattr(record, 'ida', None):
+        out[ida_field] = record.ida
+    return out
 
 
 def _born_under(model_cls, model_key: str, link, actor=None) -> Dict[str, Any]:
@@ -130,6 +162,10 @@ def _born_under(model_cls, model_key: str, link, actor=None) -> Dict[str, Any]:
         raise Refused(400, 'carrier_signal', str(e), {'_parent': link})
     if parent.link:
         return _born_linked(parent.link, parent.id, actor)
+    from apps.core.services.behaviours import behaviour_for
+    value_parents = getattr(behaviour_for(model_key), 'VALUE_PARENTS', {}) or {}
+    if parent.field in value_parents:
+        return _born_by_value(parent.field, value_parents[parent.field], parent.id, actor)
     name = parent.field[:-3] if parent.field.endswith('_id') else parent.field
     try:
         field = model_cls._meta.get_field(name)

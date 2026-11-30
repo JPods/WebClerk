@@ -107,10 +107,7 @@ class SerialConfig(ConfigBase):
     serial on sync/export.
     """
     # customer, invoice and order are refs.links (Serial.set_sale_links), not config (2026-11-29).
-    vendor_id: Optional[int] = None
-    purchase_id: Optional[int] = None
     sales_line_ref: Optional[int] = None
-    purchase_line_ref: Optional[int] = None
     cost: float = 0.0
     price: float = 0.0
     discount: float = 0.0

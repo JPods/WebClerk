@@ -19,7 +19,7 @@ the save reported success (Bill: "failing hard will make seeing the failure more
 """
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -59,10 +59,11 @@ class CarrierBase(BaseModel):
                               description="Locked fields a superuser changes in this save: ida or a "
                                           "system dt_ (Bill, 2026-09-29). Only a superuser may send it, "
                                           "and only for fields that are locked.")
-    parent: Optional[ParentLink] = Field(None, alias='_parent',
-                                         description="`new` only: the panel the record is added from "
-                                                     "— the new record is saved already linked "
-                                                     "(Bill, 2026-10-30: + add on every panel list).")
+    parent: Optional[Union[ParentLink, List[ParentLink]]] = Field(
+        None, alias='_parent',
+        description="`new` only: the panel the record is added from — the new record is saved already "
+                    "linked (Bill, 2026-10-30: + add on every panel list). A list when it is born under "
+                    "more than one (a serial under its item and its purchase).")
 
 
 #: Every wire name this schema accepts — the registry the write policy checks against.

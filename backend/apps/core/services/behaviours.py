@@ -73,6 +73,10 @@ class ModelBehaviour:
     #: saved again (a Log row: append-only). Empty for every other model.
     NEW_ACCEPTS: Tuple[str, ...] = ()
 
+    #: Fields that link to a parent by value, not by foreign key, that `new` may be born under:
+    #: {field: parent model} (a serial's item_id: a serial outlives its item, 2026-11-30).
+    VALUE_PARENTS: Dict[str, str] = {}
+
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)
         if callable(method):

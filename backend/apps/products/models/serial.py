@@ -28,10 +28,7 @@ def default_serial_config() -> dict:
     """
     return {
         # The customer, invoice and order are refs.links (link_entry), not config (2026-11-29).
-        "vendor_id": None,
-        "purchase_id": None,
         "sales_line_ref": None,
-        "purchase_line_ref": None,
         "cost": 0.0,
         "price": 0.0,
         "discount": 0.0,
@@ -129,16 +126,16 @@ class Serial(BaseModel):
         self.config = cfg
         self.save(update_fields=['config'])
 
-    def receive(self, vendor_id=None, purchase_id=None, purchase_line_ref=None, cost: float = 0.0, warranty_days: int = 0):
-        """Receive on purchase order."""
+    def receive(self, cost: float = 0.0, warranty_days: int = 0, warehouse_id=None, notes: str = ''):
+        """Received into stock. The vendor and purchase are refs.links, written when the serial is
+        born under them (`new` with a parent, 2026-11-30); the receipt's line is refs.source."""
         cfg = self.config or default_serial_config()
-        cfg['vendor_id'] = vendor_id
-        cfg['purchase_id'] = purchase_id
-        cfg['purchase_line_ref'] = purchase_line_ref
         cfg['cost'] = cost
         cfg['dt_received'] = timezone.now().isoformat()
         self.config = cfg
         self.status = 'received'
+        if warehouse_id:
+            self.site = {**(self.site or {}), 'warehouse_id': warehouse_id}
         if warranty_days:
             self.warranty = {
                 'days': warranty_days,
@@ -146,7 +143,9 @@ class Serial(BaseModel):
                 'dt_end': None,
             }
         self.save()
-        self.log_action('Received on purchase order', doc_type='purchase', doc_id=purchase_id)
+        purchase = ((self.refs or {}).get('links') or {}).get('purchase') if isinstance(self.refs, dict) else None
+        self.log_action('Received on purchase order' if purchase else 'Received', doc_type='purchase' if purchase else '',
+                        doc_id=purchase[0]['id'] if purchase else None, cost=cost, notes=notes, status_before='')
 
     #: The sale-side links a serial carries, in refs.links the standard way (link_entry).
     SALE_LINKS = (('customer', 'orgs', 'Customer'), ('invoice', 'transactions', 'Invoice'),
