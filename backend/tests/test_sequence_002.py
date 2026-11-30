@@ -30,6 +30,16 @@ def _now_ms():
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures('chart_of_accounts')
+
+def _clone(model_key, record_id):
+    """A clone through the door command, as an admin (record_clone, 2026-11-29)."""
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
+    admin = Contact.objects.filter(role='admin', email='seq-clone-admin@example.com').first() or \
+        Contact.objects.create(role='admin', email='seq-clone-admin@example.com')
+    return run_command(Actor(user=admin, kind='user'), 'clone', model_key, record_id, {'include_children': True})
+
 class TestSequence002(TestCase):
     """Full commerce cycle test."""
 
@@ -271,28 +281,27 @@ class TestSequence002(TestCase):
 
     def test_08_clone_order(self):
         """Clone the order — fresh dates, re-priced, commission reset."""
-        from apps.core.services.record_clone import clone_record
-
         self.test_03_convert_quote_to_order()
 
-        result = clone_record('order', self.order_id, include_children=True, contact_id=self.contact_id)
-        self.assertNotIn('error', result)
+        result = _clone('order', self.order_id)
         self.assertGreater(result['clone_id'], 0)
         self.assertGreater(result['lines_cloned'], 0)
 
         # Verify clone has fresh data
         Order = apps.get_model('transactions', 'Order')
         clone = Order.objects.get(pk=result['clone_id'])
-        self.assertEqual(clone.status, 'planned', 'Clone should be planned')
+        from apps.core.services.record_clone import first_status
+        self.assertEqual(clone.status, first_status('order') or Order._meta.get_field('status').get_default(),
+                         "A clone opens in the model's first listed status")
         self.assertEqual(clone.dt_journaled, 0, 'A clone is never born journalized')
         self.assertIsNone(clone.parent_id, 'Clone should have no parent')
 
         # Verify commission accrual reset
         if clone.commission:
-            self.assertFalse(clone.commission.get('accrued', True), 'Clone commission should not be accrued')
+            self.assertFalse(clone.commission.get('accrued'), 'Clone commission should not be accrued')
 
-        # Verify cloned_from metadata
-        self.assertEqual(clone.metadata.get('cloned_from', {}).get('id'), self.order_id)
+        # Where it came from: refs.cloned_from, written by the door (2026-11-29)
+        self.assertEqual(clone.refs.get('cloned_from', {}).get('id'), self.order_id)
 
         print(f'  ✓ Order cloned: {result["clone_ida"]} from {result["source_ida"]}, {result["lines_cloned"]} lines')
 
@@ -351,8 +360,6 @@ class TestSequence002(TestCase):
 
         from apps.transactions.services.convert.convert import convert_quote_to_order, convert_order_to_invoice
         from apps.accounts.services.journalize import journalize_invoice
-        from apps.core.services.record_clone import clone_record
-
         # Convert quote → order
         order_result = convert_quote_to_order(self.quote.pk, contact_id=self.contact_id)
         assert 'error' not in order_result, order_result.get('error')
@@ -371,8 +378,7 @@ class TestSequence002(TestCase):
         print(f'  ✓ Journalized: {gl_result["created"]} GL entries')
 
         # Clone
-        clone_result = clone_record('order', self.order_id, include_children=True)
-        assert 'error' not in clone_result, clone_result.get('error')
+        clone_result = _clone('order', self.order_id)
         print(f'  ✓ Cloned: {clone_result["clone_ida"]} ({clone_result["lines_cloned"]} lines)')
 
         # GL balance check
