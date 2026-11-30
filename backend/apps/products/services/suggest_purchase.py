@@ -317,93 +317,66 @@ def suggest_purchase_orders(warehouse_id: Optional[int] = None) -> List[Dict[str
     return suggestions
 
 
-def create_draft_purchase(vendor_id: int, items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Create an actual Purchase record with status='planned' and PurchaseLines.
+def create_draft_purchase(actor, vendor, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """A planned purchase to this vendor for the items, made through the door as the person acting.
 
-    Args:
-        vendor_id: OrgBase id for the vendor.
-        items: list of {item_id, qty, unit_cost (optional)}.
-
-    Returns:
-        Dict with purchase_id, line_count, and total.
+    items: [{item_id, qty, unit_cost?}]; a missing unit_cost is the vendor's (get_preferred_vendor).
+    An entry with no item, a qty of 0 or less, or an item that does not exist is refused by name.
+    `new` purchase, then one save_record with its vendor, status and lines, in one transaction.
     """
-    Item, _, OrgBase, Purchase, PurchaseLine = _get_models()
-
-    # Validate vendor
-    try:
-        vendor = OrgBase.objects.get(pk=vendor_id)
-    except OrgBase.DoesNotExist:
-        raise ValueError(f"Vendor {vendor_id} not found")
-
-    # Create Purchase header
-    purchase = Purchase(
-        status='planned',
-        vendor=vendor,
-        metadata={'source': {'type': 'suggest_purchase', 'auto_generated': True}},
-    )
-    purchase.save()
-
-    line_count = 0
-    total_cost = Decimal('0')
-
-    for entry in items:
-        item_id = entry.get('item_id')
-        qty = Decimal(str(entry.get('qty', 0)))
+    from django.db import transaction
+    from apps.core.services.door import Refused
+    from apps.core.services.new import new_record
+    from apps.core.services.save import save_record
+    Item, _, _OrgBase, Purchase, _PurchaseLine = _get_models()
+    if not items:
+        raise Refused(400, 'items_required', 'Name what to buy: "items": [{item_id, qty, unit_cost?}].')
+    bad, lines = [], []
+    for n, entry in enumerate(items, 1):
+        item_id, qty = entry.get('item_id'), _safe_decimal(entry.get('qty'))
+        item = Item.objects.filter(pk=item_id).first() if item_id else None
+        if item is None or qty <= 0:
+            bad.append({'entry': n, 'item_id': item_id, 'qty': entry.get('qty'),
+                        'why': 'no such item' if item_id and item is None else
+                        ('no item' if not item_id else 'qty must be above 0')})
+            continue
         unit_cost = _safe_decimal(entry.get('unit_cost'))
-
-        if not item_id or qty <= 0:
-            continue
-
-        # Validate item exists
-        try:
-            item = Item.objects.get(pk=item_id)
-        except Item.DoesNotExist:
-            logger.warning("Item %s not found, skipping purchase line", item_id)
-            continue
-
-        # If no unit_cost provided, try to resolve from vendor info
         if unit_cost == 0:
-            vendor_info = get_preferred_vendor(item_id)
-            unit_cost = _safe_decimal(vendor_info.get('cost'))
+            unit_cost = _safe_decimal(get_preferred_vendor(item.pk).get('cost'))
+        lines.append({'_dirty': True, 'item_fk_id': item.pk,
+                      'item': {'item_id': item.pk, 'ida_item': getattr(item, 'ida', ''), 'description': item.name},
+                      'quantity': {'active': float(qty)}, 'cost': {'unit': float(unit_cost)}})
+    if bad:
+        raise Refused(400, 'purchase_items_refused', 'These entries cannot be bought: '
+                      + '; '.join(f"#{b['entry']} ({b['why']})" for b in bad) + '. Nothing was made.', {'refused': bad})
+    with transaction.atomic():
+        made = new_record(actor, 'purchase', {})
+        purchase = Purchase.objects.get(pk=made.obj_id)
+        save_record(actor, {'vendor_id': vendor.pk, 'status': 'planned', 'lines': lines}, model_key='purchase',
+                    record_id=purchase.pk, expected_version=purchase.version,
+                    server_set={'refs': {'source': {'type': 'suggest_purchase', 'vendor_id': vendor.pk}}})
+        purchase.refresh_from_db()
+    logger.info("Created draft purchase #%s for vendor %s (%s lines)", purchase.pk, vendor.pk, len(lines))
+    return {'purchase_id': purchase.pk, 'purchase_ida': purchase.ida or '', 'vendor_id': vendor.pk,
+            'line_count': purchase.lines.count(), 'total': float((purchase.totals or {}).get('total') or 0)}
 
-        extended = qty * unit_cost
 
-        line = PurchaseLine(
-            purchase=purchase,
-            item_fk=item,
-            item={
-                'item_id': item.pk,
-                'ida_item': getattr(item, 'ida', ''),
-                'description': item.name,
-            },
-            quantity={
-                'active': float(qty),
-                'staged': float(qty),
-                'remaining': float(qty),
-            },
-            cost={
-                'unit': float(unit_cost),
-                'extended': float(extended),
-            },
-        )
-        line.save()
-        line_count += 1
-        total_cost += extended
+def to_purchase(ctx) -> Dict[str, Any]:
+    """Make a planned purchase to this vendor for the items: {items: [{item_id, qty, unit_cost?}]}."""
+    from apps.core.services.door import Refused
+    from apps.core.services.record_serialize import visible_queryset
+    if not visible_queryset('vendor', actor=ctx.actor)[1].filter(pk=ctx.obj.pk).exists():
+        raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+    return create_draft_purchase(ctx.actor, ctx.obj, (ctx.data or {}).get('items') or [])
 
-    # Recompute totals from lines via the single totals engine.
-    # JSON is the source of truth; scalar `total` is synced by the engine.
-    purchase.update_sell_cost_totals(persist=True)
 
-    logger.info(
-        "Created draft purchase #%s for vendor %s (%s lines, total=%s)",
-        purchase.pk, vendor.company, line_count, total_cost,
-    )
+def _vendor_seen_only(actor) -> bool:
+    """to_purchase makes a purchase and changes nothing on the vendor: the vendor need only be seen
+    (checked in to_purchase); the purchase's own create right is checked by `new`."""
+    return True
 
-    return {
-        'purchase_id': purchase.pk,
-        'vendor_id': vendor_id,
-        'vendor_name': vendor.company,
-        'status': 'planned',
-        'line_count': line_count,
-        'total': float(total_cost),
-    }
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('vendor', 'to_purchase', to_purchase, admit=_vendor_seen_only)
+

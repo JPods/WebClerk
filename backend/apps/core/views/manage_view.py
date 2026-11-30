@@ -692,11 +692,9 @@ DOOR_TARGETS = {
     "fulfill_backorder": [('action', 'action_id', True)],
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
     "update_vendor_scorecard": [('vendor', 'vendor_id', True)],
-    "create_draft_purchase": [('vendor', 'vendor_id', True)],
     # Every action moved must be one they may edit; the project only one they can see.
 }
 DOOR_CREATES = {
-    "create_draft_purchase": 'purchase',
 }
 
 
@@ -902,7 +900,8 @@ _ACTION_DISPATCH = {
     # ── Suggest Purchase ──
     "get_items_below_reorder": lambda p: __import__('apps.products.services.suggest_purchase', fromlist=['get_items_below_reorder']).get_items_below_reorder(p.get('warehouse_id')),
     "suggest_purchase_orders": lambda p: __import__('apps.products.services.suggest_purchase', fromlist=['suggest_purchase_orders']).suggest_purchase_orders(p.get('warehouse_id')),
-    "create_draft_purchase": lambda p: __import__('apps.products.services.suggest_purchase', fromlist=['create_draft_purchase']).create_draft_purchase(p['vendor_id'], p['items']),
+    "create_draft_purchase": lambda p: _door_command(p, 'to_purchase', 'vendor', p['vendor_id'],
+                                                     {'items': p.get('items') or []}),
     # ── Credit Check ──
     "check_credit_limit": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['check_credit_limit']).check_credit_limit(p['customer_id'], p.get('new_amount', 0)),
     "acknowledge_credit_override": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['acknowledge_credit_override']).acknowledge_credit_override(p['transaction_id'], p['model_name'], p['contact_id'], p.get('reason', '')),

@@ -14,3 +14,6 @@ class ProductsConfig(AppConfig):
         from .services.serial import serial_commands, serial_service
         serial_commands.register()
         serial_service.register()
+        # vendor~to_purchase: a planned purchase to the vendor (services/suggest_purchase.py).
+        from .services import suggest_purchase
+        suggest_purchase.register()
