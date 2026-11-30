@@ -27850,6 +27850,18 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "Draft",
+              "value": "draft"
+            },
+            {
+              "label": "Published",
+              "value": "published"
+            },
+            {
+              "label": "Needs review",
+              "value": "needs_review"
             }
           ]
         },

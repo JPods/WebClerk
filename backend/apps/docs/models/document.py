@@ -4,10 +4,7 @@ from common.models import BaseModel
 from django.utils import timezone
 from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.contrib.postgres.indexes import GinIndex
-from apps.docs.choices import (
-    DOCUMENT_CONFIDENTIALITY_CHOICES,
-    DOCUMENT_STATUS_CHOICES,
-)
+from apps.docs.choices import DOCUMENT_CONFIDENTIALITY_CHOICES
 # this table provides a path to documents
 # example use is to link line items in orders, quotes, etc.
 # with one document that passes on specs, paths, comments, and other details
@@ -39,7 +36,7 @@ class Document(BaseModel):
     name = models.CharField(max_length=255, blank=True, null=True, db_index=True)
     slug = models.SlugField(max_length=255, blank=True, null=True, unique=True, help_text="Stable slug (for readmes / API consumption)")
     # status inherited from BaseModel (max_length=100)
-    # Choices enforced at application level via DOCUMENT_STATUS_CHOICES
+    # Its list is the definition's config.selectlists.status (the shipped bundles), the one source.
     description = models.CharField(max_length=255, blank=True, null=True)
     body = models.TextField(blank=True, null=True)
     config = models.JSONField(blank=True, null=True)
