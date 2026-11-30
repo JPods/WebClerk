@@ -89,7 +89,8 @@ def test_manage_recalc_names_are_thin_callers(order):
     with b as before:
         r = client.post('/wcapi/_manage/', {'action': 'recalculate_totals',
                                             'params': {'transaction_id': o.pk, 'model_name': 'order'}}, format='json')
-    assert r.status_code == 200, r.content and before.call_count == 1
+    assert r.status_code == 200, r.content
+    assert before.call_count == 1
     b, _a = _hooks('order_line', 'recalc')
     with b as before:
         r = client.post('/wcapi/_manage/', {'action': 'recalculate_line',
