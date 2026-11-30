@@ -9,7 +9,7 @@ import React, { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
-import OrderOpenLinesDialog, { type OpenLines } from './OrderOpenLinesDialog';
+import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 
 interface ActionDef {
@@ -167,6 +167,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [postUnallocated, setPostUnallocated] = useState(false);
   const [openLines, setOpenLines] = useState<{ action: ActionDef; found: OpenLines } | null>(null);
   const [dialogFor, setDialogFor] = useState<ActionDef | null>(null);
+  const [completeReport, setCompleteReport] = useState<CompleteReport | null>(null);
   const actions = (ACTION_CONFIGS[modelName] || []).filter((a) => !a.on || a.on(record) !== null);
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}) => {
@@ -181,6 +182,9 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
       const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
       dispatch(showToast({ message: [`${action.label} completed`, ...notes].join('. '), type: 'success' }));
+      if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
+        setCompleteReport(result.report as CompleteReport);
+      }
       onComplete?.({ ...result, _action: action.key });
       if (action.reload) onRefresh?.();
     } catch (err: any) {
@@ -275,6 +279,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       <SerialIssueDialog busy={loading} onCancel={() => setDialogFor(null)}
         onIssue={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
     )}
+    {completeReport && <OrderCompleteReport report={completeReport} onClose={() => setCompleteReport(null)} />}
     {openLines && (
       <OrderOpenLinesDialog found={openLines.found} busy={loading} onCancel={() => setOpenLines(null)}
         onConfirm={(count) => { const { action } = openLines; setOpenLines(null); run(action, { confirm_open_lines: count }); }} />

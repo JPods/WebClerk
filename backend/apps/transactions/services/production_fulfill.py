@@ -199,5 +199,23 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
         order.refresh_from_db()
         save_record(acting, {'status': 'complete'}, model_key='order', record_id=order.pk,
                     expected_version=order.version)
+    # The report (Bill, 2026-11-29: "It would be good to have a report for order~complete"): what
+    # each line was before its remaining went to zero. Returned to the caller and kept in the Log.
+    order.refresh_from_db()
+    user = getattr(acting, 'user', None)
+    report = {'order_id': order.pk, 'ida': order.ida, 'by': getattr(user, 'email', None) or acting.kind,
+              'dt': int(time.time() * 1000),
+              'lines': [{'line_id': l['line_id'], 'line_number': l['line_number'], 'item': l['item'],
+                         'active': l['active'], 'invoiced': l['invoiced'], 'remaining_before': l['remaining'],
+                         'remaining': 0, 'value': l['value'], 'packed': l['packed'],
+                         'backorders_left_open': [b['id'] for b in l['backorders']]}
+                        for l in found['open_lines']],
+              'value': found['value'], 'currency': found['currency'],
+              'made_from_left_open': found['made_from_left_open']}
+    from apps.core.models.log import Log
+    if n:       # with no open line the status save's own audit row is the whole story
+        Log.write_or_queue('audit', 'order~complete', user=user, model_name='order', record_id=order.pk,
+                           name=f"order~complete {order.ida}: {n} open line(s) to zero remaining", details=report)
     return {'order_id': order.pk, 'status': 'complete', 'completed_lines': n, 'value': found['value'],
-            'currency': found['currency'], 'made_from_left_open': found['made_from_left_open']}
+            'currency': found['currency'], 'made_from_left_open': found['made_from_left_open'],
+            'report': report}

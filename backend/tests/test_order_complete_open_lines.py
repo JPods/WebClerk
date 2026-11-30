@@ -92,6 +92,12 @@ def test_confirmed_it_completes_each_line_active_unchanged_and_nothing_else_chan
     assert o.status == 'complete' and backorder.status == 'open' and po.status == 'released'
     assert 'closed' not in (o.metadata or {})
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=o.pk).exists()
+    # The report: what each line was before, returned and kept in the Log (Bill, 2026-11-29).
+    report = response.json()['data']['result']['report']
+    assert [(l['active'], l['remaining_before'], l['remaining']) for l in report['lines']] == [(5.0, 5.0, 0), (3.0, 3.0, 0)]
+    assert report['ida'] == o.ida and report['by'] and report['value'] > 0
+    kept = Log.objects.get(purpose='audit', action='order~complete', record_id=o.pk)
+    assert kept.config['details']['lines'] == report['lines'] and kept.user_id
 
 
 # ── the proof Bill's rule needs: the command is the person's own edit ────

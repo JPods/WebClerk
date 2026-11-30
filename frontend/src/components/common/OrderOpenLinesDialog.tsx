@@ -19,6 +19,13 @@ export interface OpenLines {
   completing_does: string;
 }
 
+export interface CompleteReport {
+  order_id: number; ida: string; by: string; dt: number; value: number; currency: string;
+  lines: { line_id: number; line_number: number; item: string; active: number; invoiced: number;
+    remaining_before: number; remaining: number; value: number; packed: number; backorders_left_open: number[] }[];
+  made_from_left_open: { model: string; id: number; ida: string; status: string }[];
+}
+
 export const money = (v: number, currency: string) => `${Number(v || 0).toFixed(2)}${currency ? ` ${currency}` : ''}`;
 
 /** The second confirmation's sentence: the count and the value, never only the count. */
@@ -93,5 +100,37 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
       </div>
     );
   };
+
+/** What order~complete did, shown once it has run (Bill, 2026-11-29). The same report is kept in
+ *  the Log (audit, order~complete) on the order. */
+export const OrderCompleteReport: React.FC<{ report: CompleteReport; onClose: () => void }> = ({ report, onClose }) => (
+  <div role="dialog" aria-modal="true" data-wc="order-complete-report"
+    style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+    <div style={box}>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>Order {report.ida} completed</div>
+      <div style={{ marginBottom: 8, fontSize: 12 }}>
+        By {report.by}, {new Date(report.dt).toLocaleString()}. {report.lines.length} line(s) reduced to zero remaining,
+        {' '}{money(report.value, report.currency)} not invoiced. Ordered quantities are unchanged.
+      </div>
+      <table style={{ borderCollapse: 'collapse', marginBottom: 8, width: '100%', fontSize: 12 }}>
+        <thead><tr>{['line', 'item', 'ordered (active)', 'invoiced', 'remaining before', 'remaining now', 'value', 'backorders left open'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
+        <tbody>
+          {report.lines.map((l) => (
+            <tr key={l.line_id}>
+              <td style={cell}>{l.line_number}</td><td style={{ ...cell, textAlign: 'left' }}>{l.item}</td>
+              <td style={cell}>{l.active}</td><td style={cell}>{l.invoiced}</td><td style={cell}>{l.remaining_before}</td>
+              <td style={cell}>{l.remaining}</td><td style={cell}>{money(l.value, report.currency)}</td>
+              <td style={cell}>{l.backorders_left_open.map((b) => `#${b}`).join(', ')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {report.made_from_left_open.length > 0 && (
+        <div style={{ marginBottom: 8 }}>Made from this order, left open: {report.made_from_left_open.map((d) => `${d.model} ${d.ida || d.id}`).join(', ')}</div>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" onClick={onClose}>Close</button></div>
+    </div>
+  </div>
+);
 
 export default OrderOpenLinesDialog;
