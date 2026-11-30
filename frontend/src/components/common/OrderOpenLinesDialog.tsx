@@ -1,9 +1,9 @@
 /**
- * OrderOpenLinesDialog — order~complete with open lines: two confirmations before the open
- * quantities are canceled (Bill, 2026-11-29: "a 2 level confirm that the order will be forced to
- * drive open lines to zero"). Step 1 lists the lines, what is packed and not shipped, and the
- * documents made from the order that stay open. Step 2 states the count and the value canceled.
- * The server takes the count it is sent and refuses if the lines changed in between.
+ * OrderOpenLinesDialog — order~complete with open lines: two confirmations, then each open line is
+ * completed exactly as ticking its complete box (c) and saving would (Bill, 2026-11-29): remaining
+ * goes to zero, ordered (active) is unchanged. Step 1 lists ordered, invoiced and remaining per
+ * line, what is packed and not shipped, and the documents made from the order (left as they are).
+ * Step 2 states the count and the value. The server refuses if the open lines changed between.
  *
  * LastChecked: 2026-11-29 | WhereUsed: WorkflowSelect (order Complete) | WhoCreated: Claude
  */
@@ -23,7 +23,7 @@ export const money = (v: number, currency: string) => `${Number(v || 0).toFixed(
 
 /** The second confirmation's sentence: the count and the value, never only the count. */
 export const secondConfirm = (f: OpenLines) =>
-  `Cancel ${f.open_line_count} open line(s), ${money(f.value, f.currency)}, and complete the order? This cannot be undone.`;
+  `Reduce the remaining quantity of ${f.open_line_count} open line(s), ${money(f.value, f.currency)}, to zero and complete the order? Ordered quantities are unchanged.`;
 
 const box: React.CSSProperties = {
   background: 'var(--db-surface, #fff)', color: 'var(--db-text, #212529)', border: '1px solid var(--db-border, #dee2e6)',
@@ -45,21 +45,21 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
               {found.packed_not_shipped.length > 0 && (
                 <div role="alert" data-wc="packed-not-shipped"
                   style={{ border: '2px solid #dc2626', background: '#fef2f2', color: '#991b1b', borderRadius: 4, padding: 8, margin: '0 0 8px', fontWeight: 600 }}>
-                  Packed and not shipped: completing cancels goods already in a box.
+                  Packed and not shipped: completing takes these lines to zero remaining with goods already in a box.
                   <ul style={{ margin: '4px 0 0 16px' }}>
                     {found.packed_not_shipped.map((l) => <li key={l.line_id}>line {l.line_number} {l.item}: {l.packed} packed</li>)}
                   </ul>
                 </div>
               )}
               <table style={{ borderCollapse: 'collapse', marginBottom: 8, width: '100%', fontSize: 12 }}>
-                <thead><tr>{['line', 'item', 'ordered', 'invoiced', 'canceled', 'value', 'backorders'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
+                <thead><tr>{['line', 'item', 'ordered (active)', 'invoiced', 'remaining', 'value', 'backorders'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
                 <tbody>
                   {found.open_lines.map((l) => (
                     <tr key={l.line_id}>
                       <td style={cell}>{l.line_number}</td><td style={{ ...cell, textAlign: 'left' }}>{l.item}</td>
                       <td style={cell}>{l.active}</td><td style={cell}>{l.invoiced}</td><td style={cell}>{l.remaining}</td>
                       <td style={cell}>{money(l.value, found.currency)}</td>
-                      <td style={cell}>{l.backorders.length ? l.backorders.map((b) => `#${b.id} (${b.qty_remaining})`).join(', ') + ' canceled' : ''}</td>
+                      <td style={cell}>{l.backorders.length ? l.backorders.map((b) => `#${b.id} (${b.qty_remaining})`).join(', ') + ' stays open' : ''}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -72,7 +72,7 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button type="button" onClick={onCancel}>Keep the order open</button>
                 <button type="button" onClick={() => setStep(2)} style={{ background: '#dc2626', color: '#fff', borderRadius: 4, padding: '2px 10px' }}>
-                  Cancel the open quantities and complete…</button>
+                  Reduce remaining to zero and complete…</button>
               </div>
             </>
           ) : (
@@ -85,7 +85,7 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
                 <button type="button" onClick={() => setStep(1)}>Back</button>
                 <button type="button" disabled={busy} onClick={() => onConfirm(found.open_line_count)} data-wc="confirm-open-lines"
                   style={{ background: '#dc2626', color: '#fff', borderRadius: 4, padding: '2px 10px' }}>
-                  Cancel {found.open_line_count} line(s) and complete</button>
+                  Complete {found.open_line_count} line(s) and the order</button>
               </div>
             </>
           )}

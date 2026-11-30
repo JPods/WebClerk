@@ -108,11 +108,12 @@ def record_production_action(order_id: int, action_text: str, assigned_to: int =
     return {'action_id': action.pk}
 
 
-#: What completing does to an open line (Bill, 2026-11-29: "a 2 level confirm that the order will
-#: be forced to drive open lines to zero").
-COMPLETING_DOES = ("Each open line's remaining quantity is canceled (not invoiced) and released from "
-                   "on_so; each open backorder for it is canceled; the order is completed and locked. "
-                   "Documents made from this order are left open.")
+#: What completing does to an open line (Bill, 2026-11-29): exactly what a person does who ticks
+#: a line's complete box ("c") and saves. quantity.active is unchanged; remaining becomes zero.
+COMPLETING_DOES = ("Each open line is completed as if you ticked its complete box (c) and saved: the "
+                   "remaining quantity goes to zero, the ordered quantity (active) is unchanged, and the "
+                   "line's own save releases its remaining from on_so. Then the order's status becomes "
+                   "complete. Backorders and documents made from this order are not changed.")
 BACKORDER_CLOSED = ('complete', 'canceled')
 
 
@@ -162,47 +163,41 @@ def open_lines(order) -> Dict:
 
 
 def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, actor=None) -> Dict:
-    """order~complete. With no open line the order closes at once. With open lines it is refused
-    (409 open_lines) with the lines and what completing would do, unless the caller confirms the
-    count it saw: confirm_open_lines must equal the open lines now (409 count_changed otherwise).
-    Confirmed, close_transaction (the one door a commitment leaves through) cancels every open
-    line's remaining and releases it, the open backorders are canceled, and the order completes:
-    one transaction, every change in the order's metadata.closed and the audit Log.
+    """order~complete (Bill, 2026-11-29): alerts first, then exactly the person's own edit.
+
+    With open lines and no confirmation it is refused (409 open_lines) with the lines and what
+    completing does; confirm_open_lines must equal the open lines now (409 count_changed). Then
+    each open line goes through the save door as the screen's complete tick sends it
+    ({id, _dirty, quantity: {..., is_complete: true, remaining: 0}}), as the person acting: the
+    same normalizer, the same Pending. quantity.active is never touched. Then the status becomes
+    complete through the door. Nothing else: no release of its own, no backorder change.
     """
     from apps.core.services.door import Refused
-    from apps.transactions.services.close_transaction import close_transaction
     order = Order.objects.get(pk=order_id)
-    if (order.metadata or {}).get('closed') or order.status == 'complete':
-        return {'order_id': order.pk, 'status': order.status, 'already_closed': True}
+    if order.status == 'complete':
+        return {'order_id': order.pk, 'status': order.status, 'already_complete': True}
     found = open_lines(order)
     n = found['open_line_count']
     if n and confirm_open_lines is None:
-        raise Refused(409, 'open_lines', f"{n} line(s) are still open. Completing cancels their open quantity "
-                      f"({found['value']:.2f} {found['currency']}).".replace(' )', ')'), extra=found)
+        raise Refused(409, 'open_lines', f"{n} line(s) are still open. Completing reduces their remaining "
+                      f"quantity to zero ({found['value']:.2f} {found['currency']}).".replace(' )', ')'),
+                      extra=found)
     if n and int(confirm_open_lines) != n:
         raise Refused(409, 'count_changed', f"You confirmed {confirm_open_lines} open line(s); there are {n} now. "
                       "Look at the lines again.", extra=found)
-    who = getattr(actor, 'user', None)
-    acted_by = (getattr(who, 'email', '') or f'contact {getattr(who, "pk", "")}') if who else 'system'
+    acting = actor or Actor.system(source='order~complete')
     with transaction.atomic():
-        reason = f'completed with {n} open line(s) canceled' if n else 'completed'
-        closed = close_transaction('order', order.pk, reason=reason, acted_by=acted_by, status='complete')
-        canceled_backorders = []
-        for line in found['open_lines']:
-            for bo in line['backorders']:
-                save_record(Actor.system(source='order~complete'),
-                            {'status': 'canceled', 'kanban_column': 'Complete'},
-                            model_key='action', record_id=bo['id'],
-                            expected_version=None)
-                canceled_backorders.append(bo['id'])
+        if n:
+            lines = []
+            for row in found['open_lines']:
+                line = OrderLine.objects.get(pk=row['line_id'])
+                quantity = {**(line.quantity or {}), 'is_complete': True, 'remaining': 0}
+                lines.append({'id': line.pk, '_dirty': True, 'quantity': quantity})
+            order.refresh_from_db()
+            save_record(acting, {'lines': lines}, model_key='order', record_id=order.pk,
+                        expected_version=order.version)
         order.refresh_from_db()
-        meta = dict(order.metadata or {})
-        meta['closed'] = {**meta.get('closed', {}), 'lines': [
-            {'line_id': l['line_id'], 'canceled': l['remaining'], 'value': l['value'], 'packed': l['packed'],
-             'backorders_canceled': [b['id'] for b in l['backorders']]} for l in found['open_lines']],
-            'value_canceled': found['value'], 'currency': found['currency'],
-            'made_from_left_open': found['made_from_left_open']}
-        Order.objects.filter(pk=order.pk).update(metadata=meta)
-    return {'order_id': order.pk, 'status': 'complete', 'canceled_lines': n, 'value_canceled': found['value'],
-            'currency': found['currency'], 'released': closed.get('released', {}),
-            'backorders_canceled': canceled_backorders, 'made_from_left_open': found['made_from_left_open']}
+        save_record(acting, {'status': 'complete'}, model_key='order', record_id=order.pk,
+                    expected_version=order.version)
+    return {'order_id': order.pk, 'status': 'complete', 'completed_lines': n, 'value': found['value'],
+            'currency': found['currency'], 'made_from_left_open': found['made_from_left_open']}

@@ -1,6 +1,8 @@
-"""order~complete with open lines: refused with what completing would do, forced only when the
-caller confirms the count it saw (Bill, 2026-11-29: "a 2 level confirm that the order will be
-forced to drive open lines to zero")."""
+"""order~complete with open lines: refused with what completing would do; confirmed, each open line
+is saved exactly as a person's complete tick saves it (Bill, 2026-11-29: "If approved, then the
+service behave just like a user reducing the quanity.remaining to zero. quanity.acive is
+unchanged. a pending record is created just as if the user manually changed the
+quantity.remaining.")."""
 from unittest import mock
 
 import pytest
@@ -58,7 +60,7 @@ def test_with_open_lines_it_refuses_and_says_what_completing_does(order):
     assert found['open_line_count'] == 2 and [l['line_id'] for l in found['open_lines']] == [one.pk, two.pk]
     assert found['open_lines'][0]['backorders'] == [{'id': backorder.pk, 'qty_remaining': 5.0}]
     assert found['packed_not_shipped'][0]['line_id'] == two.pk and found['packed_not_shipped'][0]['packed'] == 3
-    assert found['value'] == 62.0 and 'canceled' in found['completing_does']
+    assert found['value'] == 62.0 and 'remaining quantity goes to zero' in found['completing_does']
     assert found['made_from_left_open'] == [{'model': 'purchase', 'id': po.pk, 'ida': po.ida, 'status': 'released'}]
     o.refresh_from_db()
     assert o.status == 'released'
@@ -70,7 +72,7 @@ def test_a_wrong_count_is_refused(order):
     assert response.status_code == 409 and response.json()['error']['code'] == 'count_changed'
 
 
-def test_confirmed_it_cancels_releases_closes_backorders_and_nothing_else_moves(order):
+def test_confirmed_it_completes_each_line_active_unchanged_and_nothing_else_changes(order):
     o, one, two, widget, gadget, backorder, po = order
     before = {i.pk: dict(i.quantity) for i in (widget, gadget)}
     with mock.patch('apps.transactions.behaviours.OrderBehaviour.before_complete', create=True) as hook_before, \
@@ -78,20 +80,76 @@ def test_confirmed_it_cancels_releases_closes_backorders_and_nothing_else_moves(
         response = _complete(_client(), o, confirm_open_lines=2)
     assert response.status_code == 200, response.content
     assert hook_before.call_count == 1 and hook_after.call_count == 1
+    for line, active in ((one, 5.0), (two, 3.0)):
+        line.refresh_from_db()
+        assert line.quantity['active'] == active and line.quantity['remaining'] == 0 and line.quantity['is_complete']
     widget.refresh_from_db(); gadget.refresh_from_db(); o.refresh_from_db(); backorder.refresh_from_db(); po.refresh_from_db()
     assert widget.quantity['on_so'] == before[widget.pk]['on_so'] - 5
     assert gadget.quantity['on_so'] == before[gadget.pk]['on_so'] - 3
     for item in (widget, gadget):                      # nothing else moved
         assert {k: v for k, v in item.quantity.items() if k != 'on_so'} == \
             {k: v for k, v in before[item.pk].items() if k != 'on_so'}
-    assert o.status == 'complete' and backorder.status == 'canceled' and po.status == 'released'
-    closed = o.metadata['closed']
-    assert closed['value_canceled'] == 62.0 and {l['line_id']: l['canceled'] for l in closed['lines']} == {one.pk: 5.0, two.pk: 3.0}
+    assert o.status == 'complete' and backorder.status == 'open' and po.status == 'released'
+    assert 'closed' not in (o.metadata or {})
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=o.pk).exists()
-    assert Log.objects.filter(purpose='audit', model_name__iexact='action', record_id=backorder.pk).exists()
 
 
-def test_completing_again_is_a_no_op(order):
+# ── the proof Bill's rule needs: the command is the person's own edit ────
+
+def _part_invoiced_order(tag):
+    """An order of 5 with 2 in stock, made into an invoice the real way: 2 invoiced, 3 remaining."""
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
+    from apps.orgs.models import Customer
+    from apps.products.models import Item
+    from apps.transactions.models import Order, OrderLine
+    customer = Customer.objects.create(company=f'Proof {tag}')
+    item = Item.objects.create(name=f'Proof {tag}', ida=f'P-{tag}', quantity={'on_hand': 2, 'on_so': 0, 'allocated': 0})
+    order = Order.objects.create(customer_id=customer.pk, security_level=1, status='released', terms='N30')
+    line = OrderLine.objects.create(order=order, line_number=1, item={'item_id': item.pk, 'ida': item.ida},
+                                    quantity={'active': 5}, price={'unit': 10.0, 'precision': 2})
+    admin = Contact.objects.create(email=f'proof-{tag}@example.com', role='admin')
+    run_command(Actor(user=admin, kind='user'), 'to_invoice', 'order', order.pk, {})
+    line.refresh_from_db(); item.refresh_from_db(); order.refresh_from_db()
+    return order, line, item, admin
+
+
+def _pendings(item):
+    from apps.core.models import Pending
+    ids = ('item_id', 'batch_id', 'parent_id')       # which record, not what was done
+    return [(p.purpose, {k: v for k, v in (p.changes or {}).items() if k not in ids}, p.model_name)
+            for p in Pending.objects.filter(model_name='item', record_id=str(item.pk)).order_by('pk')]
+
+
+def test_order_complete_is_the_same_as_ticking_each_line_by_hand():
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    by_hand, line_a, item_a, admin_a = _part_invoiced_order('a')
+    by_command, line_b, item_b, admin_b = _part_invoiced_order('b')
+    assert line_a.quantity['remaining'] == line_b.quantity['remaining'] == 3.0
+    assert item_a.quantity == item_b.quantity
+
+    quantity = {**line_a.quantity, 'is_complete': True, 'remaining': 0}       # the screen's c tick
+    save_record(Actor(user=admin_a, kind='user'), {'lines': [{'id': line_a.pk, '_dirty': True, 'quantity': quantity}]},
+                model_key='order', record_id=by_hand.pk, expected_version=by_hand.version)
+    by_hand.refresh_from_db()
+    save_record(Actor(user=admin_a, kind='user'), {'status': 'complete'}, model_key='order',
+                record_id=by_hand.pk, expected_version=by_hand.version)
+
+    client = APIClient()
+    client.force_authenticate(user=admin_b)
+    assert client.post(f'/wcapi/order/{by_command.pk}/complete/', {'confirm_open_lines': 1}, format='json').status_code == 200
+
+    for o in (by_hand, by_command):
+        o.refresh_from_db()
+    line_a.refresh_from_db(); line_b.refresh_from_db(); item_a.refresh_from_db(); item_b.refresh_from_db()
+    assert by_hand.status == by_command.status == 'complete'
+    assert line_a.quantity == line_b.quantity and line_a.quantity['active'] == 5.0 and line_a.quantity['remaining'] == 0
+    assert _pendings(item_a) == _pendings(item_b) and _pendings(item_a)
+    assert item_a.quantity == item_b.quantity
+
+
+def test_completing_again_changes_nothing(order):
     o, _one, _two, widget = order[:4]
     client = _client()
     _complete(client, o, confirm_open_lines=2)

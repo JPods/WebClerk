@@ -12,11 +12,11 @@ from typing import Any, Dict
 
 
 def complete(ctx) -> Dict[str, Any]:
-    """Complete the order; open lines are canceled only when the caller confirms how many it saw.
+    """Complete the order; open lines are completed only when the caller confirms how many it saw.
 
     {confirm_open_lines?: N}. Without it an order with open lines is refused (409 open_lines) with
-    the lines, their backorders, what is packed and not shipped, the value, and the documents made
-    from the order; with it, close_transaction cancels and releases them (production_fulfill).
+    the lines, what is packed and not shipped, the value and the documents made from the order;
+    with it, each open line is saved as a person's complete tick saves it (production_fulfill).
     """
     from apps.transactions.services.production_fulfill import complete_order
     return complete_order(ctx.obj.pk, (ctx.data or {}).get('confirm_open_lines'), actor=ctx.actor)

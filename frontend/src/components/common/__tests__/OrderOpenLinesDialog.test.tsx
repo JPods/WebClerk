@@ -18,10 +18,11 @@ describe('order~complete two-level confirmation (Bill, 2026-11-29)', () => {
     render(<OrderOpenLinesDialog found={found} onCancel={() => {}} onConfirm={onConfirm} />);
     expect(screen.getByRole('alert').textContent).toContain('already in a box');
     expect(screen.getByText(/purchase PO-4/)).toBeTruthy();
-    fireEvent.click(screen.getByText(/Cancel the open quantities/));
+    fireEvent.click(screen.getByText(/Reduce remaining to zero/));
     expect(screen.getByText(secondConfirm(found))).toBeTruthy();
-    expect(secondConfirm(found)).toContain('2 open line(s), 62.00 USD');
-    fireEvent.click(screen.getByText('Cancel 2 line(s) and complete'));
+    expect(secondConfirm(found)).toContain('2 open line(s), 62.00 USD, to zero');
+    expect(secondConfirm(found)).not.toMatch(/cancel/i);
+    fireEvent.click(screen.getByText('Complete 2 line(s) and the order'));
     expect(onConfirm).toHaveBeenCalledWith(2);
   });
 });
