@@ -834,6 +834,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.support.scheduler.tasks.task_flush_expired_tokens',
         'schedule': crontab(hour=2, minute=30),
     },
+    # Athena's pass over held documents: clear or reject, as Athena (Bill, 2026-11-29).
+    'athena-document-pass': {
+        'task': 'apps.ai_assistant.tasks.athena_document_pass_task',
+        'schedule': crontab(minute='*/15'),
+    },
     # Reps are outside the report loop: one Action to the admin, once (Bill, 2026-11-29).
     'alice-reports-reps-daily': {
         'task': 'apps.ai_assistant.tasks.reports_reps_task',

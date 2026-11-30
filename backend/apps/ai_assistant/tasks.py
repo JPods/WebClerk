@@ -673,6 +673,15 @@ def flagged_delete_task():
 
 
 @shared_task
+def athena_document_pass_task():
+    """Every 15 minutes: Athena reviews each held document and clears or rejects it, as the
+    Athena login (apps/docs/services/athena_pass.py). No person clears a document."""
+    from apps.docs.services import athena_pass
+    out = athena_pass.run(apply=True)
+    return {k: (len(v) if isinstance(v, list) else v) for k, v in out.items()}
+
+
+@shared_task
 def reports_reps_task():
     """Daily at 01:50: one Action to the system administrator while there are rep logins, saying
     reps are outside the report loop and where to widen it (apps/core/services/reports_reps.py)."""
