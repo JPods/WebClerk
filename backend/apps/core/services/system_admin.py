@@ -98,15 +98,25 @@ def _name_first_admin(profile_pk: int, before) -> Optional[dict]:
     return chosen
 
 
+#: Logins that are agents (Alice, Allie, Andi): they are admins for the door, but cannot confirm
+#: who the installation's administrator is (the lead, 2026-11-29: ask each human admin).
+AGENT_ROLES = ('agent',)
+
+
+def human_admins():
+    """The admins a confirmation is for: every active admin login that is not an agent's."""
+    return admins().exclude(role__in=AGENT_ROLES)
+
+
 def _ask_admins(chosen: dict, before) -> None:
-    """One Action per admin: Alice named the system administrator; confirm or change it."""
+    """One Action per human admin: Alice named the system administrator; confirm or change it."""
     from apps.core.models import Action
     from apps.core.services import select_lists
     if select_lists.unlisted('action', {'purpose': ACTION_PURPOSE}):
         select_lists.add_value('action', 'purpose', ACTION_PURPOSE, label='System administrator')
     why = ('There was none.' if not before else
            f'{before.get("name") or before.get("id")} is no longer an active admin.')
-    for admin in admins():
+    for admin in human_admins():
         Action(
             purpose=ACTION_PURPOSE,
             action={'en': f'Confirm the system administrator: {chosen["name"]}'},
