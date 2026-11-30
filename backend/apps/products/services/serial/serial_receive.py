@@ -3,14 +3,15 @@
     receive_unit(actor, item_id, serial_ida, purchase_id=…, vendor_id=…, …)
 
 `new` serial with its number, born under its item (a value link) and its purchase or vendor
-(refs.links, written by the door: the purchase brings its vendor), then serial~receive: status
+(refs.links, written by the door: the purchase brings its vendor), then serial~stock: status
 received, cost, warranty days, warehouse, the receipt's line in refs.source, the history entry.
 One transaction. The _manage action create_serial_on_receive, the REST receive view and the bulk
 receive all call this. Refused, with nothing made: a parent the caller cannot read, and a serial
 number that already exists for the item.
 
-serial~receive {cost?, warranty_days?, warehouse_id?, purchase_line_id?, notes?} on a serial that has
-not been received (no status yet).
+serial~stock {cost?, warranty_days?, warehouse_id?, purchase_line_id?, notes?} on a serial that has
+not been received (no status yet). Named stock, not receive: cash~receive is a payment arriving, a
+public command with no record, and one word keeps one meaning.
 """
 from __future__ import annotations
 
@@ -19,8 +20,8 @@ from typing import Any, Dict, Optional
 from apps.core.services.door import acts
 
 
-def receive(ctx) -> Dict[str, Any]:
-    """Receive the new unit into stock: cost, warranty days, warehouse, the receipt's line."""
+def stock(ctx) -> Dict[str, Any]:
+    """The new unit enters stock: cost, warranty days, warehouse, the receipt's line (serial~stock)."""
     from apps.core.services.door import Refused
     serial = ctx.obj
     if serial.status not in (None, ''):
@@ -64,6 +65,6 @@ def receive_unit(actor, item_id: int, serial_ida: str, *, purchase_id: Optional[
         extra = {k: v for k, v in (('model_ida', model_ida), ('description', description), ('qr_code', qr_code)) if v}
         if extra:
             save_record(actor, extra, model_key='serial', record_id=serial.pk, expected_version=serial.version)
-        return run_command(actor, 'receive', 'serial', serial.pk,
+        return run_command(actor, 'stock', 'serial', serial.pk,
                            {'cost': cost, 'warranty_days': warranty_days, 'warehouse_id': warehouse_id,
                             'purchase_line_id': purchase_line_id, 'notes': notes})

@@ -1,4 +1,4 @@
-"""Receiving a serial: one path, `new` under its item and its purchase, then serial~receive
+"""Receiving a serial: one path, `new` under its item and its purchase, then serial~stock
 (the lead, 2026-11-30; family 7 B)."""
 import pytest
 from rest_framework.test import APIClient
@@ -93,7 +93,7 @@ def test_a_received_serial_is_not_received_again(world):
     actor = Actor(user=Contact.objects.create(email='twice@example.com', role='admin'), kind='user')
     receive_unit(actor, item.pk, 'SN-5')
     s = Serial.objects.get(serial_ida='SN-5')
-    r = _client().post(f'/wcapi/serial/{s.pk}/receive/', {}, format='json')
+    r = _client().post(f'/wcapi/serial/{s.pk}/stock/', {}, format='json')
     assert r.status_code == 409 and 'already_received' in str(r.content)
 
 
