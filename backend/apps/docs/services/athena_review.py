@@ -149,6 +149,13 @@ def review(doc, file_path: Optional[str] = None) -> Review:
     name = doc.name or ''
     purpose = (doc.metadata or {}).get('purpose') if isinstance(doc.metadata, dict) else ''
     reasons, checks = [], ['type']
+    from apps.docs.services.athena_network import KNOWN_BAD_REASON, known_bad
+    bad = known_bad()
+    if bad:
+        import hashlib
+        checks.append('athena_network')
+        if hashlib.sha256(content).hexdigest() in bad:
+            reasons.append(KNOWN_BAD_REASON)
     reasons += check_type(content, mime, name, purpose or getattr(doc, 'purpose', '') or '')
     if mime == 'application/pdf' or content.startswith(b'%PDF-'):
         checks.append('pdf_streams')

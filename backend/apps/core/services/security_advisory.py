@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 PATH = '/wcapi/get/bundle_security_advisory.json'
 FORMAT = 1
+#: Format 2 adds refused_sha256: fingerprints of files known to be bad, which every Athena refuses
+#: when its owner accepts blocklist updates (athena_network). Format 1 is still read.
+FORMATS = (1, 2)
 #: An advisory older than this is not trusted to be the latest (a replayed old one would hide a fix).
 STALE_DAYS = 14
 FETCH_TIMEOUT = 15
@@ -72,8 +75,10 @@ def verify(envelope: dict, public_key_b64: str) -> dict:
         raise BadAdvisory('the signature is not WC_HQ\'s')
     except (KeyError, TypeError, ValueError) as exc:
         raise BadAdvisory(f'the envelope is not readable: {exc}')
-    if not isinstance(advisory, dict) or advisory.get('format') != FORMAT:
-        raise BadAdvisory(f'format {advisory.get("format") if isinstance(advisory, dict) else "?"} is not {FORMAT}')
+    if not isinstance(advisory, dict) or advisory.get('format') not in FORMATS:
+        raise BadAdvisory(f'format {advisory.get("format") if isinstance(advisory, dict) else "?"} is not one of {FORMATS}')
+    if advisory['format'] == 2 and not isinstance(advisory.get('refused_sha256'), list):
+        raise BadAdvisory('format 2 carries refused_sha256, a list')
     if not isinstance(advisory.get('current_locks'), list) or not isinstance(advisory.get('advisories', []), list):
         raise BadAdvisory('current_locks or advisories is not a list')
     return advisory
@@ -140,15 +145,22 @@ def check() -> list:
     except BadAdvisory as exc:
         return [finding('advisory_refused', 'medium', f'An advisory came from the WC_HQ address and was refused: {exc}.',
                         'Check WCHQ_URL and WCHQ_ADVISORY_PUBLIC_KEY in .env. Nothing was acted on.')]
+    from apps.docs.services import athena_network
+    athena_network.keep(advisory)
     return judge(advisory, lock_sha256())
 
 
 # ── WC_HQ's side ─────────────────────────────────────────────────────────
 
-def build(release: str, current_locks: list, advisories: list, now: Optional[datetime] = None) -> dict:
+def build(release: str, current_locks: list, advisories: list, now: Optional[datetime] = None,
+          refused_sha256: Optional[list] = None) -> dict:
+    """An advisory: format 1, or format 2 when it carries fingerprints of known-bad files."""
     now = now or datetime.now(dt_timezone.utc)
-    return {'format': FORMAT, 'issued': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'release': release,
-            'current_locks': list(current_locks), 'advisories': list(advisories)}
+    advisory = {'format': FORMAT, 'issued': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'release': release,
+                'current_locks': list(current_locks), 'advisories': list(advisories)}
+    if refused_sha256 is not None:
+        advisory.update(format=2, refused_sha256=sorted(set(refused_sha256)))
+    return advisory
 
 
 def served() -> Optional[dict]:

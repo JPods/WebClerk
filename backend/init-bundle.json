@@ -99690,7 +99690,8 @@
           "share_pricing": false,
           "share_coaching_tips": true,
           "share_help_requests": true,
-          "share_search_patterns": false
+          "share_search_patterns": false,
+          "share_attack_fingerprints": false
         },
         "updates": {
           "channel": "stable",

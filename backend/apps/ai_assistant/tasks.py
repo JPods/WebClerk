@@ -676,8 +676,10 @@ def flagged_delete_task():
 def athena_document_pass_task():
     """Every 15 minutes: Athena reviews each held document and clears or rejects it, as the
     Athena login (apps/docs/services/athena_pass.py). No person clears a document."""
-    from apps.docs.services import athena_pass
+    from apps.docs.services import athena_network, athena_pass, review_queue
     out = athena_pass.run(apply=True)
+    # The owner's switch decides whether HQ hears of an attack sign (athena_network; off by default).
+    out['hq_reported'] = athena_network.report(review_queue.attack_signs())
     return {k: (len(v) if isinstance(v, list) else v) for k, v in out.items()}
 
 

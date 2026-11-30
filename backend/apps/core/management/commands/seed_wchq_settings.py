@@ -35,6 +35,7 @@ WCHQ_CONFIG = {
         "share_coaching_tips": True,     # user-submitted tips → reviewed → shared to all
         "share_catalog": False,          # item catalog → WCHQ proximity search index
         "share_pricing": False,          # pricing → WCHQ proximity search (requires share_catalog)
+        "share_attack_fingerprints": False,  # attack signs → HQ: {sha256, rule, mime_type, day} only
         "anonymize": True,              # strip business name, contact PII before sending
     },
 

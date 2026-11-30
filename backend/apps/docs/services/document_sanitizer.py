@@ -316,7 +316,11 @@ def sanitize_document(doc, file_path: str | None = None) -> dict:
         cleaned, inline_notes = sanitize_svg(raw)
         config["inline_content_b64"] = base64.b64encode(zlib.compress(cleaned, level=9)).decode("ascii")
 
-    if file_path and os.path.exists(file_path):
+    from apps.docs.services.athena_network import KNOWN_BAD_REASON, is_known_bad
+    if is_known_bad(doc.checksum):
+        # HQ's signed list of files known to be bad (the owner accepts blocklist updates).
+        verdict, findings, actions, scan = "fail", [KNOWN_BAD_REASON], [], "not_run"
+    elif file_path and os.path.exists(file_path):
         verdict, findings, actions, scan = check_file(file_path, mime)
     elif inline_content and "svg" in mime:
         verdict, findings, actions, scan = "pass", [], ["sanitized_inline_svg"], "not_run"
