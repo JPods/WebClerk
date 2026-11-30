@@ -140,6 +140,9 @@ def test_every_new_status_is_on_the_shipped_list():
         [d] = [s for s in bundle['settings'] if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'serial']
         listed = {o['value'] for o in d['config']['selectlists']['status']}
         assert {v for v, _l in SERIAL_STATUS_CHOICES} <= listed, (name, listed)
+        assert not listed & {'sold', 'in_repair'}, name                 # one word per state
+        options = {o['value'] for o in (d['config'].get('behaviors', {}).get('status') or {}).get('options', [])}
+        assert not options or options == listed, name                  # the behaviour's copy agrees
 
 
 

@@ -80948,16 +80948,8 @@
                 "value": "available"
               },
               {
-                "label": "Sold",
-                "value": "sold"
-              },
-              {
                 "label": "Reserved",
                 "value": "reserved"
-              },
-              {
-                "label": "In Repair",
-                "value": "in_repair"
               },
               {
                 "label": "Returned",
@@ -80966,6 +80958,34 @@
               {
                 "label": "Scrapped",
                 "value": "scrapped"
+              },
+              {
+                "label": "delete",
+                "value": "delete"
+              },
+              {
+                "label": "Received",
+                "value": "received"
+              },
+              {
+                "label": "Issued",
+                "value": "issued"
+              },
+              {
+                "label": "Referenced",
+                "value": "referenced"
+              },
+              {
+                "label": "Warranty",
+                "value": "warranty"
+              },
+              {
+                "label": "In service",
+                "value": "in_service"
+              },
+              {
+                "label": "Damaged",
+                "value": "damaged"
               }
             ]
           },
@@ -81087,16 +81107,8 @@
               "value": "available"
             },
             {
-              "label": "Sold",
-              "value": "sold"
-            },
-            {
               "label": "Reserved",
               "value": "reserved"
-            },
-            {
-              "label": "In Repair",
-              "value": "in_repair"
             },
             {
               "label": "Returned",

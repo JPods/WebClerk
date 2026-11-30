@@ -402,7 +402,7 @@ class Command(BaseCommand):
                         {'field': 'serial_number', 'label': 'Serial #', 'type': 'search'},
                         {'field': 'item_code', 'label': 'Item', 'type': 'readonly'},
                         {'field': 'description', 'label': 'Description', 'type': 'readonly'},
-                        {'field': 'status', 'label': 'Status', 'type': 'select', 'options': ['available', 'sold', 'reserved', 'defective', 'returned']},
+                        {'field': 'status', 'label': 'Status', 'type': 'select', 'options': ['available', 'issued', 'reserved', 'damaged', 'returned']},
                     ]},
                     {'title': 'Assignment', 'fields': [
                         {'field': 'customer', 'label': 'Customer', 'type': 'readonly'},
@@ -412,7 +412,7 @@ class Command(BaseCommand):
                         {'field': 'dt_created', 'label': 'Received', 'type': 'readonly'},
                     ]},
                 ]}],
-                'edit_rules': {'locked_statuses': ['sold'], 'status_field': 'status'},
+                'edit_rules': {'locked_statuses': ['issued'], 'status_field': 'status'},
             },
             'is_active': True,
         })
