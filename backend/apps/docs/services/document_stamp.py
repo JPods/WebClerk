@@ -116,6 +116,8 @@ def hold_again(doc, code: str) -> None:
     config = dict(doc.config or {})
     q = dict(config.get('quarantine') or {})
     q.update(status='sanitized', athena_cleared=False, reason=REASONS.get(code, code), stamp_failed=code)
+    # Kept through her re-clearance: the attack rules count failures, not the current state.
+    q['stamp_failures'] = (q.get('stamp_failures') or [])[-19:] + [{'code': code, 'at': int(time.time() * 1000)}]
     q.pop('stamp', None)
     config['quarantine'] = q
     type(doc).objects.filter(pk=doc.pk).update(config=config)

@@ -239,7 +239,9 @@ class DocumentUploadView(APIView):
         from apps.docs.services.document_sanitizer import (
             default_quarantine, sanitize_document,
         )
-        config_data["quarantine"] = default_quarantine()
+        # Who sent it, kept with the review facts (server-kept): the attack rules count refusals
+        # per login (2026-11-29; metadata.history.created is 0 here, the upload is not a door save).
+        config_data["quarantine"] = {**default_quarantine(), "uploaded_by": getattr(request.user, "pk", None)}
 
         doc = Document.objects.create(
             name=filename,

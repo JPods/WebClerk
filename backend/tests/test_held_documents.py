@@ -192,3 +192,101 @@ def test_the_held_page_carries_the_count(review_on, ours):
     data = _login('admin').post('/wcapi/_manage/', {'action': 'get_held_documents', 'params': {}},
                                 format='json').json()['data']
     assert data['queue']['waiting'] == 1 and data['queue']['oldest_hours'] is not None
+
+
+# ── not accepted, and the attack rules (Bill approved R1 to R7, 2026-11-29) ──
+
+def _refused(name, reason, *, uploader=None, status='rejected', mime='application/pdf', virus=None, at=None):
+    import time
+    now = at or int(time.time() * 1000)
+    q = {'status': status, 'reason': reason, 'sanitized': status != 'failed', 'athena_cleared': False,
+         'rejected_at': now if status == 'rejected' else None, 'uploaded_by': uploader}
+    if virus:
+        q['virus_scan'] = 'infected'
+    return Document.objects.create(name=name, mime_type=mime, security_level=1, target_model='invoice', record_id=7,
+                                   config={'quarantine': q})
+
+
+def test_the_action_lists_what_was_not_accepted_until_it_is_deleted():
+    from apps.core.models import Action
+    from apps.docs.services import review_queue
+    Contact.objects.create(email='na-admin@example.com', role='admin', name_first='Ada')
+    doc = _refused('bad.pdf', 'the file says application/pdf but its bytes are not that', uploader=41)
+    action = Action.objects.get(pk=review_queue.tell_admin())
+    text = action.description['en']
+    assert 'Not accepted (1)' in text and 'bad.pdf on invoice 7' in text and 'contact 41' in text and 'bytes are not that' in text
+    doc.delete()
+    assert review_queue.tell_admin() is None and Action.objects.get(pk=action.pk).status == 'complete'
+
+
+@pytest.mark.parametrize('rule,kwargs', [
+    ('R1', dict(reason='Win.Test.EICAR_HDB-1', status='failed', virus=True)),
+    ('R2', dict(reason='the PDF hides active content in a compressed stream: /JavaScript')),
+    ('R3', dict(reason='the file says application/pdf but its bytes are not that')),
+    ('R4', dict(reason='the file is a Windows executable', status='failed')),
+])
+def test_one_document_fires_rules_one_to_four_and_marks_the_action_urgent(rule, kwargs):
+    from apps.core.models import Action
+    from apps.docs.services import review_queue
+    Contact.objects.create(email='r-admin@example.com', role='admin', name_first='Ada')
+    _refused('x.pdf', **kwargs)
+    assert [s['rule'] for s in review_queue.attack_signs()] == [rule]
+    action = Action.objects.get(pk=review_queue.tell_admin())
+    assert action.priority == 1 and rule in action.action['en'] and review_queue.RULES[rule] in action.description['en']
+
+
+def test_a_macro_file_under_a_plain_name_is_r3_and_under_its_own_name_is_not():
+    from apps.docs.services import review_queue
+    _refused('letter.docx', 'the Office file carries macros (vbaProject)')
+    assert [s['rule'] for s in review_queue.attack_signs()] == ['R3']
+    Document.objects.all().delete()
+    _refused('budget.xlsm', 'the Office file carries macros (vbaProject)')
+    assert review_queue.attack_signs() == []
+
+
+def test_repeated_refusals_from_one_login_and_one_organization():
+    from apps.orgs.models import Customer
+    from apps.docs.services import review_queue
+    org = Customer.objects.create(company='Noisy Co')
+    a = Contact.objects.create(email='a@noisy.example', role='customer', customer_id=org.pk)
+    b = Contact.objects.create(email='b@noisy.example', role='customer', customer_id=org.pk)
+    for i in range(review_queue.ATTACK_THRESHOLDS['R5_refusals_per_login'] - 1):
+        _refused(f'a{i}.pdf', 'too large', uploader=a.pk)
+    assert review_queue.attack_signs() == []
+    _refused('a-last.pdf', 'too large', uploader=a.pk)
+    assert [s['rule'] for s in review_queue.attack_signs()] == ['R5']
+    _refused('b1.pdf', 'too large', uploader=b.pk)
+    _refused('b2.pdf', 'too large', uploader=b.pk)
+    assert {s['rule'] for s in review_queue.attack_signs()} == {'R5', 'R6'}
+
+
+def test_old_refusals_fall_outside_the_window():
+    import time
+    from apps.docs.services import review_queue
+    old = int(time.time() * 1000) - (review_queue.ATTACK_THRESHOLDS['window_hours'] + 1) * 3_600_000
+    for i in range(5):
+        _refused(f'old{i}.pdf', 'too large', uploader=55, at=old)
+    assert review_queue.attack_signs() == []
+
+
+def test_a_changed_file_is_r7_and_a_key_rotation_is_not():
+    import time
+    from apps.docs.services import review_queue
+    now = int(time.time() * 1000)
+    swapped = Document.objects.create(name='s.pdf', security_level=1, config={'quarantine': {
+        'status': 'cleared', 'athena_cleared': True, 'stamp': {'sig': 'x'},
+        'stamp_failures': [{'code': 'bytes_changed', 'at': now}]}})
+    assert [s['rule'] for s in review_queue.attack_signs()] == ['R7']
+    swapped.delete()
+    for i in range(4):          # every stamp failed at once: a SECRET_KEY rotation, not an attack
+        Document.objects.create(name=f'k{i}.pdf', security_level=1, config={'quarantine': {
+            'status': 'sanitized', 'stamp_failures': [{'code': 'bad_signature', 'at': now}]}})
+    assert review_queue.attack_signs() == []
+
+
+
+def test_an_upload_records_who_sent_it(review_on, ours):
+    client = _login('customer', ours)
+    doc_id = _upload(client, _invoice(ours)).json().get('data', {}).get('document_id')
+    doc = Document.objects.get(pk=doc_id)
+    assert doc.config['quarantine']['uploaded_by'] == Contact.objects.get(email__startswith='customer-').pk
