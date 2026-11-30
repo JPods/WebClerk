@@ -41,6 +41,10 @@ class TransactionsConfig(AppConfig):
         from .services import order_commands
         order_commands.register()
 
+        # Family 3: <document>~recalc, <line>~recalc, <line>~reprice (services/recalc_commands.py).
+        from .services import recalc_commands
+        recalc_commands.register()
+
         # to_<model>: one engine, one verb per pair on its source (services/convert/convert.py PAIRS).
         from .services.convert import convert
         convert.register()

@@ -20,7 +20,7 @@ wholesale". A price below the margin floor is flagged as every committed price i
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 #: The header fields whose change reprices the lines.
 REPRICE_ON = frozenset({'customer', 'price_level'})
@@ -35,39 +35,49 @@ def reprice_lines(ctx) -> Dict[str, Any] | None:
         return None
     if not ctx.is_update and getattr(obj, 'parent_id', None):
         return None                                   # a conversion's birth: priced by its source
-    from apps.products.services.price_resolver import flag_below_margin, resolve_price
-    from apps.transactions.models.base_line_model import line_item_id
     repriced: List[Dict[str, Any]] = []
     kept: List[Dict[str, Any]] = []
     for line in obj.lines.all().order_by('line_number', 'pk'):
-        price = line.price if isinstance(line.price, dict) else {}
-        qty = line.quantity if isinstance(line.quantity, dict) else {}
-        why = _kept_why(price, qty)
-        if why:
-            kept.append({'line': line.pk, 'line_number': line.line_number, 'why': why})
-            continue
-        item_id = line.item_fk_id or line_item_id(line)   # the FK, else the item envelope's id
-        if not item_id:
-            continue                                  # a note or a charge: nothing to resolve
-        active = float(qty.get('active') or 0) or 1
-        result = resolve_price(item_id, customer_id=obj.customer_id, qty=active, level=obj.price_level)
-        old, new = float(price.get('unit') or 0), float(result.price)
-        if abs(old - new) < 1e-9 and (line.price_level or '') == (obj.price_level or ''):
-            continue
-        line.price = {**price, 'unit': new}             # unit is the input; the rest is derived
-        line.price_level = obj.price_level
-        line.save()
-        flag_below_margin(item_id, result, obj.customer_id)
-        item_env = line.item if isinstance(line.item, dict) else {}
-        repriced.append({'line': line.pk, 'line_number': line.line_number,
-                         'item': item_env.get('ida_item') or item_env.get('ida') or item_id,
-                         'old': old, 'new': new, 'resolved_by': result.resolved_by,
-                         'below_margin_floor': result.below_margin_floor})
+        outcome, entry = reprice_line(line, obj)
+        if outcome == 'kept':
+            kept.append(entry)
+        elif outcome == 'repriced':
+            repriced.append(entry)
     if not repriced and not kept:
         return None
     detail = {'repriced': repriced, 'kept': kept, 'price_level': obj.price_level or ''}
     ctx.messages.append(detail)
     return detail
+
+
+def reprice_line(line, doc) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Price one sell line again by its document's customer and price level: ('repriced', entry),
+    ('kept', {line, line_number, why}), or (None, None) when nothing changes or there is no item.
+    The one per-line path: the document's after_save loops over it; <line>~reprice calls it."""
+    from apps.products.services.price_resolver import flag_below_margin, resolve_price
+    from apps.transactions.models.base_line_model import line_item_id
+    price = line.price if isinstance(line.price, dict) else {}
+    qty = line.quantity if isinstance(line.quantity, dict) else {}
+    why = _kept_why(price, qty)
+    if why:
+        return 'kept', {'line': line.pk, 'line_number': line.line_number, 'why': why}
+    item_id = line.item_fk_id or line_item_id(line)   # the FK, else the item envelope's id
+    if not item_id:
+        return None, None                             # a note or a charge: nothing to resolve
+    active = float(qty.get('active') or 0) or 1
+    result = resolve_price(item_id, customer_id=doc.customer_id, qty=active, level=doc.price_level)
+    old, new = float(price.get('unit') or 0), float(result.price)
+    if abs(old - new) < 1e-9 and (line.price_level or '') == (doc.price_level or ''):
+        return None, None
+    line.price = {**price, 'unit': new}                 # unit is the input; the rest is derived
+    line.price_level = doc.price_level
+    line.save()
+    flag_below_margin(item_id, result, doc.customer_id)
+    item_env = line.item if isinstance(line.item, dict) else {}
+    return 'repriced', {'line': line.pk, 'line_number': line.line_number,
+                        'item': item_env.get('ida_item') or item_env.get('ida') or item_id,
+                        'old': old, 'new': new, 'resolved_by': result.resolved_by,
+                        'below_margin_floor': result.below_margin_floor}
 
 
 def _kept_why(price: Dict[str, Any], qty: Dict[str, Any]) -> str:

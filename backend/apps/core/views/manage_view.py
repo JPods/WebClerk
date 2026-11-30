@@ -730,8 +730,6 @@ DOOR_TARGETS = {
     "create_serial_on_receive": [('item', 'item_id', True), ('purchase', 'purchase_id', False)],
     "update_vendor_scorecard": [('vendor', 'vendor_id', True)],
     "create_draft_purchase": [('vendor', 'vendor_id', True)],
-    "recalculate_totals": [(None, 'transaction_id', True)],
-    "close_transaction": [(None, 'id', True)],
     "clone_record": [(None, 'record_id', True)],
     # Every action moved must be one they may edit; the project only one they can see.
     "reassign_project": [('action', 'action_ids', True), ('project', 'project_id', True, 'see')],
@@ -966,8 +964,8 @@ _ACTION_DISPATCH = {
     "lookup_tax_jurisdiction": lambda p: __import__('apps.transactions.services.pricing.tax_resolve', fromlist=['lookup_tax_jurisdiction']).lookup_tax_jurisdiction(zip_code=p.get('zip_code', ''), state=p.get('state', ''), jurisdiction_id=int(p.get('jurisdiction_id') or 0)) or {},
     "get_tax_jurisdictions": lambda p: __import__('apps.accounts.services.tax_calculation', fromlist=['get_tax_jurisdictions']).get_tax_jurisdictions(),
     # ── Totals Recalculation ──
-    "recalculate_totals": lambda p: __import__('apps.transactions.services.pricing.totals_compute', fromlist=['recalculate_totals']).recalculate_totals(p['transaction_id'], p['model_name']),
-    "recalculate_line": lambda p: __import__('apps.transactions.services.pricing.totals_compute', fromlist=['recalculate_line']).recalculate_line(p['line_id'], p['model_name']),
+    "recalculate_totals": lambda p: _door_command(p, 'recalc', p['model_name'], p['transaction_id'], {}),
+    "recalculate_line": lambda p: _door_command(p, 'recalc', p['model_name'], p['line_id'], {}),
     # ── Agent Message Bus ──
     "send_agent_message": lambda p: __import__('apps.core.services.agent_bus', fromlist=['send_to_bus']).send_to_bus(p.get('from', 'alice'), p['to'], p['subject'], p.get('body', ''), p.get('priority', 0), p.get('category'), p.get('context')),
     "check_agent_inbox": lambda p: __import__('apps.core.services.agent_bus', fromlist=['check_inbox']).check_inbox(p.get('agent', 'alice'), p.get('unread_only', True)),
@@ -1112,13 +1110,8 @@ _ACTION_DISPATCH = {
     ).weekly_list(),
     # One door for commitments (Bill, 2026-09-19): cancel, complete and close all
     # release through close_transaction; nothing else writes commitment buckets.
-    "close_transaction": lambda p: __import__(
-        'apps.transactions.services.close_transaction', fromlist=['close_transaction']
-    ).close_transaction(
-        p['model_name'], int(p['id']),
-        reason=p.get('reason', ''), acted_by=p['_acted_by'],
-        status=p.get('status', 'complete'),
-    ),
+    "close_transaction": lambda p: _door_command(p, 'close', p['model_name'], p['id'],
+                                                 {k: p[k] for k in ('reason', 'status') if k in p}),
     "stale_commitments": lambda p: __import__(
         'apps.transactions.services.close_transaction', fromlist=['stale_commitments']
     ).stale_commitments(days=int(p.get('days', 30))),
