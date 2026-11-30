@@ -15,7 +15,7 @@ pricing agreement with the mfg is separate and private.
 
 Two file categories:
   Images    — product photos, lifestyle shots → resize to tn/md/hr .jpg
-  Documents — QA manuals, SDS, install videos, spec sheets → store original
+  Documents — QA manuals, SDS, install videos, spec sheets → the supplier's link, never a copy
 
 Two import paths:
   1. Local source — raw files from source_path, process and push up to WC_HQ
@@ -76,7 +76,7 @@ def process_source_files(
     """Process catalog files from a Connection's catalog_config source_path.
 
     For images: resize to tn/md/hr .jpg, store in image library.
-    For documents: store original in document library, linked by item uuid.
+    For documents: the supplier's link on the item (metadata.documents); no copy is stored.
 
     Catalog library shares files, never pricing. Pricing flows through
     distribution agreements per-retailer.
@@ -137,9 +137,8 @@ def process_source_files(
                 results["processed"] += 1
                 continue
 
-            file_bytes = raw_file.read_bytes()
-
             if file_type == "image":
+                file_bytes = raw_file.read_bytes()
                 # Check for existing TN in subdirs
                 tn_subdir = subdirs.get("tn")
                 tn_bytes = None
@@ -167,9 +166,9 @@ def process_source_files(
                 })
 
             else:
-                # Document — store original, link to item
-                doc_path = _store_document(item, file_bytes, raw_file.name)
-                _update_item_documents(item, raw_file.name, str(doc_path))
+                # Document — never copied (Bill, 2026-11-29): the supplier's link stays on the
+                # item and nothing is served. A copy would be a file Athena never reviewed.
+                _update_item_documents(item, raw_file.name, _supplier_link(conn, item, raw_file))
                 results["items"].append({
                     "sku": item.sku,
                     "ida": item.ida,
@@ -389,22 +388,19 @@ def _update_item_images(item, image_set: dict):
     Item.objects.filter(pk=item.pk).update(metadata=metadata)
 
 
-def _store_document(item, file_bytes: bytes, filename: str) -> Path:
-    """Store a document file in the catalog library. Returns relative path."""
-    from .resolve_image import get_image_root
-
-    ida = item.ida or f"pk{item.pk}"
-    root = get_image_root()
-    dir_path = root / "item" / ida / "documents"
-    dir_path.mkdir(parents=True, exist_ok=True)
-
-    doc_path = dir_path / filename
-    doc_path.write_bytes(file_bytes)
-    return doc_path.relative_to(MEDIA_ROOT)
+def _supplier_link(conn, item, raw_file: Path) -> dict:
+    """Where the supplier's file lies: the library URL by uuid when the connection names one
+    ({base_url}/{uuid}/documents/{filename}), else the source file's own path. A pointer only."""
+    base_url = ((conn.config or {}).get("base_url") or "").rstrip("/")
+    uuid = str(getattr(item, "uuid", "") or "")
+    if base_url and uuid:
+        return {"url": f"{base_url}/{uuid}/documents/{raw_file.name}"}
+    return {"source": str(raw_file)}
 
 
-def _update_item_documents(item, filename: str, rel_path: str):
-    """Add a document reference to item.metadata.documents list."""
+def _update_item_documents(item, filename: str, link: dict):
+    """Add a supplier document link to item.metadata.documents: {filename, type, external, url|source}.
+    The file stays the supplier's; WebClerk stores no copy and serves nothing."""
     metadata = item.metadata or {}
     docs = metadata.get("documents", [])
 
@@ -413,12 +409,27 @@ def _update_item_documents(item, filename: str, rel_path: str):
     if not existing:
         docs.append({
             "filename": filename,
-            "path": rel_path,
             "type": _classify_document(filename),
+            "external": True,
+            **link,
         })
         metadata["documents"] = docs
         from apps.products.models import Item
         Item.objects.filter(pk=item.pk).update(metadata=metadata)
+
+
+def stored_copies() -> list:
+    """Supplier documents an earlier import copied: [{ida, path, size}] under
+    <image root>/item/<ida>/documents/. Item images are not touched."""
+    from .resolve_image import get_image_root
+    root = get_image_root() / "item"
+    out = []
+    if not root.exists():
+        return out
+    for doc_dir in sorted(root.glob("*/documents")):
+        for f in sorted(p for p in doc_dir.rglob("*") if p.is_file()):
+            out.append({"ida": doc_dir.parent.name, "path": str(f), "size": f.stat().st_size})
+    return out
 
 
 def _classify_document(filename: str) -> str:

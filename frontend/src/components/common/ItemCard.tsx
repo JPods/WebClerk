@@ -10,6 +10,7 @@
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { FaExternalLinkAlt } from 'react-icons/fa';
 import { useWindowManager } from '@/context/WindowManagerContext';
 
 // ---------------------------------------------------------------------------
@@ -40,7 +41,15 @@ interface ItemDetail {
   cost?: { standard?: number | string; last?: number | string };
   quantity?: { on_hand?: number | string; on_order?: number | string; committed?: number | string };
   margin_pct?: number | string;
+  /** Supplier documents: links to the supplier's files, never copies (Bill, 2026-11-29). */
+  metadata?: { documents?: SupplierDocument[] };
 }
+
+interface SupplierDocument { filename?: string; type?: string; url?: string; source?: string; external?: boolean }
+
+/** Only a web address opens; anything else (a file path on the supplier's side) is shown as text. */
+export const supplierHref = (d: SupplierDocument): string | null =>
+  d.url && /^https?:\/\//i.test(d.url) ? d.url : null;
 
 // ---------------------------------------------------------------------------
 // Component
@@ -261,6 +270,25 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
             <Row label=".on_order" value={fmtQty(item.quantity?.on_order)} mono />
             <Row label=".committed" value={fmtQty(item.quantity?.committed)} mono />
           </div>
+        </div>
+      )}
+
+      {/* Supplier documents: the supplier's link, marked external; WebClerk serves none of them. */}
+      {item && !loading && (item.metadata?.documents || []).length > 0 && (
+        <div style={{ borderTop: '1px solid var(--wc-border, #dee2e6)', padding: '8px 12px', fontSize: 11 }}>
+          <div style={{ fontWeight: 600, fontSize: 10, textTransform: 'uppercase', color: 'var(--wc-text-muted, #6c757d)', marginBottom: 4 }}>supplier documents</div>
+          {(item.metadata?.documents || []).map((d, i) => {
+            const href = supplierHref(d);
+            const label = d.filename || d.url || d.source || 'document';
+            return (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '1px 0' }}>
+                {href
+                  ? <a href={href} target="_blank" rel="noopener noreferrer nofollow" title={`On the supplier's site: ${href}`}>{label}</a>
+                  : <span title={d.source ? `The supplier's file: ${d.source}` : undefined}>{label}</span>}
+                <FaExternalLinkAlt size={9} aria-label="external: the supplier's file, not stored here" />
+              </div>
+            );
+          })}
         </div>
       )}
     </div>,
