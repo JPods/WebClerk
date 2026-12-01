@@ -115,12 +115,12 @@ def record_production_action(actor, order_id: int, action_text: str, assigned_to
 
 #: What completing does to an open line (Bill, 2026-11-30: "After order~complete it should be
 #: 1 active, 0 remaining ... and quantity.cancel = 4"). The ordered quantity becomes what was
-#: invoiced, the rest is kept as quantity.cancel, remaining is zero. This is more than the line's
-#: complete tick (c), which leaves active alone.
+#: invoiced, the rest is kept as quantity.cancel, remaining is zero. The line's complete tick (c)
+#: and a close do the same to a line: the rule is in normalize_quantity_map.
 COMPLETING_DOES = ("Each open line is cut to what was invoiced: its ordered quantity (active) becomes the "
                    "invoiced quantity, the rest is kept on the line as canceled (quantity.cancel), and "
                    "remaining goes to zero. The order's total follows. Then the order's status becomes "
-                   "complete. Backorders and documents made from this order are not changed.")
+                   "complete and its open backorders are closed. Documents made from this order are not changed.")
 BACKORDER_CLOSED = ('complete', 'canceled')
 
 
@@ -179,7 +179,7 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
     quantity.active = what was invoiced, quantity.cancel += what was remaining, is_complete true
     (the normalizer then makes remaining zero): the same normalizer and the same Pending as a
     person's own edit of the quantity. Then the status becomes complete through the door.
-    Nothing else: no release of its own, no backorder change.
+    The order's open backorders are closed. No release of its own.
     """
     from apps.core.services.door import Refused
     order = Order.objects.get(pk=order_id)
@@ -210,6 +210,9 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
         order.refresh_from_db()
         save_record(acting, {'status': 'complete'}, model_key='order', record_id=order.pk,
                     expected_version=order.version)
+        from apps.transactions.services.fulfillment.fulfillment_backorder import close_backorders_for_order
+        backorders_closed = close_backorders_for_order(
+            order.pk, acting, f'order~complete {order.ida}: the order ended, so this backorder will not ship.')
     # The report (Bill, 2026-11-29: "It would be good to have a report for order~complete"): what
     # each line was before its remaining went to zero. Returned to the caller and kept in the Log.
     order.refresh_from_db()
@@ -219,14 +222,18 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
               'lines': [{'line_id': l['line_id'], 'line_number': l['line_number'], 'item': l['item'],
                          'active_before': l['active'], 'active': l['invoiced'], 'invoiced': l['invoiced'],
                          'remaining_before': l['remaining'], 'remaining': 0, 'cancel': l['remaining'], 'value': l['value'], 'packed': l['packed'],
-                         'backorders_left_open': [b['id'] for b in l['backorders']]}
+                         'backorders_closed': [b['id'] for b in l['backorders']]}
                         for l in found['open_lines']],
               'value': found['value'], 'currency': found['currency'],
-              'made_from_left_open': found['made_from_left_open']}
+              'made_from_left_open': found['made_from_left_open'], 'backorders_closed': backorders_closed}
     from apps.core.models.log import Log
     if n:       # with no open line the status save's own audit row is the whole story
         Log.write_or_queue('audit', 'order~complete', user=user, model_name='order', record_id=order.pk,
                            name=f"order~complete {order.ida}: {n} open line(s) cut to what was invoiced", details=report)
     return {'order_id': order.pk, 'status': 'complete', 'completed_lines': n, 'value': found['value'],
             'currency': found['currency'], 'made_from_left_open': found['made_from_left_open'],
-            'report': report}
+            'report': report,
+            'process_note': (f"order~complete: {n} open line(s) cut to what was invoiced, "
+                             f"{found['value']:.2f} {found['currency']} canceled".rstrip()
+                             + (f"; backorders closed: {', '.join('#%s' % b for b in backorders_closed)}" if backorders_closed else '')
+                             if n else 'order~complete')}

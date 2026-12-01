@@ -141,3 +141,24 @@ def get_backorder_summary_by_item() -> List[Dict]:
         by_item[item_id]['total_remaining'] += bo['qty_remaining']
 
     return list(by_item.values())
+
+
+def close_backorders_for_order(order_id: int, actor=None, reason: str = '') -> List[int]:
+    """Close every open backorder Action of an order that has ended (Bill, 2026-11-30: "nothing
+    should be left dangling"). order~complete and an order's cancel call this: the lines they
+    point at will not ship. Through the door, as the person acting. Returns the Action ids."""
+    from apps.core.services.comment_stamp import append_comment
+    acting = actor or Actor.system(source='backorder')
+    closed = []
+    from django.db.models import Q
+    from apps.transactions.models import OrderLine
+    line_ids = list(OrderLine.objects.filter(order_id=order_id).values_list('pk', flat=True))
+    for action in (Action.objects.filter(project_ida='backorders')
+                   .filter(Q(metadata__order_id=order_id) | Q(metadata__order_line_id__in=line_ids))
+                   .exclude(status__in=('complete', 'canceled')).order_by('pk')):
+        append_comment(action, 'process', reason or 'The order ended; this backorder will not ship.',
+                       user=getattr(acting, 'user', None), source='backorder')
+        save_record(acting, {'id': action.pk, 'version': action.version, 'status': 'canceled',
+                             'comments': action.comments}, model_key='action')
+        closed.append(action.pk)
+    return closed

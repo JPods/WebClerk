@@ -22,7 +22,7 @@ export interface OpenLines {
 export interface CompleteReport {
   order_id: number; ida: string; by: string; dt: number; value: number; currency: string;
   lines: { line_id: number; line_number: number; item: string; active_before: number; active: number; invoiced: number;
-    remaining_before: number; remaining: number; cancel: number; value: number; packed: number; backorders_left_open: number[] }[];
+    remaining_before: number; remaining: number; cancel: number; value: number; packed: number; backorders_closed: number[] }[];
   made_from_left_open: { model: string; id: number; ida: string; status: string }[];
 }
 
@@ -66,7 +66,7 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
                       <td style={cell}>{l.line_number}</td><td style={{ ...cell, textAlign: 'left' }}>{l.item}</td>
                       <td style={cell}>{l.active}</td><td style={cell}>{l.invoiced}</td><td style={cell}>{l.remaining}</td>
                       <td style={cell}>{money(l.value, found.currency)}</td>
-                      <td style={cell}>{l.backorders.length ? l.backorders.map((b) => `#${b.id} (${b.qty_remaining})`).join(', ') + ' stays open' : ''}</td>
+                      <td style={cell}>{l.backorders.length ? l.backorders.map((b) => `#${b.id} (${b.qty_remaining})`).join(', ') + ' will be closed' : ''}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -113,14 +113,14 @@ export const OrderCompleteReport: React.FC<{ report: CompleteReport; onClose: ()
         {' '}{money(report.value, report.currency)} canceled.
       </div>
       <table style={{ borderCollapse: 'collapse', marginBottom: 8, width: '100%', fontSize: 12 }}>
-        <thead><tr>{['line', 'item', 'ordered before', 'ordered now (active)', 'invoiced', 'canceled', 'remaining now', 'value canceled', 'backorders left open'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
+        <thead><tr>{['line', 'item', 'ordered before', 'ordered now (active)', 'invoiced', 'canceled', 'remaining now', 'value canceled', 'backorders closed'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
         <tbody>
           {report.lines.map((l) => (
             <tr key={l.line_id}>
               <td style={cell}>{l.line_number}</td><td style={{ ...cell, textAlign: 'left' }}>{l.item}</td>
               <td style={cell}>{l.active_before}</td><td style={cell}>{l.active}</td><td style={cell}>{l.invoiced}</td>
               <td style={cell}>{l.cancel}</td><td style={cell}>{l.remaining}</td><td style={cell}>{money(l.value, report.currency)}</td>
-              <td style={cell}>{l.backorders_left_open.map((b) => `#${b}`).join(', ')}</td>
+              <td style={cell}>{l.backorders_closed.map((b) => `#${b}`).join(', ')}</td>
             </tr>
           ))}
         </tbody>

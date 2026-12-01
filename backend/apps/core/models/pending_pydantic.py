@@ -14,6 +14,19 @@ from common.schemas.envelopes import ConfigBase, MetadataBase
 
 # ── .config (CoreModel — only envelope) ──────────────────────────────
 
+class LineQuantityAt(BaseModel):
+    active: Optional[float] = None
+    remaining: Optional[float] = None
+    cancel: Optional[float] = None
+
+
+class LineQuantityChange(BaseModel):
+    """The document line's own quantity before and after the edit that wrote this Pending
+    (Bill, 2026-11-30). Read by people; no applier reads it. Writer: line_door._write."""
+    before: Optional[LineQuantityAt] = None
+    after: Optional[LineQuantityAt] = None
+
+
 class PendingConfig(ConfigBase):
     """Pending config. Changes payload lives on the `changes` field.
 
@@ -23,6 +36,12 @@ class PendingConfig(ConfigBase):
     # Stale inventory alert de-dup (apps/products/tasks.py stale check).
     stale_alert_sent: bool = False
     stale_alert_time: Optional[str] = None   # UTC ISO-8601
+    # The document line that caused a stock move (line_door._write).
+    line_id: Optional[int] = None
+    line_model: Optional[str] = None
+    source_type: Optional[str] = None
+    source_id: Optional[int] = None
+    line_quantity: Optional[LineQuantityChange] = None
 
 
 # ── .metadata — what has happened to the Pending since it was made ──────

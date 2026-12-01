@@ -196,7 +196,28 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
         if ctx.obj is not None and ctx.obj.pk is not None:
             ctx.obj.refresh_from_db()
         after(ctx)
+        _process_note(ctx, result)
     return result
+
+
+#: Commands that write nothing, or that write their own process comment.
+NO_PROCESS_NOTE = frozenset({'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
+                             'journalize', 'unjournalize'})
+
+
+def _process_note(ctx, result) -> None:
+    """Every command leaves a line in the record's comments.process (Bill, 2026-11-30: "we need
+    to add a comment.process on verbs"): model~verb, who, when. A command may say more by
+    returning ``process_note`` in its result. The log has the detail; this is what a person
+    reading the record sees."""
+    obj = ctx.obj
+    if obj is None or obj.pk is None or ctx.verb in NO_PROCESS_NOTE or not hasattr(obj, 'comments'):
+        return
+    from apps.core.services.comment_stamp import append_comment
+    text = (result.pop('process_note', None) if isinstance(result, dict) else None) or f'{ctx.model_key}~{ctx.verb}'
+    if append_comment(obj, 'process', str(text)[:400], user=getattr(ctx.actor, 'user', None),
+                      source=f'{ctx.model_key}~{ctx.verb}'):
+        type(obj).objects.filter(pk=obj.pk).update(comments=obj.comments)
 
 
 def _command_record(actor: Actor, model_key: str, record_id, admitted: bool = False):

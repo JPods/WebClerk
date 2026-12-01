@@ -215,7 +215,11 @@ def refresh_parent_line(child_model_name: str, parent_line_id: Optional[int],
         status_target = _transferred_status(
             _with_quantity(parent, recomputed)
         )
-        remaining_changed = stored.get('remaining') != recomputed['remaining']
+        # A completed parent is cut to what its children hold, so a child that shrinks or leaves
+        # moves the parent's active and cancel as well as its remaining.
+        remaining_changed = any(stored.get(k) != recomputed.get(k) for k in ('remaining', 'active', 'cancel'))
+        if remaining_changed:
+            parent.quantity = recomputed
         status_changed = status_target is not None and (parent.status or '') != status_target
         if not (remaining_changed or status_changed):
             return False

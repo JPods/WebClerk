@@ -131,6 +131,11 @@ def default_quantity(transaction_type: str | None = None) -> Dict[str, Any]:
     }
 
 
+#: Line kinds whose backlog is cut when the line is completed: the ones a child document line
+#: consumes (line_parent.CHILD_OF). A workorder line is consumed by its own events and is not cut.
+_CUT_KINDS = ("quote", "order", "purchase")
+
+
 def normalize_quantity_map(
     q: Dict[str, Any] | None,
     transaction_type: str | None = None,
@@ -146,6 +151,8 @@ def normalize_quantity_map(
       active    — the verb of the document; the only quantity any calculation reads
       staged    — snapshot at creation; filled from active only when is_new and absent
       remaining — active − children_sum; signed, never floored; 0 when is_complete
+      cancel    — what was cut from active when the line was completed (quote, order,
+                  purchase lines); put back into active when is_complete is cleared
 
     children_sum is the sum of child lines' active (see services/line_parent.py).
     None means this line has no child line model; remaining = active.
@@ -198,6 +205,23 @@ def normalize_quantity_map(
     precision = out.get("precision", 2)
     active = out.get("active", 0) or 0
     consumed = float(children_sum or 0)
+
+    # Ending a line (Bill, 2026-11-30: the complete tick, a close and order~complete all follow
+    # one rule). A quote, order or purchase line that is complete is cut to what moved
+    # downstream: active becomes what its children took, and the rest is added to cancel.
+    # Only a backlog is cut (an over-shipped line keeps its active). Clearing is_complete puts
+    # the canceled quantity back, so a mistaken tick is undone by unticking.
+    if _normalize_line_kind(transaction_type) in _CUT_KINDS and children_sum is not None:
+        canceled = float(out.get("cancel") or 0)
+        if out.get("is_complete"):
+            unconsumed = float(_to_decimal(active - consumed, places=6))
+            if unconsumed and (unconsumed > 0) == (active > 0):
+                out["cancel"] = float(_to_decimal(canceled + unconsumed, places=6))
+                out["active"] = active = consumed
+        elif canceled:
+            out["active"] = active = float(_to_decimal(active + canceled, places=6))
+            out.pop("cancel", None)
+
     out["remaining"] = float(_to_decimal(active - consumed, places=precision))
     if out.get("is_complete"):
         out["remaining"] = 0

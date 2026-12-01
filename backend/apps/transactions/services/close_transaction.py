@@ -145,6 +145,12 @@ def close_transaction(model_name: str, pk: int, *, reason: str, acted_by: str,
         }}
         header.save(update_fields=['status', 'metadata', 'dt_modified', 'version'])
 
+        if line_count:
+            # A closed line is cut to what moved downstream (normalize_quantity_map), so the
+            # document's totals follow its lines.
+            from apps.transactions.services.pricing.totals_compute import recalculate_totals
+            recalculate_totals(pk, model_name)
+
     logger.info("[close] %s #%s closed by %s (%s); released %s across %s line(s)",
                 model_name, pk, acted_by, reason, released or '{}', line_count)
     return {'closed': True, 'already_closed': False, 'status': status,

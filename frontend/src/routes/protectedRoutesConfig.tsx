@@ -23,6 +23,8 @@ const HelpDashboard = React.lazy(() => import("../pages/admin/HelpDashboard"));
 const InventoryDashboard = React.lazy(() => import("../pages/admin/InventoryDashboard"));
 const FlightSimConsole = React.lazy(() => import("../pages/admin/FlightSimConsole"));
 const DefaultsConsole = React.lazy(() => import("../pages/admin/DefaultsConsole"));
+const ConnectionConsole = React.lazy(() => import("../pages/admin/ConnectionConsole"));
+const HeldDocuments = React.lazy(() => import("../pages/admin/HeldDocuments"));
 const JournalizeReport = React.lazy(() => import("../pages/admin/JournalizeReport"));
 const InventoryAdjust = React.lazy(() => import("../apps/products/pages/InventoryAdjust"));
 const CycleCountMobile = React.lazy(() => import("../apps/products/pages/CycleCountMobile"));
@@ -162,6 +164,10 @@ export const protectedRoutesConfig = [
   { path: PageRoutes.flightSim, element: <S><FlightSimConsole /></S> },
   { path: PageRoutes.flightSimInventory, element: <S><FlightSimConsole /></S> },
   { path: PageRoutes.defaults, element: <S><DefaultsConsole /></S> },
+  // Both lists hold a page (this one resolves a window's element). Left out of this one, a page
+  // falls to /:model and shows an empty database screen (found in the browser, 2026-11-30).
+  { path: "/connection-console", element: <S><ConnectionConsole /></S> },
+  { path: "/held-documents", element: <S><HeldDocuments /></S> },
   { path: PageRoutes.journalize, element: <S><JournalizeReport /></S> },
   { path: PageRoutes.modelWorkbench, element: <AllModelsWorkbench /> },
   { path: PageRoutes.whitelist, element: <WhitelistTester /> },

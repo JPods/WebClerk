@@ -103,7 +103,13 @@ def close(ctx) -> Dict[str, Any]:
     user = getattr(ctx.actor, 'user', None)
     acted_by = (getattr(user, 'email', '') or f'contact {getattr(user, "pk", "")}') if user else 'system'
     try:
-        return close_transaction(model_key, ctx.obj.pk, reason=reason, acted_by=acted_by, status=status)
+        result = close_transaction(model_key, ctx.obj.pk, reason=reason, acted_by=acted_by, status=status)
+        if model_key == 'order' and not result.get('already_closed'):
+            from apps.transactions.services.fulfillment.fulfillment_backorder import close_backorders_for_order
+            result['backorders_closed'] = close_backorders_for_order(
+                ctx.obj.pk, ctx.actor, f'order~close ({status}): {reason}')
+        result['process_note'] = f'{model_key}~close ({status}): {reason}'
+        return result
     except ValidationError as e:
         raise Refused(400, 'close_refused', '; '.join(e.messages), getattr(e, 'message_dict', None))
 

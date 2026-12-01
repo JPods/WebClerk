@@ -25,6 +25,8 @@ export function fieldBehaviorsOf(config: any): Record<string, any> {
  *  for status (readme 105: the list is the model's, not the layout's). */
 export function selectOptionsOf(behavior: any): string[] | undefined {
   return behavior?.type === 'select' && Array.isArray(behavior.options)
-    ? behavior.options.map((o: any) => (typeof o === 'string' ? o : o.value))
+    // Always strings: a list whose values are numbers (an Action's priority, difficulty,
+    // percent_complete) crashed the form, which splits each option (found 2026-11-30).
+    ? behavior.options.map((o: any) => String(typeof o === 'object' && o !== null ? o.value : o))
     : undefined;
 }

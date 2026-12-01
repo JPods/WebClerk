@@ -91,7 +91,9 @@ def test_confirmed_it_cuts_each_line_to_what_was_invoiced_and_nothing_else_chang
     for item in (widget, gadget):                      # nothing else moved
         assert {k: v for k, v in item.quantity.items() if k != 'on_so'} == \
             {k: v for k, v in before[item.pk].items() if k != 'on_so'}
-    assert o.status == 'complete' and backorder.status == 'open' and po.status == 'released'
+    assert o.status == 'complete' and backorder.status == 'canceled' and po.status == 'released'   # nothing left dangling
+    assert backorder.comments['process'][-1]['mgs'].startswith('order~complete')
+    assert o.comments['process'][-1]['mgs'].startswith('order~complete: 2 open line(s)')
     assert 'closed' not in (o.metadata or {})
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=o.pk).exists()
     # The report: what each line was before, returned and kept in the Log (Bill, 2026-11-29).
@@ -130,7 +132,7 @@ def _pendings(item):
             for p in Pending.objects.filter(model_name='item', record_id=str(item.pk)).order_by('pk')]
 
 
-def test_order_complete_is_the_same_as_a_person_cutting_each_line_by_hand():
+def test_order_complete_is_the_same_as_ticking_each_line_by_hand():
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     by_hand, line_a, item_a, admin_a = _part_invoiced_order('a')
@@ -138,8 +140,8 @@ def test_order_complete_is_the_same_as_a_person_cutting_each_line_by_hand():
     assert line_a.quantity['remaining'] == line_b.quantity['remaining'] == 3.0
     assert item_a.quantity == item_b.quantity
 
-    # A person edits the ordered quantity down to what was invoiced, and ticks complete.
-    quantity = {**line_a.quantity, 'active': 2.0, 'cancel': 3.0, 'is_complete': True, 'remaining': 0}
+    # A person ticks the line's complete box (c): one rule, so the same cut (Bill, 2026-11-30).
+    quantity = {**line_a.quantity, 'is_complete': True, 'remaining': 0}
     save_record(Actor(user=admin_a, kind='user'), {'lines': [{'id': line_a.pk, '_dirty': True, 'quantity': quantity}]},
                 model_key='order', record_id=by_hand.pk, expected_version=by_hand.version)
     by_hand.refresh_from_db()
@@ -196,3 +198,20 @@ def test_manage_passes_the_confirmation_through(order):
     done = client.post('/wcapi/_manage/', {'action': 'complete_order',
                                            'params': {'order_id': o.pk, 'confirm_open_lines': 2}}, format='json')
     assert done.status_code == 200, done.content
+
+
+def test_unticking_complete_puts_the_canceled_quantity_back():
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    order, line, item, admin = _part_invoiced_order('u')
+    actor = Actor(user=admin, kind='user')
+    save_record(actor, {'lines': [{'id': line.pk, '_dirty': True, 'quantity': {**line.quantity, 'is_complete': True}}]},
+                model_key='order', record_id=order.pk, expected_version=order.version)
+    line.refresh_from_db(); order.refresh_from_db(); item.refresh_from_db()
+    assert (line.quantity['active'], line.quantity['cancel'], line.quantity['remaining']) == (2.0, 3.0, 0)
+    assert order.totals['amount'] == 20.0 and item.quantity['on_so'] == 0
+    save_record(actor, {'lines': [{'id': line.pk, '_dirty': True, 'quantity': {**line.quantity, 'is_complete': False}}]},
+                model_key='order', record_id=order.pk, expected_version=order.version)
+    line.refresh_from_db(); order.refresh_from_db(); item.refresh_from_db()
+    assert (line.quantity['active'], line.quantity['remaining']) == (5.0, 3.0) and 'cancel' not in line.quantity
+    assert order.totals['amount'] == 50.0 and item.quantity['on_so'] == 3
