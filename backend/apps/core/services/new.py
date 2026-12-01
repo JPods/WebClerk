@@ -117,8 +117,15 @@ def _born_linked(link: str, parent_id: int, actor) -> Dict[str, Any]:
     own = ((parent.refs or {}).get('links') or {}) if isinstance(parent.refs, dict) else {}
     links = {link: [link_entry(parent, link)]}
     for bucket in LINK_PARENTS[link]:
-        if own.get(bucket):
-            links[bucket] = [dict(e) for e in own[bucket]]
+        # A document's links may hold one entry as an object rather than a list, and an entry
+        # without an id (an order's refs.links.customer on the demo data): only entries that name
+        # a record are copied; otherwise the parent's own field is read (found 2026-11-30: a
+        # production note on such an order failed with a ValueError).
+        held = own.get(bucket)
+        held = [held] if isinstance(held, dict) else (held if isinstance(held, list) else [])
+        held = [dict(e) for e in held if isinstance(e, dict) and e.get('id')]
+        if held:
+            links[bucket] = held
         elif getattr(parent, f'{bucket}_id', None):
             # The parent names it by its own field (a purchase's vendor_id, an order's customer_id).
             from apps.core.services.door import resolve_model

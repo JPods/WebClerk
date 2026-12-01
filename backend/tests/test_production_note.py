@@ -50,3 +50,15 @@ def test_an_order_the_person_cannot_read_makes_nothing(order):
     r = _manage(Contact.objects.create(email='p@example.com', role='production'), order_id=order.pk, action_text='x')
     assert r.status_code in (403, 404)
     assert Action.objects.count() == before
+
+
+def test_an_order_whose_customer_link_is_one_object_without_an_id_still_takes_a_note(order):
+    """Found in the browser, 2026-11-30: demo orders hold refs.links.customer as one object with no
+    id, and the note failed with a ValueError. The customer is then read from the order's own field."""
+    from apps.transactions.models import Order
+    Order.objects.filter(pk=order.pk).update(refs={'links': {'item': [], 'customer': {'ida': '5613', 'company': 'Build Co'}}})
+    person = Contact.objects.create(email='maker2@example.com', role='admin')
+    r = _manage(person, order_id=order.pk, action_text='Material drawn')
+    assert r.status_code == 200, r.content
+    links = Action.objects.get(pk=r.json()['data']['action_id']).refs['links']
+    assert [e['id'] for e in links['customer']] == [order.customer_id]
