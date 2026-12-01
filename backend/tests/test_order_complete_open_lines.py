@@ -215,3 +215,20 @@ def test_unticking_complete_puts_the_canceled_quantity_back():
     line.refresh_from_db(); order.refresh_from_db(); item.refresh_from_db()
     assert (line.quantity['active'], line.quantity['remaining']) == (5.0, 3.0) and 'cancel' not in line.quantity
     assert order.totals['amount'] == 50.0 and item.quantity['on_so'] == 3
+
+
+def test_a_work_order_made_from_an_order_names_its_item_and_the_books_agree():
+    """Found in the browser, 2026-11-30: the work order line carried no item, so on_wo moved for the
+    item while the commitment check expected nothing, and the demo data read out of balance."""
+    from apps.products.management.commands.rebuild_commitment_buckets import commitment_gaps
+    from apps.transactions.models import WorkOrderLine
+    order, line, item, admin = _part_invoiced_order('w')
+    OrderLine = type(line)
+    OrderLine.objects.filter(pk=line.pk).update(item_fk_id=item.pk)
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    r = client.post('/wcapi/_manage/', {'action': 'spawn_workorder', 'params': {'order_id': order.pk}}, format='json')
+    assert r.status_code == 200, r.content
+    made = WorkOrderLine.objects.get(metadata__source__order_line_id=line.pk)
+    assert made.item.get('item_id') == item.pk
+    assert not [g for g in commitment_gaps(item.pk) if g['bucket'] == 'on_wo']

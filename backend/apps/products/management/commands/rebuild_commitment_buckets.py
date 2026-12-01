@@ -54,8 +54,10 @@ def wanted_by_item(item_id=None):
         for header in headers:
             weight = forecast_probability(header) if model_name == 'quote' else 1.0
             for line in header.live_lines:
-                item = line.item if isinstance(line.item, dict) else {}
-                raw = item.get('item_id') or item.get('id_num')
+                # The same resolver the line's own stock move uses (the FK, else the envelope), so
+                # what is expected and what was moved name the same item.
+                from apps.transactions.models.base_line_model import line_item_id
+                raw = line_item_id(line)
                 if not raw:
                     continue
                 pk = int(raw)

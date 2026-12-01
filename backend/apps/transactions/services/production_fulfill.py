@@ -64,6 +64,10 @@ def spawn_workorder(order_id: int) -> Dict:
                 line_type='build',          # an ordered item to make; complete builds it (workorder plan)
                 line_number=ol.line_number,
                 item_fk=ol.item_fk,
+                # The item's envelope as the order line holds it: the line names its item on screen,
+                # and the commitment check reads it (found 2026-11-30: without it on_wo was moved
+                # for the item and the books read out of balance).
+                item=dict(ol.item) if isinstance(ol.item, dict) else {},
                 quantity=ol.quantity or {},
                 cost=ol.cost or {},
                 status='planned',
