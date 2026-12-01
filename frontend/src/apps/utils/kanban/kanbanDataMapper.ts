@@ -108,6 +108,7 @@ export const createEmptyBoardData = (): BoardData => ({
 const PREFERRED_COLUMN_GROUPS: string[][] = [
   ["backlog"],
   ["progress", "inprogress", "in-process", "inprocess"],
+  ["waiting"],
   ["review"],
   ["complete", "completed", "done"],
 ];
