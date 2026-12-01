@@ -7,10 +7,11 @@ It is mostly an operation task."
                                              linked to the serial, its customer and its invoice. The
                                              serial goes to 'warranty'. Out of warranty the claim still
                                              opens, marked chargeable.
-    serial~service  {claim_id?, notes?}      open a service: an Action, purpose serial_service,
-                                             linked to the serial, the claim and the customer. More
-                                             than one may exist for a unit. The serial goes to
-                                             'in_service'.
+    serial~service  {notes?}                 the unit goes into service. One Action carries a unit's
+                                             problem (Bill, 2026-12-01: "should be only one at this
+                                             time"): with an Action open on the unit the service is
+                                             recorded on it; with none, one is opened, purpose
+                                             serial_service. The serial goes to 'in_service'.
     serial~resolve  {outcome, notes?}        the unit's outcome: to_customer (issued again),
                                              to_stock (available), scrapped. Each open claim and
                                              service Action on it is completed with the outcome.
@@ -19,6 +20,11 @@ The Action is the hub: a purchase, work order, cash or return made while servici
 made the ordinary way and carries the Action and the serial in refs.links (the standard shape),
 so everything done for one unit totals from the serial and from the Action. Nothing here makes
 those documents.
+
+One open Action per unit. serial~claim on a unit that already has one is refused and names it.
+The Action links the serial, its customer, its contact (the person the customer placed the unit
+with) and its invoice. It is assigned to the employee who opened it and, when named, a contact
+at the customer: {customer_contact_id?} on claim and service.
 """
 from __future__ import annotations
 
@@ -56,7 +62,7 @@ def _links(serial, *extra) -> Dict[str, List[dict]]:
     from common.denorm_registry import link_entry
     links = {'serial': [link_entry(serial, 'serial')]}
     own = ((serial.refs or {}).get('links') or {}) if isinstance(serial.refs, dict) else {}
-    for bucket in ('customer', 'invoice'):
+    for bucket in ('customer', 'contact', 'invoice'):
         if own.get(bucket):
             links[bucket] = list(own[bucket])
     for bucket, record in extra:
@@ -78,8 +84,19 @@ def _who(actor):
     return {'id': getattr(user, 'pk', None), 'email': getattr(user, 'email', '') or ''}
 
 
+def _roster(actor, customer_contact_id=None) -> List[dict]:
+    """The employee acting (responsible, first), then the customer's contact when one is named."""
+    roster = []
+    user = getattr(actor, 'user', None)
+    if getattr(user, 'pk', None):
+        roster.append({'id': user.pk})
+    if customer_contact_id and int(customer_contact_id) != getattr(user, 'pk', None):
+        roster.append({'id': int(customer_contact_id)})
+    return roster
+
+
 def _open_action(actor, serial, purpose: str, title: str, description: str, links: dict, facts: dict,
-                 verb: str = ''):
+                 verb: str = '', customer_contact_id=None):
     from apps.core.models.action import Action
     from apps.core.services import select_lists
     from apps.core.services.save import save_record
@@ -87,6 +104,7 @@ def _open_action(actor, serial, purpose: str, title: str, description: str, link
         select_lists.add_value('action', 'purpose', purpose, label=PURPOSE_LABELS[purpose])
     made = save_record(_on_behalf(actor, verb), {'purpose': purpose, 'status': 'open', 'priority': 2,
                                'action': {'en': title}, 'description': {'en': description},
+                               'assigned_to': _roster(actor, customer_contact_id),
                                'refs': {'links': links}}, model_key='action')
     action = Action.objects.get(pk=made.obj_id)
     _record_facts(action, {**facts, 'opened_by': _who(actor)})
@@ -128,6 +146,11 @@ def claim(ctx) -> Dict[str, Any]:
     """
     from apps.core.services.door import Refused
     serial = ctx.obj
+    have = next(iter(_actions_on(serial)), None)
+    if have is not None:
+        raise Refused(409, 'action_open',
+                      f'Action {have.pk} is already open on unit {serial.serial_ida}. One Action carries a '
+                      f"unit's problem: work it there, or resolve it first.", {'action_id': have.pk})
     if serial.status not in CLAIMABLE:
         raise Refused(409, 'not_with_a_customer',
                       f'A claim is opened on a unit a customer holds; this one is {serial.status}.',
@@ -139,7 +162,8 @@ def claim(ctx) -> Dict[str, Any]:
         ctx.actor, serial, CLAIM, f'Warranty claim: {serial.serial_ida}',
         ('In warranty.' if covered else 'Out of warranty: chargeable.') + (f' {notes}' if notes else ''),
         _links(serial), {'serial_id': serial.pk, 'in_warranty': covered, 'chargeable': not covered,
-                         'warranty_end': (serial.warranty or {}).get('dt_end')}, verb='claim')
+                         'warranty_end': (serial.warranty or {}).get('dt_end')}, verb='claim',
+        customer_contact_id=(ctx.data or {}).get('customer_contact_id'))
     serial.status = 'warranty'
     serial.save()
     serial.log_action('Warranty claim opened', doc_type='action', doc_id=action.pk, notes=notes,
@@ -149,35 +173,37 @@ def claim(ctx) -> Dict[str, Any]:
 
 
 def service(ctx) -> Dict[str, Any]:
-    """Open a service on the unit: an Action linked to the serial, its claim and its customer.
+    """The unit goes into service, on the one Action that carries its problem.
 
-    {claim_id?, notes?}. With no claim named, the unit's open claim (if any) is linked. More than
-    one service may be open on a unit. The serial goes to 'in_service'.
+    {notes?, customer_contact_id?}. With an Action open on the unit (its claim), the service is
+    recorded on that Action. With none, one is opened. The serial goes to 'in_service'.
     """
-    from apps.core.models.action import Action
+    from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Refused
+    from apps.core.models.action import Action
     serial = ctx.obj
     if serial.status == 'scrapped':
         raise Refused(409, 'scrapped', 'A scrapped unit is not serviced.', {'status': serial.status})
     data = ctx.data or {}
-    claim_action = None
-    if data.get('claim_id'):
-        claim_action = Action.objects.filter(pk=data['claim_id'], purpose=CLAIM).first()
-        if claim_action is None:
-            raise Refused(404, 'claim_not_found', f"No warranty claim {data['claim_id']}.")
-    else:
-        claim_action = next(iter(_actions_on(serial, (CLAIM,))), None)
     notes = data.get('notes', '')
     before = serial.status
-    action = _open_action(
-        ctx.actor, serial, SERVICE, f'Service: {serial.serial_ida}', notes or 'Service of the unit.',
-        _links(serial, ('action', claim_action)),
-        {'serial_id': serial.pk, 'claim_id': getattr(claim_action, 'pk', None)}, verb='service')
+    action = next(iter(_actions_on(serial)), None)
+    opened = action is None
+    if opened:
+        action = _open_action(
+            ctx.actor, serial, SERVICE, f'Service: {serial.serial_ida}', notes or 'Service of the unit.',
+            _links(serial), {'serial_id': serial.pk, 'service': {'by': _who(ctx.actor), 'notes': notes}},
+            verb='service', customer_contact_id=data.get('customer_contact_id'))
+    else:
+        _record_facts(action, {'service': {'by': _who(ctx.actor), 'notes': notes,
+                                           'dt': _now().strftime('%Y-%m-%dT%H:%M:%SZ')}})
+        append_comment(action, 'process', 'Unit in service.' + (f' {notes}' if notes else ''),
+                       user=getattr(ctx.actor, 'user', None), source='serial~service')
+        Action.objects.filter(pk=action.pk).update(comments=action.comments)
     serial.status = 'in_service'
     serial.save()
-    serial.log_action('Service opened', doc_type='action', doc_id=action.pk, notes=notes, status_before=before)
-    return {'serial_id': serial.pk, 'status': serial.status, 'service_id': action.pk,
-            'claim_id': getattr(claim_action, 'pk', None)}
+    serial.log_action('In service', doc_type='action', doc_id=action.pk, notes=notes, status_before=before)
+    return {'serial_id': serial.pk, 'status': serial.status, 'action_id': action.pk, 'opened': opened}
 
 
 def resolve(ctx) -> Dict[str, Any]:

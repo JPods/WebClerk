@@ -88,17 +88,44 @@ def test_a_unit_in_stock_has_no_claim(unit):
     assert response.status_code == 409 and 'not_with_a_customer' in str(response.content)
 
 
-def test_service_links_the_claim_and_more_than_one_may_open(unit):
+def test_one_action_carries_the_units_problem(unit):
+    """Bill, 2026-12-01: "should be only one at this time"."""
     serial = unit[0]
     client = _client()
     claim_id = _run(client, serial, 'claim').json()['data']['result']['claim_id']
     first = _run(client, serial, 'service', notes='replace seal').json()['data']['result']
     second = _run(client, serial, 'service', notes='test run').json()['data']['result']
-    for sid in (first['service_id'], second['service_id']):
-        svc = Action.objects.get(pk=sid)
-        assert svc.purpose == 'serial_service' and _linked(svc, 'action') == [claim_id] and _linked(svc, 'serial') == [serial.pk]
+    assert first['action_id'] == second['action_id'] == claim_id and first['opened'] is False
+    action = Action.objects.get(pk=claim_id)
+    assert action.config['serial']['service']['notes'] == 'test run'
+    assert [c['mgs'] for c in action.comments['process'] if c.get('source') == 'serial~service'] == [
+        'Unit in service. replace seal', 'Unit in service. test run']
     serial.refresh_from_db()
-    assert serial.status == 'in_service' and set(_linked(serial, 'action')) == {claim_id, first['service_id'], second['service_id']}
+    assert serial.status == 'in_service' and _linked(serial, 'action') == [claim_id]
+    again = _run(client, serial, 'claim')
+    assert again.status_code == 409 and 'action_open' in str(again.content)
+
+
+def test_service_with_no_claim_opens_the_one_action(unit):
+    serial = unit[0]
+    result = _run(_client(), serial, 'service', notes='out of warranty repair').json()['data']['result']
+    action = Action.objects.get(pk=result['action_id'])
+    assert result['opened'] is True and action.purpose == 'serial_service' and _linked(action, 'serial') == [serial.pk]
+
+
+def test_the_action_is_assigned_to_the_employee_and_the_customers_contact_and_links_the_units_contact(unit):
+    serial, customer, _ = unit
+    placed_with = Contact.objects.create(email='enduser@example.com', attention='End User')
+    at_customer = Contact.objects.create(email='buyer@example.com', attention='Buyer', customer_id=customer.pk)
+    refs = dict(serial.refs)
+    refs['links'] = {**refs['links'], 'contact': [{'id': placed_with.pk, 'attention': 'End User'}]}
+    type(serial).objects.filter(pk=serial.pk).update(refs=refs)
+    client = _client()
+    result = _run(client, serial, 'claim', customer_contact_id=at_customer.pk).json()['data']['result']
+    action = Action.objects.get(pk=result['claim_id'])
+    assert _linked(action, 'contact') == [placed_with.pk]
+    assert [p['id'] for p in action.assigned_to][1] == at_customer.pk and len(action.assigned_to) == 2
+    assert action.assigned_to[0]['email'].startswith('warehouse-')
 
 
 @pytest.mark.parametrize('outcome,status', [('to_customer', 'issued'), ('to_stock', 'available'), ('scrapped', 'scrapped')])
@@ -106,11 +133,11 @@ def test_resolve_states_the_outcome_and_completes_the_actions(unit, outcome, sta
     serial = unit[0]
     client = _client()
     claim_id = _run(client, serial, 'claim').json()['data']['result']['claim_id']
-    service_id = _run(client, serial, 'service').json()['data']['result']['service_id']
+    assert _run(client, serial, 'service').json()['data']['result']['action_id'] == claim_id
     result = _run(client, serial, 'resolve', outcome=outcome).json()['data']['result']
     serial.refresh_from_db()
-    assert serial.status == status and sorted(result['actions_completed']) == sorted([claim_id, service_id])
-    for pk in (claim_id, service_id):
+    assert serial.status == status and result['actions_completed'] == [claim_id]
+    for pk in (claim_id,):
         a = Action.objects.get(pk=pk)
         assert a.status == 'complete' and a.config['serial']['outcome'] == outcome
     if outcome == 'to_stock':
