@@ -11,9 +11,10 @@ class ProductsConfig(AppConfig):
         from .behaviours import register_products
         register_products()
         # serial~issue and serial~return (services/serial/serial_commands.py, 2026-11-29).
-        from .services.serial import serial_commands, serial_service
+        from .services.serial import serial_assign, serial_commands, serial_service
         serial_commands.register()
         serial_service.register()
+        serial_assign.register()
         # vendor~to_purchase: a planned purchase to the vendor (services/suggest_purchase.py).
         from .services import suggest_purchase
         suggest_purchase.register()

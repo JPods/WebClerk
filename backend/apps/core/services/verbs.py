@@ -101,6 +101,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'claim': _command('claim'),                 # serial~claim: a warranty claim, an Action (serial_service.py)
     'service': _command('service'),             # serial~service: a service Action on the unit (serial_service.py)
     'resolve': _command('resolve'),             # serial~resolve: the unit's outcome; its claim and service done
+    'assign': _command('assign'),               # serial~assign: the customer places the unit with their own customer (serial_assign.py)
     'stock': _command('stock'),                 # serial~stock: a new unit enters stock (serial_receive.py)
     'recalc': _command('recalc'),               # <document>~recalc / <line>~recalc: totals from the lines
     'reprice': _command('reprice'),             # <line>~reprice: priced again by customer and level

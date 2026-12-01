@@ -137,6 +137,9 @@ const slugifyColumn = (rawTitle: string): string => {
   if (["progress", "inprogress", "inprocess", "inprogress", "doing", "wip", "workinprogress"].includes(normalized)) {
     return "column-in-progress";
   }
+  if (["waiting", "onhold", "blocked"].includes(normalized)) {
+    return "column-waiting";
+  }
   if (["review", "testing", "qa", "verification"].includes(normalized)) {
     return "column-review";
   }
@@ -416,6 +419,7 @@ export const createBoardDataFromApi = (items: ApiKanbanItem[]): BoardData => {
   const standardColumns = [
     { id: "column-backlog", title: "Backlog" },
     { id: "column-in-progress", title: "In Progress" },
+    { id: "column-waiting", title: "Waiting" },
     { id: "column-review", title: "Review" },
     { id: "column-complete", title: "Complete" },
   ];

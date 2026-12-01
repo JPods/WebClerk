@@ -25,6 +25,7 @@ ACTION_KANBAN_COLUMNS: Final[ChoiceList] = (
     ("Backlog", "Backlog"),
     ("Planning", "Planning"),
     ("InProcess", "InProcess"),
+    ("Waiting", "Waiting"),      # work that cannot move until someone else acts (Bill, 2026-12-01)
     ("Review", "Review"),
     ("Complete", "Complete"),
 )

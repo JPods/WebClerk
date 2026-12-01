@@ -200,6 +200,8 @@ def service(ctx) -> Dict[str, Any]:
         append_comment(action, 'process', 'Unit in service.' + (f' {notes}' if notes else ''),
                        user=getattr(ctx.actor, 'user', None), source='serial~service')
         Action.objects.filter(pk=action.pk).update(comments=action.comments)
+    # On the board the unit's Action is in work.
+    Action.objects.filter(pk=action.pk).update(kanban_column='InProcess')
     serial.status = 'in_service'
     serial.save()
     serial.log_action('In service', doc_type='action', doc_id=action.pk, notes=notes, status_before=before)
@@ -233,7 +235,8 @@ def resolve(ctx) -> Dict[str, Any]:
     closed = []
     for action in _actions_on(serial):
         _record_facts(action, {'outcome': outcome, 'resolved_by': _who(ctx.actor)})
-        save_record(_on_behalf(ctx.actor, 'resolve'), {'status': 'complete'}, model_key='action', record_id=action.pk)
+        save_record(_on_behalf(ctx.actor, 'resolve'), {'status': 'complete', 'kanban_column': 'Complete'},
+                    model_key='action', record_id=action.pk)
         closed.append(action.pk)
     return {'serial_id': serial.pk, 'status': serial.status, 'outcome': outcome, 'actions_completed': closed}
 

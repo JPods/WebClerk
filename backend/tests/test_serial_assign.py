@@ -1,0 +1,136 @@
+"""serial~assign: the customer places the unit with their own customer (Bill, 2026-12-01)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from rest_framework.test import APIClient
+
+from apps.core.models import Contact
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def operations_work_serials():
+    from tests.test_order_commands import _grant
+    _grant('serial', 'warehouse', {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True})
+
+
+@pytest.fixture
+def unit():
+    from apps.orgs.models import Customer
+    from apps.products.models import Item, Serial
+    customer = Customer.objects.create(company='Riverside')
+    item = Item.objects.create(name='Pump', ida='PUMP-2')
+    old = datetime.now(timezone.utc) - timedelta(days=100)
+    serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-200', status='issued',
+                                   security_level=1,
+                                   warranty={'days': 365, 'dt_start': old.isoformat(),
+                                             'dt_end': (old + timedelta(days=365)).isoformat()})
+    serial.set_sale_links(customer=customer.pk)
+    serial.save()
+    return serial, customer
+
+
+def _client(**fields):
+    import uuid
+    user = Contact.objects.create(email=f'u-{uuid.uuid4().hex[:8]}@example.com', **fields)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def _assign(client, serial, **body):
+    return client.post(f'/wcapi/serial/{serial.pk}/assign/', body, format='json')
+
+
+def test_the_customer_places_the_unit_in_the_portal_and_the_warranty_starts(unit):
+    serial, customer = unit
+    response = _assign(_client(role='customer', customer_id=customer.pk), serial,
+                       email='owner@example.com', name_first='Olive', name_last='Owner')
+    assert response.status_code == 200, response.content
+    result = response.json()['data']['result']
+    contact = Contact.objects.get(pk=result['contact_id'])
+    assert result['contact_made'] and result['warranty_started']
+    assert contact.customer_id is None and not contact.is_employee
+    assert [l['id'] for l in contact.refs['links']['customer']] == [customer.pk]
+    serial.refresh_from_db()
+    assert [l['id'] for l in serial.refs['links']['contact']] == [contact.pk]
+    start = datetime.fromisoformat(serial.warranty['dt_start'])
+    assert datetime.now(timezone.utc) - start < timedelta(minutes=5) and serial.warranty['started_by'] == 'assign'
+    assert datetime.fromisoformat(serial.warranty['dt_end']) - start == timedelta(days=365)
+    assert any('serial~assign' in c['mgs'] for c in serial.comments['process'])
+
+
+def test_a_second_placement_does_not_restart_the_warranty(unit):
+    serial, customer = unit
+    client = _client(role='customer', customer_id=customer.pk)
+    _assign(client, serial, email='first@example.com')
+    serial.refresh_from_db()
+    start = serial.warranty['dt_start']
+    result = _assign(client, serial, email='second@example.com').json()['data']['result']
+    serial.refresh_from_db()
+    assert result['warranty_started'] is False and serial.warranty['dt_start'] == start
+    assert len(serial.refs['links']['contact']) == 1
+
+
+def test_another_customers_portal_person_does_not_find_the_unit(unit):
+    from apps.orgs.models import Customer
+    serial, _ = unit
+    other = Customer.objects.create(company='Other Co')
+    response = _assign(_client(role='customer', customer_id=other.pk), serial, email='x@example.com')
+    assert response.status_code == 404
+    serial.refresh_from_db()
+    assert not (serial.refs['links'].get('contact'))
+
+
+def test_the_unit_is_not_placed_with_one_of_our_people(unit):
+    serial, customer = unit
+    Contact.objects.create(email='staff@example.com', role='warehouse', is_employee=True)
+    response = _assign(_client(role='customer', customer_id=customer.pk), serial, email='staff@example.com')
+    assert response.status_code == 409 and 'not_a_customer_contact' in str(response.content)
+
+
+def test_staff_place_a_unit_by_contact_id_and_a_portal_person_cannot(unit):
+    serial, customer = unit
+    person = Contact.objects.create(email='known@example.com', attention='Known Person')
+    portal = _assign(_client(role='customer', customer_id=customer.pk), serial, contact_id=person.pk)
+    assert portal.status_code == 400 and 'contact_required' in str(portal.content)
+    staff = _assign(_client(role='warehouse'), serial, contact_id=person.pk)
+    assert staff.status_code == 200 and staff.json()['data']['result']['contact_id'] == person.pk
+
+
+def test_a_unit_in_stock_is_not_placed(unit):
+    serial, _ = unit
+    type(serial).objects.filter(pk=serial.pk).update(status='available')
+    assert _assign(_client(role='warehouse'), serial, email='a@example.com').status_code == 409
+
+
+def test_the_portal_person_reads_their_own_units_only(unit):
+    from apps.orgs.models import Customer
+    serial, customer = unit
+    mine = _client(role='customer', customer_id=customer.pk).get('/wcapi/serial/')
+    theirs = _client(role='customer', customer_id=Customer.objects.create(company='Other').pk).get('/wcapi/serial/')
+    assert serial.pk in [r['id'] for r in mine.json()['data']['results']]
+    assert serial.pk not in [r['id'] for r in (theirs.json().get('data') or {}).get('results', [])]
+
+
+def test_a_cash_category_kept_as_a_list_does_not_break_the_expense_account():
+    """Cash paid out with a category and no payable takes the category's account, or the default."""
+    from apps.accounts.services import journalize
+    from apps.core.models import Setting
+    setting = Setting.objects.filter(purpose='wc:model', parent_model='cash').first()
+    if setting is None:
+        pytest.skip('no cash model setting in this data set')
+    config = dict(setting.config or {})
+    lists = dict(config.get('selectlists') or {})
+    lists['category'] = [{'label': 'Refund', 'value': 'refund'},
+                         {'label': 'Allowance', 'value': 'allowance', 'gl_account': '4910-sales_returns'}]
+    config['selectlists'] = lists
+    Setting.objects.filter(pk=setting.pk).update(config=config)
+    assert journalize._get_category_gl('allowance') == '4910-sales_returns'
+    try:
+        default = journalize._get_category_gl('refund')
+    except Exception as exc:                       # no default_expense role in a bare test chart
+        assert 'default_expense' in str(exc) or 'role' in str(exc).lower()
+    else:
+        assert default

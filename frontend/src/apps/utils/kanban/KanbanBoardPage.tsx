@@ -52,6 +52,16 @@ interface ContactOption {
   email?: string;
 }
 
+// What the Action stores for each standard column: the listed value, not the heading. The
+// heading "In Progress" is stored as InProcess; saving the heading was refused as not listed.
+const STORED_COLUMN: Record<string, string> = {
+  "column-backlog": "Backlog",
+  "column-in-progress": "InProcess",
+  "column-waiting": "Waiting",
+  "column-review": "Review",
+  "column-complete": "Complete",
+};
+
 interface FetchActionsOptions {
   projectId?: string;
   contactId?: string;
@@ -1097,7 +1107,7 @@ const KanbanBoardPage: React.FC = () => {
       // order, position and action_<lang> are not action fields; the door refuses them).
       const entry: Record<string, unknown> = {
         id: targetTask.id,
-        kanban_column: destinationColumn.title,
+        kanban_column: STORED_COLUMN[destinationColumn.id] ?? destinationColumn.title,
         sequence: newSequence,
       };
 
@@ -1239,6 +1249,10 @@ const KanbanBoardPage: React.FC = () => {
       }
       if (contactId) {
         params.contact_id = contactId;
+      }
+      // /kanban?serial=1: the Actions that carry serialized units' problems (Bill, 2026-12-01).
+      if (new URLSearchParams(window.location.search).get("serial")) {
+        params.purpose__in = "warranty_claim,serial_service";
       }
 
       console.log("fetchActions - params:", params);

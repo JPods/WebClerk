@@ -258,8 +258,14 @@ def _get_category_gl(category: str) -> str:
     if category:
         Setting = dj_apps.get_model('core', 'Setting')
         setting = Setting.objects.filter(purpose='wc:model', parent_model='cash').first()
-        sl = (setting.config or {}).get('selectlists', {}).get('category', {}) if setting else {}
-        gl = sl.get('gl_map', {}).get(category)
+        sl = (setting.config or {}).get('selectlists', {}).get('category') if setting else None
+        # The list is [{label, value}]; an entry may name its account: {.., gl_account}. The older
+        # {gl_map: {category: account}} shape is read too. (A list here raised on .get, so any
+        # cash paid out with a category could not be journalized: found 2026-12-01.)
+        if isinstance(sl, list):
+            gl = next((e.get('gl_account') for e in sl if isinstance(e, dict) and e.get('value') == category), None)
+        elif isinstance(sl, dict):
+            gl = (sl.get('gl_map') or {}).get(category)
     return gl or role_account('default_expense', used_by=f'expense category "{category or "(none)"}"')
 
 

@@ -377,6 +377,13 @@ PORTAL_CUSTOMER_ACCESS = {
                  'edit': [], 'scope': {'confidential': 'public',
                                        'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
                  'create': False, 'delete': False},
+    # The units they hold (Bill, 2026-12-01: "Riverside in the portal" places a unit with its own
+    # customer). Read only; the one thing they do is the command serial~assign, which checks the
+    # unit is theirs.
+    'serial': {'view': ['id', 'serial_ida', 'item_ida', 'model_ida', 'description', 'status',
+                        'warranty.dt_start', 'warranty.dt_end'],
+               'edit': [], 'scope': {'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
+               'create': False, 'delete': False},
     # Unpublished items are security_level 0, staff only: the catalog is what is published.
     'item': {'view': ['catalog.categories', 'catalog.web.short', 'catalog.web.slug',
                       'catalog.web.title', 'description', 'id', 'ida', 'kind', 'name',
@@ -399,7 +406,7 @@ STAFF_LOG_ACCESS = {
 }
 
 #: Commands a portal person may run; every other command is staff's.
-PORTAL_COMMANDS = frozenset({('cash', 'pay')})
+PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign')})
 #: Open support actions one portal contact may hold at a time (Bill, 2026-09-28).
 PORTAL_OPEN_ACTIONS = 3
 PORTAL_CLOSED_ACTION_STATUSES = ('complete', 'canceled')
