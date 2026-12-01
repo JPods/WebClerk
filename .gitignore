@@ -47,3 +47,6 @@ frontend/dist/
 
 # ── Tool worktrees — not source ───────────────────────────────────────
 .kilo/
+
+# Local notes, never committed
+/working/
