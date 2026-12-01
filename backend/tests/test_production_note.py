@@ -62,3 +62,12 @@ def test_an_order_whose_customer_link_is_one_object_without_an_id_still_takes_a_
     assert r.status_code == 200, r.content
     links = Action.objects.get(pk=r.json()['data']['action_id']).refs['links']
     assert [e['id'] for e in links['customer']] == [order.customer_id]
+
+
+def test_an_order_with_no_priority_still_takes_a_note(order):
+    """Found in the browser, 2026-11-30: priority '0' is on no Action list, and the note was refused."""
+    from apps.transactions.models import Order
+    Order.objects.filter(pk=order.pk).update(priority='0')
+    person = Contact.objects.create(email='maker3@example.com', role='admin')
+    r = _manage(person, order_id=order.pk, action_text='Packed')
+    assert r.status_code == 200, r.content

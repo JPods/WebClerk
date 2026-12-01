@@ -110,7 +110,16 @@ def record_production_action(actor, order_id: int, action_text: str, assigned_to
         from apps.core.models.action import Action
         action = Action.objects.get(pk=made.obj_id)
         values = {'purpose': 'production', 'action': {'en': text}, 'status': 'open',
-                  'kanban_column': 'InProcess', 'priority': order.priority or 1}
+                  'kanban_column': 'InProcess'}
+        # The order's priority when it is one an Action may carry; an order with none ('0' on the
+        # demo data) leaves the Action's own default (found in the browser, 2026-11-30: the note
+        # was refused, value_not_listed).
+        try:
+            priority = int(order.priority)
+        except (TypeError, ValueError):
+            priority = 0
+        if priority and not select_lists.unlisted('action', {'priority': priority}):
+            values['priority'] = priority
         if assigned_to:
             values['assigned_to'] = [{'id': int(assigned_to)}]
         save_record(actor, values, model_key='action', record_id=action.pk, expected_version=action.version)
