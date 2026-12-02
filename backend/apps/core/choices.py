@@ -20,12 +20,11 @@ def _contact_roles() -> ChoiceList:
 
 CONTACT_ROLE_CHOICES: Final[ChoiceList] = _contact_roles()
 
+#: Four columns, all shown (Bill, 2026-12-01). Waiting is a status, not a column.
 ACTION_KANBAN_COLUMNS: Final[ChoiceList] = (
     ("", ""),
     ("Backlog", "Backlog"),
-    ("Planning", "Planning"),
     ("InProcess", "InProcess"),
-    ("Waiting", "Waiting"),      # work that cannot move until someone else acts (Bill, 2026-12-01)
     ("Review", "Review"),
     ("Complete", "Complete"),
 )

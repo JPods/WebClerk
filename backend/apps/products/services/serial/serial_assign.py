@@ -3,10 +3,11 @@
     serial~assign  {contact_id}  or  {email?, name_first?, name_last?}
 
 A reseller buys a unit and places it with a person who is their customer. That person is the
-unit's contact: refs.links.contact, the standard link. The warranty starts on the day of the
-first assignment (Bill: "Starts with the customer assigns the assignee contact"); until then
-it runs from the day of our sale, so a unit never assigned is still covered from a known date.
-A later assignment (the unit changes hands) does not restart it.
+unit's contact: refs.links.contact, the standard link. There is a warranty period and an
+activation period (Bill, 2026-12-01). The first placement inside the activation period starts
+the warranty that day. With no placement in time the warranty starts when the activation
+period ends (Serial.issue_on_invoice writes those dates). A later placement, or one after the
+activation period, changes no date.
 
 Who: staff who may change serials, and a portal person of the customer that holds the unit
 (Bill: "Riverside in the portal"). A portal person names the contact by email and name: they
@@ -85,8 +86,10 @@ def assign(ctx) -> Dict[str, Any]:
     serial.refs = refs
     warranty = dict(serial.warranty) if isinstance(serial.warranty, dict) else {}
     started = False
-    if first_time and warranty.get('days') and warranty.get('started_by') != 'assign':
-        now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    by = warranty.get('dt_activate_by')
+    in_time = bool(by) and now <= datetime.fromisoformat(by)
+    if first_time and warranty.get('days') and warranty.get('started_by') == 'activation_period' and in_time:
         warranty.update(dt_start=now.isoformat(), dt_end=(now + timedelta(days=int(warranty['days']))).isoformat(),
                         started_by='assign')
         serial.warranty = warranty

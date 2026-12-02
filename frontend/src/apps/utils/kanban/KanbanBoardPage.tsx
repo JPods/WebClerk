@@ -57,7 +57,6 @@ interface ContactOption {
 const STORED_COLUMN: Record<string, string> = {
   "column-backlog": "Backlog",
   "column-in-progress": "InProcess",
-  "column-waiting": "Waiting",
   "column-review": "Review",
   "column-complete": "Complete",
 };

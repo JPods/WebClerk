@@ -13,7 +13,7 @@ from typing import Any, Dict
 def issue(ctx) -> Dict[str, Any]:
     """Issue the unit to a customer on an invoice and start its warranty clock.
 
-    {customer_id, invoice_id?, invoice_line_id?, warranty_months? (12)}; the customer and invoice
+    {customer_id, invoice_id?, invoice_line_id?, warranty_months? (12), activation_days? (90)}; the customer and invoice
     become the serial's refs.links.
     """
     from apps.core.services.door import Refused
@@ -22,7 +22,8 @@ def issue(ctx) -> Dict[str, Any]:
     if not data.get('customer_id'):
         raise Refused(400, 'customer_required', 'Name the customer the unit goes to: "customer_id".')
     return assign_serial_on_ship(ctx.obj.pk, int(data['customer_id']), data.get('invoice_id'),
-                                 data.get('invoice_line_id'), data.get('warranty_months', 12))
+                                 data.get('invoice_line_id'), data.get('warranty_months', 12),
+                                 data.get('activation_days'))
 
 
 def return_(ctx) -> Dict[str, Any]:

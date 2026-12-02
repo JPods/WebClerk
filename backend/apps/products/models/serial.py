@@ -202,6 +202,10 @@ class Serial(BaseModel):
         self.save()
         self.log_action('Reserved for order', doc_type='order', doc_id=order_id)
 
+    #: Days from our sale in which the customer places the unit, when the unit names none.
+    #: A placeholder until Bill sets the company's figure.
+    ACTIVATION_DAYS = 90
+
     def issue_on_invoice(self, customer_id, invoice_id, sales_line_ref=None, price: float = 0.0, cost: float = 0.0, discount: float = 0.0):
         """Issue (ship) on invoice."""
         now = timezone.now()
@@ -227,9 +231,17 @@ class Serial(BaseModel):
         warranty = self.warranty or {}
         warranty_days = warranty.get('days', 0)
         if warranty_days:
-            warranty['dt_start'] = now.isoformat()
-            end = now + __import__('datetime').timedelta(days=warranty_days)
-            warranty['dt_end'] = end.isoformat()
+            # A warranty period and an activation period (Bill, 2026-12-01). The customer has
+            # activation_days from our sale to place the unit with its own customer; the warranty
+            # starts at that placement (serial~assign). Not placed in time, it starts when the
+            # activation period ends. So the dates written here are the latest it can run.
+            from datetime import timedelta
+            activation = int(warranty.get('activation_days', self.ACTIVATION_DAYS))
+            start = now + timedelta(days=activation)
+            warranty.update(activation_days=activation, dt_sold=now.isoformat(),
+                            dt_activate_by=start.isoformat(), dt_start=start.isoformat(),
+                            dt_end=(start + timedelta(days=warranty_days)).isoformat(),
+                            started_by='activation_period' if activation else 'sale')
             self.warranty = warranty
         self.save()
         self.log_action('Issued in invoice', doc_type='invoice', doc_id=invoice_id)

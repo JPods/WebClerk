@@ -21,11 +21,14 @@ def unit():
     from apps.products.models import Item, Serial
     customer = Customer.objects.create(company='Riverside')
     item = Item.objects.create(name='Pump', ida='PUMP-2')
-    old = datetime.now(timezone.utc) - timedelta(days=100)
+    sold = datetime.now(timezone.utc) - timedelta(days=30)
+    by = sold + timedelta(days=90)
     serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-200', status='issued',
                                    security_level=1,
-                                   warranty={'days': 365, 'dt_start': old.isoformat(),
-                                             'dt_end': (old + timedelta(days=365)).isoformat()})
+                                   warranty={'days': 365, 'activation_days': 90, 'dt_sold': sold.isoformat(),
+                                             'dt_activate_by': by.isoformat(), 'dt_start': by.isoformat(),
+                                             'dt_end': (by + timedelta(days=365)).isoformat(),
+                                             'started_by': 'activation_period'})
     serial.set_sale_links(customer=customer.pk)
     serial.save()
     return serial, customer
@@ -134,3 +137,29 @@ def test_a_cash_category_kept_as_a_list_does_not_break_the_expense_account():
         assert 'default_expense' in str(exc) or 'role' in str(exc).lower()
     else:
         assert default
+
+
+def test_a_placement_after_the_activation_period_changes_no_date(unit):
+    serial, customer = unit
+    late = dict(serial.warranty)
+    late['dt_activate_by'] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    type(serial).objects.filter(pk=serial.pk).update(warranty=late)
+    result = _assign(_client(role='customer', customer_id=customer.pk), serial, email='late@example.com').json()['data']['result']
+    serial.refresh_from_db()
+    assert result['warranty_started'] is False and serial.warranty['dt_start'] == late['dt_start']
+    assert serial.refs['links']['contact']
+
+
+def test_issue_writes_the_activation_period_and_twelve_months_is_a_year():
+    from apps.orgs.models import Customer
+    from apps.products.models import Item, Serial
+    customer = Customer.objects.create(company='Riverside')
+    item = Item.objects.create(name='Pump', ida='PUMP-3')
+    serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-300', status='available', security_level=1)
+    response = _client(role='warehouse').post(f'/wcapi/serial/{serial.pk}/issue/', {'customer_id': customer.pk}, format='json')
+    assert response.status_code == 200, response.content
+    serial.refresh_from_db()
+    w = serial.warranty
+    sold, start, end = (datetime.fromisoformat(w[k]) for k in ('dt_sold', 'dt_start', 'dt_end'))
+    assert w['days'] == 365 and w['activation_days'] == 90 and w['started_by'] == 'activation_period'
+    assert start - sold == timedelta(days=90) and end - start == timedelta(days=365) and w['dt_activate_by'] == w['dt_start']
