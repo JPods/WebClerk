@@ -8,10 +8,13 @@ The link carries the contact's id and a token. The token is Django's password-re
 it is made from the contact's password hash and last login, so it works once (setting the
 password changes the hash), and it expires after settings.PASSWORD_RESET_TIMEOUT.
 
+A forgotten password uses the same link (Bill, 2026-12-01: "Please fix this"): request_reset
+emails one to a contact who has a password, and the link sets a new one. Every refresh token of
+theirs is revoked, so a session opened with the old password ends.
+
 Nothing here gives access. The role is set by whoever invites (serial~assign sets 'assignee');
 the invitation only lets the person at that mailbox choose a password for the contact that
-already exists. A contact that has a password is never invited: an invitation is not a
-password reset.
+already exists. A contact that has a password is never invited; they ask for a reset themselves.
 """
 from __future__ import annotations
 
@@ -28,12 +31,12 @@ PER_CONTACT_PER_DAY = 3
 PER_SENDER_PER_DAY = 20
 
 
-def within_limits(contact, sender_id=None) -> bool:
-    """Count this invitation against the day's limits; False when one is reached."""
+def within_limits(contact, sender_id=None, kind: str = 'invite') -> bool:
+    """Count this link against the day's limits; False when one is reached."""
     from datetime import datetime, timezone
     from django.core.cache import cache
     day = datetime.now(timezone.utc).strftime('%Y%m%d')
-    keys = [(f'invite:contact:{contact.pk}:{day}', PER_CONTACT_PER_DAY)]
+    keys = [(f'{kind}:contact:{contact.pk}:{day}', PER_CONTACT_PER_DAY)]
     if sender_id:
         keys.append((f'invite:sender:{sender_id}:{day}', PER_SENDER_PER_DAY))
     if any((cache.get(key) or 0) >= limit for key, limit in keys):
@@ -90,10 +93,53 @@ def invite(contact, *, reason: str = '') -> dict:
     return {'sent': True, 'why': ''}
 
 
+def request_reset(email: str) -> bool:
+    """Email a link to choose a new password, to an active contact who has one. True when sent.
+
+    The caller answers the same whatever this returns: who is a contact is not told to a
+    stranger. A contact with no password is not sent one (that is an invitation, and whoever
+    gives the role sends it). At most PER_CONTACT_PER_DAY a day to one contact."""
+    from django.conf import settings
+    from django.contrib.auth import get_user_model
+    from django.core.mail import EmailMultiAlternatives
+    email = (email or '').strip()
+    if not email:
+        return False
+    contact = get_user_model().objects.filter(email__iexact=email, is_active=True).order_by('pk').first()
+    if contact is None or not has_login(contact) or not within_limits(contact, kind='reset'):
+        return False
+    company = getattr(settings, 'COMPANY_NAME', '') or 'WebClerk'
+    days = max(1, int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 259200)) // 86400)
+    body = (
+        'Someone asked to choose a new password for this address. Open this link to choose one. '
+        f'It works once, for {days} days:\n\n'
+        f'{link_for(contact)}\n\n'
+        'If that was not you, ignore this email. Nothing changes until the link is used.\n\n'
+        f'{company}\n'
+    )
+    try:
+        EmailMultiAlternatives(f'A new password for {company}', body, settings.DEFAULT_FROM_EMAIL,
+                               [contact.email]).send()
+    except Exception as exc:
+        logger.error('[RESET] could not send to contact %s: %s', contact.pk, exc)
+        return False
+    logger.info('[RESET] link sent to contact %s', contact.pk)
+    return True
+
+
+def _end_sessions(contact) -> None:
+    """Revoke every outstanding refresh token: a session opened with the old password ends."""
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+    for outstanding in OutstandingToken.objects.filter(user_id=contact.pk).exclude(blacklistedtoken__isnull=False):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+
+
 def accept(contact_id, token: str, password: str) -> Optional[object]:
     """Set the password when the token is this contact's and still good. The contact, or None.
 
-    Raises django ValidationError when the password is too weak."""
+    The token is made from the password hash, so one made for an invitation dies when the
+    password is first set, and one made for a reset dies when it is used. Raises django
+    ValidationError when the password is too weak."""
     from django.contrib.auth import get_user_model
     from django.contrib.auth.password_validation import validate_password
     from django.contrib.auth.tokens import default_token_generator
@@ -101,10 +147,11 @@ def accept(contact_id, token: str, password: str) -> Optional[object]:
         contact = get_user_model().objects.filter(pk=int(contact_id), is_active=True).first()
     except (TypeError, ValueError):
         return None
-    if contact is None or has_login(contact) or not default_token_generator.check_token(contact, token or ''):
+    if contact is None or not default_token_generator.check_token(contact, token or ''):
         return None
     validate_password(password, user=contact)
     contact.set_password(password)
     contact.save(update_fields=['password'])
-    logger.info('[INVITE] accepted by contact %s', contact.pk)
+    _end_sessions(contact)
+    logger.info('[INVITE] password set by contact %s', contact.pk)
     return contact

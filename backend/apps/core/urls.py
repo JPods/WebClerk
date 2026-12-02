@@ -28,7 +28,7 @@ register_converter(RangeModelConverter, 'range_model')
 from apps.core.views.cookie_token_refresh import CookieTokenRefreshView
 from apps.core.token_views import RoleTokenObtainPairView
 
-from apps.core.views.auth_views import AuthAcceptView, AuthLoginView, AuthLogoutView, AuthMeView, AuthRegisterView
+from apps.core.views.auth_views import AuthAcceptView, AuthResetView, AuthLoginView, AuthLogoutView, AuthMeView, AuthRegisterView
 from apps.core.views.wcapi import (
     ModelNameListView,
     ModelDetailView,
@@ -72,6 +72,7 @@ urlpatterns = [
     path("wcapi/signup/", AuthRegisterView.as_view(), name="api-auth-signup"),
     path("wcapi/login/", AuthLoginView.as_view(), name="api-auth-login"),
     path("wcapi/accept/", AuthAcceptView.as_view(), name="api-auth-accept"),
+    path("wcapi/reset/", AuthResetView.as_view(), name="api-auth-reset"),
     path("wcapi/logout/", AuthLogoutView.as_view(), name="api-auth-logout"),
     path("wcapi/me/", AuthMeView.as_view(), name="api-auth-me"),
     path("wcapi/token/", RoleTokenObtainPairView.as_view(), name="token_obtain_pair"),

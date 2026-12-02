@@ -405,8 +405,7 @@ class AuthAcceptView(APIView):
     """An invited contact chooses a password (apps/core/services/invitation.py).
 
     POST {c: contact id, t: the token from the emailed link, password}. One answer for every
-    refusal: a bad id, a spent or expired token and a contact that already has a password all
-    read the same, so the route tells a stranger nothing about who is a contact.
+    refusal: a bad id and a spent or expired token read the same, so the route tells a stranger nothing about who is a contact.
     """
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
@@ -432,3 +431,22 @@ class AuthAcceptView(APIView):
                 error={"code": "invitation_not_valid", "details": None},
             )
         return api_response(data={"email": contact.email}, message="password set; sign in")
+
+
+class AuthResetView(APIView):
+    """A person who forgot their password asks for a link (invitation.request_reset).
+
+    POST {email}. The answer is the same whether or not the address is a contact's, so the
+    route tells a stranger nothing. The link is the invitation's: it opens /accept.
+    """
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: tuple[type[BaseAuthentication], ...] = ()
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        from apps.core.services import invitation
+        body = request.data if isinstance(request.data, dict) else {}
+        invitation.request_reset(str(body.get("email") or ""))
+        return api_response(data=None, message="If that address has an account, a link is on its way.")
+

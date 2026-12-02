@@ -13,6 +13,7 @@ import { SignIn, SignUp, UserProfiles } from "../pages/wrapperPage";
 import DataBrowser from "../pages/admin/DataBrowser";
 import NotFoundPage from "../pages/NotFoundPage";
 import AcceptInvitation from "../pages/AuthPages/AcceptInvitation";
+import ForgotPassword from "../pages/AuthPages/ForgotPassword";
 import DDCardDashboard from "../pages/Dashboard/DDCardDashboard";
 
 const DbForm = React.lazy(() => import("../components/common/DbForm"));
@@ -97,6 +98,7 @@ const Router: React.FC = () => {
         <Route path="/register" element={<SignUp />} />
         {/* An invited contact chooses a password (the emailed link) */}
         <Route path="/accept" element={<AcceptInvitation />} />
+        <Route path="/reset-password" element={<ForgotPassword />} />
         <Route path="/cart" element={<S><ShoppingCart items={[]} onUpdateQuantity={() => {}} onRemoveItem={() => {}} onCheckout={() => {}} onContinueShopping={() => {}} /></S>} />
         <Route path="/json-tree" element={<S><JsonTreeApplet /></S>} />
         <Route path="/json-schema" element={<S><JsonSchemaReference /></S>} />

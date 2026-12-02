@@ -66,6 +66,8 @@ KNOWN_PUBLIC = (
     'wcapi/me/',
     'wcapi/redoc/',
     'wcapi/register/',
+    # A forgotten password: emails a link, answers the same to every address (invitation.py).
+    'wcapi/reset/',
     'wcapi/schema/',
     'wcapi/signup/',
     'wcapi/swagger/',

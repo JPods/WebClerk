@@ -1,5 +1,6 @@
 /**
- * AcceptInvitation — an invited contact chooses a password (Bill, 2026-12-01).
+ * AcceptInvitation — a contact chooses a password: an invited one their first, a person who
+ * forgot theirs a new one (Bill, 2026-12-01).
  *
  * The emailed link is /accept?c=<contact>&t=<token>. The server checks the token
  * (POST /wcapi/accept/), sets the password, and the person then signs in the ordinary way.
