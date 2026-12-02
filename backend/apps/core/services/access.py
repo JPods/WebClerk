@@ -381,7 +381,7 @@ PORTAL_CUSTOMER_ACCESS = {
     # customer). Read only; the one thing they do is the command serial~assign, which checks the
     # unit is theirs.
     'serial': {'view': ['id', 'serial_ida', 'item_ida', 'model_ida', 'description', 'status',
-                        'warranty.dt_start', 'warranty.dt_end'],
+                        'warranty.dt_start', 'warranty.dt_end', 'site.contact'],
                'edit': [], 'scope': {'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
                'create': False, 'delete': False},
     # Unpublished items are security_level 0, staff only: the catalog is what is published.

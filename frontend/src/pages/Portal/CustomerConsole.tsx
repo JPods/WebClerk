@@ -18,7 +18,7 @@ import { Modal } from '@/components/ui/modal';
 import RecordFiles from './RecordFiles';
 
 type Rec = Record<string, any>;
-type Tab = 'home' | 'order' | 'invoices' | 'support' | 'account';
+type Tab = 'home' | 'order' | 'invoices' | 'units' | 'support' | 'account';
 
 /** Mirrors access.PORTAL_OPEN_ACTIONS; the server's 409 is the authority. */
 const OPEN_REQUEST_LIMIT = 3;
@@ -267,6 +267,68 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
   );
 };
 
+/* ── Units: the serialized units they hold, and who each is placed with ──── */
+const day = (v: unknown) => (v ? formatDate(String(v)) : '');
+const UnitsPanel: React.FC = () => {
+  const [units, setUnits] = useState<Rec[]>([]);
+  const [placing, setPlacing] = useState<Rec | null>(null);
+  const [draft, setDraft] = useState<{ email: string; name_first: string; name_last: string }>({ email: '', name_first: '', name_last: '' });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; kind: 'error' | 'ok' } | null>(null);
+
+  const load = useCallback(() => {
+    getRecords('serial', { limit: 200, sort: 'serial_ida' })
+      .then((r) => setUnits(r?.results || []))
+      .catch((e) => setMessage({ text: refusedFrom(e, 'Could not load your units').message, kind: 'error' }));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const place = async () => {
+    if (!placing) return;
+    setBusy(true); setMessage(null);
+    try {
+      const { default: apiClient } = await import('@/api/axios');
+      const res = await apiClient.post(`/wcapi/serial/${placing.id}/assign/`, draft);
+      const result = res.data?.data?.result;
+      setMessage({ text: result?.warranty_started ? 'Placed. The warranty starts today.' : 'Placed.', kind: 'ok' });
+      setPlacing(null); setDraft({ email: '', name_first: '', name_last: '' });
+      load();
+    } catch (e) {
+      setMessage({ text: refusedFrom(e, 'Not placed').message, kind: 'error' });
+    } finally { setBusy(false); }
+  };
+
+  const field = (key: 'email' | 'name_first' | 'name_last', label: string) => (
+    <label className="wc-console-field">
+      <span>{label}</span>
+      <input value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
+    </label>
+  );
+
+  return (
+    <>
+      <Notice text={message?.text ?? null} kind={message?.kind} />
+      {placing && (
+        <section className="wc-portal-section">
+          <h3 className="wc-portal-section-title">Place unit {placing.serial_ida} with your customer</h3>
+          {field('name_first', 'First name')}
+          {field('name_last', 'Last name')}
+          {field('email', 'Email')}
+          <button type="button" disabled={busy || !(draft.email.trim() || draft.name_first.trim() || draft.name_last.trim())}
+                  onClick={place}>{busy ? 'Placing…' : 'Place unit'}</button>
+          <button type="button" onClick={() => setPlacing(null)}>Cancel</button>
+          <span className="wc-console-hint">The warranty starts on the day a unit is first placed, when that is inside its activation period.</span>
+        </section>
+      )}
+      <Table head={['Serial', 'Item', 'Status', 'Warranty', 'Placed with', '']} empty="You hold no serialized units."
+             rows={units.map((u) => [u.serial_ida, u.item_ida || u.description || '', u.status || '',
+               u.warranty?.dt_start ? `${day(u.warranty.dt_start)} to ${day(u.warranty.dt_end)}` : '',
+               u.site?.contact || '',
+               <button type="button" onClick={() => { setPlacing(u); setMessage(null); }}>{u.site?.contact ? 'Change' : 'Place'}</button>])} />
+    </>
+  );
+};
+
 /* ── Account: their contact (editable) and their customer record (read) ──── */
 const AccountPanel: React.FC<{ contactId: number | string | undefined }> = ({ contactId }) => {
   const [contact, setContact] = useState<Rec | null>(null);
@@ -344,7 +406,7 @@ const CustomerConsole: React.FC = () => {
   const openRequests = requests.filter((r) => !CLOSED.includes(String(r.status || '').toLowerCase())).length;
 
   const tabs: Array<[Tab, string]> = [
-    ['home', 'Home'], ['order', 'Place an order'], ['invoices', 'Invoices'], ['support', 'Support'], ['account', 'Account'],
+    ['home', 'Home'], ['order', 'Place an order'], ['invoices', 'Invoices'], ['units', 'Units'], ['support', 'Support'], ['account', 'Account'],
   ];
 
   return (
@@ -392,6 +454,7 @@ const CustomerConsole: React.FC = () => {
       )}
       {tab === 'order' && <OrderPanel onPlaced={load} />}
       {tab === 'invoices' && <InvoicesPanel invoices={invoices} onPaid={load} />}
+      {tab === 'units' && <UnitsPanel />}
       {tab === 'support' && <SupportPanel requests={requests} onAdded={load} />}
       {tab === 'account' && <AccountPanel contactId={user?.id} />}
     </>

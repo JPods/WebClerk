@@ -94,8 +94,9 @@ def assign(ctx) -> Dict[str, Any]:
                         started_by='assign')
         serial.warranty = warranty
         started = True
-    serial.save()
     who = contact.attention or ' '.join(x for x in (contact.name_first, contact.name_last) if x) or contact.email
+    serial.site = {**(serial.site if isinstance(serial.site, dict) else {}), 'contact_id': contact.pk, 'contact': who or ''}
+    serial.save()
     serial.log_action('Placed with ' + (who or f'contact {contact.pk}'), doc_type='contact', doc_id=contact.pk,
                       notes='Warranty starts.' if started else '')
     return {'serial_id': serial.pk, 'contact_id': contact.pk, 'contact_made': made,

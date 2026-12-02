@@ -58,6 +58,7 @@ def test_the_customer_places_the_unit_in_the_portal_and_the_warranty_starts(unit
     assert [l['id'] for l in contact.refs['links']['customer']] == [customer.pk]
     serial.refresh_from_db()
     assert [l['id'] for l in serial.refs['links']['contact']] == [contact.pk]
+    assert serial.site['contact_id'] == contact.pk and serial.site['contact'] == 'Olive Owner'
     start = datetime.fromisoformat(serial.warranty['dt_start'])
     assert datetime.now(timezone.utc) - start < timedelta(minutes=5) and serial.warranty['started_by'] == 'assign'
     assert datetime.fromisoformat(serial.warranty['dt_end']) - start == timedelta(days=365)
@@ -114,6 +115,8 @@ def test_the_portal_person_reads_their_own_units_only(unit):
     mine = _client(role='customer', customer_id=customer.pk).get('/wcapi/serial/')
     theirs = _client(role='customer', customer_id=Customer.objects.create(company='Other').pk).get('/wcapi/serial/')
     assert serial.pk in [r['id'] for r in mine.json()['data']['results']]
+    row = next(r for r in mine.json()['data']['results'] if r['id'] == serial.pk)
+    assert 'refs' not in row and 'config' not in row and 'comments' not in row
     assert serial.pk not in [r['id'] for r in (theirs.json().get('data') or {}).get('results', [])]
 
 

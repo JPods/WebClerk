@@ -120,6 +120,11 @@ class DocumentPath(BaseModel):
 class SerialSite(BaseModel):
     warehouse_id: Optional[int] = None
     bin: str = ''
+    # Where the unit is when a customer holds it: the customer, and the person the customer
+    # placed it with (serial~assign). The name is kept for lists; refs.links.contact is the link.
+    customer_id: Optional[int] = None
+    contact_id: Optional[int] = None
+    contact: str = ''
 
 
 class SerialWarranty(BaseModel):
