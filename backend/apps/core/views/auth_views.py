@@ -12,7 +12,6 @@ from rest_framework import permissions, status, serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.authentication import BaseAuthentication  # NEW
 from rest_framework.throttling import ScopedRateThrottle
-from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiExample
 
 from common.api_responses import api_response
 from apps.core.views.token_cookie import REFRESH_COOKIE_NAME, set_refresh_cookie, clear_refresh_cookie
@@ -21,68 +20,9 @@ from apps.orgs.models import OrgBase, OrgType
 User = get_user_model()
 
 # Request/Response schemas
-LoginRequestSerializer = inline_serializer(
-    name='LoginRequest',
-    fields={
-        'email': serializers.CharField(help_text='Email address', default='2@2.com'),
-        'password': serializers.CharField(help_text='User password'),
-    }
-)
 
-LoginResponseSerializer = inline_serializer(
-    name='LoginResponse',
-    fields={
-        'ok': serializers.BooleanField(),
-        'data': serializers.DictField(child=serializers.CharField()),
-    }
-)
-
-LogoutResponseSerializer = inline_serializer(
-    name='LogoutResponse',
-    fields={
-        'ok': serializers.BooleanField(),
-    }
-)
-
-AuthMeResponseSerializer = inline_serializer(
-    name='AuthMeResponse',
-    fields={
-        'ok': serializers.BooleanField(),
-        'data': serializers.DictField(child=serializers.CharField()),
-    }
-)
-
-RegisterRequestSerializer = inline_serializer(
-    name='RegisterRequest',
-    fields={
-        'email': serializers.EmailField(help_text='Email address for registration'),
-        'password': serializers.CharField(help_text='Password for the new account'),
-        'name_first': serializers.CharField(help_text='First name', required=False),
-        'name_last': serializers.CharField(help_text='Last name', required=False),
-        'company': serializers.CharField(help_text='Company name', required=False),
-        'title': serializers.CharField(help_text='Job title', required=False),
-    }
-)
-
-RegisterResponseSerializer = inline_serializer(
-    name='RegisterResponse',
-    fields={
-        'ok': serializers.BooleanField(),
-        'data': serializers.DictField(child=serializers.CharField()),
-    }
-)
 
 @method_decorator(csrf_exempt, name="dispatch")  # ensure Django CSRF middleware skips this view
-@extend_schema(
-    summary="User Authentication",
-    description="Authenticate user with username/email and password. Returns JWT tokens for subsequent API requests.",
-    request=LoginRequestSerializer,
-    responses={
-        200: LoginResponseSerializer,
-        400: LoginResponseSerializer,
-        401: LoginResponseSerializer,
-    }
-)
 class AuthLoginView(APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()  # disable SessionAuthentication (no CSRF)
@@ -172,13 +112,6 @@ class AuthLoginView(APIView):
         return resp
 
 
-@extend_schema(
-    summary="User Logout",
-    description="Logout the current user and invalidate their session.",
-    responses={
-        200: LogoutResponseSerializer,
-    }
-)
 def revoke_refresh_tokens(raw_token) -> int:
     """Blacklist every outstanding refresh token of the user the given one belongs to. Returns
     how many were revoked; 0 for no token, an invalid one, or nothing left to revoke."""
@@ -203,7 +136,6 @@ class AuthLogoutView(APIView):
     # idempotent for SPA logout flows where tokens may already be cleared client-side.
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
-    serializer_class = LogoutResponseSerializer
 
     def post(self, request):
         try:
@@ -221,14 +153,6 @@ class AuthLogoutView(APIView):
         return resp
 
 
-@extend_schema(
-    summary="Get Current User",
-    description="Get information about the currently authenticated user.",
-    responses={
-        200: AuthMeResponseSerializer,
-        401: AuthMeResponseSerializer,
-    }
-)
 class AuthMeView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -293,16 +217,6 @@ class AuthMeView(APIView):
 
 
 @method_decorator(csrf_exempt, name="dispatch")
-@extend_schema(
-    summary="User Registration",
-    description="Register a new user account with email and password. Returns JWT tokens for subsequent API requests.",
-    request=RegisterRequestSerializer,
-    responses={
-        201: RegisterResponseSerializer,
-        400: RegisterResponseSerializer,
-        409: RegisterResponseSerializer,
-    }
-)
 class AuthRegisterView(APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()

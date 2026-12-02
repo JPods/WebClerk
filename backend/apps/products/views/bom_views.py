@@ -11,24 +11,12 @@ from apps.products.models.item import Item
 from apps.products.serializers.bom_serializers import BillOfMaterialSerializer
 from apps.products.services import bom_ops as bom_services
 from common.api_responses import api_response
-from drf_spectacular.utils import extend_schema, OpenApiParameter, inline_serializer
 from rest_framework import serializers
 
 
 class BOMListCreateView(APIView):
     permission_classes = [IsOperations]
 
-    @extend_schema(
-        operation_id="products_bom_list",
-        parameters=[
-            OpenApiParameter(name='as_of', description='Date (YYYY-MM-DD) to resolve historical BOM', required=False, type=str),
-            OpenApiParameter(name='revision', description='Revision code to select a specific BOM revision', required=False, type=str),
-        ],
-        responses={200: inline_serializer(name='BillOfMaterialList', fields={
-            'results': serializers.ListField(child=BillOfMaterialSerializer()),
-            'total': serializers.IntegerField(),
-        })}
-    )
     def get(self, request, parent_id: int):
         as_of_str = request.query_params.get('as_of')
         revision = request.query_params.get('revision')
@@ -46,11 +34,6 @@ class BOMListCreateView(APIView):
         }
         return api_response(data=payload)
 
-    @extend_schema(
-        operation_id="products_bom_create",
-        request=BillOfMaterialSerializer,
-        responses={201: BillOfMaterialSerializer, 400: dict},
-    )
     def post(self, request, parent_id: int):
         data = request.data.copy()
         data['parent_id'] = parent_id
@@ -70,13 +53,11 @@ class BOMDetailView(APIView):
     def get_object(self, pk: int) -> BillOfMaterial:
         return get_object_or_404(BillOfMaterial, pk=pk)
 
-    @extend_schema(operation_id="products_bom_retrieve", responses={200: BillOfMaterialSerializer})
     def get(self, request, pk: int):
         line = self.get_object(pk)
         data = BillOfMaterialSerializer(line).data
         return api_response(data=data)
 
-    @extend_schema(operation_id="products_bom_partial_update", request=BillOfMaterialSerializer, responses={200: BillOfMaterialSerializer, 400: dict})
     def patch(self, request, pk: int):
         line = self.get_object(pk)
         serializer = BillOfMaterialSerializer(line, data=request.data, partial=True)
@@ -87,7 +68,6 @@ class BOMDetailView(APIView):
             return api_response(data=data)
         return api_response(success=False, status_code=400, message='Validation error', error={'fields': serializer.errors})
 
-    @extend_schema(operation_id="products_bom_destroy", responses={200: inline_serializer(name='DeleteMessage', fields={'message': serializers.CharField()})})
     def delete(self, request, pk: int):
         line = self.get_object(pk)
         bom_services.delete_bom_line(line)
@@ -97,10 +77,6 @@ class BOMDetailView(APIView):
 class BOMRecalcCostView(APIView):
     permission_classes = [IsOperations]
 
-    @extend_schema(
-        operation_id="products_bom_recalc_cost",
-        responses={200: inline_serializer(name='RecalcMessage', fields={'message': serializers.CharField(), 'parent_id': serializers.IntegerField()})}
-    )
     def post(self, request, parent_id: int):
         # Ensure parent exists for 404 semantics
         get_object_or_404(Item, pk=parent_id)
@@ -112,19 +88,9 @@ class BOMExpandTreeView(APIView):
     """Multi-level BOM tree expansion — flat list with level tracking and costs."""
     permission_classes = [IsOperations]
 
-    @extend_schema(
-        operation_id="products_bom_expand_tree",
-        parameters=[
-            OpenApiParameter(name='qty', description='Build quantity (default 1)', required=False, type=float),
-            OpenApiParameter(name='as_of', description='Date (YYYY-MM-DD) for effective window', required=False, type=str),
-            OpenApiParameter(name='revision', description='Revision code', required=False, type=str),
-            OpenApiParameter(name='cost_basis', description='Cost basis: avg, last, min, landed (default avg)', required=False, type=str),
-        ],
-    )
     def get(self, request, parent_id: int):
         return self._expand(request, parent_id, request.query_params, None)
 
-    @extend_schema(operation_id="products_bom_expand_tree_what_if")
     def post(self, request, parent_id: int):
         """The same tree calculated with unsaved changes — nothing is saved. Body: the query's
         params plus what_if {"cost": {item_id: unit}, "quantity": {bom_id: qty},
@@ -184,7 +150,6 @@ class BOMWhereUsedView(APIView):
     """Find all top-level assemblies that contain this item."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_bom_where_used")
     def get(self, request, item_id: int):
         get_object_or_404(Item, pk=item_id)
         top_levels = bom_services.find_top_level_assemblies(item_id)
@@ -197,7 +162,6 @@ class BOMPropagateCostView(APIView):
     """Propagate cost recalculation up through all ancestor assemblies."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_bom_propagate_cost")
     def post(self, request, item_id: int):
         get_object_or_404(Item, pk=item_id)
         recalculated = bom_services.propagate_cost_up(item_id)

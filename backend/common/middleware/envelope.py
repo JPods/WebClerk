@@ -15,8 +15,6 @@ from common.middleware.helpers import (
 class AutoEnvelopeMiddleware(MiddlewareMixin):
     """Ensure every JSON response conforms to the canonical ApiEnvelope structure."""
 
-    _SCHEMA_PATH_PREFIXES = ('/api/schema/', '/api/swagger/', '/api/redoc/', '/wcapi/schema/', '/wcapi/swagger/', '/wcapi/redoc/')
-
     def _is_json_response(self, response) -> bool:
         try:
             ctype = response.get('Content-Type', '')
@@ -105,9 +103,6 @@ class AutoEnvelopeMiddleware(MiddlewareMixin):
     def process_response(self, request, response):  # pragma: no cover (integration focused)
         try:
             path = getattr(request, 'path', '') or ''
-
-            if any(path.startswith(p) for p in self._SCHEMA_PATH_PREFIXES):
-                return response
 
             skip_envelope, skip_reason = _should_skip_envelope(request, response)
             if skip_envelope:

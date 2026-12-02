@@ -16,9 +16,6 @@ class JSONOnlyMiddleware(MiddlewareMixin):
     and return JSON data.
     """
     EXEMPT_PATHS = (
-        '/api/schema/',
-        '/api/swagger/',
-        '/api/redoc/',
         '/wcapi/upload/',  # File upload requires multipart/form-data
     )
     

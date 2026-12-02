@@ -2,7 +2,6 @@ amqp==5.3.1
 annotated-types==0.7.0
 anyio==4.14.2
 asgiref==3.11.0
-attrs==25.3.0
 billiard==4.2.1
 cachetools==5.5.2
 celery==5.5.3
@@ -25,8 +24,6 @@ django-timezone-field==7.1
 django_celery_results==2.6.0
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
-drf-spectacular==0.29.0
-drf-spectacular-sidecar==2025.10.1
 Faker==20.1.0
 flower==2.0.1
 google-api-core==2.27.0
@@ -41,10 +38,7 @@ httplib2==0.32.1
 httpx==0.28.1
 humanize==4.12.3
 idna==3.20
-inflection==0.5.1
 iniconfig==2.3.0
-jsonschema==4.23.0
-jsonschema-specifications==2025.4.1
 kombu==5.5.4
 oauthlib==4.0.1
 packaging==25.0
@@ -71,12 +65,9 @@ python-crontab==3.3.0
 python-dateutil==2.9.0.post0
 python-decouple==3.8
 pytz==2025.2
-PyYAML==6.0.2
 redis==6.4.0
-referencing==0.36.2
 requests==2.34.2
 requests-oauthlib==2.0.0
-rpds-py==0.25.1
 rsa==4.9.1
 sentry-sdk==2.35.0
 setuptools==84.2.1

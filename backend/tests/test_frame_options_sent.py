@@ -15,7 +15,7 @@ def test_the_middleware_is_installed_and_the_policy_is_sameorigin():
     assert settings.X_FRAME_OPTIONS == 'SAMEORIGIN'
 
 
-@pytest.mark.parametrize('path', ['/wcapi/health/', '/admin/login/'])
+@pytest.mark.parametrize('path', ['/wcapi/health/'])
 def test_a_response_carries_the_header(client, path):
     response = client.get(path)
     assert response.headers.get('X-Frame-Options') == 'SAMEORIGIN', (path, response.status_code)

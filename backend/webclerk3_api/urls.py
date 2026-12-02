@@ -2,29 +2,15 @@ from django.contrib import admin
 from django.urls import include, path
 from django.conf import settings
 from django.conf.urls.static import static
-from django.views.generic import RedirectView
 from django.http import FileResponse
 from django.views.static import serve as static_serve
 import os
-from drf_spectacular.views import (
-    SpectacularAPIView,
-    SpectacularRedocView,
-    SpectacularSwaggerView
-)
 from apps.core.views.channel_view import (CommandChannelView, ModelChannelView,
                                            ReceiveChannelView)
 from apps.docs.urls import upload_urlpatterns
 # SystemDispatchView registered in apps.core.urls (after specific _ routes)
 
 urlpatterns = [
-    # Root redirect → Swagger docs
-    path('', RedirectView.as_view(url='/wcapi/swagger/', permanent=False), name='root'),
-
-    # API Documentation
-    path('wcapi/schema/', SpectacularAPIView.as_view(), name='schema'),
-    path('wcapi/swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
-    path('wcapi/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
-    
     # Document upload endpoints
     path('wcapi/', include(upload_urlpatterns)),
 
@@ -58,9 +44,6 @@ urlpatterns = [
     path('wcapi/<str:model_name>/<int:record_id>/', ModelChannelView.as_view(),
          name='wcapi-record'),
 
-    # Admin swagger
-    path('admin/swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='admin-swagger'),
-
     # Standalone tools (HTML+JS, no server — like Statement Sorter)
     path('tools/journal_formatter.html', lambda r: FileResponse(
         open(os.path.join(settings.BASE_DIR, 'tools', 'journal_formatter.html'), 'rb'),
@@ -77,7 +60,8 @@ urlpatterns = [
         document_root=os.path.join(settings.BASE_DIR, '..', 'frontend', 'portal'),
     ), name='portal-static'),
 
-    *([] if getattr(settings, 'READ_ONLY_MODE', False) else [path('admin/', admin.site.urls)]),
+    # Django admin: only when the owner has switched it on (settings.ADMIN_ENABLED).
+    *([path('admin/', admin.site.urls)] if settings.ADMIN_ENABLED else []),
     # path('explorer/', include('explorer.urls')),  # TODO: install django-sql-explorer in lib/python3.13
 ]
 

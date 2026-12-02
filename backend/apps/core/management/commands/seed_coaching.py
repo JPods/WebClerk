@@ -705,9 +705,6 @@ Administrative actions (executable reports, etc.). A record posts to the GL thro
 {"action": "journalize_selected", "params": {"model": "invoice", "ids": [42, 43]}}
 ```
 
-### GET /wcapi/schema/
-The OpenAPI schema: every route and its fields.
-
 ## Security
 Every request requires JWT auth. Role-based query scoping restricts external users to their own data. Field filtering strips unauthorized fields from responses. See readmes/wcapi-query-scoping.md.
 ''',

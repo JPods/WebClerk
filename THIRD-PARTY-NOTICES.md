@@ -41,7 +41,6 @@ Last updated: 2026-09-03
 | [python-barcode](https://github.com/WhyNotHugo/python-barcode) | 0.16.1+ | MIT | Barcode generation |
 | [qrcode](https://github.com/lincolnloop/python-qrcode) | 8.2+ | BSD | QR code generation |
 | [num2words](https://github.com/savoirfairelinux/num2words) | 0.5.14+ | LGPL-2.1 | Number-to-words conversion |
-| [drf-spectacular](https://github.com/tfranzel/drf-spectacular) | 0.29.0 | BSD-3-Clause | OpenAPI schema generation |
 | [Faker](https://faker.readthedocs.io) | 20.1.0 | MIT | Test data generation |
 | [Flower](https://flower.readthedocs.io) | 2.0.1 | BSD-3-Clause | Celery monitoring |
 | [httpx](https://www.python-httpx.org) | 0.28.1 | BSD-3-Clause | Async HTTP client |

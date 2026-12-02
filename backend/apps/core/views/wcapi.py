@@ -13,7 +13,6 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
-from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from django.utils import timezone
 
 from apps.core.services import access, list_order
@@ -26,18 +25,6 @@ from common.api_responses import api_response
 
 
 
-WcapiResponseSerializer = inline_serializer(
-    name="WcapiResponse",
-    fields={
-        "record": serializers.JSONField(required=False, help_text="Single record when id parameter is provided"),
-        "results": serializers.ListField(required=False, child=serializers.JSONField(), help_text="List of records"),
-        "count": serializers.IntegerField(required=False, help_text="Number of records returned in this response"),
-        "total": serializers.IntegerField(required=False, help_text="Total number of records matching the query"),
-        "limit": serializers.IntegerField(required=False, help_text="Requested limit"),
-        "offset": serializers.IntegerField(required=False, help_text="Applied offset"),
-        "detail": serializers.CharField(required=False, help_text="Error message if request failed"),
-    },
-)
 
 
 
@@ -1421,135 +1408,6 @@ class WCAPIGetView(APIView):
 
         return api_response(data=payload, status_code=status.HTTP_200_OK)
 
-    @extend_schema(
-        operation_id="wcapi_get_list_query",
-        summary="Get records with filtering, search, and pagination",
-        description="""
-Retrieve records from any configured model with comprehensive query support.
-
-**Filtering:** Use field parameters for equality or lookups
-  - Equality: ?status=active&priority=high
-  - Comparisons: ?created_after=2025-01-01&amount__gte=100
-  - Lookups: __gte, __lte, __gt, __lt, __icontains, __startswith, __endswith
-  - Negation: ?status__ne=canceled
-
-**Search:** Full-text search across configured searchable fields
-    - ?q=search_term or ?search=search_term or ?keyword=search_term
-  - Uses model's configured search_fields from registry
-  - Falls back to common fields (name, title, email, code, etc.)
-
-**Pagination:** Support both limit/offset and page-based pagination
-  - Limit/offset: ?limit=50&offset=100
-  - Page-based: ?page=2&page_size=25 (1-indexed)
-  - Default: limit=500, max=1000
-
-**Ordering:** Sort results by field
-  - ?ordering=field_name or ?order_by=-field_name
-  - Maps: created_at→dt_created, updated_at→dt_modified
-  - Supports descending with - prefix
-
-**Combined Example:**
-  GET /api/wcapi/get/?model_name=invoice&status=sent&q=customer_name&page=1&page_size=25&ordering=-dt_created
-        """,
-        parameters=[
-            OpenApiParameter(
-                name="model_name",
-                type=str,
-                required=True,
-                location=OpenApiParameter.QUERY,
-                description="Model key from WCAPI registry (e.g., 'contact', 'invoice', 'order')",
-            ),
-            OpenApiParameter(
-                name="id",
-                type=int,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Specific record ID to retrieve (returns single item instead of list)",
-            ),
-            OpenApiParameter(
-                name="fields",
-                type=str,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Comma-separated list of fields to include in response",
-            ),
-            OpenApiParameter(
-                name="q",
-                type=str,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Search query - searches across model's searchable fields (case-insensitive)",
-            ),
-            OpenApiParameter(
-                name="keyword",
-                type=str,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Alias for search query (comma-separated terms supported with AND semantics)",
-            ),
-            OpenApiParameter(
-                name="search_fields",
-                type=str,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Comma-separated text fields to search (overrides model default search field set)",
-            ),
-            OpenApiParameter(
-                name="saved_search_id",
-                type=int,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Apply a saved search by ID (Report purpose search_stored, target_model=model_name)",
-            ),
-            OpenApiParameter(
-                name="saved_search",
-                type=str,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Apply a saved search by name (Report purpose search_stored)",
-            ),
-            OpenApiParameter(
-                name="limit",
-                type=int,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Maximum number of records to return (default: 500, max: 1000)",
-            ),
-            OpenApiParameter(
-                name="offset",
-                type=int,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Number of records to skip for pagination (use with limit)",
-            ),
-            OpenApiParameter(
-                name="page",
-                type=int,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Page number (1-indexed) when using page-based pagination",
-            ),
-            OpenApiParameter(
-                name="page_size",
-                type=int,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Records per page (use with page parameter)",
-            ),
-            OpenApiParameter(
-                name="ordering",
-                type=str,
-                required=False,
-                location=OpenApiParameter.QUERY,
-                description="Field to order by (prefix with '-' for descending, e.g., '-dt_created')",
-            ),
-        ],
-        responses={
-            200: WcapiResponseSerializer,
-            400: WcapiResponseSerializer,
-            401: WcapiResponseSerializer,
-        },
-    )
     def get(self, request, **kwargs):
         model_key = request.query_params.get("model_name")
         if not model_key:
@@ -1582,20 +1440,6 @@ class ModelNameListView(APIView):
 
     http_method_names = ["get", "options", "head"]
 
-    @extend_schema(
-        operation_id="model_name_list",
-        summary="Get list of model names",
-        description="Retrieve list of available model names for the admin workbench.",
-        responses={
-            200: inline_serializer(
-                name="ModelNameListResponse",
-                fields={
-                    "model_names": serializers.ListField(child=serializers.CharField()),
-                    "count": serializers.IntegerField(),
-                },
-            ),
-        },
-    )
     def get(self, request, **kwargs):
         from apps.core.constants.model_registry import MODEL_REGISTRY
         # Use registry keys — these are the canonical names used in URLs and wcapi
@@ -1617,37 +1461,6 @@ class SearchPresetListView(APIView):
     http_method_names = ["get", "options", "head"]
 
 
-    @extend_schema(
-        operation_id="search_preset_list",
-        summary="List saved search presets",
-        description=(
-            "Returns saved search presets for a model (Report purpose search_stored). "
-            "Non-admin users see role-matching and global presets; admins see all."
-        ),
-        parameters=[
-            OpenApiParameter(
-                name="model_name",
-                type=str,
-                required=True,
-                location=OpenApiParameter.QUERY,
-                description="Canonical model key (for example: customer, item, invoice)",
-            ),
-        ],
-        responses={
-            200: inline_serializer(
-                name="SearchPresetListResponse",
-                fields={
-                    "results": serializers.ListField(child=serializers.JSONField()),
-                    "count": serializers.IntegerField(),
-                    "model_name": serializers.CharField(),
-                },
-            ),
-            400: inline_serializer(
-                name="SearchPresetListErrorResponse",
-                fields={"detail": serializers.CharField()},
-            ),
-        },
-    )
     def get(self, request, **kwargs):
         model_key = (request.query_params.get("model_name") or "").strip().lower()
         if not model_key:
@@ -1720,38 +1533,6 @@ class ModelDetailView(APIView):
 
     http_method_names = ["get", "options", "head"]
 
-    @extend_schema(
-        operation_id="model_detail",
-        summary="Get model details",
-        description="Retrieve model metadata including field definitions.",
-        parameters=[
-            OpenApiParameter(
-                name="model_name",
-                type=str,
-                required=True,
-                location=OpenApiParameter.QUERY,
-                description="Model key to get details for",
-            ),
-        ],
-        responses={
-            200: inline_serializer(
-                name="ModelDetailResponse",
-                fields={
-                    "model": inline_serializer(
-                        name="ModelInfo",
-                        fields={
-                            "model_name": serializers.CharField(),
-                            "fields": serializers.ListField(child=serializers.JSONField()),
-                        },
-                    ),
-                },
-            ),
-            400: inline_serializer(
-                name="ErrorResponse",
-                fields={"detail": serializers.CharField()},
-            ),
-        },
-    )
     def get(self, request, **kwargs):
         from apps.core.utils.registry import resolve
         model_key = request.query_params.get("model_name")

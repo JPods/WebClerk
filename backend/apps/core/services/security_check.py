@@ -44,7 +44,6 @@ SCANNER_TIMEOUT = 180
 #: gains a permission is the tidy-up; a stale name here does no harm. Plain Django function views
 #: have no permission classes and are not seen by this check.
 KNOWN_PUBLIC = (
-    'admin/swagger/',
     'wcapi/<str:model_name>/',
     'wcapi/<str:model_name>/<int:record_id>/',
     'wcapi/<str:model_name>/<int:record_id>/<str:command>/',
@@ -64,13 +63,10 @@ KNOWN_PUBLIC = (
     'wcapi/login/',
     'wcapi/logout/',
     'wcapi/me/',
-    'wcapi/redoc/',
     'wcapi/register/',
     # A forgotten password: emails a link, answers the same to every address (invitation.py).
     'wcapi/reset/',
-    'wcapi/schema/',
     'wcapi/signup/',
-    'wcapi/swagger/',
     'wcapi/sync/bundle/<str:bundle_uuid>/status/',
     'wcapi/sync/bundle/callback/',
     'wcapi/sync/form-library/',
@@ -258,6 +254,58 @@ def check_doors(routes: Optional[list] = None, known: tuple = KNOWN_PUBLIC) -> l
                     'Look at each view; give it a permission, or name it in security_check.KNOWN_PUBLIC with the reason.')]
 
 
+def check_door_list(rows: Optional[list] = None, door_list: Optional[tuple] = None) -> list:
+    """No other doors (Bill, 2026-12-02). Three findings, each high:
+    a route outside the named doors; a route a package opened; a plain view nobody looked at."""
+    from apps.core.services import doors
+    rows = doors.census() if rows is None else rows
+    door_list = doors.doors() if door_list is None else door_list
+    out = []
+
+    def shown(items):
+        items = sorted(set(items))
+        return ', '.join(items[:8]) + (f' and {len(items) - 8} more' if len(items) > 8 else '')
+
+    outside = [r['route'] for r in rows if not doors.route_door(r['route'], door_list)]
+    if outside:
+        out.append(finding('route_outside_doors', 'high',
+                           f'{len(set(outside))} route(s) are registered outside the named doors: {shown(outside)}.',
+                           'Remove the route, or name its prefix in apps/core/services/doors.DOORS with the reason.'))
+    foreign = [f"{r['route']} ({r['view']})" for r in rows if not r['own'] and r['view'] not in doors.WIRED_VIEWS]
+    if foreign:
+        out.append(finding('package_opened_door', 'high',
+                           f'{len(set(foreign))} route(s) are answered by a package, not by WebClerk: {shown(foreign)}.',
+                           'Remove the package or its routes. If WebClerk wires the view on purpose, name it in doors.WIRED_VIEWS.'))
+    unseen = [r['route'] for r in rows if r['own'] and r['function'] and r['route'] not in doors.FUNCTION_DOORS]
+    if unseen:
+        out.append(finding('unlisted_function_view', 'high',
+                           f'{len(set(unseen))} plain view(s) are not on the looked-at list: {shown(unseen)}.',
+                           'Read the view: who may call it and what it returns. Then name it in doors.FUNCTION_DOORS.'))
+    return out
+
+
+def check_env_files(folder: Optional[Path] = None) -> list:
+    """.env holds the database password, SECRET_KEY and the agent logins. It is for its owner
+    only, and a copy of it is the same secret in a second place (Andi, 2026-12-02)."""
+    import stat
+    folder = _backend_dir() if folder is None else folder
+    out, loose, spare = [], [], []
+    for path in sorted(folder.glob('.env*')):
+        if not path.is_file() or path.name in ('.env.template', '.env.example'):
+            continue
+        if stat.S_IMODE(path.stat().st_mode) & 0o077:
+            loose.append(path.name)
+        if re.search(r'\.(bak|old|orig|save|before|copy)|~$', path.name[4:], re.IGNORECASE):
+            spare.append(path.name)
+    if loose:
+        out.append(finding('env_readable', 'high', f'{len(loose)} env file(s) can be read by other accounts on this machine: {", ".join(loose)}.',
+                           'chmod 600 each file.'))
+    if spare:
+        out.append(finding('env_spare_copy', 'medium', f'{len(spare)} spare cop(ies) of the env file sit beside it: {", ".join(spare)}.',
+                           'Delete them. Edit .env in place; a copy is the same secret in a second place.'))
+    return out
+
+
 # ── the result ───────────────────────────────────────────────────────────
 
 SECTIONS = ('packages', 'platform', 'doors', 'advisory')
@@ -273,9 +321,9 @@ def run(sections: tuple = SECTIONS, scan: bool = True) -> dict:
         if scan:
             findings += scan_python() + scan_javascript()
     if 'platform' in sections:
-        findings += check_platform()
+        findings += check_platform() + check_env_files()
     if 'doors' in sections:
-        findings += check_doors()
+        findings += check_doors() + check_door_list()
     if 'advisory' in sections:
         from apps.core.services import security_advisory
         findings += security_advisory.check()

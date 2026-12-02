@@ -15,7 +15,6 @@ from apps.products.models.serial import Serial
 from apps.products.models.item import Item
 from apps.products.services.serial import serial_ops as svc
 from common.api_responses import api_response
-from drf_spectacular.utils import extend_schema, OpenApiParameter, inline_serializer
 from rest_framework import serializers
 
 
@@ -23,12 +22,6 @@ class SerialListByItemView(APIView):
     """List all serials for an item, optionally filtered by status."""
     permission_classes = [IsOperations]
 
-    @extend_schema(
-        operation_id="products_serial_list_by_item",
-        parameters=[
-            OpenApiParameter(name='status', description='Filter by status (available, issued, etc.)', required=False, type=str),
-        ],
-    )
     def get(self, request, item_id: int):
         get_object_or_404(Item, pk=item_id)
         status_filter = request.query_params.get('status')
@@ -46,7 +39,6 @@ class SerialReceiveView(APIView):
     """Receive a serialized unit on a PO."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_serial_receive")
     def post(self, request, item_id: int):
         from apps.core.services.door import Actor, Refused
         from apps.products.services.serial.serial_receive import receive_unit
@@ -88,7 +80,6 @@ class SerialIssueView(APIView):
     """serial~issue: a thin caller of the door command (services/serial/serial_commands.py)."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_serial_issue")
     def post(self, request, serial_id: int):
         d = request.data
         result, refused = _door(request, 'issue', serial_id, {k: d[k] for k in
@@ -100,7 +91,6 @@ class SerialReturnView(APIView):
     """serial~return: a thin caller of the door command. The unit waits, returned, for inspection."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_serial_return")
     def post(self, request, serial_id: int):
         d = request.data
         result, refused = _door(request, 'return', serial_id,
@@ -112,7 +102,6 @@ class SerialReferenceView(APIView):
     """Attach a customer-owned serial to a document without formal receive."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_serial_reference")
     def post(self, request, item_id: int):
         get_object_or_404(Item, pk=item_id)
         d = request.data
@@ -132,7 +121,6 @@ class SerialHistoryView(APIView):
     """Full event history for a serial unit."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_serial_history")
     def get(self, request, serial_id: int):
         get_object_or_404(Serial, pk=serial_id)
         data = svc.get_history(serial_id)
@@ -143,14 +131,6 @@ class SerialSearchView(APIView):
     """Search serials by serial number, customer, or vendor."""
     permission_classes = [IsOperations]
 
-    @extend_schema(
-        operation_id="products_serial_search",
-        parameters=[
-            OpenApiParameter(name='serial', description='Serial number search', required=False, type=str),
-            OpenApiParameter(name='customer_id', description='Customer ID', required=False, type=int),
-            OpenApiParameter(name='vendor_id', description='Vendor ID', required=False, type=int),
-        ],
-    )
     def get(self, request):
         serial_num = request.query_params.get('serial')
         customer_id = request.query_params.get('customer_id')
@@ -177,13 +157,6 @@ class SerialWarrantyView(APIView):
     """Find serials with warranty expiring or expired."""
     permission_classes = [IsOperations]
 
-    @extend_schema(
-        operation_id="products_serial_warranty",
-        parameters=[
-            OpenApiParameter(name='days_ahead', description='Days ahead to check (default 30)', required=False, type=int),
-            OpenApiParameter(name='expired', description='Show expired instead of expiring', required=False, type=bool),
-        ],
-    )
     def get(self, request):
         expired = request.query_params.get('expired', '').lower() == 'true'
         if expired:
@@ -203,7 +176,6 @@ class SerialStatusChangeView(APIView):
     """Generic status change with audit logging."""
     permission_classes = [IsOperations]
 
-    @extend_schema(operation_id="products_serial_status_change")
     def post(self, request, serial_id: int):
         get_object_or_404(Serial, pk=serial_id)
         d = request.data

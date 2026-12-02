@@ -34,7 +34,6 @@ import re
 from django.forms.models import model_to_dict
 import logging
 from rest_framework import serializers
-from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiExample
 from typing import Type, cast, List, Dict, Any
 from common.refs.links import ensure_bidirectional
 from apps.core.models import Contact
@@ -193,105 +192,6 @@ class SaveWcapiView(APIView):
 
 
     #This is documentation and not executed code
-    @extend_schema(
-        operation_id="wcapi_save_create_update",
-        summary="Insert/Update/Delete any model records",
-        request=inline_serializer(
-            name="WcapiSaveRequest",
-            fields={
-                'model_name': serializers.CharField(),
-                'id': serializers.IntegerField(required=False),
-                'version': serializers.IntegerField(required=False),
-                # arbitrary model fields accepted; unknown fields may be captured into prefs.userdefined
-            }
-        ),
-        responses={
-            200: inline_serializer(
-                name="WcapiSaveEnvelope",
-                fields={
-                    'status': serializers.CharField(),
-                    'error': serializers.JSONField(required=False, allow_null=True),
-                    'code': serializers.IntegerField(),
-                    'message': serializers.CharField(allow_blank=True),
-                    'data': inline_serializer(
-                        name="WcapiSaveResponse",
-                        fields={
-                            'id': serializers.IntegerField(),
-                            'model_name': serializers.CharField(),
-                            'version': serializers.IntegerField(required=False, allow_null=True),
-                            'record': serializers.DictField(),
-                            'messages': serializers.ListField(child=serializers.CharField(), required=False),
-                        }
-                    ),
-                }
-            ),
-            400: inline_serializer(name='WcapiSaveError', fields={'detail': serializers.CharField(required=False)}),
-            401: inline_serializer(name='WcapiSaveAuthError', fields={'detail': serializers.CharField(required=False)}),
-            412: inline_serializer(name='WcapiSaveVersionConflict', fields={'detail': serializers.CharField(required=False)}),
-        },
-        examples=[
-            OpenApiExample(
-                name="UpdateContact",
-                description="Update existing contact id=1 using new mode/value structure",
-                value={
-                    "model_name": "contact",
-                    "id": 1,
-                    "name_first": {"mode": "update", "value": "fred"},
-                    "user1": {"mode": "update", "value": "test of undefined"}
-                },
-                request_only=True,
-            ),
-            OpenApiExample(
-                name="InsertContact",
-                description="Create new contact without id",
-                value={
-                    "model_name": "contact",
-                    "name_first": {"mode": "insert", "value": "john"},
-                    "email": {"mode": "insert", "value": "john@example.com"}
-                },
-                request_only=True,
-            ),
-            OpenApiExample(
-                name="DeleteField",
-                description="Delete a field from existing record",
-                value={
-                    "model_name": "contact",
-                    "id": 1,
-                    "obsolete_field": {"mode": "delete"}
-                },
-                request_only=True,
-            ),
-            OpenApiExample(
-                name="NestedUpdate",
-                description="Update nested properties using dot notation",
-                value={
-                    "model_name": "action", 
-                    "id": 107,
-                    "comments.notes": {"mode": "update", "value": "new notes"}
-                },
-                request_only=True,
-            ),
-            OpenApiExample(
-                name="SaveResponse",
-                description="Response after save (update or create)",
-                value={
-                    "status": "success",
-                    "error": None,
-                    "code": 200,
-                    "message": "",
-                    "data": {
-                        "id": 1,
-                        "model_name": "contact",
-                        "version": 2,
-                        "record": {"id": 1, "name_first": "fred", "role": "user"},
-                        "messages": []
-                    }
-                },
-                response_only=True,
-            ),
-        ],
-        description="Create or update a record by model_name using universal field operations. Each field must specify a mode ('update', 'insert', 'delete') with optional value. If id is provided, updates that record; otherwise creates a new record. Returns JSON envelope with saved record and messages."
-    )
 
     def save(self, request, model_name: str, record_id=None):
         """POST /wcapi/<model>/ creates; PUT or PATCH /wcapi/<model>/<id>/ updates.

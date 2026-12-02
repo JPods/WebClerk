@@ -127,9 +127,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt.token_blacklist',   # logout revokes refresh tokens (audit M11)
     # 'rest_framework_simplejwt.token_blacklist',  # Removed — we don't blacklist tokens (see cookie_token_refresh.py)
     'django_filters',
-    'drf_spectacular',
     # 'explorer',  # TODO: install in lib/python3.13 env
-    'drf_spectacular_sidecar',
 ]
 
 # NOTE: do not set MIGRATION_MODULES to None for auth/contenttypes/admin/sessions.
@@ -144,6 +142,7 @@ INSTALLED_APPS = [
 # have to run. A slower test database beats a suite nobody can execute.
 
 MIDDLEWARE = [
+    'common.middleware.DoorListMiddleware',                     # a path that is not a named door gets an empty 404
     "apps.core.utils.middleware.JSONOnlyMiddleware",
     'corsheaders.middleware.CorsMiddleware',
     'common.middleware.EnsureRenderedMiddleware',
@@ -336,7 +335,6 @@ REST_FRAMEWORK = {
         "inquiry": "5/hour",         # public inquiry: emails sent, per IP
         "inquiry_form": "30/hour",   # public inquiry: link check + submit, per IP
     },
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 # webClerk3/readmes/topics/architecture/django-improvements.md
 from datetime import timedelta
@@ -356,37 +354,6 @@ SIMPLE_JWT = {
 }
 
 # Spectacular (OpenAPI) Configuration
-SPECTACULAR_SETTINGS = {
-    # === Basic metadata ===
-    'TITLE': 'WebClerk3 API',
-    'DESCRIPTION': 'REST API for WebClerk3',
-    'VERSION': '1.0.0',
-    'OPENAPI_VERSION': '3.0.3',
-    'SERVE_INCLUDE_SCHEMA': False,
-    'SERVE_URLCONF': 'webclerk3_api.urls',
-    'SWAGGER_UI_DIST': 'SIDECAR',
-    'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
-
-    # === Generation hooks ===
-    # 'PREPROCESSING_HOOKS': ['common.schema_hooks.whitelist_preprocessor'],
-    'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
-
-    # === Authentication (global) ===
-    'SECURITY': [{'BearerAuth': []}, {'CookieAuth': []}],
-    'COMPONENTS': {
-        'securitySchemes': {
-            'BearerAuth': {
-                'type': 'http',
-                'scheme': 'bearer',
-                'bearerFormat': 'JWT',
-                'description': (
-                    'JWT authorization header using the Bearer scheme.\n\n'
-                    'Example: `Authorization: Bearer <your-jwt-token>`'
-                ),
-            }
-        },
-    },
-}
 CSP_DEFAULT_SRC = ("'self'", "cdn.jsdelivr.net")
 CSP_SCRIPT_SRC  = ("'self'", "cdn.jsdelivr.net")
 CSP_STYLE_SRC   = ("'self'", "'unsafe-inline'", "cdn.jsdelivr.net")
@@ -517,10 +484,13 @@ LOGGING = {
 # You can extend these in environment-specific settings or override in local settings.
 API_JSON_DEFAULT = True
 HTML_EXEMPT_PATH_PREFIXES = (
-    '/admin/', '/admin-django/', '/static/', '/media/', '/api/swagger/', '/api/schema/','/api/redoc/',
+    '/admin/', '/static/', '/media/',
 )
 # Read-only demo mode — blocks ALL writes, disables admin
 READ_ONLY_MODE = config('READ_ONLY_MODE', default=False, cast=bool)
+# Django admin is a door set of its own (455 of 621 routes on 2026-12-02). Its routes exist only
+# when the owner switches them on in .env (Bill, 2026-12-02: off unless switched on).
+ADMIN_ENABLED = config('ADMIN_ENABLED', default=False, cast=bool) and not READ_ONLY_MODE
 
 # Check balance after every cash and inventory Pending and append the result to
 # logs/balance-events.jsonl (apps/core/services/balance_checker.py). On while testing.

@@ -1,0 +1,23 @@
+# fail2ban jail for a WebClerk host. Bans an address that keeps asking for scanner paths.
+# Install:
+#   sudo cp filter-nginx-scanner.conf /etc/fail2ban/filter.d/nginx-scanner.conf
+#   sudo cp action-nginx-geo.conf     /etc/fail2ban/action.d/nginx-geo.conf
+#   sudo cp jail-webclerk.local       /etc/fail2ban/jail.local
+#   sudo touch /etc/nginx/f2b-banned.conf && sudo systemctl restart fail2ban
+# Check the filter against your own log before trusting it:
+#   sudo fail2ban-regex /var/log/nginx/access.log /etc/fail2ban/filter.d/nginx-scanner.conf
+[DEFAULT]
+# Never ban this machine or your own network. Add your office's public address.
+ignoreip = 127.0.0.1/8 ::1
+
+[nginx-scanner]
+enabled  = true
+filter   = nginx-scanner
+action   = nginx-geo
+logpath  = /var/log/nginx/access.log
+backend  = auto
+maxretry = 3
+findtime = 10m
+bantime  = 24h
+bantime.increment = true
+bantime.maxtime   = 30d

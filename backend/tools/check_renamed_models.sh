@@ -78,7 +78,6 @@ scan() {
         | grep -v 'db_table' \
         | grep -v 'full_location' \
         | grep -v '_compute_display_location' \
-        | grep -v 'OpenApiParameter' \
         | grep -v 'location\.state' \
         | grep -v 'location\.pathname' \
         | grep -v 'location\.href' \

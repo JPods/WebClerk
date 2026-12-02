@@ -15,6 +15,7 @@ Shared helpers are in ``common.middleware.helpers``.
 """
 
 from common.middleware.actor import ActorMiddleware
+from common.middleware.door_list import DoorListMiddleware
 from common.middleware.logging import RequestLogMiddleware
 from common.middleware.envelope import AutoEnvelopeMiddleware
 from common.middleware.exceptions import ExceptionAsJsonMiddleware
@@ -28,6 +29,7 @@ from common.middleware.helpers import ENVELOPE_SKIPS  # noqa: F401 – used by t
 
 __all__ = [
     "ActorMiddleware",
+    "DoorListMiddleware",
     "RequestLogMiddleware",
     "AutoEnvelopeMiddleware",
     "ExceptionAsJsonMiddleware",

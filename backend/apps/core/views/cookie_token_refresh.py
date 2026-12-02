@@ -13,7 +13,6 @@ from rest_framework.authentication import BaseAuthentication
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
-from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers
 
 from common.api_responses import api_response
@@ -25,25 +24,6 @@ from apps.core.views.token_cookie import (
 
 
 @method_decorator(csrf_exempt, name="dispatch")
-@extend_schema(
-    summary="Refresh Access Token (Cookie)",
-    description=(
-        "Reads the refresh token from an httpOnly cookie, validates it, "
-        "issues a new access token (and rotated refresh cookie). "
-        "No request body is required — the cookie is sent automatically by the browser."
-    ),
-    request=None,
-    responses={
-        200: inline_serializer(
-            name="TokenRefreshResponse",
-            fields={"access": serializers.CharField()},
-        ),
-        401: inline_serializer(
-            name="TokenRefreshError",
-            fields={"message": serializers.CharField()},
-        ),
-    },
-)
 class CookieTokenRefreshView(APIView):
     """Token refresh endpoint that reads the refresh token from a cookie."""
 
