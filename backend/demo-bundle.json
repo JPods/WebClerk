@@ -95655,7 +95655,7 @@
         "address_id": 5335,
         "phone_id": 7456,
         "domain_id": 8544,
-        "company": "Riverside Supplies 80",
+        "company": "Lakeshore Supplies",
         "title": "",
         "department": "",
         "is_employee": false,
@@ -97665,7 +97665,7 @@
         "address_id": 4725,
         "phone_id": 6871,
         "domain_id": 7934,
-        "company": "Riverside Supplies 80",
+        "company": "Lakeshore Supplies",
         "title": "",
         "department": "",
         "is_employee": false,
@@ -98508,7 +98508,7 @@
         "address_id": 2808,
         "phone_id": 5023,
         "domain_id": 6016,
-        "company": "Riverside Supplies 80",
+        "company": "Lakeshore Supplies",
         "title": "",
         "department": "",
         "is_employee": false,
@@ -98826,7 +98826,7 @@
         "address_id": 4605,
         "phone_id": 6752,
         "domain_id": 7813,
-        "company": "Riverside Supplies 60",
+        "company": "Hillcrest Supplies",
         "title": "Classmate — \"Israelson, Gordon\"",
         "department": "30433-1972",
         "is_employee": false,
@@ -99950,7 +99950,7 @@
         "address_id": 3945,
         "phone_id": 6123,
         "domain_id": 7153,
-        "company": "Riverside Supplies 82",
+        "company": "Harborview Supplies",
         "title": "",
         "department": "",
         "is_employee": false,
@@ -100748,7 +100748,7 @@
         "address_id": 7087,
         "phone_id": 3081,
         "domain_id": 10297,
-        "company": "Riverside Supplies 82",
+        "company": "Harborview Supplies",
         "title": "Sales Director",
         "department": "Sales",
         "is_employee": false,
@@ -101376,7 +101376,7 @@
         "address_id": 5817,
         "phone_id": 7907,
         "domain_id": 9026,
-        "company": "Riverside Supplies 51",
+        "company": "Riverside",
         "title": "Homeowner",
         "department": "",
         "is_employee": false,
@@ -102550,7 +102550,7 @@
         "address_id": 7113,
         "phone_id": 3066,
         "domain_id": 10323,
-        "company": "Riverside Supplies 80",
+        "company": "Lakeshore Supplies",
         "title": "Homeowner",
         "department": "",
         "is_employee": false,
@@ -102830,7 +102830,7 @@
         "address_id": 2818,
         "phone_id": 5033,
         "domain_id": 6026,
-        "company": "Riverside Supplies 82",
+        "company": "Harborview Supplies",
         "title": "Network Validator",
         "department": "",
         "is_employee": false,
@@ -103547,7 +103547,7 @@
         "address_id": 1634,
         "phone_id": 3852,
         "domain_id": 4842,
-        "company": "Riverside Supplies 80",
+        "company": "Lakeshore Supplies",
         "title": "",
         "department": "",
         "is_employee": false,
@@ -103949,7 +103949,7 @@
         "address_id": 1925,
         "phone_id": 4143,
         "domain_id": 5133,
-        "company": "Riverside Supplies 82",
+        "company": "Harborview Supplies",
         "title": "Buyer — Riverside Sports",
         "department": "",
         "is_employee": false,
@@ -140359,7 +140359,7 @@
           }
         },
         "org_type": "customer",
-        "display_name": "Riverside Supplies 80",
+        "display_name": "Lakeshore Supplies",
         "contact_id": 10698,
         "attention": "Pat Mitchell",
         "address_id": 1229,
@@ -140372,21 +140372,21 @@
         "contacts": [],
         "addresses": {
           "prime": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Drew Burke",
             "contact_id": 10698,
             "full_address": "42 Elm Way, Portland, OR 97201",
             "instructions": ""
           },
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -143452,7 +143452,7 @@
           }
         },
         "org_type": "customer",
-        "display_name": "Riverside Supplies 82",
+        "display_name": "Harborview Supplies",
         "contact_id": 10633,
         "attention": "Lisa Wang",
         "address_id": 1231,
@@ -143465,21 +143465,21 @@
         "contacts": {},
         "addresses": {
           "prime": {
-            "company": "Riverside Supplies 82",
+            "company": "Harborview Supplies",
             "attention": "Skyler Shaw",
             "contact_id": 10633,
             "full_address": "222 Cedar Blvd, Portland, OR 97201",
             "instructions": ""
           },
           "bill_to": {
-            "company": "Riverside Supplies 82",
+            "company": "Harborview Supplies",
             "attention": "Dana Zimmerman",
             "contact_id": 2788,
             "full_address": "321 Pine Ln, Austin, TX 78701",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 82",
+            "company": "Harborview Supplies",
             "attention": "Robin Harris",
             "contact_id": 6778,
             "full_address": "777 Lake Shore Dr, Springfield, IL 62701",
@@ -145492,7 +145492,7 @@
           "dt_last": {}
         },
         "org_type": "customer",
-        "display_name": "Riverside Supplies 60",
+        "display_name": "Hillcrest Supplies",
         "contact_id": null,
         "attention": null,
         "address_id": null,
@@ -145505,21 +145505,21 @@
         "contacts": [],
         "addresses": {
           "prime": {
-            "company": "Riverside Supplies 60",
+            "company": "Hillcrest Supplies",
             "attention": "Bill James",
             "contact_id": 8,
             "full_address": "100 Main St, Tulsa, OK, 74135",
             "instructions": ""
           },
           "bill_to": {
-            "company": "Riverside Supplies 60",
+            "company": "Hillcrest Supplies",
             "attention": "Kim Lambert",
             "contact_id": 6823,
             "full_address": "222 Maple Ln, Denver, CO 80201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 60",
+            "company": "Hillcrest Supplies",
             "attention": "Skyler Quinn",
             "contact_id": 2655,
             "full_address": "321 Pine Ln, Boise, ID 83701",
@@ -146697,7 +146697,7 @@
           "dt_last": {}
         },
         "org_type": "customer",
-        "display_name": "Riverside Supplies 51",
+        "display_name": "Riverside",
         "contact_id": null,
         "attention": null,
         "address_id": null,
@@ -146710,21 +146710,21 @@
         "contacts": [],
         "addresses": {
           "prime": {
-            "company": "Riverside Supplies 51",
+            "company": "Riverside",
             "attention": "Jesse Lambert",
             "contact_id": 322,
             "full_address": "321 Pine Ln, Portland, OR 97201",
             "instructions": ""
           },
           "bill_to": {
-            "company": "Riverside Supplies 51",
+            "company": "Riverside",
             "attention": "Blake Zimmerman",
             "contact_id": 3408,
             "full_address": "777 Lake Shore Dr, Springfield, IL 62701",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 51",
+            "company": "Riverside",
             "attention": "Kelly Tucker",
             "contact_id": 4415,
             "full_address": "333 Broadway, Raleigh, NC 27601",
@@ -181812,14 +181812,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -183491,14 +183491,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -185197,14 +185197,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -186897,14 +186897,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -188603,14 +188603,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -191491,14 +191491,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 60",
+            "company": "Hillcrest Supplies",
             "attention": "Kim Lambert",
             "contact_id": 6823,
             "full_address": "222 Maple Ln, Denver, CO 80201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 60",
+            "company": "Hillcrest Supplies",
             "attention": "Skyler Quinn",
             "contact_id": 2655,
             "full_address": "321 Pine Ln, Boise, ID 83701",
@@ -240572,14 +240572,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -241054,14 +241054,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -241756,14 +241756,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -266263,14 +266263,14 @@
         },
         "addresses": {
           "bill_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Leslie Shaw",
             "contact_id": 3057,
             "full_address": "789 Industrial Blvd, Charlotte, NC 28201",
             "instructions": ""
           },
           "ship_to": {
-            "company": "Riverside Supplies 80",
+            "company": "Lakeshore Supplies",
             "attention": "Reese Ellis",
             "contact_id": 8214,
             "full_address": "222 Maple Ln, Denver, CO 80201",
@@ -298520,7 +298520,7 @@
         "company": {
           "id": 5607,
           "ida": "cust-diamond-pro-equipmen",
-          "name": "Riverside Supplies 82",
+          "name": "Harborview Supplies",
           "is_individual": false
         },
         "addresses": {
