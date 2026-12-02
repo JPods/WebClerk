@@ -21,6 +21,14 @@ made the ordinary way and carries the Action and the serial in refs.links (the s
 so everything done for one unit totals from the serial and from the Action. Nothing here makes
 those documents.
 
+Each event is also one entry in the Action's comments.public (Bill, 2026-12-01: "As events take
+place, they are recorded in the action record.comments.public. This is appended to, not
+edited"): that is what the customer and the person the unit is placed with read. What staff note
+stays in comments.process and config.serial.
+
+serial~claim is also the assignee's: the person a unit is placed with opens a claim on their own
+unit from their account. Every other command here is staff's.
+
 One open Action per unit. serial~claim on a unit that already has one is refused and names it.
 The Action links the serial, its customer, its contact (the person the customer placed the unit
 with) and its invoice. It is assigned to the employee who opened it and, when named, a contact
@@ -37,6 +45,10 @@ PURPOSE_LABELS = {CLAIM: 'Warranty claim on a serialized unit', SERVICE: 'Servic
 #: A claim is opened on a unit a customer holds.
 CLAIMABLE = ('issued', 'referenced')
 OUTCOMES = {'to_customer': 'issued', 'to_stock': 'available', 'scrapped': 'scrapped'}
+#: What the customer and the assignee read when the unit's outcome is stated.
+PUBLIC_OUTCOME = {'to_customer': 'Resolved. The unit is back with the customer.',
+                  'to_stock': 'Resolved. The unit was taken back.',
+                  'scrapped': 'Resolved. The unit was taken out of use.'}
 CLOSED = ('complete', 'canceled')
 
 
@@ -132,6 +144,11 @@ def _link_serial_to(serial, action) -> None:
     serial.refs = refs
 
 
+def _public(action, text: str, actor) -> None:
+    from apps.core.services.action_comment import add_public
+    add_public(action, text, user=getattr(actor, 'user', None), source='serial')
+
+
 def _actions_on(serial, purposes=(CLAIM, SERVICE)):
     from apps.core.models.action import Action
     return [a for a in Action.objects.filter(purpose__in=purposes).exclude(status__in=CLOSED).order_by('pk')
@@ -144,8 +161,15 @@ def claim(ctx) -> Dict[str, Any]:
     {notes?}. The unit must be with a customer (issued or referenced). Out of warranty the claim
     still opens, marked chargeable. The serial goes to 'warranty'.
     """
+    from apps.core.services import access
     from apps.core.services.door import Refused
     serial = ctx.obj
+    by_assignee = access.is_portal(ctx.actor)
+    if by_assignee:
+        # Admitted past the role gate, so the command checks the unit is placed with them.
+        from apps.core.services.record_serialize import visible_queryset
+        if ctx.actor.role != 'assignee' or not visible_queryset('serial', actor=ctx.actor)[1].filter(pk=serial.pk).exists():
+            raise Refused(404, 'not_found', 'Record not found', 'Record not found')
     have = next(iter(_actions_on(serial)), None)
     if have is not None:
         raise Refused(409, 'action_open',
@@ -156,14 +180,18 @@ def claim(ctx) -> Dict[str, Any]:
                       f'A claim is opened on a unit a customer holds; this one is {serial.status}.',
                       {'status': serial.status})
     covered = in_warranty(serial)
-    notes = (ctx.data or {}).get('notes', '')
+    notes = str((ctx.data or {}).get('notes') or '')
+    if by_assignee:
+        notes = notes.strip()[:900]   # their words go into one public entry
     before = serial.status
     action = _open_action(
         ctx.actor, serial, CLAIM, f'Warranty claim: {serial.serial_ida}',
         ('In warranty.' if covered else 'Out of warranty: chargeable.') + (f' {notes}' if notes else ''),
         _links(serial), {'serial_id': serial.pk, 'in_warranty': covered, 'chargeable': not covered,
                          'warranty_end': (serial.warranty or {}).get('dt_end')}, verb='claim',
-        customer_contact_id=(ctx.data or {}).get('customer_contact_id'))
+        customer_contact_id=None if by_assignee else (ctx.data or {}).get('customer_contact_id'))
+    # The claimant's own words are public; what staff note when they open a claim is not.
+    _public(action, 'Claim opened.' + (f' {notes}' if notes and by_assignee else ''), ctx.actor)
     serial.status = 'warranty'
     serial.save()
     serial.log_action('Warranty claim opened', doc_type='action', doc_id=action.pk, notes=notes,
@@ -200,6 +228,7 @@ def service(ctx) -> Dict[str, Any]:
         append_comment(action, 'process', 'Unit in service.' + (f' {notes}' if notes else ''),
                        user=getattr(ctx.actor, 'user', None), source='serial~service')
         Action.objects.filter(pk=action.pk).update(comments=action.comments)
+    _public(action, 'The unit is in service.', ctx.actor)
     # On the board the unit's Action is in work.
     Action.objects.filter(pk=action.pk).update(kanban_column='InProcess')
     serial.status = 'in_service'
@@ -235,6 +264,7 @@ def resolve(ctx) -> Dict[str, Any]:
     closed = []
     for action in _actions_on(serial):
         _record_facts(action, {'outcome': outcome, 'resolved_by': _who(ctx.actor)})
+        _public(action, PUBLIC_OUTCOME[outcome], ctx.actor)
         save_record(_on_behalf(ctx.actor, 'resolve'), {'status': 'complete', 'kanban_column': 'Complete'},
                     model_key='action', record_id=action.pk)
         closed.append(action.pk)
@@ -243,6 +273,6 @@ def resolve(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('serial', 'claim', claim)
+    register_command('serial', 'claim', claim, admit=lambda actor: actor.role == 'assignee')
     register_command('serial', 'service', service)
     register_command('serial', 'resolve', resolve)

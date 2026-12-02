@@ -1293,7 +1293,8 @@ const KanbanBoardPage: React.FC = () => {
       }
 
       console.log("fetchActions - items count:", Array.isArray(items) ? items.length : 0);
-      items = items.filter((item: any) => String(item.status).toLowerCase() !== "on hold");
+      // An on-hold Action stays on the board in its column (Bill, 2026-12-01): on-hold is a status,
+      // not a place. The filter that stood here compared against "on hold", which no status is.
 
       // Backend now filters by contact_id, so no client-side filtering needed
       if (items.length === 0) {

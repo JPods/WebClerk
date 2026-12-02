@@ -20,7 +20,7 @@ def assign_serial_on_ship(
     invoice_id: int = None,
     invoice_line_id: int = None,
     warranty_months: int = 12,
-    activation_days: int = None,
+    shelf_life_days: int = None,
 ) -> Dict:
     """Assign a serial to a customer when shipping on an invoice. Starts the warranty clock.
 
@@ -31,8 +31,8 @@ def assign_serial_on_ship(
         if warranty_months:
             # Twelve months is a year: 365 days, not 12 x 30 = 360 (found 2026-11-30).
             serial.warranty = {**(serial.warranty or {}), 'days': round(warranty_months * 365 / 12)}
-        if activation_days is not None:
-            serial.warranty = {**(serial.warranty or {}), 'activation_days': int(activation_days)}
+        if shelf_life_days is not None:
+            serial.warranty = {**(serial.warranty or {}), 'shelf_life': {'days': int(shelf_life_days)}}
         serial.site = {'customer_id': customer_id}
         serial.issue_on_invoice(customer_id, invoice_id, sales_line_ref=invoice_line_id)
     return {

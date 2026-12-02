@@ -10,6 +10,7 @@ import { getRecords } from '../../api/wcapi';
 import { formatCurrency } from '@/utils/stringUtils';
 import { logout } from '../../api/auth';
 import CustomerConsole from '../Portal/CustomerConsole';
+import AssigneeConsole from '../Portal/AssigneeConsole';
 
 interface PortalCard {
   title: string;
@@ -244,7 +245,7 @@ const PortalDashboard: React.FC = () => {
   const roles = user?.roles || [];
 
   const portalRole = roles.find(r =>
-    ['customer', 'buyer', 'vendor', 'manufacturer', 'rep'].includes(r)
+    ['customer', 'buyer', 'vendor', 'manufacturer', 'rep', 'assignee'].includes(r)
   );
 
   return (
@@ -260,6 +261,7 @@ const PortalDashboard: React.FC = () => {
         </button>
       </div>
       {(portalRole === 'customer' || portalRole === 'buyer') && <CustomerConsole />}
+      {portalRole === 'assignee' && <AssigneeConsole />}
       {portalRole === 'vendor' || portalRole === 'manufacturer' ? <VendorDashboard /> : null}
       {portalRole === 'rep' && <RepDashboard />}
       {!portalRole && (

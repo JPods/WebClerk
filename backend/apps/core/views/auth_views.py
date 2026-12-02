@@ -399,3 +399,36 @@ class AuthRegisterView(APIView):
             data=None, message="registration completed but login failed", status_code=500,
             error={"code": "post_register_login_failed", "details": None},
         )
+
+
+class AuthAcceptView(APIView):
+    """An invited contact chooses a password (apps/core/services/invitation.py).
+
+    POST {c: contact id, t: the token from the emailed link, password}. One answer for every
+    refusal: a bad id, a spent or expired token and a contact that already has a password all
+    read the same, so the route tells a stranger nothing about who is a contact.
+    """
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: tuple[type[BaseAuthentication], ...] = ()
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        from apps.core.services import invitation
+        body = request.data if isinstance(request.data, dict) else {}
+        password = (body.get("password") or "").strip()
+        if not password:
+            return api_response(data=None, message="password is required", status_code=400)
+        try:
+            contact = invitation.accept(body.get("c"), str(body.get("t") or ""), password)
+        except ValidationError as e:
+            return api_response(
+                data=None, message="invalid password", status_code=400,
+                error={"code": "validation_error", "details": list(e.messages)},
+            )
+        if contact is None:
+            return api_response(
+                data=None, message="This link is not valid any more. Ask for a new one.", status_code=400,
+                error={"code": "invitation_not_valid", "details": None},
+            )
+        return api_response(data={"email": contact.email}, message="password set; sign in")

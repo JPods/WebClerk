@@ -25,10 +25,11 @@ def unit():
     by = sold + timedelta(days=90)
     serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-200', status='issued',
                                    security_level=1,
-                                   warranty={'days': 365, 'activation_days': 90, 'dt_sold': sold.isoformat(),
-                                             'dt_activate_by': by.isoformat(), 'dt_start': by.isoformat(),
+                                   warranty={'days': 365, 'dt_start': by.isoformat(),
                                              'dt_end': (by + timedelta(days=365)).isoformat(),
-                                             'started_by': 'activation_period'})
+                                             'started_by': 'shelf_life',
+                                             'shelf_life': {'days': 90, 'dt_start': sold.isoformat(),
+                                                            'dt_end': by.isoformat()}})
     serial.set_sale_links(customer=customer.pk)
     serial.save()
     return serial, customer
@@ -142,10 +143,10 @@ def test_a_cash_category_kept_as_a_list_does_not_break_the_expense_account():
         assert default
 
 
-def test_a_placement_after_the_activation_period_changes_no_date(unit):
+def test_a_placement_after_the_shelf_life_changes_no_date(unit):
     serial, customer = unit
     late = dict(serial.warranty)
-    late['dt_activate_by'] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    late['shelf_life'] = {**late['shelf_life'], 'dt_end': (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}
     type(serial).objects.filter(pk=serial.pk).update(warranty=late)
     result = _assign(_client(role='customer', customer_id=customer.pk), serial, email='late@example.com').json()['data']['result']
     serial.refresh_from_db()
@@ -153,7 +154,7 @@ def test_a_placement_after_the_activation_period_changes_no_date(unit):
     assert serial.refs['links']['contact']
 
 
-def test_issue_writes_the_activation_period_and_twelve_months_is_a_year():
+def test_issue_writes_the_shelf_life_and_twelve_months_is_a_year():
     from apps.orgs.models import Customer
     from apps.products.models import Item, Serial
     customer = Customer.objects.create(company='Riverside')
@@ -163,6 +164,8 @@ def test_issue_writes_the_activation_period_and_twelve_months_is_a_year():
     assert response.status_code == 200, response.content
     serial.refresh_from_db()
     w = serial.warranty
-    sold, start, end = (datetime.fromisoformat(w[k]) for k in ('dt_sold', 'dt_start', 'dt_end'))
-    assert w['days'] == 365 and w['activation_days'] == 90 and w['started_by'] == 'activation_period'
-    assert start - sold == timedelta(days=90) and end - start == timedelta(days=365) and w['dt_activate_by'] == w['dt_start']
+    shelf = w['shelf_life']
+    sold, start, end = (datetime.fromisoformat(x) for x in (shelf['dt_start'], w['dt_start'], w['dt_end']))
+    assert w['days'] == 365 and shelf['days'] == 90 and w['started_by'] == 'shelf_life'
+    assert start - sold == timedelta(days=90) and end - start == timedelta(days=365) and shelf['dt_end'] == w['dt_start']
+    assert set(shelf) == {'days', 'dt_start', 'dt_end'}

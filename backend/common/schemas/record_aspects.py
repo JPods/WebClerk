@@ -127,11 +127,24 @@ class SerialSite(BaseModel):
     contact: str = ''
 
 
+class SerialShelfLife(BaseModel):
+    """From our sale: the time the customer has to place the unit with its own customer. The
+    warranty starts at the placement, or when the shelf life ends (Bill, 2026-12-01)."""
+    days: Optional[int] = None
+    dt_start: Optional[str] = None
+    dt_end: Optional[str] = None
+
+
 class SerialWarranty(BaseModel):
     provider: str = ''
     terms: str = ''
-    dt_start: Optional[int] = None
-    dt_end: Optional[int] = None
+    days: Optional[int] = None
+    #: ISO-8601 UTC text, as the code writes them. Typed int until 2026-12-01, which no writer matched.
+    dt_start: Optional[str] = None
+    dt_end: Optional[str] = None
+    #: What started it: 'assign' (placed in time), 'shelf_life' (the shelf life ran out), 'sale'.
+    started_by: str = ''
+    shelf_life: Optional[SerialShelfLife] = None
 
 
 class WarehouseLocation(BaseModel):

@@ -202,9 +202,10 @@ class Serial(BaseModel):
         self.save()
         self.log_action('Reserved for order', doc_type='order', doc_id=order_id)
 
-    #: Days from our sale in which the customer places the unit, when the unit names none.
+    #: The shelf life: days from our sale in which the customer places the unit, when the unit
+    #: names none (Bill, 2026-12-01: "should we call it 'shelf_life'? {days, dt_start, dt_end}").
     #: A placeholder until Bill sets the company's figure.
-    ACTIVATION_DAYS = 90
+    SHELF_LIFE_DAYS = 90
 
     def issue_on_invoice(self, customer_id, invoice_id, sales_line_ref=None, price: float = 0.0, cost: float = 0.0, discount: float = 0.0):
         """Issue (ship) on invoice."""
@@ -231,17 +232,18 @@ class Serial(BaseModel):
         warranty = self.warranty or {}
         warranty_days = warranty.get('days', 0)
         if warranty_days:
-            # A warranty period and an activation period (Bill, 2026-12-01). The customer has
-            # activation_days from our sale to place the unit with its own customer; the warranty
-            # starts at that placement (serial~assign). Not placed in time, it starts when the
-            # activation period ends. So the dates written here are the latest it can run.
+            # A warranty period and a shelf life (Bill, 2026-12-01). The shelf life runs from our
+            # sale: the time the customer has to place the unit with its own customer. The
+            # warranty starts at that placement (serial~assign). Not placed in time, it starts
+            # when the shelf life ends. So the dates written here are the latest it can run.
             from datetime import timedelta
-            activation = int(warranty.get('activation_days', self.ACTIVATION_DAYS))
-            start = now + timedelta(days=activation)
-            warranty.update(activation_days=activation, dt_sold=now.isoformat(),
-                            dt_activate_by=start.isoformat(), dt_start=start.isoformat(),
+            shelf = warranty.get('shelf_life') if isinstance(warranty.get('shelf_life'), dict) else {}
+            shelf_days = int(shelf.get('days', self.SHELF_LIFE_DAYS))
+            start = now + timedelta(days=shelf_days)
+            warranty.update(shelf_life={'days': shelf_days, 'dt_start': now.isoformat(), 'dt_end': start.isoformat()},
+                            dt_start=start.isoformat(),
                             dt_end=(start + timedelta(days=warranty_days)).isoformat(),
-                            started_by='activation_period' if activation else 'sale')
+                            started_by='shelf_life' if shelf_days else 'sale')
             self.warranty = warranty
         self.save()
         self.log_action('Issued in invoice', doc_type='invoice', doc_id=invoice_id)

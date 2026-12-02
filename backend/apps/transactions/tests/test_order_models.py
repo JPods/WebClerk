@@ -65,7 +65,7 @@ class OrderModelTest(TestCase):
             ('signoff_request', 'SignOff Request'),
             ('released', 'Released'),
             ('in_progress', 'In Progress'),
-            ('on_hold', 'On Hold'),
+            ('on_hold', 'On-hold'),
             ('consigned', 'Consigned'),
             ('deferred', 'Deferred'),
             ('complete', 'Complete'),

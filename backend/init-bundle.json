@@ -4369,7 +4369,7 @@
               "value": "canceled"
             },
             {
-              "label": "On Hold",
+              "label": "On-hold",
               "value": "on_hold"
             }
           ],
@@ -5512,7 +5512,7 @@
                 "value": "canceled"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               }
             ]
@@ -7875,11 +7875,6 @@
               "edit_scope": {}
             },
             "buyer": {
-              "edit": [
-                "description.en",
-                "description.es",
-                "priority"
-              ],
               "view": [
                 "id",
                 "ida",
@@ -7890,9 +7885,14 @@
                 "dt_completed",
                 "description.en",
                 "description.es",
-                "comments.partner.mgs",
-                "comments.partner.time",
-                "comments.partner.user"
+                "comments.public.mgs",
+                "comments.public.time",
+                "comments.public.user"
+              ],
+              "edit": [
+                "description.en",
+                "description.es",
+                "priority"
               ],
               "scope": {
                 "refs__links__customer__contains": [
@@ -7901,11 +7901,11 @@
                   }
                 ]
               },
-              "create": true,
-              "delete": false,
               "edit_scope": {
                 "contact_id": "$user.contact_id"
-              }
+              },
+              "create": true,
+              "delete": false
             },
             "vendor": {
               "edit": [
@@ -7929,11 +7929,6 @@
               }
             },
             "customer": {
-              "edit": [
-                "description.en",
-                "description.es",
-                "priority"
-              ],
               "view": [
                 "id",
                 "ida",
@@ -7944,9 +7939,14 @@
                 "dt_completed",
                 "description.en",
                 "description.es",
-                "comments.partner.mgs",
-                "comments.partner.time",
-                "comments.partner.user"
+                "comments.public.mgs",
+                "comments.public.time",
+                "comments.public.user"
+              ],
+              "edit": [
+                "description.en",
+                "description.es",
+                "priority"
               ],
               "scope": {
                 "refs__links__customer__contains": [
@@ -7955,11 +7955,11 @@
                   }
                 ]
               },
-              "create": true,
-              "delete": false,
               "edit_scope": {
                 "contact_id": "$user.contact_id"
-              }
+              },
+              "create": true,
+              "delete": false
             },
             "superuser": {
               "edit": [
@@ -8050,6 +8050,30 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "assignee": {
+              "view": [
+                "id",
+                "ida",
+                "status",
+                "dt_created",
+                "dt_completed",
+                "action.en",
+                "action.es",
+                "comments.public.mgs",
+                "comments.public.time",
+                "comments.public.user"
+              ],
+              "edit": [],
+              "scope": {
+                "refs__links__contact__contains": [
+                  {
+                    "id": "$user.contact_id"
+                  }
+                ]
+              },
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
@@ -21642,15 +21666,15 @@
               "edit_scope": {}
             },
             "buyer": {
+              "view": [
+                "@customer_view"
+              ],
               "edit": [
                 "company",
                 "department",
                 "name_first",
                 "name_last",
                 "title"
-              ],
-              "view": [
-                "@customer_view"
               ],
               "scope": {
                 "id": "$user.contact_id"
@@ -21659,15 +21683,15 @@
               "delete": false
             },
             "customer": {
+              "view": [
+                "@customer_view"
+              ],
               "edit": [
                 "company",
                 "department",
                 "name_first",
                 "name_last",
                 "title"
-              ],
-              "view": [
-                "@customer_view"
               ],
               "scope": {
                 "id": "$user.contact_id"
@@ -21746,6 +21770,20 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "assignee": {
+              "view": [
+                "id",
+                "name_first",
+                "name_last",
+                "email"
+              ],
+              "edit": [],
+              "scope": {
+                "id": "$user.contact_id"
+              },
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
@@ -22619,6 +22657,10 @@
             {
               "label": "manufacturer",
               "value": "manufacturer"
+            },
+            {
+              "label": "assignee",
+              "value": "assignee"
             },
             {
               "label": "user",
@@ -27118,6 +27160,58 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "customer": {
+              "view": [
+                "id",
+                "name",
+                "description",
+                "mime_type",
+                "size_bytes",
+                "target_model",
+                "record_id",
+                "status",
+                "dt_created",
+                "confidential",
+                "security_level"
+              ],
+              "edit": [],
+              "scope": {
+                "confidential": "public",
+                "refs__links__customer__contains": [
+                  {
+                    "id": "$user.org_ids.customer"
+                  }
+                ]
+              },
+              "create": false,
+              "delete": false
+            },
+            "buyer": {
+              "view": [
+                "id",
+                "name",
+                "description",
+                "mime_type",
+                "size_bytes",
+                "target_model",
+                "record_id",
+                "status",
+                "dt_created",
+                "confidential",
+                "security_level"
+              ],
+              "edit": [],
+              "scope": {
+                "confidential": "public",
+                "refs__links__customer__contains": [
+                  {
+                    "id": "$user.org_ids.customer"
+                  }
+                ]
+              },
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
@@ -40271,7 +40365,7 @@
                 "value": "in_progress"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               },
               {
@@ -54025,7 +54119,7 @@
                 "value": "in_progress"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               },
               {
@@ -61277,7 +61371,7 @@
               "value": "draft"
             },
             {
-              "label": "On Hold",
+              "label": "On-hold",
               "value": "on_hold"
             },
             {
@@ -63780,7 +63874,7 @@
                 "value": "in_progress"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               },
               {
@@ -67983,7 +68077,7 @@
                 "value": "in_progress"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               },
               {
@@ -78636,7 +78730,7 @@
                 "value": "in_progress"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               },
               {
@@ -78737,7 +78831,7 @@
               "value": "in_progress"
             },
             {
-              "label": "On Hold",
+              "label": "On-hold",
               "value": "on_hold"
             },
             {
@@ -80587,6 +80681,75 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "customer": {
+              "view": [
+                "id",
+                "serial_ida",
+                "item_ida",
+                "model_ida",
+                "description",
+                "status",
+                "warranty.dt_start",
+                "warranty.dt_end",
+                "site.contact"
+              ],
+              "edit": [],
+              "scope": {
+                "refs__links__customer__contains": [
+                  {
+                    "id": "$user.org_ids.customer"
+                  }
+                ]
+              },
+              "create": false,
+              "delete": false
+            },
+            "buyer": {
+              "view": [
+                "id",
+                "serial_ida",
+                "item_ida",
+                "model_ida",
+                "description",
+                "status",
+                "warranty.dt_start",
+                "warranty.dt_end",
+                "site.contact"
+              ],
+              "edit": [],
+              "scope": {
+                "refs__links__customer__contains": [
+                  {
+                    "id": "$user.org_ids.customer"
+                  }
+                ]
+              },
+              "create": false,
+              "delete": false
+            },
+            "assignee": {
+              "view": [
+                "id",
+                "serial_ida",
+                "item_ida",
+                "model_ida",
+                "description",
+                "status",
+                "warranty.dt_start",
+                "warranty.dt_end",
+                "site.contact"
+              ],
+              "edit": [],
+              "scope": {
+                "refs__links__contact__contains": [
+                  {
+                    "id": "$user.contact_id"
+                  }
+                ]
+              },
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
@@ -95104,7 +95267,7 @@
                 "value": "in_progress"
               },
               {
-                "label": "On Hold",
+                "label": "On-hold",
                 "value": "on_hold"
               },
               {

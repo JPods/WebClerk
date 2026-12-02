@@ -72,7 +72,9 @@ CONNECTION_SEND_ROLES = ('superuser', 'admin')
 #: behave like staff"): a rep sells on the company's behalf, and being counted as portal
 #: meant the order-creation path rewrote their payload against org_ids.customer — which a
 #: rep's org does not have, so a rep could not raise an order at all.
-PORTAL_ROLES = ('customer', 'buyer', 'vendor', 'manufacturer')
+#: 'assignee' (Bill, 2026-12-01): the person a customer placed a serialized unit with. They see
+#: their units and the Actions on them, and nothing else (PORTAL_ASSIGNEE_ACCESS).
+PORTAL_ROLES = ('customer', 'buyer', 'vendor', 'manufacturer', 'assignee')
 ROLES = STAFF_ROLES + PORTAL_ROLES
 # Values contact.role may hold. 'user' means a contact with no login access.
 LOGIN_ROLES = tuple(r for r in ROLES if r != 'superuser') + ('user',)
@@ -107,7 +109,7 @@ def is_portal(actor) -> bool:
 #: Roles a Connection may hold (Bill, 2026-09-23): the portal roles, rep, and the
 #: employee-level roles. Never admin or superuser — a Connection holding either would make
 #: sync privileged again by the side door. 'agent' is a login role, not applicable here.
-CONNECTION_ROLES = PORTAL_ROLES + ('rep', 'support', 'accounting', 'sales', 'production',
+CONNECTION_ROLES = tuple(r for r in PORTAL_ROLES if r != 'assignee') + ('rep', 'support', 'accounting', 'sales', 'production',
                                    'warehouse')
 
 
@@ -176,6 +178,9 @@ LEVEL_CEILING = {
     'support': 4, 'accounting': 4, 'sales': 4, 'production': 4, 'warehouse': 4, 'agent': 4,
     'rep': 3, 'vendor': 3, 'manufacturer': 3,
     'customer': 2, 'buyer': 2,
+    # The same ceiling as the customer that placed the unit: what the customer reads of a unit
+    # or its Action, the assignee reads too. Their scope is what keeps them to their own.
+    'assignee': 2,
 }
 
 #: Models whose new records start unpublished (0): publishing is a deliberate act, and
@@ -363,7 +368,9 @@ PORTAL_CUSTOMER_ACCESS = {
              'create': True, 'delete': False},
     'action': {'view': ['id', 'ida', 'status', 'priority', 'action_type', 'dt_created',
                         'dt_completed', 'description.en', 'description.es',
-                        'comments.partner.mgs', 'comments.partner.time', 'comments.partner.user'],
+                        # comments.public is what a customer reads (Bill, 2026-12-01). It is added to
+                        # with action~comment and never edited: it is in no edit list.
+                        'comments.public.mgs', 'comments.public.time', 'comments.public.user'],
                'edit': ['description.en', 'description.es', 'priority'],
                'scope': {'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
                'edit_scope': {'contact_id': '$user.contact_id'},
@@ -391,6 +398,23 @@ PORTAL_CUSTOMER_ACCESS = {
                       'metadata.images.md', 'metadata.images.hr'],
              'edit': [], 'scope': {}, 'create': False, 'delete': False},
 }
+#: What an assignee may do (Bill, 2026-12-01): "that contact can signin to see the status of their
+#: serial number(s) and any associated actions". Theirs = refs.links.contact names them. Of an
+#: Action they read the status and comments.public, "but not .process or .refs.links". They change
+#: nothing by a save: a claim is the command serial~claim, a comment is action~comment.
+_PLACED_WITH_ME = {'refs__links__contact__contains': [{'id': '$user.contact_id'}]}
+PORTAL_ASSIGNEE_ACCESS = {
+    'contact': {'view': ['id', 'name_first', 'name_last', 'email'], 'edit': [],
+                'scope': {'id': '$user.contact_id'}, 'create': False, 'delete': False},
+    'serial': {'view': list(PORTAL_CUSTOMER_ACCESS['serial']['view']), 'edit': [],
+               'scope': _PLACED_WITH_ME, 'create': False, 'delete': False},
+    'action': {'view': ['id', 'ida', 'status', 'dt_created', 'dt_completed', 'action.en', 'action.es',
+                        'comments.public.mgs', 'comments.public.time', 'comments.public.user'],
+               'edit': [], 'scope': _PLACED_WITH_ME, 'create': False, 'delete': False},
+}
+#: Each portal table and the roles it is for.
+PORTAL_TABLES = ((PORTAL_ORDER_ROLES, PORTAL_CUSTOMER_ACCESS), (('assignee',), PORTAL_ASSIGNEE_ACCESS))
+
 #: Staff below admin and the Log (Bill, 2026-10-28): they read everyone's rows of the purposes
 #: their scope names and write or change only their own (LogBehaviour makes the writer the
 #: responsible person). The purposes are the log wc:model Setting's to change, not the code's.
@@ -406,16 +430,23 @@ STAFF_LOG_ACCESS = {
 }
 
 #: Commands a portal person may run; every other command is staff's.
-PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign')})
+#: Each one checks for itself whose record it is.
+PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign'), ('serial', 'claim'),
+                             ('action', 'comment')})
 #: Open support actions one portal contact may hold at a time (Bill, 2026-09-28).
 PORTAL_OPEN_ACTIONS = 3
 PORTAL_CLOSED_ACTION_STATUSES = ('complete', 'canceled')
 
 
+def portal_block(table: dict, key: str) -> Optional[dict]:
+    """One portal table's block for one model, copied; None = that role has none."""
+    block = table.get(key)
+    return {k: (list(v) if isinstance(v, list) else v) for k, v in block.items()} if block else None
+
+
 def portal_customer_block(key: str) -> Optional[dict]:
     """A customer's or buyer's block for one model; None = they have none."""
-    block = PORTAL_CUSTOMER_ACCESS.get(key)
-    return {k: (list(v) if isinstance(v, list) else v) for k, v in block.items()} if block else None
+    return portal_block(PORTAL_CUSTOMER_ACCESS, key)
 
 
 def default_access(key: str) -> dict:
@@ -440,8 +471,10 @@ def default_access(key: str) -> dict:
     if key == 'log':
         roles.update({r: {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
                           for k, v in STAFF_LOG_ACCESS.items()} for r in LOG_STAFF_ROLES})
-    portal = portal_customer_block(key)
-    if portal:
+    for portal_roles, table in PORTAL_TABLES:
+        portal = portal_block(table, key)
+        if not portal:
+            continue
         # Not '@all': that expands to every leaf including the opaque (untyped) ones,
         # which never go outside the company. A '@customer_view' set is not seeded here, so
         # on a new install it stands for the record's identity plus what they may fill.
@@ -452,7 +485,7 @@ def default_access(key: str) -> dict:
         for list_key in ('view', 'edit'):
             portal[list_key] = [p for p in portal[list_key]
                                 if p in leaf_set or p.startswith('price.$user')]
-        for role in PORTAL_ORDER_ROLES:
+        for role in portal_roles:
             roles[role] = dict(portal)
     return {'sets': {'all': leaves}, 'roles': roles}
 

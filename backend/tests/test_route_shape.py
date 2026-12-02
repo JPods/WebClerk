@@ -15,6 +15,7 @@ from django.urls import get_resolver
 
 #: No record behind them: sign-in and the API's own description.
 OUT_OF_RULE = frozenset({
+    'wcapi/accept/',
     'wcapi/login/',
     'wcapi/logout/',
     'wcapi/me/',

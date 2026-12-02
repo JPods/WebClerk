@@ -1,4 +1,5 @@
-"""Set the customer and buyer blocks on every model to PORTAL_CUSTOMER_ACCESS.
+"""Set the portal blocks on every model to the portal tables: customer and buyer to
+PORTAL_CUSTOMER_ACCESS, assignee to PORTAL_ASSIGNEE_ACCESS (access.PORTAL_TABLES).
 
 Bill, 2026-09-28: customers order, pay and ask for support — plus their own contact, their
 own customer record, their quotes and invoices, and the published catalog with images. A
@@ -20,19 +21,24 @@ from apps.core.services import access
 
 
 def narrowed_roles(key: str, acc: dict) -> dict:
-    """The model's roles with the customer and buyer blocks set from the table."""
+    """The model's roles with each portal role's block set from its table."""
     roles = dict(acc.get('roles') or {})
-    block = access.portal_customer_block(key)
-    for role in access.PORTAL_ORDER_ROLES:
-        if block is None:
-            roles.pop(role, None)
-            continue
-        mine = dict(block)
-        if '@customer_view' in mine['view'] and 'customer_view' not in (acc.get('sets') or {}):
-            mine['view'] = (['id', 'ida', 'status', 'dt_created'] + mine['edit']
-                            + [p for p in mine['view'] if p != '@customer_view'])
-        roles[role] = mine
+    for portal_roles, table in access.PORTAL_TABLES:
+        block = access.portal_block(table, key)
+        for role in portal_roles:
+            if block is None:
+                roles.pop(role, None)
+                continue
+            mine = dict(block)
+            if '@customer_view' in mine['view'] and 'customer_view' not in (acc.get('sets') or {}):
+                mine['view'] = (['id', 'ida', 'status', 'dt_created'] + mine['edit']
+                                + [p for p in mine['view'] if p != '@customer_view'])
+            roles[role] = mine
     return roles
+
+
+def has_portal_block(key: str) -> bool:
+    return any(access.portal_block(table, key) is not None for _roles, table in access.PORTAL_TABLES)
 
 
 class Command(BaseCommand):
@@ -59,13 +65,13 @@ class Command(BaseCommand):
                 self.stdout.write(f"{setting.parent_model}: skipped, model not registered")
                 continue
             changed += 1
-            self.stdout.write(f"{setting.parent_model}: customer/buyer -> "
-                              f"{'removed' if access.PORTAL_ORDER_ROLES[0] not in roles else 'set'}")
+            self.stdout.write(f"{setting.parent_model}: portal blocks -> "
+                              f"{'set' if has_portal_block(setting.parent_model) else 'removed'}")
             if options['apply']:
                 acc['roles'] = roles
                 # Removing a block cannot widen anything, so only a block being set is
                 # validated (a Setting for a model no longer registered still loses it).
-                setting_one = access.portal_customer_block(setting.parent_model) is not None
+                setting_one = has_portal_block(setting.parent_model)
                 problems = access.validate_access(setting.parent_model, acc) if setting_one else []
                 if problems:
                     raise CommandError(f'{setting.parent_model}: {problems}')

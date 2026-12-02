@@ -3,11 +3,18 @@
     serial~assign  {contact_id}  or  {email?, name_first?, name_last?}
 
 A reseller buys a unit and places it with a person who is their customer. That person is the
-unit's contact: refs.links.contact, the standard link. There is a warranty period and an
-activation period (Bill, 2026-12-01). The first placement inside the activation period starts
-the warranty that day. With no placement in time the warranty starts when the activation
-period ends (Serial.issue_on_invoice writes those dates). A later placement, or one after the
-activation period, changes no date.
+unit's contact: refs.links.contact, the standard link. There is a warranty period and a shelf
+life (Bill, 2026-12-01): warranty.shelf_life {days, dt_start, dt_end}, from our sale. The first
+placement inside the shelf life starts the warranty that day. With no placement in time the
+warranty starts when the shelf life ends (Serial.issue_on_invoice writes those dates). A later
+placement, or one after the shelf life, changes no date.
+
+The person becomes an assignee and is invited (Bill, 2026-12-01: "the assignee receives a
+confirming email to create the account"): a contact with no role gets the role 'assignee' and an
+emailed link to choose a password (apps/core/services/invitation.py). A contact who already has
+another role keeps it and is not invited here: this command never hands out a customer's or a
+vendor's login. Placing the unit with the same person again sends the link again while they
+have not used one.
 
 Who: staff who may change serials, and a portal person of the customer that holds the unit
 (Bill: "Riverside in the portal"). A portal person names the contact by email and name: they
@@ -18,6 +25,34 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
+
+ASSIGNEE = 'assignee'
+
+
+def _make_assignee(contact, serial, holder, sender_id=None) -> dict:
+    """Give a contact with no role the assignee role, and invite them. {'role', 'invited', 'why'}."""
+    from django.db import transaction
+    from apps.core.models import Contact
+    from apps.core.services import invitation
+    if contact.role in ('', 'user'):
+        # 'user' is a contact with no access. The role is the command's to set, as the contact it
+        # makes is; the unit's process comment names the contact and the role.
+        Contact.objects.filter(pk=contact.pk).update(role=ASSIGNEE)
+        contact.role = ASSIGNEE
+    if contact.role != ASSIGNEE:
+        return {'role': contact.role, 'invited': False, 'why': 'has_another_role'}
+    if invitation.has_login(contact):
+        return {'role': ASSIGNEE, 'invited': False, 'why': 'has_login'}
+    if not contact.email:
+        return {'role': ASSIGNEE, 'invited': False, 'why': 'no_email'}
+    if not invitation.within_limits(contact, sender_id):
+        return {'role': ASSIGNEE, 'invited': False, 'why': 'daily_limit'}
+    by = getattr(holder, 'company', '') or 'Your supplier'
+    reason = f'{by} placed unit {serial.serial_ida} with you.'
+    # After the commit: a placement that is refused or rolled back sends nothing.
+    transaction.on_commit(lambda: invitation.invite(contact, reason=reason))
+    return {'role': ASSIGNEE, 'invited': True, 'why': ''}
+
 
 #: A unit a customer holds.
 HELD = ('issued', 'referenced', 'warranty', 'in_service')
@@ -51,6 +86,7 @@ def _contact_for(ctx, data: dict, holder):
         raise Refused(400, 'contact_required',
                       'Name the person the unit is placed with: "email", or "name_first" and "name_last".')
     body = {k: v for k, v in (('email', email), ('name_first', first), ('name_last', last)) if v}
+    body['role'] = ASSIGNEE
     if holder is not None:
         body['refs'] = {'links': {'customer': [link_entry(holder, 'customer')]}}
     made = save_record(Actor.system(source='serial~assign'), body, model_key='contact')
@@ -68,8 +104,10 @@ def assign(ctx) -> Dict[str, Any]:
     if access.is_portal(ctx.actor):
         # Admitted past the role gate, so the command checks whose unit it is. Not theirs reads
         # as not found: a portal person learns nothing about another customer's units.
+        # Only the customer's own people: an assignee is a portal person too, and places nothing.
         user = getattr(ctx.actor, 'user', None)
-        if not holder_id or getattr(user, 'customer_id', None) != holder_id:
+        if (ctx.actor.role not in access.PORTAL_ORDER_ROLES or not holder_id
+                or getattr(user, 'customer_id', None) != holder_id):
             raise Refused(404, 'not_found', 'Record not found', 'Record not found')
     if serial.status not in HELD or not holder_id:
         raise Refused(409, 'not_with_a_customer',
@@ -87,9 +125,9 @@ def assign(ctx) -> Dict[str, Any]:
     warranty = dict(serial.warranty) if isinstance(serial.warranty, dict) else {}
     started = False
     now = datetime.now(timezone.utc)
-    by = warranty.get('dt_activate_by')
+    by = (warranty.get('shelf_life') or {}).get('dt_end') if isinstance(warranty.get('shelf_life'), dict) else None
     in_time = bool(by) and now <= datetime.fromisoformat(by)
-    if first_time and warranty.get('days') and warranty.get('started_by') == 'activation_period' and in_time:
+    if first_time and warranty.get('days') and warranty.get('started_by') == 'shelf_life' and in_time:
         warranty.update(dt_start=now.isoformat(), dt_end=(now + timedelta(days=int(warranty['days']))).isoformat(),
                         started_by='assign')
         serial.warranty = warranty
@@ -99,9 +137,15 @@ def assign(ctx) -> Dict[str, Any]:
     serial.save()
     serial.log_action('Placed with ' + (who or f'contact {contact.pk}'), doc_type='contact', doc_id=contact.pk,
                       notes='Warranty starts.' if started else '')
+    login = _make_assignee(contact, serial, holder,
+                           sender_id=ctx.actor.user_id if access.is_portal(ctx.actor) else None)
     return {'serial_id': serial.pk, 'contact_id': contact.pk, 'contact_made': made,
+            'role': login['role'], 'invited': login['invited'], 'not_invited_because': login['why'],
             'warranty_started': started, 'warranty': serial.warranty or {},
-            'process_note': f'serial~assign: placed with {who}' + ('; warranty starts' if started else '')}
+            # The role and the invitation are written on the unit's record: this command set them.
+            'process_note': (f'serial~assign: placed with {who}' + ('; warranty starts' if started else '')
+                             + (f"; contact {contact.pk} role {login['role']}" if login['role'] else '')
+                             + ('; invitation sent' if login['invited'] else ''))}
 
 
 def register() -> None:

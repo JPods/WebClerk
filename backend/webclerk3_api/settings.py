@@ -421,6 +421,9 @@ INQUIRY_SITES = {
               'origins': ['https://jpods.com', 'https://www.jpods.com', 'https://library.jpods.com']},
 }
 
+# Where an emailed link to the portal points (an invitation: apps/core/services/invitation.py).
+PORTAL_URL = config('PORTAL_URL', default='http://localhost:5173')
+
 # Email Notification Settings
 COMPANY_NAME = config('COMPANY_NAME', default='WebClerk3')
 

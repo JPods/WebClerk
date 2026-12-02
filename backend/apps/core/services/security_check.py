@@ -54,6 +54,8 @@ KNOWN_PUBLIC = (
     'wcapi/_inquiry/',
     'wcapi/_inquiry/start/',
     'wcapi/_system_info/',
+    # An invited contact sets a password: a token from the emailed link, once (invitation.py).
+    'wcapi/accept/',
     'wcapi/ai/alice/ask/',
     'wcapi/ai/coaching/',
     'wcapi/ai/coaching/feedback/',

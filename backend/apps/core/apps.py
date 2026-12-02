@@ -44,6 +44,8 @@ class CoreConfig(AppConfig):
         # One person edits a record at a time (services/edit_hold.py).
         from apps.core.services import edit_hold
         edit_hold.register()
+        from apps.core.services import action_comment
+        action_comment.register()
 
         # Audit: field-level changes on save, written to the Log (purpose audit)
         try:

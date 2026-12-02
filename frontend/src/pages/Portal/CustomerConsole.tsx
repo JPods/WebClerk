@@ -16,6 +16,7 @@ import SpreedlyCardForm from '../../apps/transactions/components/SpreedlyCardFor
 import { fetchGatewayConfig } from '../../apps/transactions/models/cash/services/cashApi';
 import { Modal } from '@/components/ui/modal';
 import RecordFiles from './RecordFiles';
+import PublicRecord from './PublicRecord';
 
 type Rec = Record<string, any>;
 type Tab = 'home' | 'order' | 'invoices' | 'units' | 'support' | 'account';
@@ -221,6 +222,7 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [filesOf, setFilesOf] = useState<Rec | null>(null);
+  const [recordOf, setRecordOf] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; kind: 'error' | 'ok' } | null>(null);
   const open = requests.filter((r) => !CLOSED.includes(String(r.status || '').toLowerCase()));
   const full = open.length >= OPEN_REQUEST_LIMIT;
@@ -238,7 +240,7 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
     } finally { setBusy(false); }
   };
   const lastReply = (r: Rec) => {
-    const thread = r.comments?.partner;
+    const thread = r.comments?.public;
     return Array.isArray(thread) && thread.length ? thread[thread.length - 1]?.mgs : '';
   };
 
@@ -260,9 +262,16 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
         <Notice text={message?.text ?? null} kind={message?.kind} />
       </div>
       {filesOf && <FilesDialog model="action" record={filesOf} onClose={() => setFilesOf(null)} />}
-      <Table head={['Request', 'Date', 'Status', 'Latest reply', '']} empty="No requests yet."
+      <Table head={['Request', 'Date', 'Status', 'Latest entry', '', '']} empty="No requests yet."
              rows={requests.map((r) => [r.description?.en || r.ida, when(r), r.status || 'open', lastReply(r),
+               <button type="button" onClick={() => setRecordOf(recordOf === r.id ? null : r.id)}>{recordOf === r.id ? 'Close' : 'Record'}</button>,
                <FilesButton onOpen={() => setFilesOf(r)} label={`Files for request ${r.ida || r.id}`} />])} />
+      {requests.filter((r) => r.id === recordOf).map((r) => (
+        <section className="wc-portal-section" key={r.id}>
+          <h3 className="wc-portal-section-title">Record of {r.description?.en || r.ida}</h3>
+          <PublicRecord action={r} onAdded={onAdded} />
+        </section>
+      ))}
     </>
   );
 };
@@ -290,7 +299,11 @@ const UnitsPanel: React.FC = () => {
       const { default: apiClient } = await import('@/api/axios');
       const res = await apiClient.post(`/wcapi/serial/${placing.id}/assign/`, draft);
       const result = res.data?.data?.result;
-      setMessage({ text: result?.warranty_started ? 'Placed. The warranty starts today.' : 'Placed.', kind: 'ok' });
+      setMessage({
+        text: (result?.warranty_started ? 'Placed. The warranty starts today.' : 'Placed.')
+          + (result?.invited ? ' We emailed them a link to set up their account.' : ''),
+        kind: 'ok',
+      });
       setPlacing(null); setDraft({ email: '', name_first: '', name_last: '' });
       load();
     } catch (e) {
@@ -317,7 +330,7 @@ const UnitsPanel: React.FC = () => {
           <button type="button" disabled={busy || !(draft.email.trim() || draft.name_first.trim() || draft.name_last.trim())}
                   onClick={place}>{busy ? 'Placing…' : 'Place unit'}</button>
           <button type="button" onClick={() => setPlacing(null)}>Cancel</button>
-          <span className="wc-console-hint">The warranty starts on the day a unit is first placed, when that is inside its activation period.</span>
+          <span className="wc-console-hint">The warranty starts on the day a unit is first placed, when that is inside its shelf life. The person is emailed a link to set up an account, where they see the unit and can make a claim.</span>
         </section>
       )}
       <Table head={['Serial', 'Item', 'Status', 'Warranty', 'Placed with', '']} empty="You hold no serialized units."
