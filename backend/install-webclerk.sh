@@ -200,6 +200,7 @@ echo "Configuring environment..."
 
 if [ ! -f "$WC3_DIR/.env" ]; then
     cp "$WC3_DIR/.env.template" "$WC3_DIR/.env"
+    chmod 600 "$WC3_DIR/.env"   # owner only
     # Set DB user to current user
     if [ "$OS" = "Darwin" ]; then
         sed -i '' "s/LOCAL_DATABASE_USER=postgres/LOCAL_DATABASE_USER=$DB_USER/" "$WC3_DIR/.env"

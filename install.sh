@@ -78,6 +78,7 @@ EMAIL_HOST_PASSWORD=
 # Optional services
 SENTRY_DSN=
 ENVEOF
+  chmod 600 .env   # the database password, SECRET_KEY and agent logins: owner only
   echo "  Created .env (edit to customize)"
 else
   echo "  .env already exists — skipping"
