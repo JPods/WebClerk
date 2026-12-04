@@ -15,7 +15,22 @@ from django.contrib.postgres.indexes import GinIndex
 
 
 class QuestionAnswer(BaseModel):
-    """Question/Answer instance captured for inspections, checklists, how-to flows.
+    """A question and its answer.
+
+    Two purposes (Bill, 2026-12-04: "We can assign purpose ... the way qa work before it was
+    static. That will work for when users are inspecting devices ... But we can also leave a
+    question incomplete"):
+
+    - ``checklist``: a question from a template, answered while inspecting or working a record.
+    - ``question``: one person or agent asks another. It has who asked (``asked_by``), who it is
+      put to (``put_to``), an ``importance`` (3 high, 2 medium, 1 low), and each person's best
+      guess (``guesses``), written before the answer and scored against it after. It may stay
+      open with no answer. It is written ``Q<id>``. Work it needs is a linked Action
+      (question_answer~to_action), not the question itself.
+
+    The original description, for checklists:
+
+    Question/Answer instance captured for inspections, checklists, how-to flows.
 
     Question templates live in Document records where refs.keywords contains
     'qa_template'. Questions are stored in Document.config.questions[].
@@ -27,8 +42,18 @@ class QuestionAnswer(BaseModel):
     Health stored in metadata.health; history in metadata.history.
     """
 
-    question = models.CharField(max_length=500, blank=True, null=True, db_index=True)
-    answer = models.CharField(max_length=500, blank=True, null=True)
+    question = models.TextField(blank=True, null=True)
+    #: As long as the person needs (500 characters until 2026-12-04).
+    answer = models.TextField(blank=True, null=True)
+    #: Who asked: {"id": contact id, "email", "dt": epoch ms}. Stamped at the save door.
+    asked_by = models.JSONField(blank=True, null=True, help_text="Who asked: contact id, email, dt")
+    #: Who it is put to: [{id, ida, attention, ...}], the shape of an Action's assigned_to.
+    #: Empty: anyone who may change the record may answer.
+    put_to = models.JSONField(default=list, blank=True, help_text="Who the question is put to")
+    importance = models.IntegerField(default=0, db_index=True, help_text="3 high, 2 medium, 1 low, 0 not rated")
+    #: [{id, by, text, confidence, dt, score}]. Added with question_answer~guess before the answer,
+    #: never changed; score (hit, part, miss) is set with question_answer~score after it.
+    guesses = models.JSONField(default=list, blank=True, help_text="Each person's best guess, and its score")
     # Link to Document-based question template
     document = models.ForeignKey('docs.Document', on_delete=models.SET_NULL, blank=True, null=True, related_name='qa_questions', db_column='document_id')
     question_id = models.IntegerField(blank=True, null=True,
@@ -59,7 +84,7 @@ class QuestionAnswer(BaseModel):
         indexes = [
             GinIndex(fields=["search_vector"], name="qa_search_gin"),
             models.Index(fields=["status"], name="qa_status_idx"),
-            models.Index(fields=["question"], name="qa_question_idx"),
+            models.Index(fields=["purpose", "status", "importance"], name="qa_open_idx"),
             models.Index(fields=["parent_model", "parent_id"], name="qa_parent_idx"),
         ]
 

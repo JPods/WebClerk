@@ -10,3 +10,5 @@ class DocsConfig(AppConfig):
         register_docs()
         from .services import document_commands
         document_commands.register()
+        from apps.docs.services import question_commands
+        question_commands.register()

@@ -71313,6 +71313,22 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "asked_by": {
+            "type": "json",
+            "label": "asked by"
+          },
+          "put_to": {
+            "type": "json",
+            "label": "put to"
+          },
+          "importance": {
+            "type": "number",
+            "label": "importance"
+          },
+          "guesses": {
+            "type": "json",
+            "label": "guesses"
           }
         },
         "enrichment": {},
@@ -71347,6 +71363,14 @@
             {
               "label": "User defined",
               "value": "user_defined"
+            },
+            {
+              "label": "Checklist",
+              "value": "checklist"
+            },
+            {
+              "label": "Question",
+              "value": "question"
             }
           ]
         },

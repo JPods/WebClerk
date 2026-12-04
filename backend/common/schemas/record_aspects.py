@@ -127,6 +127,17 @@ class SerialSite(BaseModel):
     contact: str = ''
 
 
+class QuestionGuess(BaseModel):
+    """One person's best guess at a question's answer (question_answer.guesses). Written before
+    the answer and never changed; score is set once the answer is in."""
+    id: Optional[int] = None          # contact id of who guessed
+    by: str = ''                      # the name they are shown by
+    text: str = ''
+    confidence: str = ''              # confident, unsure, guessing
+    dt: Optional[int] = None          # epoch ms
+    score: str = ''                   # hit, part, miss
+
+
 class SerialShelfLife(BaseModel):
     """From our sale: the time the customer has to place the unit with its own customer. The
     warranty starts at the placement, or when the shelf life ends (Bill, 2026-12-01)."""
