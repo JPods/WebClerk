@@ -128,7 +128,7 @@ class SerialSite(BaseModel):
 
 
 class QuestionGuess(BaseModel):
-    """One person's best guess at a question's answer (question_answer.guesses). Written before
+    """One person's best guess at a question's answer (question_answer config.background.guesses). Written before
     the answer and never changed; score is set once the answer is in."""
     id: Optional[int] = None          # contact id of who guessed
     by: str = ''                      # the name they are shown by

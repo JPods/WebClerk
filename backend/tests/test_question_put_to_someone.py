@@ -65,10 +65,14 @@ def test_a_guess_is_made_once_before_the_answer_and_not_by_a_save(question, peop
     assert _do(people['clerk'], question, 'guess', text='Keep them.', confidence='certain').status_code == 400
     question.refresh_from_db()
     rewrite = _as(people['alice']).patch(f'/wcapi/question_answer/{question.pk}/', {
-        'version': question.version, 'guesses': []}, format='json')
-    assert rewrite.status_code == 400 and 'guesses_by_command' in str(rewrite.content)
+        'version': question.version, 'config': {'background': {'guesses': []}}}, format='json')
+    assert rewrite.status_code == 400 and 'background_by_command' in str(rewrite.content)
     question.refresh_from_db()
-    assert [g['text'] for g in question.guesses] == ['Leave both out.']
+    assert [g['text'] for g in question.config['background']['guesses']] == ['Leave both out.']
+    # A form that sends the background back as it read it is not refused.
+    same = _as(people['alice']).patch(f'/wcapi/question_answer/{question.pk}/', {
+        'version': question.version, 'importance': 2, 'config': question.config}, format='json')
+    assert same.status_code == 200, same.content
 
 
 def test_only_the_one_asked_answers_and_then_guessing_is_closed(question, people):
@@ -95,7 +99,8 @@ def test_a_guess_is_scored_only_against_an_answer(question, people):
     marked = _result(_do(people['bill'], question, 'score', contact_id=people['alice'].pk, score='part'))
     assert marked['guess']['score'] == 'part'
     question.refresh_from_db()
-    assert question.guesses[0]['score'] == 'part' and question.guesses[0]['text'] == 'Leave both out.'
+    kept = question.config['background']['guesses'][0]
+    assert kept['score'] == 'part' and kept['text'] == 'Leave both out.' and question.answer == 'Leave superuser out only.'
 
 
 def test_a_question_put_to_no_one_is_answered_by_anyone_who_may(people):

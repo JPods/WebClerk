@@ -71325,10 +71325,6 @@
           "importance": {
             "type": "number",
             "label": "importance"
-          },
-          "guesses": {
-            "type": "json",
-            "label": "guesses"
           }
         },
         "enrichment": {},

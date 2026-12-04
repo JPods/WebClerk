@@ -13,6 +13,12 @@ to be searchable".
     question_answer~to_action  {}                    the work the question needs: an Action, linked
                                                      both ways. The question stays a question.
 
+The record's fields hold the question and the final answer. What led to it is one object,
+config.background (Bill, 2026-12-04: "These should be an object in .metadata or .config to
+provide background on the final answer"): {"guesses": [{id, by, text, confidence, dt, score}]}.
+The Action is the standard link, refs.links.action. config, not metadata: metadata is the
+envelope every record has (audit, health); config is what this kind of record keeps.
+
 A question may stay open with no answer. Guessing is closed once it is answered, so no guess is
 written with the answer in view.
 """
@@ -38,6 +44,18 @@ def stamp(user) -> dict:
 def _name(user) -> str:
     return (getattr(user, 'attention', '') or ' '.join(x for x in (user.name_first, user.name_last) if x)
             or user.email or f'contact {user.pk}')
+
+
+def guesses_of(obj) -> list:
+    config = obj.config if isinstance(obj.config, dict) else {}
+    return [dict(g) for g in ((config.get('background') or {}).get('guesses') or [])]
+
+
+def _keep(obj, guesses: list) -> None:
+    config = dict(obj.config) if isinstance(obj.config, dict) else {}
+    config['background'] = {**(config.get('background') or {}), 'guesses': guesses}
+    obj.config = config
+    obj.save(update_fields=['config'])
 
 
 def _question(ctx):
@@ -69,13 +87,12 @@ def guess(ctx) -> Dict[str, Any]:
                       {'confidence': list(CONFIDENCE[1:])})
     if obj.status == 'complete' or (obj.answer or '').strip():
         raise Refused(409, 'answered', f'Q{obj.pk} is answered. A guess is made before the answer, not after.')
-    guesses = list(obj.guesses or [])
+    guesses = guesses_of(obj)
     if any(g.get('id') == user.pk for g in guesses):
         raise Refused(409, 'already_guessed', f'You have guessed on Q{obj.pk}. A guess is not changed.')
     entry = {'id': user.pk, 'by': _name(user), 'text': text, 'confidence': confidence, 'dt': _now_ms(), 'score': ''}
     guesses.append(entry)
-    obj.guesses = guesses
-    obj.save(update_fields=['guesses'])
+    _keep(obj, guesses)
     return {'id': obj.pk, 'number': f'Q{obj.pk}', 'guesses': len(guesses), 'guess': entry,
             'process_note': f'question_answer~guess by {entry["by"]}'}
 
@@ -98,7 +115,7 @@ def answer(ctx) -> Dict[str, Any]:
     obj.answered_by = stamp(user)
     obj.status = 'complete'
     obj.save()
-    return {'id': obj.pk, 'number': f'Q{obj.pk}', 'status': obj.status, 'to_score': len(obj.guesses or []),
+    return {'id': obj.pk, 'number': f'Q{obj.pk}', 'status': obj.status, 'to_score': len(guesses_of(obj)),
             'process_note': f'question_answer~answer by {_name(user)}'}
 
 
@@ -112,7 +129,7 @@ def score(ctx) -> Dict[str, Any]:
         raise Refused(400, 'score_not_listed', 'score is hit, part or miss.', {'scores': list(SCORES)})
     if not (obj.answer or '').strip():
         raise Refused(409, 'not_answered', f'Q{obj.pk} has no answer yet. A guess is scored against the answer.')
-    guesses = [dict(g) for g in (obj.guesses or [])]
+    guesses = guesses_of(obj)
     try:
         who = int(data.get('contact_id'))
     except (TypeError, ValueError):
@@ -122,8 +139,7 @@ def score(ctx) -> Dict[str, Any]:
         raise Refused(404, 'no_such_guess', 'Name whose guess: "contact_id" is the contact who guessed.',
                       {'guessed': [g.get('id') for g in guesses]})
     found['score'] = mark
-    obj.guesses = guesses
-    obj.save(update_fields=['guesses'])
+    _keep(obj, guesses)
     return {'id': obj.pk, 'number': f'Q{obj.pk}', 'guess': found,
             'process_note': f"question_answer~score: {found.get('by')} {mark}"}
 

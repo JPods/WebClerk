@@ -24,10 +24,16 @@ class QuestionAnswerBehaviour(ModelBehaviour):
         obj = ctx.obj
         if obj.purpose != 'question':
             return
-        if 'guesses' in (ctx.data or {}) and ctx.actor.kind in ('user', 'staff'):
-            raise Refused(400, 'guesses_by_command',
-                          'A guess is added with question_answer~guess and is not changed afterwards.',
-                          {'command': 'guess'})
+        sent = (ctx.data or {}).get('config')
+        if isinstance(sent, dict) and 'background' in sent and ctx.actor.kind in ('user', 'staff'):
+            # config.background is the commands' to write. A save that sends it back unchanged is
+            # a form returning what it read; one that changes it is refused.
+            stored = (type(obj).objects.filter(pk=obj.pk).values_list('config', flat=True).first() or {}
+                      ) if obj.pk else {}
+            if (sent.get('background') or None) != ((stored or {}).get('background') or None):
+                raise Refused(400, 'background_by_command',
+                              'A guess is added with question_answer~guess and scored with '
+                              'question_answer~score. It is not changed by a save.', {'command': 'guess'})
         if not obj.asked_by and ctx.actor.kind in ('user', 'staff') and ctx.actor.user_id:
             from apps.docs.services.question_commands import stamp
             obj.asked_by = stamp(ctx.actor.user)

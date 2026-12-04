@@ -121,11 +121,22 @@ _APP_SCHEMA_MAP = {
 }
 
 
+#: The save door names a model by its class in lower case ("questionanswer"), not by its
+#: registry key ("question_answer"), so a model whose key has an underscore never reached its own
+#: schema here and was checked against the base classes instead (found 2026-12-04). Listed here:
+#: the models whose own schema is now used. 28 others in _APP_SCHEMA_MAP are still checked
+#: against the base only (the transaction lines, gl_account, bill_of_material and more); turning
+#: theirs on changes what their saves accept, so each is a decision, not a quiet fix.
+_DOOR_KEYS = {'questionanswer': 'question_answer'}
+
+
 def _schema_key(model_key: str) -> str:
     """Registry keys that are views over another model's table (databrowser, gantt, wc
     over Setting) take that model's schema: the table decides, not the name."""
     if model_key in _APP_SCHEMA_MAP:
         return model_key
+    if model_key in _DOOR_KEYS:
+        return _DOOR_KEYS[model_key]
     from apps.core.constants.model_registry import MODEL_REGISTRY
     meta = MODEL_REGISTRY.get(model_key)
     if meta:

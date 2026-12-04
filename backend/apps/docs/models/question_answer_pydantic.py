@@ -9,12 +9,21 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
+from common.schemas.record_aspects import QuestionGuess
 
 
 # -- .config ----------------------------------------------------------------
 
+class QuestionBackground(BaseModel):
+    """What led to the final answer (Bill, 2026-12-04). The answer itself is the record's
+    ``answer``; the Action for work the question needs is in refs.links.action, the standard
+    link. Written only by the commands question_answer~guess and ~score."""
+    #: Each person's best guess, made before the answer and never changed; score is set after it.
+    guesses: list[QuestionGuess] = Field(default_factory=list)
+
+
 class QuestionAnswerConfig(ConfigBase):
-    pass
+    background: Optional[QuestionBackground] = None
 
 
 # -- .metadata (inherits MetadataBase) --------------------------------------

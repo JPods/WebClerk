@@ -74,7 +74,6 @@ FIELD_SCHEMAS: dict[str, str] = {
     'question_answer.answered_by': f'{_AC}:UserStamp',
     'question_answer.asked_by': f'{_AC}:UserStamp',
     'question_answer.put_to': f'{_AC}:AssignedPerson',   # list of
-    'question_answer.guesses': f'{_RA}:QuestionGuess',   # list of
     'action.assigned_to': f'{_AC}:AssignedPerson',   # list of
     # A stock line's record of each Pending applied to it: viewable, never writable (the
     # applier writes it; process_lines refuses it in a payload).

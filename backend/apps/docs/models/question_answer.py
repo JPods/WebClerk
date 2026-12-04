@@ -23,9 +23,11 @@ class QuestionAnswer(BaseModel):
 
     - ``checklist``: a question from a template, answered while inspecting or working a record.
     - ``question``: one person or agent asks another. It has who asked (``asked_by``), who it is
-      put to (``put_to``), an ``importance`` (3 high, 2 medium, 1 low), and each person's best
-      guess (``guesses``), written before the answer and scored against it after. It may stay
-      open with no answer. It is written ``Q<id>``. Work it needs is a linked Action
+      put to (``put_to``) and an ``importance`` (3 high, 2 medium, 1 low). The record's fields
+      hold the question and the final answer. What led to the answer is one object,
+      ``config.background`` (Bill, 2026-12-04: "an object in .metadata or .config to provide
+      background on the final answer"): each person's best guess, written before the answer and
+      scored against it after. It may stay open with no answer. It is written ``Q<id>``. Work it needs is a linked Action
       (question_answer~to_action), not the question itself.
 
     The original description, for checklists:
@@ -51,9 +53,6 @@ class QuestionAnswer(BaseModel):
     #: Empty: anyone who may change the record may answer.
     put_to = models.JSONField(default=list, blank=True, help_text="Who the question is put to")
     importance = models.IntegerField(default=0, db_index=True, help_text="3 high, 2 medium, 1 low, 0 not rated")
-    #: [{id, by, text, confidence, dt, score}]. Added with question_answer~guess before the answer,
-    #: never changed; score (hit, part, miss) is set with question_answer~score after it.
-    guesses = models.JSONField(default=list, blank=True, help_text="Each person's best guess, and its score")
     # Link to Document-based question template
     document = models.ForeignKey('docs.Document', on_delete=models.SET_NULL, blank=True, null=True, related_name='qa_questions', db_column='document_id')
     question_id = models.IntegerField(blank=True, null=True,
