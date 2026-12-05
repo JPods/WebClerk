@@ -113,8 +113,29 @@ class ItemLandedClass(BaseModel):
         extra = "forbid"
 
 
+class ItemShelfLife(BaseModel):
+    days: int = Field(0, ge=0, title="Shelf Life Days")
+
+    class Config:
+        extra = "forbid"
+
+
+class ItemWarranty(BaseModel):
+    """The warranty each unit of this item carries (Bill, 2026-12-05: WT-100 "a warranty costing
+    $100 with a 1 year life and 6 month shelflife"). The same shape as serial.warranty:
+    days is the warranty's length; shelf_life.days is how long after our sale the customer has to
+    place the unit before the warranty starts on its own. serial~issue copies these to the unit
+    when the one issuing names none. Blank on an item means the company's defaults."""
+    days: int = Field(0, ge=0, title="Warranty Days")
+    shelf_life: ItemShelfLife = Field(default_factory=ItemShelfLife, title="Shelf Life")
+
+    class Config:
+        extra = "forbid"
+
+
 class ItemConfig(ConfigBase):
     service: Optional[dict] = None     # kind='service' billing rules — shape: item.default_service_config()
+    warranty: Optional[ItemWarranty] = None
     landed_class: ItemLandedClass = Field(default_factory=ItemLandedClass, title="Landed Class")
 
 

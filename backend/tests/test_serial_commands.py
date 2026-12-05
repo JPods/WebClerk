@@ -106,3 +106,49 @@ def test_find_serials_by_customer_reads_the_standard_links(world):
     from apps.products.services.serial.serial_lifecycle import assign_serial_on_ship, find_serials_by_customer
     assign_serial_on_ship(serial.pk, customer.pk, invoice.pk)
     assert [s['serial_id'] for s in find_serials_by_customer(customer.pk)] == [serial.pk]
+
+
+def _item_with_terms(terms):
+    from apps.products.models import Item
+    from apps.products.models.serial import Serial
+    item = Item.objects.create(name='Furniture warranty', config={'warranty': terms} if terms else {})
+    return Serial.objects.create(item_id=item.pk, item_ida=item.ida or 'W', serial_ida=f'SN-W{item.pk}',
+                                 status='available', security_level=1)
+
+
+def test_issue_takes_the_warranty_terms_from_the_item(world):
+    """Bill, 2026-12-05: WT-100 "a warranty costing $100 with a 1 year life and 6 month shelflife"."""
+    _, customer, _ = world
+    serial = _item_with_terms({'days': 365, 'shelf_life': {'days': 182}})
+    response = _client().post(f'/wcapi/serial/{serial.pk}/issue/', {'customer_id': customer.pk}, format='json')
+    assert response.status_code == 200, response.content
+    serial.refresh_from_db()
+    assert serial.warranty['days'] == 365 and serial.warranty['shelf_life']['days'] == 182
+    assert serial.warranty['started_by'] == 'shelf_life'
+
+
+def test_issue_terms_named_by_the_caller_win_and_an_item_with_none_gets_the_defaults(world):
+    _, customer, _ = world
+    named = _item_with_terms({'days': 365, 'shelf_life': {'days': 182}})
+    response = _client().post(f'/wcapi/serial/{named.pk}/issue/',
+                              {'customer_id': customer.pk, 'warranty_months': 24, 'shelf_life_days': 30}, format='json')
+    assert response.status_code == 200, response.content
+    named.refresh_from_db()
+    assert named.warranty['days'] == 730 and named.warranty['shelf_life']['days'] == 30
+    plain = _item_with_terms(None)
+    assert _client().post(f'/wcapi/serial/{plain.pk}/issue/', {'customer_id': customer.pk}, format='json').status_code == 200
+    plain.refresh_from_db()
+    assert plain.warranty['days'] == 365 and plain.warranty['shelf_life']['days'] == 90
+
+
+def test_an_item_saves_its_warranty_terms_through_the_door():
+    from apps.products.models import Item
+    item = Item.objects.create(name='Chair')
+    response = _client().patch(f'/wcapi/item/{item.pk}/', {
+        'version': item.version, 'config': {'warranty': {'days': 365, 'shelf_life': {'days': 182}}}}, format='json')
+    assert response.status_code == 200, response.content
+    item.refresh_from_db()
+    assert item.config['warranty'] == {'days': 365, 'shelf_life': {'days': 182}}
+    bad = _client().patch(f'/wcapi/item/{item.pk}/', {
+        'version': item.version, 'config': {'warranty': {'days': -1}}}, format='json')
+    assert bad.status_code == 400, bad.content

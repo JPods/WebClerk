@@ -21,16 +21,20 @@ def assign_serial_on_ship(
     invoice_line_id: int = None,
     warranty_months: int = 12,
     shelf_life_days: int = None,
+    warranty_days: int = None,
 ) -> Dict:
     """Assign a serial to a customer when shipping on an invoice. Starts the warranty clock.
+    warranty_days, when given, is the length exactly and warranty_months is not used.
 
     Returns: {serial_id, serial_number, status, warranty}
     """
     with transaction.atomic():
         serial = Serial.objects.get(pk=serial_id)
-        if warranty_months:
+        if warranty_days is None and warranty_months:
             # Twelve months is a year: 365 days, not 12 x 30 = 360 (found 2026-11-30).
-            serial.warranty = {**(serial.warranty or {}), 'days': round(warranty_months * 365 / 12)}
+            warranty_days = round(warranty_months * 365 / 12)
+        if warranty_days:
+            serial.warranty = {**(serial.warranty or {}), 'days': int(warranty_days)}
         if shelf_life_days is not None:
             serial.warranty = {**(serial.warranty or {}), 'shelf_life': {'days': int(shelf_life_days)}}
         serial.site = {'customer_id': customer_id}

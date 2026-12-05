@@ -13,17 +13,32 @@ from typing import Any, Dict
 def issue(ctx) -> Dict[str, Any]:
     """Issue the unit to a customer on an invoice and start its warranty clock.
 
-    {customer_id, invoice_id?, invoice_line_id?, warranty_months? (12), shelf_life_days? (90)}; the customer and invoice
-    become the serial's refs.links.
+    {customer_id, invoice_id?, invoice_line_id?, warranty_months?, shelf_life_days?}; the customer and invoice
+    become the serial's refs.links. A term the caller does not name comes from the unit's item
+    (item.config.warranty: {days, shelf_life: {days}}), and failing that is 12 months and 90 days.
     """
     from apps.core.services.door import Refused
     from apps.products.services.serial.serial_lifecycle import assign_serial_on_ship
     data = ctx.data or {}
     if not data.get('customer_id'):
         raise Refused(400, 'customer_required', 'Name the customer the unit goes to: "customer_id".')
+    terms = _item_terms(ctx.obj)
+    months, days = data.get('warranty_months'), None
+    if months is None:
+        days, months = (terms.get('days') or None), 12
+    shelf = data.get('shelf_life_days')
+    if shelf is None and terms.get('days'):
+        shelf = (terms.get('shelf_life') or {}).get('days')
     return assign_serial_on_ship(ctx.obj.pk, int(data['customer_id']), data.get('invoice_id'),
-                                 data.get('invoice_line_id'), data.get('warranty_months', 12),
-                                 data.get('shelf_life_days'))
+                                 data.get('invoice_line_id'), months, shelf, warranty_days=days)
+
+
+def _item_terms(serial) -> Dict[str, Any]:
+    """The warranty terms the unit's item carries, or {}."""
+    from apps.products.models.item import Item
+    config = Item.objects.filter(pk=serial.item_id).values_list('config', flat=True).first() if serial.item_id else None
+    terms = (config or {}).get('warranty') if isinstance(config, dict) else None
+    return terms if isinstance(terms, dict) else {}
 
 
 def return_(ctx) -> Dict[str, Any]:
