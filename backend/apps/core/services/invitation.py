@@ -59,7 +59,7 @@ def link_for(contact) -> str:
     return f'{base}{PATH}?c={contact.pk}&t={default_token_generator.make_token(contact)}'
 
 
-def invite(contact, *, reason: str = '') -> dict:
+def invite(contact, *, reason: str = '', then: str = 'see your units and any claims on them') -> dict:
     """Email the contact a link to set a password. {'sent': bool, 'why': str}; never raises.
 
     ``reason`` is one plain sentence the email opens with ("Riverside placed unit SN-1 with
@@ -77,8 +77,8 @@ def invite(contact, *, reason: str = '') -> dict:
     days = max(1, int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 259200)) // 86400)
     body = (
         (f'{reason}\n\n' if reason else '')
-        + 'Open this link to choose a password. Then you can sign in to see your units and any '
-          f'claims on them. The link works once, for {days} days:\n\n'
+        + f'Open this link to choose a password. Then you can sign in to {then}. '
+          f'The link works once, for {days} days:\n\n'
         + f'{link_for(contact)}\n\n'
         + 'If you did not expect this, ignore this email. Nothing changes until the link is used.\n\n'
         + f'{company}\n'
@@ -91,6 +91,39 @@ def invite(contact, *, reason: str = '') -> dict:
         return {'sent': False, 'why': 'send_failed'}
     logger.info('[INVITE] sent to contact %s', contact.pk)
     return {'sent': True, 'why': ''}
+
+
+def invite_command(ctx) -> dict:
+    """contact~invite: an employee sends a customer's or vendor's person the link to choose a
+    password (Bill, 2026-12-01: "the assignee receives a confirming email to create the account";
+    until 2026-12-04 only placing a unit sent one, so a customer's own person had no way in).
+
+    Only for a contact whose role is a portal role and who has no password yet. One of our own
+    people is not invited this way. {} -> {sent, why}."""
+    from apps.core.services import access
+    from apps.core.services.door import Refused
+    contact = ctx.obj
+    if contact.role not in access.PORTAL_ROLES:
+        raise Refused(409, 'not_a_portal_role',
+                      'An invitation is for a customer\'s or vendor\'s person. Give this contact one of '
+                      f'these roles first: {", ".join(access.PORTAL_ROLES)}.',
+                      {'role': contact.role, 'roles': list(access.PORTAL_ROLES)})
+    if has_login(contact):
+        raise Refused(409, 'has_login', 'This contact already has a password. They can use '
+                      '"Forgot password?" on the sign-in page.', {'command': 'reset'})
+    if not contact.email:
+        raise Refused(409, 'no_email', 'This contact has no email address to send the link to.')
+    sender = getattr(getattr(ctx.actor, 'user', None), 'pk', None)
+    if not within_limits(contact, sender_id=sender):
+        raise Refused(429, 'invite_limit', f'{PER_CONTACT_PER_DAY} links a day go to one contact, and '
+                      f'{PER_SENDER_PER_DAY} a day are sent by one person. Try again tomorrow.')
+    out = invite(contact, then='your account')
+    return {'contact_id': contact.pk, 'email': contact.email, **out}
+
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('contact', 'invite', invite_command)
 
 
 def request_reset(email: str) -> bool:

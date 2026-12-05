@@ -46,6 +46,8 @@ class CoreConfig(AppConfig):
         edit_hold.register()
         from apps.core.services import action_comment
         action_comment.register()
+        from apps.core.services import invitation
+        invitation.register()
 
         # Audit: field-level changes on save, written to the Log (purpose audit)
         try:
