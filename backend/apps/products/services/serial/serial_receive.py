@@ -9,7 +9,7 @@ One transaction. The _manage action create_serial_on_receive, the REST receive v
 receive all call this. Refused, with nothing made: a parent the caller cannot read, and a serial
 number that already exists for the item.
 
-serial~stock {cost?, warranty_days?, warehouse_id?, purchase_line_id?, notes?} on a serial that has
+serial~stock {cost?, warranty_days?, warehouse_id?, purchase_line_id?, receipt_line_id?, notes?} on a serial that has
 not been received (no status yet). Named stock, not receive: cash~receive is a payment arriving, a
 public command with no record, and one word keeps one meaning.
 """
@@ -30,6 +30,11 @@ def stock(ctx) -> Dict[str, Any]:
         refs['source'] = {**(refs.get('source') or {}), 'purchase_line_id': int(data['purchase_line_id'])}
         type(serial).objects.filter(pk=serial.pk).update(refs=refs)
         serial.refs = refs
+    if data.get('receipt_line_id'):
+        refs = dict(serial.refs or {})
+        refs['source'] = {**(refs.get('source') or {}), 'receipt_line_id': int(data['receipt_line_id'])}
+        type(serial).objects.filter(pk=serial.pk).update(refs=refs)
+        serial.refs = refs
     serial.receive(cost=float(data.get('cost') or 0), warranty_days=int(data.get('warranty_days') or 0),
                    warehouse_id=data.get('warehouse_id'), notes=data.get('notes') or '')
     return {'serial_id': serial.pk, 'serial_ida': serial.serial_ida, 'status': serial.status}
@@ -38,7 +43,8 @@ def stock(ctx) -> Dict[str, Any]:
 def receive_unit(actor, item_id: int, serial_ida: str, *, purchase_id: Optional[int] = None,
                  vendor_id: Optional[int] = None, purchase_line_id: Optional[int] = None, cost: float = 0.0,
                  warranty_days: int = 0, warehouse_id: Optional[int] = None, model_ida: str = '',
-                 description: str = '', qr_code: str = '', notes: str = '') -> Dict[str, Any]:
+                 description: str = '', qr_code: str = '', notes: str = '',
+                 receipt_line_id: Optional[int] = None) -> Dict[str, Any]:
     from django.db import transaction
     from apps.core.services.door import Refused
     from apps.core.services.new import new_record
@@ -64,4 +70,5 @@ def receive_unit(actor, item_id: int, serial_ida: str, *, purchase_id: Optional[
             save_record(actor, extra, model_key='serial', record_id=serial.pk, expected_version=serial.version)
         return run_command(actor, 'stock', 'serial', serial.pk,
                            {'cost': cost, 'warranty_days': warranty_days, 'warehouse_id': warehouse_id,
-                            'purchase_line_id': purchase_line_id, 'notes': notes})
+                            'purchase_line_id': purchase_line_id, 'receipt_line_id': receipt_line_id,
+                            'notes': notes})

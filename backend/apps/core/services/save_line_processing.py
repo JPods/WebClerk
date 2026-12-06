@@ -247,6 +247,14 @@ def _remaining_overwritten(line_obj, line_data: dict, before: dict | None = None
             f"{typed:g}. Remaining is calculated (ordered less invoiced: {kept:g}); tick c to complete the line.")
 
 
+def _serial_note(line_obj, line_key: str, before_active, notes: list) -> None:
+    """A serialized item's quantity is the count of its serial numbers (line_serials)."""
+    from apps.transactions.services import line_serials
+    note = line_serials.check(line_obj, line_key, before_active)
+    if note:
+        notes.append(note)
+
+
 def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
     """Write the lines named in ``data['lines']`` for header ``obj`` (already saved).
 
@@ -267,6 +275,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
         raise Refused(400, 'lines_not_a_list', '"lines" must be a list of lines.', model_key)
 
     line_model_name, fk_field_name = LINE_MODEL_MAP[norm_model]
+    line_key = f'{norm_model}_line'
     LineModel = get_model(line_model_name.lower())
     if not LineModel:
         raise Refused(500, 'line_model_missing', f'No line model for {model_key}.', model_key)
@@ -347,6 +356,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 line_obj.line_number = next_number
                 next_number += 10
             _settle_new_line_item(line_obj, model_key)
+            _serial_note(line_obj, line_key, None, notes)
             line_obj.save()
             new_line_ids.append(line_obj.pk)
             changed += 1
@@ -378,6 +388,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                           model_key=model_key)
         _derive_item_fk(line_obj, line_data)
         _refuse_identity_change(line_obj, held_identity, model_key)
+        _serial_note(line_obj, line_key, before_quantity.get('active') or 0, notes)
         line_obj.save()
         note = _remaining_overwritten(line_obj, line_data, before_quantity)
         if note:

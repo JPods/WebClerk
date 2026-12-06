@@ -1,0 +1,179 @@
+"""The serial numbers of a line: its quantity is their count.
+
+Bill, 2026-12-05, of WC2: "opened a dialog for invoice_line.quantity.active for the users to choose
+available serial numbers. the .available was limited to the count of selected serial records", and
+"this is assigning serial numbers is also true for receipt.quantity.active".
+
+For an item flagged serialized (item.flags.serialized):
+
+    invoice_line~serials {serial_ids: [..]}     the units this line ships, chosen from the item's
+                                                units in stock. A unit added is issued to the
+                                                invoice's customer (serial~issue, with the item's
+                                                warranty terms); a unit taken off goes back to stock.
+    receipt_line~serials {serial_idas: [".."]}  the serial numbers this line received. A number
+                                                added is a new unit in stock (receive_unit); a
+                                                number taken off, still only received, is deleted.
+
+Either way the list sent is the whole list, and the line's quantity.active becomes its length,
+saved through the document as every line change is. The rule the other way is `check`: a save
+that changes such a line's quantity to anything but the count of its serials is refused and told
+this command. A new line arriving with a quantity (a converted order) is not refused; the save
+carries a note that its units have no serial numbers yet.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+#: line model -> (document key, the units a serial may be in to be chosen)
+DOCUMENTS = {'invoice_line': 'invoice', 'receipt_line': 'receipt'}
+IN_STOCK = ('available', 'received')
+
+
+def _item(line):
+    from apps.products.models.item import Item
+    from apps.transactions.models.base_line_model import line_item_id
+    item_id = line_item_id(line)
+    return Item.objects.filter(pk=item_id).first() if item_id else None
+
+
+def serials_of(line, model_key: str):
+    """The units a line holds: issued by an invoice line, received by a receipt line."""
+    from apps.products.models.serial import Serial
+    if not line.pk:
+        return Serial.objects.none()
+    if model_key == 'invoice_line':
+        return Serial.objects.filter(config__sales_line_ref=line.pk, status='issued',
+                                     refs__links__invoice__contains=[{'id': line.invoice_id}])
+    return Serial.objects.filter(refs__source__receipt_line_id=line.pk)
+
+
+def check(line, model_key: str, before_active: Optional[float]) -> Optional[str]:
+    """Called by the line engine before a line is saved. Returns a note, or raises Refused."""
+    from apps.core.services.door import Refused
+    if model_key not in DOCUMENTS:
+        return None
+    active = float(((line.quantity or {}) if isinstance(line.quantity, dict) else {}).get('active') or 0)
+    if active <= 0 or (before_active is not None and float(before_active) == active):
+        return None
+    item = _item(line)
+    if item is None or not item.is_serialized:
+        return None
+    count = serials_of(line, model_key).count()
+    if count == active:
+        return None
+    what = 'ships' if model_key == 'invoice_line' else 'received'
+    if before_active is None:
+        return (f'{item.ida}: {active:g} {what} with {count} serial number(s). '
+                f'Name them on the line; its quantity is their count.')
+    raise Refused(409, 'quantity_is_serial_count',
+                  f'{item.ida} is serialized: the quantity is the count of its serial numbers '
+                  f'({count} now). Choose them with {model_key}~serials and the quantity follows.',
+                  {'command': 'serials', 'line_id': line.pk, 'serials': count, 'quantity': active})
+
+
+def _set_quantity(ctx, line, model_key: str, count: int) -> None:
+    from apps.core.services.save import save_record
+    doc_key = DOCUMENTS[model_key]
+    line.refresh_from_db()
+    if float((line.quantity or {}).get('active') or 0) == count:
+        return
+    doc = getattr(line, doc_key)
+    from django.core.exceptions import ValidationError
+    from apps.core.services.door import Refused
+    try:
+        save_record(ctx.actor, {'lines': [{'id': line.pk, 'version': line.version, '_dirty': True,
+                                           'quantity': {'active': count}}]},
+                    model_key=doc_key, record_id=doc.pk, expected_version=doc.version)
+    except ValidationError as exc:
+        # The line cannot hold the quantity yet (a receipt line with no warehouse has no layer
+        # to land in). Nothing is kept: the command's transaction rolls the units back too.
+        raise Refused(409, 'line_not_ready', '; '.join(exc.messages), {'line_id': line.pk})
+
+
+def _serialized_item(line, model_key: str):
+    from apps.core.services.door import Refused
+    item = _item(line)
+    if item is None or not item.is_serialized:
+        raise Refused(409, 'not_serialized',
+                      f'{item.ida if item else "This line"} is not a serialized item; type its quantity.',
+                      {'line_id': line.pk})
+    return item
+
+
+def _result(line, model_key: str) -> Dict[str, Any]:
+    line.refresh_from_db()
+    units = [{'id': s.pk, 'serial_ida': s.serial_ida, 'status': s.status}
+             for s in serials_of(line, model_key).order_by('serial_ida')]
+    return {'line_id': line.pk, 'quantity': float((line.quantity or {}).get('active') or 0), 'serials': units}
+
+
+def choose(ctx) -> Dict[str, Any]:
+    """invoice_line~serials {serial_ids}: the units this line ships."""
+    from apps.core.services.door import Refused
+    from apps.core.services.verbs import run_command
+    from apps.products.models.serial import Serial
+    line, data = ctx.obj, ctx.data or {}
+    item = _serialized_item(line, 'invoice_line')
+    wanted = data.get('serial_ids')
+    if not isinstance(wanted, list):
+        raise Refused(400, 'serial_ids_required', 'Send "serial_ids": the whole list of units this line ships.')
+    wanted = [int(x) for x in wanted]
+    invoice = line.invoice
+    if not invoice.customer_id:
+        raise Refused(409, 'customer_required', 'Name the invoice\'s customer first; the units are issued to them.')
+    held = {s.pk: s for s in serials_of(line, 'invoice_line')}
+    for pk in [p for p in held if p not in wanted]:
+        held[pk].make_available()
+    for pk in [p for p in wanted if p not in held]:
+        unit = Serial.objects.select_for_update().filter(pk=pk).first()
+        if unit is None or (unit.item_id != item.pk and unit.item_ida != item.ida):
+            raise Refused(409, 'not_this_item', f'Unit {pk} is not a unit of {item.ida}.', {'serial_id': pk})
+        if unit.status not in IN_STOCK:
+            raise Refused(409, 'not_in_stock', f'Serial {unit.serial_ida} is {unit.status}, not in stock.',
+                          {'serial_id': pk, 'status': unit.status})
+        run_command(ctx.actor, 'issue', 'serial', pk,
+                    {'customer_id': invoice.customer_id, 'invoice_id': invoice.pk, 'invoice_line_id': line.pk})
+    _set_quantity(ctx, line, 'invoice_line', len(set(wanted)))
+    return _result(line, 'invoice_line')
+
+
+def received(ctx) -> Dict[str, Any]:
+    """receipt_line~serials {serial_idas}: the serial numbers this line received."""
+    from apps.core.services.door import Refused
+    from apps.products.models.serial import Serial
+    from apps.products.services.serial.serial_receive import receive_unit
+    line, data = ctx.obj, ctx.data or {}
+    item = _serialized_item(line, 'receipt_line')
+    wanted = data.get('serial_idas')
+    if not isinstance(wanted, list):
+        raise Refused(400, 'serial_idas_required', 'Send "serial_idas": the whole list of serial numbers this line received.')
+    wanted = [str(x).strip() for x in wanted if str(x).strip()]
+    if len(set(wanted)) != len(wanted):
+        raise Refused(400, 'serial_twice', 'A serial number is in the list twice.')
+    held = {s.serial_ida: s for s in serials_of(line, 'receipt_line')}
+    for ida in [i for i in held if i not in wanted]:
+        unit = held[ida]
+        if unit.status != 'received':
+            raise Refused(409, 'unit_moved_on', f'Serial {ida} is {unit.status}; it cannot be taken off the receipt.',
+                          {'serial_id': unit.pk, 'status': unit.status})
+        Serial.objects.filter(pk=unit.pk).delete()
+    receipt = line.receipt
+    cost = float(((line.cost or {}) if isinstance(getattr(line, 'cost', None), dict) else {}).get('unit') or 0)
+    for ida in [i for i in wanted if i not in held]:
+        receive_unit(ctx.actor, item.pk, ida, vendor_id=getattr(receipt, 'vendor_id', None), cost=cost,
+                     receipt_line_id=line.pk)
+    _set_quantity(ctx, line, 'receipt_line', len(wanted))
+    return _result(line, 'receipt_line')
+
+
+def in_stock(item_id: int) -> List[Dict[str, Any]]:
+    """The item's units a line may ship."""
+    from apps.products.models.serial import Serial
+    return [{'id': s.pk, 'serial_ida': s.serial_ida, 'status': s.status}
+            for s in Serial.objects.filter(item_id=item_id, status__in=IN_STOCK).order_by('serial_ida')]
+
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('invoice_line', 'serials', choose)
+    register_command('receipt_line', 'serials', received)
