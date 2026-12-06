@@ -407,6 +407,8 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
                     isLocked={form.editTier === 'closed'}
                     onLinesChange={form.setLines}
                     onFieldChange={form.setField}
+                    hasChanges={form.hasChanges}
+                    onReload={form.fetchData}
                     onSpread={modelName === 'receipt' ? spread : undefined}
                     spreading={spreading}
                     spreadOff={spreadOff}

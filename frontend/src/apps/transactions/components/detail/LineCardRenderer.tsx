@@ -1,9 +1,9 @@
 /* LastChecked: 2026-08-03 | WhereUsed: DbForm | WhoCreated: Claude */
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useDispatch } from 'react-redux';
 import { useAppSelector } from '@/store/hooks';
 import DataGrid from '@/components/common/DataGrid';
-import { useLineCard } from '@/hooks/useLineCard';
+import { useLineCard, lineItemId } from '@/hooks/useLineCard';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { showToast } from '@/store/slices/toastSlice';
 import InventoryPanel from '../panels/InventoryPanel';
@@ -22,6 +22,8 @@ import type { LineCardSection } from '@/hooks/useDetailLayout';
 import type { TransactionLine } from '../../types/transactionTypes';
 import { formatCurrency } from '@/utils/stringUtils';
 import { useFormatting } from '@/context/FormattingContext';
+import { refusedFrom } from '@/api/wcapi';
+import LineSerialsDialog, { isSerialDocument, itemIsSerialized, serialsNotYet, type LineSerialsResult } from './LineSerialsDialog';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,6 +46,10 @@ export interface LineCardRendererProps {
   lineContacts?: boolean;
   /** Write a header field (dotted path) — a receipt's allocations.method.<comp> from the line detail. */
   onFieldChange?: (field: string, value: unknown) => void;
+  /** The form's unsaved edits: a line's serial numbers are chosen on a saved document. */
+  hasChanges?: boolean;
+  /** Read the document again (the form's own fetch) after a command changed it. */
+  onReload?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -51,7 +57,7 @@ export interface LineCardRendererProps {
 // ---------------------------------------------------------------------------
 
 /** Render the line card -- DataGrid with line card config, no LinesCard component */
-const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEditing, isLocked, onLinesChange, onEnterCash, modelName, lineContacts, onFieldChange, onSpread, spreading, spreadOff }) => {
+const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEditing, isLocked, onLinesChange, onEnterCash, modelName, lineContacts, onFieldChange, onSpread, spreading, spreadOff, hasChanges, onReload }) => {
   const fmt = useFormatting();
   // Removed lines stay in the list — greyed out, struck through, zero qty —
   // until the save deletes the row. Escape a delete by closing the window.
@@ -69,7 +75,45 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
   // A save (or reload) brings the server's figures: the shares shown are current again.
   useEffect(() => { setMethodEdited(false); }, [data?.version, data?.id]);
   const isSellSide = section.family === 'sell';
-  const companyInventory = useSelector((s: any) => s.company?.inventory) || {};
+  // On an invoice or receipt a serialized item's quantity is the count of its serial numbers.
+  // A line carries its item's id, not its flags, so each item is read once (itemIsSerialized).
+  const serialDoc = isSerialDocument(modelName);
+  const [serializedItemIds, setSerializedItemIds] = useState<ReadonlySet<number>>(new Set());
+  const itemsAsked = useRef(new Set<number>());
+  const [serialsFor, setSerialsFor] = useState<{ lineId: number; itemId: number; itemCode: string } | null>(null);
+  const noteSerialized = useCallback((itemId: number, serialized: boolean) => {
+    itemsAsked.current.add(itemId);
+    if (serialized) setSerializedItemIds((prev) => new Set(prev).add(itemId));
+  }, []);
+  const lineItemIds = serialDoc
+    ? [...new Set<number>(lines.map((l: any) => lineItemId(l)).filter((id: number) => id > 0))].sort((a, b) => a - b).join(',')
+    : '';
+  useEffect(() => {
+    for (const id of lineItemIds ? lineItemIds.split(',').map(Number) : []) {
+      if (itemsAsked.current.has(id)) continue;
+      itemsAsked.current.add(id);
+      itemIsSerialized(id).then((serialized) => noteSerialized(id, serialized)).catch((err) => {
+        itemsAsked.current.delete(id);
+        dispatch(showToast({ message: `Could not read item ${id}: ${refusedFrom(err).message}`, type: 'error' }));
+      });
+    }
+  }, [lineItemIds, noteSerialized, dispatch]);
+  const openSerials = useCallback((line: any) => {
+    if (!serialDoc) return;
+    const notYet = serialsNotYet(modelName, line?.id, hasChanges === true);
+    if (notYet) { dispatch(showToast({ message: notYet, type: 'info' })); return; }
+    setSerialsFor({
+      lineId: line.id,
+      itemId: lineItemId(line),
+      itemCode: String(line.item?.ida_item || `line ${line.line_number ?? line.id}`),
+    });
+  }, [serialDoc, modelName, hasChanges, dispatch]);
+  const serialsSaved = useCallback((result: LineSerialsResult) => {
+    const code = serialsFor?.itemCode ?? '';
+    setSerialsFor(null);
+    dispatch(showToast({ message: `${code}: quantity ${result.quantity}, ${result.serials.length} serial number(s)`, type: 'success' }));
+    onReload?.();
+  }, [serialsFor, dispatch, onReload]);
   const authUser = useAppSelector((s) => s.auth.user);
   const isStaff = authUser?.is_staff || authUser?.is_superuser || false;
 
@@ -84,10 +128,23 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     const description = resolveItemDescription(item);
     const priceLevel = data?.price_level || '';
 
+    // Serialized, on an invoice or receipt: the line starts at 0 and its quantity comes from
+    // its serial numbers after the save. Orders, quotes and purchases keep typed quantities.
+    let isSerialized = false;
+    if (serialDoc) {
+      try {
+        isSerialized = await itemIsSerialized(Number(itemId));
+        noteSerialized(Number(itemId), isSerialized);
+      } catch (err: any) {
+        dispatch(showToast({ message: `${itemCode}: could not read the item — ${refusedFrom(err).message}`, type: 'error' }));
+        return;
+      }
+    }
+
     // 2. Minimum qty — enforce item's minimum order quantity
     const minQty = Number((item as any).qty_sale_default || (item as any).qtySaleDefault || (item as any).min_order_qty || 0);
     let effectiveQty = quantity;
-    if (minQty > 0 && quantity < minQty) {
+    if (!isSerialized && minQty > 0 && quantity < minQty) {
       effectiveQty = minQty;
       dispatch(showToast({ message: `Minimum quantity for ${itemCode} is ${minQty}. Adjusted.`, type: 'info' }));
     }
@@ -114,13 +171,9 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
 
     // 3. Available qty alert — warn if ordering more than available
     const available = resolveQtyAvailable(item);
-    if (effectiveQty > available) {
+    if (!isSerialized && effectiveQty > available) {
       dispatch(showToast({ message: `${itemCode}: ordering ${effectiveQty} but only ${available} available`, type: 'info' }));
     }
-
-    // 4. Serial tracking — flag line if item is serialized and system tracks serials
-    const isSerialized = Boolean((item as any).serialized || (item as any).is_serialized);
-    const trackSerials = companyInventory.do_serial_nums === true;
 
     // Item alert message
     const alertMsg = (item as any).alert_message || (item as any).alertMessage || '';
@@ -149,9 +202,10 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     // Serial tracking, the ship-on date and commission are not stored on the line: each is
     // worked out from the item, the need date and the reps (the server computes commission
     // on save). Keys the line's schema does not name refuse the save (wc3, 2026-10-25).
-    if (isSerialized && trackSerials) {
-      dispatch(showToast({ message: `${itemCode} is serialized — enter serial numbers when it ships`, type: 'info' }));
+    if (isSerialized) {
+      dispatch(showToast({ message: `${itemCode} is serialized: save, then choose its serial numbers from the quantity`, type: 'info', duration: 8000 }));
     }
+    const lineQty = isSerialized ? 0 : effectiveQty;
     if (shipOnDate) {
       dispatch(showToast({ message: `${itemCode}: ship on ${shipOnDate} to meet the need date`, type: 'info' }));
     }
@@ -171,7 +225,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         description,
         unit_measure: item.unit_of_measure || item.unitOfMeasure || item.unit_measure || 'EA',
       },
-      quantity: { active: effectiveQty, remaining: effectiveQty, staged: effectiveQty },
+      quantity: { active: lineQty, remaining: lineQty, staged: lineQty },
       price: { unit: unitPrice, discount_percent: 0 },
       cost: { unit: unitCost },
       // The item's standing line comment: comments.<channel> is a list of messages.
@@ -180,7 +234,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     };
 
     onLinesChange([...lines, newLine]);
-  }, [lines, data?.price_level, pricingContext, isSellSide, onLinesChange, dispatch, companyInventory]);
+  }, [lines, data?.price_level, pricingContext, isSellSide, onLinesChange, dispatch, serialDoc, noteSerialized]);
 
   const lc = useLineCard({
     lines,
@@ -190,6 +244,8 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     isLocked,
     priceLevel: data?.price_level,
     onLinesChange,
+    serializedItemIds,
+    onSerials: serialDoc ? openSerials : undefined,
     onOpenItem: (itemId, itemCode) => {
       const path = `/item?id=${itemId}`;
       windowManager.ensureWindow(path, `Item ${itemCode || itemId}`, { maximized: false });
@@ -618,6 +674,10 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
       {lc.viewMode === 'cards' ? cardsView : lc.viewMode === 'detail' ? detailView : listView}
       {lc.imagePopup}
       {lc.itemCard}
+      {serialsFor && serialDoc && (
+        <LineSerialsDialog mode={modelName} lineId={serialsFor.lineId} itemId={serialsFor.itemId} itemCode={serialsFor.itemCode}
+          onCancel={() => setSerialsFor(null)} onSaved={serialsSaved} />
+      )}
     </div>
   );
 };

@@ -22,6 +22,8 @@ import { dec } from '@/apps/transactions/services/dec';
 import type { RichColumn } from '@/components/common/DataGrid';
 import { useItemImagePopup } from '@/components/common/ItemImagePopup';
 import { useItemCard } from '@/components/common/ItemCard';
+import { formatCell } from '@/apps/common/components/panels/cellFormat';
+import { useFormatting } from '@/context/FormattingContext';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,6 +48,10 @@ export interface UseLineCardOptions {
   onDuplicateLine?: (lineId: number) => void;
   onOpenItem?: (itemId: number, itemCode?: string) => void;
   onOpenLineDetails?: (line: any) => void;
+  /** Items flagged serialized (item.flags.serialized), on an invoice or receipt: such a line's
+   *  quantity is the count of its serial numbers, so its cell opens the dialog (onSerials). */
+  serializedItemIds?: ReadonlySet<number>;
+  onSerials?: (line: any) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -89,6 +95,11 @@ const linesTheme = {
 // Helpers
 // ---------------------------------------------------------------------------
 
+
+/** The item a line names. */
+export function lineItemId(line: any): number {
+  return Number(line.item_id ?? line.item?.id ?? line.item?.item_id ?? 0);
+}
 
 /** Extract a flat record from a nested line for DataGrid consumption. */
 function flattenLine(line: any, idx: number): any {
@@ -152,7 +163,7 @@ function flattenLine(line: any, idx: number): any {
     landed: isRemoved ? 0 : landedTotal(line),
     landed_unit: isRemoved ? 0 : (landedTotal(line) ? (landedUnit(line) ?? 0) : 0),
     weight,
-    _itemId: Number(line.item_id ?? line.item?.id ?? line.item?.item_id ?? 0),
+    _itemId: lineItemId(line),
     _itemIsActive: line.item?.is_active !== false,
     _hasBacklog: !isRemoved && remaining > 0 && !isComplete,
     line_type: lineType,
@@ -175,7 +186,8 @@ function flattenLine(line: any, idx: number): any {
 // ---------------------------------------------------------------------------
 
 export function useLineCard(options: UseLineCardOptions) {
-  const { lines, family, modelName, isEditing, isLocked, onLinesChange } = options;
+  const { lines, family, modelName, isEditing, isLocked, onLinesChange, serializedItemIds, onSerials } = options;
+  const fmt = useFormatting();
   const isSellSide = family === 'sell';
   const isExecSide = !isSellSide;
   const isReceipt = modelName === 'receipt';
@@ -183,6 +195,9 @@ export function useLineCard(options: UseLineCardOptions) {
   const isOrder = modelName === 'order';
   const canEdit = isEditing && !isLocked;
   const currency = useSelector(selectCurrency);
+  // A serialized item's line on an invoice or receipt: its quantity is chosen, never typed.
+  const countsSerials = useCallback((line: any) =>
+    !!onSerials && !!serializedItemIds?.has(lineItemId(line)), [onSerials, serializedItemIds]);
 
   // ── Image popup (cmd-click on item_code) ─────────────────────────
   const [imagePopup, showImagePopup] = useItemImagePopup();
@@ -305,6 +320,12 @@ export function useLineCard(options: UseLineCardOptions) {
     const target = lines.find((l: any, i: number) => lineKey(l, i) === recordId);
     if (target?._removed) return;
 
+    // The server sets a serialized line's quantity from its serial numbers: open the dialog.
+    if ((field === 'qty' || field === 'received') && target && countsSerials(target)) {
+      onSerials?.(target);
+      return;
+    }
+
     // Zero-quantity check — ask user to remove or keep the line
     if (field === 'qty' && Number(value) === 0) {
       const line = lines.find((l: any, i: number) => lineKey(l, i) === recordId);
@@ -325,7 +346,7 @@ export function useLineCard(options: UseLineCardOptions) {
       return applyFieldUpdate(l, field, value);
     });
     onLinesChange(newLines);
-  }, [canEdit, onLinesChange, lines, applyFieldUpdate]);
+  }, [canEdit, onLinesChange, lines, applyFieldUpdate, countsSerials, onSerials]);
 
   // ── Selection ────────────────────────────────────────────────────
   const selectedLineRecord = useMemo(() => {
@@ -341,6 +362,24 @@ export function useLineCard(options: UseLineCardOptions) {
   // ── Column definitions ───────────────────────────────────────────
   const richColumns = useMemo((): RichColumn[] => {
     const cols: RichColumn[] = [];
+    // The quantity of a serialized line: the number as every other line shows it, and a click
+    // opens its serial numbers (LineSerialsDialog) where another line takes a typed number.
+    const quantityCell = (field: 'qty' | 'received') => (row: any) => {
+      const shown = formatCell(row[field], field, { type: 'number', precision: currency.qty_precision }, fmt);
+      if (row._removed || !countsSerials(row._line)) return shown;
+      if (!canEdit) return React.createElement('span', { title: 'The count of its serial numbers; edit to choose them' }, shown);
+      return React.createElement('span', {
+        role: 'button',
+        'data-wc': 'line-serials-open',
+        title: 'The count of its serial numbers: click to choose them',
+        style: { display: 'block', cursor: 'pointer', color: 'var(--wc-accent, #2563eb)', textDecoration: 'underline dotted' },
+        onClick: () => onSerials?.(row._line),
+        onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+      }, shown);
+    };
+    const quantityColumn = (field: 'qty' | 'received'): RichColumn => ({
+      name: field, field, width: '80px', sortable: true, ...(onSerials ? { cell: quantityCell(field) } : {}),
+    });
 
     cols.push({
       name: '',
@@ -384,11 +423,11 @@ export function useLineCard(options: UseLineCardOptions) {
     if (isReceipt) {
       // Received (active) is what the user edits and what a save puts on the shelf (Bill,
       // 2026-11-11, readme 108 R1); asked is what the purchase had left when the receipt was made.
-      cols.push({ name: 'received', field: 'received', width: '80px', sortable: true });
+      cols.push(quantityColumn('received'));
       cols.push({ name: 'staged', field: 'staged', width: '70px', sortable: true });
     } else if (isInvoice) {
       // What the order asked and did not ship stays on the order; the invoice shows it as r_so, remaining on the sales order (Bill, 2026-11-14).
-      cols.push({ name: 'qty', field: 'qty', width: '80px', sortable: true });
+      cols.push(quantityColumn('qty'));
       // What the order line had left when the invoice was made (staged): the anchor qty is read against (Bill, 2026-11-25).
       cols.push({ name: 'staged', field: 'staged', width: '70px', sortable: true });
       // The grid keys a column by its name, so the name is the record's field; the heading is the label.
@@ -448,7 +487,7 @@ export function useLineCard(options: UseLineCardOptions) {
     }
 
     return cols;
-  }, [isSellSide, isExecSide, isReceipt, isInvoice, isOrder, showCommission]);
+  }, [isSellSide, isExecSide, isReceipt, isInvoice, isOrder, showCommission, onSerials, countsSerials, canEdit, currency, fmt]);
 
   const colWidths = useMemo(() => {
     const w: Record<string, number> = {};
@@ -536,7 +575,8 @@ export function useLineCard(options: UseLineCardOptions) {
         }
         return l;
       } else if (bulkEditField === 'qty') {
-        return applyFieldUpdate(l, 'qty', val);
+        // A serialized line's quantity is its serial numbers' count: a bulk quantity passes it by.
+        return countsSerials(l) ? l : applyFieldUpdate(l, 'qty', val);
       } else if (bulkEditField === 'tax_rate') {
         return applyFieldUpdate(l, 'tax_rate', val);
       } else if (bulkEditField === 'comm_rate') {
@@ -548,7 +588,7 @@ export function useLineCard(options: UseLineCardOptions) {
     onLinesChange(updated);
     setBulkEditField(null);
     setBulkEditValue('');
-  }, [bulkEditField, bulkEditValue, selectedLineIds, records, lines, onLinesChange, applyFieldUpdate]);
+  }, [bulkEditField, bulkEditValue, selectedLineIds, records, lines, onLinesChange, applyFieldUpdate, countsSerials]);
 
   const cancelBulkEdit = useCallback(() => {
     setBulkEditField(null);
