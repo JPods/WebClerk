@@ -50,6 +50,12 @@ type Rec = Record<string, any>;
 /** The orgs a contact belongs to through its own field of the same name. */
 const ORG_ROLES = ['customer', 'vendor', 'manufacturer', 'rep'];
 
+/** The id a served link holds: the number itself, or the id of an expanded {id, ...}. */
+export function linkId(value: unknown): number | null {
+  const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : value;
+  return typeof id === 'number' && id > 0 ? id : null;
+}
+
 interface LinkedRecordsPanelProps {
   /** Model name to link (e.g. "item", "action", "touch", "document") */
   linkedModel: string;
@@ -347,7 +353,12 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
       const has = (k: string) => fieldNames.has(k) || fieldNames.has(k.replace(/_id$/, ''));
       const copied: Record<string, unknown> = {};
       if (parentModel !== linkedModel && has(`${parentModel}_id`)) copied[`${parentModel}_id`] = parentId;
-      for (const k of ['contact_id', 'customer_id', 'vendor_id', 'project_id']) if (parent?.[k] && has(k)) copied[k] = parent[k];
+      // A record serves its link under the field's name (an invoice's `customer`), as an id or
+      // as {id}; `customer_id` alone missed it and a contact added from an invoice had no customer.
+      for (const k of ['contact_id', 'customer_id', 'vendor_id', 'project_id']) {
+        const id = linkId(parent?.[k] ?? parent?.[k.replace(/_id$/, '')]);
+        if (id && has(k)) copied[k] = id;
+      }
       if (!cancelled) setInherited(copied);
     })().catch(() => {});
     return () => { cancelled = true; };
