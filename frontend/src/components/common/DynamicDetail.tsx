@@ -987,6 +987,8 @@ function DynamicDetail({
                 isEditing={editing}
                 parent_model={modelName}
                 parentId={Number(recordId)}
+                parentRecord={data}
+                onMadeHere={setLinkedContacts}
                 onChange={async (updated: RefContact[]) => {
                   setLinkedContacts(updated);
                   try {

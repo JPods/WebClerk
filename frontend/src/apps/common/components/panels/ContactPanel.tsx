@@ -19,6 +19,9 @@ import {
 import { getRecord } from "@/api/wcapi";
 import { getModelDetailPath, getModelWindowTitle } from "./getModelDetailPath";
 import { DbColumns } from "./DbColumns";
+import { madeInWaits } from "./madeInWaits";
+import { useDispatch } from "react-redux";
+import { showToast } from "@/store/slices/toastSlice";
 import { RecordSearchInline } from "./LinkedRecordsPanel";
 import type { DbColumnDef } from "./DbColumns";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
@@ -78,6 +81,10 @@ interface ContactPanelProps {
   onEdit?: (contact: RefContact) => void;
   onChange?: (contacts: RefContact[]) => void;
   onSaveSuccess?: () => void;
+  /** A contact was made here and the door linked it: the list to show, with nothing to save. */
+  onMadeHere?: (contacts: RefContact[]) => void;
+  /** The parent as the form holds it: + add waits while a document has no party (madeInWaits). */
+  parentRecord?: Record<string, any> | null;
   onRefresh?: () => void;
   loading?: boolean;
   allowCreate?: boolean;
@@ -273,12 +280,15 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
   onRemove,
   onChange,
   onSaveSuccess,
+  onMadeHere,
+  parentRecord,
   primaryContactId,
   onSetPrimary,
   title = "Contacts",
   defaultCollapsed = false,
 }) => {
   const windowManager = useWindowManager();
+  const dispatch = useDispatch();
   const [resolvedContacts, setResolvedContacts] = useState<RefContact[]>([]);
 
   // Resolve missing contact data from backend
@@ -378,30 +388,30 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
     setAdding(true);
   };
 
+  // + add (Bill, 2026-12-08): the panel says only where it is. The door lists the contact and the
+  // parent in each other's refs.links and gives the contact the parent's customer or vendor
+  // (core/services/new.py _born_in). A parent not yet saved has no id to be made in, so it
+  // offers no + add ("Front end should refuse making related records for a non-existing
+  // primary source record").
   const handleAddNew = useCallback(async () => {
+    if (!parent_model || !parentId) return;
     try {
       const { newRecord } = await import('@/api/wcapi');
-      const made = await newRecord('contact');
+      const made = await newRecord('contact', { _parent: { model: parent_model, id: parentId } });
       const created: any = { ...(made.record || {}), id: made.id };
-      if (created?.id) {
-        const newContact: RefContact = {
-          contact_id: created.id,
-          purpose: 'primary',
-          attention: created.attention || created.name || `#${created.id}`,
-          email: created.email || '',
-          phone: '',
-        };
-        const updated = [...contacts, newContact];
-        onChange?.(updated);
-        // Open for editing
-        const path = getModelDetailPath('contact', created.id);
-        const title = getModelWindowTitle('contact', created.id, created.ida);
-        windowManager.ensureWindow(path, title, { width: 500, height: 500 });
-      }
-    } catch (err) {
-      console.error('Failed to create contact:', err);
+      onMadeHere?.([...contacts, {
+        contact_id: created.id,
+        purpose: 'primary',
+        attention: created.attention || created.name || `#${created.id}`,
+        email: created.email || '',
+        phone: '',
+      }]);
+      windowManager.ensureWindow(getModelDetailPath('contact', created.id),
+        getModelWindowTitle('contact', created.id, created.ida), { width: 500, height: 500 });
+    } catch (err: any) {
+      dispatch(showToast({ message: `Could not add contact: ${err?.response?.data?.message || err?.message || err}`, type: 'error' }));
     }
-  }, [contacts, onChange, windowManager]);
+  }, [contacts, onMadeHere, parent_model, parentId, windowManager, dispatch]);
 
   const handleTouch = useCallback((contact: RefContact, channel: 'call' | 'email' | 'text') => {
     setTouchChannel(channel);
@@ -425,7 +435,8 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
           ? `${opener.openId}-${sorted.find((c) => c.contact_id === opener.openId)!.purpose}` : null}
         sectionLabel={title}
         sectionIcon="👤"
-        onAdd={isEditing ? handleAddNew : undefined}
+        onAdd={isEditing && parentId ? handleAddNew : undefined}
+        addWaits={madeInWaits(parent_model || '', parentRecord)}
         onAssign={isEditing ? handleAssign : undefined}
         defaultCollapsed={defaultCollapsed}
         compact
