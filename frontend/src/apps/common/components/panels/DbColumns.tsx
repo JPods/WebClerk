@@ -227,7 +227,7 @@ export interface DbColumnsProps<T = Record<string, unknown>> {
   sectionIcon?: string;
   /** "+ add" in the panel's header: the button is the anchor its card opens beside. */
   onAdd?: (anchor: HTMLElement) => void;
-  /** Why + add is inactive; the button shows, disabled, with this as its tip. */
+  /** Why + add and assign are inactive; the buttons show, disabled, with this as their tip. */
   addWaits?: string | null;
   onAssign?: () => void;
   /** Remove panel — Option+Cmd/Ctrl+click on header */
@@ -349,7 +349,8 @@ export function DbColumns<T extends object>({
           style={addWaits ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
           onClick={(e) => { e.stopPropagation(); if (!addWaits) onAdd(e.currentTarget); }}>+ add</button>
       )}
-      {onAssign && <button type="button" className="db-section-header__action" onClick={onAssign}>assign</button>}
+      {onAssign && <button type="button" className="db-section-header__action" disabled={!!addWaits} title={addWaits || undefined}
+        style={addWaits ? { opacity: 0.4, cursor: 'not-allowed' } : undefined} onClick={addWaits ? undefined : onAssign}>assign</button>}
     </>
   ) : undefined, [onAdd, addWaits, onAssign, extraActions]);
 

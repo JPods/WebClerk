@@ -31,6 +31,7 @@ import { lazy, Suspense, createElement, useEffect, useState } from 'react';
 import type React from 'react';
 import { getInventoryLayers } from '@/api/workorderApi';
 import { formatCurrency } from '@/utils/stringUtils';
+import { madeInWaits } from '@/apps/common/components/panels/madeInWaits';
 
 const CommPanel = lazy(() => import('@/apps/communications/components/CommPanel'));
 const LinkedRecordsPanel = lazy(() => import('@/apps/common/components/panels/LinkedRecordsPanel').then(m => ({ default: m.LinkedRecordsPanel })));
@@ -52,6 +53,7 @@ const LazyFileUploadPanel = lazy(() => import('@/components/common/FileUploadPan
 
 const fallback = createElement('div', { className: 'p-4 text-xs text-slate-400' }, 'Loading...');
 const wrap = (el: ReactElement) => createElement(Suspense, { fallback }, el);
+const waits = (why: string) => createElement('div', { className: 'p-4 text-xs text-slate-400', 'data-wc': 'panel-waits' }, why);
 const placeholder = (label: string) => createElement('div', { className: 'p-4 text-xs text-slate-400' }, `${label} — coming soon`);
 
 // ── Registry ──
@@ -273,7 +275,7 @@ const registry: Record<string, PanelRenderer> = {
   times: (ctx) => registry.billing(ctx),
   billable: (ctx) => registry.billing(ctx),
 
-  files: (ctx) => wrap(createElement(LazyFileUploadPanel, {
+  files: (ctx) => madeInWaits(ctx.modelName, ctx.data) ? waits(madeInWaits(ctx.modelName, ctx.data)!) : wrap(createElement(LazyFileUploadPanel, {
     modelName: ctx.modelName,
     recordId: ctx.recordId,
     recordIda: ctx.data?.ida,
@@ -311,7 +313,7 @@ const registry: Record<string, PanelRenderer> = {
   })),
 
   // "+ link": every model as a button; one click lists it in refs.links and opens its tab.
-  link: (ctx) => createElement(LinkPicker, { data: ctx.data, modelName: ctx.modelName,
+  link: (ctx) => madeInWaits(ctx.modelName, ctx.data) ? waits(madeInWaits(ctx.modelName, ctx.data)!) : createElement(LinkPicker, { data: ctx.data, modelName: ctx.modelName,
     onLinked: ctx.addTab ?? (() => ctx.onRefresh()) }),
 };
 

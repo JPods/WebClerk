@@ -489,7 +489,9 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
           onClose={() => setPicking(false)}
         />
       )}
-      {children}
+      {madeInWaits(parentModel, parentRecord)
+        ? (children ? <div className="px-3 py-1 text-xs db-text-dim" data-wc="panel-waits">{madeInWaits(parentModel, parentRecord)}</div> : null)
+        : children}
       {addCard}
       {opener.recordCard}
     </DbColumns>

@@ -1,5 +1,5 @@
 /**
- * madeInWaits — why "+ add" is inactive in a record's panels (Bill, 2026-12-09: "In a new
+ * madeInWaits — why "+ add", assign, "+ link" and upload are inactive in a record's panels (Bill, 2026-12-09: "In a new
  * order, with no customer selected, I think the + add should be inactive until the customer
  * is selected").
  *
@@ -15,5 +15,5 @@ export function madeInWaits(parentModel: string, parent: Record<string, any> | n
   if (!parent || !DOCUMENTS.includes(parentModel)) return null;
   const has = PARTIES.filter(n => n in parent || `${n}_id` in parent);
   if (!has.length || has.some(n => parent[n] || parent[`${n}_id`])) return null;
-  return `Choose the ${has.join(' or ')} on this ${parentModel} and save, then add.`;
+  return `Choose the ${has.join(' or ')} on this ${parentModel} and save; related records wait for it.`;
 }
