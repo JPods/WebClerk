@@ -9,6 +9,11 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import type { WidgetProps } from "./types";
 import { getRecord, getRecords } from "@/api/wcapi";
+import { makeIn } from "@/services/madeIn";
+import { useWindowManagerSafe } from "@/context/WindowManagerContext";
+import { getModelDetailPath, getModelWindowPreset, getModelWindowTitle } from "@/apps/common/components/panels/getModelDetailPath";
+
+const ORGS = ["customer", "vendor", "manufacturer", "rep"];
 
 const s = "w-full px-1.5 py-0.5 text-[inherit] border border-gray-300 rounded bg-white dark:bg-gray-800 dark:border-gray-600 dark:text-white disabled:opacity-60";
 /** A name as text: an i18n object ({en: "..."}) gives its first string, never "[object Object]". */
@@ -30,6 +35,8 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
   const [results, setResults] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [addError, setAddError] = useState("");
+  const windowManager = useWindowManagerSafe();
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wrapRef = useRef<HTMLDivElement>(null);
   const isList = pick === "list";
@@ -67,18 +74,29 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
     timerRef.current = setTimeout(() => doSearch(q), 250);
   };
   const handleSelect = (rec: any) => { onChange(valueField === "ida" ? rec.ida : rec.id); setDisplayName(shown(rec)); setQuery(""); setOpen(false); };
+  // + Add (Bill, 2026-12-08: "they should be able to create a customer, but is must be in a
+  // segragated dialog. Same with purchases and vendors"). The typed text names the new record,
+  // this field takes it, and an org opens in its own window: it is filled in and saved there, as
+  // its own record, never through the document that asked for it.
   const handleAddNew = async () => {
     try {
-      const { createRecord } = await import("@/api/wcapi");
-      // The typed text is the new record's name; everything else is the server's.
       const values: Record<string, any> = {};
       if (model === "contact") {
         const parts = query.trim().split(/\s+/);
         values.name_first = parts[0] || query; values.name_last = parts.slice(1).join(" ") || "";
-      } else values.name = query;
-      const result = await createRecord(model, values) as any;
-      if (result?.id) handleSelect({ ...(result.record || {}), id: result.id });
-    } catch (err) { console.error("[LookupWidget] add new failed:", err); }
+      } else if (ORGS.includes(model)) values.company = query.trim();
+      else values.name = query;
+      const made = await makeIn(model, null, values);
+      if (!made?.id) return;
+      const record: Record<string, any> = { ...(made.record || {}), ...values, id: made.id };
+      handleSelect(record);
+      if (ORGS.includes(model)) {
+        windowManager?.ensureWindow(getModelDetailPath(model, made.id),
+          getModelWindowTitle(model, made.id, record.ida, record.company), getModelWindowPreset(model));
+      }
+    } catch (err: any) {
+      setAddError(err?.response?.data?.message || err?.message || String(err));
+    }
   };
   useEffect(() => {
     const handler = (e: MouseEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false); };
@@ -114,6 +132,7 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
           ))}
           {results.length === 0 && <div className="db-lookup-empty">No matches</div>}
           <div className="db-lookup-add" onClick={handleAddNew}>+ Add "{query}"</div>
+          {addError && <div className="db-lookup-empty" data-wc="lookup-add-refused">Could not add: {addError}</div>}
         </div>
       )}
     </div>
