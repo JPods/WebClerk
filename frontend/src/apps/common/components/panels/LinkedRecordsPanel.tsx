@@ -31,7 +31,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { usePanelAdd, usePanelOpen } from "@/hooks/usePanelAdd";
 import { useWindowManager } from "@/context/WindowManagerContext";
 import { useDispatch } from "react-redux";
-import { getRecord, getRecords, saveRecord, createRecord, getModelDetail } from "@/api/wcapi";
+import { getRecord, getRecords, saveRecord, createRecord } from "@/api/wcapi";
 import { usePanelRecords } from "@/hooks/usePanelRecords";
 import { showToast } from "@/store/slices/toastSlice";
 import { DbColumns } from "./DbColumns";
@@ -49,12 +49,6 @@ type Rec = Record<string, any>;
 
 /** The orgs a contact belongs to through its own field of the same name. */
 const ORG_ROLES = ['customer', 'vendor', 'manufacturer', 'rep'];
-
-/** The id a served link holds: the number itself, or the id of an expanded {id, ...}. */
-export function linkId(value: unknown): number | null {
-  const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : value;
-  return typeof id === 'number' && id > 0 ? id : null;
-}
 
 interface LinkedRecordsPanelProps {
   /** Model name to link (e.g. "item", "action", "touch", "document") */
@@ -83,6 +77,8 @@ interface LinkedRecordsPanelProps {
   onRemovePanel?: () => void;
   /** The rows are the records whose own field (this one) holds the parent's id. */
   byField?: string;
+  /** The rows are the records whose parent_model, parent_id name the parent (questions). */
+  byParent?: boolean;
   /** Rows from a service view rather than the model channel (inventory layers). */
   read?: (params: Record<string, unknown>) => Promise<Rec[]>;
   /** "+ add" picks a record of another model: the row is made under the parent with the picked
@@ -116,9 +112,6 @@ const MODEL_ICONS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 /** The one inline record search: type, pick a row (assign, pick, a contact panel's assign). */
-/** Documents made from an Action carry it and its serial (purchases, work orders, cash, returns). */
-export const BORN_UNDER_ACTION = ['purchase', 'workorder', 'cash', 'invoice'];
-
 export const RecordSearchInline: React.FC<{
   linkedModel: string;
   excludeIds: Set<number>;
@@ -212,6 +205,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   removable = false,
   onRemovePanel,
   byField,
+  byParent,
   read,
   pick,
   chipField,
@@ -277,8 +271,8 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   // The linked ids are the parent's refs.links.{linkedModel}; the rows are those records. One
   // read through the panel hook: a failure shows in the frame (it read as "none linked" before).
   const readLinked = useCallback(async (): Promise<Rec[]> => {
-    if (byField || read) {
-      const params = { [byField || 'parent_id']: parentId, limit: 500 };
+    if (byField || byParent || read) {
+      const params = { ...(byParent ? { parent_model: parentModel } : {}), [byField || 'parent_id']: parentId, limit: 500 };
       const rows = read ? await read(params) : ((await getRecords(linkedModel, params)) as any)?.results || [];
       setLinkedIds(rows.map((r: Rec) => r.id));
       return rows;
@@ -291,7 +285,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     if (ids.length === 0) return [];
     const rows = await getRecords(linkedModel, { id__in: ids.join(','), limit: 100 }) as any;
     return rows?.results || [];
-  }, [parentModel, parentId, linkedModel, byField, read]);
+  }, [parentModel, parentId, linkedModel, byField, byParent, read]);
   const { records: readRows, loading, error, refresh, status } = usePanelRecords<Rec>(linkedModel,
     { parentModel, parentId, linkedModel, byField },
     // No parent id yet (the record is still loading): wait, do not ask for record "undefined".
@@ -338,43 +332,14 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     if (await saveLinks([...linkedIds, record.id])) setAssigning(false);
   }, [linkedIds, saveLinks]);
 
-  // Create a new record and link it — opens in floating window for editing
-  // + add (Bill, 2026-10-30): an org's contact is born with the org in its own field; any
-  // other linked record is listed in the parent's refs.links once made. The ids the parent
-  // holds that are fields of the new record are copied to it.
-  const [inherited, setInherited] = useState<Record<string, unknown>>({});
-  useEffect(() => {
-    if (!editable || !parentId) return;
-    let cancelled = false;
-    (async () => {
-      const [parentRes, detail] = await Promise.all([getRecord(parentModel, parentId), getModelDetail(linkedModel)]);
-      const parent = parentRes?.record || parentRes;
-      const fieldNames = new Set((detail?.model?.fields || []).map((f: any) => (typeof f === 'string' ? f : f?.name)));
-      const has = (k: string) => fieldNames.has(k) || fieldNames.has(k.replace(/_id$/, ''));
-      const copied: Record<string, unknown> = {};
-      if (parentModel !== linkedModel && has(`${parentModel}_id`)) copied[`${parentModel}_id`] = parentId;
-      // A record serves its link under the field's name (an invoice's `customer`), as an id or
-      // as {id}; `customer_id` alone missed it and a contact added from an invoice had no customer.
-      for (const k of ['contact_id', 'customer_id', 'vendor_id', 'project_id']) {
-        const id = linkId(parent?.[k] ?? parent?.[k.replace(/_id$/, '')]);
-        if (id && has(k)) copied[k] = id;
-      }
-      if (!cancelled) setInherited(copied);
-    })().catch(() => {});
-    return () => { cancelled = true; };
-  }, [editable, parentModel, parentId, linkedModel]);
-  const orgContact = linkedModel === 'contact' && ORG_ROLES.includes(parentModel);
-  // Made from an Action (a unit's claim or service): the server links the Action and its serial
-  // onto the new record (Bill, 2026-11-29); the Action lists it too.
-  const underAction = parentModel === 'action' && BORN_UNDER_ACTION.includes(linkedModel);
-  const addOptions = useMemo(() => !editable || !parentId ? null : underAction
-    ? { parent: { link: 'action' as const, id: parentId }, values: inherited,
-        afterMade: async (id: number) => { await saveLinks([...linkedIds, id]); } }
-    : orgContact || byField
-    ? { parent: { field: byField || `${parentModel}_id`, id: parentId } }
-    : { values: inherited,
-        afterMade: async (id: number) => { await saveLinks([...linkedIds, id]); } },
-  [editable, parentId, underAction, orgContact, byField, parentModel, linkedModel, inherited, linkedIds, saveLinks]);
+  // + add (Bill, 2026-12-08): the panel says only where it is. The door sets the new record's own
+  // field for the parent, or lists each record in the other's refs.links, and copies what the
+  // parent holds (core/services/new.py _born_in). The browser names no field and writes no link,
+  // except a panel whose rows are read by a field it was given (byField: a serial's item_id).
+  const addOptions = useMemo(() => !editable || !parentId ? null : {
+    parent: byField ? { field: byField, id: parentId } : { model: parentModel, id: parentId },
+    afterMade: () => { refresh(); },
+  }, [editable, parentId, byField, parentModel, refresh]);
   const { onAdd: onAddCard, addCard } = usePanelAdd(linkedModel, addOptions);
   // + add by picking (a BOM's child item): the row is made with the parent and the pick at once.
   const [picking, setPicking] = useState(false);
@@ -439,7 +404,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     width: "56px",
     render: (r) => (
       <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-        {editable && !byField && !read && (
+        {editable && !byField && !byParent && !read && (
           <button type="button" title="Unlink" className="p-1 rounded transition-colors db-text-dim"
             onClick={() => handleRemove(r.id)}><FaTimes size={10} /></button>
         )}
@@ -483,7 +448,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
       sectionLabel={sectionLabel}
       sectionIcon={sectionIcon}
       onAdd={onAdd}
-      onAssign={editable && !byField && !read ? openAssign : undefined}
+      onAssign={editable && !byField && !byParent && !read ? openAssign : undefined}
       extraActions={panelActions}
       groupBy={groupBy}
       groupSummary={groupSummary}
