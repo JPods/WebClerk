@@ -88,11 +88,12 @@ class ModelBehaviour:
     #: refs.links.
     GENERIC_PARENT: Optional[Tuple[str, str]] = None
 
-    #: What a record made inside a parent must be given by it, {parent model: fields}: when none
-    #: of the fields is assigned on the parent, `new` refuses with coaching (Bill, 2026-12-08:
-    #: "panels + add that require an unassigned parent should reject action"). A contact made
-    #: in an invoice needs the invoice's customer or vendor.
-    PARENT_MUST_GIVE: Dict[str, Tuple[str, ...]] = {}
+    #: What this record must hold before anything is made inside it: when it has none of these
+    #: assigned, `new` refuses every record made in it, with coaching (Bill, 2026-12-09: "In a
+    #: new order, with no customer selected, I think the + add should be inactive until the
+    #: customer is selected"). A document names customer and vendor; the one it has is the one
+    #: that counts. What is made in it inherits that party and lists the document in refs.links.
+    MADE_IN_NEEDS: Tuple[str, ...] = ()
 
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)
@@ -280,12 +281,6 @@ class PhoneBehaviour(CommunicationBehaviour):
             raise Refused(400, 'validation', 'number: too short', 'number: too short')
 
 
-class ContactBehaviour(ModelBehaviour):
-    """A contact made in a document belongs to the document's customer or vendor."""
-    PARENT_MUST_GIVE = {doc: ('customer', 'vendor') for doc in
-                        ('quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'cash')}
-
-
 class TouchBehaviour(ModelBehaviour):
     """A touch names a known channel and a real org (moved from Touch.pre_save_hook)."""
 
@@ -370,7 +365,6 @@ def _register_defaults() -> None:
         register(comm, CommunicationBehaviour())
     register('phone', PhoneBehaviour())
     register('touch', TouchBehaviour())
-    register('contact', ContactBehaviour())
 
 
 _register_defaults()

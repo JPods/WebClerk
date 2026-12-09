@@ -125,6 +125,7 @@ class DocumentBehaviour(ModelBehaviour):
     reprices its lines when its party or price level changed (services/reprice.py), a transfer
     takes no more than its source has left, and a locked one refuses what its lock stops
     (services/document_lock.py)."""
+    MADE_IN_NEEDS = ('customer', 'vendor')
 
     def hook(self, moment: str, ctx: HookContext) -> None:
         from apps.transactions.services.document_lock import LOCKABLE_MODELS, refuse_if_locked
@@ -187,6 +188,7 @@ class CashBehaviour(ModelBehaviour):
     invoice by id, so anyone signed in could charge anyone's. A connection-payservice Cash is
     saved fully populated except its money (plan §13a; Bill, 2026-09-26): pay holds the payment
     values in metadata.payservice, and they move into amount/fee only when the gateway says yes."""
+    MADE_IN_NEEDS = ('customer', 'vendor')
 
     DOCUMENTS = (('invoice_id', 'invoice'), ('receipt_id', 'receipt'), ('purchase_id', 'purchase'))
     #: What a save may not change once money has moved on this Cash (Fable review): a
@@ -285,6 +287,7 @@ class ReceiptBehaviour(ModelBehaviour):
     accepted and Alice is told (Bill, 2026-09-27, "accept and flag"). So a receipt carries no
     transfer check; after the save, each purchase line received past its active is flagged.
     It takes its vendor's terms and bill-to like every document (party_fill)."""
+    MADE_IN_NEEDS = ('customer', 'vendor')
 
     SIGNALS = {'_totals_preview': dict, '_ship_to_from': dict}
 

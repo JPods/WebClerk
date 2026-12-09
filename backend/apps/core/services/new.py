@@ -230,7 +230,7 @@ def _born_in(model_cls, model_key: str, parent_key: str, parent_id: int, actor) 
     if declared and field is None:
         raise Refused(400, 'parent_field', f'{model_key} declares {declared} for a {parent_key} parent; '
                                            f'it has no such field.', how)
-    must = [n for n in (getattr(behaviour_for(model_key), 'PARENT_MUST_GIVE', {}) or {}).get(parent_key, ())
+    must = [n for n in behaviour_for(parent_key).MADE_IN_NEEDS
             if _own_field(type(parent), n) is not None]
     if must and not any(getattr(parent, f'{n}_id', None) for n in must):
         label = getattr(parent, 'ida', None) or parent.pk

@@ -227,6 +227,8 @@ export interface DbColumnsProps<T = Record<string, unknown>> {
   sectionIcon?: string;
   /** "+ add" in the panel's header: the button is the anchor its card opens beside. */
   onAdd?: (anchor: HTMLElement) => void;
+  /** Why + add is inactive; the button shows, disabled, with this as its tip. */
+  addWaits?: string | null;
   onAssign?: () => void;
   /** Remove panel — Option+Cmd/Ctrl+click on header */
   onRemove?: () => void;
@@ -257,7 +259,7 @@ export interface DbColumnsProps<T = Record<string, unknown>> {
 
 export function DbColumns<T extends object>({
   storageKey, columns, data, rowKey, onOpenRow, onOpenWindow, onMoveRow, openKey = null,
-  onRowAction, sectionLabel, sectionIcon, onAdd, onAssign, onRemove, extraActions, groupBy,
+  onRowAction, sectionLabel, sectionIcon, onAdd, addWaits, onAssign, onRemove, extraActions, groupBy,
   groupSummary, dimmed, rowClassName, footer, cellPrefix, collapsible = true, defaultCollapsed = false, children,
   compact = false, emptyMessage, loading, error, onRetry,
 }: DbColumnsProps<T>) {
@@ -343,11 +345,13 @@ export function DbColumns<T extends object>({
       {extraActions}
       {onAdd && (
         <button type="button" className="db-section-header__action" data-wc="panel-add"
-          onClick={(e) => { e.stopPropagation(); onAdd(e.currentTarget); }}>+ add</button>
+          disabled={!!addWaits} title={addWaits || undefined}
+          style={addWaits ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+          onClick={(e) => { e.stopPropagation(); if (!addWaits) onAdd(e.currentTarget); }}>+ add</button>
       )}
       {onAssign && <button type="button" className="db-section-header__action" onClick={onAssign}>assign</button>}
     </>
-  ) : undefined, [onAdd, onAssign, extraActions]);
+  ) : undefined, [onAdd, addWaits, onAssign, extraActions]);
 
   if (!framed) return <div>{list}</div>;
 

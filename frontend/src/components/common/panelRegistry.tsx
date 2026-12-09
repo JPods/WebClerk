@@ -61,13 +61,13 @@ const registry: Record<string, PanelRenderer> = {
   // A record's actions are those it lists in refs.links.action; each lists the record back
   // (two-sided links, Bill 2026-10-31). One panel code for every list.
   actions: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'action', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'action', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
 
   // A record's documents are those it lists in refs.links.document, each listing it back; the
   // upload under the rows makes the document and adds it there.
   documents: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'document', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'document', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   }, createElement(LazyFileUploadPanel, { modelName: ctx.modelName, recordId: ctx.recordId, recordIda: ctx.data?.ida, className: 'px-3 py-1' }))),
 
   notes: (ctx) => wrap(createElement(CommentsPanel, {
@@ -130,7 +130,7 @@ const registry: Record<string, PanelRenderer> = {
 
   // === Linked record panels — all use LinkedRecordsPanel for consistent db.panel behavior ===
   contacts: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'contact', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'contact', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
 
   // An org's documents by their own customer / vendor / rep field — never a copy on the org.
@@ -139,7 +139,7 @@ const registry: Record<string, PanelRenderer> = {
   })),
 
   purchases: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'purchase', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'purchase', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
 
   organizations: (ctx) => {
@@ -171,23 +171,23 @@ const registry: Record<string, PanelRenderer> = {
   // An item's serials, cross references and specifications: the records whose item_id is the
   // item — the shared list, columns from each model's layout.panel.
   serials: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'serial', parentModel: ctx.modelName, parentId: ctx.data?.id, byField: 'item_id',
+    linkedModel: 'serial', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byField: 'item_id',
     chipField: 'status', title: 'Serials', defaultCollapsed: false,
   })),
 
   xref: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'item_xref', parentModel: ctx.modelName, parentId: ctx.data?.id, byField: 'item_id',
+    linkedModel: 'item_xref', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byField: 'item_id',
     title: 'Cross references', defaultCollapsed: false,
   })),
 
   specs: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'specification', parentModel: ctx.modelName, parentId: ctx.data?.id, byField: 'item_id',
+    linkedModel: 'specification', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byField: 'item_id',
     title: 'Specifications', defaultCollapsed: false,
   })),
 
   // An item's cost layers from the inventory service view (it computes what remains), by warehouse.
   layers: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'inventory_layer', parentModel: ctx.modelName, parentId: ctx.data?.id, byField: 'item_id',
+    linkedModel: 'inventory_layer', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byField: 'item_id',
     read: getInventoryLayers, editable: false, title: 'Inventory layers', defaultCollapsed: false,
     groupBy: (l: any) => l.warehouse_name || l.warehouse_code || 'Default',
     // Sums of the server's per-layer values; the view has no per-warehouse total.
@@ -199,7 +199,7 @@ const registry: Record<string, PanelRenderer> = {
 
   // === Action panels ===
   touches: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'touch', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'touch', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
 
   linked_action: (ctx) => {
@@ -232,16 +232,16 @@ const registry: Record<string, PanelRenderer> = {
   // === Placeholders ===
   // === Communication panels (contact model) ===
   phone: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'phone', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'phone', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
   email: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'email', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'email', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
   domain: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'domain', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'domain', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
   address: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'address', parentModel: ctx.modelName, parentId: ctx.data?.id, defaultCollapsed: false,
+    linkedModel: 'address', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
 
   // === Combined billing panel (times entries + billable fields) ===
@@ -306,7 +306,7 @@ const registry: Record<string, PanelRenderer> = {
 
   // The record's questions and answers (docs.question_answer; the layouts' tab is named qa — Bill, 2026-11-05).
   qa: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'question_answer', parentModel: ctx.modelName, parentId: ctx.data?.id, byParent: true,
+    linkedModel: 'question_answer', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byParent: true,
     defaultCollapsed: false,
   })),
 
@@ -344,7 +344,7 @@ export function renderPanel(content: string, ctx: PanelContext): ReactElement {
   // A tab named for a model the record links (one "+ link" added) lists those records.
   if (ctx.data?.id) {
     return wrap(createElement(LinkedRecordsPanel, {
-      linkedModel: content, parentModel: ctx.modelName, parentId: ctx.data.id, defaultCollapsed: false,
+      linkedModel: content, parentModel: ctx.modelName, parentId: ctx.data.id, parentRecord: ctx.data, defaultCollapsed: false,
     }));
   }
   return placeholder(`Unknown panel: ${content}`);

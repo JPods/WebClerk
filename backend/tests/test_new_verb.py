@@ -258,7 +258,7 @@ def test_made_in_an_invoice_a_contact_is_linked_both_ways_and_takes_the_customer
     assert [e['id'] for e in listed] == [contact.pk], 'the invoice lists the contact back, in the same save'
 
 
-def test_a_contact_is_not_made_in_a_document_that_has_no_customer_or_vendor():
+def test_nothing_is_made_in_a_document_that_has_no_customer_or_vendor():
     from apps.core.models import Contact
     from apps.transactions.models import Invoice
     invoice = Invoice.objects.create()
@@ -267,9 +267,11 @@ def test_a_contact_is_not_made_in_a_document_that_has_no_customer_or_vendor():
         _new('contact', {'_parent': {'model': 'invoice', 'id': invoice.pk}})
     assert e.value.code == 'parent_unassigned' and 'customer' in e.value.message
     assert Contact.objects.count() == before, 'nothing is made'
-    # A record that needs nothing from the customer is still made and linked.
-    action = _new('action', {'_parent': {'model': 'invoice', 'id': invoice.pk}}).obj
-    assert [e['id'] for e in action.refs['links']['invoice']] == [invoice.pk]
+    # Every record waits for the party, not only the one that takes it (Bill, 2026-12-09).
+    for child in ('action', 'touch', 'document', 'question_answer'):
+        with pytest.raises(Refused) as e:
+            _new(child, {'_parent': {'model': 'invoice', 'id': invoice.pk}})
+        assert e.value.code == 'parent_unassigned', child
 
 
 def test_a_value_field_named_for_the_parent_is_the_link():

@@ -29,6 +29,7 @@
 import { windowChannel } from '@/utils/windowChannel';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePanelAdd, usePanelOpen } from "@/hooks/usePanelAdd";
+import { madeInWaits } from "./madeInWaits";
 import { useWindowManager } from "@/context/WindowManagerContext";
 import { useDispatch } from "react-redux";
 import { getRecord, getRecords, saveRecord, createRecord } from "@/api/wcapi";
@@ -79,6 +80,8 @@ interface LinkedRecordsPanelProps {
   byField?: string;
   /** The rows are the records whose parent_model, parent_id name the parent (questions). */
   byParent?: boolean;
+  /** The parent as the form holds it: + add is inactive while it lacks what the door needs (madeInWaits). */
+  parentRecord?: Rec | null;
   /** Rows from a service view rather than the model channel (inventory layers). */
   read?: (params: Record<string, unknown>) => Promise<Rec[]>;
   /** "+ add" picks a record of another model: the row is made under the parent with the picked
@@ -206,6 +209,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   onRemovePanel,
   byField,
   byParent,
+  parentRecord,
   read,
   pick,
   chipField,
@@ -448,6 +452,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
       sectionLabel={sectionLabel}
       sectionIcon={sectionIcon}
       onAdd={onAdd}
+      addWaits={madeInWaits(parentModel, parentRecord)}
       onAssign={editable && !byField && !byParent && !read ? openAssign : undefined}
       extraActions={panelActions}
       groupBy={groupBy}

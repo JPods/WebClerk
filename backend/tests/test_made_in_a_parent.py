@@ -31,7 +31,7 @@ def _parent(key):
         return OrgBase.objects.create(company=f'Parent {key}', org_type=key)
     parent = _new(key)
     if _own_field(type(parent), 'customer') is not None:
-        # A document a contact can be made in has its customer (new.PARENT_MUST_GIVE).
+        # A document has its customer before anything is made in it (MADE_IN_NEEDS).
         from apps.orgs.models import OrgBase
         type(parent).objects.filter(pk=parent.pk).update(
             customer_id=OrgBase.objects.create(company='Its customer', org_type='customer').pk)
