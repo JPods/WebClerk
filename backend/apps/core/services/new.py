@@ -20,6 +20,13 @@ its id. The values come afterwards, as a save (``PUT /wcapi/<model>/<id>/``).
   (a customer's contacts, a contact's phones), so it is saved already pointing at it and
   keeps its ``is_new`` mark until the user's first save (Bill, 2026-10-30). The field must be
   the model's link to another record, and the role must be allowed to write it.
+- **Born in another record.** ``_parent: {model, id}`` — what every screen sends (Bill,
+  2026-12-08: "it should be a central service"; Q103: the door, not the browser). The door
+  chooses, in this order: the new record's own field that names the parent (a contact's
+  ``customer``, a touch's ``action_id``, or the one its behaviour declares in ``PARENT_FIELDS``);
+  else refs.links, written on both records by the save. It then copies the ids the parent holds
+  that are fields of the new record (``INHERITED``: a contact made from an invoice takes the
+  invoice's customer). The browser names no field and writes no link.
 - **Born under an Action.** ``_parent: {link: 'action', id}`` — a purchase, work order, cash or
   return made while servicing a unit (Bill, 2026-11-29: "That action record may trigger
   purchases, workorder, cash, return ... the primary serial management is an action"). The door
@@ -78,11 +85,9 @@ def new_record(actor: Actor, model_key: str, payload: dict):
         links: Dict[str, Any] = {}
         for parent in parents:
             born = _born_under(_model_cls, model_key, parent, actor)
-            if 'refs' in born:
-                for bucket, entries in born['refs']['links'].items():
-                    links.setdefault(bucket, []).extend(e for e in entries if e not in links.get(bucket, []))
-            else:
-                data.update(born)
+            for bucket, entries in (born.pop('refs', None) or {'links': {}})['links'].items():
+                links.setdefault(bucket, []).extend(e for e in entries if e not in links.get(bucket, []))
+            data.update(born)
         if links:
             server_set = {'refs': {'links': links}}    # the door's links, never the caller's body
     data['model_name'] = model_key
@@ -169,6 +174,8 @@ def _born_under(model_cls, model_key: str, link, actor=None) -> Dict[str, Any]:
         raise Refused(400, 'carrier_signal', str(e), {'_parent': link})
     if parent.link:
         return _born_linked(parent.link, parent.id, actor)
+    if parent.model:
+        return _born_in(model_cls, model_key, parent.model, parent.id, actor)
     from apps.core.services.behaviours import behaviour_for
     value_parents = getattr(behaviour_for(model_key), 'VALUE_PARENTS', {}) or {}
     if parent.field in value_parents:
@@ -189,6 +196,64 @@ def _born_under(model_cls, model_key: str, link, actor=None) -> Dict[str, Any]:
                       f'{field.related_model._meta.model_name} {parent.id} does not exist.',
                       {'field': parent.field, 'id': parent.id})
     return {field.attname: parent.id}
+
+
+#: The ids a parent holds that a record born in it takes, where it has a field of that name
+#: (Bill, 2026-10-30; the browser's list until 2026-12-08).
+INHERITED = ('contact', 'customer', 'vendor', 'project')
+
+
+def _own_field(model_cls, name: str):
+    """The model's own field holding a ``name`` record's id — the link ``name`` or the value
+    ``name_id`` — or None."""
+    for field in model_cls._meta.concrete_fields:
+        if (field.name == name and getattr(field, 'many_to_one', False)) or \
+                (field.name == f'{name}_id' and field.get_internal_type() in ('BigIntegerField', 'IntegerField')):
+            return field
+    return None
+
+
+def _born_in(model_cls, model_key: str, parent_key: str, parent_id: int, actor) -> Dict[str, Any]:
+    """How a record made inside ``parent_key`` ``parent_id`` belongs to it, and what it takes from it."""
+    from apps.core.services.behaviours import behaviour_for
+    from apps.core.services.door import resolve_model
+    how = {'model': parent_key, 'id': parent_id}
+    try:
+        parent_key = resolve_model(parent_key)[1]
+    except Exception:
+        raise Refused(400, 'parent_model', f'{parent_key} is not a model a record can be made in.', how)
+    parent = _readable(parent_key, parent_id, actor, how)
+    declared = (getattr(behaviour_for(model_key), 'PARENT_FIELDS', {}) or {}).get(parent_key)
+    field = _own_field(model_cls, declared[:-3] if declared and declared.endswith('_id') else declared) \
+        if declared else _own_field(model_cls, parent_key)
+    if declared and field is None:
+        raise Refused(400, 'parent_field', f'{model_key} declares {declared} for a {parent_key} parent; '
+                                           f'it has no such field.', how)
+    born: Dict[str, Any] = {}
+    value_parents = getattr(behaviour_for(model_key), 'VALUE_PARENTS', {}) or {}
+    if field is not None and value_parents.get(field.attname) == parent_key:
+        born.update(_born_by_value(field.attname, parent_key, parent.pk, actor))
+    elif field is not None:
+        born[field.attname] = parent.pk
+    else:
+        from apps.core.services.reciprocal_links import _linkable
+        if _linkable(parent_key) is None or _linkable(model_key) is None:
+            raise Refused(400, 'parent_no_way',
+                          f'A {model_key} has no field for a {parent_key} and the two cannot list each '
+                          f'other in refs.links; it cannot be made in a {parent_key}.', how)
+        born.update(_born_linked(parent_key, parent.pk, actor) if parent_key in LINK_PARENTS
+                    else {'refs': {'links': {parent_key: [_entry(parent, parent_key)]}}})
+    for name in INHERITED:
+        own = _own_field(model_cls, name)
+        value = getattr(parent, f'{name}_id', None)
+        if own is not None and value and name != parent_key and own.attname not in born:
+            born[own.attname] = value
+    return born
+
+
+def _entry(record, bucket: str) -> Dict[str, Any]:
+    from common.denorm_registry import link_entry
+    return link_entry(record, bucket)
 
 
 def clear_mark(obj) -> None:

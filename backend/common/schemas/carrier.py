@@ -25,19 +25,23 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 
 class ParentLink(BaseModel):
-    """The record a new one is born under: the field on the new record that points at it, or (for a
-    parent no field points at: an Action) the refs.links bucket it is linked under."""
+    """The record a new one is born under. A screen says only where it is, ``{model, id}``, and the
+    door decides how the new record belongs to it (Bill, 2026-12-08: core/services/new.py
+    ``_born_in``). The two older forms name the way themselves: the new record's own ``field``, or
+    the refs.links bucket (``link``) of a parent no field points at."""
 
     model_config = ConfigDict(extra='forbid')
 
     field: Optional[str] = Field(None, description="The new record's field that links it (customer_id, contact_id).")
     link: Optional[str] = Field(None, description="A parent linked in refs.links, not by a field: 'action'.")
+    model: Optional[str] = Field(None, description="The parent's model (invoice, customer): the door "
+                                                   "chooses the field or the link.")
     id: int = Field(description="The parent record's id.")
 
     @model_validator(mode='after')
     def _one_way(self):
-        if bool(self.field) == bool(self.link):
-            raise ValueError('_parent names the parent by "field" or by "link", one of them')
+        if sum(bool(v) for v in (self.field, self.link, self.model)) != 1:
+            raise ValueError('_parent names the parent by "model", by "field" or by "link", one of them')
         return self
 
 

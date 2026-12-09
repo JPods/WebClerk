@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from common.schemas.envelopes import (
     ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef,
@@ -290,8 +290,20 @@ class ContactRefsLinks(BaseModel):
     location: list = Field(default_factory=list)
     manufacturer: list = Field(default_factory=list)
 
-    class Config:
-        extra = "forbid"
+    # Any model may be linked (Bill, 2026-10-31: "any and all models can be related to each other
+    # via .refs.links"): a contact made in an invoice lists the invoice (2026-12-08). A key that
+    # is not a model with refs, or does not hold a list, is still refused.
+    model_config = ConfigDict(extra='allow')
+
+    @model_validator(mode='after')
+    def _only_models(self):
+        from apps.core.services.reciprocal_links import _linkable
+        for key, value in (self.model_extra or {}).items():
+            if _linkable(key) is None:
+                raise ValueError(f'refs.links.{key}: {key} is not a model a contact can be linked to')
+            if not isinstance(value, list):
+                raise ValueError(f'refs.links.{key} is a list of {{id}}')
+        return self
 
 
 class ContactRefs(RefsBase):

@@ -225,3 +225,63 @@ def test_a_parent_that_is_no_link_or_no_record_is_refused():
     with pytest.raises(Refused) as e:
         _new('contact', {'_parent': {'field': 'customer_id'}})
     assert e.value.code == 'carrier_signal'
+
+
+# ── Bill, 2026-12-08: a record made inside another — the door decides how it belongs ──────────────
+
+def _customer(company='Parent Co'):
+    from apps.orgs.models import OrgBase, OrgType
+    return OrgBase.objects.create(company=company, org_type=OrgType.CUSTOMER)
+
+
+def _invoice(customer):
+    from apps.transactions.models import Invoice
+    return Invoice.objects.create(customer=customer)
+
+
+def test_made_in_a_customer_a_contact_takes_it_in_its_own_field():
+    org = _customer()
+    contact = _new('contact', {'_parent': {'model': 'customer', 'id': org.pk}}).obj
+    assert contact.customer_id == org.pk
+    assert not ((contact.refs or {}).get('links') or {}).get('customer_parent')
+    assert contact.config['is_new'] is True
+
+
+def test_made_in_an_invoice_a_contact_is_linked_both_ways_and_takes_the_customer():
+    from apps.transactions.models import Invoice
+    org = _customer()
+    invoice = _invoice(org)
+    contact = _new('contact', {'_parent': {'model': 'invoice', 'id': invoice.pk}}).obj
+    assert contact.customer_id == org.pk, 'the invoice\'s customer is inherited at birth'
+    assert [e['id'] for e in contact.refs['links']['invoice']] == [invoice.pk]
+    listed = Invoice.objects.get(pk=invoice.pk).refs['links']['contact']
+    assert [e['id'] for e in listed] == [contact.pk], 'the invoice lists the contact back, in the same save'
+
+
+def test_made_in_an_invoice_without_a_customer_a_contact_is_still_linked():
+    from apps.transactions.models import Invoice
+    invoice = Invoice.objects.create()
+    contact = _new('contact', {'_parent': {'model': 'invoice', 'id': invoice.pk}}).obj
+    assert contact.customer_id is None
+    assert [e['id'] for e in contact.refs['links']['invoice']] == [invoice.pk]
+
+
+def test_a_value_field_named_for_the_parent_is_the_link():
+    from apps.core.models import Action
+    action = _new('action', {}).obj
+    touch = _new('touch', {'_parent': {'model': 'action', 'id': action.pk}}).obj
+    assert touch.action_id == action.pk
+    assert 'action' not in ((touch.refs or {}).get('links') or {})
+    assert Action.objects.filter(pk=action.pk).exists()
+
+
+def test_a_parent_named_by_model_must_exist_and_be_a_model():
+    with pytest.raises(Refused) as e:
+        _new('contact', {'_parent': {'model': 'customer', 'id': 987654321}})
+    assert e.value.code == 'parent_not_found'
+    with pytest.raises(Refused) as e:
+        _new('contact', {'_parent': {'model': 'no_such_model', 'id': 1}})
+    assert e.value.code == 'parent_model'
+    with pytest.raises(Refused) as e:
+        _new('contact', {'_parent': {'model': 'customer', 'field': 'customer_id', 'id': 1}})
+    assert e.value.code == 'carrier_signal'

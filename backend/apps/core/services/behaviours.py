@@ -77,6 +77,11 @@ class ModelBehaviour:
     #: {field: parent model} (a serial's item_id: a serial outlives its item, 2026-11-30).
     VALUE_PARENTS: Dict[str, str] = {}
 
+    #: The field a record made inside a parent fills, when it is not the field named for the
+    #: parent's model: {parent model: field} (a BOM line made in an item: parent_item_id). `new`
+    #: with ``_parent: {model, id}`` reads it (new._born_in, Bill 2026-12-08).
+    PARENT_FIELDS: Dict[str, str] = {}
+
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)
         if callable(method):
