@@ -17,7 +17,8 @@ class DocumentBehaviour(ModelBehaviour):
 class QuestionAnswerBehaviour(ModelBehaviour):
     """A question one person asks another (purpose 'question'): who asked is stamped, it starts
     open, and its guesses are added only by the command, so a guess cannot be rewritten once the
-    answer is known."""
+    answer is known. It belongs to the record it was asked in by parent_model, parent_id."""
+    GENERIC_PARENT = ('parent_model', 'parent_id')
 
     def before_save(self, ctx: HookContext) -> None:
         from apps.core.services.door import Refused

@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 import functools
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Optional, Any, Dict, FrozenSet, List, Optional, Tuple
 
 console_logger = logging.getLogger('console')
 
@@ -81,6 +81,18 @@ class ModelBehaviour:
     #: parent's model: {parent model: field} (a BOM line made in an item: parent_item_id). `new`
     #: with ``_parent: {model, id}`` reads it (new._born_in, Bill 2026-12-08).
     PARENT_FIELDS: Dict[str, str] = {}
+
+    #: The pair of fields that name a parent of any model, (model field, id field), for a record
+    #: that belongs to whatever it was made in (a question's parent_model, parent_id). Read when
+    #: the record has no field named for the parent; without it the two list each other in
+    #: refs.links.
+    GENERIC_PARENT: Optional[Tuple[str, str]] = None
+
+    #: What a record made inside a parent must be given by it, {parent model: fields}: when none
+    #: of the fields is assigned on the parent, `new` refuses with coaching (Bill, 2026-12-08:
+    #: "panels + add that require an unassigned parent should reject action"). A contact made
+    #: in an invoice needs the invoice's customer or vendor.
+    PARENT_MUST_GIVE: Dict[str, Tuple[str, ...]] = {}
 
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)
@@ -268,6 +280,12 @@ class PhoneBehaviour(CommunicationBehaviour):
             raise Refused(400, 'validation', 'number: too short', 'number: too short')
 
 
+class ContactBehaviour(ModelBehaviour):
+    """A contact made in a document belongs to the document's customer or vendor."""
+    PARENT_MUST_GIVE = {doc: ('customer', 'vendor') for doc in
+                        ('quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'cash')}
+
+
 class TouchBehaviour(ModelBehaviour):
     """A touch names a known channel and a real org (moved from Touch.pre_save_hook)."""
 
@@ -352,6 +370,7 @@ def _register_defaults() -> None:
         register(comm, CommunicationBehaviour())
     register('phone', PhoneBehaviour())
     register('touch', TouchBehaviour())
+    register('contact', ContactBehaviour())
 
 
 _register_defaults()

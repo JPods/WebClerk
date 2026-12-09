@@ -24,7 +24,8 @@ its id. The values come afterwards, as a save (``PUT /wcapi/<model>/<id>/``).
   2026-12-08: "it should be a central service"; Q103: the door, not the browser). The door
   chooses, in this order: the new record's own field that names the parent (a contact's
   ``customer``, a touch's ``action_id``, or the one its behaviour declares in ``PARENT_FIELDS``);
-  else refs.links, written on both records by the save. It then copies the ids the parent holds
+  else its pair of fields for a parent of any model (``GENERIC_PARENT``: a question's
+  parent_model, parent_id); else refs.links, written on both records by the save. It then copies the ids the parent holds
   that are fields of the new record (``INHERITED``: a contact made from an invoice takes the
   invoice's customer). The browser names no field and writes no link.
 - **Born under an Action.** ``_parent: {link: 'action', id}`` — a purchase, work order, cash or
@@ -229,12 +230,22 @@ def _born_in(model_cls, model_key: str, parent_key: str, parent_id: int, actor) 
     if declared and field is None:
         raise Refused(400, 'parent_field', f'{model_key} declares {declared} for a {parent_key} parent; '
                                            f'it has no such field.', how)
+    must = [n for n in (getattr(behaviour_for(model_key), 'PARENT_MUST_GIVE', {}) or {}).get(parent_key, ())
+            if _own_field(type(parent), n) is not None]
+    if must and not any(getattr(parent, f'{n}_id', None) for n in must):
+        label = getattr(parent, 'ida', None) or parent.pk
+        raise Refused(400, 'parent_unassigned',
+                      f'{parent_key} {label} has no {" or ".join(must)} yet. Choose it on the '
+                      f'{parent_key} and save, then add the {model_key}.', {**how, 'needs': must})
     born: Dict[str, Any] = {}
     value_parents = getattr(behaviour_for(model_key), 'VALUE_PARENTS', {}) or {}
     if field is not None and value_parents.get(field.attname) == parent_key:
         born.update(_born_by_value(field.attname, parent_key, parent.pk, actor))
     elif field is not None:
         born[field.attname] = parent.pk
+    elif getattr(behaviour_for(model_key), 'GENERIC_PARENT', None):
+        model_field, id_field = behaviour_for(model_key).GENERIC_PARENT
+        born.update({model_field: parent_key, id_field: parent.pk})
     else:
         from apps.core.services.reciprocal_links import _linkable
         if _linkable(parent_key) is None or _linkable(model_key) is None:

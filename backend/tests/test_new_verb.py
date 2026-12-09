@@ -258,12 +258,18 @@ def test_made_in_an_invoice_a_contact_is_linked_both_ways_and_takes_the_customer
     assert [e['id'] for e in listed] == [contact.pk], 'the invoice lists the contact back, in the same save'
 
 
-def test_made_in_an_invoice_without_a_customer_a_contact_is_still_linked():
+def test_a_contact_is_not_made_in_a_document_that_has_no_customer_or_vendor():
+    from apps.core.models import Contact
     from apps.transactions.models import Invoice
     invoice = Invoice.objects.create()
-    contact = _new('contact', {'_parent': {'model': 'invoice', 'id': invoice.pk}}).obj
-    assert contact.customer_id is None
-    assert [e['id'] for e in contact.refs['links']['invoice']] == [invoice.pk]
+    before = Contact.objects.count()
+    with pytest.raises(Refused) as e:
+        _new('contact', {'_parent': {'model': 'invoice', 'id': invoice.pk}})
+    assert e.value.code == 'parent_unassigned' and 'customer' in e.value.message
+    assert Contact.objects.count() == before, 'nothing is made'
+    # A record that needs nothing from the customer is still made and linked.
+    action = _new('action', {'_parent': {'model': 'invoice', 'id': invoice.pk}}).obj
+    assert [e['id'] for e in action.refs['links']['invoice']] == [invoice.pk]
 
 
 def test_a_value_field_named_for_the_parent_is_the_link():
