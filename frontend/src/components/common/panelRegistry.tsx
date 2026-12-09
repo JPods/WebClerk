@@ -31,7 +31,7 @@ import { lazy, Suspense, createElement, useEffect, useState } from 'react';
 import type React from 'react';
 import { getInventoryLayers } from '@/api/workorderApi';
 import { formatCurrency } from '@/utils/stringUtils';
-import { madeInWaits } from '@/apps/common/components/panels/madeInWaits';
+import { madeInWaits } from '@/services/madeIn';
 
 const CommPanel = lazy(() => import('@/apps/communications/components/CommPanel'));
 const LinkedRecordsPanel = lazy(() => import('@/apps/common/components/panels/LinkedRecordsPanel').then(m => ({ default: m.LinkedRecordsPanel })));

@@ -4,33 +4,27 @@
  * without one gets its record made now and opens in its own window — it needs an id to
  * open. Either way the save reaches the panel through the window channel.
  *
- * How the new record belongs to the panel's parent:
- *   parent    — its own link field (a contact's customer_id): `new` saves it linked.
- *   values    — fields copied from the parent (an action made from an order gets its
- *               customer): saved with the record.
- *   afterMade — the parent lists it in refs.links: the panel adds the new id there.
+ * How the new record belongs to the panel's parent is the door's to decide: the panel sends
+ * only `parent`, where it is (services/madeIn). `afterMade` lets the panel reread its rows.
  */
 import { useCallback, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { newRecord, saveRecord } from '@/api/wcapi';
+import { makeIn, type ParentLink } from '@/services/madeIn';
 import { getModelDefinition } from '@/api/modelDefinition';
 import { getModelDetailPath, getModelWindowPreset, getModelWindowTitle } from '@/apps/common/components/panels/getModelDetailPath';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { showToast } from '@/store/slices/toastSlice';
-import RecordCard, { type DroppedEdits, type ParentLink } from '@/components/common/RecordCard';
+import RecordCard, { type DroppedEdits } from '@/components/common/RecordCard';
 import type { CardSpec } from '@/components/cards/cardRegistry';
 
 export interface PanelAddOptions {
   parent?: ParentLink;
-  values?: Record<string, unknown>;
   afterMade?: (id: number) => Promise<void> | void;
 }
 
-/** Make the record under its parent, save what the user or the parent supplies. */
+/** Make the record in its parent (services/madeIn), then tell the panel. */
 export async function makeUnderParent(model: string, opts: PanelAddOptions, typed: Record<string, unknown> = {}) {
-  const made = await newRecord(model, opts.parent ? { _parent: opts.parent } : {});
-  const values = { ...(opts.values || {}), ...typed };
-  if (Object.keys(values).length) await saveRecord(model, { ...values, id: made.id });
+  const made = await makeIn(model, opts.parent, typed);
   await opts.afterMade?.(made.id);
   return made;
 }

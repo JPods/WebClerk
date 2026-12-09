@@ -10,7 +10,8 @@ import { ProjectContactManager } from "./ProjectContactManager";
 import type { DragItem, DropResult } from "./dndTypes";
 import { DRAG_TYPE_TASK } from "./dndTypes";
 import type { BoardData, KanbanColumn as KanbanColumnType, KanbanTask, TaskPriority } from "./type/kanban";
-import { getRecords, manageAction, saveRecord, createRecord, refusedFrom } from "@/api/wcapi";
+import { getRecords, manageAction, saveRecord, refusedFrom } from "@/api/wcapi";
+import { makeIn } from "@/services/madeIn";
 import { createBoardDataFromApi, createEmptyBoardData, extractKanbanItems } from "./kanbanDataMapper";
 import { Link, useSearchParams } from "react-router";
 import { PageRoutes } from "../../../routes/Routes";
@@ -1495,11 +1496,11 @@ const KanbanBoardPage: React.FC = () => {
 
   const handleNewActionFloating = useCallback(async () => {
     try {
-      // new: the server's defaults populate it; the project is the context the board holds
-      // (project_id is the FK — a project picked by slug in the URL is not an id).
+      // The action is made in the project the board holds; the door sets its project and what
+      // it takes from it (services/madeIn). A project picked by slug in the URL is not an id.
       const projectId = Number(selectedProjectId);
-      const result: any = await createRecord("action",
-        selectedProjectId && Number.isFinite(projectId) ? { project_id: projectId } : {});
+      const result: any = await makeIn("action",
+        selectedProjectId && Number.isFinite(projectId) ? { model: "project", id: projectId } : null);
       const newId = result?.id;
       if (newId) setFloatingActionId(String(newId));
     } catch (err) {

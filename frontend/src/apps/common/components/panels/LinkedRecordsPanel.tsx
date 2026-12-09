@@ -29,7 +29,7 @@
 import { windowChannel } from '@/utils/windowChannel';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePanelAdd, usePanelOpen } from "@/hooks/usePanelAdd";
-import { madeInWaits } from "./madeInWaits";
+import { madeInWaits } from '@/services/madeIn';
 import { useWindowManager } from "@/context/WindowManagerContext";
 import { useDispatch } from "react-redux";
 import { getRecord, getRecords, saveRecord, createRecord } from "@/api/wcapi";

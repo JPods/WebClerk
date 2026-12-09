@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { madeInWaits } from '../madeInWaits';
+import { madeInWaits } from '../madeIn';
 
 describe('madeInWaits', () => {
   it('holds + add on a document with no customer', () => {

@@ -15,7 +15,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
-import { createRecord, deleteRecord, saveRecord } from '@/api/wcapi';
+import { deleteRecord, saveRecord } from '@/api/wcapi';
+import { makeIn } from '@/services/madeIn';
 import { splitChoices, type CommunicationField } from '@/utils/communicationFields';
 
 interface Props {
@@ -97,7 +98,7 @@ const CommunicationCard: React.FC<Props> = ({ comm, owner, anchor, onChanged, on
     if (signinChange && !confirmSignin) { setConfirmSignin(true); return; }
     if (!comm.inputs.some(i => !i.choices && filled[i.field])) { dispatch(showToast({ message: `Enter a ${comm.label}`, type: 'error' })); return; }
     return run('Save', () => editing === 'new'
-      ? createRecord(comm.model, { ...filled, contact_id: owner.id })
+      ? makeIn(comm.model, { model: 'contact', id: owner.id }, filled)
       : saveRecord(comm.model, { ...filled, id: editing }));
   };
 

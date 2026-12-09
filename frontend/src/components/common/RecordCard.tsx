@@ -21,16 +21,6 @@ import { useModelBehaviors } from '@/hooks/useModelBehaviors';
 import type { CardSpec } from '@/components/cards/cardRegistry';
 import { readable } from '@/apps/common/components/panels/cellFormat';
 
-export interface ParentLink {
-  /** The parent's model: the server chooses how the new record belongs to it (what a panel sends). */
-  model?: string;
-  /** The new record's field that links it to the parent (customer_id, contact_id). */
-  field?: string;
-  /** Or the parent's refs.links bucket, for a parent no field points at: 'action' (the server
-   *  writes the Action and the units it services onto the new record). */
-  link?: 'action';
-  id: number;
-}
 
 /** Edits a moved card dropped, kept for its Undo. */
 export interface DroppedEdits {

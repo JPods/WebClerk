@@ -19,7 +19,7 @@ import {
 import { getRecord } from "@/api/wcapi";
 import { getModelDetailPath, getModelWindowTitle } from "./getModelDetailPath";
 import { DbColumns } from "./DbColumns";
-import { madeInWaits } from "./madeInWaits";
+import { makeIn, madeInWaits } from '@/services/madeIn';
 import { useDispatch } from "react-redux";
 import { showToast } from "@/store/slices/toastSlice";
 import { RecordSearchInline } from "./LinkedRecordsPanel";
@@ -396,8 +396,7 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
   const handleAddNew = useCallback(async () => {
     if (!parent_model || !parentId) return;
     try {
-      const { newRecord } = await import('@/api/wcapi');
-      const made = await newRecord('contact', { _parent: { model: parent_model, id: parentId } });
+      const made = await makeIn('contact', { model: parent_model, id: parentId });
       const created: any = { ...(made.record || {}), id: made.id };
       onMadeHere?.([...contacts, {
         contact_id: created.id,

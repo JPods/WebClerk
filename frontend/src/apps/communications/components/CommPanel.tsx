@@ -21,7 +21,8 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
-import { createRecord, deleteRecord } from '@/api/wcapi';
+import { deleteRecord } from '@/api/wcapi';
+import { makeIn } from '@/services/madeIn';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 import { getUI } from '@/utils/contactUI';
 
@@ -116,7 +117,7 @@ const AddRow: React.FC<{
     if (!value.trim()) return;
     setSaving(true);
     try {
-      const payload: any = { contact: contactId };
+      const payload: any = {};
       if (type === 'email') payload.email = value;
       else if (type === 'phone') payload.number = value;
       else if (type === 'address') payload.full = value;
@@ -124,7 +125,7 @@ const AddRow: React.FC<{
       // name is a field of email and phone only
       if (name && (type === 'email' || type === 'phone')) payload.name = name;
 
-      await createRecord(type, payload);
+      await makeIn(type, { model: 'contact', id: contactId }, payload);
       dispatch(showToast({ message: `${type} added`, type: 'success' }));
       onSaved();
     } catch {

@@ -58,3 +58,15 @@ def test_a_record_made_in_a_parent_belongs_to_it(parent_key, child_key):
     parent = type(parent).objects.get(pk=parent.pk)
     back = [e.get('id') for e in ((parent.refs or {}).get('links') or {}).get(child_key) or []]
     assert child.pk in back, f'{parent_key} lists the {child_key} back'
+
+
+@pytest.mark.parametrize('child_key', ['email', 'phone', 'address', 'domain'])
+def test_a_way_to_reach_a_contact_made_in_the_contact_is_the_contacts(child_key):
+    """The communications panel and card say only that they are in the contact (services/madeIn)."""
+    from apps.core.models import Contact
+    contact = Contact.objects.create(name_first='Mark', name_last='Twain')
+    child = _new(child_key, {'_parent': {'model': 'contact', 'id': contact.pk}})
+    child_cls = resolve_model(child_key)[0]
+    own = _own_field(child_cls, 'contact')
+    assert own is not None, f'{child_key} has its own field for a contact'
+    assert getattr(child_cls.objects.get(pk=child.pk), own.attname) == contact.pk
