@@ -98,12 +98,16 @@ def test_an_orgs_contacts_are_served_from_the_contacts_links_not_a_stored_copy()
 
 
 def test_the_contacts_panel_links_by_editing_the_contact():
-    """The CONTACTS panel's add and remove write the contact's own customer field."""
+    """The CONTACTS panel's add writes the contact's own customer field. A save does not take
+    it off again (Bill, 2026-12-10, Q111): contact~delink does."""
     client, susy = _staff_client(), _susy()
     org = _new(client, 'customer', {'_company': 'Que Supply'})
     put = lambda value: client.put(f'/wcapi/contact/{susy.id}/', {'customer': value},
                                    format='json', HTTP_HOST='localhost')
     assert put(org.id).status_code == 200
     assert [c['id'] for c in _served(client, 'customer', org)['refs']['links']['contact']] == [susy.id]
-    assert put({'mode': 'delete'}).status_code == 200            # the door's clear
+    refused = put({'mode': 'delete'})                             # the door's clear
+    assert refused.status_code == 409 and b'delink_first' in refused.content
+    assert client.post(f'/wcapi/contact/{susy.id}/delink/', {'model': 'customer'},
+                       format='json', HTTP_HOST='localhost').status_code == 200
     assert _served(client, 'customer', org)['refs']['links']['contact'] == []
