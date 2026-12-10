@@ -1,5 +1,6 @@
 /* LastChecked: 2026-11-05 | WhereUsed: DbForm | WhoCreated: Claude */
-import React from 'react';
+import React, { useState } from 'react';
+import { useAddOrg } from '@/hooks/useAddOrg';
 import { communicationField } from '@/utils/communicationFields';
 import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import ActionSummaryFooter from '@/components/cards/ActionSummaryFooter';
@@ -62,6 +63,8 @@ export function columnTemplate(columns: any[]): string {
 }
 
 const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditing, modelName, onChange, custSearch, onPickShipTo, cardSpecs, behaviors = {}, onOpenField, opensField, onCreateOrg, unlockFields = [] }) => {
+  const addOrg = useAddOrg();
+  const [addRefused, setAddRefused] = useState('');
   const opens = opensField ?? ((field: string) => !!communicationField(modelName, field));
 
   // ── Card-based layout (new: header.cards references named card specs) ──
@@ -175,9 +178,15 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
                     </div>
                   )}
                   {custSearch.query.length >= 2 && !custSearch.searching && custSearch.results.length === 0 && (
-                    <div className="absolute top-6 left-0 w-52 rounded shadow-lg z-50 px-3 py-2 db-font-sm"
+                    <div className="absolute top-6 left-0 w-72 rounded shadow-lg z-50 px-3 py-2 db-font-sm"
                       style={{ background: 'var(--db-surface, #fff)', border: '1px solid var(--db-border, #dee2e6)', color: 'var(--db-text-muted)' }}>
-                      No customers found
+                      <div>No {custSearch.party}s found</div>
+                      <button type="button" className="db-section-header__action mt-1" data-wc="add-party"
+                        onClick={async () => {
+                          try { custSearch.onSelect(await addOrg(custSearch.party, custSearch.query)); setAddRefused(''); }
+                          catch (err: any) { setAddRefused(err?.response?.data?.message || err?.message || String(err)); }
+                        }}>+ add {custSearch.party} "{custSearch.query}"</button>
+                      {addRefused && <div data-wc="add-party-refused">Could not add: {addRefused}</div>}
                     </div>
                   )}
                 </div>
