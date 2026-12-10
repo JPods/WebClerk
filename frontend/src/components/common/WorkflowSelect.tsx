@@ -44,7 +44,19 @@ export const serialOf = (r: any): { model: string; id: number } | null => {
  *  journalize refusal unallocated_charges names them, and the person ticks to post them anyway. */
 interface UnallocatedAsk { action: ActionDef; unallocated: Record<string, number> }
 
+/** contact~delink (Bill, 2026-12-09: "users should have to be in to contact record and execute
+ *  a verb that has a confirm warning"). One entry per org the contact is linked to. */
+const delinkFrom = (role: string): ActionDef => ({
+  key: `delink_${role}`, label: `Delink from ${role}`, command: 'delink', reload: true, saveFirst: true,
+  when: (r) => !!(r?.[role] ?? r?.[`${role}_id`]),
+  confirm: `Take this contact off its ${role}? The contact stays, but it no longer appears on the ${role} `
+    + `and what is made for it no longer takes that ${role}. This is not undone here: to put it back, assign `
+    + `the contact on the ${role} again.`,
+  params: () => ({ model: role }),
+});
+
 const ACTION_CONFIGS: Record<string, ActionDef[]> = {
+  contact: ['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom),
   order: [
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
       confirm: 'Post this order to an invoice?',

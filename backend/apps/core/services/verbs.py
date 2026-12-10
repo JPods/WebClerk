@@ -106,6 +106,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'service': _command('service'),             # serial~service: a service Action on the unit (serial_service.py)
     'resolve': _command('resolve'),             # serial~resolve: the unit's outcome; its claim and service done
     'invite': _command('invite'),
+    'delink': _command('delink'),               # contact~delink: off its customer or vendor, on a confirm (contact_delink.py)
     'serials': _command('serials'),               # <line>~serials: a serialized line's units (line_serials.py)
     'comment': _command('comment'),             # action~comment: one entry added to comments.public (action_comment.py)
     'assign': _command('assign'),               # serial~assign: the customer places the unit with their own customer (serial_assign.py)
