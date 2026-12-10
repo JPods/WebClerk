@@ -119,6 +119,25 @@ def _populate_from_contact(org, contact, typed) -> None:
     org._from_contact = contact
 
 
+class ContactBehaviour(ModelBehaviour):
+    """A contact's customer, vendor, manufacturer or rep, once set, is not cleared or changed by
+    a save (Bill, 2026-12-10, Q111: "Yes"). contact~delink is the one way off, with its warning;
+    a save still fills an empty one."""
+
+    def before_save(self, ctx: HookContext) -> None:
+        if not ctx.is_update:
+            return
+        from apps.core.services.door import Refused
+        for role in CONTACT_ROLES:
+            if role in ctx.changed and ctx.was.get(role):
+                raise Refused(409, 'delink_first',
+                              f'This contact is linked to a {role}, and a save does not take it '
+                              f'off or move it. Use "Delink from {role}" on the contact first; '
+                              f'then another {role} can be chosen.',
+                              {'field': role, 'id': ctx.was.get(role)})
+
+
 def register_orgs() -> None:
     for key in ORG_MODELS:
         register(key, OrgBehaviour())
+    register('contact', ContactBehaviour())

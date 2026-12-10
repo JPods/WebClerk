@@ -49,3 +49,31 @@ def test_delink_refuses_the_customers_primary_contact_with_what_to_do():
 def test_delink_names_what_it_is_taken_off():
     _, contact = _linked()
     assert _delink(contact, {}).status_code == 400
+
+
+def _save(contact, values):
+    admin = Contact.objects.create(email=f'admin-{uuid.uuid4().hex[:8]}@example.com', role='admin')
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    return client.put(f'/wcapi/contact/{contact.pk}/', values, format='json')
+
+
+@pytest.mark.parametrize('value', [0, 'other'])
+def test_a_save_neither_clears_nor_moves_a_contacts_customer(value):
+    """Bill, 2026-12-10 (Q111): the delink command is the only way off."""
+    org, contact = _linked()
+    other = OrgBase.objects.create(company='Hannibal', org_type='customer')
+    refused = _save(contact, {'customer': other.pk if value else 0})
+    assert refused.status_code == 409 and b'delink_first' in refused.content, refused.content
+    assert Contact.objects.get(pk=contact.pk).customer_id == org.pk
+
+
+def test_a_save_fills_an_empty_customer_and_leaves_a_set_one_alone():
+    org = OrgBase.objects.create(company='Riverside', org_type='customer')
+    contact = Contact.objects.create(name_first='Mark', name_last='Twain')
+    assert _save(contact, {'customer': org.pk}).status_code == 200
+    assert Contact.objects.get(pk=contact.pk).customer_id == org.pk
+    assert _save(contact, {'customer': org.pk, 'name_first': 'Sam'}).status_code == 200
+    # A null is not a value to the door: nothing is cleared.
+    assert _save(contact, {'customer': None}).status_code == 200
+    assert Contact.objects.get(pk=contact.pk).customer_id == org.pk

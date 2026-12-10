@@ -43,6 +43,7 @@ class HookContext:
     data: Dict[str, Any] = field(default_factory=dict)
     is_update: bool = False
     changed: FrozenSet[str] = frozenset()   # fields whose value this verb changed
+    was: Dict[str, Any] = field(default_factory=dict)   # a save: each field's value before it
     linked: bool = False                    # a communication record linked back to its contact
     messages: List[str] = field(default_factory=list)
 

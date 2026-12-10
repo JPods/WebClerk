@@ -813,7 +813,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # The branch — WC2's `Case of` on the table, dispatched by name — and then the
     # user's hook for this slot. Everything after the base is what every model gets.
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
-                      is_update=is_update, changed=_changed(obj, snapshot))
+                      is_update=is_update, changed=_changed(obj, snapshot), was=snapshot)
     not_saved = not_saved_message(actor, obj)
     if not_saved:
         ctx.messages.append(not_saved)
