@@ -278,7 +278,9 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         with contact_saving(self.pk):
             self._sync_primary_communication_links()
         # The orgs it is primary contact of show its name and email: they follow it.
-        from apps.orgs.services.contact_linking import follow_contact
+        # An org with no primary contact takes its first one.
+        from apps.orgs.services.contact_linking import follow_contact, lead_orgs_without_a_primary
+        lead_orgs_without_a_primary(self)
         follow_contact(self.pk)
         # Its phones and emails show its attention: they follow it too.
         from apps.communications.services.attention import follow_attention

@@ -69,3 +69,4 @@ class PurchaseSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

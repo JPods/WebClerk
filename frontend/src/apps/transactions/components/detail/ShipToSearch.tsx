@@ -2,8 +2,8 @@
 /**
  * Ship-to search (Bill, 2026-11-11): ship a document to any contact or customer — a drop
  * shipment. The tick box picks which is searched. The pick is not copied here: the form saves
- * the signal `_ship_to_from: {model, id}` and reloads; the server fills the block
- * (transactions/services/party_fill.py take_ship_to). Server is truth.
+ * the signal `_party_from: {role: 'ship_to', model, id}` and reloads; the server fills the block
+ * (transactions/services/party_fill.py take_party_from). Server is truth.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { getRecords } from '@/api/wcapi';

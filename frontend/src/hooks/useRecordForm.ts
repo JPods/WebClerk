@@ -247,12 +247,12 @@ export function useRecordForm(opts: RecordFormOptions) {
   }, [modelName, withLines]);
   const partyPicked = useRef<string | null>(null);
 
-  // The ship-to search's pick rides the save as a signal; the server fills the block from the
-  // contact or customer and the form reloads what it returns (Bill, 2026-11-11; party_fill.py).
-  const shipToPicked = useRef(false);
-  const pickShipTo = useCallback((model: 'contact' | 'customer', id: number) => {
-    shipToPicked.current = true;
-    setEditData((prev: any) => (prev ? { ...prev, _ship_to_from: { model, id } } : prev));
+  // A pick of who a party block is taken from rides the save as a signal; the server fills the
+  // block and the form reloads what it returns (Bill, 2026-11-11 and 12-10; party_fill.py).
+  const partyFromPicked = useRef(false);
+  const pickPartyFrom = useCallback((role: string, model: 'contact' | 'customer', id: number) => {
+    partyFromPicked.current = true;
+    setEditData((prev: any) => (prev ? { ...prev, _party_from: { role, model, id } } : prev));
   }, []);
 
   // Every line, removed ones included — they stay on screen marked deleted until the save.
@@ -368,9 +368,9 @@ export function useRecordForm(opts: RecordFormOptions) {
   }, [editData, save]);
 
   useEffect(() => {
-    if (!shipToPicked.current || !editData?._ship_to_from) return;
-    shipToPicked.current = false;
-    save({ keepEditing: true, report: false, message: 'Ship-to applied' });
+    if (!partyFromPicked.current || !editData?._party_from) return;
+    partyFromPicked.current = false;
+    save({ keepEditing: true, report: false, message: `${String(editData._party_from.role).replace('_', '-')} applied` });
   }, [editData, save]);
 
   const addNew = useCallback(async () => {
@@ -455,7 +455,7 @@ export function useRecordForm(opts: RecordFormOptions) {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
     editTier, canEdit, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
     withLines, preview, previewError,
-    fetchData, startEdit, cancel, setField, setLines, pickShipTo, save, addNew, setData, setEditData,
+    fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),
             open: openCommunication, close: closeCommunication, refresh: refreshCommunications },
   };

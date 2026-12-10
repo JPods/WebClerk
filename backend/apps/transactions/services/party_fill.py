@@ -14,8 +14,9 @@ source, and a purchase its ``vendor`` block (who we buy from); the bill-to and s
 purchase are the company's own.
 
 Three more fills (Bill, 2026-11-11 and 11-12):
-- ``take_ship_to``: the form's ship-to search sends the signal ``_ship_to_from: {model, id}``
-  (contact or customer) with a save; the block is taken from that record — a drop shipment.
+- ``take_party_from``: the form's ship-to search and its contacts button send the signal
+  ``_party_from: {role, model, id}`` (contact or customer) with a save; that block (bill_to,
+  ship_to, or the document's own contact) is taken from that record — a drop shipment.
   An explicit choice: it replaces what was there. A sale's tax follows the new address.
 - ``take_company_blocks``: a purchase's blank bill-to and ship-to take the company's own, from
   the company profile's ``company.addresses.bill_to`` / ``.ship_to`` (with ``phones`` and
@@ -44,35 +45,58 @@ def take_party(ctx) -> None:
             _take(obj, getattr(obj, party), party, ctx.model_key, ctx.data, names)
 
 
-#: What a ship-to may be taken from (the form's tick box picks which is searched).
-SHIP_TO_SOURCES = ('contact', 'customer')
+#: What a party block may be taken from (the ship-to search's tick box picks which is searched;
+#: the party's own contacts are listed by the form's contacts button).
+PARTY_FROM_SOURCES = ('contact', 'customer')
+#: The document's own contact: its ``contact`` field and attention, not a block.
+CONTACT_ROLE = 'contact'
 
 
-def take_ship_to(ctx) -> None:
-    """The document's before_save: the ship-to block from the contact or customer the
-    ``_ship_to_from`` signal names. Refused, never dropped, when the signal is wrong."""
-    signal = ctx.data.get('_ship_to_from')
+def take_party_from(ctx) -> None:
+    """The document's before_save: the block the ``_party_from`` signal names — bill_to, ship_to,
+    or the document's own contact — taken from the contact or customer it names (Bill,
+    2026-11-11: a drop shipment; 2026-12-10: "easily change between already existing contacts
+    primary, bill_to, and ship_to"). One role per signal; the others stay as they are. Refused,
+    never dropped, when the signal is wrong."""
+    signal = ctx.data.get('_party_from')
     if signal is None:
         return
     from apps.core.services.door import Refused
     from apps.core.services.record_serialize import visible_queryset
-    model, pk = (signal.get('model'), signal.get('id')) if isinstance(signal, dict) else (None, None)
-    if model not in SHIP_TO_SOURCES or not isinstance(pk, int) or isinstance(pk, bool):
-        raise Refused(400, 'bad_ship_to_from',
-                      'Say what to ship to: "_ship_to_from": {"model": "contact" or "customer", "id": <its id>}.',
-                      {'_ship_to_from': signal})
+    role, model, pk = ((signal.get('role'), signal.get('model'), signal.get('id'))
+                       if isinstance(signal, dict) else (None, None, None))
     obj = ctx.obj
     names = {f.name for f in obj._meta.concrete_fields}
-    if 'addresses' not in names or 'ship_to' not in party_roles(ctx.model_key):
-        raise Refused(400, 'no_ship_to', f'A {ctx.model_key} has no ship-to block.', {})
+    roles = tuple(r for r in party_roles(ctx.model_key) if 'addresses' in names)
+    if 'contact' in names:
+        roles += (CONTACT_ROLE,)
+    if model not in PARTY_FROM_SOURCES or not isinstance(pk, int) or isinstance(pk, bool) or not role:
+        raise Refused(400, 'bad_party_from',
+                      'Say what is taken from whom: "_party_from": {"role": '
+                      f'{" or ".join(repr(r) for r in roles) or "a party block"}, '
+                      '"model": "contact" or "customer", "id": <its id>}.', {'_party_from': signal})
+    if role not in roles:
+        raise Refused(400, 'no_party_role',
+                      f'A {ctx.model_key} has no {role}: it has {", ".join(roles) or "no party blocks"}.',
+                      {'_party_from': signal, 'roles': list(roles)})
     _cls, qs = visible_queryset(model, actor=ctx.actor)
     source = qs.filter(pk=pk).first()
     if source is None:
-        raise Refused(404, 'ship_to_from_not_found',
-                      f'{model.capitalize()} #{pk} is not one you can ship to.', {'_ship_to_from': signal})
+        raise Refused(404, 'party_from_not_found',
+                      f'{model.capitalize()} #{pk} is not one you can take a {role} from.', {'_party_from': signal})
+    label = role.replace('_', '-').capitalize()
+    if role == CONTACT_ROLE:
+        if model != 'contact':
+            raise Refused(400, 'bad_party_from', "A document's contact is a contact.", {'_party_from': signal})
+        obj.contact_id = source.pk
+        attention = (source.attention or source.get_full_name() or '').strip()
+        if 'attention' in names:
+            obj.attention = attention
+        ctx.messages.append(f'{label} set from contact {attention or f"#{pk}"}.')
+        return
     if model == 'customer':
         snapshot = source.build_company_snapshot()
-        block = _block(source, 'ship_to', snapshot, fallback=_block(source, 'bill_to', snapshot))
+        block = _block(source, role, snapshot, fallback=_block(source, 'bill_to', snapshot))
     else:
         from apps.orgs.services.party_from_contact import party_values
         values = party_values(source, None)
@@ -80,11 +104,12 @@ def take_ship_to(ctx) -> None:
                                ('contact_id', 'company', 'attention', 'full_address', 'instructions')},
                  'emails': {'email': values['emails']['email']},
                  'phones': {'number': values['phones']['number']}}
-    _write_block(obj, names, 'ship_to', block)
-    if 'customer' in names and getattr(obj, 'customer_id', None) and 'finance' in names and 'finance' not in ctx.data:
+    _write_block(obj, names, role, block)
+    if (role == 'ship_to' and 'customer' in names and getattr(obj, 'customer_id', None)
+            and 'finance' in names and 'finance' not in ctx.data):
         _tax(obj, obj.customer, block['addresses'].get('full_address') or '')
     who = block['addresses'].get('company') or block['addresses'].get('attention') or f'{model} #{pk}'
-    ctx.messages.append(f'Ship-to set from {model} {who}.')
+    ctx.messages.append(f'{label} set from {model} {who}.')
 
 
 def take_company_blocks(ctx) -> None:

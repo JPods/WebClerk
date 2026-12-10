@@ -180,6 +180,7 @@ class CashSettingDefaults(BaseModel):
     type: str = 'cash_out'
     method: str = ''
     category: str = ''
+    status: str = ''
 
     class Config:
         extra = "forbid"
@@ -190,4 +191,3 @@ class CashSettingPrefs(BaseModel):
 
     class Config:
         extra = "forbid"
-

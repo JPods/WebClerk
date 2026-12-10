@@ -50,3 +50,4 @@ class ManufacturerSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

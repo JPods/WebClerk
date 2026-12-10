@@ -53,3 +53,4 @@ class OtherOrgSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

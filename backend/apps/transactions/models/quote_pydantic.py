@@ -52,3 +52,4 @@ class QuoteSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

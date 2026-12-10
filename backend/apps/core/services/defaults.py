@@ -41,6 +41,19 @@ SHIPPED_FORMATTING: Dict[str, Any] = {'currency': 'USD', 'locale': 'en-US', 'dat
 #: How a date is written: 11/7/2026, Nov 7, 2026, November 7, 2026.
 DATE_FORMATS = ('short', 'medium', 'long')
 #: A fresh installation's field defaults, per model. A model not named starts with none.
+#: A record is born with a status, which the user may change (Bill, 2026-12-10: "let's auto
+#: populate status with 'active'. The user can change it if they like"). A document, a cash
+#: record, a serial and a touch are born 'new' ("Change the 'none' guess to 'new'"): the first
+#: step of a lifecycle their own code then moves (transactions validate_status.TRANSITIONS).
+SHIPPED_STATUS: Dict[str, str] = {
+    **{m: 'active' for m in ('customer', 'vendor', 'manufacturer', 'rep', 'employee', 'other_org',
+                             'contact', 'item', 'address', 'phone', 'email', 'domain', 'project',
+                             'campaign', 'warehouse', 'term', 'currency', 'catalog',
+                             'bill_of_material')},
+    'action': 'open', 'question_answer': 'open', 'document': 'draft',
+    **{m: 'new' for m in ('quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder',
+                          'requisition', 'cash', 'serial', 'touch')},
+}
 SHIPPED_FIELDS: Dict[str, Dict[str, Any]] = {
     **{m: {'terms': 'N30', 'price_level': 'retail', 'dt_needed_days': 14, 'priority': 'medium'} for m in SELL + BUY},
     'workorder': {'dt_needed_days': 14, 'priority': 'medium'},
@@ -68,6 +81,8 @@ def shipped_features(model_key: str) -> Dict[str, bool]:
 def shipped_defaults(model_key: str) -> Dict[str, Any]:
     """The block a model's definition is seeded with."""
     block = {'fields': dict(SHIPPED_FIELDS.get(model_key, {})), 'formatting': {}}   # formatting: the company's
+    if model_key in SHIPPED_STATUS:
+        block['fields']['status'] = SHIPPED_STATUS[model_key]
     if shipped_features(model_key):
         block['features'] = shipped_features(model_key)
     return block

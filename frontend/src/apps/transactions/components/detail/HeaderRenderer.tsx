@@ -10,6 +10,7 @@ import CardRenderer from '@/components/cards/CardRenderer';
 import type { CardSpec } from '@/components/cards';
 import { WIDGETS } from '@/components/widgets';
 import ShipToSearch, { type ShipToSource } from './ShipToSearch';
+import PartyContacts, { type PartyRole } from './PartyContacts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -35,8 +36,9 @@ export interface HeaderRendererProps {
   modelName: string;
   onChange: (field: string, value: unknown) => void;
   custSearch?: CustSearchProps;
-  /** The ship-to column's search: ship to any contact or customer (Bill, 2026-11-11). */
-  onPickShipTo?: (model: ShipToSource, id: number) => void;
+  /** Who a party block is taken from: the ship-to search (any contact or customer; Bill,
+   *  2026-11-11) and the party's own contacts as contact, bill-to or ship-to (2026-12-10). */
+  onPickPartyFrom?: (role: PartyRole, model: ShipToSource, id: number) => void;
   /** Named card specs from layout.card */
   cardSpecs?: Record<string, CardSpec>;
   /** Field behaviors from Setting config.behaviors — drives label styles and select options */
@@ -62,7 +64,14 @@ export function columnTemplate(columns: any[]): string {
   return (columns || []).map((c: any) => `minmax(0, ${Number(c?.weight) > 0 ? Number(c.weight) : 1}fr)`).join(' ');
 }
 
-const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditing, modelName, onChange, custSearch, onPickShipTo, cardSpecs, behaviors = {}, onOpenField, opensField, onCreateOrg, unlockFields = [] }) => {
+/** The document's customer or vendor id, whether served as an id or an object. */
+const partyId = (data: any, party: string): number | null => {
+  const v = data?.[party];
+  const id = typeof v === 'object' && v ? v.id : v;
+  return Number(id) > 0 ? Number(id) : null;
+};
+
+const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditing, modelName, onChange, custSearch, onPickPartyFrom, cardSpecs, behaviors = {}, onOpenField, opensField, onCreateOrg, unlockFields = [] }) => {
   const addOrg = useAddOrg();
   const [addRefused, setAddRefused] = useState('');
   const opens = opensField ?? ((field: string) => !!communicationField(modelName, field));
@@ -131,7 +140,11 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
                   {custSearch.party === 'vendor' ? 'vendor ' : ''}#{typeof data[custSearch.party] === 'object' ? data[custSearch.party].id : data[custSearch.party]}
                 </span>
               )}
-              {col.title === 'ship_to' && isEditing && onPickShipTo && <ShipToSearch onPick={onPickShipTo} />}
+              {(col.title === 'bill_to' || col.title === 'ship_to') && isEditing && onPickPartyFrom && custSearch && partyId(data, custSearch.party) && (
+                <PartyContacts party={custSearch.party} orgId={partyId(data, custSearch.party)!} data={data}
+                  roles={['contact', 'bill_to', 'ship_to']} onPick={onPickPartyFrom} />
+              )}
+              {col.title === 'ship_to' && isEditing && onPickPartyFrom && <ShipToSearch onPick={(model, id) => onPickPartyFrom('ship_to', model, id)} />}
               {col.title_ida && isEditing && custSearch && !custSearch.open && (
                 <button
                   type="button"

@@ -403,6 +403,6 @@ def test_a_receipt_has_no_ship_to_to_search_for(admin_client):
     import json
     r = admin_client.put(f'/wcapi/receipt/{receipt.pk}/',
                          json.dumps({'id': receipt.pk, 'version': receipt.version,
-                                     '_ship_to_from': {'model': 'customer', 'id': 1}}),
+                                     '_party_from': {'role': 'ship_to', 'model': 'customer', 'id': 1}}),
                          content_type='application/json', HTTP_HOST='localhost')
-    assert r.status_code == 400 and 'no_ship_to' in r.content.decode(), r.content
+    assert r.status_code == 400 and 'no_party_role' in r.content.decode(), r.content

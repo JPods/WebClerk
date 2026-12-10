@@ -8711,7 +8711,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "open"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -10150,7 +10152,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -15848,7 +15852,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -17164,7 +17170,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "new"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -17254,6 +17262,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Active",
                 "value": "active"
@@ -17532,6 +17544,10 @@
             }
           ],
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "draft",
               "value": "draft"
@@ -18518,7 +18534,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -22387,7 +22405,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -23538,7 +23558,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -25287,7 +25309,8 @@
         "defaults": {
           "fields": {
             "terms": "N30",
-            "price_level": "retail"
+            "price_level": "retail",
+            "status": "active"
           },
           "formatting": {
             "currency": "USD",
@@ -27709,7 +27732,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "draft"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -28816,7 +28841,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -29858,7 +29885,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -31303,7 +31332,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -40333,7 +40364,8 @@
             "terms": "N30",
             "price_level": "retail",
             "dt_needed_days": 14,
-            "priority": "medium"
+            "priority": "medium",
+            "status": "new"
           },
           "formatting": {
             "currency": "USD",
@@ -40395,6 +40427,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Planned",
                 "value": "planned"
@@ -40930,6 +40966,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "draft",
               "value": "draft"
@@ -44259,7 +44299,9 @@
           "related": []
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -51136,7 +51178,8 @@
         },
         "defaults": {
           "fields": {
-            "terms": "N30"
+            "terms": "N30",
+            "status": "active"
           },
           "formatting": {
             "currency": "USD",
@@ -54087,7 +54130,8 @@
             "terms": "N30",
             "price_level": "retail",
             "dt_needed_days": 14,
-            "priority": "medium"
+            "priority": "medium",
+            "status": "new"
           },
           "formatting": {
             "currency": "USD",
@@ -54149,6 +54193,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Planned",
                 "value": "planned"
@@ -54680,6 +54728,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "draft",
               "value": "draft"
@@ -57739,7 +57791,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -59843,7 +59897,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -61122,7 +61178,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -63838,7 +63896,8 @@
             "terms": "N30",
             "price_level": "retail",
             "dt_needed_days": 14,
-            "priority": "medium"
+            "priority": "medium",
+            "status": "new"
           },
           "formatting": {
             "currency": "USD",
@@ -63904,6 +63963,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Planned",
                 "value": "planned"
@@ -64439,6 +64502,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "draft",
               "value": "draft"
@@ -68048,7 +68115,8 @@
             "terms": "N30",
             "price_level": "retail",
             "dt_needed_days": 14,
-            "priority": "medium"
+            "priority": "medium",
+            "status": "new"
           },
           "formatting": {
             "currency": "USD",
@@ -68107,6 +68175,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Planned",
                 "value": "planned"
@@ -68636,6 +68708,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "draft",
               "value": "draft"
@@ -71124,7 +71200,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "open"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -72768,7 +72846,8 @@
             "terms": "N30",
             "price_level": "retail",
             "dt_needed_days": 14,
-            "priority": "medium"
+            "priority": "medium",
+            "status": "new"
           },
           "formatting": {
             "currency": "USD",
@@ -72807,6 +72886,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Active",
                 "value": "active"
@@ -73043,6 +73126,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "draft",
               "value": "draft"
@@ -75978,7 +76065,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -78738,7 +78827,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "new"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -78780,6 +78871,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Planned",
                 "value": "planned"
@@ -78881,6 +78976,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "Planned",
               "value": "planned"
@@ -81188,7 +81287,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "new"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -81226,6 +81327,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Available",
                 "value": "available"
@@ -81385,6 +81490,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "Available",
               "value": "available"
@@ -87548,7 +87657,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -88665,7 +88776,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "new"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -88715,6 +88828,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Active",
                 "value": "active"
@@ -88909,6 +89026,10 @@
         "enrichment": {},
         "selectlists": {
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "Active",
               "value": "active"
@@ -91483,7 +91604,8 @@
         },
         "defaults": {
           "fields": {
-            "terms": "N30"
+            "terms": "N30",
+            "status": "active"
           },
           "formatting": {
             "currency": "USD",
@@ -92692,7 +92814,9 @@
           }
         },
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {
             "currency": "USD",
             "locale": "en-US",
@@ -95258,7 +95382,8 @@
         "defaults": {
           "fields": {
             "dt_needed_days": 14,
-            "priority": "medium"
+            "priority": "medium",
+            "status": "new"
           },
           "formatting": {
             "currency": "USD",
@@ -95317,6 +95442,10 @@
             "type": "select",
             "label": "status",
             "options": [
+              {
+                "label": "New",
+                "value": "new"
+              },
               {
                 "label": "Planned",
                 "value": "planned"
@@ -95852,6 +95981,10 @@
             }
           ],
           "status": [
+            {
+              "label": "New",
+              "value": "new"
+            },
             {
               "label": "open",
               "value": "open"
@@ -105500,7 +105633,9 @@
         },
         "searches": [],
         "defaults": {
-          "fields": {},
+          "fields": {
+            "status": "active"
+          },
           "formatting": {}
         },
         "orderby": []

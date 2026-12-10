@@ -1,6 +1,6 @@
 """A document's ship-to (Bill, 2026-11-11): a purchase with none takes the company's receiving
 address; the form's ship-to search sets it from any contact or customer through the signal
-``_ship_to_from`` — a drop shipment. transactions/services/party_fill.py."""
+``_party_from`` — a drop shipment. transactions/services/party_fill.py."""
 import pytest
 
 from apps.communications.models import Address
@@ -150,7 +150,7 @@ def test_the_search_ships_a_purchase_to_a_customer(admin, company):
         'full_address': '1 Main St, Tulsa, OK 74103', 'instructions': 'dock 3'}},
         phones={'ship_to': {'number': '918-555-0100'}})
     po = _save(admin, _new(admin, 'purchase', Purchase), 'purchase',
-               _ship_to_from={'model': 'customer', 'id': acme.pk})
+               _party_from={'role': 'ship_to', 'model': 'customer', 'id': acme.pk})
     assert po.addresses['ship_to']['company'] == 'Acme Corp'
     assert po.addresses['ship_to']['full_address'] == '1 Main St, Tulsa, OK 74103'
     assert po.addresses['ship_to']['instructions'] == 'dock 3'
@@ -161,7 +161,7 @@ def test_the_search_ships_a_quote_to_a_contact(admin, company):
     pat = Contact.objects.create(name_first='Pat', name_last='Lee', email='pat@lee.test', company='Lee Farms')
     address = Address.objects.create(contact=pat, address1='7 Elm St', full='7 Elm St, Austin, TX 78701')
     Contact.objects.filter(pk=pat.pk).update(address_id=address.pk)
-    q = _save(admin, _new(admin, 'quote', Quote), 'quote', _ship_to_from={'model': 'contact', 'id': pat.pk})
+    q = _save(admin, _new(admin, 'quote', Quote), 'quote', _party_from={'role': 'ship_to', 'model': 'contact', 'id': pat.pk})
     ship = q.addresses['ship_to']
     assert (ship['company'], ship['attention'], ship['contact_id']) == ('Lee Farms', 'Pat Lee', pat.pk)
     assert ship['full_address'] == Address.objects.get(pk=address.pk).full and '7 Elm St' in ship['full_address']
@@ -172,7 +172,7 @@ def test_the_search_ships_a_quote_to_a_contact(admin, company):
 def test_a_wrong_signal_is_refused_not_dropped(admin, company, signal):
     po = _new(admin, 'purchase', Purchase)
     with pytest.raises(Refused) as e:
-        save_record(_as(admin), {'id': po.pk, 'version': po.version, '_ship_to_from': signal}, model_key='purchase')
+        save_record(_as(admin), {'id': po.pk, 'version': po.version, '_party_from': {'role': 'ship_to', **signal}}, model_key='purchase')
     assert e.value.status == 400
 
 
@@ -180,7 +180,7 @@ def test_a_record_that_is_not_there_is_refused(admin, company):
     po = _new(admin, 'purchase', Purchase)
     with pytest.raises(Refused) as e:
         save_record(_as(admin), {'id': po.pk, 'version': po.version,
-                                 '_ship_to_from': {'model': 'customer', 'id': 987654}}, model_key='purchase')
+                                 '_party_from': {'role': 'ship_to', 'model': 'customer', 'id': 987654}}, model_key='purchase')
     assert e.value.status == 404
 
 
@@ -202,3 +202,29 @@ def test_the_form_can_read_the_vendor_block(admin, company):
         assert record['addresses'][role]['company'] == company_name, role
     assert record['addresses']['vendor']['full_address'] == '9 Mill St, Denver, CO 80201'
     assert record['phones']['vendor']['number'] == '303-555-0100'
+
+
+def test_a_customers_contact_is_made_the_bill_to_the_ship_to_or_the_documents_contact(admin, company):
+    """Bill, 2026-12-10: "an easy way in org and transaction records to easily change between
+    already existing contacts primary, bill_to, and ship_to". One role per pick; the others stay."""
+    acme = Customer.objects.create(company='Acme Corp')
+    ann = Contact.objects.create(name_first='Ann', name_last='Acme', email='ann@acme.test', customer_id=acme.pk)
+    bob = Contact.objects.create(name_first='Bob', name_last='Buyer', email='bob@acme.test', customer_id=acme.pk)
+    q = _save(admin, _new(admin, 'quote', Quote), 'quote', customer=acme.pk)
+    q = _save(admin, q, 'quote', _party_from={'role': 'bill_to', 'model': 'contact', 'id': bob.pk})
+    assert q.addresses['bill_to']['contact_id'] == bob.pk and q.emails['bill_to']['email'] == 'bob@acme.test'
+    ship_before = dict(q.addresses.get('ship_to') or {})
+    q = _save(admin, q, 'quote', _party_from={'role': 'contact', 'model': 'contact', 'id': bob.pk})
+    assert q.contact_id == bob.pk and q.attention == 'Bob Buyer'
+    assert (q.addresses.get('ship_to') or {}) == ship_before
+    assert q.addresses['bill_to']['contact_id'] == bob.pk
+    q = _save(admin, q, 'quote', _party_from={'role': 'ship_to', 'model': 'contact', 'id': ann.pk})
+    assert q.addresses['ship_to']['contact_id'] == ann.pk and q.addresses['bill_to']['contact_id'] == bob.pk
+
+
+def test_a_role_the_document_lacks_is_refused_with_the_ones_it_has(admin, company):
+    po = _new(admin, 'purchase', Purchase)
+    with pytest.raises(Refused) as e:
+        save_record(_as(admin), {'id': po.pk, 'version': po.version,
+                                 '_party_from': {'role': 'sold_to', 'model': 'customer', 'id': 1}}, model_key='purchase')
+    assert e.value.status == 400 and e.value.code == 'no_party_role'

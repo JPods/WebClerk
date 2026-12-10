@@ -22,7 +22,7 @@ def stock(ctx) -> Dict[str, Any]:
     """The new unit enters stock: cost, warranty days, warehouse, the receipt's line (serial~stock)."""
     from apps.core.services.door import Refused
     serial = ctx.obj
-    if serial.status not in (None, ''):
+    if serial.status not in (None, '', 'new'):
         raise Refused(409, 'already_received', f'Serial {serial.serial_ida} is {serial.status}; it is received once.')
     data = ctx.data or {}
     if data.get('purchase_line_id'):

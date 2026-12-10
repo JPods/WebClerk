@@ -50,3 +50,4 @@ class EmployeeSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

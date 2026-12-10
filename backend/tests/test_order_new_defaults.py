@@ -173,3 +173,33 @@ def test_a_record_whose_payload_names_it_is_filled_like_a_newborn(admin, company
     saved = save_record(_as(admin), {'model_name': 'customer', 'ida': 'IMP-1', 'company': 'Imported Co'}, model_key='customer')
     imported = Customer.objects.get(pk=saved.obj_id)
     assert (imported.ida, imported.terms, imported.price_level) == ('IMP-1', 'N30', 'retail')
+
+
+@pytest.mark.parametrize('model_key,status', [
+    ('customer', 'active'), ('vendor', 'active'), ('rep', 'active'), ('contact', 'active'),
+    ('item', 'active'), ('phone', 'active'), ('project', 'active'), ('action', 'open'),
+    ('document', 'draft')])
+def test_a_record_is_born_with_its_models_status(admin, company, model_key, status):
+    """Bill, 2026-12-10: "let's auto populate status with 'active'. The user can change it"."""
+    from apps.core.services.record_serialize import visible_queryset
+    made = new_record(_as(admin), model_key, {})
+    cls, _ = visible_queryset(model_key, actor=_as(admin))
+    assert cls.objects.get(pk=made.obj_id).status == status
+
+
+def test_the_user_changes_the_status_a_record_was_born_with(admin, company):
+    made = new_record(_as(admin), 'customer', {})
+    save_record(_as(admin), {'id': made.obj_id, 'status': 'on_hold'}, model_key='customer')
+    assert Customer.objects.get(pk=made.obj_id).status == 'on_hold'
+
+
+@pytest.mark.parametrize('model_key', ['quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'cash'])
+def test_a_document_is_born_new_and_new_leads_to_planned(admin, company, model_key):
+    """Bill, 2026-12-10: "Change the 'none' guess to 'new'". 'new' is a step of the lifecycle."""
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.transactions.services.validate_status import TRANSITIONS
+    made = new_record(_as(admin), model_key, {})
+    cls, _ = visible_queryset(model_key, actor=_as(admin))
+    assert cls.objects.get(pk=made.obj_id).status == 'new'
+    if model_key in TRANSITIONS:
+        assert 'planned' in TRANSITIONS[model_key]['new']

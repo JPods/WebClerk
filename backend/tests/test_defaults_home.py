@@ -75,7 +75,7 @@ def test_every_shipped_block_passes_its_own_gate(chart_of_accounts):
     Term.objects.get_or_create(ida='N30', defaults={'name': 'N30', 'is_active': True})
     for model_key in SHIPPED_FIELDS:
         block = checked_defaults(model_key, shipped_defaults(model_key))
-        assert block['fields'] == SHIPPED_FIELDS[model_key], model_key
+        assert block['fields'] == shipped_defaults(model_key)['fields'], model_key
         assert block['formatting'] == {}, 'a shipped model sets no formatting: the company\'s answers'
         assert defaults_schema(model_key) is not None, f'{model_key} has a <Model>SettingDefaults schema'
 

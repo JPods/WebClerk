@@ -50,6 +50,7 @@ TRANSACTION_MODELS = [
 
 TX_STATUSES = {
     'quote': [
+        {'value': 'new', 'label': 'New'},
         {'value': 'planned', 'label': 'Planned'},
         {'value': 'released', 'label': 'Released'},
         {'value': 'sent', 'label': 'Sent'},
@@ -62,6 +63,7 @@ TX_STATUSES = {
         {'value': 'canceled', 'label': 'Canceled'},
     ],
     'cash': [
+        {'value': 'new', 'label': 'New'},
         {'value': 'planned', 'label': 'Planned'},
         {'value': 'released', 'label': 'Released'},
         {'value': 'complete', 'label': 'Complete'},
@@ -69,6 +71,7 @@ TX_STATUSES = {
         {'value': 'voided', 'label': 'Voided'},
     ],
     '_default': [
+        {'value': 'new', 'label': 'New'},
         {'value': 'planned', 'label': 'Planned'},
         {'value': 'released', 'label': 'Released'},
         {'value': 'in_progress', 'label': 'In Progress'},

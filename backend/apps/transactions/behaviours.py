@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
-from apps.transactions.services.party_fill import take_company_blocks, take_party, take_ship_to
+from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
 
@@ -135,7 +135,7 @@ class DocumentBehaviour(ModelBehaviour):
 
     def before_save(self, ctx: HookContext) -> None:
         take_party(ctx)
-        take_ship_to(ctx)
+        take_party_from(ctx)
         take_company_blocks(ctx)          # the blocks the party table gives to the company
         lines = ctx.data.get('lines')
         parent_model = getattr(ctx.obj, 'parent_model', None)
@@ -152,8 +152,8 @@ class DocumentBehaviour(ModelBehaviour):
                               {'missing': missing})
 
     #: The figures the browser showed while editing (readme 107); compared after the save.
-    #: The ship-to search's pick (party_fill.take_ship_to).
-    SIGNALS = {'_totals_preview': dict, '_ship_to_from': dict}
+    #: Who a party block is taken from: the ship-to search and the contacts button (party_fill.take_party_from).
+    SIGNALS = {'_totals_preview': dict, '_party_from': dict}
 
     def after_save(self, ctx: HookContext) -> None:
         """A sell document whose party or price level changed reprices its lines (106 rule 5);
@@ -262,7 +262,7 @@ class CashBehaviour(ModelBehaviour):
                 raise Refused(400, 'payservice_cash',
                               'A connection-payservice Cash carries no amount of its own; the pay '
                               'command holds it until the gateway answers.', {'amount': str(ctx.obj.amount)})
-            if ctx.obj.status not in ('', None, 'pending') or ctx.obj.gateway_transaction_id:
+            if ctx.obj.status not in ('', None, 'new', 'pending') or ctx.obj.gateway_transaction_id:
                 raise Refused(400, 'payservice_cash',
                               'A connection-payservice Cash moves nothing until its pay; charge it '
                               'with POST /wcapi/cash/<id>/pay/.', {'status': ctx.obj.status})
@@ -289,11 +289,11 @@ class ReceiptBehaviour(ModelBehaviour):
     It takes its vendor's terms and bill-to like every document (party_fill)."""
     MADE_IN_NEEDS = ('customer', 'vendor')
 
-    SIGNALS = {'_totals_preview': dict, '_ship_to_from': dict}
+    SIGNALS = {'_totals_preview': dict, '_party_from': dict}
 
     def before_save(self, ctx: HookContext) -> None:
         take_party(ctx)
-        take_ship_to(ctx)
+        take_party_from(ctx)
 
     def after_save(self, ctx: HookContext) -> None:
         # No message about the status (Bill, 2026-11-26: "Let's leave the status without a
@@ -305,7 +305,7 @@ class ReceiptBehaviour(ModelBehaviour):
 
 #: The statuses a receipt leaves on its own when goods arrive: the one convert writes and none.
 #: A status the person set (approved, on_hold, ...) is theirs and stays.
-RELEASED_WHEN_RECEIVED_FROM = ('planned', '')
+RELEASED_WHEN_RECEIVED_FROM = ('planned', 'new', '')
 
 
 def release_when_received(receipt) -> bool:

@@ -108,6 +108,11 @@ def test_the_contacts_panel_links_by_editing_the_contact():
     assert [c['id'] for c in _served(client, 'customer', org)['refs']['links']['contact']] == [susy.id]
     refused = put({'mode': 'delete'})                             # the door's clear
     assert refused.status_code == 409 and b'delink_first' in refused.content
-    assert client.post(f'/wcapi/contact/{susy.id}/delink/', {'model': 'customer'},
-                       format='json', HTTP_HOST='localhost').status_code == 200
-    assert _served(client, 'customer', org)['refs']['links']['contact'] == []
+    delink = lambda: client.post(f'/wcapi/contact/{susy.id}/delink/', {'model': 'customer'},
+                                 format='json', HTTP_HOST='localhost')
+    # The org's first contact is its primary contact, and stays until another is chosen.
+    assert delink().status_code == 409
+    other = Contact.objects.create(email='pat@example.com', name_first='Pat', customer_id=org.id)
+    type(org).objects.filter(pk=org.id).update(contact_id=other.id)
+    assert delink().status_code == 200
+    assert [c['id'] for c in _served(client, 'customer', org)['refs']['links']['contact']] == [other.id]

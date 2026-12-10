@@ -52,3 +52,4 @@ class OrderSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

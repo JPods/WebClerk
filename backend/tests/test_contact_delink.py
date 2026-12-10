@@ -19,6 +19,7 @@ def _delink(contact, body):
 
 def _linked():
     org = OrgBase.objects.create(company='Riverside', org_type='customer')
+    Contact.objects.create(name_first='Livy', name_last='Clemens', customer_id=org.pk)   # the first is its primary
     contact = Contact.objects.create(name_first='Mark', name_last='Twain', customer_id=org.pk)
     return org, contact
 
@@ -77,3 +78,21 @@ def test_a_save_fills_an_empty_customer_and_leaves_a_set_one_alone():
     # A null is not a value to the door: nothing is cleared.
     assert _save(contact, {'customer': None}).status_code == 200
     assert Contact.objects.get(pk=contact.pk).customer_id == org.pk
+
+
+def test_the_first_contact_made_in_a_customer_becomes_its_primary_and_fills_it():
+    """Bill, 2026-12-10: "with the first contact added to a new customer, the customer
+    attention, email, ... should auto populate from the contact record"."""
+    from apps.core.services import verbs
+    from apps.core.services.door import Actor
+    org = OrgBase.objects.create(company='Someday, Inc.', org_type='customer')
+    first = verbs.run(Actor.system(), 'new', 'contact', {'_parent': {'model': 'customer', 'id': org.pk}}).obj
+    assert OrgBase.objects.get(pk=org.pk).contact_id == first.pk
+    verbs.run(Actor.system(), 'save', 'contact',
+              {'id': first.pk, 'name_first': 'Mark', 'name_last': 'Twain', 'email': 'mark@example.com'})
+    org = OrgBase.objects.get(pk=org.pk)
+    assert org.attention == 'Mark Twain' and org.email == 'mark@example.com'
+    second = verbs.run(Actor.system(), 'new', 'contact', {'_parent': {'model': 'customer', 'id': org.pk}}).obj
+    verbs.run(Actor.system(), 'save', 'contact', {'id': second.pk, 'name_first': 'Sam', 'name_last': 'Clemens'})
+    org = OrgBase.objects.get(pk=org.pk)
+    assert org.contact_id == first.pk and org.attention == 'Mark Twain'

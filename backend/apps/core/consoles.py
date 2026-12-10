@@ -1768,7 +1768,9 @@ def console_settings() -> List[Dict[str, Any]]:
 #: The models the defaults console lays down, in order: the documents, then the orgs, then the rest.
 DEFAULTS_CONSOLE_MODELS = ('quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'requisition',
                            'customer', 'vendor', 'manufacturer', 'rep', 'employee', 'other_org',
-                           'contact', 'item', 'cash', 'action')
+                           'contact', 'item', 'cash', 'action', 'project', 'document', 'question_answer',
+                           'address', 'phone', 'email', 'domain', 'campaign', 'warehouse', 'term',
+                           'currency', 'catalog', 'bill_of_material')
 
 
 def defaults_console() -> Dict[str, Any]:

@@ -76,7 +76,7 @@ def pay(ctx) -> Dict[str, Any]:
     if not token:
         raise Refused(400, 'payment_method_token_required',
                       'A card payment needs the payment_method_token from the card form.')
-    if cash.purpose != PAYSERVICE or cash.status not in (None, '', 'pending') or cash.gateway_transaction_id:
+    if cash.purpose != PAYSERVICE or cash.status not in (None, '', 'new', 'pending') or cash.gateway_transaction_id:
         raise Refused(409, 'cash_not_payservice',
                       f'Cash {cash.pk} is already {cash.status or cash.purpose}; a new payment '
                       f'starts with a new naked Cash (POST /wcapi/cash/ '

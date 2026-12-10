@@ -55,3 +55,4 @@ class WorkOrderSettingDefaults(BaseModel):
 
     class Config:
         extra = "forbid"
+    status: str = ""

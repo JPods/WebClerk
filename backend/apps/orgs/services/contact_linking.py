@@ -59,6 +59,19 @@ def follow_contact(contact_id) -> int:
     return OrgBase.objects.filter(contact_id=contact_id).filter(stale).update(**values)
 
 
+def lead_orgs_without_a_primary(contact) -> int:
+    """The first contact linked to an org becomes its primary contact (Bill, 2026-12-10: "with
+    the first contact added to a new customer, the customer attention, email, ... should auto
+    populate from the contact record"). The org then follows it (follow_contact), so what the
+    user types on the contact shows on the org. An org that has a primary contact is left alone."""
+    from apps.orgs.models import OrgBase
+    ids = [getattr(contact, f'{role}_id', None) for role in CONTACT_ROLES]
+    ids = [i for i in ids if i]
+    if not ids:
+        return 0
+    return OrgBase.objects.filter(pk__in=ids, contact_id__isnull=True).update(contact_id=contact.pk)
+
+
 # ── Bill, 2026-11-08: the org's contacts follow its name ─────────────────────────────────────────
 
 def primary_contacts_of(org):

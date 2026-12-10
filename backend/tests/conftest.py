@@ -299,10 +299,10 @@ def model_defaults(chart_of_accounts):
     from apps.accounts.models import Term
     from apps.core.models import Setting
     from apps.core.services import definition
-    from apps.core.services.defaults import SHIPPED_FIELDS, shipped_defaults
+    from apps.core.services.defaults import SHIPPED_FIELDS, SHIPPED_STATUS, shipped_defaults
     Term.objects.get_or_create(ida='N30', defaults={'name': 'N30', 'is_active': True})
     made = {}
-    for model_key in SHIPPED_FIELDS:
+    for model_key in sorted(set(SHIPPED_FIELDS) | set(SHIPPED_STATUS)):
         setting = Setting.objects.filter(purpose='wc:model', parent_model=model_key).first()
         if setting is None:
             setting = make_setting(purpose='wc:model', parent_model=model_key, name=model_key,

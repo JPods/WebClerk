@@ -31,8 +31,11 @@ from apps.core.services.save import save_record
 # Terminal statuses — no transitions out
 TERMINAL = {'complete', 'canceled', 'paid', 'voided'}
 
+#: 'new' is what a document is born with (core/services/defaults.SHIPPED_STATUS; Bill,
+#: 2026-12-10): it leaves for 'planned' or for anything 'planned' may.
 TRANSITIONS = {
     'quote': {
+        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
         'planned':          ['signoff_request', 'released', 'canceled'],
         'signoff_request':  ['released', 'planned', 'canceled'],
         'released':         ['sent', 'in_progress', 'on_hold', 'canceled'],
@@ -46,6 +49,7 @@ TRANSITIONS = {
         'canceled':         [],
     },
     'order': {
+        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
         'planned':          ['signoff_request', 'released', 'canceled'],
         'signoff_request':  ['released', 'planned', 'canceled'],
         'released':         ['in_progress', 'on_hold', 'canceled'],
@@ -55,6 +59,7 @@ TRANSITIONS = {
         'canceled':         [],
     },
     'invoice': {
+        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
         'planned':          ['signoff_request', 'released', 'canceled'],
         'signoff_request':  ['released', 'planned', 'canceled'],
         'released':         ['in_progress', 'on_hold', 'canceled'],
@@ -64,6 +69,7 @@ TRANSITIONS = {
         'canceled':         [],
     },
     'purchase': {
+        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
         'planned':          ['signoff_request', 'released', 'canceled'],
         'signoff_request':  ['released', 'planned', 'canceled'],
         'released':         ['in_progress', 'on_hold', 'canceled'],
@@ -73,6 +79,7 @@ TRANSITIONS = {
         'canceled':         [],
     },
     'workorder': {
+        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
         'planned':          ['signoff_request', 'released', 'canceled'],
         'signoff_request':  ['released', 'planned', 'canceled'],
         'released':         ['in_progress', 'on_hold', 'canceled'],
@@ -82,6 +89,7 @@ TRANSITIONS = {
         'canceled':         [],
     },
     'requisition': {
+        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
         'planned':          ['signoff_request', 'released', 'canceled'],
         'signoff_request':  ['released', 'planned', 'canceled'],
         'released':         ['in_progress', 'on_hold', 'canceled'],
@@ -91,6 +99,7 @@ TRANSITIONS = {
         'canceled':         [],
     },
     'cash': {
+        'new':              ['planned', 'released', 'canceled'],
         'planned':          ['released', 'canceled'],
         'released':         ['complete', 'canceled'],
         'complete':         [],

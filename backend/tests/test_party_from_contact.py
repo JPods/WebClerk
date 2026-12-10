@@ -37,9 +37,10 @@ def _customer_with_contact(primary=False):
     phone = Phone.objects.create(number='(555) 824-7515', contact=contact)
     Contact.objects.filter(pk=contact.pk).update(address_id=address.pk, phone_id=phone.pk)
     contact.refresh_from_db()
-    if primary:
-        Customer.objects.filter(pk=org.pk).update(contact_id=contact.pk)
-        org.refresh_from_db()
+    # The first contact linked is the org's primary (contact_linking.lead_orgs_without_a_primary);
+    # an org without one is one that was linked before that rule.
+    Customer.objects.filter(pk=org.pk).update(contact_id=contact.pk if primary else None)
+    org.refresh_from_db()
     return org, contact, address, phone
 
 
