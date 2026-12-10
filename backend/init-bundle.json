@@ -21945,27 +21945,6 @@
                   "label": "dt_modified"
                 }
               ]
-            },
-            "add": {
-              "title": "New contact",
-              "fields": [
-                {
-                  "field": "name_first",
-                  "label": "first name"
-                },
-                {
-                  "field": "name_last",
-                  "label": "last name"
-                },
-                {
-                  "field": "title",
-                  "label": "title"
-                },
-                {
-                  "field": "email",
-                  "label": "email"
-                }
-              ]
             }
           },
           "form": {
@@ -24969,13 +24948,13 @@
                 },
                 {
                   "type": "panel",
-                  "label": "transactions",
-                  "content": "transactions"
+                  "label": "contacts",
+                  "content": "contacts"
                 },
                 {
                   "type": "panel",
-                  "label": "contacts",
-                  "content": "contacts"
+                  "label": "transactions",
+                  "content": "transactions"
                 },
                 {
                   "type": "panel",
@@ -30987,13 +30966,13 @@
                 },
                 {
                   "type": "panel",
-                  "label": "transactions",
-                  "content": "transactions"
+                  "label": "contacts",
+                  "content": "contacts"
                 },
                 {
                   "type": "panel",
-                  "label": "contacts",
-                  "content": "contacts"
+                  "label": "transactions",
+                  "content": "transactions"
                 },
                 {
                   "type": "panel",
@@ -50819,13 +50798,13 @@
                 },
                 {
                   "type": "panel",
-                  "label": "transactions",
-                  "content": "transactions"
+                  "label": "contacts",
+                  "content": "contacts"
                 },
                 {
                   "type": "panel",
-                  "label": "contacts",
-                  "content": "contacts"
+                  "label": "transactions",
+                  "content": "transactions"
                 },
                 {
                   "type": "panel",
@@ -75662,13 +75641,13 @@
                 },
                 {
                   "type": "panel",
-                  "label": "transactions",
-                  "content": "transactions"
+                  "label": "contacts",
+                  "content": "contacts"
                 },
                 {
                   "type": "panel",
-                  "label": "contacts",
-                  "content": "contacts"
+                  "label": "transactions",
+                  "content": "transactions"
                 },
                 {
                   "type": "panel",
@@ -91166,13 +91145,13 @@
                 },
                 {
                   "type": "panel",
-                  "label": "transactions",
-                  "content": "transactions"
+                  "label": "contacts",
+                  "content": "contacts"
                 },
                 {
                   "type": "panel",
-                  "label": "contacts",
-                  "content": "contacts"
+                  "label": "transactions",
+                  "content": "transactions"
                 },
                 {
                   "type": "panel",

@@ -14,7 +14,6 @@ import {
   FaExternalLinkAlt,
   FaPhone,
   FaStar,
-  FaTimes,
 } from "react-icons/fa";
 import { getRecord } from "@/api/wcapi";
 import { getModelDetailPath, getModelWindowTitle } from "./getModelDetailPath";
@@ -77,7 +76,6 @@ interface ContactPanelProps {
   customer_id?: number;
   customer_name?: string;
   onAdd?: (purpose: string) => void;
-  onRemove?: (contactId: number) => void;
   onEdit?: (contact: RefContact) => void;
   onChange?: (contacts: RefContact[]) => void;
   onSaveSuccess?: () => void;
@@ -146,10 +144,8 @@ const extractPhone = (field: RefContact["phone"]): string => {
 // ---------------------------------------------------------------------------
 
 function buildColumns(
-  isEditing: boolean,
   primaryContactId: number | null | undefined,
   onSetPrimary: ((contact: RefContact) => void) | undefined,
-  onRemove: (contactId: number) => void,
   onOpen: (contact: RefContact) => void,
   onTouch?: (contact: RefContact, channel: 'call' | 'email' | 'text') => void,
 ): DbColumnDef<RefContact>[] {
@@ -244,16 +240,6 @@ function buildColumns(
               <FaStar size={10} />
             </button>
           )}
-          {isEditing && (
-            <button
-              type="button"
-              title="Remove contact"
-              className="p-1 rounded transition-colors db-text-dim"
-              onClick={() => onRemove(c.contact_id)}
-            >
-              <FaTimes size={10} />
-            </button>
-          )}
           <button
             type="button"
             title="Open contact"
@@ -277,7 +263,6 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
   isEditing = false,
   parent_model,
   parentId,
-  onRemove,
   onChange,
   onSaveSuccess,
   onMadeHere,
@@ -344,11 +329,6 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
     const path = getModelDetailPath("contact", contact.contact_id);
     const label = getModelWindowTitle("contact", contact.contact_id, undefined, contact.attention);
     windowManager.ensureWindow(path, label, { maximized: false });
-  };
-
-  const handleRemove = (contactId: number) => {
-    if (onChange) onChange(contacts.filter((c) => c.contact_id !== contactId));
-    if (onRemove) onRemove(contactId);
   };
 
   const [adding, setAdding] = useState(false);
@@ -418,7 +398,7 @@ const ContactPanel: React.FC<ContactPanelProps> = ({
   }, []);
 
   const opener = usePanelOpen('contact');
-  const columns = buildColumns(isEditing, primaryContactId, onSetPrimary, handleRemove, handleOpen, handleTouch);
+  const columns = buildColumns(primaryContactId, onSetPrimary, handleOpen, handleTouch);
 
   return (
     <>

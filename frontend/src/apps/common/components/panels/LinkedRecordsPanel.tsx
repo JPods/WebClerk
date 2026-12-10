@@ -39,7 +39,7 @@ import { DbColumns } from "./DbColumns";
 import type { DbColumnDef } from "./DbColumns";
 import { getModelDetailPath, getModelWindowTitle, getModelWindowPreset } from "./getModelDetailPath";
 import { buildColumnsFromSpecs } from "./panelColumnUtils";
-import { FaTimes, FaExternalLinkAlt } from "react-icons/fa";
+import { FaExternalLinkAlt } from "react-icons/fa";
 import { getUI } from '@/utils/contactUI';
 
 // ---------------------------------------------------------------------------
@@ -363,10 +363,6 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   const labelOf = (r: Rec) => String(r.name || r.attention || r.subject || r.ida || `#${r.id}`);
 
   // Remove a linked record
-  const handleRemove = useCallback(async (recordId: number) => {
-    await saveLinks(linkedIds.filter(id => id !== recordId));
-  }, [linkedIds, saveLinks]);
-
   // Open record in floating window — never navigate current view
   // Guard: never open yourself (same model + same ID = viewing yourself)
   const handleOpen = useCallback((record: Rec) => {
@@ -401,17 +397,14 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   const sectionIcon = icon || MODEL_ICONS[linkedModel] || "🔗";
   const excludeIds = new Set(linkedIds);
 
-  // Action column (unlink + open buttons) — always present
+  // Action column (open) — always present. No unlink here (Bill, 2026-12-09: "Remove the
+  // "unlink" button that is dangerous"): one stray click broke a relationship.
   const actionCol: DbColumnDef<Rec> = {
     key: "_actions",
     label: "",
     width: "56px",
     render: (r) => (
       <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-        {editable && !byField && !byParent && !read && (
-          <button type="button" title="Unlink" className="p-1 rounded transition-colors db-text-dim"
-            onClick={() => handleRemove(r.id)}><FaTimes size={10} /></button>
-        )}
         <button type="button" title="Open" className="p-1 rounded transition-colors db-text-dim"
           onClick={() => handleOpen(r)}><FaExternalLinkAlt size={10} /></button>
       </span>
