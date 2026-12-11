@@ -56,7 +56,7 @@ export const COMMUNICATION_FIELDS: Record<string, Record<string, CommunicationFi
       model: 'phone', pointer: 'phone_id', kind: 'phone', label: 'phone',
       inputs: [
         { field: 'number', label: 'number' },
-        { field: 'name', label: 'type (cell, office…)' },
+        { field: 'name', label: 'type' },
         { field: 'country_code', label: 'country code' },
       ],
       line: r => [r.number, r.name && `(${r.name})`].filter(Boolean).join(' '),

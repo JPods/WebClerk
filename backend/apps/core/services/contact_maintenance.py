@@ -230,7 +230,7 @@ def _resolve_phone(contact: Contact, summary: ContactCommMaintenanceSummary, dry
             return
 
     if not dry_run:
-        Phone.objects.create(contact_id=contact.id, number=value, name="primary")
+        Phone.objects.create(contact_id=contact.id, number=value, name="main")
     summary.created_records += 1
 
 

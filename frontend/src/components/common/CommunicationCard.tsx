@@ -17,6 +17,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { deleteRecord, saveRecord } from '@/api/wcapi';
 import { makeIn } from '@/services/madeIn';
+import { getModelDefinition } from '@/api/modelDefinition';
 import { splitChoices, type CommunicationField } from '@/utils/communicationFields';
 
 interface Props {
@@ -48,6 +49,31 @@ const CommunicationCard: React.FC<Props> = ({ comm, owner, anchor, onChanged, on
     return Object.fromEntries(comm.inputs.map(i => [i.field,
       row ? row[i.cache || i.field] ?? '' : (rows.length === 0 && i.firstDefault ? i.firstDefault.join(',') : '')]));
   });
+  // The record's own lists and defaults, from its model definition (config.selectlists,
+  // config.defaults.fields): a listed field is a dropdown, and a new record shows the default
+  // the server will give it (Bill, 2026-12-11: "type does not have a select list").
+  const [lists, setLists] = useState<Record<string, { value: string; label: string }[]>>({});
+  useEffect(() => {
+    let live = true;
+    getModelDefinition(comm.model).then(def => {
+      if (!live) return;
+      const found: Record<string, { value: string; label: string }[]> = {};
+      for (const inp of comm.inputs) {
+        const opts = def?.config?.selectlists?.[inp.field];
+        if (!inp.choices && Array.isArray(opts) && opts.length) {
+          found[inp.field] = opts.map((o: any) => typeof o === 'object' && o !== null
+            ? { value: String(o.value), label: String(o.label ?? o.value) } : { value: String(o), label: String(o) });
+        }
+      }
+      setLists(found);
+      if (editing === 'new') {
+        const defaults = def?.config?.defaults?.fields || {};
+        setValues(v => Object.fromEntries(Object.entries(v).map(([k, val]) =>
+          [k, val === '' && typeof defaults[k] === 'string' ? defaults[k] : val])));
+      }
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [comm, editing]);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmSignin, setConfirmSignin] = useState(false);
@@ -97,8 +123,10 @@ const CommunicationCard: React.FC<Props> = ({ comm, owner, anchor, onChanged, on
     }
     if (signinChange && !confirmSignin) { setConfirmSignin(true); return; }
     if (!comm.inputs.some(i => !i.choices && filled[i.field])) { dispatch(showToast({ message: `Enter a ${comm.label}`, type: 'error' })); return; }
+    // A new record sends only what was entered: a blank would wipe the default it is born with.
     return run('Save', () => editing === 'new'
-      ? makeIn(comm.model, { model: 'contact', id: owner.id }, filled)
+      ? makeIn(comm.model, { model: 'contact', id: owner.id },
+          Object.fromEntries(Object.entries(filled).filter(([, v]) => v !== '')))
       : saveRecord(comm.model, { ...filled, id: editing }));
   };
 
@@ -146,10 +174,23 @@ const CommunicationCard: React.FC<Props> = ({ comm, owner, anchor, onChanged, on
           ) : (
             <label key={inp.field} className={`text-[10px] text-[var(--db-text-muted,#6c757d)] ${inp.wide ? 'col-span-2' : ''}`}>
               {inp.label}
-              <input autoFocus={i === 0 || undefined} value={values[inp.field] ?? ''} disabled={busy}
-                onChange={e => setValues(v => ({ ...v, [inp.field]: e.target.value }))}
-                onKeyDown={e => { if (e.key === 'Enter') save(); }}
-                className="block w-full mt-0.5 px-1.5 py-1 text-xs rounded border border-[var(--db-border,#cbd5e1)] bg-transparent text-[var(--db-text,#212529)] dark:text-slate-200" />
+              {lists[inp.field] ? (
+                <select value={values[inp.field] ?? ''} disabled={busy}
+                  onChange={e => setValues(v => ({ ...v, [inp.field]: e.target.value }))}
+                  className="block w-full mt-0.5 px-1.5 py-1 text-xs rounded border border-[var(--db-border,#cbd5e1)] bg-transparent text-[var(--db-text,#212529)] dark:text-slate-200">
+                  <option value="" />
+                  {/* A stored value that is not on the list stays shown until it is changed. */}
+                  {values[inp.field] && !lists[inp.field].some(o => o.value === values[inp.field]) && (
+                    <option value={values[inp.field]}>{values[inp.field]}</option>
+                  )}
+                  {lists[inp.field].map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              ) : (
+                <input autoFocus={i === 0 || undefined} value={values[inp.field] ?? ''} disabled={busy}
+                  onChange={e => setValues(v => ({ ...v, [inp.field]: e.target.value }))}
+                  onKeyDown={e => { if (e.key === 'Enter') save(); }}
+                  className="block w-full mt-0.5 px-1.5 py-1 text-xs rounded border border-[var(--db-border,#cbd5e1)] bg-transparent text-[var(--db-text,#212529)] dark:text-slate-200" />
+              )}
             </label>
           ))}
         </div>

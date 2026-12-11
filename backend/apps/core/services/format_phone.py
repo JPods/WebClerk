@@ -179,6 +179,66 @@ def format_phone(
         return formatted_number
 
 
+#: Country names people type where a calling code belongs.
+COUNTRY_NAMES = {
+    "united states": "1", "usa": "1", "u.s.": "1", "u.s.a.": "1", "america": "1", "canada": "1",
+    "united kingdom": "44", "england": "44", "great britain": "44", "south africa": "27",
+    "france": "33", "germany": "49", "australia": "61", "japan": "81", "china": "86",
+    "india": "91", "mexico": "52", "brazil": "55", "israel": "972",
+}
+
+_EXTENSION = re.compile(r'(?i)\s*(?:x|ext\.?|extension|#)\s*(\d{1,6})\s*$')
+
+
+def calling_code(raw) -> str:
+    """The calling code a country_code entry means, as digits: "+1", "1", "US" and
+    "United States" are all "1". '' when it names no country this table knows."""
+    text = str(raw or '').strip()
+    if not text:
+        return ''
+    digits = _strip_to_digits(text)
+    if digits and not re.search(r'[A-Za-z]', text):
+        return digits
+    return COUNTRY_TO_CODE.get(text.upper()) or COUNTRY_NAMES.get(text.lower()) or ''
+
+
+def repair_phone(number, country_code='', default_code: str = '1') -> Tuple[str, str]:
+    """(number, country_code) as a Phone stores them, from what a person typed (Bill, 2026-12-11:
+    "We need to be able to repair data that is adequate even if not perfect. So if a user typed a
+    +1612.414.4211 or 6124144211 we should be able to parse and fix").
+
+    A number this table can read is stored "+16124144211" with its code "+1"; an extension stays
+    as " x12". A number written with a + names its own country, whatever the country field says.
+    One it cannot read (seven digits, an unknown country) is kept as typed, trimmed: adequate
+    beats refused. A country field that names no country it knows is returned as typed, for the
+    door to coach.
+    """
+    typed = str(number or '').strip()
+    code = calling_code(country_code)
+    shown_code = f'+{code}' if code else str(country_code or '').strip()
+    if not typed:
+        return '', shown_code
+    if shown_code and not code and not typed.startswith('+'):
+        return typed, shown_code            # a country it cannot read: the number is not guessed at
+    extension = ''
+    found = _EXTENSION.search(typed)
+    if found and len(_strip_to_digits(typed[:found.start()])) >= 7:
+        extension, typed = f' x{found.group(1)}', typed[:found.start()].strip()
+    digits = _strip_to_digits(typed)
+    fallback = code or default_code
+    if typed.startswith('+'):
+        own, rest = _detect_country_code(digits)
+        if own:
+            return f'+{own}{rest}{extension}', f'+{own}'
+        return f'+{digits}{extension}', shown_code
+    expected = COUNTRY_FORMATS.get(fallback, {}).get('length')
+    if expected and len(digits) == expected:
+        return f'+{fallback}{digits}{extension}', f'+{fallback}'
+    if expected and digits.startswith(fallback) and len(digits) == len(fallback) + expected:
+        return f'+{digits}{extension}', f'+{fallback}'
+    return f'{typed}{extension}', shown_code or f'+{fallback}'
+
+
 def normalize_all_phones(default_country: str = "US", dry_run: bool = False):
     """
     Normalize all phone numbers in the contacts table.

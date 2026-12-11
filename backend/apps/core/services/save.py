@@ -645,6 +645,30 @@ def _values_are_listed(actor: Actor, obj, snapshot: Dict[str, Any], model_key: s
                   {'model_name': model_key, 'unlisted': off, 'may_add': may_add})
 
 
+def _values_fit(obj, snapshot: Dict[str, Any], model_key: str) -> None:
+    """A text value fits its column. The database refuses one that is too long with its own
+    words ("value too long for type character varying(5)"), which names no field and reached the
+    screen as a 500 (a phone's country_code typed as "United States"; Bill, 2026-12-11). Checked
+    on what this save set or changed, after the hooks; the refusal names the field, its room and
+    what the field is for."""
+    long = []
+    for f in obj._meta.concrete_fields:
+        limit = getattr(f, 'max_length', None)
+        value = getattr(obj, f.attname, None)
+        if limit and isinstance(value, str) and len(value) > limit and value != snapshot.get(f.name):
+            long.append((f, value, limit))
+    if not long:
+        return
+    parts = []
+    for f, value, limit in long:
+        shown = value if len(value) <= 40 else value[:40] + '…'
+        hint = f' {f.help_text}.' if getattr(f, 'help_text', '') else ''
+        parts.append(f"{f.name} holds {limit} characters and '{shown}' is {len(value)}.{hint}")
+    raise Refused(400, 'value_too_long', f"Too long for {model_key}: {' '.join(parts)}",
+                  {'model_name': model_key,
+                   'fields': {f.name: {'max_length': limit, 'length': len(value)} for f, value, limit in long}})
+
+
 def _snapshot(obj) -> Dict[str, Any]:
     """Copies, not references: assignment merges JSON envelopes in place."""
     return {f.name: copy.deepcopy(getattr(obj, f.attname, None))
@@ -824,6 +848,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # What the before hooks assigned is part of what this save changed.
     ctx.changed = _changed(obj, snapshot)
     _values_are_listed(actor, obj, snapshot, model_key)
+    _values_fit(obj, snapshot, model_key)
 
     try:
         obj.save()

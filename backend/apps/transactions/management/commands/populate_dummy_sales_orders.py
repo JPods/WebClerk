@@ -143,7 +143,7 @@ class Command(BaseCommand):
             if phone_id:
                 phone, created = Phone.objects.get_or_create(
                     id=phone_id,
-                    defaults={'number': f'123-456-{phone_id:04d}', 'name': 'Phone'}
+                    defaults={'number': f'123-456-{phone_id:04d}', 'name': 'main'}
                 )
                 status = 'CREATED' if created else 'EXISTED'
                 self.stdout.write(f'Phone ID {phone_id}: number={phone.number}, name={phone.name} - {status}')

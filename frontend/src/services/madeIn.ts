@@ -14,7 +14,7 @@
  * (MADE_IN_NEEDS on the document behaviours), and its refusal is what the user is told if this
  * list and that one ever differ.
  */
-import { newRecord, saveRecord } from '@/api/wcapi';
+import { deleteRecord, newRecord, saveRecord } from '@/api/wcapi';
 
 /** Where a record is made. */
 export interface ParentLink {
@@ -28,10 +28,20 @@ export interface ParentLink {
   id: number;
 }
 
-/** Make a `model` record in `parent`; `values` are what the user typed, saved as its next save. */
+/** Make a `model` record in `parent`; `values` are what the user typed, saved as its next save.
+ *  When the door refuses the values, the empty record just made is deleted and the refusal is
+ *  what the caller gets: a refused entry leaves nothing behind (six blank phones on one contact
+ *  from six refused tries; Bill, 2026-12-11). */
 export async function makeIn(model: string, parent: ParentLink | null | undefined, values: Record<string, unknown> = {}) {
   const made = await newRecord(model, parent ? { _parent: parent } : {});
-  if (Object.keys(values).length) await saveRecord(model, { ...values, id: made.id });
+  if (Object.keys(values).length) {
+    try {
+      await saveRecord(model, { ...values, id: made.id });
+    } catch (refused) {
+      await deleteRecord(model, made.id).catch(() => undefined);
+      throw refused;
+    }
+  }
   return made;
 }
 

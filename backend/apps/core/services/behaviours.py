@@ -199,6 +199,39 @@ class ActionBehaviour(ModelBehaviour):
 
     SIGNALS = {'_attachments': list}          # document ids to link (KanbanBoardPage)
 
+    def before_save(self, ctx: HookContext) -> None:
+        """An action's project is its project_id; project_name and project_ida are the project's,
+        copied here so a list can show and group by them. Choosing a project fills both; a name
+        typed or sent alone that is one project's name takes that project, and one that is no
+        project's is kept as a bare name with no project (Bill, 2026-12-11: "project_name does
+        not query to offer existing projects": the form now searches projects by project_id)."""
+        if not ({'project_id', 'project_name'} & set(ctx.changed)):
+            return
+        from apps.core.services.door import Refused
+        from apps.transactions.models import Project
+        obj = ctx.obj
+        project = None
+        if 'project_id' in ctx.changed:
+            if obj.project_id:
+                project = Project.objects.filter(pk=obj.project_id).first()
+                if project is None:
+                    raise Refused(400, 'project_not_found',
+                                  f'There is no project {obj.project_id}; choose one from the search.',
+                                  {'field': 'project_id', 'id': obj.project_id})
+            elif 'project_name' not in ctx.changed:
+                obj.project_name, obj.project_ida = '', ''
+                return
+        if project is None:
+            name = (obj.project_name or '').strip()
+            found = list(Project.objects.filter(name__iexact=name)[:2]) if name else []
+            project = found[0] if len(found) == 1 else None
+        if project is None:
+            obj.project_id, obj.project_ida = 0, ''
+            return
+        obj.project_id = project.pk
+        obj.project_name = project.name or project.ida or str(project.pk)
+        obj.project_ida = project.ida or ''
+
     def after_save(self, ctx: HookContext) -> None:
         pending = ctx.data.get('_attachments')
         if isinstance(pending, list) and pending:
@@ -273,13 +306,26 @@ class CommunicationBehaviour(ModelBehaviour):
 
 
 class PhoneBehaviour(CommunicationBehaviour):
-    """A phone number shorter than four digits is refused (moved from Phone.pre_save_hook)."""
+    """A phone number shorter than four digits is refused (moved from Phone.pre_save_hook).
+    What is typed is repaired, not refused, when it can be read (Bill, 2026-12-11):
+    "6124144211" and "+1612.414.4211" both save as +16124144211 with country code +1, and a
+    country code typed "1", "US" or "United States" saves as +1 (format_phone.repair_phone).
+    The save says what it changed."""
 
     def before_save(self, ctx: HookContext) -> None:
         number = ctx.data.get('number')
         if number and len(str(number)) < 4:
             from apps.core.services.door import Refused
             raise Refused(400, 'validation', 'number: too short', 'number: too short')
+        if not ({'number', 'country_code'} & set(ctx.changed)):
+            return
+        from apps.core.services.format_phone import repair_phone
+        typed = (ctx.obj.number or '', ctx.obj.country_code or '')
+        repaired = repair_phone(*typed)
+        if repaired != typed:
+            ctx.obj.number, ctx.obj.country_code = repaired
+            if typed[0].strip() and repaired[0] != typed[0].strip():
+                ctx.messages.append(f"Saved the number '{typed[0].strip()}' as {repaired[0]}.")
 
 
 class TouchBehaviour(ModelBehaviour):

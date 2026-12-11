@@ -27,6 +27,7 @@
  *   7. Collapsed by default
  */
 import { windowChannel } from '@/utils/windowChannel';
+import { showsCommunication } from '@/utils/communicationFields';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePanelAdd, usePanelOpen } from "@/hooks/usePanelAdd";
 import { madeInWaits } from '@/services/madeIn';
@@ -302,9 +303,14 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   const initialLoadDone = status.empty || records.length > 0 || !!error;
 
   // The parent's refs.links changed when the parent was saved, from any window.
+  // A communication save can make another kind on the server (an email gives the contact its
+  // domain), so each of the parent's communication panels reads again (Bill, 2026-12-11:
+  // "Adding a domain in the contact did not populated it into the domain panel").
   useEffect(() => windowChannel.on('record-saved', ({ model, id }) => {
     if (model === parentModel && id === parentId) refresh();
-  }), [parentModel, parentId, refresh]);
+    else if (model && model !== linkedModel && showsCommunication(parentModel, model)
+      && showsCommunication(parentModel, linkedModel)) refresh();
+  }), [parentModel, parentId, linkedModel, refresh]);
 
   // Save updated links to parent record, then read the server again. A refused save says so.
   const saveLinks = useCallback(async (newIds: number[]): Promise<boolean> => {

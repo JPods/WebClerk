@@ -19,11 +19,13 @@ const Toster = () => {
   const dispatch = useDispatch();
   
   useEffect(() => {
-    if (open) {
+    // An error stays until it is closed, so it can be read and copied (Bill, 2026-12-11:
+    // "the Failed to Save message does not stay long enough to be copied").
+    if (open && type !== "error") {
       const timer = setTimeout(() => dispatch(hideToast()), duration);
       return () => clearTimeout(timer);
     }
-  }, [open, duration, dispatch]);
+  }, [open, duration, type, dispatch]);
 
   if (!open) return null;
  
@@ -39,9 +41,27 @@ const Toster = () => {
         borderRadius: "8px",
         boxShadow: "0 2px 10px rgba(0,0,0,0.2)",
         zIndex: 9999,
+        maxWidth: "min(560px, 80vw)",
+        userSelect: "text",
       }}
+      data-wc="toast"
     >
-      {message}
+      <span data-wc="toast-message">{message}</span>
+      {type === "error" && (
+        <>
+          <button type="button" data-wc="toast-copy" title="Copy this message"
+            onClick={() => { void navigator.clipboard?.writeText(message); }}
+            style={{ marginLeft: 16, padding: "2px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.7)",
+                     background: "transparent", color: "#fff", fontWeight: 600, cursor: "pointer" }}>
+            copy
+          </button>
+          <button type="button" data-wc="toast-close" aria-label="close" onClick={() => dispatch(hideToast())}
+            style={{ marginLeft: 8, padding: "2px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.7)",
+                     background: "transparent", color: "#fff", fontWeight: 600, cursor: "pointer" }}>
+            ✕
+          </button>
+        </>
+      )}
       {action && (
         <button type="button" data-wc="toast-action"
           onClick={() => { runToastAction(action.id); dispatch(hideToast()); }}

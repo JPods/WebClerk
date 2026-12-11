@@ -8314,8 +8314,8 @@
                           "label": "assigned_to"
                         },
                         {
-                          "field": "project_name",
-                          "label": "project_name"
+                          "field": "project_id",
+                          "label": "project"
                         },
                         {
                           "field": "priority",
@@ -59834,7 +59834,8 @@
         },
         "defaults": {
           "fields": {
-            "status": "active"
+            "status": "active",
+            "country_code": "+1"
           },
           "formatting": {
             "currency": "USD",
@@ -60014,6 +60015,82 @@
             {
               "label": "work",
               "value": "work"
+            }
+          ],
+          "name": [
+            {
+              "value": "main",
+              "label": "main"
+            },
+            {
+              "value": "cell",
+              "label": "cell"
+            },
+            {
+              "value": "office",
+              "label": "office"
+            },
+            {
+              "value": "home",
+              "label": "home"
+            },
+            {
+              "value": "fax",
+              "label": "fax"
+            },
+            {
+              "value": "other",
+              "label": "other"
+            }
+          ],
+          "country_code": [
+            {
+              "value": "+1",
+              "label": "+1 United States, Canada"
+            },
+            {
+              "value": "+52",
+              "label": "+52 Mexico"
+            },
+            {
+              "value": "+44",
+              "label": "+44 United Kingdom"
+            },
+            {
+              "value": "+49",
+              "label": "+49 Germany"
+            },
+            {
+              "value": "+33",
+              "label": "+33 France"
+            },
+            {
+              "value": "+34",
+              "label": "+34 Spain"
+            },
+            {
+              "value": "+39",
+              "label": "+39 Italy"
+            },
+            {
+              "value": "+61",
+              "label": "+61 Australia"
+            },
+            {
+              "value": "+81",
+              "label": "+81 Japan"
+            },
+            {
+              "value": "+86",
+              "label": "+86 China"
+            },
+            {
+              "value": "+91",
+              "label": "+91 India"
+            },
+            {
+              "value": "+55",
+              "label": "+55 Brazil"
             }
           ]
         },

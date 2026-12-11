@@ -213,8 +213,8 @@
           "label": "assigned_to"
          },
          {
-          "field": "project_name",
-          "label": "project_name"
+          "field": "project_id",
+          "label": "project"
          },
          {
           "field": "priority",
