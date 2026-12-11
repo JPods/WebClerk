@@ -123,7 +123,9 @@ def test_the_action_is_assigned_to_the_employee_and_the_customers_contact_and_li
     client = _client()
     result = _run(client, serial, 'claim', customer_contact_id=at_customer.pk).json()['data']['result']
     action = Action.objects.get(pk=result['claim_id'])
-    assert _linked(action, 'contact') == [placed_with.pk]
+    # The unit's contact, and each person the action is assigned to (Bill, 2026-12-11).
+    assert _linked(action, 'contact')[0] == placed_with.pk
+    assert set(_linked(action, 'contact')) == {placed_with.pk} | {p['id'] for p in action.assigned_to}
     assert [p['id'] for p in action.assigned_to][1] == at_customer.pk and len(action.assigned_to) == 2
     assert action.assigned_to[0]['email'].startswith('warehouse-')
 

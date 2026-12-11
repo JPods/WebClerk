@@ -70,3 +70,24 @@ def test_a_project_that_does_not_exist_is_refused():
     action_id = _action(client)
     refused = _save(client, action_id, {'project_id': 987654})
     assert refused.status_code == 400 and b'project_not_found' in refused.content
+
+
+def test_a_deadline_fills_an_empty_expected_date_and_leaves_a_set_one():
+    client = _client()
+    action_id = _action(client)
+    assert _save(client, action_id, {'dt_deadline': 1798091999999}).status_code == 200
+    assert Action.objects.get(pk=action_id).dt_expected == 1798091999999
+    assert _save(client, action_id, {'dt_deadline': 1798178399999}).status_code == 200
+    assert Action.objects.get(pk=action_id).dt_expected == 1798091999999
+
+
+def test_an_assigned_contact_is_one_of_the_actions_contacts():
+    client = _client()
+    person = Contact.objects.create(name_first='Mark', name_last='Twain')
+    action_id = _action(client)
+    saved = _save(client, action_id, {'assigned_to': [{'id': person.pk, 'attention': 'Mark Twain'}]})
+    assert saved.status_code == 200, saved.content
+    action = Action.objects.get(pk=action_id)
+    assert person.pk in [e['id'] for e in action.refs['links']['contact']]
+    on_contact = (Contact.objects.get(pk=person.pk).refs or {}).get('links', {}).get('action', [])
+    assert action_id in [e.get('id') for e in on_contact]

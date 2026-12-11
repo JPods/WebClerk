@@ -292,6 +292,10 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const detailDeleteRef = useRef<(() => void) | null>(null);
 
   // ── Draggable splitter between list and detail panes ──
+  // The saved width is from whatever window it was dragged in; in a narrower one (the form
+  // parade's frame) it left the list 56px wide and the form against the left edge (Bill,
+  // 2026-12-11). The list keeps 320px, enough for its toolbar to read.
+  const DETAIL_MAX = 'calc(100% - 325px)';
   const [detailWidth, setDetailWidth] = useState<number>(() => {
     const saved = localStorage.getItem('db-detail-width');
     return saved ? parseInt(saved, 10) : 420;
@@ -829,7 +833,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         {(db.selectedRecord || (db.selectedModel && db.totalRecords === 0 && !db.recordsLoading)) && (
           <>
             <div className="db-toolbar-divider" />
-            <div data-wc="db-detail-toolbar" className="db-list-toolbar" data-zone="db.DetailToolbar | .db-detail-toolbar | DataBrowser.tsx" style={{ gap: 4, width: detailWidth, flexShrink: 0 }}>
+            <div data-wc="db-detail-toolbar" className="db-list-toolbar" data-zone="db.DetailToolbar | .db-detail-toolbar | DataBrowser.tsx" style={{ gap: 4, width: detailWidth, maxWidth: DETAIL_MAX, flexShrink: 0 }}>
               <ToolbarIcon action={TB.addRecord} title="Add New Record" onClick={() => addRecord()} />
               <ToolbarIcon action={TB.save} title="Save" disabled={!detailIsEditing && !db.isDirty} onClick={() => {
                 if (detailSaveRef.current) { detailSaveRef.current(); }
@@ -1012,7 +1016,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
 
         {/* Dedup panel — replaces detail pane when active */}
         {showDedup && db.selectedModel && (
-          <div className="db-detail-pane db-detail-pane--app" style={{ width: detailWidth }}>
+          <div className="db-detail-pane db-detail-pane--app" style={{ width: detailWidth, maxWidth: DETAIL_MAX }}>
             <DedupPanel
               model={db.selectedModel}
               onMergeComplete={async () => {
@@ -1046,7 +1050,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           const AppDetailComponent = viewPref === 'form'
             ? (APP_DETAIL_COMPONENTS[detailModel] ?? (isStaff ? null : FORM_FOR_ANY_MODEL)) : null;
           return (
-        <div data-wc="db-detail-pane" data-zone="db.detail | .db-detail-pane | DataBrowser.tsx" data-theme={detailTheme} className={`db-detail-pane ${AppDetailComponent ? 'db-detail-pane--app' : ''}`} style={{ width: detailWidth, fontSize: baseFontSize }}>
+        <div data-wc="db-detail-pane" data-zone="db.detail | .db-detail-pane | DataBrowser.tsx" data-theme={detailTheme} className={`db-detail-pane ${AppDetailComponent ? 'db-detail-pane--app' : ''}`} style={{ width: detailWidth, maxWidth: DETAIL_MAX, fontSize: baseFontSize }}>
           {/* Glass detail toolbar removed — DetailToolbar in each ui.json component is the single source */}
           <div className="db-detail-body">
             {/* TouchBar — phone/email/text icons for contact-linked records */}

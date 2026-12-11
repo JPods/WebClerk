@@ -6,7 +6,7 @@
  * Report.config.layout holds a PrintLayout JSON that UniversalPrint renders.
  */
 import { useFormatting } from '@/context/FormattingContext';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { openUniversalPrint } from '@/components/print/UniversalPrint';
@@ -78,6 +78,23 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
   const formatting = useFormatting();
   const isEditing = modeProp ? modeProp !== 'view' : (isEditingProp ?? false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  // Holding ⌘ (Ctrl on Windows) turns Cancel into Delete (Bill, 2026-12-11: "My expectation
+  // was command-key-down would switch cancel button to delete"). The click still asks once.
+  const [commandHeld, setCommandHeld] = useState(false);
+  const [confirmAtCancel, setConfirmAtCancel] = useState(false);
+  useEffect(() => {
+    const held = (e: KeyboardEvent) => setCommandHeld(e.metaKey || e.ctrlKey);
+    const released = () => setCommandHeld(false);
+    window.addEventListener('keydown', held);
+    window.addEventListener('keyup', held);
+    window.addEventListener('blur', released);
+    return () => {
+      window.removeEventListener('keydown', held);
+      window.removeEventListener('keyup', held);
+      window.removeEventListener('blur', released);
+    };
+  }, []);
+  const mayDelete = !!(canDelete && onDelete && canEdit && data?.id);
 
   const handlePrintSelect = async (report: ReportRecord) => {
     const rec = currentData || data;
@@ -159,9 +176,22 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       {isEditing && saveBlocked && (
         <span data-wc="save-blocked" className="text-xs text-red-600 dark:text-red-400 max-w-md leading-tight">{saveBlocked}</span>
       )}
-      {onClose && (
-        <ToolbarIcon action={TB.cancel} title="Cancel / Close Record" onClick={onClose} />
-      )}
+      {onClose && (confirmAtCancel && mayDelete ? (
+        <button data-wc="delete-confirm"
+          className="px-2 py-0.5 db-font-sm font-semibold rounded bg-red-600 text-white hover:bg-red-700 transition-colors"
+          onClick={() => { setConfirmAtCancel(false); onDelete!(); }}
+          onBlur={() => setConfirmAtCancel(false)}
+          autoFocus
+          title="Click again to confirm delete"
+        >
+          Confirm?
+        </button>
+      ) : commandHeld && mayDelete ? (
+        <ToolbarIcon action={TB.deleteRecord} title="Delete Record (release ⌘ for Cancel)" danger
+          onClick={() => setConfirmAtCancel(true)} />
+      ) : (
+        <ToolbarIcon action={TB.cancel} title="Cancel / Close Record (hold ⌘ to delete)" onClick={onClose} />
+      ))}
 
       {/* Report / Print — reads Report records */}
       <PrintReportDropdown

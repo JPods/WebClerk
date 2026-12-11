@@ -1636,6 +1636,7 @@ const KanbanBoardPage: React.FC = () => {
         <ActionFloatingWindow
           key={floatingActionId}
           actionId={floatingActionId}
+          autoSave
           onClose={() => setFloatingActionId(null)}
           onSaved={() => void fetchActions({ projectId: selectedProjectId || undefined, contactId: selectedContactId || undefined })}
         />

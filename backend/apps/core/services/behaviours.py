@@ -205,11 +205,31 @@ class ActionBehaviour(ModelBehaviour):
         typed or sent alone that is one project's name takes that project, and one that is no
         project's is kept as a bare name with no project (Bill, 2026-12-11: "project_name does
         not query to offer existing projects": the form now searches projects by project_id)."""
+        obj = ctx.obj
+        # A deadline chosen while nothing is expected is also when it is expected (Bill,
+        # 2026-12-11: "Choosing dt_deadline should also populate dt_expected if it is null").
+        if 'dt_deadline' in ctx.changed and obj.dt_deadline and not obj.dt_expected:
+            obj.dt_expected = obj.dt_deadline
+        # Each contact an action is assigned to is one of its contacts (Bill, 2026-12-11:
+        # "assiged_to should have the contact records related"): refs.links.contact gains them,
+        # and the save writes the action onto each contact. Unassigning leaves the link; the
+        # contact may belong to the action for another reason.
+        if 'assigned_to' in ctx.changed and isinstance(obj.assigned_to, list):
+            refs = obj.refs if isinstance(obj.refs, dict) else {}
+            links = refs.setdefault('links', {})
+            listed = links.get('contact') if isinstance(links.get('contact'), list) else []
+            have = {(e.get('id') if isinstance(e, dict) else e) for e in listed}
+            for entry in obj.assigned_to:
+                contact_id = entry.get('id') if isinstance(entry, dict) else entry
+                if isinstance(contact_id, int) and contact_id and contact_id not in have:
+                    listed.append({'id': contact_id})
+                    have.add(contact_id)
+            links['contact'] = listed
+            obj.refs = refs
         if not ({'project_id', 'project_name'} & set(ctx.changed)):
             return
         from apps.core.services.door import Refused
         from apps.transactions.models import Project
-        obj = ctx.obj
         project = None
         if 'project_id' in ctx.changed:
             if obj.project_id:

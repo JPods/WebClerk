@@ -23,7 +23,7 @@
  * hardcoded FIELD_REGISTRIES (legacy), or auto-inferred from record data.
  */
 import { fieldBehaviorsOf, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { getRecord, saveRecord } from "../../api/wcapi";
 import { getWidget, WIDGETS } from "../widgets";
 import { showToast } from "../../store/slices/toastSlice";
@@ -42,8 +42,12 @@ import { renderPanel, type PanelContext } from './panelRegistry';
 // ── Field type registry ─────────────────────────────────────────────
 
 interface FieldConfig {
-  type: "text" | "select" | "date" | "number" | "readonly" | "json-text" | "currency" | "checkbox" | "textarea" | "contact-select";
+  type: "text" | "select" | "date" | "number" | "readonly" | "json-text" | "currency" | "checkbox" | "textarea" | "contact-select" | "lookup";
   label?: string;
+  /** A lookup's model and what it shows and stores (the definition's behavior). */
+  model?: string;
+  displayField?: string;
+  valueField?: "id" | "ida";
   options?: { value: string | number; label: string }[];
   min?: number;
   max?: number;
@@ -198,6 +202,10 @@ interface DynamicDetailProps {
   hideToolbar?: boolean;
   actionsRef?: React.MutableRefObject<DynamicDetailActions | null>;
   onActionsReady?: () => void;
+  /** Save each change as it is made (Bill, 2026-12-11, the Kanban action record: "we might
+   *  want to save with every change. It is noisy but lets try it"). A choice saves at once;
+   *  typed text saves when the field is left. */
+  autoSave?: boolean;
 }
 
 function DynamicDetail({
@@ -209,6 +217,7 @@ function DynamicDetail({
   hideToolbar,
   actionsRef,
   onActionsReady,
+  autoSave,
 }: DynamicDetailProps) {
   const dispatch = useDispatch();
   const legacyRegistry = FIELD_REGISTRIES[modelName] || {};
@@ -259,9 +268,10 @@ function DynamicDetail({
   useEffect(() => {
     if (layoutProp) return; // caller supplied layout, skip
 
-    const cacheKey = `setting_form_layout_v2_${modelName}`;
+    const cacheKey = `setting_form_layout_v3_${modelName}`;
     // Clear stale v1 cache
     sessionStorage.removeItem(`setting_form_layout_${modelName}`);
+    sessionStorage.removeItem(`setting_form_layout_v2_${modelName}`);
     const cached = sessionStorage.getItem(cacheKey);
     if (cached) {
       try {
@@ -345,6 +355,12 @@ function DynamicDetail({
                 if (listed) {
                   cfg.type = 'select';
                   cfg.options = listed.map((opt: any) => ({ value: opt, label: String(opt) }));
+                } else if (behaviors[baseName]?.type === 'lookup' && behaviors[baseName]?.model) {
+                  // A link to another record is found by search (the action's project).
+                  cfg.type = 'lookup';
+                  cfg.model = behaviors[baseName].model;
+                  cfg.displayField = behaviors[baseName].display;
+                  cfg.valueField = behaviors[baseName].value === 'ida' ? 'ida' : undefined;
                 } else if (f.type === 'contact-select' || f.type === 'contact_select') {
                   cfg.type = 'contact-select' as any;
                 } else if (f.type === 'readonly' || f.type === 'read_only') {
@@ -556,17 +572,24 @@ function DynamicDetail({
   }, [modelName, recordId]);
 
   // Extract form values when data or field registry changes
+  const sentRef = useRef<Record<string, any> | null>(null);
+  const [savedAt, setSavedAt] = useState(0);
   useEffect(() => {
     if (!data) return;
-    const v: Record<string, any> = {};
-    for (const [key, cfg] of Object.entries(fieldRegistry)) {
-      v[key] = extractValue(key, cfg, data);
-    }
-    setValues(v);
+    const sent = sentRef.current;
+    sentRef.current = null;
+    setValues(prev => {
+      const v: Record<string, any> = {};
+      for (const [key, cfg] of Object.entries(fieldRegistry)) {
+        v[key] = sent && key in prev && JSON.stringify(prev[key]) !== JSON.stringify(sent[key])
+          ? prev[key] : extractValue(key, cfg, data);
+      }
+      return v;
+    });
   }, [data, fieldRegistry, extractValue]);
 
   // Save handler — uses generic saveRecord for all models
-  const handleSave = useCallback(async () => {
+  const handleSave = useCallback(async (quiet?: boolean) => {
     setSaving(true);
     try {
       // Only what the person changed: the path carries the model and id, and an untouched
@@ -591,6 +614,8 @@ function DynamicDetail({
           payload[key] = { mode: "update", value: { en: val } };
         } else if (cfg.type === "date" && val) {
           payload[key] = { mode: "update", value: new Date(val).getTime() };
+        } else if (cfg.type === "lookup") {
+          payload[key] = val ?? 0;          // cleared: no record
         } else if (cfg.type === "contact-select") {
           // assigned_to is an array of {id, ida, attention} — send as-is
           payload[key] = { mode: "update", value: Array.isArray(val) ? val : [] };
@@ -603,10 +628,18 @@ function DynamicDetail({
         }
       }
       if (Object.keys(payload).length > 1) {
+        const sent = values;
         await saveRecord(modelName, payload);
-        dispatch(showToast({ message: "Saved", type: "success" }));
+        if (quiet) {
+          // Show what the server saved (it fills what follows a choice: the project's name,
+          // dt_expected from the deadline); a field changed while the save was out is kept.
+          const resp: any = await getRecord(modelName, Number(recordId));
+          const saved = resp?.record || resp;
+          if (saved) { sentRef.current = sent; setData(saved); }
+          setSavedAt(Date.now());
+        } else dispatch(showToast({ message: "Saved", type: "success" }));
       }
-      setEditing(false);
+      if (!quiet) setEditing(false);
       onSaved?.();
     } catch (e: any) {
       dispatch(showToast({ message: e.message || "Save failed", type: "error" }));
@@ -614,6 +647,28 @@ function DynamicDetail({
       setSaving(false);
     }
   }, [modelName, recordId, values, fieldRegistry, data, extractValue, dispatch, onSaved]);
+
+  // Auto-save: a change made by choosing saves at once; text being typed waits until the
+  // field is left (the blur handler on the form), so a save never lands mid-word.
+  const formRef = useRef<HTMLDivElement>(null);
+  const autoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const queueAutoSave = useCallback((delay = 300) => {
+    if (!autoSave) return;
+    clearTimeout(autoTimer.current);
+    autoTimer.current = setTimeout(() => { void handleSave(true); }, delay);
+  }, [autoSave, handleSave]);
+  useEffect(() => {
+    if (!autoSave || !editing || saving || !data) return;
+    const dirty = Object.entries(fieldRegistry).some(([key, cfg]) => cfg.type !== "readonly"
+      && JSON.stringify(values[key]) !== JSON.stringify(extractValue(key, cfg, data)));
+    if (!dirty) return;
+    const at = document.activeElement as HTMLElement | null;
+    const typing = !!at && !!formRef.current?.contains(at)
+      && (at.tagName === "TEXTAREA" || (at.tagName === "INPUT"
+        && !["checkbox", "radio", "date"].includes((at as HTMLInputElement).type)));
+    if (!typing) queueAutoSave();
+    return () => clearTimeout(autoTimer.current);
+  }, [autoSave, editing, saving, data, values, fieldRegistry, extractValue, queueAutoSave]);
 
   // Expose actions to parent via ref
   useEffect(() => {
@@ -687,6 +742,9 @@ function DynamicDetail({
         min={cfg.min}
         max={cfg.max}
         record={data || undefined}
+        model={cfg.model}
+        displayField={cfg.displayField}
+        valueField={cfg.valueField}
       />
     );
   };
@@ -715,7 +773,13 @@ function DynamicDetail({
   const availableFields = Object.keys(fieldRegistry).filter(f => !usedFields.has(f));
 
   return (
-    <div className="space-y-1.5" style={{ fontSize: fontSize === 0 ? 'inherit' : `calc(var(--db-font-size, 13px) + ${fontSize}px)` }}>
+    <div ref={formRef} onBlur={autoSave ? () => queueAutoSave(150) : undefined}
+      className="space-y-1.5" style={{ fontSize: fontSize === 0 ? 'inherit' : `calc(var(--db-font-size, 13px) + ${fontSize}px)` }}>
+      {autoSave && (
+        <div className="db-font-xs db-text-dim" data-wc="autosave-state" aria-live="polite">
+          {saving ? 'saving…' : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'changes save as you make them'}
+        </div>
+      )}
       {/* Toolbar — hidden when parent controls it via actionsRef */}
       {!hideToolbar && (
       <div className="flex items-center justify-between pb-1" style={{ borderBottom: '1px solid var(--db-border)' }}>
@@ -749,7 +813,7 @@ function DynamicDetail({
           >{arranging ? "Done" : "⚙"}</button>
           {editing ? (
             <>
-              <button onClick={handleSave} disabled={saving}
+              <button onClick={() => void handleSave()} disabled={saving}
                 className="rounded bg-blue-600 px-2 py-0.5 db-font-xs text-white hover:bg-blue-700 disabled:opacity-50">
                 {saving ? "..." : "Save"}</button>
               <button onClick={() => setEditing(false)}
@@ -1020,7 +1084,14 @@ function DynamicDetail({
               />
             )}
 
-            {activeTab !== 'contacts' && activeTab !== 'files' && activeTab !== '_link' && (() => {
+            {/* The qa tab is the record's questions (question_answer), the same panel the standard
+                form shows; read as a model named "qa" it reported a missing panel definition. */}
+            {activeTab === 'qa' && renderPanel('qa', {
+              modelName, recordId: Number(recordId), data, isEditing: editing,
+              onFieldChange: ddFieldChange, onRefresh: () => {}, ensureWindow: () => {},
+            })}
+
+            {activeTab !== 'contacts' && activeTab !== 'files' && activeTab !== 'qa' && activeTab !== '_link' && (() => {
               // Tab names may be plural (actions, touches, documents) — resolve to singular model name
               const linkedModel = activeTab.endsWith('es') && !availableModels.includes(activeTab)
                 ? activeTab.slice(0, -2)  // touches → touch

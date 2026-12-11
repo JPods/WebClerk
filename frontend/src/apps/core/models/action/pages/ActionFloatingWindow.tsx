@@ -14,34 +14,33 @@ interface Props {
   actionId: string;
   onClose: () => void;
   onSaved?: () => void;
+  /** Save each change as it is made (the Kanban's action record; Bill, 2026-12-11). */
+  autoSave?: boolean;
 }
 
-export const ActionFloatingWindow: React.FC<Props> = ({ actionId, onClose, onSaved }) => {
+export const ActionFloatingWindow: React.FC<Props> = ({ actionId, onClose, onSaved, autoSave }) => {
   const [pos, setPos] = useState({ x: Math.max(20, Math.min(200, window.innerWidth / 2 - 300)), y: 60 });
   const [size, setSize] = useState({ w: 640, h: 560 });
   const [, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [, forceUpdate] = useState(0);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const resizeRef = useRef<{ startX: number; startY: number; origW: number; origH: number } | null>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<DynamicDetailActions | null>(null);
 
+  // The toolbar asks once before it calls this; a second ask here made the first confirmed
+  // click do nothing (Bill, 2026-12-11: "How do we delete a record").
   const handleDelete = useCallback(async () => {
-    if (!confirmDelete) {
-      setConfirmDelete(true);
-      return;
-    }
     setDeleting(true);
     try {
       await deleteRecord("action", Number(actionId));
       onSaved?.();
       onClose();
-    } catch {
+    } catch (err: any) {
       setDeleting(false);
-      setConfirmDelete(false);
+      alert("Delete failed: " + (err?.response?.data?.message || err?.message || String(err)));
     }
-  }, [actionId, onClose, onSaved, confirmDelete]);
+  }, [actionId, onClose, onSaved]);
 
   const handleSave = useCallback(async () => {
     await actionsRef.current?.save();
@@ -150,6 +149,7 @@ export const ActionFloatingWindow: React.FC<Props> = ({ actionId, onClose, onSav
           recordId={actionId}
           onSaved={onSaved}
           hideToolbar
+          autoSave={autoSave}
           actionsRef={actionsRef}
           onActionsReady={() => forceUpdate(n => n + 1)}
         />
