@@ -37,7 +37,10 @@ def assign_serial_on_ship(
             serial.warranty = {**(serial.warranty or {}), 'days': int(warranty_days)}
         if shelf_life_days is not None:
             serial.warranty = {**(serial.warranty or {}), 'shelf_life': {'days': int(shelf_life_days)}}
-        serial.site = {'customer_id': customer_id}
+        # A sale changes who holds the unit, not where it is installed (Bill, 2026-12-11). A return
+        # does move it, so return_serial writes the site afresh.
+        held = serial.site if isinstance(serial.site, dict) else {}
+        serial.site = {**{k: held[k] for k in ('geo', 'structure_uuid') if held.get(k)}, 'customer_id': customer_id}
         serial.issue_on_invoice(customer_id, invoice_id, sales_line_ref=invoice_line_id)
     return {
         'serial_id': serial.pk,

@@ -37,7 +37,7 @@ class SerialListByItemView(APIView):
             'id': s.id, 'serial_ida': s.serial_ida, 'model_ida': s.model_ida,
             'status': s.status, 'item_ida': s.item_ida, 'description': s.description,
             'warranty': s.warranty, 'config': s.config,
-            'refs': s.refs,
+            'refs': s.refs, 'site': s.site,
         } for s in serials]
         return api_response(data={'results': data, 'total': len(data)})
 

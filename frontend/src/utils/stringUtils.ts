@@ -44,10 +44,10 @@ export const formatPercent = (n: number | string | null | undefined, decimals = 
   return `${num.toFixed(decimals)}%`;
 };
 
-/** Format date from epoch ms: 1783000000000 → "Jul 2, 2026" */
-export const formatDate = (epochMs: number | null | undefined): string => {
-  if (!epochMs) return '';
-  return formatDt(epochMs, 'date');
+/** Format date from epoch ms, or from ISO text (a serial's warranty dates): 1783000000000 → "Jul 2, 2026" */
+export const formatDate = (value: number | string | null | undefined): string => {
+  if (!value) return '';
+  return formatDt(value, 'date');
 };
 
 /** Format datetime from epoch ms: 1783000000000 → "Jul 2, 2026 3:45 PM" */

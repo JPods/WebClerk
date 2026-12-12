@@ -117,7 +117,23 @@ class DocumentPath(BaseModel):
 
 # ── Serial / Warehouse ──────────────────────────────────────────────────
 
+class SerialGeo(BaseModel):
+    """One position and when it was read. Degrees and metres: the same four keys as a document's
+    metadata.address.geo. For a unit that moves it is where the unit was last inspected (Bill, 2026-12-11)."""
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    altitude: Optional[float] = None         # above sea level
+    accuracy: Optional[float] = None         # of the reading, as the device reports it
+    dt: Optional[int] = None                 # when it was read: epoch ms, UTC
+
+
 class SerialSite(BaseModel):
+    """Where the unit is. The screens' type is frontend/src/apps/products/types/serialTypes.ts;
+    tests/test_serial_site.py fails when the two differ."""
+    # Bill, 2026-12-11: a fixed part's installed position, or a moving part's last inspected one;
+    # and the permanent uuid of the station or structure it belongs to (MeshMobility structure_uuid).
+    geo: Optional[SerialGeo] = None
+    structure_uuid: str = ''
     warehouse_id: Optional[int] = None
     bin: str = ''
     # Where the unit is when a customer holds it: the customer, and the person the customer

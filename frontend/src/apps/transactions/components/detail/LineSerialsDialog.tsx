@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import apiClient from '@/api/axios';
 import { getRecord, refusedFrom } from '@/api/wcapi';
 import { callCommand } from '@/components/common/WorkflowSelect';
+import type { SerialSite } from '@/apps/products/types/serialTypes';
 
 export type SerialsMode = 'invoice' | 'receipt';
 
@@ -23,6 +24,7 @@ export interface SerialUnit {
   id: number;
   serial_ida: string;
   status: string;
+  site?: SerialSite | null;
   config?: Record<string, any> | null;
   refs?: Record<string, any> | null;
 }
