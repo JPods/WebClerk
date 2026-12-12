@@ -320,7 +320,7 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         (rebuild_communication_cache). Phone, address and domain are edited only in their
         own records; the contact keeps pointers and a cache (PJPV).
         """
-        from apps.communications.models import Domain, Email
+        from apps.communications.models import Email
 
         updates = {}
         normalized_email = self._norm_comm_value(self.email).lower()
@@ -334,17 +334,9 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
             if self.email_id != email_obj.id:
                 updates['email_id'] = email_obj.id
 
-        # A domain from the email when the contact has none.
-        if not self.domain_id and normalized_email and '@' in normalized_email:
-            domain_part = normalized_email.split('@')[1]
-            if domain_part:
-                domain_obj = self._find_or_create_comm_record(
-                    Domain, {'path': domain_part},
-                    {'path': domain_part, 'type': 'website', 'status': 'active'},
-                )
-                if self.domain_id != domain_obj.id:
-                    updates['domain_id'] = domain_obj.id
-
+        # No domain is made from the email (Bill, 2026-12-12: "let's not offer it until they + add the
+        # domain"; most are gmail.com and the like). A domain added to the contact starts with it:
+        # DomainBehaviour.
         if updates:
             type(self).objects.filter(pk=self.pk).update(**updates)
             for field, value in updates.items():

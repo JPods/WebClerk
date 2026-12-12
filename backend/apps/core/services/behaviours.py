@@ -325,6 +325,21 @@ class CommunicationBehaviour(ModelBehaviour):
                 pass
 
 
+class DomainBehaviour(CommunicationBehaviour):
+    """A domain added to a contact starts with the domain of the contact's email, gmail.com
+    included, for the person to keep or change (Bill, 2026-12-12: "I do like the idea of auto
+    filling it on opening the add record, even if it is gmail"). Nothing makes a domain from an
+    email on its own."""
+
+    def before_save(self, ctx: HookContext) -> None:
+        obj = ctx.obj
+        if ctx.is_update or obj.path or not (getattr(obj, 'config', None) or {}).get('is_new'):
+            return
+        email = (getattr(obj.contact, 'email', '') or '').strip().lower() if obj.contact_id else ''
+        if email.count('@') == 1 and email.split('@')[1]:
+            obj.path = email.split('@')[1]
+
+
 class PhoneBehaviour(CommunicationBehaviour):
     """A phone number shorter than four digits is refused (moved from Phone.pre_save_hook).
     What is typed is repaired, not refused, when it can be read (Bill, 2026-12-11):
@@ -428,8 +443,9 @@ def _register_defaults() -> None:
     register('log', LogBehaviour())
     register('report', ReportBehaviour())
     register('action', ActionBehaviour())
-    for comm in ('email', 'address', 'domain'):
+    for comm in ('email', 'address'):
         register(comm, CommunicationBehaviour())
+    register('domain', DomainBehaviour())
     register('phone', PhoneBehaviour())
     register('touch', TouchBehaviour())
 

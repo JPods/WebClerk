@@ -44,11 +44,19 @@ const CommunicationCard: React.FC<Props> = ({ comm, owner, anchor, onChanged, on
   const rows: Record<string, any>[] = owner?.refs?.links?.[comm.kind] || [];
   const primaryId: number | null = owner?.[comm.pointer] || null;
   const editing: number | 'new' = primaryId ?? 'new';
+  // A new domain starts with the domain of the contact's email, gmail.com included: a guess to
+  // keep or change, shown dashed until it is typed over (Bill, 2026-12-12). The server gives a
+  // domain made in a contact the same start (DomainBehaviour).
+  const emailDomain = comm.model === 'domain' && editing === 'new'
+    ? (String(owner?.email || '').trim().toLowerCase().split('@')[1] || '') : '';
   const [values, setValues] = useState<Record<string, string>>(() => {
     const row = rows.find(r => r.id === primaryId);
     return Object.fromEntries(comm.inputs.map(i => [i.field,
-      row ? row[i.cache || i.field] ?? '' : (rows.length === 0 && i.firstDefault ? i.firstDefault.join(',') : '')]));
+      row ? row[i.cache || i.field] ?? ''
+        : i.field === 'path' && emailDomain ? emailDomain
+        : (rows.length === 0 && i.firstDefault ? i.firstDefault.join(',') : '')]));
   });
+  const isGuess = (field: string) => field === 'path' && !!emailDomain && values.path === emailDomain;
   // The record's own lists and defaults, from its model definition (config.selectlists,
   // config.defaults.fields): a listed field is a dropdown, and a new record shows the default
   // the server will give it (Bill, 2026-12-11: "type does not have a select list").
@@ -189,7 +197,8 @@ const CommunicationCard: React.FC<Props> = ({ comm, owner, anchor, onChanged, on
                 <input autoFocus={i === 0 || undefined} value={values[inp.field] ?? ''} disabled={busy}
                   onChange={e => setValues(v => ({ ...v, [inp.field]: e.target.value }))}
                   onKeyDown={e => { if (e.key === 'Enter') save(); }}
-                  className="block w-full mt-0.5 px-1.5 py-1 text-xs rounded border border-[var(--db-border,#cbd5e1)] bg-transparent text-[var(--db-text,#212529)] dark:text-slate-200" />
+                  title={isGuess(inp.field) ? 'A guess from the email. Save to keep it, or type over it.' : undefined}
+                  className={`block w-full mt-0.5 px-1.5 py-1 text-xs rounded border ${isGuess(inp.field) ? 'border-dashed' : ''} border-[var(--db-border,#cbd5e1)] bg-transparent text-[var(--db-text,#212529)] dark:text-slate-200`} />
               )}
             </label>
           ))}
