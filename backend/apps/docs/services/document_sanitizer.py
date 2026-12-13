@@ -221,8 +221,12 @@ def clamav_scan(file_path: str) -> tuple[str, list[str]]:
         cd.ping()
     except Exception as e:
         return "not_run", [f"virus scanner not reachable at {settings.CLAMD_SOCKET} ({type(e).__name__})"]
+    # The file's bytes go to the scanner over its socket. Asking it to open the path fails on a
+    # server, where the scanner runs as its own user and the data folder is owner-only
+    # (Andi, 2026-12-13). A file over the scanner's StreamMaxLength is refused: not_run.
     try:
-        result = cd.scan_file(file_path)
+        with open(file_path, "rb") as f:
+            result = cd.scan_stream(f.read())
     except Exception as e:
         logger.error(f"ClamAV scan error: {e}")
         return "not_run", [f"virus scan error: {e}"]
@@ -232,7 +236,7 @@ def clamav_scan(file_path: str) -> tuple[str, list[str]]:
     if found:
         return "infected", found
     # The scanner answered but could not read the file: that is not a scan.
-    return "not_run", [f"virus scanner could not read the file: {info[1]}" for info in result.values()]
+    return "not_run", [f"virus scanner could not scan the file: {info[1]}" for info in result.values()]
 
 
 def check_file(file_path: str, mime: str) -> tuple[str, list[str], list[str], str]:

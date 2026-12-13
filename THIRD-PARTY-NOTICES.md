@@ -23,6 +23,7 @@ Last updated: 2026-09-03
 | [django-celery-beat](https://github.com/celery/django-celery-beat) | 2.8.1 | BSD-3-Clause | Periodic task scheduling |
 | [django-celery-results](https://github.com/celery/django-celery-results) | 2.6.0 | BSD-3-Clause | Task result storage |
 | [Celery](https://docs.celeryq.dev) | 5.5.3 | BSD-3-Clause | Distributed task queue |
+| [Gunicorn](https://gunicorn.org) | 26.2.0 | MIT | Production web server for the API (server installs) |
 | [Redis](https://github.com/redis/redis-py) | 6.4.0 | MIT | Cache and message broker client |
 | [psycopg2-binary](https://www.psycopg.org) | 2.9.10 | LGPL (with exceptions) | PostgreSQL adapter |
 | [Pillow](https://python-pillow.org) | 13.0.0 | HPND (MIT-like) | Image processing, sanitization re-encoding |
