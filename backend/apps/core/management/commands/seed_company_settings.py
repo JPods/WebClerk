@@ -161,6 +161,10 @@ class Command(BaseCommand):
             parent_model='setting',
             defaults={
                 'ida': 'company-profile',
+                # The bundle's company profile has this uuid, and the bundle merges by uuid: seeded
+                # under any other, a fresh install ended with two profiles, the chart's role map
+                # on one and the bundle's settings on the other (install rehearsal, 2026-12-12).
+                'uuid': 'df4a906e-740e-4964-8a50-5cae6fd9128e',
                 'config': COMPANY_PROFILE_CONFIG,
             },
         )
