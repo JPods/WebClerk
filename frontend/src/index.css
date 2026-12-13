@@ -1100,6 +1100,13 @@ button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 .wc-console-cart-line img { width: 32px; height: 32px; object-fit: contain; }
 .wc-console-cart-total { font-weight: 700; text-align: right; }
 .wc-console-pay, .wc-console-request { border: 1px solid var(--wc-border, #e5e7eb); border-radius: 8px; padding: 12px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 560px; background: var(--wc-surface, #fff); }
+/* The password pages (/accept, /forgot) sit on the sign-in card, which is always white. They
+   name their own colours so a dark theme cannot make them dark on dark (Bill, 2026-12-13). */
+.wc-auth-form { --wc-text: #111827; --wc-text-muted: #6b7280; --wc-surface: #fff; --wc-border: #d1d5db; --wc-hover: #f9fafb; color: #111827; color-scheme: light; border: none; padding: 0; }
+.wc-auth-form input { padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; font: inherit; min-width: 0; }
+.wc-auth-form button[type="submit"] { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--wc-accent, #2563eb); background: var(--wc-accent, #2563eb); color: #fff; font: inherit; cursor: pointer; }
+.wc-auth-form button[type="submit"]:disabled { opacity: 0.5; cursor: default; }
+.wc-auth-form a { color: var(--wc-accent, #2563eb); text-decoration: underline; }
 .wc-console-account { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
 .wc-console-field { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; margin-bottom: 8px; }
 .wc-console-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 8px; }

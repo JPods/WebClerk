@@ -35,7 +35,7 @@ const AcceptInvitation: React.FC = () => {
 
   return (
     <AuthLayout>
-      <div className="wc-console-request" style={{ maxWidth: 420, margin: '0 auto' }}>
+      <div className="wc-console-request wc-auth-form" style={{ maxWidth: 420, margin: "0 auto" }}>
         <h1 className="wc-portal-section-title">Choose a password</h1>
         {email !== null ? (
           <>

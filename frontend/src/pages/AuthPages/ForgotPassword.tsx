@@ -32,7 +32,7 @@ const ForgotPassword: React.FC = () => {
 
   return (
     <AuthLayout>
-      <div className="wc-console-request" style={{ maxWidth: 420, margin: '0 auto' }}>
+      <div className="wc-console-request wc-auth-form" style={{ maxWidth: 420, margin: "0 auto" }}>
         <h1 className="wc-portal-section-title">Forgot your password</h1>
         {sent ? (
           <p>If that address has an account, a link is on its way. It works once, for 3 days.</p>
