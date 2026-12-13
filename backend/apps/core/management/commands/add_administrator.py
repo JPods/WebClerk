@@ -31,9 +31,10 @@ class Command(BaseCommand):
         email = Contact.objects.normalize_email(opts['email'].strip()).lower()
         if email.count('@') != 1:
             raise CommandError(f'"{opts["email"]}" is not an email address.')
-        if not (getattr(settings, 'PORTAL_URL', '') or '').strip():
-            raise CommandError('PORTAL_URL is not set in .env: the link needs the address people '
-                               'open this instance at (for example https://name.webclerk.com).')
+        portal = (getattr(settings, 'PORTAL_URL', '') or '').strip()
+        if not portal or (not settings.DEBUG and ('localhost' in portal or '127.0.0.1' in portal)):
+            raise CommandError(f'PORTAL_URL is "{portal}": set it in .env to the address people open '
+                               'this instance at (for example https://name.webclerk.com), so the link works.')
 
         contact = Contact.objects.filter(email__iexact=email).first()
         if contact is None:
