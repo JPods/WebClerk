@@ -5,7 +5,7 @@ const s = "w-full px-1.5 py-0.5 text-[inherit] border border-gray-300 rounded bg
 export const NumberWidget: React.FC<WidgetProps> = ({
   name, value, onChange, disabled, min, max, step, className, mode,
 }) => {
-  if (mode === "print") return <span className="text-[inherit]">{value ?? "—"}</span>;
+  if (mode === "print") return <span className="text-[inherit] wc-num">{value ?? "—"}</span>;
   return (
     <input
       type="number"

@@ -69,7 +69,7 @@ const KanbanBar: React.FC<{ qty: number; min: number; max: number }> = ({ qty, m
 const RecordList: React.FC<{
   title: string;
   records: PortalRecord[];
-  columns: { key: string; label: string; render?: (r: PortalRecord) => React.ReactNode }[];
+  columns: { key: string; label: string; num?: boolean; render?: (r: PortalRecord) => React.ReactNode }[];
   onRowClick?: (r: PortalRecord) => void;
 }> = ({ title, records, columns, onRowClick }) => (
   <div className="wc-portal-section">
@@ -79,13 +79,13 @@ const RecordList: React.FC<{
     ) : (
       <table className="wc-portal-table" data-wc="portal-table">
         <thead>
-          <tr>{columns.map(c => <th key={c.key}>{c.label}</th>)}</tr>
+          <tr>{columns.map(c => <th key={c.key} className={c.num ? 'wc-num' : undefined}>{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {records.map(r => (
             <tr key={r.id} onClick={() => onRowClick?.(r)} className={onRowClick ? 'wc-clickable' : ''}>
               {columns.map(c => (
-                <td key={c.key}>{c.render ? c.render(r) : String(r[c.key] ?? '')}</td>
+                <td key={c.key} className={c.num ? 'wc-num' : undefined}>{c.render ? c.render(r) : String(r[c.key] ?? '')}</td>
               ))}
             </tr>
           ))}
@@ -154,7 +154,7 @@ const VendorDashboard: React.FC = () => {
                 max={r.quantity?.max ?? 100}
               />
             )},
-            { key: 'on_po', label: 'on po', render: r => r.quantity?.on_po ?? 0 },
+            { key: 'on_po', label: 'on po', num: true, render: r => r.quantity?.on_po ?? 0 },
           ]}
         />
       )}
@@ -179,7 +179,7 @@ const VendorDashboard: React.FC = () => {
         columns={[
           { key: 'ida', label: 'PO #' },
           { key: 'status', label: 'status', render: r => <span style={{ color: statusColor(r.status) }}>{r.status}</span> },
-          { key: 'total', label: 'total', render: r => fmt(r.totals?.total) },
+          { key: 'total', label: 'total', num: true, render: r => fmt(r.totals?.total) },
           { key: 'dt_created', label: 'date', render: r => r.dt_created ? new Date(r.dt_created).toLocaleDateString() : '' },
         ]}
       />
@@ -231,7 +231,7 @@ const RepDashboard: React.FC = () => {
         columns={[
           { key: 'ida', label: 'Order #' },
           { key: 'status', label: 'status', render: r => <span style={{ color: statusColor(r.status) }}>{r.status}</span> },
-          { key: 'total', label: 'total', render: r => fmt(r.totals?.total) },
+          { key: 'total', label: 'total', num: true, render: r => fmt(r.totals?.total) },
           { key: 'dt_created', label: 'date', render: r => r.dt_created ? new Date(r.dt_created).toLocaleDateString() : '' },
         ]}
       />

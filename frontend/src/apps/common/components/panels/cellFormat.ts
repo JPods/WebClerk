@@ -132,13 +132,21 @@ const RIGHT_NAMES = /^(total|balance|amount|debit|credit|price|cost|qty|quantity
 const NUMBER_BRANCHES = /^(price|cost|quantity|totals|tally)$/;
 const underNumbers = (field: string) => field.split('.').slice(0, -1).some((part) => NUMBER_BRANCHES.test(part));
 
+/** Digits that name a thing and count nothing: a zip, a phone, an id, a part number. They read
+ *  as words and stay left though the value is a number (Bill, 2026-12-14). */
+const CODE_TYPES = new Set(['phone', 'zip']);
+const CODE_NAMES = /^(id|zip|zip_code|postal|postal_code|phone|phone_cell|fax|number|sku|upc|part_number|serial_number|account_number)$|_id$/;
+
 /** Where a column's values sit: numbers right, dates and flags centered, words left. */
 export function cellAlign(field: string, t: CellType & { align?: 'left' | 'right' | 'center' } = {}, sample?: unknown): 'left' | 'right' | 'center' {
+  const type = t.type || t.format || guessType(field);
+  const leafName = (field.split('.').pop() || field).toLowerCase().replace(/\[\d+\]$/, '');
+  const isCode = (type ? CODE_TYPES.has(type) : false) || (!underNumbers(field) && CODE_NAMES.test(leafName));
   // A number is right-justified (Bill, 2026-11-28). A 'left' on a numeric column is the old
   // default the layout editor stamped on every column, not a choice: right and center are kept.
-  const isNumber = typeof sample === 'number' || underNumbers(field);
+  const isNumber = !isCode && (typeof sample === 'number' || underNumbers(field));
   if (t.align && !(t.align === 'left' && isNumber)) return t.align;
-  const type = t.type || t.format || guessType(field);
+  if (isCode) return 'left';
   if (type && RIGHT.has(type)) return 'right';
   if (type && CENTER.has(type)) return 'center';
   if (type && !isNumber) return 'left';

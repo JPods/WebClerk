@@ -15,7 +15,7 @@ export const CurrencyWidget: React.FC<WidgetProps> = ({
     return n.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 2 });
   };
 
-  if (mode === "print") return <span className="text-[inherit]">{fmt(value)}</span>;
+  if (mode === "print") return <span className="text-[inherit] wc-num">{fmt(value)}</span>;
   const n = typeof value === "number" ? value : parseFloat(value);
   const shown = draft ?? (isNaN(n) ? "" : n.toFixed(2));
   return (

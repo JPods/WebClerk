@@ -83,11 +83,11 @@ const AssigneeConsole: React.FC = () => {
         <h3 className="wc-portal-section-title">Your claims</h3>
         {claims.length === 0 ? <p className="wc-portal-empty">No claims.</p> : (
           <table className="wc-portal-table">
-            <thead><tr><th>Claim</th><th>Opened</th><th>Status</th><th>Entries</th><th></th></tr></thead>
+            <thead><tr><th>Claim</th><th>Opened</th><th>Status</th><th className="wc-num">Entries</th><th></th></tr></thead>
             <tbody>{claims.map((c) => (
               <tr key={c.id}>
                 <td>{c.action?.en || c.ida || c.id}</td><td>{day(c.dt_created)}</td><td>{c.status || 'open'}</td>
-                <td>{Array.isArray(c.comments?.public) ? c.comments.public.length : 0}</td>
+                <td className="wc-num">{Array.isArray(c.comments?.public) ? c.comments.public.length : 0}</td>
                 <td><button type="button" onClick={() => setOpenId(openId === c.id ? null : c.id)}>{openId === c.id ? 'Close' : 'Open'}</button></td>
               </tr>))}</tbody>
           </table>

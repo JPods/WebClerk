@@ -6,6 +6,7 @@
  * LastChecked: 2026-09-14 | WhereUsed: ParadeComponent, LayoutWorkbench | WhoCreated: Bill+Claude
  */
 
+import { cellAlign } from "@/apps/common/components/panels/cellFormat";
 export interface LayoutItem {
   name: string;
   kind: string;
@@ -77,6 +78,8 @@ export function PanelPreview({ item, records }: { item: LayoutItem; records: any
   if (!columns.length) {
     return <div className="sp-empty"><p>No columns defined</p></div>;
   }
+  // The preview aligns as the list itself will: one rule (cellAlign), sampled from the first row.
+  const alignOf = (col: any) => cellAlign(col.field, col, records[0] ? getNestedValue(records[0], col.field) : undefined);
 
   return (
     <div className="sp-table-scroll">
@@ -85,7 +88,7 @@ export function PanelPreview({ item, records }: { item: LayoutItem; records: any
           <tr>
             {columns.map((col: any, i: number) => (
               <th key={i} className={col.width ? "sp-col-fixed" : undefined}
-                  style={col.width ? { width: col.width } : undefined}>
+                  style={{ width: col.width || undefined, textAlign: alignOf(col) }}>
                 {col.label || col.field}
               </th>
             ))}
@@ -102,7 +105,7 @@ export function PanelPreview({ item, records }: { item: LayoutItem; records: any
             records.map((rec, ri) => (
               <tr key={ri}>
                 {columns.map((col: any, ci: number) => (
-                  <td key={ci}>{formatValue(getNestedValue(rec, col.field))}</td>
+                  <td key={ci} style={{ textAlign: alignOf(col) }}>{formatValue(getNestedValue(rec, col.field))}</td>
                 ))}
               </tr>
             ))

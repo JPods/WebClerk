@@ -42,13 +42,18 @@ const unitPrice = (item: Rec): number | undefined => {
 const Notice: React.FC<{ text: string | null; kind?: 'error' | 'ok' }> = ({ text, kind = 'error' }) =>
   text ? <div className={`wc-console-notice wc-console-notice-${kind}`} role="status">{text}</div> : null;
 
-const Table: React.FC<{ head: string[]; rows: React.ReactNode[][]; empty: string }> = ({ head, rows, empty }) =>
-  rows.length === 0 ? <p className="wc-portal-empty">{empty}</p> : (
+/** Columns of amounts, by heading: these sit right, heading and cells. */
+const NUMBER_HEADS = new Set(['Total', 'Balance']);
+
+const Table: React.FC<{ head: string[]; rows: React.ReactNode[][]; empty: string }> = ({ head, rows, empty }) => {
+  const num = head.map((h) => (NUMBER_HEADS.has(h) ? 'wc-num' : undefined));
+  return rows.length === 0 ? <p className="wc-portal-empty">{empty}</p> : (
     <table className="wc-portal-table">
-      <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{rows.map((cells, i) => <tr key={i}>{cells.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      <thead><tr>{head.map((h, j) => <th key={h || j} className={num[j]}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map((cells, i) => <tr key={i}>{cells.map((c, j) => <td key={j} className={num[j]}>{c}</td>)}</tr>)}</tbody>
     </table>
   );
+};
 
 /** Files on one of their records, in a dialog: what is published to them, and an upload. */
 const FilesDialog: React.FC<{ model: string; record: Rec; onClose: () => void }> = ({ model, record, onClose }) => (

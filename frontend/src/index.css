@@ -1147,3 +1147,12 @@ button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 .wc-sega-placeholder { color: var(--wc-text-muted, #999); font-size: calc(var(--wc-font-size, 13px) + 1px); text-align: center; padding: 40px 16px; }
 .wc-sega-loading { color: var(--wc-text-muted, #666); font-size: calc(var(--wc-font-size, 13px) + 1px); text-align: center; padding: 20px; }
 .wc-sega-hover-label { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: #fff; padding: 4px 12px; border-radius: 4px; font-size: calc(var(--wc-font-size, 13px) - 1px); pointer-events: none; z-index: 100; }
+
+/* A number is right-justified wherever it is typed (Bill, 2026-12-14). :where() carries no
+   weight, so a class that centers or left-aligns one input still wins. Phone, zip and part
+   numbers are text inputs and stay left. */
+:where(input[type="number"]) { text-align: right; }
+/* The same for a number shown and not typed, and for a number column in a hand-built table. */
+.wc-num { display: block; text-align: right; font-variant-numeric: tabular-nums; }
+th.wc-num, td.wc-num { display: table-cell; }
+.wc-portal-table th.wc-num { text-align: right; }

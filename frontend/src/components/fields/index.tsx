@@ -23,7 +23,7 @@ const LABEL_COLOR: Record<string, string> = {
 /** The input class the DataBrowser form gives each widget. */
 const INPUT_CLASS: Record<string, string> = {
   currency: 'db-input db-input--mono db-input--right',
-  number: 'db-input db-input--mono',
+  number: 'db-input db-input--mono db-input--right',
   geo: 'db-input db-input--mono',
   select: 'db-input db-input--select',
   textarea: 'db-input db-input--textarea',

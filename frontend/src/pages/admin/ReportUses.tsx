@@ -21,14 +21,14 @@ const ReportUses: React.FC<{ record: Record<string, any> }> = ({ record }) => {
       <h4 className="wc-portal-section-title">Recent uses <span className="wc-console-hint">(last {kept}; every use is in the Log)</span></h4>
       {used.length === 0 ? <p className="wc-portal-empty">Not used yet.</p> : (
         <table className="wc-portal-table">
-          <thead><tr><th>when</th><th>who</th><th>record</th><th>count</th><th>output</th></tr></thead>
+          <thead><tr><th>when</th><th>who</th><th>record</th><th className="wc-num">count</th><th>output</th></tr></thead>
           <tbody>
             {used.map((u, i) => (
               <tr key={`${u.when}-${i}`}>
                 <td>{u.when ? formatDt(u.when, 'datetime', 'dt_created') : ''}</td>
                 <td>{u.who?.name || u.who?.id || ''}</td>
                 <td>{u.ida || u.id || (u.model ? `${u.model} list` : '')}</td>
-                <td>{u.count ?? ''}</td>
+                <td className="wc-num">{u.count ?? ''}</td>
                 <td>{u.output || ''}</td>
               </tr>
             ))}
