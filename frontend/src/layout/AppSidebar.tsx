@@ -11,6 +11,7 @@ import {
   Columns3,
   BarChart3,
   CalendarRange,
+  Clock,
   Bot,
   Database,
   Package,
@@ -77,6 +78,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   kanban: Columns3,
   gantt: CalendarRange,
+  timesheet: Clock,
   accounting: BarChart3,
   alice: Bot,
   "flight-simulator": Plane,
@@ -104,6 +106,7 @@ const ROUTE_MAP: Record<string, string> = {
   dashboard: "/dashboard",
   kanban: "/kanban",
   gantt: PageRoutes.gantt,
+  timesheet: PageRoutes.timesheet,
   products: "/products",
   transactions: "/transactions",
   orgs: "/orgs",
@@ -152,6 +155,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   journalize: "Journalize",
   workorder: "Work Order",
   gantt: "Gantt",
+  timesheet: "My Week",
   kanban: "Kanban",
   "parade-print": "Parade: Print",
   "parade-list": "Parade: List",
@@ -210,7 +214,7 @@ const AppSidebar: React.FC = () => {
   // Every other model the server has is offered after those (Bill, 2026-12-14: "Still need to
   // show all models"): the server's list is the truth, this list is only the order of the first few.
   const [serverModels, setServerModels] = useState<string[]>([]);
-  const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize'];
+  const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'timesheet', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize'];
   const pickerModels = useMemo(() => modelsToOffer(ALL_MODELS, serverModels, ALL_DASHBOARDS), [serverModels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [editingSection, setEditingSection] = useState<'models' | 'dashboards' | null>(null);
@@ -222,7 +226,7 @@ const AppSidebar: React.FC = () => {
     : getUI<string[]>('navbar.models', ['agenda', 'quote', 'order', 'invoice', 'purchase', 'action']);
   const savedDashboards: string[] = isPortal
     ? PORTAL_DASHBOARDS
-    : getUI<string[]>('navbar.dashboards', ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'kanban', 'gantt', 'alice', 'databrowser', 'json']);
+    : getUI<string[]>('navbar.dashboards', ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'kanban', 'gantt', 'timesheet', 'alice', 'databrowser', 'json']);
 
   const modelNames = editingSection ? localModels : savedModels;
   const dashboardNames = editingSection ? localDashboards : savedDashboards;

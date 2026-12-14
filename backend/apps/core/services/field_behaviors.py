@@ -163,7 +163,11 @@ def _registry_key_for(model_cls) -> str:
     if name == 'orgbase':
         return 'customer'
     path = f'{model_cls.__module__}.{model_cls.__name__}'
-    keys = [k for k, meta in MODEL_REGISTRY.items() if meta.model == path]
+    # The registry names a class by its module or by the package that exports it
+    # (apps.transactions.models.OrderLine lives in ...models.order_line).
+    keys = [k for k, meta in MODEL_REGISTRY.items()
+            if meta.model == path or (meta.model.rsplit('.', 1)[1] == model_cls.__name__
+                                      and model_cls.__module__.startswith(meta.model.rsplit('.', 1)[0] + '.'))]
     for k in keys:
         if k.replace('_', '') == name:
             return k
@@ -563,12 +567,24 @@ def get_leaf_declarations(model_key, field_map=None):
 #: the definition's own list (config.selectlists.purpose) is the source, kept by an admin;
 #: a model with no list here starts with USER_DEFINED_PURPOSE for an admin to replace.
 USER_DEFINED_PURPOSE = {'value': 'user_defined', 'label': 'User defined'}
+#: Statuses a model's records move through, where the model has no choices of its own.
+SEED_STATUSES = {
+    'time_entry': [
+        {'value': 'open', 'label': 'Open — not yet invoiced'},
+        {'value': 'billed', 'label': 'Billed — on an invoice, locked'},
+    ],
+}
+
 SEED_PURPOSES = {
     'action': [{'value': 'alice', 'label': 'Alice — her to-do'}],
     'address': [{'value': v, 'label': v.title()} for v in
                 ('billing', 'shipping', 'mailing', 'location', 'other')],
     'document': [{'value': v, 'label': v.title()} for v in
                  ('attachment', 'template', 'image', 'reference', 'certificate')],
+    'time_entry': [
+        {'value': 'actual', 'label': 'Actual — hours worked'},
+        {'value': 'planned', 'label': 'Planned — hours forecast'},
+    ],
     'log': [
         {'value': 'audit', 'label': 'Audit — a change to an audited record'},
         {'value': 'alice', 'label': 'Alice — what Alice observed'},

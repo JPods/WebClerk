@@ -24,6 +24,7 @@ const HelpDashboard = React.lazy(() => import("../pages/admin/HelpDashboard"));
 const InventoryDashboard = React.lazy(() => import("../pages/admin/InventoryDashboard"));
 const KanbanBoardPage = React.lazy(() => import("../apps/utils/kanban/KanbanBoardPage"));
 const UnifiedGanttPage = React.lazy(() => import("../apps/utils/gantt/UnifiedGanttPage"));
+const WeekSheetPage = React.lazy(() => import("../pages/timesheet/WeekSheetPage"));
 const JsonTreeApplet = React.lazy(() => import("../pages/tools/JsonTreeApplet"));
 const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaReference"));
 const InventoryAdjust = React.lazy(() => import("../apps/products/pages/InventoryAdjust"));
@@ -132,6 +133,7 @@ const Router: React.FC = () => {
           <Route path="admin-wb" element={<Navigate to="/databrowser" replace />} />
           <Route path="kanban" element={<S><KanbanBoardPage /></S>} />
           <Route path="gantt" element={<S><UnifiedGanttPage /></S>} />
+          <Route path="timesheet" element={<S><WeekSheetPage /></S>} />
           <Route path="flight-simulator" element={<S><FlightSimConsole /></S>} />
           <Route path="defaults" element={<S><DefaultsConsole /></S>} />
           <Route path="connection-console" element={<S><ConnectionConsole /></S>} />

@@ -1,0 +1,95 @@
+"""What a TimeEntry does at the save door (Bill, 2026-12-14).
+
+A time entry is hours for one person, one day, one piece of work. The door keeps four things
+true, and coaches rather than polices everything else:
+
+- it belongs to someone: the person saving it, unless another is named;
+- there is one entry per person, day, work and purpose, so a cell of the week sheet is one
+  record and typing in it changes that record;
+- its money is the server's: amount = hours x rate when billable, and a rate left blank is
+  taken from the order line it draws on;
+- once an invoice line has billed it, it is locked.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from apps.core.services.behaviours import HookContext, ModelBehaviour, register
+from apps.core.services.door import Refused
+
+#: Fields a billed entry may still change: its notes, and the envelopes every record carries.
+AFTER_BILLING = frozenset({'notes', 'comments', 'metadata', 'prefs', 'refs', 'dt_modified', 'version'})
+#: What says which work the hours are for.
+WORK = ('order_line_id', 'project_id', 'action_id')
+
+
+class TimeEntryBehaviour(ModelBehaviour):
+    NEW_REQUIRES = ('work_date',)
+    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'order_line', 'project_id', 'action_id',
+                   'is_billable', 'notes', 'rate')
+
+    def before_save(self, ctx: HookContext) -> None:
+        from apps.transactions.models.time_entry import ACTUAL, BILLED, OPEN, PURPOSES
+        obj = ctx.obj
+        if ctx.is_update and _was_billed(ctx) and (set(ctx.changed) - AFTER_BILLING):
+            raise Refused(409, 'time_billed',
+                          'These hours are on an invoice and cannot be changed. Credit the invoice '
+                          'line, or enter the difference as a new entry.',
+                          {'invoice_line': ctx.was.get('invoice_line_id') or obj.invoice_line_id})
+        if not obj.contact_id:
+            if ctx.actor.kind in ('user', 'staff') and ctx.actor.user_id:
+                obj.contact_id = ctx.actor.user_id
+            else:
+                raise Refused(400, 'time_needs_person', 'Say whose hours these are: contact.', {})
+        obj.purpose = obj.purpose or ACTUAL
+        if obj.purpose not in PURPOSES:
+            raise Refused(400, 'time_purpose', f"A time entry is 'actual' (worked) or 'planned' "
+                          f"(forecast), not '{obj.purpose}'.", {'purposes': list(PURPOSES)})
+        hours = Decimal(str(obj.hours or 0))
+        if hours < 0 or hours > 24:
+            raise Refused(400, 'time_hours', 'Hours in one day are between 0 and 24.', {'hours': str(hours)})
+        _take_from_line(obj)
+        if not (obj.order_line_id or obj.project_id or obj.action_id):
+            raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
+                          'project or an action.', {})
+        _one_per_cell(obj)
+        rate = Decimal(str(obj.rate or 0))
+        obj.amount = (hours * rate).quantize(Decimal('0.01')) if obj.is_billable else Decimal('0')
+        obj.status = BILLED if obj.invoice_line_id else OPEN
+
+
+def _was_billed(ctx: HookContext) -> bool:
+    was = ctx.was or {}
+    if 'invoice_line_id' in was or 'invoice_line' in was:
+        return bool(was.get('invoice_line_id') or was.get('invoice_line'))
+    return bool(ctx.obj.invoice_line_id)        # unchanged by this save: what it holds is what it held
+
+
+def _take_from_line(obj) -> None:
+    """An entry on an order line takes what the line knows: its project, and its rate when the
+    entry names none (a guess the person may type over)."""
+    line = obj.order_line
+    if line is None:
+        return
+    if not obj.project_id:
+        links = ((line.order.refs or {}).get('links') or {}).get('project') or []
+        first = links[0] if links else None
+        obj.project_id = (first.get('id') if isinstance(first, dict) else first) or None
+    if not obj.rate:
+        obj.rate = Decimal(str((line.price or {}).get('unit') or 0)).quantize(Decimal('0.01'))
+
+
+def _one_per_cell(obj) -> None:
+    same = type(obj).objects.filter(contact_id=obj.contact_id, work_date=obj.work_date,
+                                    purpose=obj.purpose, **{f: getattr(obj, f) for f in WORK})
+    if obj.pk:
+        same = same.exclude(pk=obj.pk)
+    other = same.values_list('pk', flat=True).first()
+    if other:
+        raise Refused(409, 'time_entry_exists',
+                      f'There is already a {obj.purpose} entry for this person, day and work. '
+                      f'Change its hours instead of adding another.', {'id': other})
+
+
+def register_time_entry() -> None:
+    register('time_entry', TimeEntryBehaviour())

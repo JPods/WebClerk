@@ -33,7 +33,7 @@ from apps.core.services import list_order
 from apps.core.constants.model_registry import MODEL_REGISTRY, get_model_meta
 from apps.support.services.campaigns import statuses as campaign_statuses
 from apps.core.services.field_behaviors import (
-    get_field_behaviors, get_field_groups, get_model_field_map, SEED_PURPOSES, USER_DEFINED_PURPOSE,
+    get_field_behaviors, get_field_groups, get_model_field_map, SEED_PURPOSES, SEED_STATUSES, USER_DEFINED_PURPOSE,
 )
 
 
@@ -171,6 +171,7 @@ def build_model_config(model_key):
             **({'purpose': SEED_PURPOSES.get(model_key) or [USER_DEFINED_PURPOSE]} if 'purpose' in field_map else {}),
             # source_name has no stored list: it is the active campaigns (select_lists.lists).
             **({'status': campaign_statuses()} if model_key == 'campaign' else {}),
+            **({'status': SEED_STATUSES[model_key]} if model_key in SEED_STATUSES else {}),
         },
         'default_collapsed': salvaged.get('default_collapsed') or ['system', 'dates', 'json'],
         'enrichment': salvaged.get('enrichment', {}),

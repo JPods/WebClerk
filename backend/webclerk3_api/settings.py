@@ -598,6 +598,7 @@ WCAPI_BLESSED_MODELS = {
     "requisition": "transactions.Requisition",
     "requisition_line": "transactions.RequisitionLine",
     "project": "transactions.Project",
+    "time_entry": "transactions.TimeEntry",
     "project_links": "transactions.ProjectLinks",
 }
 

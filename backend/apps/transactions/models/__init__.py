@@ -31,6 +31,7 @@ _MAPPING = {
     'Cash': ('cash', 'Cash'),
     'StatementLine': ('statement_line', 'StatementLine'),
     'Project': ('project', 'Project'),
+    'TimeEntry': ('time_entry', 'TimeEntry'),
 }
 
 def __getattr__(name: str):

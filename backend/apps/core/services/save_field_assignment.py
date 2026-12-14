@@ -17,6 +17,7 @@ import logging
 import re
 from typing import Any
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 
 from common.json_path import delete_nested_value
@@ -334,7 +335,12 @@ def assign_fields(
                     _is_model_field = False
 
                 if _is_model_field:
-                    current = getattr(obj, field)
+                    try:
+                        current = getattr(obj, field)
+                    except ObjectDoesNotExist:
+                        # A required link a new record does not hold yet: it has no current
+                        # value, and naming it here is what gives it one.
+                        current = None
                     is_json_field = field in json_field_names or isinstance(current, dict)
 
                     if isinstance(value, dict) and is_json_field:

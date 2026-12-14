@@ -2,7 +2,7 @@
   "version": "1.0",
   "source": "pack_settings_bundle",
   "dt_exported": "2026-09-16T23:07:17.557979+00:00",
-  "record_count": 97,
+  "record_count": 98,
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
@@ -105723,7 +105723,995 @@
         },
         "orderby": []
       }
+    },
+    {
+      "uuid": "70e651e1-8cee-4fce-9d09-27f1e00fdc91",
+      "ida": "wc-model-time_entry",
+      "name": "Time Entry Model Definition",
+      "scope": "system",
+      "purpose": "wc:model",
+      "parent_model": "time_entry",
+      "explanation": "Model definition for Time Entry. Governs named layouts (list columns, detail fields, ui sections), field behaviors, schema metadata, and access configuration.",
+      "paths": {},
+      "config": {
+        "access": {
+          "sets": {
+            "all": [
+              "action_id",
+              "actions.extra",
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "amount",
+              "comments.partner.key",
+              "comments.partner.mgs",
+              "comments.partner.source",
+              "comments.partner.time",
+              "comments.partner.user",
+              "comments.partner.user_id",
+              "comments.process.key",
+              "comments.process.mgs",
+              "comments.process.source",
+              "comments.process.time",
+              "comments.process.user",
+              "comments.process.user_id",
+              "comments.public.key",
+              "comments.public.mgs",
+              "comments.public.source",
+              "comments.public.time",
+              "comments.public.user",
+              "comments.public.user_id",
+              "config.is_new",
+              "contact",
+              "contact_id",
+              "dt_approved",
+              "dt_created",
+              "dt_last_used",
+              "dt_modified",
+              "health_rating",
+              "hours",
+              "id",
+              "ida",
+              "invoice_line",
+              "invoice_line_id",
+              "is_active",
+              "is_archived",
+              "is_billable",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.details",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.documents",
+              "metadata.erosions",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.flow",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.lock.by.id",
+              "metadata.health.lock.by.name",
+              "metadata.health.lock.dt",
+              "metadata.health.lock.reason",
+              "metadata.health.lock.status_before",
+              "metadata.health.lock_history.by.id",
+              "metadata.health.lock_history.by.name",
+              "metadata.health.lock_history.dt",
+              "metadata.health.lock_history.reason",
+              "metadata.health.lock_history.status_before",
+              "metadata.health.lock_history.unlock_reason",
+              "metadata.health.lock_history.unlocked_by.id",
+              "metadata.health.lock_history.unlocked_by.name",
+              "metadata.health.lock_history.unlocked_dt",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.original",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.publish",
+              "metadata.resources",
+              "metadata.security",
+              "metadata.small_stings",
+              "metadata.source",
+              "metadata.temp",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "metadata.versioning.size_activity",
+              "notes",
+              "order_line",
+              "order_line_id",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.filters",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.relative_period",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "project_id",
+              "purpose",
+              "rate",
+              "refs.demo_source",
+              "refs.keywords",
+              "refs.links",
+              "refs.source.id",
+              "refs.source.order_line_id",
+              "refs.source.purchase_line_id",
+              "refs.source.quote_line_id",
+              "refs.source.type",
+              "refs.tags",
+              "security_level",
+              "status",
+              "times_used",
+              "uuid",
+              "version",
+              "work_date"
+            ]
+          },
+          "roles": {
+            "admin": {
+              "edit": [
+                "@all"
+              ],
+              "view": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": true
+            },
+            "agent": {
+              "edit": [
+                "@all"
+              ],
+              "view": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false
+            },
+            "superuser": {
+              "edit": [
+                "@all"
+              ],
+              "view": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": true
+            }
+          }
+        },
+        "layout": {
+          "card": {
+            "details": {
+              "title": "details",
+              "fields": [
+                {
+                  "field": "action_id",
+                  "label": "action_id"
+                },
+                {
+                  "field": "amount",
+                  "label": "amount"
+                },
+                {
+                  "field": "contact",
+                  "label": "contact"
+                },
+                {
+                  "field": "health_rating",
+                  "label": "health_rating"
+                },
+                {
+                  "field": "hours",
+                  "label": "hours"
+                },
+                {
+                  "field": "invoice_line",
+                  "label": "invoice_line"
+                },
+                {
+                  "field": "notes",
+                  "label": "notes"
+                },
+                {
+                  "field": "order_line",
+                  "label": "order_line"
+                },
+                {
+                  "field": "project_id",
+                  "label": "project_id"
+                },
+                {
+                  "field": "rate",
+                  "label": "rate"
+                },
+                {
+                  "field": "work_date",
+                  "label": "work_date"
+                }
+              ]
+            },
+            "identity": {
+              "title": "identity",
+              "fields": [
+                {
+                  "field": "ida",
+                  "label": "ida"
+                },
+                {
+                  "field": "status",
+                  "label": "status"
+                },
+                {
+                  "field": "purpose",
+                  "label": "purpose"
+                }
+              ]
+            },
+            "schedule": {
+              "title": "schedule",
+              "fields": [
+                {
+                  "type": "date",
+                  "field": "dt_approved",
+                  "label": "dt_approved"
+                },
+                {
+                  "type": "date",
+                  "field": "dt_created",
+                  "label": "dt_created"
+                },
+                {
+                  "type": "date",
+                  "field": "dt_last_used",
+                  "label": "dt_last_used"
+                },
+                {
+                  "type": "date",
+                  "field": "dt_modified",
+                  "label": "dt_modified"
+                }
+              ]
+            }
+          },
+          "form": {
+            "default": {
+              "list": "default",
+              "model": "time_entry",
+              "detail": "default",
+              "family": "core",
+              "sections": [
+                {
+                  "type": "header",
+                  "layout": "three-column",
+                  "columns": [
+                    {
+                      "title": "identity",
+                      "fields": [
+                        {
+                          "field": "ida",
+                          "label": "ida"
+                        },
+                        {
+                          "field": "status",
+                          "label": "status"
+                        },
+                        {
+                          "field": "purpose",
+                          "label": "purpose"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "details",
+                      "fields": [
+                        {
+                          "field": "action_id",
+                          "label": "action_id"
+                        },
+                        {
+                          "field": "amount",
+                          "label": "amount"
+                        },
+                        {
+                          "field": "contact",
+                          "label": "contact"
+                        },
+                        {
+                          "field": "health_rating",
+                          "label": "health_rating"
+                        },
+                        {
+                          "field": "hours",
+                          "label": "hours"
+                        },
+                        {
+                          "field": "invoice_line",
+                          "label": "invoice_line"
+                        },
+                        {
+                          "field": "notes",
+                          "label": "notes"
+                        },
+                        {
+                          "field": "order_line",
+                          "label": "order_line"
+                        },
+                        {
+                          "field": "project_id",
+                          "label": "project_id"
+                        },
+                        {
+                          "field": "rate",
+                          "label": "rate"
+                        },
+                        {
+                          "field": "work_date",
+                          "label": "work_date"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "schedule",
+                      "fields": [
+                        {
+                          "type": "date",
+                          "field": "dt_approved",
+                          "label": "dt_approved"
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_created",
+                          "label": "dt_created"
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_last_used",
+                          "label": "dt_last_used"
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_modified",
+                          "label": "dt_modified"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "panel",
+                  "label": "comments",
+                  "config": {
+                    "channels": [
+                      {
+                        "key": "process",
+                        "color": "var(--db-accent-green)",
+                        "label": "process"
+                      },
+                      {
+                        "key": "public",
+                        "color": "var(--db-accent)",
+                        "label": "public"
+                      },
+                      {
+                        "key": "partner",
+                        "color": "var(--db-accent-purple)",
+                        "label": "foreign"
+                      }
+                    ]
+                  },
+                  "content": "comments"
+                },
+                {
+                  "tabs": [
+                    {
+                      "label": "contacts",
+                      "content": "contacts"
+                    },
+                    {
+                      "label": "actions",
+                      "content": "actions"
+                    },
+                    {
+                      "label": "touches",
+                      "content": "touches"
+                    },
+                    {
+                      "label": "documents",
+                      "content": "documents"
+                    },
+                    {
+                      "label": "files",
+                      "content": "files"
+                    }
+                  ],
+                  "type": "tabs"
+                }
+              ],
+              "edit_rules": {
+                "status_field": "status",
+                "locked_statuses": []
+              }
+            }
+          },
+          "list": {
+            "default": {
+              "form": "default",
+              "detail": "default",
+              "columns": [
+                {
+                  "align": "left",
+                  "field": "ida",
+                  "label": "ida",
+                  "width": 100,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "contact",
+                  "label": "contact",
+                  "width": 140,
+                  "visible": true
+                },
+                {
+                  "align": "right",
+                  "field": "amount",
+                  "label": "amount",
+                  "width": 100,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "purpose",
+                  "label": "purpose",
+                  "width": 140,
+                  "visible": true
+                },
+                {
+                  "align": "center",
+                  "field": "status",
+                  "label": "status",
+                  "width": 90,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "action_id",
+                  "label": "action_id",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "health_rating",
+                  "label": "health_rating",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "hours",
+                  "label": "hours",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "invoice_line",
+                  "label": "invoice_line",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "is_active",
+                  "label": "is_active",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "is_billable",
+                  "label": "is_billable",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "align": "left",
+                  "field": "notes",
+                  "label": "notes",
+                  "width": 120,
+                  "visible": true
+                }
+              ]
+            }
+          },
+          "tabs": [
+            "contacts",
+            "actions",
+            "touches",
+            "documents",
+            "files"
+          ],
+          "panel": [
+            {
+              "align": "left",
+              "field": "ida",
+              "label": "ida",
+              "width": 100
+            },
+            {
+              "align": "left",
+              "field": "contact",
+              "label": "contact",
+              "width": 140
+            },
+            {
+              "align": "right",
+              "field": "amount",
+              "label": "amount",
+              "width": 100
+            },
+            {
+              "align": "left",
+              "field": "purpose",
+              "label": "purpose",
+              "width": 140
+            },
+            {
+              "align": "center",
+              "field": "status",
+              "label": "status",
+              "width": 90
+            },
+            {
+              "align": "left",
+              "field": "action_id",
+              "label": "action_id",
+              "width": 120
+            }
+          ],
+          "active": {
+            "form": "default",
+            "list": "default",
+            "column": "default",
+            "detail": "default"
+          },
+          "column": {
+            "default": {
+              "form": "default",
+              "detail": "default",
+              "columns": [
+                {
+                  "align": "left",
+                  "field": "ida",
+                  "label": "ida",
+                  "width": 100
+                },
+                {
+                  "align": "left",
+                  "field": "contact",
+                  "label": "contact",
+                  "width": 140
+                },
+                {
+                  "align": "right",
+                  "field": "amount",
+                  "label": "amount",
+                  "width": 100
+                },
+                {
+                  "align": "left",
+                  "field": "purpose",
+                  "label": "purpose",
+                  "width": 140
+                },
+                {
+                  "align": "center",
+                  "field": "status",
+                  "label": "status",
+                  "width": 90
+                },
+                {
+                  "align": "left",
+                  "field": "action_id",
+                  "label": "action_id",
+                  "width": 120
+                }
+              ]
+            }
+          },
+          "detail": {
+            "default": {
+              "form": "default",
+              "list": "default",
+              "fields": [
+                "ida",
+                "is_active",
+                "purpose",
+                "status",
+                "health_rating",
+                "contact",
+                "work_date",
+                "hours",
+                "rate",
+                "amount",
+                "is_billable",
+                "order_line",
+                "project_id",
+                "action_id",
+                "invoice_line",
+                "notes",
+                "comments",
+                "dt_created",
+                "dt_modified",
+                "dt_approved",
+                "dt_last_used"
+              ]
+            }
+          }
+        },
+        "orderby": [],
+        "defaults": {
+          "fields": {},
+          "formatting": {}
+        },
+        "searches": [],
+        "behaviors": {
+          "id": {
+            "type": "readonly",
+            "label": "id"
+          },
+          "ida": {
+            "type": "readonly",
+            "label": "ida"
+          },
+          "rate": {
+            "type": "number",
+            "label": "rate"
+          },
+          "refs": {
+            "type": "json-tree",
+            "label": "refs"
+          },
+          "uuid": {
+            "type": "readonly",
+            "label": "uuid"
+          },
+          "hours": {
+            "type": "number",
+            "label": "hours"
+          },
+          "notes": {
+            "type": "textarea",
+            "label": "notes"
+          },
+          "prefs": {
+            "type": "json-tree",
+            "label": "prefs"
+          },
+          "amount": {
+            "type": "currency",
+            "label": "amount"
+          },
+          "config": {
+            "type": "json-tree",
+            "label": "config"
+          },
+          "status": {
+            "type": "select",
+            "label": "status"
+          },
+          "actions": {
+            "type": "json-tree",
+            "label": "actions"
+          },
+          "contact": {
+            "type": "lookup",
+            "label": "contact",
+            "model": "contact",
+            "display": "ida"
+          },
+          "purpose": {
+            "type": "text",
+            "label": "purpose"
+          },
+          "version": {
+            "type": "readonly",
+            "label": "version"
+          },
+          "comments": {
+            "type": "json-tree",
+            "label": "comments"
+          },
+          "metadata": {
+            "type": "json-tree",
+            "label": "metadata"
+          },
+          "action_id": {
+            "type": "lookup",
+            "label": "action id",
+            "model": "action"
+          },
+          "is_active": {
+            "type": "boolean",
+            "label": "is active"
+          },
+          "work_date": {
+            "type": "date",
+            "label": "work date"
+          },
+          "dt_created": {
+            "type": "readonly",
+            "label": "dt created"
+          },
+          "order_line": {
+            "type": "lookup",
+            "label": "order line",
+            "model": "order_line",
+            "display": "ida"
+          },
+          "project_id": {
+            "type": "lookup",
+            "label": "project id",
+            "model": "project"
+          },
+          "times_used": {
+            "type": "readonly",
+            "label": "times used"
+          },
+          "dt_approved": {
+            "type": "timestamp",
+            "label": "dt approved"
+          },
+          "dt_modified": {
+            "type": "readonly",
+            "label": "dt modified"
+          },
+          "is_archived": {
+            "type": "readonly",
+            "label": "is archived"
+          },
+          "is_billable": {
+            "type": "boolean",
+            "label": "is billable"
+          },
+          "dt_last_used": {
+            "type": "timestamp",
+            "label": "dt last used"
+          },
+          "invoice_line": {
+            "type": "lookup",
+            "label": "invoice line",
+            "model": "invoice_line",
+            "display": "ida"
+          },
+          "health_rating": {
+            "type": "readonly",
+            "label": "health rating"
+          },
+          "security_level": {
+            "type": "readonly",
+            "label": "security level"
+          }
+        },
+        "enrichment": {},
+        "selectlists": {
+          "status": [
+            {
+              "label": "Open — not yet invoiced",
+              "value": "open"
+            },
+            {
+              "label": "Billed — on an invoice, locked",
+              "value": "billed"
+            }
+          ],
+          "purpose": [
+            {
+              "label": "Actual — hours worked",
+              "value": "actual"
+            },
+            {
+              "label": "Planned — hours forecast",
+              "value": "planned"
+            }
+          ]
+        },
+        "field_groups": [
+          {
+            "key": "identity",
+            "label": "Identity",
+            "fields": [
+              "ida",
+              "times_used",
+              "purpose",
+              "contact",
+              "work_date",
+              "hours",
+              "rate",
+              "order_line",
+              "project_id",
+              "action_id",
+              "invoice_line",
+              "notes"
+            ]
+          },
+          {
+            "key": "financial",
+            "label": "Financial",
+            "fields": [
+              "amount"
+            ]
+          },
+          {
+            "key": "status",
+            "label": "Status",
+            "fields": [
+              "is_active",
+              "status",
+              "is_archived",
+              "is_billable"
+            ]
+          },
+          {
+            "key": "dates",
+            "label": "Dates",
+            "fields": [
+              "dt_created",
+              "dt_modified",
+              "dt_approved",
+              "dt_last_used"
+            ]
+          },
+          {
+            "key": "system",
+            "label": "System",
+            "fields": [
+              "id",
+              "uuid",
+              "version",
+              "security_level",
+              "health_rating"
+            ]
+          },
+          {
+            "key": "json",
+            "label": "Data",
+            "fields": [
+              "comments",
+              "config",
+              "metadata",
+              "refs",
+              "prefs",
+              "actions"
+            ]
+          }
+        ],
+        "default_collapsed": [
+          "system",
+          "dates",
+          "json"
+        ]
+      },
+      "metadata": {
+        "flow": {},
+        "temp": [],
+        "flags": {
+          "schema_rev": 1,
+          "keywords_pending": true
+        },
+        "access": {
+          "edit": [],
+          "view": []
+        },
+        "health": {
+          "rating": 0,
+          "accuracy": 0,
+          "freshness": 0,
+          "consistency": 0,
+          "completeness": 0
+        },
+        "images": {
+          "hr": false,
+          "md": false,
+          "tn": false,
+          "source": ""
+        },
+        "source": {},
+        "history": {
+          "synced": {
+            "dt": 0,
+            "contact_id": 0
+          },
+          "created": {
+            "dt": 1797263379114,
+            "contact_id": 0
+          },
+          "accessed": {
+            "dt": 1797263379098,
+            "contact_id": 0
+          },
+          "modified": {
+            "dt": 1797263379114,
+            "contact_id": 0
+          },
+          "verified": {
+            "dt": 0,
+            "contact_id": 0
+          }
+        },
+        "publish": "",
+        "version": "1.0",
+        "erosions": [],
+        "priority": "",
+        "security": "",
+        "documents": [],
+        "resources": {
+          "required": {},
+          "allocated": {}
+        },
+        "versioning": {
+          "size_activity": {},
+          "changed_fields": []
+        },
+        "audit_trail": [],
+        "explanation": "",
+        "import_data": null,
+        "userdefined": {},
+        "small_stings": []
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {
+        "tags": [],
+        "links": {
+          "item": [],
+          "contact": []
+        },
+        "source": null,
+        "parents": [],
+        "keywords": [],
+        "categories": [],
+        "depends_on": {},
+        "related_ids": []
+      }
     }
   ],
-  "settings_count": 97
+  "settings_count": 98
 }
