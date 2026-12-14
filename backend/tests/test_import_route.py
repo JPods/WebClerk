@@ -329,13 +329,61 @@ def test_the_pre_import_of_an_order_leaves_no_work_behind(client, django_user_mo
     """An order that previews cleanly marks its links and totals for later; that work is done
     inside the rollback, not after it (it answered 500: Order matching query does not exist)."""
     from apps.transactions.models import Order
-    cust, order = str(uuid.uuid4()), str(uuid.uuid4())
+    cust, order, item = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
     b = _bundle([
+        {'model_name': 'item', 'uuid': item, 'name': 'Contract task', 'sku': 'SVC-T'},
         {'model_name': 'customer', 'uuid': cust, 'company': 'Contract Client'},
         {'model_name': 'order', 'uuid': order, '_points_to': {'customer': cust},
-         'lines': [{'uuid': str(uuid.uuid4()), 'quantity': {'active': 1}, 'price': {'unit': 500.0}}]},
+         'lines': [{'uuid': str(uuid.uuid4()), 'quantity': {'active': 1}, 'price': {'unit': 500.0},
+                    '_points_to': {'item': item}}]},
     ])
     _client(client, django_user_model, 'boss25@wc.test', is_superuser=True, role='admin')
     status, result, body = _cmd(client, b, 'preview')
-    assert status == 200 and result['summary'] == dict(result['summary'], new=2, refused=0), body
+    assert status == 200 and result['summary'] == dict(result['summary'], new=3, refused=0), body
     assert not Order.objects.filter(uuid=order).exists()
+
+
+def test_the_pre_import_tells_no_one(client, django_user_model):
+    """A previewed order is rolled back; its "order created" mail must not wait for the commit."""
+    from django.db import connection
+    cust = str(uuid.uuid4())
+    b = _bundle([
+        {'model_name': 'customer', 'uuid': cust, 'company': 'Never Told'},
+        {'model_name': 'order', 'uuid': str(uuid.uuid4()), '_points_to': {'customer': cust},
+         'lines': [{'uuid': str(uuid.uuid4()), 'quantity': {'active': 1}, 'price': {'unit': 5.0}}]},
+    ])
+    _client(client, django_user_model, 'boss26@wc.test', is_superuser=True, role='admin')
+    before = len(connection.run_on_commit)
+    status, result, body = _cmd(client, b, 'preview')
+    assert status == 200 and result['summary']['refused'] == 0, body
+    assert len(connection.run_on_commit) == before
+
+
+def test_a_document_mail_goes_to_its_contact_not_to_the_person_numbered_like_its_customer():
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Order
+    from apps.transactions.services.notify_email import TransactionEmailService as mailer
+    buyer = OrgBase.objects.create(company='Buyer Org', org_type='customer', is_active=True)
+    person = Contact.objects.create(email='buyer.person@wc.test')
+    order = Order.objects.create(customer=buyer, contact_id=person.pk, purpose='Fish passage design')
+    assert mailer.get_recipient_emails(order.contact_id) == ['buyer.person@wc.test']
+    assert mailer.get_recipient_emails(0) == [] and mailer.get_recipient_emails(None) == []
+    assert mailer.subject('Order Created', order) == f'Order Created - {order.ida} Fish passage design'
+    order.purpose = ''
+    assert mailer.subject('Order Created', order) == f'Order Created - {order.ida}'
+
+
+def test_a_line_points_at_its_item_by_uuid():
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Order, OrderLine
+    buyer = OrgBase.objects.create(company='Item Buyer', org_type='customer', is_active=True)
+    item = Item.objects.create(name='Design hours', sku='SVC-D')
+    order = uuid.uuid4()
+    row = _door_row({'model_name': 'order', 'uuid': str(order), '_points_to': {'customer': str(buyer.uuid)},
+                     'lines': [{'uuid': str(uuid.uuid4()), 'quantity': {'active': 1}, 'price': {'unit': 9.0},
+                                '_points_to': {'item': str(item.uuid)}}]})
+    assert '_points_to' not in row['lines'][0]
+    save_record(Actor.system(), row)
+    assert OrderLine.objects.get(order=Order.objects.get(uuid=order)).item_fk_id == item.pk

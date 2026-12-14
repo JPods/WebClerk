@@ -25,8 +25,14 @@ class TransactionEmailService:
 
     @staticmethod
     def get_recipient_emails(contact_id: int) -> list[str]:
-        """Get all valid email addresses for a contact (primary + additional verified emails)."""
+        """Get all valid email addresses for a contact (primary + additional verified emails).
+
+        The person is the document's contact (contact_id). It was read from customer_id, the
+        customer organization's id, so the mail went to whichever person happened to carry
+        that number. A document with no contact mails no one."""
         emails = []
+        if not contact_id:
+            return emails
         try:
             contact = Contact.objects.get(id=contact_id)
             # Primary email
@@ -105,6 +111,13 @@ class TransactionEmailService:
             logger.error("Failed to send email: %s", e)
             return False
 
+    @staticmethod
+    def subject(what: str, document) -> str:
+        """A document has no name: its number and its purpose say which one it is
+        (Bill, 2026-12-13: "we can use .purpose instead of name")."""
+        told = ' '.join(x for x in (str(document.ida or '').strip(), str(document.purpose or '').strip()) if x)
+        return f'{what} - {told}' if told else what
+
     @classmethod
     def send_quote_submitted_notification(cls, quote: Quote) -> bool:
         """Send notification when a quote is submitted."""
@@ -113,17 +126,17 @@ class TransactionEmailService:
         if not getattr(settings, 'EMAIL_QUOTE_SUBMITTED_ENABLED', True):
             return False
 
-        recipient_emails = cls.get_recipient_emails(quote.customer_id)
+        recipient_emails = cls.get_recipient_emails(quote.contact_id)
         if not recipient_emails:
             return False
 
         context = {
             'quote': quote,
-            'contact': Contact.objects.get(id=quote.customer_id),
+            'contact': Contact.objects.get(id=quote.contact_id),
             'company_name': getattr(settings, 'COMPANY_NAME', 'WebClerk3'),
         }
 
-        subject = f"Quote Submitted - {quote.name}"
+        subject = cls.subject("Quote Submitted", quote)
 
         return cls.send_transaction_email(
             'quote_submitted',
@@ -140,17 +153,17 @@ class TransactionEmailService:
         if not getattr(settings, 'EMAIL_ORDER_CREATED_ENABLED', True):
             return False
 
-        recipient_emails = cls.get_recipient_emails(order.customer_id)
+        recipient_emails = cls.get_recipient_emails(order.contact_id)
         if not recipient_emails:
             return False
 
         context = {
             'order': order,
-            'contact': Contact.objects.get(id=order.customer_id),
+            'contact': Contact.objects.get(id=order.contact_id),
             'company_name': getattr(settings, 'COMPANY_NAME', 'WebClerk3'),
         }
 
-        subject = f"Order Created - {order.name}"
+        subject = cls.subject("Order Created", order)
 
         return cls.send_transaction_email(
             'order_created',
@@ -167,7 +180,7 @@ class TransactionEmailService:
         if not getattr(settings, 'EMAIL_INVOICE_SENT_ENABLED', True):
             return False
 
-        recipient_emails = cls.get_recipient_emails(invoice.customer_id)
+        recipient_emails = cls.get_recipient_emails(invoice.contact_id)
         if not recipient_emails:
             return False
 
@@ -179,12 +192,12 @@ class TransactionEmailService:
 
         context = {
             'invoice': invoice,
-            'contact': Contact.objects.get(id=invoice.customer_id),
+            'contact': Contact.objects.get(id=invoice.contact_id),
             'company_name': getattr(settings, 'COMPANY_NAME', 'WebClerk3'),
             'terms': terms,
         }
 
-        subject = f"Invoice Sent - {invoice.name}"
+        subject = cls.subject("Invoice Sent", invoice)
 
         return cls.send_transaction_email(
             'invoice_sent',

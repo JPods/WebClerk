@@ -20,8 +20,9 @@ and a new record has no id until it is saved): ``"_points_to": {"customer": "<uu
 name is a pointer field of the row's model (``customer``, ``project``, ``parent``) or, where the
 model has no such field, the model the row links to in ``refs.links``. The uuid is looked up when
 the row is applied, so it may name a record already here or an earlier row of the same bundle; a
-row that comes before what it points to is refused. ``_points_to`` is a signal of this route, not
-a field: the door never sees it.
+row that comes before what it points to is refused. A document's line points at its item the same
+way: ``"_points_to": {"item": "<uuid>"}`` on the line. ``_points_to`` is a signal of this route,
+not a field: the door never sees it.
 """
 from __future__ import annotations
 
@@ -74,18 +75,20 @@ def _records(bundle) -> List[Dict[str, Any]]:
             _uuid.UUID(str(row['uuid']))
         except ValueError:
             raise Refused(400, 'bad_uuid', f'Row {i}: "{row["uuid"]}" is not a uuid.', {'row': i})
-        points = row.get(POINTERS)
-        if points is None:
-            continue
-        if not isinstance(points, dict):
-            raise Refused(400, 'bad_pointers', f'Row {i}: {POINTERS} is a map of name to uuid, '
-                          f'such as {{"customer": "<uuid>"}}.', {'row': i})
-        for name, target in points.items():
-            try:
-                _uuid.UUID(str(target))
-            except ValueError:
-                raise Refused(400, 'bad_uuid', f'Row {i}: {POINTERS}.{name} "{target}" is not a uuid.',
-                              {'row': i})
+        lines = row.get('lines') if isinstance(row.get('lines'), list) else []
+        for holder in [row] + [l for l in lines if isinstance(l, dict)]:
+            points = holder.get(POINTERS)
+            if points is None:
+                continue
+            if not isinstance(points, dict):
+                raise Refused(400, 'bad_pointers', f'Row {i}: {POINTERS} is a map of name to uuid, '
+                              f'such as {{"customer": "<uuid>"}}.', {'row': i})
+            for name, target in points.items():
+                try:
+                    _uuid.UUID(str(target))
+                except ValueError:
+                    raise Refused(400, 'bad_uuid', f'Row {i}: {POINTERS}.{name} "{target}" is not a uuid.',
+                                  {'row': i})
     return rows
 
 
@@ -137,6 +140,28 @@ def _row_for_door(row: Dict[str, Any]) -> Dict[str, Any]:
            if k not in ('id', 'version', POINTERS) and k not in SYSTEM_DT_FIELDS}
     for name, target in (row.get(POINTERS) or {}).items():
         _point(out, row['model_name'], name, target)
+    if isinstance(out.get('lines'), list):
+        out['lines'] = [_line_for_door(line) for line in out['lines']]
+    return out
+
+
+def _line_for_door(line):
+    """A line points at its item by uuid (Alice, 2026-12-13: a line that names its item only by
+    uuid_item and ida_item is not linked to it). The item's id goes where the door reads it."""
+    if not isinstance(line, dict) or POINTERS not in line:
+        return line
+    out = {k: v for k, v in line.items() if k != POINTERS}
+    for name, target in (line.get(POINTERS) or {}).items():
+        if name != 'item':
+            raise Refused(400, 'pointer_unknown', f'{POINTERS}.{name}: a line points at its item; '
+                          f'"{name}" is not a pointer a line carries.', {'pointer': name})
+        from apps.products.models import Item
+        pk = Item.objects.filter(uuid=_uuid.UUID(str(target))).values_list('pk', flat=True).first()
+        if pk is None:
+            raise Refused(400, 'pointer_not_found', f'{POINTERS}.item: no Item carries uuid {target}. A row '
+                          f'is applied in bundle order: the item comes before the document, or is already '
+                          f'here.', {'pointer': 'item', 'uuid': str(target)})
+        out['item'] = dict(out.get('item') or {}, item_id=pk)
     return out
 
 
@@ -243,6 +268,8 @@ def preview(ctx) -> Dict[str, Any]:
         if not known_by_row[i]:
             alikes_by_row[i] = _look_alikes(model_key, row)
     moved = _changed_since_export(rows)
+    from django.db import connection
+    told_later = len(connection.run_on_commit)
     sid = transaction.savepoint()
     try:
         for i, row in enumerate(rows):
@@ -276,6 +303,9 @@ def preview(ctx) -> Dict[str, Any]:
             results.append(entry)
     finally:
         transaction.savepoint_rollback(sid)     # nothing the preview did stays
+        # Nor what it meant to tell anyone after the commit: an email or an agent event for a
+        # record that was rolled back (a hand-made savepoint does not take these with it).
+        del connection.run_on_commit[told_later:]
     summary = {'rows': len(rows),
                'new': sum(1 for r in results if r['action'] == 'new'),
                'update': sum(1 for r in results if r['action'] == 'update'),
