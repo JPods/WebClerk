@@ -124,14 +124,14 @@ def register_line_inventory_signals(
         Inventory bucket key, e.g. ``"order"``
     """
 
-    @receiver(post_save, sender=line_model)
+    @receiver(post_save, sender=line_model, weak=False)
     def line_saved(sender, instance, created, **kwargs):
         post_line_change(instance)
         _log_line_event(f'{transaction_type}_line_{"add" if created else "update"}',
                          instance, getattr(instance, parent_attr, None),
                          (getattr(instance, '_loaded', None) or {}).get('active'))
 
-    @receiver(post_delete, sender=line_model)
+    @receiver(post_delete, sender=line_model, weak=False)
     def line_deleted(sender, instance, **kwargs):
         post_line_change(instance, deleted=True)
         _log_line_event(f'{transaction_type}_line_delete', instance,
@@ -172,7 +172,7 @@ def register_line_header_links(line_model, parent_attr: str, link_key: str):
         header.refs = refs
         header.save(update_fields=["refs", "dt_modified", "version"])
 
-    @receiver(post_save, sender=line_model)
+    @receiver(post_save, sender=line_model, weak=False)
     def maintain_header_links(sender, instance, created, **kwargs):
         if not created:
             return
@@ -233,13 +233,13 @@ def register_line_totals_signals(line_model, parent_attr: str):
             # The engine wrote this line's totals; the caller holds this instance.
             instance.refresh_from_db(fields=['totals'])
 
-    @receiver(post_save, sender=line_model)
+    @receiver(post_save, sender=line_model, weak=False)
     def update_totals_on_save(sender, instance, **kwargs):
         parent = getattr(instance, parent_attr, None)
         if parent:
             _recalc_once(parent, instance)
 
-    @receiver(post_delete, sender=line_model)
+    @receiver(post_delete, sender=line_model, weak=False)
     def update_totals_on_delete(sender, instance, **kwargs):
         parent = getattr(instance, parent_attr, None)
         if parent:
@@ -302,7 +302,7 @@ def register_line_parent_signals(line_model):
         spec = parent_spec(instance)
         return spec[0] if spec else None
 
-    @receiver(post_save, sender=line_model)
+    @receiver(post_save, sender=line_model, weak=False)
     def refresh_parent_on_save(sender, instance, created, **kwargs):
         current_pid = instance.parent_line_id
         current_active = float((instance.quantity or {}).get('active', 0) or 0)
@@ -316,7 +316,7 @@ def register_line_parent_signals(line_model):
         elif loaded['active'] != current_active:
             refresh_parent_line(model_name, current_pid, parent_name(instance))
 
-    @receiver(post_delete, sender=line_model)
+    @receiver(post_delete, sender=line_model, weak=False)
     def refresh_parent_on_delete(sender, instance, **kwargs):
         refresh_parent_line(model_name, instance.parent_line_id, parent_name(instance))
 
@@ -338,14 +338,14 @@ register_line_parent_signals(ReceiptLine)
 # =============================================================================
 
 def register_discount_line_spread(line_model):
-    @receiver(post_save, sender=line_model)
+    @receiver(post_save, sender=line_model, weak=False)
     def spread_on_save(sender, instance, created, **kwargs):
         if (instance.line_type or '') != 'discount':
             return
         from apps.transactions.services.pricing.document_discount import on_discount_line_saved
         on_discount_line_saved(instance, created)
 
-    @receiver(post_delete, sender=line_model)
+    @receiver(post_delete, sender=line_model, weak=False)
     def remove_on_delete(sender, instance, **kwargs):
         if (instance.line_type or '') != 'discount':
             return
@@ -364,7 +364,7 @@ for _sell_line_model in (QuoteLine, OrderLine, InvoiceLine):
 # =============================================================================
 
 def register_line_contacts(line_model):
-    @receiver(post_delete, sender=line_model)
+    @receiver(post_delete, sender=line_model, weak=False)
     def unlink_contacts_on_delete(sender, instance, **kwargs):
         from apps.transactions.services import line_contacts
         line_contacts.unlink(instance)
@@ -390,7 +390,7 @@ _RECOMPUTE_FIELDS = ('finance', 'allocations')
 def register_header_finance_recompute(header_model):
     """A change to the header's tax settings (finance) or its document-level
     inputs (allocations: discount, shipping, other) recomputes the totals."""
-    @receiver(pre_save, sender=header_model)
+    @receiver(pre_save, sender=header_model, weak=False)
     def remember_inputs(sender, instance, **kwargs):
         update_fields = kwargs.get('update_fields')
         watched = [f for f in _RECOMPUTE_FIELDS
@@ -401,7 +401,7 @@ def register_header_finance_recompute(header_model):
         row = sender.objects.filter(pk=instance.pk).values(*watched).first()
         instance._inputs_before = {f: (row or {}).get(f) or {} for f in watched}
 
-    @receiver(post_save, sender=header_model)
+    @receiver(post_save, sender=header_model, weak=False)
     def recompute_on_input_change(sender, instance, created, **kwargs):
         before = getattr(instance, '_inputs_before', None)
         instance._inputs_before = None

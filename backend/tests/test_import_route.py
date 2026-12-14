@@ -387,3 +387,29 @@ def test_a_line_points_at_its_item_by_uuid():
     assert '_points_to' not in row['lines'][0]
     save_record(Actor.system(), row)
     assert OrderLine.objects.get(order=Order.objects.get(uuid=order)).item_fk_id == item.pk
+
+
+def test_an_imported_order_has_its_totals(client, django_user_model):
+    """A contract comes in with fixed prices on lines that point at their items; the order's
+    total is on it when the import answers, not left at zero for a later recalculation."""
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Order
+    buyer = OrgBase.objects.create(company='Contract Buyer', org_type='customer', is_active=True)
+    item, order, project = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    b = _bundle([
+        {'model_name': 'item', 'uuid': str(item), 'name': 'Contract task', 'sku': 'SVC-C'},
+        {'model_name': 'project', 'uuid': str(project), 'name': 'Contract work'},
+        {'model_name': 'order', 'uuid': str(order), '_points_to': {'customer': str(buyer.uuid)},
+         'lines': [{'uuid': str(uuid.uuid4()), 'line_number': 1, 'quantity': {'active': 1},
+                    'price': {'unit': 1500.0, 'is_fixed': True}, '_points_to': {'item': str(item)}},
+                   {'uuid': str(uuid.uuid4()), 'line_number': 2, 'quantity': {'active': 2},
+                    'price': {'unit': 250.0, 'is_fixed': True}, '_points_to': {'item': str(item)}}]},
+        {'model_name': 'project', 'uuid': str(project), '_points_to': {'order': str(order)}}])
+    boss = 'boss-totals@wc.test'
+    _client(client, django_user_model, boss, is_superuser=True, role='admin')
+    _cmd(client, b, 'preview')
+    _approve_both(client, django_user_model, b)
+    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    status, _, body = _cmd(client, b, 'import')
+    assert status == 200, body
+    assert Order.objects.get(uuid=order).totals['total'] == 2000.0
