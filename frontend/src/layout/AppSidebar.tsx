@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getModelNames } from "@/api/wcapi";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -161,7 +162,16 @@ const DISPLAY_NAMES: Record<string, string> = {
 };
 
 function displayName(name: string): string {
-  return DISPLAY_NAMES[name.toLowerCase()] || name.charAt(0).toUpperCase() + name.slice(1);
+  return DISPLAY_NAMES[name.toLowerCase()]
+    || name.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+
+/** The models the picker offers: the known ones in their order, then every other model the
+ * server lists, by name. A name that is a dashboard is offered there, not here. */
+export function modelsToOffer(known: string[], fromServer: string[], notModels: string[] = []): string[] {
+  const seen = new Set([...known, ...notModels]);
+  const rest = [...new Set(fromServer.map(n => String(n).toLowerCase()))].filter(n => n && !seen.has(n)).sort();
+  return [...known, ...rest];
 }
 
 // Build NavItem[] from a list of names
@@ -197,7 +207,11 @@ const AppSidebar: React.FC = () => {
 
   // All available items — superset the user can pick from
   const ALL_MODELS = ['agenda', 'quote', 'order', 'invoice', 'purchase', 'receipt', 'requisition', 'workorder', 'cash', 'action', 'contact', 'customer', 'vendor', 'manufacturer', 'employee', 'rep', 'item', 'serial', 'setting'];
+  // Every other model the server has is offered after those (Bill, 2026-12-14: "Still need to
+  // show all models"): the server's list is the truth, this list is only the order of the first few.
+  const [serverModels, setServerModels] = useState<string[]>([]);
   const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize'];
+  const pickerModels = useMemo(() => modelsToOffer(ALL_MODELS, serverModels, ALL_DASHBOARDS), [serverModels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [editingSection, setEditingSection] = useState<'models' | 'dashboards' | null>(null);
   const [localModels, setLocalModels] = useState<string[]>([]);
@@ -212,6 +226,13 @@ const AppSidebar: React.FC = () => {
 
   const modelNames = editingSection ? localModels : savedModels;
   const dashboardNames = editingSection ? localDashboards : savedDashboards;
+
+  useEffect(() => {
+    if (editingSection !== 'models' || serverModels.length) return;
+    getModelNames().then((res: any) => {
+      setServerModels(Array.isArray(res?.model_names) ? res.model_names : []);
+    }).catch(() => { /* the picker keeps the models it knows */ });
+  }, [editingSection, serverModels.length]);
 
   // Sync local state when entering edit mode
   useEffect(() => {
@@ -393,7 +414,7 @@ const AppSidebar: React.FC = () => {
   // Item picker — shows all available items with checkboxes
   const renderPicker = (section: 'models' | 'dashboards') => {
     if (editingSection !== section || !show) return null;
-    const allItems = section === 'models' ? ALL_MODELS : ALL_DASHBOARDS;
+    const allItems = section === 'models' ? pickerModels : ALL_DASHBOARDS;
     const active = section === 'models' ? localModels : localDashboards;
     return (
       <div className="mx-2 mb-2 rounded-lg p-2" style={{ background: 'var(--wc-nav-hover, rgba(255,255,255,0.05))', border: '1px solid var(--wc-nav-divider)' }}>

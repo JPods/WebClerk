@@ -14,6 +14,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { getUI } from "@/utils/contactUI";
 import { format as dateFnsFormat } from "date-fns";
 import { GanttTimeline } from "./GanttTimeline";
+import { FIT_MAX_ROUNDS, FIT_MIN_WIDTH, fitRowHeight, isFit, resolveScale, scaleButtons, type ScalePresetKey } from "./ganttScale";
 import { GanttLinks } from "./GanttLinks";
 import DataGrid from "../../../components/common/DataGrid";
 import KanbanTaskModal from "../kanban/KanbanTaskModal";
@@ -161,35 +162,6 @@ async function saveProjectGanttSettings(
     console.warn("[Gantt] Failed to save project settings:", e);
   }
 }
-
-type ScalePresetKey = "day" | "week" | "month" | "quarter";
-type ScaleConfig = GanttScaleConfig;
-
-const scalePresets: Record<ScalePresetKey, ScaleConfig[]> = {
-  day: [
-    { unit: "month", step: 1, format: (d: Date) => dateFnsFormat(d, "MMMM yyyy") },
-    { unit: "day", step: 1, format: (d: Date) => dateFnsFormat(d, "EEE d") },
-  ],
-  week: [
-    { unit: "month", step: 1, format: (d: Date) => dateFnsFormat(d, "MMMM yyyy") },
-    { unit: "day", step: 1, format: (d: Date) => dateFnsFormat(d, "d") },
-  ],
-  month: [
-    { unit: "month", step: 1, format: (d: Date) => dateFnsFormat(d, "MMMM yyyy") },
-    { unit: "week", step: 1, format: (d: Date) => dateFnsFormat(d, "d") },
-  ],
-  quarter: [
-    { unit: "month", step: 12, format: (d: Date) => dateFnsFormat(d, "yyyy") },
-    { unit: "month", step: 1, format: (d: Date) => dateFnsFormat(d, "MMM") },
-  ],
-};
-
-const scaleButtons: Array<{ id: ScalePresetKey; label: string }> = [
-  { id: "day", label: "Day" },
-  { id: "week", label: "Week" },
-  { id: "month", label: "Month" },
-  { id: "quarter", label: "Quarter" },
-];
 
 // =============================================================================
 // Utilities
@@ -562,12 +534,53 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
     return () => { setGanttOnOpenDetail(null); };
   }, [criticalPathHighlight, assigneeFilter]);
 
-  const activeScales = scalePresets[scalePreset];
-
   // Calculate date range
   const dateRange = useMemo(() => {
     return getGanttDateRange(ganttData.tasks);
   }, [ganttData.tasks]);
+
+  // The horizontal scale: each named scale has its own width per day; Scale to Fit takes
+  // the width from the window, so the whole range shows without scrolling sideways.
+  const [timelineWidth, setTimelineWidth] = useState(0);
+  const [timelineHeight, setTimelineHeight] = useState(0);
+  const timelineAreaRef = useRef<HTMLDivElement | null>(null);
+  const hasTasks = ganttData.tasks.length > 0;
+  useEffect(() => {
+    const el = ganttContainerRef.current;
+    if (!el) return;
+    const measure = () => {
+      setTimelineWidth(el.clientWidth);
+      setTimelineHeight(timelineAreaRef.current?.clientHeight ?? 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (timelineAreaRef.current) observer.observe(timelineAreaRef.current);
+    return () => observer.disconnect();
+  }, [hasTasks]);
+  // A bar's words may run past its end, and past the last day. A fit gives that room back:
+  // after drawing, whatever still spills sideways is taken off the width and it is drawn again.
+  const [fitTrim, setFitTrim] = useState({ px: 0, rounds: 0 });
+  useEffect(() => { setFitTrim({ px: 0, rounds: 0 }); }, [scalePreset, dateRange, timelineWidth, textOverflow]);
+  const { pxPerDay: timelinePxPerDay, scales: activeScales } = useMemo(() => {
+    const totalDays = Math.max(1, Math.round((dateRange.end.getTime() - dateRange.start.getTime()) / 86400000));
+    // 18px: the vertical scrollbar, so the last day is not under it.
+    const room = Math.max(FIT_MIN_WIDTH, timelineWidth - 18 - fitTrim.px);
+    return resolveScale(scalePreset, totalDays, timelineWidth > 0 ? room : 0, chartZoom || 1);
+  }, [scalePreset, dateRange, timelineWidth, chartZoom, fitTrim.px]);
+  useEffect(() => {
+    if (!isFit(scalePreset) || fitTrim.rounds >= FIT_MAX_ROUNDS) return;
+    const timeline = ganttContainerRef.current?.querySelector<HTMLElement>("[data-wc='GanttTimeline']");
+    if (!timeline) return;
+    const spill = timeline.scrollWidth - timeline.clientWidth;
+    if (spill > 1) setFitTrim((t) => ({ px: t.px + spill, rounds: t.rounds + 1 }));
+  }, [scalePreset, timelinePxPerDay, fitTrim.rounds, ganttData.tasks]);
+  // Fit Both Axes thins the rows too, until every task shows; rows that thin carry no words.
+  // 60px: the two header rows of the timeline.
+  const normalRowHeight = 38 + ganttFontScale;
+  const rowHeight = scalePreset === "fit_both"
+    ? fitRowHeight(ganttData.tasks.length, timelineHeight - 60, normalRowHeight)
+    : normalRowHeight;
   
   // Board state for task editing
   const [board] = useState<BoardData>(() => createEmptyBoardData());
@@ -2582,6 +2595,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
               <div ref={ganttContainerRef} className="h-full w-full flex flex-col" style={{ fontSize: `${12 + ganttFontScale}px` }}>
                 {/* Timeline — takes remaining space above the capped list */}
                 <div
+                  ref={timelineAreaRef}
                   className="flex-1 min-h-0 overflow-auto"
                 >
                   <GanttTimeline
@@ -2590,8 +2604,8 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                     scales={activeScales}
                     start={dateRange.start}
                     end={dateRange.end}
-                    cellHeight={38 + ganttFontScale}
-                    cellWidth={Math.round(40 * chartZoom)}
+                    cellHeight={rowHeight}
+                    cellWidth={timelinePxPerDay}
                     taskTemplate={GanttTaskTemplate}
                     sprintEndDates={sprintEndDates}
                     onUpdateTask={handleUpdateTaskDrag}
@@ -2603,7 +2617,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                     <GanttLinks
                       links={ganttData.links}
                       tasks={ganttData.tasks}
-                      cellHeight={38 + ganttFontScale}
+                      cellHeight={rowHeight}
                       onDeleteLink={(linkId) => handleDeleteLink({ id: linkId })}
                       criticalTaskIds={criticalPathHighlight
                         ? new Set(ganttData.tasks.filter(t => (t as GanttMappedTask).isCritical).map(t => String(t.id)))

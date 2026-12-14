@@ -56,6 +56,8 @@ export interface GanttTimelineProps {
   colorMap?: Map<string | number, { bg: string; border: string; text: string }>;
 }
 
+import { ROW_TEXT_MIN_HEIGHT, barInRow } from "./ganttScale";
+
 /** Advance a date by one scale unit × step */
 const advanceDate = (date: Date, unit: string, step: number): Date => {
   switch (unit) {
@@ -146,7 +148,7 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
       const x = differenceInCalendarDays(taskStart, start) * pxPerDay;
       const w = Math.max(pxPerDay * 0.5, differenceInCalendarDays(taskEnd, taskStart) * pxPerDay);
       const y = index * cellHeight;
-      return { ...task, $x: x, $y: y, $w: w, $h: cellHeight - 4 } as GanttMappedTask & {
+      return { ...task, $x: x, $y: y, $w: w, $h: barInRow(cellHeight).height } as GanttMappedTask & {
         $x: number; $y: number; $w: number; $h: number;
       };
     });
@@ -327,7 +329,7 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
         ))}
 
         {/* Horizontal row lines */}
-        {tasks.map((_, i) => (
+        {cellHeight >= ROW_TEXT_MIN_HEIGHT && tasks.map((_, i) => (
           <div
             key={`row-${i}`}
             className="absolute left-0 right-0"
@@ -366,7 +368,7 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
               className="absolute rounded"
               style={{
                 left: task.$x,
-                top: task.$y + 2,
+                top: task.$y + barInRow(cellHeight).offset,
                 width: task.$w,
                 height: task.$h,
                 backgroundColor: colors?.bg || "var(--db-badge-blue-bg)",
@@ -375,11 +377,12 @@ export const GanttTimeline: FC<GanttTimelineProps> = ({
                 cursor: onUpdateTask ? "grab" : "pointer",
                 minWidth: 4,
               }}
+              title={cellHeight >= ROW_TEXT_MIN_HEIGHT ? undefined : task.text}
               onMouseDown={(e) => handleBarMouseDown(e, task)}
               onClick={() => onTaskClick?.(task)}
               onDoubleClick={() => onTaskDoubleClick?.(task)}
             >
-              <TaskTemplate data={task} />
+              {cellHeight >= ROW_TEXT_MIN_HEIGHT && <TaskTemplate data={task} />}
             </div>
           );
         })}
