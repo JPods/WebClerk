@@ -98,6 +98,6 @@ export const resolveScale = (
     const pxPerDay = fitPxPerDay(totalDays, width);
     return { pxPerDay, scales: scalesForWidth(pxPerDay) };
   }
-  const named = scalePresets[preset] ? preset : "month";
+  const named: NamedScale = preset in scalePresets ? (preset as NamedScale) : "month";
   return { pxPerDay: Math.max(MIN_PX_PER_DAY, PX_PER_DAY[named] * zoom), scales: scalePresets[named] };
 };

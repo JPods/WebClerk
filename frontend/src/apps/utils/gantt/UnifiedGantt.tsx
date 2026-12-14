@@ -12,14 +12,12 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getUI } from "@/utils/contactUI";
-import { format as dateFnsFormat } from "date-fns";
 import { GanttTimeline } from "./GanttTimeline";
 import { FIT_MAX_ROUNDS, FIT_MIN_WIDTH, fitRowHeight, isFit, resolveScale, scaleButtons, type ScalePresetKey } from "./ganttScale";
 import { GanttLinks } from "./GanttLinks";
 import DataGrid from "../../../components/common/DataGrid";
 import KanbanTaskModal from "../kanban/KanbanTaskModal";
 import type { TaskFormEditableField, TaskFormFieldValue, TaskFormState } from "../kanban/taskFormTypes";
-import type { GanttScaleConfig } from "./gantt.types";
 import { saveRecord, getRecord } from "@/api/wcapi";
 import { createEmptyBoardData } from "../kanban/kanbanDataMapper";
 import type { BoardData, KanbanTask } from "../kanban/type/kanban";
