@@ -569,6 +569,10 @@ def get_leaf_declarations(model_key, field_map=None):
 USER_DEFINED_PURPOSE = {'value': 'user_defined', 'label': 'User defined'}
 #: Statuses a model's records move through, where the model has no choices of its own.
 SEED_STATUSES = {
+    'time_sheet': [
+        {'value': 'open', 'label': 'Open — being filled in'},
+        {'value': 'approved', 'label': 'Approved — its hours are entries'},
+    ],
     'time_entry': [
         {'value': 'open', 'label': 'Open — not yet invoiced'},
         {'value': 'billed', 'label': 'Billed — on an invoice, locked'},
@@ -581,10 +585,7 @@ SEED_PURPOSES = {
                 ('billing', 'shipping', 'mailing', 'location', 'other')],
     'document': [{'value': v, 'label': v.title()} for v in
                  ('attachment', 'template', 'image', 'reference', 'certificate')],
-    'time_entry': [
-        {'value': 'actual', 'label': 'Actual — hours worked'},
-        {'value': 'planned', 'label': 'Planned — hours forecast'},
-    ],
+    'time_entry': [{'value': 'actual', 'label': 'Actual — hours worked'}],
     'log': [
         {'value': 'audit', 'label': 'Audit — a change to an audited record'},
         {'value': 'alice', 'label': 'Alice — what Alice observed'},

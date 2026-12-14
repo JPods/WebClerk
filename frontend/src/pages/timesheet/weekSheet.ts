@@ -1,29 +1,33 @@
 /**
- * The week sheet's arithmetic: which days a week holds, which entry a cell shows, and the totals.
+ * The week sheet's arithmetic (Bill, 2026-12-14).
  *
- * A row is a piece of work (an order's task line, or a project with no order); a column is a
- * calendar day; a cell is one time_entry. A day is a calendar date ("2026-12-14"), never a
- * moment, so a sheet reads the same in every time zone.
+ * A time sheet is one record per person per week. Its `config.lines` are the rows: one per
+ * piece of work (an order's task line, or a project with no order), each holding seven
+ * positions, Monday to Sunday, of hours worked (`hours`) and hours forecast (`planned`). No
+ * cell carries a date: a day is its position in the week, so the columns are labelled from the
+ * week itself and never shift with the reader's time zone.
  *
- * Hours already worked are `actual`; hours forecast are `planned`. A day to come shows its plan.
- * Today and the days behind show what was worked, and where nothing was entered yet the plan is
- * shown as a guess (dashed) until the person confirms or changes it.
+ * A day to come shows its plan. Today and the days behind show what was worked, and where
+ * nothing was entered yet the plan is shown as a guess (dashed) until the person confirms or
+ * changes it. Approval on the server turns hours worked into time entries.
  */
 
-export type Purpose = "actual" | "planned";
-
-export interface TimeEntry {
-  id: number;
-  contact?: number | null;
-  work_date: string;            // YYYY-MM-DD
-  hours: number | string;
-  purpose?: Purpose | null;
+export interface SheetLine {
   order_line?: number | null;
   project_id?: number | null;
   action_id?: number | null;
+  is_billable?: boolean;
+  hours: (number | null)[];
+  planned: (number | null)[];
+  notes: string[];
+}
+
+export interface TimeSheet {
+  id: number;
+  contact?: number | null;
+  dt_begin: number;
   status?: string | null;
-  notes?: string;
-  rate?: number | string;
+  config?: { lines?: SheetLine[]; approval?: { by?: { id?: number; name?: string } | null; dt?: number | null; entries?: number } | null };
 }
 
 /** What a row is for. An order line wins; a project alone is time with no order. */
@@ -35,16 +39,14 @@ export interface WorkKey {
 export interface Cell {
   /** What the cell shows. */
   hours: number;
-  /** The entry typing in this cell changes, if there is one. */
-  entry?: TimeEntry;
-  /** The purpose a value typed here is saved with. */
-  purpose: Purpose;
+  /** Which array a value typed here goes to. */
+  into: "hours" | "planned";
   /** True when the shown hours are a plan standing in for hours not yet entered. */
   isGuess: boolean;
-  /** Billed hours are locked. */
-  locked: boolean;
 }
 
+export const DAYS = 7;
+const HOUR = 3600000;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A local Date as its calendar day. */
@@ -63,80 +65,98 @@ export const addDays = (day: string, n: number): string => {
 };
 
 /** The Monday of the week a day is in. */
-export const weekStart = (day: string): string => {
-  const weekday = fromDay(day).getDay();          // 0 Sunday … 6 Saturday
-  return addDays(day, -((weekday + 6) % 7));
-};
+export const weekStart = (day: string): string => addDays(day, -((fromDay(day).getDay() + 6) % 7));
 
 /** The seven days of the week that starts on `monday`. */
-export const weekDays = (monday: string): string[] => Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+export const weekDays = (monday: string): string[] => Array.from({ length: DAYS }, (_, i) => addDays(monday, i));
+
+/**
+ * How a week is named to the server and found again. The server keeps a sheet's `dt_begin` at
+ * 00:01 Monday in the company's time; the reader may be in another zone. Noon on the reader's
+ * Monday names the week, and a sheet for it lies within 26 hours before and 14 after: wide
+ * enough for any pair of zones, far narrower than the week between one sheet and the next.
+ */
+export const weekQuery = (monday: string) => {
+  const moment = fromDay(monday).getTime();
+  return { moment, from: moment - 26 * HOUR, to: moment + 14 * HOUR };
+};
 
 export const rowKey = (w: WorkKey): string => (w.order_line ? `line:${w.order_line}` : `project:${w.project_id ?? 0}`);
 
-export const workOf = (e: TimeEntry): WorkKey =>
-  e.order_line ? { order_line: Number(e.order_line), project_id: e.project_id ?? null } : { project_id: e.project_id ?? null };
+const blank = <T,>(v: T): T[] => Array.from({ length: DAYS }, () => v);
+const week = <T,>(values: T[] | undefined, fill: T): T[] => [...(values || []), ...blank(fill)].slice(0, DAYS);
 
-const num = (v: unknown): number => {
-  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
-  return Number.isFinite(n) ? n : 0;
+/** A line with all seven positions of each array, whatever the server sent. */
+export const fullLine = (line: Partial<SheetLine> & WorkKey): SheetLine => ({
+  order_line: line.order_line ?? null,
+  project_id: line.project_id ?? null,
+  action_id: line.action_id ?? null,
+  is_billable: line.is_billable ?? true,
+  hours: week(line.hours, null),
+  planned: week(line.planned, null),
+  notes: week(line.notes, ""),
+});
+
+export const linesOf = (sheet: TimeSheet | null | undefined): SheetLine[] => (sheet?.config?.lines || []).map(fullLine);
+
+/** The lines with one more row, unless that work already has a row. */
+export const withRow = (lines: SheetLine[], work: WorkKey): SheetLine[] =>
+  lines.some((l) => rowKey(l) === rowKey(work)) ? lines
+    : [...lines, fullLine(work.order_line ? { order_line: work.order_line } : { project_id: work.project_id })];
+
+export const withoutRow = (lines: SheetLine[], index: number): SheetLine[] => lines.filter((_, i) => i !== index);
+
+/** True when a row holds no hours at all, so taking it off loses nothing. */
+export const isEmptyRow = (line: SheetLine): boolean => [...line.hours, ...line.planned].every((h) => !h);
+
+/** What one cell shows. `day` and `today` are calendar days. */
+export const cellFor = (line: SheetLine, index: number, day: string, today: string): Cell => {
+  const worked = line.hours[index];
+  const planned = line.planned[index];
+  if (day > today) return { hours: planned || 0, into: "planned", isGuess: false };
+  if (worked !== null && worked !== undefined) return { hours: worked, into: "hours", isGuess: false };
+  return { hours: planned || 0, into: "hours", isGuess: !!planned };
 };
 
 /**
- * The rows a sheet shows, in an order that does not move while a person types: the pinned rows
- * as they were pinned, then any other work with hours this week, ordered by what it is.
+ * The lines after a value is typed into a cell, or null when nothing changes (the same value,
+ * something that is not hours, a locked cell). Clearing a cell empties it: null, not 0.
  */
-export const rowsFor = (entries: TimeEntry[], pinned: WorkKey[]): WorkKey[] => {
-  const seen = new Map<string, WorkKey>();
-  const add = (w: WorkKey) => {
-    if (!w.order_line && !w.project_id) return;
-    if (!seen.has(rowKey(w))) seen.set(rowKey(w), w);
-  };
-  pinned.forEach(add);
-  entries.map(workOf).sort((x, y) => rowKey(x).localeCompare(rowKey(y), undefined, { numeric: true })).forEach(add);
-  return [...seen.values()];
-};
-
-/** What one cell shows, given today's calendar day. */
-export const cellFor = (entries: TimeEntry[], row: WorkKey, day: string, today: string): Cell => {
-  const here = entries.filter((e) => e.work_date === day && rowKey(workOf(e)) === rowKey(row));
-  const actual = here.find((e) => (e.purpose ?? "actual") === "actual");
-  const planned = here.find((e) => e.purpose === "planned");
-  if (day > today) {
-    return { hours: num(planned?.hours), entry: planned, purpose: "planned", isGuess: false, locked: false };
-  }
-  if (actual) {
-    return { hours: num(actual.hours), entry: actual, purpose: "actual", isGuess: false, locked: actual.status === "billed" };
-  }
-  return { hours: num(planned?.hours), entry: undefined, purpose: "actual", isGuess: num(planned?.hours) > 0, locked: false };
-};
-
-/** What typing a value into a cell asks the server to do. */
-export type CellChange =
-  | { kind: "none" }
-  | { kind: "create"; values: { work_date: string; hours: number; purpose: Purpose } & WorkKey }
-  | { kind: "update"; id: number; hours: number }
-  | { kind: "delete"; id: number };
-
-export const changeFor = (cell: Cell, row: WorkKey, day: string, typed: string): CellChange => {
+export const typedInto = (lines: SheetLine[], row: number, index: number, cell: Cell, typed: string,
+                          locked = false): SheetLine[] | null => {
+  if (locked) return null;
   const text = typed.trim();
-  const hours = text === "" ? 0 : parseFloat(text);
-  if (!Number.isFinite(hours) || hours < 0 || hours > 24 || cell.locked) return { kind: "none" };
-  const rounded = Math.round(hours * 100) / 100;
-  if (cell.entry) {
-    if (rounded === num(cell.entry.hours)) return { kind: "none" };
-    return rounded === 0 ? { kind: "delete", id: cell.entry.id } : { kind: "update", id: cell.entry.id, hours: rounded };
-  }
-  if (rounded === 0) return { kind: "none" };       // nothing entered, nothing to clear
-  const work: WorkKey = row.order_line ? { order_line: row.order_line } : { project_id: row.project_id };
-  return { kind: "create", values: { work_date: day, hours: rounded, purpose: cell.purpose, ...work } };
+  const value = text === "" ? null : Math.round(parseFloat(text) * 100) / 100;
+  if (value !== null && (!Number.isFinite(value) || value < 0 || value > 24)) return null;
+  const line = lines[row];
+  if (!line) return null;
+  const now = line[cell.into][index] ?? null;
+  // Confirming a guess writes the planned hours as hours worked, though the number is the same.
+  if (value === now && !(cell.isGuess && value !== null)) return null;
+  if (value === null && now === null) return null;
+  const next = { ...line, [cell.into]: line[cell.into].map((h, i) => (i === index ? value : h)) };
+  return lines.map((l, i) => (i === row ? next : l));
 };
 
 /** Hours a row, a day, or the week adds up to: what each cell shows, guesses included. */
-export const totals = (entries: TimeEntry[], rows: WorkKey[], days: string[], today: string) => {
-  const byRow = rows.map((r) => days.reduce((sum, d) => sum + cellFor(entries, r, d, today).hours, 0));
-  const byDay = days.map((d) => rows.reduce((sum, r) => sum + cellFor(entries, r, d, today).hours, 0));
+export const totals = (lines: SheetLine[], days: string[], today: string) => {
+  const shown = lines.map((l) => days.map((d, i) => cellFor(l, i, d, today).hours));
   const round = (n: number) => Math.round(n * 100) / 100;
-  return { byRow: byRow.map(round), byDay: byDay.map(round), week: round(byDay.reduce((a, b) => a + b, 0)) };
+  const byRow = shown.map((r) => round(r.reduce((a, b) => a + b, 0)));
+  const byDay = days.map((_, i) => round(shown.reduce((sum, r) => sum + r[i], 0)));
+  return { byRow, byDay, week: round(byDay.reduce((a, b) => a + b, 0)) };
+};
+
+/** Which cells an invoice has billed: `rowKey|index`, from the sheet's billed entries. */
+export const billedCells = (sheet: TimeSheet | null, entries: { dt_begin: number; order_line?: number | null; project_id?: number | null; status?: string | null }[]): Set<string> => {
+  const out = new Set<string>();
+  if (!sheet) return out;
+  for (const e of entries) {
+    if (e.status !== "billed") continue;
+    const index = Math.round((Number(e.dt_begin) - Number(sheet.dt_begin)) / (24 * HOUR));
+    if (index >= 0 && index < DAYS) out.add(`${rowKey(e)}|${index}`);
+  }
+  return out;
 };
 
 /** Hours as a person writes them: 2, 2.5, 0.25; nothing for zero. */

@@ -32,6 +32,7 @@ _MAPPING = {
     'StatementLine': ('statement_line', 'StatementLine'),
     'Project': ('project', 'Project'),
     'TimeEntry': ('time_entry', 'TimeEntry'),
+    'TimeSheet': ('time_sheet', 'TimeSheet'),
 }
 
 def __getattr__(name: str):

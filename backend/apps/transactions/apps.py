@@ -12,9 +12,11 @@ class TransactionsConfig(AppConfig):
         from .behaviours import register_documents
         register_documents()
 
-        # Hours worked and planned: one entry per person, day and work (services/time_entry.py).
+        # Time: a person's week sheet, and the entries its approval writes (services/time_sheet.py).
         from .services.time_entry import register_time_entry
+        from .services.time_sheet import register_time_sheet
         register_time_entry()
+        register_time_sheet()
 
         # The cash commands: pay, refund, receive (services/cash/cash_commands.py).
         from .services.cash import cash_commands

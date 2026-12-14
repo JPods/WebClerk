@@ -1,11 +1,11 @@
 """What a TimeEntry does at the save door (Bill, 2026-12-14).
 
-A time entry is hours for one person, one day, one piece of work. The door keeps four things
+A time entry is hours one person worked on one day on one piece of work. It is written when a
+time sheet is approved (services/time_sheet.py) or made directly. The door keeps four things
 true, and coaches rather than polices everything else:
 
 - it belongs to someone: the person saving it, unless another is named;
-- there is one entry per person, day, work and purpose, so a cell of the week sheet is one
-  record and typing in it changes that record;
+- there is one entry per person, day and work;
 - its money is the server's: amount = hours x rate when billable, and a rate left blank is
   taken from the order line it draws on;
 - once an invoice line has billed it, it is locked.
@@ -18,14 +18,14 @@ from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
 #: Fields a billed entry may still change: its notes, and the envelopes every record carries.
-AFTER_BILLING = frozenset({'notes', 'comments', 'metadata', 'prefs', 'refs', 'dt_modified', 'version'})
+AFTER_BILLING = frozenset({'notes', 'time_sheet', 'time_sheet_id', 'comments', 'metadata', 'prefs', 'refs', 'dt_modified', 'version'})
 #: What says which work the hours are for.
 WORK = ('order_line_id', 'project_id', 'action_id')
 
 
 class TimeEntryBehaviour(ModelBehaviour):
-    NEW_REQUIRES = ('work_date',)
-    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'order_line', 'project_id', 'action_id',
+    NEW_REQUIRES = ('dt_begin',)
+    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'time_sheet', 'order_line', 'project_id', 'action_id',
                    'is_billable', 'notes', 'rate')
 
     def before_save(self, ctx: HookContext) -> None:
@@ -43,8 +43,10 @@ class TimeEntryBehaviour(ModelBehaviour):
                 raise Refused(400, 'time_needs_person', 'Say whose hours these are: contact.', {})
         obj.purpose = obj.purpose or ACTUAL
         if obj.purpose not in PURPOSES:
-            raise Refused(400, 'time_purpose', f"A time entry is 'actual' (worked) or 'planned' "
-                          f"(forecast), not '{obj.purpose}'.", {'purposes': list(PURPOSES)})
+            raise Refused(400, 'time_purpose', f"A time entry is hours worked ('actual'), not "
+                          f"'{obj.purpose}'. Hours forecast stay on the time sheet.", {'purposes': list(PURPOSES)})
+        if not obj.dt_begin:
+            raise Refused(400, 'time_needs_day', 'Say which day: dt_begin.', {})
         hours = Decimal(str(obj.hours or 0))
         if hours < 0 or hours > 24:
             raise Refused(400, 'time_hours', 'Hours in one day are between 0 and 24.', {'hours': str(hours)})
@@ -80,14 +82,14 @@ def _take_from_line(obj) -> None:
 
 
 def _one_per_cell(obj) -> None:
-    same = type(obj).objects.filter(contact_id=obj.contact_id, work_date=obj.work_date,
-                                    purpose=obj.purpose, **{f: getattr(obj, f) for f in WORK})
+    same = type(obj).objects.filter(contact_id=obj.contact_id, dt_begin=obj.dt_begin,
+                                    **{f: getattr(obj, f) for f in WORK})
     if obj.pk:
         same = same.exclude(pk=obj.pk)
     other = same.values_list('pk', flat=True).first()
     if other:
         raise Refused(409, 'time_entry_exists',
-                      f'There is already a {obj.purpose} entry for this person, day and work. '
+                      'There is already an entry for this person, day and work. '
                       f'Change its hours instead of adding another.', {'id': other})
 
 

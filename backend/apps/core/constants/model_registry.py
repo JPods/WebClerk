@@ -115,6 +115,7 @@ MODEL_REGISTRY: Dict[str, ModelMeta] = {
     'invoice': ModelMeta('invoice', 'apps.transactions.models.Invoice', 'Invoice', 'Invoices', 'invoices', kind='header', aliases=['invoices']),
     'invoice_line': ModelMeta('invoice_line', 'apps.transactions.models.InvoiceLine', 'Invoice Line', 'Invoice Lines', 'invoice-lines', kind='line', aliases=['invoice_lines']),
     'project': ModelMeta('project', 'apps.transactions.models.project.Project', 'Project', 'Projects', 'projects', kind='support', aliases=['projects']),
+    'time_sheet': ModelMeta('time_sheet', 'apps.transactions.models.time_sheet.TimeSheet', 'Time Sheet', 'Time Sheets', 'time_sheets', kind='support', aliases=['time_sheets', 'timesheet']),
     'time_entry': ModelMeta('time_entry', 'apps.transactions.models.time_entry.TimeEntry', 'Time Entry', 'Time Entries', 'time_entries', kind='support', aliases=['time_entries', 'timeentry']),
     'quote': ModelMeta('quote', 'apps.transactions.models.Quote', 'Quote', 'Quotes', 'quotes', kind='header', aliases=['quotes', 'quote']),
     'quote_line': ModelMeta('quote_line', 'apps.transactions.models.QuoteLine', 'Quote Line', 'Quote Lines', 'quote-lines', kind='line', aliases=['quote_lines', 'quoteline']),

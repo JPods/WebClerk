@@ -5,37 +5,39 @@ from django.db import models
 
 from common.models import BaseModel
 
-#: purpose: hours already worked, or hours forecast for a day to come.
-ACTUAL, PLANNED = 'actual', 'planned'
-PURPOSES = (ACTUAL, PLANNED)
+#: purpose: hours worked. Hours forecast stay on the time sheet and never become entries.
+ACTUAL = 'actual'
+PURPOSES = (ACTUAL,)
 #: status: open until an invoice line bills it, then locked.
 OPEN, BILLED = 'open', 'billed'
 
 
 class TimeEntry(BaseModel):
-    """Hours for one person, one day, one piece of work.
+    """Hours one person worked on one day on one piece of work.
 
-    The week sheet a person fills in is made of these: a row is the work (an order's task
-    line, or a project with no order: PTO, training), a column is a day, the cell is one
-    TimeEntry. ``purpose`` says whether the hours were worked (actual) or are forecast
-    (planned); a planned entry is the guess shown on its day until the person confirms it
-    with an actual one.
+    An entry is what an order and an invoice draw on. It is written when a time sheet is
+    approved (``time_sheet`` names the sheet; see time_sheet.py), or made directly, as a clock
+    on an action does. It is its own record so that it is audited and billed once:
+    ``invoice_line`` names the invoice line that billed it, and from then on it is locked
+    (``status`` billed).
 
-    It is its own record, not a list inside an action's config, so that it can be audited
-    and billed once: ``invoice_line`` names the invoice line that billed it, and from then on
-    the entry is locked (``status`` billed).
+    ``dt_begin`` is the day: 00:01 of it in the company's time for an entry written from a
+    sheet, or the moment work began where that is known. UTC epoch ms.
 
-    ``rate`` is copied onto the entry when it is made, so a later change of a person's rate
-    does not reprice hours already worked. ``amount`` is hours x rate, written by the server.
+    ``rate`` is copied onto the entry when it is made, so a later change of rate does not
+    reprice hours already worked. ``amount`` is hours x rate, written by the server.
     """
 
     contact = models.ForeignKey(
         'core.Contact', on_delete=models.PROTECT, related_name='time_entries',
         help_text="Who worked, or will work, the hours")
-    work_date = models.DateField(
+    dt_begin = models.BigIntegerField(
         db_index=True,
-        help_text="The calendar day of the work, as the person who worked it names it. A day, "
-                  "not a moment: it does not shift with the reader's time zone")
+        help_text="The day of the work: 00:01 of it in the company's time, or when work began. "
+                  "UTC epoch ms")
+    time_sheet = models.ForeignKey(
+        'transactions.TimeSheet', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='entries', help_text="The approved time sheet that wrote this entry")
     hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0'),
                                 help_text="Hours on that day")
     rate = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'),
@@ -57,7 +59,7 @@ class TimeEntry(BaseModel):
     notes = models.TextField(blank=True, default='', help_text="What was done")
 
     class Meta:
-        indexes = [models.Index(fields=['contact', 'work_date'], name='idx_time_person_day')]
+        indexes = [models.Index(fields=['contact', 'dt_begin'], name='idx_time_person_day')]
 
     def __str__(self):
-        return f"{self.work_date} {self.hours}h"
+        return f"{self.dt_begin} {self.hours}h"

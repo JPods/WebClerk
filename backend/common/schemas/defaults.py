@@ -108,6 +108,7 @@ _APP_SCHEMA_MAP = {
     'cash':                       'apps.transactions.models.cash_pydantic',
     'project':                       'apps.transactions.models.project_pydantic',
     'time_entry':                    'apps.transactions.models.time_entry_pydantic',
+    'time_sheet':                    'apps.transactions.models.time_sheet_pydantic',
     'quote':                      'apps.transactions.models.quote_pydantic',
     'quote_line':                 'apps.transactions.models.quote_line_pydantic',
     'purchase':                      'apps.transactions.models.purchase_pydantic',
@@ -128,7 +129,7 @@ _APP_SCHEMA_MAP = {
 #: the models whose own schema is now used. 28 others in _APP_SCHEMA_MAP are still checked
 #: against the base only (the transaction lines, gl_account, bill_of_material and more); turning
 #: theirs on changes what their saves accept, so each is a decision, not a quiet fix.
-_DOOR_KEYS = {'questionanswer': 'question_answer'}
+_DOOR_KEYS = {'questionanswer': 'question_answer', 'timesheet': 'time_sheet', 'timeentry': 'time_entry'}
 
 
 def _schema_key(model_key: str) -> str:

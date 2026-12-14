@@ -1,65 +1,99 @@
 import { describe, expect, it } from "vitest";
-import { addDays, cellFor, changeFor, rowsFor, showHours, totals, weekDays, weekStart, type TimeEntry } from "./weekSheet";
+import {
+  addDays, billedCells, cellFor, fullLine, isEmptyRow, linesOf, showHours, totals, typedInto, weekDays, weekQuery,
+  weekStart, withRow, withoutRow, type TimeSheet,
+} from "./weekSheet";
 
+const MONDAY = "2026-12-14";
 const TODAY = "2026-12-16";                       // a Wednesday
-const line = { order_line: 7, project_id: 3 };
-const pto = { project_id: 9 };
-const e = (id: number, day: string, hours: number, extra: Partial<TimeEntry> = {}): TimeEntry =>
-  ({ id, work_date: day, hours, purpose: "actual", order_line: 7, project_id: 3, ...extra });
+const days = weekDays(MONDAY);
+const task = fullLine({ order_line: 7, hours: [2, 3.5], planned: [null, 4, 4, null, 6] });
+const pto = fullLine({ project_id: 9, hours: [8] });
 
 describe("the week sheet", () => {
   it("runs Monday to Sunday, whatever day it is opened on", () => {
-    expect(weekStart(TODAY)).toBe("2026-12-14");
-    expect(weekStart("2026-12-20")).toBe("2026-12-14");          // Sunday belongs to the week before it ends
-    expect(weekDays("2026-12-14")).toEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]);
+    expect(weekStart(TODAY)).toBe(MONDAY);
+    expect(weekStart("2026-12-20")).toBe(MONDAY);
+    expect(days).toEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]);
     expect(addDays("2026-12-28", 7)).toBe("2027-01-04");
   });
 
-  it("keeps rows where they are: pinned ones in the order pinned, then other work with hours", () => {
-    const other = e(2, "2026-12-15", 8, { order_line: null, project_id: 9 });
-    const rows = rowsFor([other, e(1, "2026-12-14", 2)], [{ order_line: 12 }, line]);
-    expect(rows.map((r) => r.order_line ?? `p${r.project_id}`)).toEqual([12, 7, "p9"]);
-    // the server answering in another order moves nothing
-    expect(rowsFor([e(1, "2026-12-14", 2), other], [{ order_line: 12 }, line])).toEqual(rows);
-    expect(rowsFor([other, e(1, "2026-12-14", 2)], []).map((r) => r.order_line ?? `p${r.project_id}`)).toEqual([7, "p9"]);
+  it("names a week by noon on its Monday and finds its sheet within a day either side", () => {
+    const q = weekQuery(MONDAY);
+    const hour = 3600000;
+    expect(q.to - q.from).toBe(40 * hour);
+    // 00:01 Monday in New York, read in any zone, lies inside; the weeks before and after do not
+    const newYork = Date.UTC(2026, 11, 14, 5, 1);
+    for (const offset of [-12, -7, 0, 5.5, 11]) {
+      const noonThere = Date.UTC(2026, 11, 14, 12) - offset * hour;
+      expect(newYork).toBeGreaterThanOrEqual(noonThere - 26 * hour);
+      expect(newYork).toBeLessThanOrEqual(noonThere + 14 * hour);
+      expect(newYork - 168 * hour).toBeLessThan(noonThere - 26 * hour);
+      expect(newYork + 168 * hour).toBeGreaterThan(noonThere + 14 * hour);
+    }
+  });
+
+  it("gives every line seven positions, whatever was stored", () => {
+    const sheet = { id: 1, dt_begin: 0, config: { lines: [{ order_line: 7, hours: [1], planned: [], notes: [] }] } } as unknown as TimeSheet;
+    const [line] = linesOf(sheet);
+    expect(line.hours).toEqual([1, null, null, null, null, null, null]);
+    expect([line.planned.length, line.notes.length, line.is_billable]).toEqual([7, 7, true]);
+    expect(linesOf(null)).toEqual([]);
+  });
+
+  it("adds a row once, and takes one off", () => {
+    const lines = withRow([task], { project_id: 9 });
+    expect(lines.map((l) => l.order_line ?? `p${l.project_id}`)).toEqual([7, "p9"]);
+    expect(withRow(lines, { order_line: 7 })).toBe(lines);
+    expect(withoutRow(lines, 0).map((l) => l.project_id)).toEqual([9]);
+    expect([isEmptyRow(lines[1]), isEmptyRow(task)]).toEqual([true, false]);
   });
 
   it("shows what was worked on a day behind, and the plan on a day to come", () => {
-    const entries = [e(1, "2026-12-15", 3), e(2, "2026-12-15", 4, { purpose: "planned" }), e(3, "2026-12-18", 6, { purpose: "planned" })];
-    expect(cellFor(entries, line, "2026-12-15", TODAY)).toMatchObject({ hours: 3, purpose: "actual", isGuess: false });
-    expect(cellFor(entries, line, "2026-12-18", TODAY)).toMatchObject({ hours: 6, purpose: "planned", isGuess: false });
+    expect(cellFor(task, 1, days[1], TODAY)).toEqual({ hours: 3.5, into: "hours", isGuess: false });
+    expect(cellFor(task, 4, days[4], TODAY)).toEqual({ hours: 6, into: "planned", isGuess: false });
+    expect(cellFor(task, 5, days[5], TODAY)).toEqual({ hours: 0, into: "planned", isGuess: false });
   });
 
   it("offers the plan as a guess on a day that has arrived with nothing entered", () => {
-    const cell = cellFor([e(2, TODAY, 4, { purpose: "planned" })], line, TODAY, TODAY);
-    expect(cell).toMatchObject({ hours: 4, isGuess: true, purpose: "actual" });
-    expect(cell.entry).toBeUndefined();                             // confirming it makes the actual entry
-    expect(changeFor(cell, line, TODAY, "4")).toEqual({ kind: "create", values: { work_date: TODAY, hours: 4, purpose: "actual", order_line: 7 } });
+    const cell = cellFor(task, 2, days[2], TODAY);
+    expect(cell).toEqual({ hours: 4, into: "hours", isGuess: true });
+    const confirmed = typedInto([task], 0, 2, cell, "4")!;           // confirming writes it as worked
+    expect(confirmed[0].hours[2]).toBe(4);
+    expect(confirmed[0].planned[2]).toBe(4);
   });
 
-  it("locks hours an invoice has billed", () => {
-    const cell = cellFor([e(1, "2026-12-14", 2, { status: "billed" })], line, "2026-12-14", TODAY);
-    expect(cell.locked).toBe(true);
-    expect(changeFor(cell, line, "2026-12-14", "5")).toEqual({ kind: "none" });
-  });
-
-  it("turns what is typed into one change", () => {
-    const empty = cellFor([], pto, "2026-12-17", TODAY);
-    expect(changeFor(empty, pto, "2026-12-17", "8")).toEqual({ kind: "create", values: { work_date: "2026-12-17", hours: 8, purpose: "planned", project_id: 9 } });
-    expect(changeFor(empty, pto, "2026-12-17", "")).toEqual({ kind: "none" });
-    const filled = cellFor([e(1, "2026-12-14", 2)], line, "2026-12-14", TODAY);
-    expect(changeFor(filled, line, "2026-12-14", "2.5")).toEqual({ kind: "update", id: 1, hours: 2.5 });
-    expect(changeFor(filled, line, "2026-12-14", "2")).toEqual({ kind: "none" });
-    expect(changeFor(filled, line, "2026-12-14", "")).toEqual({ kind: "delete", id: 1 });
-    for (const bad of ["25", "-1", "abc"]) expect(changeFor(filled, line, "2026-12-14", bad)).toEqual({ kind: "none" });
+  it("puts what is typed into the right array, and changes nothing otherwise", () => {
+    const lines = [task, pto];
+    const past = cellFor(task, 0, days[0], TODAY);
+    expect(typedInto(lines, 0, 0, past, "2.5")![0].hours[0]).toBe(2.5);
+    expect(typedInto(lines, 0, 0, past, "2")).toBeNull();            // the same value
+    expect(typedInto(lines, 0, 0, past, "")![0].hours[0]).toBeNull();
+    const future = cellFor(pto, 4, days[4], TODAY);
+    const planned = typedInto(lines, 1, 4, future, "8")!;
+    expect([planned[1].planned[4], planned[1].hours[4]]).toEqual([8, null]);
+    expect(planned[0]).toBe(task);                                    // other rows untouched
+    expect(typedInto(lines, 1, 4, future, "")).toBeNull();           // empty stays empty
+    for (const bad of ["25", "-1", "abc"]) expect(typedInto(lines, 0, 0, past, bad)).toBeNull();
+    expect(typedInto(lines, 0, 0, past, "5", true)).toBeNull();      // billed
   });
 
   it("adds up rows, days and the week from what the cells show", () => {
-    const entries = [e(1, "2026-12-14", 2), e(2, "2026-12-15", 3.5), e(3, "2026-12-14", 8, { order_line: null, project_id: 9 }), e(4, "2026-12-18", 6, { purpose: "planned" })];
-    const t = totals(entries, [line, pto], weekDays("2026-12-14"), TODAY);
-    expect(t.byRow).toEqual([11.5, 8]);
-    expect(t.byDay).toEqual([10, 3.5, 0, 0, 6, 0, 0]);
-    expect(t.week).toBe(19.5);
+    const t = totals([task, pto], days, TODAY);
+    expect(t.byRow).toEqual([15.5, 8]);                               // 2 + 3.5 + 4 (guess) + 6 (planned)
+    expect(t.byDay).toEqual([10, 3.5, 4, 0, 6, 0, 0]);
+    expect(t.week).toBe(23.5);
+  });
+
+  it("knows which cells an invoice has billed", () => {
+    const begin = Date.UTC(2026, 11, 14, 5, 1);
+    const sheet = { id: 1, dt_begin: begin } as TimeSheet;
+    const billed = billedCells(sheet, [
+      { dt_begin: begin, order_line: 7, project_id: 3, status: "billed" },
+      { dt_begin: begin + 2 * 86400000 + 3600000, project_id: 9, status: "billed" },   // a clock change in the week
+      { dt_begin: begin + 86400000, order_line: 7, status: "open" },
+    ]);
+    expect([...billed].sort()).toEqual(["line:7|0", "project:9|2"]);
   });
 
   it("writes hours as a person does", () => {
