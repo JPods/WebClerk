@@ -251,3 +251,91 @@ def test_the_nightly_digest_writes_each_import_outside_the_database(client, djan
     assert result['imports'] == 1
     line = _json.loads((tmp_path / 'imports' / 'digest' / f'{day}.jsonl').read_text().splitlines()[0])
     assert line['bundle'] == b.pk and set(line['approvals']) == {'alice', 'athena'}
+
+
+# ── pointers between rows, by uuid (Bill, 2026-12-13) ─────────────────
+
+def _door_row(row):
+    from apps.sync.services.bundle_import import _row_for_door
+    return _row_for_door(row)
+
+
+def test_a_row_points_at_an_earlier_row_of_the_same_bundle(client, django_user_model):
+    """Converted data arrives related: a customer, its project, the project's action and a
+    sub-project, none of which has an id until it is saved."""
+    from apps.core.models import Action
+    from apps.transactions.models.project import Project
+    from apps.orgs.models import OrgBase
+    cust, proj, sub, act = (str(uuid.uuid4()) for _ in range(4))
+    b = _bundle([
+        {'model_name': 'customer', 'uuid': cust, 'company': 'Pointed At Co'},
+        {'model_name': 'project', 'uuid': proj, 'name': 'Converted project', '_points_to': {'customer': cust}},
+        {'model_name': 'project', 'uuid': sub, 'name': 'Week 1', '_points_to': {'parent': proj}},
+        {'model_name': 'action', 'uuid': act, 'action': 'Detail weekly tasks', '_points_to': {'project': sub}},
+    ])
+    _client(client, django_user_model, 'boss21@wc.test', is_superuser=True, role='admin')
+    status, result, body = _cmd(client, b, 'preview')
+    assert status == 200 and result['summary']['refused'] == 0, body
+    assert not Project.objects.filter(uuid__in=[proj, sub]).exists(), 'the pre-import keeps nothing'
+    _approve_both(client, django_user_model, b)
+    client.logout()
+    _client(client, django_user_model, 'boss22@wc.test', is_superuser=True, role='admin')
+    status, result, body = _cmd(client, b, 'import')
+    assert status == 200 and result['created'] == 4, body
+    customer = OrgBase.objects.get(uuid=cust)
+    project, week = Project.objects.get(uuid=proj), Project.objects.get(uuid=sub)
+    assert [l['id'] for l in project.refs['links']['customer']] == [customer.pk]
+    assert week.parent_id == project.pk
+    assert Action.objects.get(uuid=act).project_id == week.pk
+    customer.refresh_from_db()
+    assert project.pk in [l['id'] for l in customer.refs['links']['project']], 'the link is two-sided'
+
+
+def test_a_pointer_names_a_record_already_here():
+    from apps.orgs.models import OrgBase
+    buyer = OrgBase.objects.create(company='Already Here', org_type='customer', is_active=True)
+    row = _door_row({'model_name': 'order', 'uuid': str(uuid.uuid4()), '_points_to': {'customer': str(buyer.uuid)}})
+    assert row['customer_id'] == buyer.pk and '_points_to' not in row
+
+
+def test_a_row_before_what_it_points_to_is_refused(client, django_user_model):
+    cust, proj = str(uuid.uuid4()), str(uuid.uuid4())
+    b = _bundle([
+        {'model_name': 'project', 'uuid': proj, 'name': 'Too early', '_points_to': {'customer': cust}},
+        {'model_name': 'customer', 'uuid': cust, 'company': 'Comes Second'},
+    ])
+    _client(client, django_user_model, 'boss23@wc.test', is_superuser=True, role='admin')
+    status, result, body = _cmd(client, b, 'preview')
+    assert status == 200 and result['summary']['refused'] == 1, body
+    refused = result['rows'][0]
+    assert refused['code'] == 'pointer_not_found' and 'bundle order' in refused['reason']
+
+
+def test_a_pointer_that_names_nothing_is_refused():
+    target = str(uuid.uuid4())
+    from apps.core.services.door import Refused
+    with pytest.raises(Refused, match='has no pointer field'):
+        _door_row({'model_name': 'project', 'uuid': str(uuid.uuid4()), '_points_to': {'nonsense': target}})
+
+
+def test_pointers_are_checked_when_the_bundle_is_read(client, django_user_model):
+    b = _bundle([{'model_name': 'project', 'uuid': str(uuid.uuid4()), 'name': 'x', '_points_to': {'customer': 'nope'}}])
+    _client(client, django_user_model, 'boss24@wc.test', is_superuser=True, role='admin')
+    status, _, body = _cmd(client, b, 'preview')
+    assert status == 400 and 'is not a uuid' in body['message']
+
+
+def test_the_pre_import_of_an_order_leaves_no_work_behind(client, django_user_model):
+    """An order that previews cleanly marks its links and totals for later; that work is done
+    inside the rollback, not after it (it answered 500: Order matching query does not exist)."""
+    from apps.transactions.models import Order
+    cust, order = str(uuid.uuid4()), str(uuid.uuid4())
+    b = _bundle([
+        {'model_name': 'customer', 'uuid': cust, 'company': 'Contract Client'},
+        {'model_name': 'order', 'uuid': order, '_points_to': {'customer': cust},
+         'lines': [{'uuid': str(uuid.uuid4()), 'quantity': {'active': 1}, 'price': {'unit': 500.0}}]},
+    ])
+    _client(client, django_user_model, 'boss25@wc.test', is_superuser=True, role='admin')
+    status, result, body = _cmd(client, b, 'preview')
+    assert status == 200 and result['summary'] == dict(result['summary'], new=2, refused=0), body
+    assert not Order.objects.filter(uuid=order).exists()

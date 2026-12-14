@@ -14,6 +14,14 @@ uuid) so the person cleans the data up first.
 A row exported from WebClerk carries the version its record had then. If that record has
 changed since, the row is not applied over the change (readme 103: the base moved): the
 pre-import names it, and Alice's approval and the import refuse until a person settles it.
+
+A row may point at another record by its uuid (Bill, 2026-12-13: converted data arrives related,
+and a new record has no id until it is saved): ``"_points_to": {"customer": "<uuid>"}``. The
+name is a pointer field of the row's model (``customer``, ``project``, ``parent``) or, where the
+model has no such field, the model the row links to in ``refs.links``. The uuid is looked up when
+the row is applied, so it may name a record already here or an earlier row of the same bundle; a
+row that comes before what it points to is refused. ``_points_to`` is a signal of this route, not
+a field: the door never sees it.
 """
 from __future__ import annotations
 
@@ -40,6 +48,8 @@ LOOK_ALIKE_FIELDS = {
     'email': ('email',), 'phone': ('number',), 'warehouse': ('code', 'name'),
 }
 AGENTS = {'alice': 'ALICE_WC_EMAIL', 'athena': 'ATHENA_WC_EMAIL'}
+#: A row's pointers to other records, by uuid (see the module docstring).
+POINTERS = '_points_to'
 
 
 def _now() -> str:
@@ -64,6 +74,18 @@ def _records(bundle) -> List[Dict[str, Any]]:
             _uuid.UUID(str(row['uuid']))
         except ValueError:
             raise Refused(400, 'bad_uuid', f'Row {i}: "{row["uuid"]}" is not a uuid.', {'row': i})
+        points = row.get(POINTERS)
+        if points is None:
+            continue
+        if not isinstance(points, dict):
+            raise Refused(400, 'bad_pointers', f'Row {i}: {POINTERS} is a map of name to uuid, '
+                          f'such as {{"customer": "<uuid>"}}.', {'row': i})
+        for name, target in points.items():
+            try:
+                _uuid.UUID(str(target))
+            except ValueError:
+                raise Refused(400, 'bad_uuid', f'Row {i}: {POINTERS}.{name} "{target}" is not a uuid.',
+                              {'row': i})
     return rows
 
 
@@ -111,7 +133,54 @@ def _row_for_door(row: Dict[str, Any]) -> Dict[str, Any]:
     them (Bill, 2026-09-28), and an imported record is created, modified and journalized here,
     by its own events. The bundle keeps the source's stamps."""
     from apps.core.services.dt_fields import SYSTEM_DT_FIELDS
-    return {k: v for k, v in row.items() if k not in ('id', 'version') and k not in SYSTEM_DT_FIELDS}
+    out = {k: v for k, v in row.items()
+           if k not in ('id', 'version', POINTERS) and k not in SYSTEM_DT_FIELDS}
+    for name, target in (row.get(POINTERS) or {}).items():
+        _point(out, row['model_name'], name, target)
+    return out
+
+
+def _point(out: Dict[str, Any], model_name: str, name: str, target) -> None:
+    """Put one pointer on the row as the door takes it: the id of the record carrying that uuid,
+    in the model's own pointer field (a foreign key, or a plain ``<model>_id`` column), or in
+    refs.links where the model has no such field."""
+    from apps.core.services.door import resolve_model
+    model_cls, _, _ = resolve_model(model_name)
+    field = next((f for f in model_cls._meta.concrete_fields
+                  if f.is_relation and name in (f.name, f.attname)), None)
+    try:
+        named_cls, link_key, _ = resolve_model(name)
+    except Refused:
+        named_cls = None
+    names = {f.name for f in model_cls._meta.concrete_fields}
+    if field is not None:
+        target_cls, key = field.related_model, field.attname
+    elif named_cls is not None and f'{name}_id' in names:
+        # A plain id column named for its model (action.project_id): a pointer all the same.
+        field, target_cls, key = True, named_cls, f'{name}_id'
+    else:
+        target_cls = named_cls
+        has_refs = 'refs' in names
+        if target_cls is None or not has_refs:
+            raise Refused(400, 'pointer_unknown', f'{POINTERS}.{name}: {model_name} has no pointer field '
+                          f'"{name}", and "{name}" is not a model it can link to.', {'pointer': name})
+    if not any(f.name == 'uuid' for f in target_cls._meta.concrete_fields):
+        raise Refused(400, 'pointer_unknown', f'{POINTERS}.{name}: {target_cls.__name__} records carry '
+                      f'no uuid to point at.', {'pointer': name})
+    pk = target_cls.objects.filter(uuid=_uuid.UUID(str(target))).values_list('pk', flat=True).first()
+    if pk is None:
+        raise Refused(400, 'pointer_not_found', f'{POINTERS}.{name}: no {target_cls.__name__} carries uuid '
+                      f'{target}. A row is applied in bundle order: what it points to comes before it, '
+                      f'or is already here.', {'pointer': name, 'uuid': str(target)})
+    if field is not None:
+        out[key] = pk
+        return
+    refs = dict(out.get('refs') or {})
+    links = dict(refs.get('links') or {})
+    rows = [r for r in (links.get(link_key) or []) if not (isinstance(r, dict) and r.get('id') == pk)]
+    links[link_key] = rows + [{'id': pk}]
+    refs['links'] = links
+    out['refs'] = refs
 
 
 def _look_alikes(model_key: str, row: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -160,6 +229,7 @@ def preview(ctx) -> Dict[str, Any]:
     """Alice's pre-import: every row through the real door, then all of it rolled back."""
     from apps.core.models.pending import Pending
     from apps.core.services.door import resolve_model
+    from apps.core.services import unit_of_work
     from apps.core.services.save import save_record
     _require_superuser(ctx.actor)
     bundle = ctx.obj
@@ -188,6 +258,10 @@ def preview(ctx) -> Dict[str, Any]:
             try:
                 with transaction.atomic():
                     result = save_record(ctx.actor, _row_for_door(row))
+                    # What the row's save marked for later (a document's links and totals) is
+                    # done here, inside what is rolled back: left marked, it ran after the
+                    # rollback, against a record that was no longer there.
+                    unit_of_work.flush()
                 if known:                       # a new row's previewed id is not the id it will get
                     entry['id'] = result.obj_id
                 if result.messages:
