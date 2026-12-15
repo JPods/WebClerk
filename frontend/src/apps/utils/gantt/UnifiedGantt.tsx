@@ -315,6 +315,17 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
     customTaskOrder: autoSortByDate ? undefined : customTaskOrder,
   });
 
+  // What the chart is of: each selected project whose parent is not also selected.
+  const chartTitle = useMemo(() => {
+    const picked = new Set(selectedProjectIds.map(String));
+    const names = selectedProjectIds
+      .map((id) => projects.find((p) => String(p.id) === String(id)))
+      .filter((p) => p && !(p.parent_id != null && picked.has(String(p.parent_id))))
+      .map((p) => p!.name || p!.intent || `Project ${p!.id}`);
+    if (names.length) return names.join(', ');
+    return projectId ? (projectRecord?.name || '') : '';
+  }, [selectedProjectIds, projects, projectId, projectRecord]);
+
   // Filtered projects for the dropdown
   const filteredDropdownProjects = useMemo(() => {
     // Filter: gantt weight > 0 (or no weight = show). Search overrides weight filter.
@@ -2184,6 +2195,16 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
 
             {/* Separator */}
             {showSelector && <span style={{ color: 'var(--db-border)' }}>|</span>}
+
+            {/* The name of what is charted: the top-level projects selected */}
+            {chartTitle && (
+              <span
+                data-wc="gantt-title"
+                className="truncate text-sm font-semibold"
+                style={{ color: 'var(--db-text)', maxWidth: '40%' }}
+                title={chartTitle}
+              >{chartTitle}</span>
+            )}
 
             {/* Task count */}
             <span className="text-[11px]" style={{ color: 'var(--db-text-muted)' }}>
