@@ -3,10 +3,34 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+OLD = ('time-billing', 'time-capture')
+NEW = {'value': 'time-tracking', 'label': 'Time tracking — hours on the time sheet; price 0 is administrative'}
+
+
+def one_purpose(apps, schema_editor):
+    """Time items have one purpose, time-tracking (Bill, 2026-12-14). Whether the time is billed
+    is the item's price. The item purpose list follows."""
+    apps.get_model('products', 'Item').objects.filter(purpose__in=OLD).update(purpose=NEW['value'])
+    Setting = apps.get_model('core', 'Setting')
+    for setting in Setting.objects.filter(purpose='wc:model', parent_model='item'):
+        config = setting.config if isinstance(setting.config, dict) else {}
+        changed = False
+        for key in ('selectlists', 'select_lists'):
+            options = (config.get(key) or {}).get('purpose') if isinstance(config.get(key), dict) else None
+            if not isinstance(options, list):
+                continue
+            kept = [o for o in options if (o.get('value') if isinstance(o, dict) else o) not in OLD + (NEW['value'],)]
+            config[key]['purpose'] = kept + [dict(NEW)]
+            changed = True
+        if changed:
+            setting.config = config
+            setting.save(update_fields=['config'])
+
 
 class Migration(migrations.Migration):
 
     dependencies = [
+        ('core', '__latest__'),
         ('products', '0030_serial_site_geo_access_leaves'),
         ('transactions', '0064_time_sheet_and_entry'),
     ]
@@ -17,4 +41,5 @@ class Migration(migrations.Migration):
             name='item',
             field=models.ForeignKey(blank=True, help_text='The time item: what kind of time this is (PTO, training, a billing rate)', null=True, on_delete=django.db.models.deletion.PROTECT, related_name='time_entries', to='products.item'),
         ),
+        migrations.RunPython(one_purpose, migrations.RunPython.noop),
     ]

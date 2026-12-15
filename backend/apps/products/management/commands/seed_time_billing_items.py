@@ -1,4 +1,4 @@
-"""Seed service items with purpose='time_billing' for the billing rate select list.
+"""Seed service items with purpose='time-tracking' for the billing rate select list.
 
 These items represent billable service types that populate the rate picker
 in action.config.billable. Each item carries its rate in price.base,
@@ -56,8 +56,8 @@ TIME_BILLING_ITEMS = [
      250.00, "EA", "emergency", "call_out", "4140-emergency"),
 ]
 
-# ── Time capture items: time every company records and never bills (Bill, 2026-12-14) ──
-# The week sheet shows one row for each. Same tuple; the rate is 0.
+# ── Administrative time: recorded and costed, never billed (Bill, 2026-12-14) ──
+# Same purpose and tuple as the billing items; the rate is 0, which is what makes them administrative.
 
 TIME_CAPTURE_ITEMS = [
     ("SVC-HOLIDAY", "Holiday", "Company holiday", 0, "HR", "time_capture", "holiday", ""),
@@ -67,18 +67,18 @@ TIME_CAPTURE_ITEMS = [
     ("SVC-ADMIN", "Admin", "Administration and internal meetings", 0, "HR", "time_capture", "admin", ""),
 ]
 
-PURPOSES = (("time-billing", "Time billing — a rate billed to a customer"),
-            ("time-capture", "Time capture — time recorded, never billed"))
+PURPOSE = "time-tracking"
+PURPOSE_LABEL = "Time tracking — hours on the time sheet; price 0 is administrative"
 
 
 class Command(BaseCommand):
-    help = "Seed service items with purpose='time_billing' for the billing rate select list on actions."
+    help = "Seed service items with purpose='time-tracking' for the billing rate select list on actions."
 
     def add_arguments(self, parser):
         parser.add_argument('--force', action='store_true',
                             help='Overwrite existing time_billing items')
         parser.add_argument('--capture-only', action='store_true',
-                            help='Only the time-capture items (Holiday, PTO, Training, Promo, Admin). '
+                            help='Only the administrative items (Holiday, PTO, Training, Promo, Admin). '
                                  'The billing items name revenue accounts the chart must already hold.')
 
     def handle(self, *args, **options):
@@ -87,20 +87,19 @@ class Command(BaseCommand):
         updated_count = 0
 
         from apps.core.services import select_lists
-        for value, label in PURPOSES:           # the item purpose list names both kinds
-            select_lists.add_value('item', 'purpose', value, label=label)
+        select_lists.add_value('item', 'purpose', PURPOSE, label=PURPOSE_LABEL)
 
-        rows = [(row, "time-capture") for row in TIME_CAPTURE_ITEMS]
+        rows = list(TIME_CAPTURE_ITEMS)
         if not options['capture_only']:
-            rows = [(row, "time-billing") for row in TIME_BILLING_ITEMS] + rows
+            rows = TIME_BILLING_ITEMS + rows
         with transaction.atomic():
-            for (sku, name, desc, rate, uom, skill, activity, gl_rev), purpose in rows:
+            for sku, name, desc, rate, uom, skill, activity, gl_rev in rows:
                 defaults = {
                     "name": name,
                     "description": desc,
                     "kind": Item.KIND_SERVICE,
                     "uom": uom,
-                    "purpose": purpose,
+                    "purpose": PURPOSE,
                     "price": {
                         "base": float(rate),
                         "msrp": float(rate),
@@ -115,7 +114,7 @@ class Command(BaseCommand):
                     "flags": {
                         "not_tracked": True,
                         "back_order_allowed": False,
-                        "discountable": purpose == "time-billing",
+                        "discountable": bool(rate),
                         "linked": False,
                         "pacing": False,
                         "print_suppressed": False,

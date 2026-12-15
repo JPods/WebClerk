@@ -113,7 +113,7 @@ export const withRow = (lines: SheetLine[], work: WorkKey): SheetLine[] =>
     : [...lines, fullLine(work.order_line ? { order_line: work.order_line } : { project_id: work.project_id, item_id: work.item_id })];
 
 /** The lines, then an empty row for each standing piece of work the sheet does not hold yet:
- * the company's time-capture items and its master projects. A standing row is only shown;
+ * the time items the person keeps on their sheet. A standing row is only shown;
  * it joins the sheet when hours are typed into it. */
 export const withStanding = (lines: SheetLine[], standing: WorkKey[]): SheetLine[] =>
   standing.reduce((all, work) => withRow(all, work), lines);

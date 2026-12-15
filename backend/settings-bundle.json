@@ -44712,8 +44712,8 @@
           ],
           "purpose": [
             {
-              "label": "time-billing",
-              "value": "time-billing"
+              "label": "Time tracking — hours on the time sheet; price 0 is administrative",
+              "value": "time-tracking"
             }
           ]
         },

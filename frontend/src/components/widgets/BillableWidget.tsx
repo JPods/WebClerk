@@ -65,7 +65,7 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
   const [items, setItems] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
 
-  // Load time-billing items (cached — rarely changes)
+  // Load the time items (cached — rarely changes)
   useEffect(() => {
     if (loaded) return;
     setLoaded(true);
@@ -101,7 +101,7 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
       onClick={(e) => e.stopPropagation()}
     >
       <label className="text-[10px] flex-shrink-0" style={{ color: 'var(--db-text-dim)' }}
-        title="A time-billing item: choosing one sets the rate, its unit and the description">item</label>
+        title="A time item: choosing one sets the rate, its unit and the description">item</label>
       <select
         className="text-xs rounded border px-1.5 py-0.5"
         style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text)', minWidth: 130 }}
@@ -189,7 +189,7 @@ const BillToSection: React.FC<BillToSectionProps> = ({ billable, patch, disabled
           disabled={disabled}
         />
       </div>
-      {/* what is billed: a time-billing item, its rate and description */}
+      {/* what is billed: a time item, its rate and description */}
       <RateSelect billable={billable} patch={patch} disabled={disabled} />
     </div>
   );

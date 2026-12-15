@@ -42460,8 +42460,8 @@
           ],
           "purpose": [
             {
-              "label": "time-billing",
-              "value": "time-billing"
+              "label": "Time tracking — hours on the time sheet; price 0 is administrative",
+              "value": "time-tracking"
             }
           ]
         },
@@ -164084,7 +164084,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -164327,7 +164327,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -164570,7 +164570,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -164810,7 +164810,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -165050,7 +165050,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -165290,7 +165290,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -165531,7 +165531,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -165637,7 +165637,7 @@
             "service",
             "svc-labor",
             "svclabor",
-            "time-billing",
+            "time-tracking",
             "timebilling"
           ],
           "variants": {
@@ -165774,7 +165774,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -166015,7 +166015,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -166257,7 +166257,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -166498,7 +166498,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -166740,7 +166740,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {
@@ -166981,7 +166981,7 @@
         "dt_approved": 0,
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "time-billing",
+        "purpose": "time-tracking",
         "status": null,
         "config": {
           "service": {

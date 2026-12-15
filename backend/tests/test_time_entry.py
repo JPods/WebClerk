@@ -263,8 +263,8 @@ def _item(name, purpose, rate=0):
                                purpose=purpose, uom='HR', price={'base': rate})
 
 
-def test_time_on_a_capture_item_is_recorded_and_never_billed(steve, task):
-    pto, senior = _item('PTO', 'time-capture'), _item('Senior', 'time-billing', 175)
+def test_time_on_an_item_with_no_price_is_recorded_and_never_billed(steve, task):
+    pto, senior = _item('PTO', 'time-tracking'), _item('Senior', 'time-tracking', 175)
     sheet = _sheet(steve, [{'item_id': pto.pk, 'is_billable': True, 'hours': [8]},
                            {'item_id': senior.pk, 'project_id': task['project'].pk, 'hours': [None, 2]}])
     assert [l['is_billable'] for l in sheet.config['lines']] == [False, True]
@@ -283,13 +283,12 @@ def test_time_on_a_capture_item_is_recorded_and_never_billed(steve, task):
     assert gone.value.code == 'sheet_item_not_found'
 
 
-def test_the_seed_makes_the_five_capture_items_and_lists_both_purposes():
+def test_the_seed_makes_the_five_administrative_items_and_lists_the_purpose():
     from django.core.management import call_command
     from apps.core.services import select_lists
     from apps.products.models import Item
     call_command('seed_model_definitions', model='item', verbosity=0)
     call_command('seed_time_billing_items', capture_only=True, verbosity=0)
-    assert set(Item.objects.filter(purpose='time-capture').values_list('ida', flat=True)) == \
+    assert set(Item.objects.filter(purpose='time-tracking').values_list('ida', flat=True)) == \
         {'SVC-HOLIDAY', 'SVC-PTO', 'SVC-TRAINING', 'SVC-PROMO', 'SVC-ADMIN'}
-    assert select_lists.unlisted('item', {'purpose': 'time-capture'}) == {}
-    assert select_lists.unlisted('item', {'purpose': 'time-billing'}) == {}
+    assert select_lists.unlisted('item', {'purpose': 'time-tracking'}) == {}

@@ -100,17 +100,17 @@ def _take_from_action(obj) -> None:
 
 
 def _take_from_item(obj) -> None:
-    """An entry on a time item: time-capture items (holiday, PTO, training) are never billed;
-    a time-billing item gives its rate when neither the entry nor its order line names one."""
+    """An entry on a time item: one with no price is administrative time (holiday, PTO,
+    training) and is never billed; a priced one gives its rate when neither the entry nor its
+    order line names one."""
     item = obj.item
     if item is None:
         return
-    from apps.transactions.services.time_sheet import TIME_CAPTURE
-    if item.purpose == TIME_CAPTURE:
+    from apps.transactions.services.time_sheet import unpriced
+    if unpriced(item):
         obj.is_billable = False
     elif not obj.rate:
-        base = (item.price or {}).get('base') if isinstance(item.price, dict) else None
-        obj.rate = Decimal(str(base or 0)).quantize(Decimal('0.01'))
+        obj.rate = Decimal(str(item.price['base'])).quantize(Decimal('0.01'))
 
 
 def _one_per_cell(obj) -> None:

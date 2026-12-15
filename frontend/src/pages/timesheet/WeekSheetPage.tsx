@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import apiClient from "@/api/axios";
 import { getRecord, getRecords, newRecord, recordPath, refusedFrom, saveRecord } from "@/api/wcapi";
 import { useAppSelector } from "@/store/hooks";
-import { getUI } from "@/utils/contactUI";
+import { getUI, setUI } from "@/utils/contactUI";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import {
   addDays, billedCells, cellFor, fromDay, isEmptyRow, linesOf, rowKey, showHours, toDay, totals, typedInto, weekDays,
@@ -52,7 +52,11 @@ const WeekSheetPage: React.FC = () => {
   const [billed, setBilled] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [named, setNamed] = useState<Record<number, Line>>({});
-  const [projects, setProjects] = useState<(Named & { master: boolean })[]>([]);
+  const [projects, setProjects] = useState<Named[]>([]);
+  // The time items this person keeps on their sheet (contact preference); null = all of them.
+  const [myItems, setMyItems] = useState<number[] | null>(() => getUI<number[] | null>("timesheet.items", null));
+  const [pickItem, setPickItem] = useState<number | "">("");
+  const [pickProject, setPickProject] = useState<number | "">("");
   const [timeItems, setTimeItems] = useState<Named[]>([]);
   const [onlyWorked, setOnlyWorked] = useState(false);
   const [orders, setOrders] = useState<Named[]>([]);
@@ -71,13 +75,13 @@ const WeekSheetPage: React.FC = () => {
       .then((res) => setPeople(results(res).map((c) => ({ id: Number(c.id), label: personName(c) }))))
       .catch(() => setPeople([]));
     getRecords("project", { is_active: true, limit: 500 })
-      .then((res) => setProjects(results(res).map((p) => ({ id: Number(p.id), label: p.name || `Project ${p.id}`, sub: p.ida,
-        // a master project: no parent, and still running
-        master: !(p.parent_id ?? p.parent) && ["active", "open"].includes(p.status) }))))
+      .then((res) => setProjects(results(res).map((p) => ({ id: Number(p.id), label: p.name || `Project ${p.id}`, sub: p.ida }))))
       .catch(() => setProjects([]));
-    // The company's time-capture items (holiday, PTO, training): a standing row each.
-    getRecords("item", { purpose: "time-capture", is_active: true, limit: 100 })
-      .then((res) => setTimeItems(results(res).map((i) => ({ id: Number(i.id), label: i.name || i.ida, sub: "not billed" }))
+    // The company's time items (purpose time-tracking): billed rates, and administrative time
+    // with no price (holiday, PTO, training).
+    getRecords("item", { purpose: "time-tracking", is_active: true, limit: 200 })
+      .then((res) => setTimeItems(results(res).map((i) => ({ id: Number(i.id), label: i.name || i.ida,
+        sub: Number(i.price?.base) ? `${i.ida} · ${Number(i.price.base)}/${String(i.uom || "hr").toLowerCase()}` : `${i.ida} · not billed` }))
         .sort((a, b) => a.id - b.id)))
       .catch(() => setTimeItems([]));
     getRecords("order", { status: "open", limit: 200 })
@@ -105,11 +109,12 @@ const WeekSheetPage: React.FC = () => {
   useEffect(() => { load(); }, [load]);
 
   const sheetLines = useMemo(() => linesOf(sheet), [sheet]);
-  // Standing rows: every time-capture item, then every master project (Bill, 2026-12-14).
-  const standing = useMemo<WorkKey[]>(() => [
-    ...timeItems.map((i) => ({ item_id: i.id })),
-    ...projects.filter((p) => p.master).map((p) => ({ project_id: p.id })),
-  ], [timeItems, projects]);
+  // Standing rows: the time items, all of them or the ones this person keeps (Bill, 2026-12-14).
+  const standing = useMemo<WorkKey[]>(() =>
+    timeItems.filter((i) => !myItems || myItems.includes(i.id)).map((i) => ({ item_id: i.id })),
+  [timeItems, myItems]);
+  const keepItems = (ids: number[] | null) => { setMyItems(ids); setUI("timesheet.items", ids); };
+  const dropItem = (id: number) => keepItems((myItems || timeItems.map((i) => i.id)).filter((x) => x !== id));
   const standingKeys = useMemo(() => new Set(standing.map(rowKey)), [standing]);
   const lines = useMemo(() => withStanding(sheetLines, standing), [sheetLines, standing]);
   const approved = sheet?.status === "approved";
@@ -209,7 +214,8 @@ const WeekSheetPage: React.FC = () => {
     const project = projects.find((p) => p.id === row.project_id);
     if (row.item_id) {
       const item = timeItems.find((i) => i.id === row.item_id);
-      return { id: row.item_id, label: item?.label || `Item ${row.item_id}`, sub: project?.label || item?.sub || "time item" };
+      return { id: row.item_id, label: item?.label || `Item ${row.item_id}`,
+        sub: project ? `on ${project.label}` : item?.sub || "time item" };
     }
     return { id: row.project_id || 0, label: project?.label || `Project ${row.project_id}`, sub: "project" };
   };
@@ -317,6 +323,10 @@ const WeekSheetPage: React.FC = () => {
                   })}
                   <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{showHours(sums.byRow[ri]) || "0"}</td>
                   <td style={td}>
+                    {!onSheet(ri) && row.item_id && (
+                      <button style={{ ...button, padding: "0 6px" }} title="Take this item off my rows (it stays in the list below)"
+                        onClick={() => dropItem(row.item_id as number)}>–</button>
+                    )}
                     {onSheet(ri) && !standingKeys.has(rowKey(row)) && isEmptyRow(row) && <button style={{ ...button, padding: "0 6px" }} title="Take this row off the sheet" onClick={() => removeRow(ri)}>×</button>}
                   </td>
                 </tr>
@@ -352,10 +362,24 @@ const WeekSheetPage: React.FC = () => {
             </select>
           )}
           <span style={{ color: "var(--db-text-muted)" }}>or</span>
-          <select aria-label="Project" style={select} value="" onChange={(e) => { if (e.target.value) addRow({ project_id: Number(e.target.value) }); }}>
-            <option value="">a project with no order…</option>
+          <select aria-label="Time item" style={select} value={pickItem} onChange={(e) => setPickItem(e.target.value ? Number(e.target.value) : "")}>
+            <option value="">a time item…</option>
+            {timeItems.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+          </select>
+          <span style={{ color: "var(--db-text-muted)" }}>on</span>
+          <select aria-label="Project" style={select} value={pickProject} onChange={(e) => setPickProject(e.target.value ? Number(e.target.value) : "")}>
+            <option value="">no project</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
+          <button style={button} disabled={busy || pickItem === ""} onClick={() => {
+            if (pickItem === "") return;
+            if (pickProject === "" && myItems && !myItems.includes(pickItem)) keepItems([...myItems, pickItem]);
+            else addRow({ item_id: pickItem, project_id: pickProject === "" ? null : pickProject });
+            setPickItem(""); setPickProject("");
+          }}>Add</button>
+          {myItems && (
+            <button style={button} onClick={() => keepItems(null)} title="Show a row for every time item again">All time items</button>
+          )}
         </div>
       </div>
     </div>

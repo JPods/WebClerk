@@ -21,8 +21,9 @@ from apps.core.services.door import Refused
 
 DAYS = 7
 WORK = ('order_line', 'project_id', 'action_id', 'item_id')
-#: Items of this purpose are time that is captured and never billed: holiday, PTO, training.
-TIME_CAPTURE = 'time-capture'
+#: The purpose of every time item. One with no price is administrative time (holiday, PTO,
+#: training): recorded, costed, never billed.
+TIME_TRACKING = 'time-tracking'
 
 
 def company_zone():
@@ -103,23 +104,29 @@ def tidy_lines(lines) -> List[dict]:
                     'hours': [_hours(v, f'Line {n}') for v in _week(line.get('hours'), f'Line {n}', None)],
                     'planned': [_hours(v, f'Line {n}') for v in _week(line.get('planned'), f'Line {n}', None)],
                     'notes': [str(v or '') for v in _week(line.get('notes'), f'Line {n}', '')]})
-    captured = _captured_items(line['item_id'] for line in out)
+    unpriced = _unpriced_items(line['item_id'] for line in out)
     for line in out:
-        if line['item_id'] in captured:
+        if line['item_id'] in unpriced:
             line['is_billable'] = False            # holiday, PTO, training: never billed
     return out
 
 
-def _captured_items(ids) -> set:
+def unpriced(item) -> bool:
+    """True for a time item with no price: administrative time."""
+    price = item.price if isinstance(item.price, dict) else {}
+    return not float(price.get('base') or 0)
+
+
+def _unpriced_items(ids) -> set:
     ids = {i for i in ids if i}
     if not ids:
         return set()
     from apps.products.models import Item
-    found = dict(Item.objects.filter(pk__in=ids).values_list('pk', 'purpose'))
+    found = {item.pk: item for item in Item.objects.filter(pk__in=ids)}
     missing = ids - set(found)
     if missing:
         raise Refused(400, 'sheet_item_not_found', f'There is no item {sorted(missing)[0]}.', {'items': sorted(missing)})
-    return {pk for pk, purpose in found.items() if purpose == TIME_CAPTURE}
+    return {pk for pk, item in found.items() if unpriced(item)}
 
 
 class TimeSheetBehaviour(ModelBehaviour):
