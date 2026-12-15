@@ -206,6 +206,13 @@ class ActionBehaviour(ModelBehaviour):
         project's is kept as a bare name with no project (Bill, 2026-12-11: "project_name does
         not query to offer existing projects": the form now searches projects by project_id)."""
         obj = ctx.obj
+        # A clock span that names no one is the one saving it: the clock in the browser sends
+        # no person, and time nobody owns cannot be put on anyone's week (2026-12-14).
+        times = obj.config.get('times') if isinstance(obj.config, dict) else None
+        if isinstance(times, dict) and ctx.actor.kind in ('user', 'staff') and ctx.actor.user_id:
+            for span in times.get('entries') or []:
+                if isinstance(span, dict) and not span.get('who'):
+                    span['who'] = ctx.actor.user_id
         # A deadline chosen while nothing is expected is also when it is expected (Bill,
         # 2026-12-11: "Choosing dt_deadline should also populate dt_expected if it is null").
         if 'dt_deadline' in ctx.changed and obj.dt_deadline and not obj.dt_expected:

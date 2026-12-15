@@ -51,6 +51,7 @@ class TimeEntryBehaviour(ModelBehaviour):
         if hours < 0 or hours > 24:
             raise Refused(400, 'time_hours', 'Hours in one day are between 0 and 24.', {'hours': str(hours)})
         _take_from_line(obj)
+        _take_from_action(obj)
         if not (obj.order_line_id or obj.project_id or obj.action_id):
             raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
                           'project or an action.', {})
@@ -79,6 +80,22 @@ def _take_from_line(obj) -> None:
         obj.project_id = (first.get('id') if isinstance(first, dict) else first) or None
     if not obj.rate:
         obj.rate = Decimal(str((line.price or {}).get('unit') or 0)).quantize(Decimal('0.01'))
+
+
+def _take_from_action(obj) -> None:
+    """An entry on an action with no order line takes the action's project and, when the entry
+    names no rate, the action's billing rate (action.config.billable, set from a time item)."""
+    if not obj.action_id or obj.order_line_id:
+        return
+    from apps.core.models import Action
+    action = Action.objects.filter(pk=obj.action_id).first()
+    if action is None:
+        raise Refused(400, 'time_action_not_found', f'There is no action {obj.action_id}.', {'action_id': obj.action_id})
+    if not obj.project_id and action.project_id:
+        obj.project_id = action.project_id
+    billable = (action.config or {}).get('billable') if isinstance(action.config, dict) else None
+    if not obj.rate and isinstance(billable, dict) and billable.get('rate'):
+        obj.rate = Decimal(str(billable['rate'])).quantize(Decimal('0.01'))
 
 
 def _one_per_cell(obj) -> None:

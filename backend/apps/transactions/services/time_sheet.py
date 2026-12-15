@@ -52,9 +52,9 @@ def week_begin(ms: int) -> int:
 
 
 def work_key(order_line, project_id, action_id) -> tuple:
-    """What identifies a piece of work. An order line stands for itself: an entry on one also
-    carries the order's project, which the sheet's line does not name."""
-    return (order_line or None, None if order_line else (project_id or None), action_id or None)
+    """What identifies a piece of work. An order line stands for itself, and so does an action:
+    an entry on one also carries its project, which the sheet's line need not name."""
+    return (order_line or None, None if (order_line or action_id) else (project_id or None), action_id or None)
 
 
 def line_key(line: dict) -> tuple:
@@ -90,7 +90,7 @@ def tidy_lines(lines) -> List[dict]:
         if not any(work.values()):
             raise Refused(400, 'sheet_needs_work', f'Line {n}: say what the hours are for: an order '
                           f'line, a project or an action.', {'line': n})
-        key = tuple(work.values())
+        key = work_key(*work.values())
         if key in seen:
             raise Refused(409, 'sheet_line_twice', f'Line {n} is the same work as a line above it. '
                           f'Put the hours on that line.', {'line': n})

@@ -97,11 +97,11 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
   const selectedItem = items.find((i: any) => String(i.id) === selectedId);
 
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border"
-      style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface-alt)' }}
+    <div className="flex items-center gap-2 mt-1.5" data-wc="bill-to-item"
       onClick={(e) => e.stopPropagation()}
     >
-      <label className="text-[10px] flex-shrink-0" style={{ color: 'var(--db-text-dim)' }}>name</label>
+      <label className="text-[10px] flex-shrink-0" style={{ color: 'var(--db-text-dim)' }}
+        title="A time-billing item: choosing one sets the rate, its unit and the description">item</label>
       <select
         className="text-xs rounded border px-1.5 py-0.5"
         style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text)', minWidth: 130 }}
@@ -109,9 +109,9 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
         onChange={selectItem}
         disabled={disabled}
       >
-        <option value="">—</option>
+        <option value="">a time item…</option>
         {items.map((item: any) => (
-          <option key={item.id} value={String(item.id)}>{item.name}</option>
+          <option key={item.id} value={String(item.id)}>{item.name}{item.price?.base != null ? ` · ${item.price.base}/${(item.uom || '').toLowerCase()}` : ''}</option>
         ))}
       </select>
       <label className="text-[10px] flex-shrink-0" style={{ color: 'var(--db-text-dim)' }}>rate</label>
@@ -189,6 +189,8 @@ const BillToSection: React.FC<BillToSectionProps> = ({ billable, patch, disabled
           disabled={disabled}
         />
       </div>
+      {/* what is billed: a time-billing item, its rate and description */}
+      <RateSelect billable={billable} patch={patch} disabled={disabled} />
     </div>
   );
 };
@@ -238,11 +240,8 @@ export const BillableWidget: React.FC<WidgetProps> = ({ value, onChange, disable
 
   return (
     <div className="space-y-1">
-      {/* Row 1: bill to — customer search + company + attention */}
+      {/* Row 1: bill to — customer, company, attention, and the time item billed */}
       <BillToSection billable={billable} patch={patch} disabled={disabled} />
-
-      {/* Row 2: name [select] rate [$] description [text] + item ida */}
-      <RateSelect billable={billable} patch={patch} disabled={disabled} />
 
       {/* Row 3: hours est/actual + totals est/actual + variance */}
       <div className={row}>

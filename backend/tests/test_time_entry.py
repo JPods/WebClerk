@@ -216,3 +216,40 @@ def test_the_model_definitions_list_their_purposes_and_statuses():
     assert {p['value'] for p in SEED_PURPOSES['time_entry']} == set(PURPOSES)
     assert {s['value'] for s in SEED_STATUSES['time_sheet']} == {'open', 'approved'}
     assert {s['value'] for s in SEED_STATUSES['time_entry']} == {'open', 'billed'}
+
+
+# ── the action clock ──────────────────────────────────────────────────────────
+
+def _action(person, project, spans, billable=None):
+    """An action saved by a person with clock spans: (day, hour in, hours, percent active)."""
+    entries = [{'id': uuid.uuid4().hex, 'dt_in': _ms(day, hour, 0),
+                **({'dt_out': _ms(day, hour, 0) + int(hours * 3600000)} if hours else {}),
+                'percent_active': share}
+               for day, hour, hours, share in spans]
+    config = {'times': {'entries': entries}, **({'billable': billable} if billable else {})}
+    made = save_record(Actor(user=person), {'model_name': 'action', 'action': 'Survey the creek'})
+    save_record(Actor(user=person), {'model_name': 'action', 'id': made.obj_id, 'project_id': project.pk, 'config': config})
+    from apps.core.models import Action
+    return Action.objects.get(pk=made.obj_id)
+
+
+def test_a_clock_span_that_names_no_one_is_the_person_who_saved_it(steve, task):
+    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)])
+    assert [s['who'] for s in action.config['times']['entries']] == [steve.pk]
+
+
+def test_hours_approved_on_an_action_take_its_project_and_rate(steve, task):
+    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)], billable={'is_billable': True, 'rate': 80})
+    sheet = _sheet(steve, [{'action_id': action.pk, 'hours': [2.5]}])
+    _approve(steve, sheet)
+    entry = TimeEntry.objects.get(action_id=action.pk)
+    assert (entry.project_id, entry.rate, entry.amount) == (task['project'].pk, Decimal('80.00'), Decimal('200.00'))
+    # approving again changes nothing: the sheet's line and the entry are the same work
+    assert _approve(steve, _sheet_again(sheet))['made'] == 0
+
+
+def _sheet_again(sheet):
+    sheet.refresh_from_db()
+    sheet.status = 'open'
+    sheet.save(update_fields=['status'])
+    return sheet
