@@ -11,7 +11,7 @@
  * The server keeps the sheet well formed and does the approving (services/time_sheet.py); this
  * page reads, shows and sends what was typed. The arithmetic is weekSheet.ts.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import apiClient from "@/api/axios";
 import { getRecord, getRecords, newRecord, recordPath, refusedFrom, saveRecord } from "@/api/wcapi";
 import { useAppSelector } from "@/store/hooks";
@@ -57,7 +57,7 @@ const WeekSheetPage: React.FC = () => {
   const [myItems, setMyItems] = useState<number[] | null>(() => getUI<number[] | null>("timesheet.items", null));
   const [pickItem, setPickItem] = useState<number | "">("");
   const [pickProject, setPickProject] = useState<number | "">("");
-  const [timeItems, setTimeItems] = useState<Named[]>([]);
+  const [timeItems, setTimeItems] = useState<(Named & { admin: boolean })[]>([]);
   const [onlyWorked, setOnlyWorked] = useState(false);
   const [orders, setOrders] = useState<Named[]>([]);
   const [pickOrder, setPickOrder] = useState<number | "">("");
@@ -81,8 +81,10 @@ const WeekSheetPage: React.FC = () => {
     // with no price (holiday, PTO, training).
     getRecords("item", { purpose: "time-tracking", is_active: true, limit: 200 })
       .then((res) => setTimeItems(results(res).map((i) => ({ id: Number(i.id), label: i.name || i.ida,
+        // no price = administrative time (holiday, PTO, training)
+        admin: !Number(i.price?.base),
         sub: Number(i.price?.base) ? `${i.ida} · ${Number(i.price.base)}/${String(i.uom || "hr").toLowerCase()}` : `${i.ida} · not billed` }))
-        .sort((a, b) => a.id - b.id)))
+        .sort((a, b) => a.label.localeCompare(b.label))))
       .catch(() => setTimeItems([]));
     getRecords("order", { status: "open", limit: 200 })
       .then((res) => setOrders(results(res).map((o) => ({ id: Number(o.id), label: `${o.ida} ${o.company?.name || ""}`.trim() }))))
@@ -287,11 +289,24 @@ const WeekSheetPage: React.FC = () => {
                 with the rows of the last one.
               </td></tr>
             )}
-            {lines.map((row, ri) => {
-              if (onlyWorked && isEmptyRow(row)) return null;
-              const name = rowName(row);
+            {/* Two groups, each in alphabetical order: project and billed time, then administrative
+                time (Bill, 2026-12-14). ri stays the row's place in the sheet. */}
+            {lines.map((row, ri) => ({ row, ri, name: rowName(row),
+                admin: !row.order_line && !!timeItems.find((i) => i.id === row.item_id)?.admin }))
+              .filter(({ row }) => !(onlyWorked && isEmptyRow(row)))
+              .sort((a, b) => Number(a.admin) - Number(b.admin) || a.name.label.localeCompare(b.name.label)
+                || (a.name.sub || "").localeCompare(b.name.sub || ""))
+              .map(({ row, ri, name, admin }, n, all) => {
+              const heading = n === 0 || all[n - 1].admin !== admin;
               return (
-                <tr key={rowKey(row)}>
+                <Fragment key={rowKey(row)}>
+                {heading && (
+                  <tr data-wc="sheet-group"><td colSpan={10} style={{ ...td, paddingTop: n ? 14 : 4, fontWeight: 600,
+                    color: "var(--db-text-muted)", borderBottom: "1px solid var(--db-border)" }}>
+                    {admin ? "Administrative time" : "Projects and billed time"}
+                  </td></tr>
+                )}
+                <tr>
                   <td style={td}>
                     <div>{name.label}</div>
                     <div style={{ color: "var(--db-text-muted)", fontSize: "0.85em" }}>{name.sub}</div>
@@ -330,6 +345,7 @@ const WeekSheetPage: React.FC = () => {
                     {onSheet(ri) && !standingKeys.has(rowKey(row)) && isEmptyRow(row) && <button style={{ ...button, padding: "0 6px" }} title="Take this row off the sheet" onClick={() => removeRow(ri)}>×</button>}
                   </td>
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>
