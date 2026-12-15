@@ -95272,6 +95272,8 @@
               "is_active",
               "is_archived",
               "is_billable",
+              "item",
+              "item_id",
               "metadata.access.edit",
               "metadata.access.view",
               "metadata.audit_trail.action",
@@ -95901,6 +95903,12 @@
             "type": "readonly",
             "label": "ida"
           },
+          "item": {
+            "type": "lookup",
+            "label": "item",
+            "model": "item",
+            "display": "name"
+          },
           "rate": {
             "type": "number",
             "label": "rate"
@@ -96122,7 +96130,8 @@
               "metadata",
               "refs",
               "prefs",
-              "actions"
+              "actions",
+              "item"
             ]
           }
         ],
@@ -96264,6 +96273,7 @@
               "config.lines.action_id",
               "config.lines.hours",
               "config.lines.is_billable",
+              "config.lines.item_id",
               "config.lines.notes",
               "config.lines.order_line",
               "config.lines.planned",

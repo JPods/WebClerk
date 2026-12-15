@@ -53,6 +53,9 @@ class TimeEntry(BaseModel):
                                                   "project itself for time with no order")
     action_id = models.BigIntegerField(null=True, blank=True, db_index=True,
                                        help_text="Action id (value), when the hours belong to one")
+    item = models.ForeignKey(
+        'products.Item', on_delete=models.PROTECT, null=True, blank=True, related_name='time_entries',
+        help_text="The time item: what kind of time this is (PTO, training, a billing rate)")
     invoice_line = models.ForeignKey(
         'transactions.InvoiceLine', on_delete=models.SET_NULL, null=True, blank=True,
         related_name='time_entries', help_text="The invoice line that billed these hours")

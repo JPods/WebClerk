@@ -20,7 +20,9 @@ from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
 DAYS = 7
-WORK = ('order_line', 'project_id', 'action_id')
+WORK = ('order_line', 'project_id', 'action_id', 'item_id')
+#: Items of this purpose are time that is captured and never billed: holiday, PTO, training.
+TIME_CAPTURE = 'time-capture'
 
 
 def company_zone():
@@ -51,10 +53,12 @@ def week_begin(ms: int) -> int:
     return day_begin(day - timedelta(days=day.weekday()))
 
 
-def work_key(order_line, project_id, action_id) -> tuple:
+def work_key(order_line, project_id, action_id, item=None) -> tuple:
     """What identifies a piece of work. An order line stands for itself, and so does an action:
-    an entry on one also carries its project, which the sheet's line need not name."""
-    return (order_line or None, None if (order_line or action_id) else (project_id or None), action_id or None)
+    an entry on one also carries its project, which the sheet's line need not name. An item is
+    the kind of time (PTO, training, a billing rate), alone or on a project."""
+    return (order_line or None, None if (order_line or action_id) else (project_id or None),
+            action_id or None, item or None)
 
 
 def line_key(line: dict) -> tuple:
@@ -89,7 +93,7 @@ def tidy_lines(lines) -> List[dict]:
         work = {k: (int(line[k]) if line.get(k) else None) for k in WORK}
         if not any(work.values()):
             raise Refused(400, 'sheet_needs_work', f'Line {n}: say what the hours are for: an order '
-                          f'line, a project or an action.', {'line': n})
+                          f'line, a project, an action or a time item.', {'line': n})
         key = work_key(*work.values())
         if key in seen:
             raise Refused(409, 'sheet_line_twice', f'Line {n} is the same work as a line above it. '
@@ -99,7 +103,23 @@ def tidy_lines(lines) -> List[dict]:
                     'hours': [_hours(v, f'Line {n}') for v in _week(line.get('hours'), f'Line {n}', None)],
                     'planned': [_hours(v, f'Line {n}') for v in _week(line.get('planned'), f'Line {n}', None)],
                     'notes': [str(v or '') for v in _week(line.get('notes'), f'Line {n}', '')]})
+    captured = _captured_items(line['item_id'] for line in out)
+    for line in out:
+        if line['item_id'] in captured:
+            line['is_billable'] = False            # holiday, PTO, training: never billed
     return out
+
+
+def _captured_items(ids) -> set:
+    ids = {i for i in ids if i}
+    if not ids:
+        return set()
+    from apps.products.models import Item
+    found = dict(Item.objects.filter(pk__in=ids).values_list('pk', 'purpose'))
+    missing = ids - set(found)
+    if missing:
+        raise Refused(400, 'sheet_item_not_found', f'There is no item {sorted(missing)[0]}.', {'items': sorted(missing)})
+    return {pk for pk, purpose in found.items() if purpose == TIME_CAPTURE}
 
 
 class TimeSheetBehaviour(ModelBehaviour):
@@ -166,8 +186,9 @@ def approve(ctx) -> Dict[str, Any]:
                 dt = day_begin(monday + timedelta(days=i))
                 wanted[(dt,) + line_key(line)] = {
                     'dt_begin': dt, 'hours': hours, 'notes': line['notes'][i],
-                    'is_billable': line['is_billable'], **{k: line[k] for k in WORK}}
-    existing = {(e.dt_begin,) + work_key(e.order_line_id, e.project_id, e.action_id): e
+                    'is_billable': line['is_billable'], 'item': line['item_id'],
+                    **{k: line[k] for k in WORK if k != 'item_id'}}
+    existing = {(e.dt_begin,) + work_key(e.order_line_id, e.project_id, e.action_id, e.item_id): e
                 for e in TimeEntry.objects.filter(time_sheet=sheet)}
     billed_changed = [
         {'dt_begin': key[0], 'entry': e.pk, 'billed_hours': str(e.hours),

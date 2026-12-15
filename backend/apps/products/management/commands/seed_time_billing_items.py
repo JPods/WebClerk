@@ -56,6 +56,20 @@ TIME_BILLING_ITEMS = [
      250.00, "EA", "emergency", "call_out", "4140-emergency"),
 ]
 
+# ── Time capture items: time every company records and never bills (Bill, 2026-12-14) ──
+# The week sheet shows one row for each. Same tuple; the rate is 0.
+
+TIME_CAPTURE_ITEMS = [
+    ("SVC-HOLIDAY", "Holiday", "Company holiday", 0, "HR", "time_capture", "holiday", ""),
+    ("SVC-PTO", "PTO", "Paid time off: vacation, sick, personal", 0, "HR", "time_capture", "pto", ""),
+    ("SVC-TRAINING", "Training", "Training and study", 0, "HR", "time_capture", "training", ""),
+    ("SVC-PROMO", "Promo", "Promotion, proposals and business development", 0, "HR", "time_capture", "promo", ""),
+    ("SVC-ADMIN", "Admin", "Administration and internal meetings", 0, "HR", "time_capture", "admin", ""),
+]
+
+PURPOSES = (("time-billing", "Time billing — a rate billed to a customer"),
+            ("time-capture", "Time capture — time recorded, never billed"))
+
 
 class Command(BaseCommand):
     help = "Seed service items with purpose='time_billing' for the billing rate select list on actions."
@@ -63,20 +77,30 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--force', action='store_true',
                             help='Overwrite existing time_billing items')
+        parser.add_argument('--capture-only', action='store_true',
+                            help='Only the time-capture items (Holiday, PTO, Training, Promo, Admin). '
+                                 'The billing items name revenue accounts the chart must already hold.')
 
     def handle(self, *args, **options):
         force = options['force']
         created_count = 0
         updated_count = 0
 
+        from apps.core.services import select_lists
+        for value, label in PURPOSES:           # the item purpose list names both kinds
+            select_lists.add_value('item', 'purpose', value, label=label)
+
+        rows = [(row, "time-capture") for row in TIME_CAPTURE_ITEMS]
+        if not options['capture_only']:
+            rows = [(row, "time-billing") for row in TIME_BILLING_ITEMS] + rows
         with transaction.atomic():
-            for sku, name, desc, rate, uom, skill, activity, gl_rev in TIME_BILLING_ITEMS:
+            for (sku, name, desc, rate, uom, skill, activity, gl_rev), purpose in rows:
                 defaults = {
                     "name": name,
                     "description": desc,
                     "kind": Item.KIND_SERVICE,
                     "uom": uom,
-                    "purpose": "time-billing",
+                    "purpose": purpose,
                     "price": {
                         "base": float(rate),
                         "msrp": float(rate),
@@ -87,11 +111,11 @@ class Command(BaseCommand):
                         "qty_breaks": [],
                         "history": [],
                     },
-                    "gls": {"revenue": gl_rev},
+                    "gls": {"revenue": gl_rev} if gl_rev else {},
                     "flags": {
                         "not_tracked": True,
                         "back_order_allowed": False,
-                        "discountable": True,
+                        "discountable": purpose == "time-billing",
                         "linked": False,
                         "pacing": False,
                         "print_suppressed": False,
@@ -117,7 +141,7 @@ class Command(BaseCommand):
 
                 item, created = Item.objects.get_or_create(
                     sku=sku,
-                    defaults=defaults,
+                    defaults={**defaults, "ida": sku},
                 )
 
                 if created:
@@ -134,5 +158,5 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(
             f"\nTime billing items: {created_count} created, {updated_count} updated, "
-            f"{len(TIME_BILLING_ITEMS) - created_count - updated_count} skipped."
+            f"{len(rows) - created_count - updated_count} skipped."
         ))

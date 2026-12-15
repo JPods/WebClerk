@@ -16,6 +16,8 @@ export interface SheetLine {
   order_line?: number | null;
   project_id?: number | null;
   action_id?: number | null;
+  /** The time item: PTO, training, a billing rate. */
+  item_id?: number | null;
   is_billable?: boolean;
   hours: (number | null)[];
   planned: (number | null)[];
@@ -30,10 +32,12 @@ export interface TimeSheet {
   config?: { lines?: SheetLine[]; approval?: { by?: { id?: number; name?: string } | null; dt?: number | null; entries?: number } | null };
 }
 
-/** What a row is for. An order line wins; a project alone is time with no order. */
+/** What a row is for. An order line wins; a project alone is time with no order; a time item
+ * is a kind of time (PTO, training), alone or on a project. */
 export interface WorkKey {
   order_line?: number | null;
   project_id?: number | null;
+  item_id?: number | null;
 }
 
 export interface Cell {
@@ -81,7 +85,10 @@ export const weekQuery = (monday: string) => {
   return { moment, from: moment - 26 * HOUR, to: moment + 14 * HOUR };
 };
 
-export const rowKey = (w: WorkKey): string => (w.order_line ? `line:${w.order_line}` : `project:${w.project_id ?? 0}`);
+export const rowKey = (w: WorkKey): string =>
+  w.order_line ? `line:${w.order_line}`
+    : w.item_id ? `item:${w.item_id}${w.project_id ? `|project:${w.project_id}` : ""}`
+      : `project:${w.project_id ?? 0}`;
 
 const blank = <T,>(v: T): T[] => Array.from({ length: DAYS }, () => v);
 const week = <T,>(values: T[] | undefined, fill: T): T[] => [...(values || []), ...blank(fill)].slice(0, DAYS);
@@ -91,6 +98,7 @@ export const fullLine = (line: Partial<SheetLine> & WorkKey): SheetLine => ({
   order_line: line.order_line ?? null,
   project_id: line.project_id ?? null,
   action_id: line.action_id ?? null,
+  item_id: line.item_id ?? null,
   is_billable: line.is_billable ?? true,
   hours: week(line.hours, null),
   planned: week(line.planned, null),
@@ -102,7 +110,13 @@ export const linesOf = (sheet: TimeSheet | null | undefined): SheetLine[] => (sh
 /** The lines with one more row, unless that work already has a row. */
 export const withRow = (lines: SheetLine[], work: WorkKey): SheetLine[] =>
   lines.some((l) => rowKey(l) === rowKey(work)) ? lines
-    : [...lines, fullLine(work.order_line ? { order_line: work.order_line } : { project_id: work.project_id })];
+    : [...lines, fullLine(work.order_line ? { order_line: work.order_line } : { project_id: work.project_id, item_id: work.item_id })];
+
+/** The lines, then an empty row for each standing piece of work the sheet does not hold yet:
+ * the company's time-capture items and its master projects. A standing row is only shown;
+ * it joins the sheet when hours are typed into it. */
+export const withStanding = (lines: SheetLine[], standing: WorkKey[]): SheetLine[] =>
+  standing.reduce((all, work) => withRow(all, work), lines);
 
 export const withoutRow = (lines: SheetLine[], index: number): SheetLine[] => lines.filter((_, i) => i !== index);
 

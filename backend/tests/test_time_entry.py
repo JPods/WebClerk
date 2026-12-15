@@ -253,3 +253,43 @@ def _sheet_again(sheet):
     sheet.status = 'open'
     sheet.save(update_fields=['status'])
     return sheet
+
+
+# ── time items: holiday, PTO, training ────────────────────────────────────────
+
+def _item(name, purpose, rate=0):
+    from apps.products.models import Item
+    return Item.objects.create(name=name, sku=f'SVC-{name.upper()}-{uuid.uuid4().hex[:6]}', kind='service',
+                               purpose=purpose, uom='HR', price={'base': rate})
+
+
+def test_time_on_a_capture_item_is_recorded_and_never_billed(steve, task):
+    pto, senior = _item('PTO', 'time-capture'), _item('Senior', 'time-billing', 175)
+    sheet = _sheet(steve, [{'item_id': pto.pk, 'is_billable': True, 'hours': [8]},
+                           {'item_id': senior.pk, 'project_id': task['project'].pk, 'hours': [None, 2]}])
+    assert [l['is_billable'] for l in sheet.config['lines']] == [False, True]
+    assert _approve(steve, sheet)['made'] == 2
+    off, billed = TimeEntry.objects.order_by('dt_begin')
+    assert (off.item_id, off.is_billable, off.amount) == (pto.pk, False, Decimal('0'))
+    assert (billed.item_id, billed.project_id, billed.rate, billed.amount) == \
+        (senior.pk, task['project'].pk, Decimal('175.00'), Decimal('350.00'))
+    assert _approve(steve, _sheet_again(sheet))['made'] == 0
+    # the same item twice is one row; an item that does not exist is refused
+    with pytest.raises(Refused) as twice:
+        _sheet(steve, [{'item_id': pto.pk}, {'item_id': pto.pk}], _ms(dt.date(2026, 12, 21), 12))
+    assert twice.value.code == 'sheet_line_twice'
+    with pytest.raises(Refused) as gone:
+        _sheet(steve, [{'item_id': 987654321}], _ms(dt.date(2026, 12, 21), 12))
+    assert gone.value.code == 'sheet_item_not_found'
+
+
+def test_the_seed_makes_the_five_capture_items_and_lists_both_purposes():
+    from django.core.management import call_command
+    from apps.core.services import select_lists
+    from apps.products.models import Item
+    call_command('seed_model_definitions', model='item', verbosity=0)
+    call_command('seed_time_billing_items', capture_only=True, verbosity=0)
+    assert set(Item.objects.filter(purpose='time-capture').values_list('ida', flat=True)) == \
+        {'SVC-HOLIDAY', 'SVC-PTO', 'SVC-TRAINING', 'SVC-PROMO', 'SVC-ADMIN'}
+    assert select_lists.unlisted('item', {'purpose': 'time-capture'}) == {}
+    assert select_lists.unlisted('item', {'purpose': 'time-billing'}) == {}

@@ -20,12 +20,12 @@ from apps.core.services.door import Refused
 #: Fields a billed entry may still change: its notes, and the envelopes every record carries.
 AFTER_BILLING = frozenset({'notes', 'time_sheet', 'time_sheet_id', 'comments', 'metadata', 'prefs', 'refs', 'dt_modified', 'version'})
 #: What says which work the hours are for.
-WORK = ('order_line_id', 'project_id', 'action_id')
+WORK = ('order_line_id', 'project_id', 'action_id', 'item_id')
 
 
 class TimeEntryBehaviour(ModelBehaviour):
     NEW_REQUIRES = ('dt_begin',)
-    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'time_sheet', 'order_line', 'project_id', 'action_id',
+    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'time_sheet', 'order_line', 'project_id', 'action_id', 'item',
                    'is_billable', 'notes', 'rate')
 
     def before_save(self, ctx: HookContext) -> None:
@@ -52,9 +52,10 @@ class TimeEntryBehaviour(ModelBehaviour):
             raise Refused(400, 'time_hours', 'Hours in one day are between 0 and 24.', {'hours': str(hours)})
         _take_from_line(obj)
         _take_from_action(obj)
-        if not (obj.order_line_id or obj.project_id or obj.action_id):
+        _take_from_item(obj)
+        if not (obj.order_line_id or obj.project_id or obj.action_id or obj.item_id):
             raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
-                          'project or an action.', {})
+                          'project, an action or a time item.', {})
         _one_per_cell(obj)
         rate = Decimal(str(obj.rate or 0))
         obj.amount = (hours * rate).quantize(Decimal('0.01')) if obj.is_billable else Decimal('0')
@@ -96,6 +97,20 @@ def _take_from_action(obj) -> None:
     billable = (action.config or {}).get('billable') if isinstance(action.config, dict) else None
     if not obj.rate and isinstance(billable, dict) and billable.get('rate'):
         obj.rate = Decimal(str(billable['rate'])).quantize(Decimal('0.01'))
+
+
+def _take_from_item(obj) -> None:
+    """An entry on a time item: time-capture items (holiday, PTO, training) are never billed;
+    a time-billing item gives its rate when neither the entry nor its order line names one."""
+    item = obj.item
+    if item is None:
+        return
+    from apps.transactions.services.time_sheet import TIME_CAPTURE
+    if item.purpose == TIME_CAPTURE:
+        obj.is_billable = False
+    elif not obj.rate:
+        base = (item.price or {}).get('base') if isinstance(item.price, dict) else None
+        obj.rate = Decimal(str(base or 0)).quantize(Decimal('0.01'))
 
 
 def _one_per_cell(obj) -> None:

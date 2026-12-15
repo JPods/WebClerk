@@ -16,6 +16,7 @@ class SheetLine(BaseModel):
     order_line: Optional[int] = None          # the contract task line the hours draw on
     project_id: Optional[int] = None          # a project with no order (PTO, training)
     action_id: Optional[int] = None           # the action, when the hours belong to one
+    item_id: Optional[int] = None             # the time item: PTO, training, a billing rate
     is_billable: bool = True
     hours: list[Optional[float]] = Field(default_factory=lambda: [None] * 7)      # worked
     planned: list[Optional[float]] = Field(default_factory=lambda: [None] * 7)    # forecast

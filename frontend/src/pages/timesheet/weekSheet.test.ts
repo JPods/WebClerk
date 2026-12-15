@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays, billedCells, cellFor, fullLine, isEmptyRow, linesOf, showHours, totals, typedInto, weekDays, weekQuery,
-  weekStart, withRow, withoutRow, type TimeSheet,
+  weekStart, withRow, withStanding, withoutRow, rowKey, type TimeSheet,
 } from "./weekSheet";
 
 const MONDAY = "2026-12-14";
@@ -98,5 +98,16 @@ describe("the week sheet", () => {
 
   it("writes hours as a person does", () => {
     expect([showHours(2), showHours(2.5), showHours(0)]).toEqual(["2", "2.5", ""]);
+  });
+});
+
+describe("standing rows", () => {
+  it("shows an empty row for each time item and master project the sheet does not hold", () => {
+    const sheet = [fullLine({ item_id: 5, hours: [8] }), fullLine({ order_line: 340 })];
+    const shown = withStanding(sheet, [{ item_id: 5 }, { item_id: 6 }, { project_id: 60 }]);
+    expect(shown.map(rowKey)).toEqual(["item:5", "line:340", "item:6", "project:60"]);
+    expect(shown[0].hours[0]).toBe(8);                 // the sheet's own row is kept as it is
+    expect(shown.slice(2).every(isEmptyRow)).toBe(true);
+    expect(rowKey({ item_id: 5, project_id: 60 })).toBe("item:5|project:60");
   });
 });
