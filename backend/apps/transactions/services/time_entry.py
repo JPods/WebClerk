@@ -95,6 +95,9 @@ def _take_from_action(obj) -> None:
     if not obj.project_id and action.project_id:
         obj.project_id = action.project_id
     billable = (action.config or {}).get('billable') if isinstance(action.config, dict) else None
+    # billable time needs an order: an action that names none is tracked, not billed
+    if not (isinstance(billable, dict) and billable.get('record_id') and billable.get('is_billable', True)):
+        obj.is_billable = False
     if not obj.rate and isinstance(billable, dict) and billable.get('rate'):
         obj.rate = Decimal(str(billable['rate'])).quantize(Decimal('0.01'))
 

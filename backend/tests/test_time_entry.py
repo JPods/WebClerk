@@ -43,10 +43,12 @@ def task():
     from apps.orgs.models import OrgBase
     buyer = OrgBase.objects.create(company='Time Buyer', org_type='customer', is_active=True)
     project = Project.objects.create(name='Creek work')
-    order = Order.objects.create(customer=buyer, refs={'links': {'project': [{'id': project.pk}]}})
+    order = Order.objects.create(customer=buyer, ida=f'{uuid.uuid4().hex[:6]}-so', attention='Pat Buyer',
+                                 company={'id': buyer.pk, 'name': 'Time Buyer'},
+                                 refs={'links': {'project': [{'id': project.pk}]}})
     line = OrderLine.objects.create(order=order, line_number=1, quantity={'active': 40},
                                     price={'unit': 100.0, 'is_fixed': True})
-    return {'line': line, 'project': project, 'pto': Project.objects.create(name='PTO')}
+    return {'line': line, 'order': order, 'project': project, 'pto': Project.objects.create(name='PTO')}
 
 
 def _sheet(person, lines, moment=None, **more):
@@ -239,13 +241,40 @@ def test_a_clock_span_that_names_no_one_is_the_person_who_saved_it(steve, task):
 
 
 def test_hours_approved_on_an_action_take_its_project_and_rate(steve, task):
-    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)], billable={'is_billable': True, 'rate': 80})
+    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)], billable={'ida': task['order'].ida, 'rate': 80})
     sheet = _sheet(steve, [{'action_id': action.pk, 'hours': [2.5]}])
     _approve(steve, sheet)
     entry = TimeEntry.objects.get(action_id=action.pk)
     assert (entry.project_id, entry.rate, entry.amount) == (task['project'].pk, Decimal('80.00'), Decimal('200.00'))
     # approving again changes nothing: the sheet's line and the entry are the same work
     assert _approve(steve, _sheet_again(sheet))['made'] == 0
+
+
+def test_an_action_bills_to_an_order_and_shows_that_orders_customer(steve, task):
+    order, line = task['order'], task['line']
+    bill = _action(steve, task['project'], [], billable={'model_name': 'order', 'ida': order.ida.upper()}).config['billable']
+    assert (bill['record_id'], bill['ida'], bill['customer_id'], bill['company'], bill['attention'], bill['is_billable']) == (
+        order.pk, order.ida, order.customer_id, 'Time Buyer', 'Pat Buyer', True)
+    # a line of the order is offered, not required: one gives the rate
+    assert bill['order_line'] is None
+    bill = _action(steve, task['project'], [], billable={'ida': order.ida, 'order_line': line.pk}).config['billable']
+    assert (bill['order_line'], bill['rate']) == (line.pk, 100.0)
+    # what is not an order, or not its line, is refused with the reason
+    for billable, code in (({'ida': 'no-such-so'}, 'bill_order_not_found'),
+                           ({'model_name': 'invoice', 'ida': order.ida}, 'bill_model'),
+                           ({'ida': order.ida, 'order_line': line.pk + 999}, 'bill_line_not_on_order')):
+        with pytest.raises(Refused) as refusal:
+            _action(steve, task['project'], [], billable=billable)
+        assert refusal.value.code == code
+
+
+def test_time_on_an_action_with_no_order_is_tracked_and_not_billed(steve, task):
+    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)], billable={'is_billable': True, 'rate': 80,
+                                                                              'customer_id': 5, 'company': 'Typed In'})
+    assert action.config['billable']['is_billable'] is False
+    _approve(steve, _sheet(steve, [{'action_id': action.pk, 'hours': [2.5]}]))
+    entry = TimeEntry.objects.get(action_id=action.pk)
+    assert (entry.hours, entry.is_billable, entry.amount) == (Decimal('2.50'), False, Decimal('0'))
 
 
 def _sheet_again(sheet):

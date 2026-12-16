@@ -63,7 +63,15 @@ class ActionTimes(BaseModel):
 
 class ActionBillable(BaseModel):
     """action.billable — the money side of an action."""
-    # -- who is billed --
+    # -- what is billed: a document, named by its model and ida. Billable time needs one;
+    #    an action with none is tracked and not billed (Bill, 2026-12-16). The customer
+    #    below is the document's, set by the server and shown so the right order is chosen.
+    model_name: str = ""                      # "order"
+    ida: str = ""                             # the order's ida
+    record_id: Optional[int] = None           # the order's id (server-set from ida)
+    order_line: Optional[int] = None          # one of its lines; optional, gives the rate
+
+    # -- who is billed (the order's customer; server-set) --
     customer_id: Optional[int] = None         # billing party (customer record)
     contact_id: Optional[int] = None          # specific person on the account
     company: str = ""                         # display name (denormalized)

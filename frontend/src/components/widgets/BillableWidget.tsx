@@ -8,10 +8,13 @@
  */
 import React, { useCallback, useMemo, useState, useEffect } from "react";
 import type { WidgetProps } from "./types";
-import { getTimeBillingItems } from "@/api/wcapi";
-import { OrgLookup } from "./OrgLookupWidget";
+import { getRecords, getTimeBillingItems } from "@/api/wcapi";
 
 interface ActionBillable {
+  model_name?: string;
+  ida?: string;
+  record_id?: number | null;
+  order_line?: number | null;
   customer_id?: number | null;
   contact_id?: number | null;
   company?: string;
@@ -137,7 +140,12 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
   );
 };
 
-// ── Bill-to — uses standard OrgLookup widget ──────────────────────────
+// ── Bill-to — a document, named by its model and ida ──────────────────
+// Billable time needs an order. The customer is the order's, shown so the person can see
+// they chose the right one; a line of the order is offered, not required. With no order the
+// time is tracked and not billed (Bill, 2026-12-16). The server sets the same and is the truth.
+
+const BILL_MODELS = ["order"];
 
 interface BillToSectionProps {
   billable: ActionBillable;
@@ -145,50 +153,126 @@ interface BillToSectionProps {
   disabled?: boolean;
 }
 
+const lineName = (l: any): string => l?.item?.description || l?.item?.ida_item || `Line ${l?.line_number ?? l?.id}`;
+
 const BillToSection: React.FC<BillToSectionProps> = ({ billable, patch, disabled }) => {
-  const handleSelect = useCallback((c: any) => {
+  const [orders, setOrders] = useState<any[]>([]);
+  const [lines, setLines] = useState<any[]>([]);
+  const [typed, setTyped] = useState(billable.ida || '');
+  const [missing, setMissing] = useState('');
+
+  useEffect(() => { setTyped(billable.ida || ''); }, [billable.ida]);
+  useEffect(() => {
+    getRecords("order", { status: "open", limit: 200 })
+      .then((res: any) => setOrders(res?.results || []))
+      .catch(() => { /* the ida can still be typed */ });
+  }, []);
+  useEffect(() => {
+    if (!billable.record_id) { setLines([]); return; }
+    let alive = true;
+    getRecords("order_line", { order_id: billable.record_id, limit: 200 })
+      .then((res: any) => { if (alive) setLines(res?.results || []); })
+      .catch(() => { if (alive) setLines([]); });
+    return () => { alive = false; };
+  }, [billable.record_id]);
+
+  const take = useCallback(async (raw: string) => {
+    const ida = raw.trim();
+    if (ida === (billable.ida || '')) { setMissing(''); return; }
+    if (!ida) {
+      setMissing('');
+      patch({ ida: '', record_id: null, order_line: null, is_billable: false,
+        customer_id: null, contact_id: null, company: '', attention: '' });
+      return;
+    }
+    const same = (o: any) => String(o?.ida || '').toLowerCase() === ida.toLowerCase();
+    let order = orders.find(same);
+    if (!order) {
+      const res: any = await getRecords("order", { ida, limit: 5 }).catch(() => null);
+      order = (res?.results || []).find(same);
+    }
+    if (!order) { setMissing(ida); return; }
+    setMissing('');
     patch({
-      customer_id: c.id,
-      contact_id: c.contact_id ?? c.id,
-      company: c.company || '',
-      attention: c.attention || c.company || '',
+      model_name: 'order', ida: order.ida, record_id: order.id, order_line: null, is_billable: true,
+      customer_id: order.customer_id ?? order.customer ?? null,
+      contact_id: order.contact_id ?? order.contact ?? null,
+      company: order.company?.name || '', attention: order.attention || '',
     });
-  }, [patch]);
+  }, [billable.ida, orders, patch]);
+
+  const takeLine = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const id = Number(e.target.value) || null;
+    const line = lines.find((l) => Number(l.id) === id);
+    if (!line) { patch({ order_line: null }); return; }
+    const itemId = Number(line.item_fk_id ?? line.item_fk) || null;
+    patch({
+      order_line: id,
+      ...(line.price?.unit != null ? { rate: Number(line.price.unit), rate_unit: 'hour' } : {}),
+      ...(itemId ? { product_set: [itemId] } : {}),
+      activity: lineName(line),
+    });
+  };
+
+  const field: React.CSSProperties = { borderColor: 'var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text)' };
+  const dim: React.CSSProperties = { color: 'var(--db-text-dim)' };
+  const hasOrder = !!billable.record_id;
 
   return (
     <div
       className="rounded-lg border px-3 py-2"
       style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface-alt)' }}
+      data-wc="bill-to"
     >
-      <div className="font-bold mb-2 pb-1 flex items-center gap-2 db-font-sm"
-        style={{ color: 'var(--db-text)', borderBottom: '1px solid var(--db-border-light)' }}>
-        <span>bill to</span>
-        <OrgLookup
-          searchModel="customer"
-          current={billable.company}
-          currentId={billable.customer_id}
-          onSelect={handleSelect}
-          disabled={disabled}
-        />
-      </div>
-      <div className="flex items-center gap-2">
-        <label className="text-[10px] flex-shrink-0" style={{ color: 'var(--db-text-dim)' }}>company</label>
+      <div className="flex items-center gap-2 flex-wrap" onClick={(e) => e.stopPropagation()}>
+        <span className="font-bold db-font-sm" style={{ color: 'var(--db-text)' }}>bill to</span>
+        <select
+          className="text-xs rounded border px-1.5 py-0.5" style={field} data-wc="bill-to-model"
+          value={billable.model_name || 'order'} onChange={(e) => patch({ model_name: e.target.value })}
+          disabled={disabled} title="What the time is billed to"
+        >
+          {BILL_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
         <input
-          className="text-xs rounded border px-1.5 py-0.5 flex-1"
-          style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text)' }}
-          value={billable.company || ''}
-          onChange={(e) => patch({ company: e.target.value })}
-          disabled={disabled}
+          className="text-xs rounded border px-1.5 py-0.5" style={{ ...field, width: 110 }} data-wc="bill-to-ida"
+          list="bill-to-orders" placeholder="order ida…" value={typed} disabled={disabled}
+          title="The order this time is billed to. Leave it empty to track the time without billing it."
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={(e) => take(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); take((e.target as HTMLInputElement).value); } }}
         />
-        <label className="text-[10px] flex-shrink-0" style={{ color: 'var(--db-text-dim)' }}>attention</label>
-        <input
-          className="text-xs rounded border px-1.5 py-0.5 flex-1"
-          style={{ borderColor: 'var(--db-border)', background: 'var(--db-surface)', color: 'var(--db-text)' }}
-          value={billable.attention || ''}
-          onChange={(e) => patch({ attention: e.target.value })}
-          disabled={disabled}
-        />
+        <datalist id="bill-to-orders">
+          {orders.map((o) => <option key={o.id} value={o.ida}>{o.company?.name || ''}</option>)}
+        </datalist>
+        {hasOrder ? (
+          <span className="text-xs" data-wc="bill-to-customer" style={{ color: 'var(--db-text)' }}
+            title="The order's customer">
+            {billable.company || 'no customer on the order'}
+            {billable.attention && billable.attention !== billable.company ? <span style={dim}> · {billable.attention}</span> : null}
+          </span>
+        ) : (
+          <span className="text-xs italic" data-wc="bill-to-none" style={dim}>
+            {missing ? `There is no order ${missing}.` : 'no order: the time is tracked, not billed'}
+          </span>
+        )}
       </div>
+      {hasOrder && lines.length > 0 && (
+        <div className="flex items-center gap-2 mt-1.5" onClick={(e) => e.stopPropagation()}>
+          <label className="text-[10px] flex-shrink-0" style={dim}
+            title="Optional. A line of the order gives the rate and the item">line</label>
+          <select
+            className="text-xs rounded border px-1.5 py-0.5" style={{ ...field, minWidth: 180 }} data-wc="bill-to-line"
+            value={String(billable.order_line ?? '')} onChange={takeLine} disabled={disabled}
+          >
+            <option value="">any line of the order…</option>
+            {lines.map((l) => (
+              <option key={l.id} value={String(l.id)}>
+                {lineName(l)}{l.price?.unit != null ? ` · ${l.price.unit}` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {/* what is billed: a time item, its rate and description */}
       <RateSelect billable={billable} patch={patch} disabled={disabled} />
     </div>

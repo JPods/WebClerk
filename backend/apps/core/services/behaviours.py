@@ -191,6 +191,55 @@ class ReportBehaviour(ModelBehaviour):
             raise Refused(400, 'log_count', refusal, {'field': 'config.log.count', 'value': value})
 
 
+BILL_MODELS = ('order',)
+
+
+def _bill_to_document(obj) -> None:
+    """An action bills to a document, named by its model and ida (action.config.billable).
+    The customer, company and attention are the order's, copied here so the person can see
+    they chose the right order. A line of the order is offered, not required: one gives the
+    rate and the item. With no order the time is tracked and not billed (Bill, 2026-12-16:
+    "not allowing to track to a customer without an order is helpful when working on other
+    actions to a customer that are not directly billable"; "We can offer but not force")."""
+    bill = obj.config.get('billable') if isinstance(obj.config, dict) else None
+    if not isinstance(bill, dict):
+        return
+    from apps.core.services.door import Refused
+    ida = str(bill.get('ida') or '').strip()
+    if not ida:
+        bill.update(ida='', record_id=None, order_line=None, is_billable=False)
+        return
+    model = str(bill.get('model_name') or 'order').strip().lower()
+    if model not in BILL_MODELS:
+        raise Refused(400, 'bill_model', f'Time is billed to an order; "{model}" is not one.',
+                      {'field': 'config.billable.model_name', 'allowed': list(BILL_MODELS)})
+    from apps.transactions.models import Order, OrderLine
+    order = Order.objects.filter(ida__iexact=ida).first()
+    if order is None:
+        raise Refused(400, 'bill_order_not_found',
+                      f'There is no order {ida}. Choose an open order, or clear the entry to track the time without billing it.',
+                      {'field': 'config.billable.ida', 'ida': ida})
+    if bill.get('record_id') != order.pk:
+        bill['is_billable'] = True            # a newly chosen order makes the time billable
+    company = order.company if isinstance(order.company, dict) else {}
+    bill.update(model_name=model, ida=order.ida, record_id=order.pk,
+                customer_id=order.customer_id, contact_id=order.contact_id,
+                company=company.get('name') or '', attention=order.attention or '')
+    line_id = bill.get('order_line')
+    if not line_id:
+        bill['order_line'] = None
+        return
+    line = OrderLine.objects.filter(pk=line_id, order_id=order.pk).first()
+    if line is None:
+        raise Refused(400, 'bill_line_not_on_order', f'Line {line_id} is not a line of order {order.ida}.',
+                      {'field': 'config.billable.order_line', 'order_line': line_id, 'ida': order.ida})
+    unit = (line.price or {}).get('unit')
+    if unit is not None:
+        bill['rate'] = float(unit)
+    if line.item_fk_id:
+        bill['product_set'] = [line.item_fk_id]
+
+
 class ActionBehaviour(ModelBehaviour):
     """An action links to whoever filed it and to the documents named in its
     ``_attachments`` signal, schedules from its parents, and pushes its children when its
@@ -213,6 +262,7 @@ class ActionBehaviour(ModelBehaviour):
             for span in times.get('entries') or []:
                 if isinstance(span, dict) and not span.get('who'):
                     span['who'] = ctx.actor.user_id
+        _bill_to_document(obj)
         # A deadline chosen while nothing is expected is also when it is expected (Bill,
         # 2026-12-11: "Choosing dt_deadline should also populate dt_expected if it is null").
         if 'dt_deadline' in ctx.changed and obj.dt_deadline and not obj.dt_expected:
