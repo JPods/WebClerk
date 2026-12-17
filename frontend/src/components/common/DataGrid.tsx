@@ -597,7 +597,7 @@ export default function DataGrid(props: DataGridProps) {
   }, [colorRules]);
 
   // --- A cell being edited: its editor. Every other cell is its column's render. ---
-  const cellType = (f: string) => ({ type: fieldBehaviors[f]?.type, format: fieldSpecs[f]?.format, precision: fieldBehaviors[f]?.precision });
+  const cellType = (f: string) => ({ type: fieldBehaviors[f]?.type, format: fieldSpecs[f]?.format, precision: fieldBehaviors[f]?.precision, quantity: fieldBehaviors[f]?.quantity });
   const editorFor = (rid: number | null, field: string): React.ReactNode | undefined => {
     if (!(editCell?.rid === rid && editCell?.field === field)) return undefined;
     const beh = fieldBehaviors[field];

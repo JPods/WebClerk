@@ -365,7 +365,7 @@ export function useLineCard(options: UseLineCardOptions) {
     // The quantity of a serialized line: the number as every other line shows it, and a click
     // opens its serial numbers (LineSerialsDialog) where another line takes a typed number.
     const quantityCell = (field: 'qty' | 'received') => (row: any) => {
-      const shown = formatCell(row[field], field, { type: 'number', precision: currency.qty_precision }, fmt);
+      const shown = formatCell(row[field], field, { type: 'number', precision: currency.qty_precision, quantity: true }, fmt);
       if (row._removed || !countsSerials(row._line)) return shown;
       if (!canEdit) return React.createElement('span', { title: 'The count of its serial numbers; edit to choose them' }, shown);
       return React.createElement('span', {
@@ -496,13 +496,13 @@ export function useLineCard(options: UseLineCardOptions) {
   }, [richColumns]);
 
   const fieldBehaviors = useMemo(() => ({
-    qty: { type: 'number', precision: currency.qty_precision, bulkEditable: true },
+    qty: { type: 'number', precision: currency.qty_precision, quantity: true, bulkEditable: true },
     // The heading is the stored name, quantity.staged, so people learn the data (Bill, 2026-11-25).
-    staged: { type: 'number', precision: currency.qty_precision, calculated: true },
-    short: { type: 'number', label: 'r_so', precision: currency.qty_precision, calculated: true },
-    received: { type: 'number', precision: currency.qty_precision },
-    remaining: { type: 'number', precision: currency.qty_precision, calculated: true },
-    remain: { type: 'number', precision: currency.qty_precision, calculated: true },
+    staged: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
+    short: { type: 'number', label: 'r_so', precision: currency.qty_precision, quantity: true, calculated: true },
+    received: { type: 'number', precision: currency.qty_precision, quantity: true },
+    remaining: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
+    remain: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
     is_complete: { type: 'boolean' },
     price_level: { type: 'readonly' },
     unit_price: { type: 'currency', precision: currency.unit_price_precision, bulkEditable: true },

@@ -113,7 +113,7 @@
       "type": "liability",
       "category": "current_liabilities",
       "used_for": "posting",
-      "summary": "Clearing account for labor estimated into builds. A BOM labor line (hours × factor × rate) credits it at release. Accounting debits actual payroll against it and moves what is left to 5320-labor_variance. Role: labor_applied."
+      "summary": "Clearing account for labor put into builds and invoices. A BOM labor line (hours × factor × rate) credits it at release; an invoice of hours credits it at the line's cost, against cost of goods sold. Accounting debits actual payroll against it and moves what is left to 5320-labor_variance. Role: labor_applied."
     },
     {
       "ida": "2200-accrued_liabilities",

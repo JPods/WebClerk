@@ -382,6 +382,7 @@ def journalize_invoice(invoice_id: int) -> dict:
       - Debit sales discounts for a settlement (cash) discount line
       - Debit COGS / Credit Inventory at the cost of the layers the lines consumed (their
         movements) plus what they took short (open deficits, at the average they opened at)
+      - Debit COGS / Credit labor applied at the cost of our people's time
     Balanced when totals.total = sum of line extended + tax + shipping + other;
     anything else is reported as out of balance, never absorbed.
 
@@ -485,6 +486,14 @@ def journalize_invoice(invoice_id: int) -> dict:
         item_gls = _get_item_gls(item_id) if item_id else {}
         _add(item_gls.get('cogs') or _role('cost_of_goods_sold'), 'debit', cost, 'cost_of_goods')
         _add(item_gls.get('inventory') or _role('inventory'), 'credit', cost, 'inventory')
+
+    # Our people's time holds no layer: its cost is the line's own, against labor applied, which
+    # payroll clears (Bill, 2026-12-17: "convert line data into revenues and costs"). Time billed
+    # at no price (administrative) still posts its cost.
+    from apps.transactions.services.time_billing import labor_cost
+    for item_id, cost in labor_cost(lines).items():
+        _add(_get_item_gls(item_id).get('cogs') or _role('cost_of_goods_sold'), 'debit', cost, 'cost_of_labor')
+        _add(_role('labor_applied', f'invoice {invoice.ida} labor'), 'credit', cost, 'labor_applied')
 
     # Header amounts: what the customer owes, and the parts that are not line revenue.
     totals = invoice.totals if isinstance(getattr(invoice, 'totals', None), dict) else {}

@@ -18,6 +18,8 @@ export interface CellType {
   /** A saved FieldSpec format (currency, percent, date, number, phone) */
   format?: string | null;
   precision?: number;
+  /** A count of something: precision is the fewest decimals shown, and its own are never hidden. */
+  quantity?: boolean;
 }
 
 /** A field's display type when nothing says it: its name. */
@@ -70,6 +72,9 @@ export function readable(val: unknown): string | null {
   return null;
 }
 
+/** A quantity on a line or an item: quantity.active, quantity.on_hand, qty. */
+const QUANTITY = /(^|\.)(quantity|qty)(\.|$)/;
+
 /** The text a cell shows. Empty is blank: a missing value should not look like a value. */
 export function formatCell(value: unknown, field: string, t: CellType = {}, fmt: Formatting = SHIPPED_FORMATTING): string {
   // A record's action links: the next action, from the summaries the server keeps in refs.
@@ -99,8 +104,11 @@ export function formatCell(value: unknown, field: string, t: CellType = {}, fmt:
     }
     case 'number': {
       if (isNaN(n)) return String(value);
-      const dp = t.precision ?? 0;
-      return n.toLocaleString(fmt.locale, { minimumFractionDigits: dp, maximumFractionDigits: dp });
+      // A quantity shows the decimals it has: 7.5 hours read as 8 beside an amount for 7.5
+      // (2026-12-17). Any other number keeps to its precision, whole units when none is stated.
+      const least = t.precision ?? 0;
+      const most = t.quantity || QUANTITY.test(field) ? Math.max(least, 4) : least;
+      return n.toLocaleString(fmt.locale, { minimumFractionDigits: least, maximumFractionDigits: most });
     }
     case 'date': case 'datetime': case 'timestamp':
       return formatDt(value, 'date', field, fmt);

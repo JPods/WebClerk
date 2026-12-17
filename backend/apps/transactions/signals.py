@@ -15,7 +15,7 @@ import logging
 from decimal import Decimal
 
 logger = logging.getLogger(__name__)
-from django.db.models.signals import post_save, pre_save, post_delete
+from django.db.models.signals import post_save, pre_save, post_delete, pre_delete
 from apps.transactions.services.line_door import post_line_change
 from common.allie_capture import allie_capture as _allie
 from django.dispatch import receiver
@@ -240,9 +240,10 @@ def register_line_totals_signals(line_model, parent_attr: str):
             _recalc_once(parent, instance)
 
     @receiver(post_delete, sender=line_model, weak=False)
-    def update_totals_on_delete(sender, instance, **kwargs):
+    def update_totals_on_delete(sender, instance, origin=None, **kwargs):
         parent = getattr(instance, parent_attr, None)
-        if parent:
+        # the document itself is being deleted with its lines: there is nothing left to total
+        if parent and origin != parent and getattr(origin, 'model', None) is not type(parent):
             _recalc_once(parent)
 
 
@@ -712,3 +713,10 @@ def bus_cash_saved(sender, instance, created, **kwargs):
                                           context=context))
     except Exception:
         pass
+
+
+@receiver(pre_delete, sender=InvoiceLine, weak=False)
+def reopen_billed_time(sender, instance, **kwargs):
+    """The hours a deleted invoice line billed are open to bill again."""
+    from apps.transactions.services.time_billing import reopen
+    reopen(instance.pk)

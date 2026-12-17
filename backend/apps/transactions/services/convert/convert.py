@@ -404,7 +404,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     The target is saved once with its lines — one save, its hooks once, the transfer check in
     the same unit. Without ``take`` every line the source has left goes; with it,
     ``take(built_lines)`` names the lines to keep and their quantities (shipping, the named
-    path). ``stamp`` is more of the header the server authors (a shipping record), carried
+    path). An order's lines of hours go at their approved, unbilled hours (time_billing). ``stamp`` is more of the header the server authors (a shipping record), carried
     like the rest. A receipt receives its goods when it is saved: there is no hold (Bill,
     2026-11-13: a receipt is made when the goods are here).
     """
@@ -443,7 +443,15 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
 
     header.update(header_extra)
     header.update(copy.deepcopy(stamp or {}))
-    lines = (take or list)(copy.deepcopy(built))
+    lines = copy.deepcopy(built)
+    time_notes = []
+    if (source_type, target_type) == ("order", "invoice"):
+        from apps.transactions.services import time_billing
+        lines, time_notes = time_billing.fill(lines)      # hours: what was approved and not yet billed
+    lines = [l for l in (take or list)(lines) if float((l.get("quantity") or {}).get("active") or 0)]
+    if not lines and time_notes:
+        raise _refuse("nothing_approved", "There are no approved hours to invoice. " + " ".join(time_notes)
+                      + " Approve the time sheets on My Week, then invoice the order.")
     short = []
     if (source_type, target_type) == ("order", "invoice") and take is None:
         lines, short = _fill_from_stock(lines)
@@ -462,8 +470,11 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     if (source_type, target_type) == ("order", "invoice"):
         from apps.transactions.services.cash.cash_door import relink_deposits
         forwarded = relink_deposits(source, result.obj)
+        time_billing.mark(result.obj)
 
     messages = list(result.messages or [])
+    if take is None:
+        messages.extend(time_notes)
     if short:
         messages.append("Not everything shipped. " + "; ".join(
             f"{label}: {shipped:g} of {asked:g} invoiced, {asked - shipped:g} stays on the order"

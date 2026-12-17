@@ -375,32 +375,97 @@ def test_on_command_clock_time_goes_to_the_order_line_its_action_names(steve, ta
 
 
 
-def test_hours_on_an_order_are_invoiced_at_their_price_and_cost(steve):
-    """A time item holds no stock: the order's hours go to an invoice, cut down to what was
-    approved, and the rest stays on the order."""
+@pytest.fixture
+def hours_order(steve):
+    """40 hours of a time item, at 150 and costing 60, on an order."""
     from apps.orgs.models import OrgBase
     from apps.products.models import Item
-    from apps.transactions.models import Invoice
     me = Actor(user=steve)
     item = Item.objects.get(pk=save_record(me, {
         'model_name': 'item', 'ida': 'SVC-CREEK', 'sku': 'SVC-CREEK', 'name': 'Creek survey', 'kind': 'service',
         'purpose': 'time-tracking', 'uom': 'HR', 'price': {'base': 150}, 'cost': {'standard': 60},
         'flags': {'not_tracked': True}}).obj_id)
     buyer = OrgBase.objects.create(company='Time Buyer', org_type='customer', is_active=True)
-    order = Order.objects.get(pk=save_record(me, {
+    return Order.objects.get(pk=save_record(me, {
         'model_name': 'order', 'customer_id': buyer.pk, 'terms': 'N30', 'attention': 'Pat', 'lines': [{
             '_dirty': True, 'item_fk_id': item.pk, 'item': {'id': item.pk, 'item_id': item.pk, 'description': 'Creek'},
             'quantity': {'active': 40}, 'price': {'unit': 150}, 'cost': {'unit': 60}}]}).obj_id)
-    line = order.lines.get()
-    made = run_command(me, 'to_invoice', 'order', order.pk, {})
-    invoice = Invoice.objects.get(pk=made['invoice_id'])
+
+
+def _invoice(person, order, **body):
+    from apps.transactions.models import Invoice
+    made = run_command(Actor(user=person), 'to_invoice', 'order', order.pk, body)
+    return Invoice.objects.get(pk=made['invoice_id']), made['messages']
+
+
+def test_hours_nobody_tracks_are_invoiced_whole_and_said(steve, hours_order):
+    """A time item holds no stock, so the order's hours go; cut down, the rest stays on the order."""
+    line = hours_order.lines.get()
+    invoice, messages = _invoice(steve, hours_order)
     billed = invoice.lines.get()
-    assert billed.quantity['active'] == 40
-    save_record(me, {'model_name': 'invoice', 'id': invoice.pk,
-                     'lines': [{'_dirty': True, 'id': billed.pk, 'quantity': {'active': 7.5}}]})
+    assert billed.quantity['active'] == 40 and 'no time is recorded' in messages[0]
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
+                                    'lines': [{'_dirty': True, 'id': billed.pk, 'quantity': {'active': 7.5}}]})
     billed.refresh_from_db(); line.refresh_from_db()
     assert (billed.totals['amount'], billed.totals['cost'], billed.totals['margin']) == (1125.0, 450.0, 675.0)
     assert line.quantity['remaining'] == 32.5
+
+
+def test_an_order_bills_its_approved_hours_once(steve, hours_order):
+    line = hours_order.lines.get()
+    sheet = _sheet(steve, [{'order_line': line.pk, 'hours': [6, 1.5]}])
+    with pytest.raises(Refused) as refused:                     # worked, and nobody has approved it
+        _invoice(steve, hours_order)
+    assert refused.value.code == 'nothing_approved' and '7.5 hours are on sheets not approved' in refused.value.message
+    _approve(steve, sheet)
+    invoice, messages = _invoice(steve, hours_order)
+    billed = invoice.lines.get()
+    assert (billed.quantity['active'], billed.totals['amount'], billed.totals['cost']) == (7.5, 1125.0, 450.0)
+    assert '7.5 approved hours invoiced' in messages[0]
+    assert set(TimeEntry.objects.values_list('status', 'invoice_line_id')) == {('billed', billed.pk)}
+    line.refresh_from_db()
+    assert line.quantity['remaining'] == 32.5
+    with pytest.raises(Refused) as refused:
+        _invoice(steve, hours_order)                            # the same week is not billed twice
+    assert refused.value.code == 'nothing_approved'
+    # next week bills only its own hours
+    _approve(steve, _sheet(steve, [{'order_line': line.pk, 'hours': [2]}], moment=_ms(MONDAY + dt.timedelta(days=7), 12)))
+    assert _invoice(steve, hours_order)[0].lines.get().quantity['active'] == 2
+    # deleting the first invoice opens its hours again
+    from apps.core.services.delete import delete_record
+    delete_record(Actor(user=steve), 'invoice', invoice.pk)
+    assert sorted(TimeEntry.objects.values_list('hours', 'status')) == [
+        (Decimal('1.50'), 'open'), (Decimal('2.00'), 'billed'), (Decimal('6.00'), 'open')]
+    assert _invoice(steve, hours_order)[0].lines.get().quantity['active'] == 7.5
+
+
+def test_approved_hours_beyond_the_order_wait_and_are_said(steve, hours_order):
+    line = hours_order.lines.get()
+    days = [10, 10, 10, 8, 6]
+    _approve(steve, _sheet(steve, [{'order_line': line.pk, 'hours': days}]))
+    invoice, messages = _invoice(steve, hours_order)
+    assert invoice.lines.get().quantity['active'] == 38         # whole days, oldest first, within the 40
+    assert '6 approved hours are beyond the 40 left' in messages[0]
+    assert TimeEntry.objects.get(status='open').hours == 6
+
+
+def test_naming_a_line_without_a_quantity_bills_its_approved_hours(steve, hours_order):
+    line = hours_order.lines.get()
+    _approve(steve, _sheet(steve, [{'order_line': line.pk, 'hours': [4, 3]}]))
+    invoice, _messages = _invoice(steve, hours_order, lines=[{'line_id': line.pk}])
+    assert invoice.lines.get().quantity['active'] == 7
+    assert TimeEntry.objects.filter(status='billed').count() == 2
+
+
+def test_an_invoice_of_hours_posts_its_revenue_and_its_labor_cost(steve, hours_order, chart_of_accounts):
+    from apps.accounts.models import GlJournal
+    _approve(steve, _sheet(steve, [{'order_line': hours_order.lines.get().pk, 'hours': [6, 1.5]}]))
+    invoice, _messages = _invoice(steve, hours_order)
+    run_command(Actor(user=steve), 'journalize', 'invoice', invoice.pk, {})
+    posted = {(j.account, j.debit or 0, j.credit or 0)
+              for j in GlJournal.objects.filter(source_model='invoice', source_id=invoice.pk)}
+    assert posted == {('1100-accounts_receivable', 1125.0, 0), ('4000-sales_revenue', 0, 1125.0),
+                      ('5000-cost_of_goods_sold', 450.0, 0), ('2160-labor_applied', 0, 450.0)}
 
 
 def _sheet_again(sheet):
