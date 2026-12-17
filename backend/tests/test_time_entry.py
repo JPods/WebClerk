@@ -374,6 +374,35 @@ def test_on_command_clock_time_goes_to_the_order_line_its_action_names(steve, ta
     assert later.pk in [r['action_id'] for r in _spans(steve, sheet)['pending']]
 
 
+
+def test_hours_on_an_order_are_invoiced_at_their_price_and_cost(steve):
+    """A time item holds no stock: the order's hours go to an invoice, cut down to what was
+    approved, and the rest stays on the order."""
+    from apps.orgs.models import OrgBase
+    from apps.products.models import Item
+    from apps.transactions.models import Invoice
+    me = Actor(user=steve)
+    item = Item.objects.get(pk=save_record(me, {
+        'model_name': 'item', 'ida': 'SVC-CREEK', 'sku': 'SVC-CREEK', 'name': 'Creek survey', 'kind': 'service',
+        'purpose': 'time-tracking', 'uom': 'HR', 'price': {'base': 150}, 'cost': {'standard': 60},
+        'flags': {'not_tracked': True}}).obj_id)
+    buyer = OrgBase.objects.create(company='Time Buyer', org_type='customer', is_active=True)
+    order = Order.objects.get(pk=save_record(me, {
+        'model_name': 'order', 'customer_id': buyer.pk, 'terms': 'N30', 'attention': 'Pat', 'lines': [{
+            '_dirty': True, 'item_fk_id': item.pk, 'item': {'id': item.pk, 'item_id': item.pk, 'description': 'Creek'},
+            'quantity': {'active': 40}, 'price': {'unit': 150}, 'cost': {'unit': 60}}]}).obj_id)
+    line = order.lines.get()
+    made = run_command(me, 'to_invoice', 'order', order.pk, {})
+    invoice = Invoice.objects.get(pk=made['invoice_id'])
+    billed = invoice.lines.get()
+    assert billed.quantity['active'] == 40
+    save_record(me, {'model_name': 'invoice', 'id': invoice.pk,
+                     'lines': [{'_dirty': True, 'id': billed.pk, 'quantity': {'active': 7.5}}]})
+    billed.refresh_from_db(); line.refresh_from_db()
+    assert (billed.totals['amount'], billed.totals['cost'], billed.totals['margin']) == (1125.0, 450.0, 675.0)
+    assert line.quantity['remaining'] == 32.5
+
+
 def _sheet_again(sheet):
     sheet.refresh_from_db()
     sheet.status = 'open'

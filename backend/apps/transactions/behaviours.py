@@ -56,7 +56,7 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
        the user is in control of that (Bill, 2026-09-17). Every other conversion is
        history and consumes nothing.
     2. Invoice only: the quantity of each item may not exceed what is available (an
-       order may backorder).
+       order may backorder). An item that is not tracked (labor, freight) holds no stock.
     """
     from apps.core.utils import registry
     from apps.transactions.services.line_parent import PARENT_OF
@@ -109,6 +109,8 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
         items = {i.pk: i for i in Item.objects.select_for_update().filter(pk__in=list(by_item))}
         for item_id, required in by_item.items():
             item = items.get(item_id)
+            if item is not None and item.is_not_tracked:
+                continue                               # labor, freight: it holds no stock to run out of
             available = stock_available(item)
             if item is None or required > available + 1e-9:
                 sku = (item.sku or item.ida) if item else str(item_id)
