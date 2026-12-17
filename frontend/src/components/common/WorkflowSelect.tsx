@@ -198,7 +198,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
         : await callManage(action.key, params);
       // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
       const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
-      dispatch(showToast({ message: [`${action.label} completed`, ...notes].join('. '), type: 'success' }));
+      dispatch(showToast({ message: [`${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));
       if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
         setCompleteReport(result.report as CompleteReport);
       }

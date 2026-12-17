@@ -93,8 +93,11 @@ function describeDetails(details: unknown): string {
   if (typeof details === 'string') return details;
   if (Array.isArray(details)) return details.filter((d) => typeof d === 'string').join('; ');
   if (details && typeof details === 'object') {
+    // A record in the details is for the program; the sentence already names it to the person.
     return Object.entries(details as Record<string, unknown>)
-      .map(([field, v]) => `${field}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+      .map(([field, v]) => [field, (Array.isArray(v) ? v : [v]).filter((x) => !x || typeof x !== 'object')] as const)
+      .filter(([, said]) => said.length)
+      .map(([field, said]) => `${field}: ${said.join(', ')}`)
       .join('; ');
   }
   return '';
@@ -111,15 +114,6 @@ function getBackendErrorMessage(err: any, fallback: string): string {
   }
 
   const detail = data?.detail;
-
-  if (detail === "Insufficient inventory") {
-    const sku = data?.sku || data?.item_id || "item";
-    const required = data?.required;
-    const available = data?.available;
-    if (required !== undefined && available !== undefined) {
-      return `Transfer failed: insufficient inventory for ${sku} (required ${required}, available ${available})`;
-    }
-  }
 
   if (detail === "Transfer quantity exceeds source remaining") {
     const sourceModel = data?.source_model || "source";
