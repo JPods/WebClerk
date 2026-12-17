@@ -38,16 +38,16 @@ def _line_qty(line_data: Dict[str, Any]) -> float:
 
 
 def stock_available(item) -> float:
-    """What an invoice may take of an item: its available stock (on hand less allocated), or its
-    on hand where nothing is allocated. The one figure the transfer check refuses on and a
+    """What an item has for an invoice: its available stock (on hand less allocated), or its
+    on hand where nothing is allocated. The one figure the transfer check warns on and a
     conversion fills from."""
     qty = dict((item.quantity if item else None) or {})
     return float(qty.get('available', qty.get('on_hand', 0)) or 0)
 
 
-def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]]) -> None:
-    """Refuse new lines that take more than their source has left, or more stock than
-    there is.
+def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]]) -> List[str]:
+    """Refuse new lines that take more than their source has left; say which items an invoice
+    takes below zero stock. Returns what the person should know.
 
     1. Parent-child pairs only (quote→order, quote→invoice, order→invoice, purchase→receipt;
        ``line_parent.PARENT_OF``):
@@ -55,8 +55,10 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
        the same direction. A transfer the other way (a return, a credit) adds backlog —
        the user is in control of that (Bill, 2026-09-17). Every other conversion is
        history and consumes nothing.
-    2. Invoice only: the quantity of each item may not exceed what is available (an
-       order may backorder). An item that is not tracked (labor, freight) holds no stock.
+    2. Invoice only: an item may be invoiced past its stock, and the save says so (Bill,
+       2026-12-17: "even stocking items can be invoiced to drive inventories negative. We warn,
+       not police"). The missing layers are a deficit that the next receipt settles. An item
+       that is not tracked (labor, freight) holds no stock.
     """
     from apps.core.utils import registry
     from apps.transactions.services.line_parent import PARENT_OF
@@ -64,8 +66,9 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
     check_remaining = any(parent.lower() == f'{parent_model}line'
                           for parent, _key in PARENT_OF.get(f'{model_key}line', ()))
     check_stock = model_key == 'invoice'
+    warnings: List[str] = []
     if not (check_remaining or check_stock):
-        return
+        return warnings
 
     SourceLine = registry.resolve(f'{parent_model}line')
     if SourceLine is None:
@@ -109,16 +112,14 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
         items = {i.pk: i for i in Item.objects.select_for_update().filter(pk__in=list(by_item))}
         for item_id, required in by_item.items():
             item = items.get(item_id)
-            if item is not None and item.is_not_tracked:
+            if item is None or item.is_not_tracked:
                 continue                               # labor, freight: it holds no stock to run out of
             available = stock_available(item)
-            if item is None or required > available + 1e-9:
-                sku = (item.sku or item.ida) if item else str(item_id)
-                raise Refused(
-                    400, 'insufficient_inventory',
-                    f'{sku} has {available:g} available; this invoice needs {required:g}.',
-                    {'item_id': item_id, 'sku': sku, 'required': required,
-                     'available': available})
+            if required > available + 1e-9:
+                warnings.append(
+                    f'{item.sku or item.ida} had {available:g} available and this invoice takes {required:g}: '
+                    f'its stock is now {available - required:g}. Look for a receipt not entered or a count to correct.')
+    return warnings
 
 
 class DocumentBehaviour(ModelBehaviour):
@@ -142,7 +143,7 @@ class DocumentBehaviour(ModelBehaviour):
         lines = ctx.data.get('lines')
         parent_model = getattr(ctx.obj, 'parent_model', None)
         if lines and parent_model and getattr(ctx.obj, 'parent_id', None):
-            check_transfer(ctx.model_key, str(parent_model), lines)
+            ctx.messages.extend(check_transfer(ctx.model_key, str(parent_model), lines))
         # Release is a money step: an incomplete document is refused with coaching; the same
         # document saves as it is (validate_status.REQUIRES; the team, 2026-11-06).
         if ctx.is_update and 'status' in ctx.changed and ctx.obj.status == 'released':

@@ -187,7 +187,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const actions = (ACTION_CONFIGS[modelName] || [])
     .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record)));
 
-  const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}) => {
+  const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}): Promise<void> => {
     try {
       setLoading(true);
       const params = { ...(action.params ? action.params(record || {}) : {}), ...extra };
@@ -218,6 +218,11 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
         // Not refused for good: the person sees what is unapplied and may post it (Bill, 2026-11-25).
         setPostUnallocated(false);
         setUnallocatedAsk({ action, unallocated });
+        return;
+      }
+      if (action.command === 'to_invoice' && refusal.code === 'nothing_in_stock' && !extra.beyond_stock) {
+        // Warned, not refused: the person may take stock below zero (Bill, 2026-12-17).
+        if (confirm(`${refusal.message}\n\nInvoice it anyway?`)) await run(action, { ...extra, beyond_stock: true });
         return;
       }
       dispatch(showToast({ message: refusal.message, type: 'error' }));

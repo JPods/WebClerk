@@ -356,7 +356,8 @@ def _fill_from_stock(lines: List[dict]) -> tuple:
 def _take_named(lines_named, source_type: str) -> Callable[[List[dict]], List[dict]]:
     """``lines: [{line_id, qty?}]`` — the source lines affected (Bill, 2026-09-27): only those,
     each at the qty given or else at what is left. Whether a qty above what is left may stand
-    is the target's rule (check_transfer refuses it for an invoice; a receipt takes it)."""
+    is the target's rule (check_transfer refuses it for an invoice; a receipt takes it). Stock is
+    never a reason to refuse: check_transfer warns."""
     wanted: Dict[int, Optional[float]] = {}
     for row in lines_named:
         if not isinstance(row, dict) or row.get("line_id") in (None, ""):
@@ -398,13 +399,16 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
                    line_ids: Optional[List[int]] = None, contact_id: Optional[int] = None,
                    vendor_id: Optional[int] = None,
                    take: Optional[Callable[[List[dict]], List[dict]]] = None,
-                   stamp: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   stamp: Optional[Dict[str, Any]] = None,
+                   beyond_stock: bool = False) -> Dict[str, Any]:
     """Convert ``source_type`` #``source_id`` to a new ``target_type``, as ``actor``.
 
     The target is saved once with its lines — one save, its hooks once, the transfer check in
     the same unit. Without ``take`` every line the source has left goes; with it,
     ``take(built_lines)`` names the lines to keep and their quantities (shipping, the named
-    path). An order's lines of hours go at their approved, unbilled hours (time_billing). ``stamp`` is more of the header the server authors (a shipping record), carried
+    path). An order's lines of hours go at their approved, unbilled hours (time_billing). An
+    order's goods go up to what is in stock, or whole with ``beyond_stock``, which may take stock
+    below zero. ``stamp`` is more of the header the server authors (a shipping record), carried
     like the rest. A receipt receives its goods when it is saved: there is no hold (Bill,
     2026-11-13: a receipt is made when the goods are here).
     """
@@ -453,12 +457,13 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
         raise _refuse("nothing_approved", "There are no approved hours to invoice. " + " ".join(time_notes)
                       + " Approve the time sheets on My Week, then invoice the order.")
     short = []
-    if (source_type, target_type) == ("order", "invoice") and take is None:
+    if (source_type, target_type) == ("order", "invoice") and take is None and not beyond_stock:
         lines, short = _fill_from_stock(lines)
         if not lines:
             raise _refuse("nothing_in_stock",
                           "Nothing on this order is in stock to invoice: "
-                          + ", ".join(f"{label} needs {asked:g}" for label, asked, _ in short) + ".",
+                          + ", ".join(f"{label} needs {asked:g}" for label, asked, _ in short)
+                          + ". Invoicing it anyway takes stock below zero.",
                           {"short": [{"item": label, "asked": asked} for label, asked, _ in short]})
     # The lines are the server's too, built from the source: they ride with the header past the
     # role's field filter, so a role that may convert but may not type a line's fields still
@@ -478,7 +483,8 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     if short:
         messages.append("Not everything shipped. " + "; ".join(
             f"{label}: {shipped:g} of {asked:g} invoiced, {asked - shipped:g} stays on the order"
-            for label, asked, shipped in short) + ".")
+            for label, asked, shipped in short)
+            + ". To bill more than is in stock, raise the quantity on the invoice.")
     if target_type == "purchase" and not getattr(result.obj, "vendor_id", None):
         # Saved all the same (Bill, 2026-11-08: never a silent empty purchase); the release
         # gate (validate_status.REQUIRES) keeps refusing until a vendor is named.
@@ -493,7 +499,8 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
 
 
 def convert_command(ctx) -> Dict[str, Any]:
-    """POST /wcapi/<source>/<id>/to_<target>/ {lines?: [{line_id, qty?}], vendor_id?, contact_id?}.
+    """POST /wcapi/<source>/<id>/to_<target>/ {lines?: [{line_id, qty?}], vendor_id?, contact_id?,
+    beyond_stock?}.
 
     ``lines`` names the source lines affected (Bill, 2026-09-27); the target is saved with
     exactly those. Without it, the target is saved with everything the source has left
@@ -519,7 +526,8 @@ def convert_command(ctx) -> Dict[str, Any]:
         line_ids = [int(row["line_id"]) for row in named]
     return convert_record(ctx.actor, ctx.model_key, ctx.obj.pk, to,
                           line_ids=line_ids, contact_id=ctx.data.get("contact_id"),
-                          vendor_id=ctx.data.get("vendor_id"), take=take)
+                          vendor_id=ctx.data.get("vendor_id"), take=take,
+                          beyond_stock=ctx.data.get("beyond_stock") is True)
 
 
 def _system(source="convert"):

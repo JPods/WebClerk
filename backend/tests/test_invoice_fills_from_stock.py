@@ -87,6 +87,41 @@ def test_stock_below_zero_counts_as_none():
     assert line.quantity['remaining'] == 3
 
 
+def test_the_person_may_take_stock_below_zero():
+    """Bill, 2026-12-17: "even stocking items can be invoiced to drive inventories negative. We
+    warn, not police." beyond_stock invoices whole; naming a line and its qty does too."""
+    from apps.transactions.services.convert.convert import convert_record, _system, _take_named
+    item, _ = _stocked(layers=((4, '1.00'),))              # 4 on hand
+    order, (line,) = _order((item, 10))
+    result = convert_record(_system(), 'order', order.pk, 'invoice', beyond_stock=True)
+    assert _invoiced(result)[line.pk].quantity['active'] == 10
+    item.refresh_from_db()
+    assert item.quantity['on_hand'] == -6
+    assert any('its stock is now -6' in m for m in result['messages'])
+
+    order, (line,) = _order((item, 2))                     # nothing left at all
+    result = convert_record(_system(), 'order', order.pk, 'invoice',
+                            take=_take_named([{'line_id': line.pk, 'qty': 2}], 'order'))
+    assert _invoiced(result)[line.pk].quantity['active'] == 2
+    item.refresh_from_db()
+    assert item.quantity['on_hand'] == -8
+
+
+def test_an_invoice_past_stock_still_journalizes():
+    from apps.accounts.models import GlJournal
+    from apps.core.services.verbs import run_command
+    from apps.transactions.services.convert.convert import convert_record, _system
+    item, _ = _stocked(layers=((4, '1.00'),))
+    order, _lines = _order((item, 10))
+    result = convert_record(_system(), 'order', order.pk, 'invoice', beyond_stock=True)
+    from apps.transactions.models import Invoice
+    Invoice.objects.filter(pk=result['invoice_id']).update(terms='N30')
+    run_command(_system(), 'journalize', 'invoice', result['invoice_id'], {})
+    rows = GlJournal.objects.filter(source_model='invoice', source_id=result['invoice_id'])
+    assert rows.exists()
+    assert sum(float(r.debit or 0) for r in rows) == sum(float(r.credit or 0) for r in rows)
+
+
 def test_a_credit_line_goes_whole_and_adds_to_stock():
     item, _ = _stocked(layers=((1, '1.00'),))              # 1 on hand
     order, (line,) = _order((item, -4))

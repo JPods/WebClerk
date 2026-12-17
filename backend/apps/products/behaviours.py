@@ -3,6 +3,20 @@ from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
 
+class ItemBehaviour(ModelBehaviour):
+    """Time is not stock: an item with purpose time-tracking is never tracked (Bill, 2026-12-17:
+    "all time-tracking purpose should be non-stocking"). Set, not refused, and said when the
+    save asked for something else."""
+
+    def before_save(self, ctx: HookContext) -> None:
+        item = ctx.obj
+        if item.purpose != 'time-tracking' or item.is_not_tracked:
+            return
+        item.is_not_tracked = True
+        if ctx.is_update:
+            ctx.messages.append('A time-tracking item holds no stock: flags.not_tracked is on.')
+
+
 class SerialBehaviour(ModelBehaviour):
     """A serial is born with its number under its item (a value link: a serial outlives its item),
     and under the purchase or vendor it came from (2026-11-30; serial_receive.receive_unit)."""
@@ -69,6 +83,7 @@ class InventoryLayerBehaviour(ModelBehaviour):
 
 
 def register_products() -> None:
+    register('item', ItemBehaviour())
     register('serial', SerialBehaviour())
     register('inventory_layer', InventoryLayerBehaviour())
     register('bill_of_material', BillOfMaterialBehaviour())

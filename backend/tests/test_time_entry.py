@@ -512,3 +512,17 @@ def test_the_seed_makes_the_five_administrative_items_and_lists_the_purpose():
     assert set(Item.objects.filter(purpose='time-tracking').values_list('ida', flat=True)) == \
         {'SVC-HOLIDAY', 'SVC-PTO', 'SVC-TRAINING', 'SVC-PROMO', 'SVC-ADMIN'}
     assert select_lists.unlisted('item', {'purpose': 'time-tracking'}) == {}
+
+
+def test_a_time_tracking_item_never_holds_stock():
+    """Bill, 2026-12-17: "all time-tracking purpose should be non-stocking"."""
+    from apps.products.models import Item
+    admin = Actor(user=_person('Ana'))
+    made = save_record(admin, {'ida': f'SVC-{uuid.uuid4().hex[:6]}', 'name': 'Survey', 'kind': 'service',
+                               'purpose': 'time-tracking'}, model_key='item').obj
+    assert Item.objects.get(pk=made.pk).is_not_tracked
+    off = save_record(admin, {'id': made.pk, 'flags': {'not_tracked': False}}, model_key='item')
+    assert Item.objects.get(pk=made.pk).is_not_tracked
+    assert any('holds no stock' in m for m in off.messages)
+    part = save_record(admin, {'ida': f'P-{uuid.uuid4().hex[:6]}', 'name': 'Bolt'}, model_key='item').obj
+    assert not Item.objects.get(pk=part.pk).is_not_tracked

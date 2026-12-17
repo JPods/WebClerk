@@ -142,7 +142,8 @@ def test_transfer_blocks_when_requested_exceeds_source_remaining(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_transfer_blocks_when_inventory_insufficient(monkeypatch):
+def test_an_invoice_past_stock_is_warned_not_refused(monkeypatch):
+    """Bill, 2026-12-17: we warn, not police."""
     monkeypatch.setattr(
         "apps.products.dispatch_pending.dispatch_pending_processing",
         lambda *args, **kwargs: None,
@@ -154,33 +155,34 @@ def test_transfer_blocks_when_inventory_insufficient(monkeypatch):
         active=5,
     )
 
-    with pytest.raises(Refused, match='available') as refused:
-        save_document(
-            model_key="invoice",
-            header_data={
-                "status": "pending",
-                "parent_model": "order",
-                "parent_id": order.id,
-                "totals": {},
-                "finance": {},
-            },
-            lines_data=[
-                {
-                    "quantity": {"active": 3},
-                    "item": {"id": item.id, "item_id": item.id, "sku": item.sku},
-                    "price": {"unit": 10, "amount": 30},
-                    "cost": {"unit": 5, "extended": 15},
-                    "refs": {
-                        "source": {
-                            "order_line_id": source_line.id,
-                            "order_id": order.id,
-                            "converted_from": "order",
-                        }
-                    },
-                    "_dirty": True,
-                }
-            ],
-        )
+    result = save_document(
+        model_key="invoice",
+        header_data={
+            "status": "pending",
+            "parent_model": "order",
+            "parent_id": order.id,
+            "totals": {},
+            "finance": {},
+        },
+        lines_data=[
+            {
+                "quantity": {"active": 3},
+                "item": {"id": item.id, "item_id": item.id, "sku": item.sku},
+                "price": {"unit": 10, "amount": 30},
+                "cost": {"unit": 5, "extended": 15},
+                "refs": {
+                    "source": {
+                        "order_line_id": source_line.id,
+                        "order_id": order.id,
+                        "converted_from": "order",
+                    }
+                },
+                "_dirty": True,
+            }
+        ],
+    )
+
+    assert any('W-C had 2 available and this invoice takes 3' in m for m in result['result'].messages)
 
 
 @pytest.mark.django_db
