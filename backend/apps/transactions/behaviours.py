@@ -39,36 +39,28 @@ def _line_qty(line_data: Dict[str, Any]) -> float:
 
 def stock_available(item) -> float:
     """What an item has for an invoice: its available stock (on hand less allocated), or its
-    on hand where nothing is allocated. The one figure the transfer check warns on and a
+    on hand where nothing is allocated. The one figure the stock warning reads and a
     conversion fills from."""
     qty = dict((item.quantity if item else None) or {})
     return float(qty.get('available', qty.get('on_hand', 0)) or 0)
 
 
-def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]]) -> List[str]:
-    """Refuse new lines that take more than their source has left; say which items an invoice
-    takes below zero stock. Returns what the person should know.
+def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]]) -> None:
+    """Refuse new lines that take more than their source has left.
 
-    1. Parent-child pairs only (quote→order, quote→invoice, order→invoice, purchase→receipt;
-       ``line_parent.PARENT_OF``):
-       the quantity asked of each source line, summed, may not exceed its remaining in
-       the same direction. A transfer the other way (a return, a credit) adds backlog —
-       the user is in control of that (Bill, 2026-09-17). Every other conversion is
-       history and consumes nothing.
-    2. Invoice only: an item may be invoiced past its stock, and the save says so (Bill,
-       2026-12-17: "even stocking items can be invoiced to drive inventories negative. We warn,
-       not police"). The missing layers are a deficit that the next receipt settles. An item
-       that is not tracked (labor, freight) holds no stock.
+    Parent-child pairs only (quote→order, quote→invoice, order→invoice, purchase→receipt;
+    ``line_parent.PARENT_OF``): the quantity asked of each source line, summed, may not exceed
+    its remaining in the same direction. A transfer the other way (a return, a credit) adds
+    backlog — the user is in control of that (Bill, 2026-09-17). Every other conversion is
+    history and consumes nothing. Stock never refuses: see ``stock_warnings``.
     """
     from apps.core.utils import registry
     from apps.transactions.services.line_parent import PARENT_OF
 
     check_remaining = any(parent.lower() == f'{parent_model}line'
                           for parent, _key in PARENT_OF.get(f'{model_key}line', ()))
-    check_stock = model_key == 'invoice'
-    warnings: List[str] = []
-    if not (check_remaining or check_stock):
-        return warnings
+    if not check_remaining:
+        return
 
     SourceLine = registry.resolve(f'{parent_model}line')
     if SourceLine is None:
@@ -77,7 +69,6 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
                       {'parent_model': parent_model})
 
     by_source: Dict[int, float] = {}
-    by_item: Dict[int, float] = {}
     for line in lines:
         if not isinstance(line, dict) or line.get('id') is not None:
             continue
@@ -87,12 +78,8 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
         source = ((line.get('refs') or {}).get('source') or {}).get(f'{parent_model}_line_id')
         if source:
             by_source[int(source)] = by_source.get(int(source), 0.0) + qty
-        item = line.get('item') or {}
-        item_id = item.get('id') or item.get('item_id')
-        if item_id:
-            by_item[int(item_id)] = by_item.get(int(item_id), 0.0) + qty
 
-    if check_remaining and by_source:
+    if by_source:
         held = {s.pk: s for s in
                 SourceLine.objects.select_for_update().filter(pk__in=list(by_source))}
         for source_id, requested in by_source.items():
@@ -107,19 +94,37 @@ def check_transfer(model_key: str, parent_model: str, lines: List[Dict[str, Any]
                     {'source_model': parent_model, 'source_line_id': source_id,
                      'requested': requested, 'remaining': remaining})
 
-    if check_stock and by_item:
-        from apps.products.models import Item
-        items = {i.pk: i for i in Item.objects.select_for_update().filter(pk__in=list(by_item))}
-        for item_id, required in by_item.items():
-            item = items.get(item_id)
-            if item is None or item.is_not_tracked:
-                continue                               # labor, freight: it holds no stock to run out of
-            available = stock_available(item)
-            if required > available + 1e-9:
-                warnings.append(
-                    f'{item.sku or item.ida} had {available:g} available and this invoice takes {required:g}: '
-                    f'its stock is now {available - required:g}. Look for a receipt not entered or a count to correct.')
-    return warnings
+
+def stock_warnings(lines: List[Dict[str, Any]]) -> List[str]:
+    """What an invoice's lines take below zero stock, in words, before they are saved: new lines
+    and quantities raised alike. It warns and never refuses (Bill, 2026-12-17: "even stocking
+    items can be invoiced to drive inventories negative. We warn, not police"). The missing
+    layers are a deficit the next receipt settles."""
+    from apps.products.models import Item
+    from apps.transactions.models import InvoiceLine
+
+    sent = [l for l in lines if isinstance(l, dict)]
+    ids = [int(l['id']) for l in sent if str(l.get('id') or '').isdigit()]
+    held = {l.pk: l for l in InvoiceLine.objects.filter(pk__in=ids)}
+    more: Dict[int, float] = {}
+    for line in sent:
+        was = held.get(int(line['id'])) if str(line.get('id') or '').isdigit() else None
+        if 'active' not in (line.get('quantity') or {}):
+            continue
+        item = line.get('item') or {}
+        item_id = (item.get('id') or item.get('item_id') or line.get('item_fk_id')
+                   or (was.item_fk_id if was else None))
+        if item_id:
+            before = float((was.quantity or {}).get('active') or 0) if was else 0.0
+            more[int(item_id)] = more.get(int(item_id), 0.0) + _line_qty(line) - before
+    said = []
+    for item in Item.objects.filter(pk__in=[pk for pk, qty in more.items() if qty > 0]):
+        available, takes = stock_available(item), more[item.pk]
+        if item.is_not_tracked or takes <= available + 1e-9:      # labor, freight: no stock to run out of
+            continue
+        said.append(f'{item.sku or item.ida} had {available:g} available and this invoice takes {takes:g}: '
+                    f'its stock is now {available - takes:g}. Look for a receipt not entered or a count to correct.')
+    return said
 
 
 class DocumentBehaviour(ModelBehaviour):
@@ -143,7 +148,7 @@ class DocumentBehaviour(ModelBehaviour):
         lines = ctx.data.get('lines')
         parent_model = getattr(ctx.obj, 'parent_model', None)
         if lines and parent_model and getattr(ctx.obj, 'parent_id', None):
-            ctx.messages.extend(check_transfer(ctx.model_key, str(parent_model), lines))
+            check_transfer(ctx.model_key, str(parent_model), lines)
         # Release is a money step: an incomplete document is refused with coaching; the same
         # document saves as it is (validate_status.REQUIRES; the team, 2026-11-06).
         if ctx.is_update and 'status' in ctx.changed and ctx.obj.status == 'released':
@@ -176,7 +181,12 @@ class OrderBehaviour(DocumentBehaviour):
 
 class InvoiceBehaviour(DocumentBehaviour):
     """An invoice records the margin it lost against its order and quote, and the
-    discount it gave away. Both replace their earlier record, so a re-save is safe."""
+    discount it gave away. Both replace their earlier record, so a re-save is safe. It says
+    which items its lines take below zero stock."""
+
+    def before_save(self, ctx: HookContext) -> None:
+        super().before_save(ctx)
+        ctx.messages.extend(stock_warnings(ctx.data.get('lines') or []))
 
     def after_save(self, ctx: HookContext) -> None:
         super().after_save(ctx)

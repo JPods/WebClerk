@@ -357,7 +357,7 @@ def _take_named(lines_named, source_type: str) -> Callable[[List[dict]], List[di
     """``lines: [{line_id, qty?}]`` — the source lines affected (Bill, 2026-09-27): only those,
     each at the qty given or else at what is left. Whether a qty above what is left may stand
     is the target's rule (check_transfer refuses it for an invoice; a receipt takes it). Stock is
-    never a reason to refuse: check_transfer warns."""
+    never a reason to refuse: the invoice warns (behaviours.stock_warnings)."""
     wanted: Dict[int, Optional[float]] = {}
     for row in lines_named:
         if not isinstance(row, dict) or row.get("line_id") in (None, ""):

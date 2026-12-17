@@ -107,6 +107,28 @@ def test_the_person_may_take_stock_below_zero():
     assert item.quantity['on_hand'] == -8
 
 
+def test_the_default_is_what_is_there_and_raising_the_quantity_overrides_it():
+    """Bill, 2026-12-17 (Q278): "Bill what is there, but allow the user to override"."""
+    from apps.core.services.save import save_record
+    from apps.transactions.services.convert.convert import _system
+    item, _ = _stocked(layers=((4, '1.00'),))              # 4 on hand
+    order, (line,) = _order((item, 10))
+    result = convert_order_to_invoice(order.pk)
+    billed = _invoiced(result)[line.pk]
+    assert billed.quantity['active'] == 4
+
+    def save(active):
+        return save_record(_system(), {'id': result['invoice_id'], 'lines': [
+            {'id': billed.pk, '_dirty': True, 'quantity': {**billed.quantity, 'active': active}}]}, model_key='invoice')
+    saved = save(10)
+    item.refresh_from_db()
+    line.refresh_from_db()
+    assert (item.quantity['on_hand'], line.quantity['remaining']) == (-6, 0)
+    assert any('had 0 available and this invoice takes 6: its stock is now -6' in m for m in saved.messages)
+    assert not any('its stock is now' in m for m in save(10).messages)      # nothing more is taken
+    assert not any('its stock is now' in m for m in save(5).messages)       # stock comes back
+
+
 def test_an_invoice_past_stock_still_journalizes():
     from apps.accounts.models import GlJournal
     from apps.core.services.verbs import run_command
