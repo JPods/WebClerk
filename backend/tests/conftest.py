@@ -367,3 +367,14 @@ def _company_profile_cache_per_test():
     cache_service.invalidate_namespace('company_profile')
     yield
     cache_service.invalidate_namespace('company_profile')
+
+
+@pytest.fixture(autouse=True)
+def _code_hooks_put_back():
+    """A test may register its own behaviour for a model; the real ones are back after it. Tests
+    put a blank one back for item, which dropped ItemBehaviour for every later test (2026-12-17)."""
+    from apps.core.services import behaviours
+    held = dict(behaviours._REGISTRY)
+    yield
+    behaviours._REGISTRY.clear()
+    behaviours._REGISTRY.update(held)

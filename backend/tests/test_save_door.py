@@ -97,7 +97,7 @@ def test_the_case_list_is_readable_at_runtime():
 
 
 def test_a_model_with_no_behaviour_takes_the_default():
-    assert type(behaviour_for('item')).__name__ == 'ModelBehaviour'
+    assert type(behaviour_for('warehouse')).__name__ == 'ModelBehaviour'
 
 
 def test_a_behaviour_runs_before_and_after_the_write(monkeypatch):
