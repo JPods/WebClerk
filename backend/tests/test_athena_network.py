@@ -50,7 +50,7 @@ def test_switched_on_it_sends_only_the_fingerprint_rule_type_and_day_once(hq):
     args, kwargs = post.call_args
     assert args[0] == 'https://hq.example' + athena_network.WCHQ_ATTACK_PATH
     assert kwargs['headers'] == {'Authorization': 'Athena athena-token'} and kwargs['json']['sha256'] == 'ab' * 32
-    assert 'x.pdf' not in str(kwargs) and '7' not in str(kwargs['json'].values())
+    assert 'x.pdf' not in str(kwargs) and '7' not in str([v for k, v in kwargs['json'].items() if k != 'day'])   # the day itself may hold a 7
     assert athena_network.report([{'rule': 'R2', 'documents': [doc.pk]}], post=post) == []      # once
 
 

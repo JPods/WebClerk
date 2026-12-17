@@ -277,6 +277,103 @@ def test_time_on_an_action_with_no_order_is_tracked_and_not_billed(steve, task):
     assert (entry.hours, entry.is_billable, entry.amount) == (Decimal('2.50'), False, Decimal('0'))
 
 
+# ── clock time put on the week sheet ──────────────────────────────────────────
+
+def _spans(person, sheet):
+    return run_command(Actor(user=person), 'spans', 'time_sheet', sheet.pk, {})
+
+
+def test_clock_time_is_pending_until_it_is_put_on_a_row_and_can_be_taken_back(steve, task):
+    from apps.core.models import Action
+    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100), (MONDAY + dt.timedelta(days=2), 13, 1.6, 100),
+                                               (MONDAY - dt.timedelta(days=7), 9, 1, 100), (MONDAY, 15, 0, 100)])
+    sheet = _sheet(steve, [{'order_line': task['line'].pk, 'hours': [1]}])
+    found = _spans(steve, sheet)
+    # this week's finished spans, hours to the quarter; last week's is counted, the running one is not
+    assert [(r['day'], r['hours']) for r in found['pending']] == [(0, 2.0), (2, 1.5)]
+    assert (found['linked'], [(w['hours'], w['week'] < sheet.dt_begin) for w in found['other_weeks']]) == ([], [(1.0, True)])
+    chosen = [{'action_id': action.pk, 'id': r['id']} for r in found['pending']]
+    me = Actor(user=steve)
+    run_command(me, 'link', 'time_sheet', sheet.pk, {'spans': chosen, 'line': {'order_line': task['line'].pk}})
+    sheet.refresh_from_db(); action.refresh_from_db()
+    assert sheet.config['lines'][0]['hours'][:3] == [3.0, None, 1.5]
+    found = _spans(steve, sheet)
+    assert (found['pending'], len(found['linked'])) == ([], 2)
+    assert found['linked'][0]['linked'] == {'time_sheet': sheet.pk, 'day': 0, 'hours': 2.0,
+                                            'order_line': task['line'].pk, 'project_id': None, 'item_id': None}
+    # the two records list each other
+    assert [r['id'] for r in sheet.refs['links']['action']] == [action.pk]
+    assert [r['id'] for r in action.refs['links']['time_sheet']] == [sheet.pk]
+    # a span is counted once, and a form that saves the action does not undo the link
+    with pytest.raises(Refused) as refusal:
+        run_command(me, 'link', 'time_sheet', sheet.pk, {'spans': chosen[:1], 'line': {'project_id': task['pto'].pk}})
+    assert refusal.value.code == 'span_already_linked'
+    stale = [{k: v for k, v in s.items() if k != 'linked'} for s in action.config['times']['entries']]
+    save_record(me, {'model_name': 'action', 'id': action.pk, 'config': {'times': {'entries': stale}}})
+    assert len(_spans(steve, sheet)['linked']) == 2
+    # taken back: the hours come off the row, and the last one off takes the cross link with it
+    run_command(me, 'unlink', 'time_sheet', sheet.pk, {'spans': chosen})
+    sheet.refresh_from_db(); action.refresh_from_db()
+    assert sheet.config['lines'][0]['hours'][:3] == [1.0, None, None]
+    assert (sheet.refs['links']['action'], action.refs['links']['time_sheet']) == ([], [])
+    assert len(_spans(steve, sheet)['pending']) == 2
+    # dismissed: accounted for with no hours on any row, and it can be taken back
+    run_command(me, 'dismiss', 'time_sheet', sheet.pk, {'spans': chosen[1:]})
+    sheet.refresh_from_db()
+    found = _spans(steve, sheet)
+    assert (len(found['pending']), [r['linked']['dismissed'] for r in found['linked']]) == (1, [True])
+    assert sheet.config['lines'][0]['hours'][:3] == [1.0, None, None]
+    run_command(me, 'unlink', 'time_sheet', sheet.pk, {'spans': chosen[1:]})
+    assert len(_spans(steve, sheet)['pending']) == 2
+    # a row that is not on the sheet yet is made; time in another week is sent to that week
+    run_command(me, 'link', 'time_sheet', sheet.pk, {'spans': chosen[:1], 'line': {'project_id': task['pto'].pk}})
+    sheet.refresh_from_db()
+    assert [(l['project_id'], l['is_billable'], l['hours'][0]) for l in sheet.config['lines'][1:]] == [(task['pto'].pk, False, 2.0)]
+    old = next(s for s in Action.objects.get(pk=action.pk).config['times']['entries']
+               if s.get('dt_out') and s['dt_in'] < sheet.dt_begin)
+    with pytest.raises(Refused) as refusal:
+        run_command(me, 'link', 'time_sheet', sheet.pk, {'spans': [{'action_id': action.pk, 'id': old['id']}],
+                                                         'line': {'project_id': task['pto'].pk}})
+    assert refusal.value.code == 'span_other_week'
+
+
+def test_the_company_says_how_clock_time_becomes_hours(monkeypatch):
+    from apps.transactions.services import time_spans
+    said = {}
+    monkeypatch.setattr('apps.core.services.company_profile.company_config', lambda section: said if section == 'time' else {})
+    span = {'dt_in': 1000, 'dt_out': 1000 + int(1.6 * 3600000), 'percent_active': 50}
+    assert time_spans.span_hours(span) == 0.75                   # half of 1.6 hours, to the quarter
+    assert time_spans.span_hours({**span, 'dt_out': 1000 + 5 * 60000}) == 0.25    # never less than one step
+    said.update(percent_active=False)
+    assert time_spans.span_hours(span) == 1.5
+    said.update(round_minutes=6)
+    assert time_spans.span_hours(span) == 1.6
+    said.update(round_minutes=0, percent_active=True)
+    assert time_spans.span_hours(span) == 0.8
+    assert time_spans.span_hours({**span, 'percent_active': 0}) == 0.0
+
+
+def test_on_command_clock_time_goes_to_the_order_line_its_action_names(steve, task):
+    order, line = task['order'], task['line']
+    billed = _action(steve, task['project'], [(MONDAY, 9, 2, 100)], billable={'ida': order.ida, 'order_line': line.pk})
+    one_line = _action(steve, task['project'], [(MONDAY, 12, 1, 100)], billable={'ida': order.ida})
+    no_order = _action(steve, task['project'], [(MONDAY, 14, 1, 100)])
+    sheet = _sheet(steve, [{'project_id': task['pto'].pk, 'hours': [None]}])
+    result = run_command(Actor(user=steve), 'transfer', 'time_sheet', sheet.pk, {})
+    assert (result['linked'], result['pending']) == (2, 1)       # the order's only line stands for the order
+    sheet.refresh_from_db()
+    row = next(l for l in sheet.config['lines'] if l['order_line'] == line.pk)
+    assert (row['hours'][0], row['is_billable']) == (3.0, True)
+    assert [r['action_id'] for r in _spans(steve, sheet)['pending']] == [no_order.pk]
+    assert {r['id'] for r in sheet.refs['links']['action']} == {billed.pk, one_line.pk}
+    # with a second line on the order and none named, the time waits for a person to place it
+    OrderLine.objects.create(order=order, line_number=2, quantity={'active': 5}, price={'unit': 50.0})
+    later = _action(steve, task['project'], [(MONDAY + dt.timedelta(days=1), 9, 1, 100)], billable={'ida': order.ida})
+    result = run_command(Actor(user=steve), 'transfer', 'time_sheet', sheet.pk, {})
+    assert (result['linked'], result['pending']) == (0, 2)
+    assert later.pk in [r['action_id'] for r in _spans(steve, sheet)['pending']]
+
+
 def _sheet_again(sheet):
     sheet.refresh_from_db()
     sheet.status = 'open'

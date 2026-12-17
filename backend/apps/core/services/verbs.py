@@ -131,7 +131,13 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'hold': _command('hold'),          # edit hold (services/edit_hold.py): writes nothing to the record
     'release': _command('release'),
     'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
-    'from_contact': _command('from_contact'),           # an org takes a contact's party values (orgs/services/party_from_contact.py)
+    'from_contact': _command('from_contact'),
+    # An action's clock time on a week sheet (transactions/services/time_spans.py)
+    'spans': _command('spans'),                 # time_sheet~spans: pending and linked clock spans; writes nothing
+    'link': _command('link'),                   # time_sheet~link: chosen spans onto one row
+    'unlink': _command('unlink'),               # time_sheet~unlink: chosen spans taken back
+    'dismiss': _command('dismiss'),             # time_sheet~dismiss: chosen spans accounted for with no hours
+    'transfer': _command('transfer'),           # time_sheet~transfer: spans whose action names an order line go to it           # an org takes a contact's party values (orgs/services/party_from_contact.py)
 }
 
 #: Which model answers which command, and the base service that does it. A command is
@@ -210,7 +216,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
+NO_PROCESS_NOTE = frozenset({'comment', 'spans', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
                              'journalize', 'unjournalize'})
 
 

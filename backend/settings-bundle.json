@@ -3862,6 +3862,11 @@
             "en"
           ]
         },
+        "time": {
+          "note": "How clock time on an action becomes hours on a week sheet. round_minutes: the step a span is rounded to (15 = quarter hour, 0 = not rounded). percent_active: count only the share of the span marked active.",
+          "round_minutes": 15,
+          "percent_active": true
+        },
         "shipping": {
           "fob": "",
           "note": "Carrier API keys and shipping defaults. WCHQ provides rate API services.",
@@ -7451,6 +7456,13 @@
               "config.times.entries.elapsed_ms",
               "config.times.entries.id",
               "config.times.entries.issue",
+              "config.times.entries.linked.day",
+              "config.times.entries.linked.dismissed",
+              "config.times.entries.linked.hours",
+              "config.times.entries.linked.item_id",
+              "config.times.entries.linked.order_line",
+              "config.times.entries.linked.project_id",
+              "config.times.entries.linked.time_sheet",
               "config.times.entries.notes",
               "config.times.entries.percent_active",
               "config.times.entries.reason",
@@ -7930,7 +7942,14 @@
               "config.billable.ida",
               "config.billable.model_name",
               "config.billable.order_line",
-              "config.billable.record_id"
+              "config.billable.record_id",
+              "config.times.entries.linked.day",
+              "config.times.entries.linked.hours",
+              "config.times.entries.linked.item_id",
+              "config.times.entries.linked.order_line",
+              "config.times.entries.linked.project_id",
+              "config.times.entries.linked.time_sheet",
+              "config.times.entries.linked.dismissed"
             ]
           },
           "roles": {

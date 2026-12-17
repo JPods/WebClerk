@@ -17,6 +17,8 @@ class TransactionsConfig(AppConfig):
         from .services.time_sheet import register_time_sheet
         register_time_entry()
         register_time_sheet()
+        from .services.time_spans import register_time_spans
+        register_time_spans()
 
         # The cash commands: pay, refund, receive (services/cash/cash_commands.py).
         from .services.cash import cash_commands

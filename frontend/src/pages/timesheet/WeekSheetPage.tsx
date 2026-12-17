@@ -17,6 +17,7 @@ import { getRecord, getRecords, newRecord, recordPath, refusedFrom, saveRecord }
 import { useAppSelector } from "@/store/hooks";
 import { getUI, setUI } from "@/utils/contactUI";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
+import ActionTimePanel from "./ActionTimePanel";
 import {
   addDays, billedCells, cellFor, fromDay, isEmptyRow, linesOf, rowKey, showHours, toDay, totals, typedInto, weekDays,
   weekQuery, weekStart, withRow, withStanding, withoutRow,
@@ -397,6 +398,9 @@ const WeekSheetPage: React.FC = () => {
             <button style={button} onClick={() => keepItems(null)} title="Show a row for every time item again">All time items</button>
           )}
         </div>
+
+        <ActionTimePanel sheet={sheet} stamp={sheet} onChanged={load} onWeek={setMonday} onStart={startWeek}
+          rows={lines.map((row) => { const name = rowName(row); return { work: row, label: name.label, sub: name.sub }; })} />
       </div>
     </div>
   );

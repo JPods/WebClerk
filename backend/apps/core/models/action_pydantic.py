@@ -21,6 +21,17 @@ from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, 
 # action.times — clock in/out entries for any action
 # ═══════════════════════════════════════════════════════════════════════
 
+class SpanLink(BaseModel):
+    """Where a clock span was put on a week sheet (time_sheet~link). A span with none is pending."""
+    time_sheet: Optional[int] = None
+    day: Optional[int] = None                 # position in the week, Monday 0
+    hours: Optional[float] = None             # what linking added to the row; taking back removes it
+    dismissed: bool = False                   # accounted for with no hours on any row (time_sheet~dismiss)
+    order_line: Optional[int] = None
+    project_id: Optional[int] = None
+    item_id: Optional[int] = None
+
+
 class TimeEntry(BaseModel):
     """One clock-in / clock-out span on an action."""
     id: Optional[str] = None                  # uuid — assigned on creation
@@ -36,6 +47,7 @@ class TimeEntry(BaseModel):
     notes: str = ""                           # freeform detail
     tags: list[str] = Field(default_factory=list)   # industry/task tags
     issue: Optional[str] = None               # interruption, delay, problem encountered
+    linked: Optional[SpanLink] = None         # set by time_sheet~link; the browser does not write it
 
     class Config:
         extra = "allow"                       # industries will add fields we haven't thought of

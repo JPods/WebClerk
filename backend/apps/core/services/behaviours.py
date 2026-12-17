@@ -262,6 +262,17 @@ class ActionBehaviour(ModelBehaviour):
             for span in times.get('entries') or []:
                 if isinstance(span, dict) and not span.get('who'):
                     span['who'] = ctx.actor.user_id
+        # Where a span went on a week sheet is the server's to say (time_sheet~link): a save
+        # carries each span's stored link, whatever the form holding the action sent.
+        if isinstance(times, dict) and ctx.is_update:
+            was = (((ctx.was or {}).get('config') or {}).get('times') or {}).get('entries') or []
+            kept = {s.get('id'): s.get('linked') for s in was if isinstance(s, dict) and s.get('id')}
+            for span in times.get('entries') or []:
+                if isinstance(span, dict):
+                    if kept.get(span.get('id')):
+                        span['linked'] = kept[span.get('id')]
+                    else:
+                        span.pop('linked', None)
         _bill_to_document(obj)
         # A deadline chosen while nothing is expected is also when it is expected (Bill,
         # 2026-12-11: "Choosing dt_deadline should also populate dt_expected if it is null").
