@@ -19,6 +19,7 @@ SYSTEM_DT_FIELDS = frozenset({
     'dt_last_used', 'dt_last_heartbeat', 'dt_last_interaction', 'dt_last_updated',
     'dt_last_recalc', 'dt_last_recalled',
     'dt_period_start', 'dt_period_end',
+    'dt_last_opened', 'dt_cancelled',
 })
 
 PLAN_DT_FIELDS = frozenset({
@@ -26,7 +27,7 @@ PLAN_DT_FIELDS = frozenset({
     'dt_start', 'dt_end', 'dt_start_original', 'dt_end_original',
     'dt_begin', 'dt_effective_start', 'dt_effective_end', 'dt_effective_from', 'dt_effective_to',
     'dt_received', 'dt_completed', 'dt_cash', 'dt_transaction', 'dt_next', 'dt_kanban',
-    'dt_reviewed',
+    'dt_reviewed', 'dt_expires',
 })
 
 
