@@ -805,6 +805,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.ai_assistant.tasks.flagged_delete_task',
         'schedule': crontab(hour=1, minute=40),
     },
+    # Connections past their end date: switched off, and the owner told (Bill, 2026-12-18, Q358).
+    'alice-connection-sunset-daily': {
+        'task': 'apps.ai_assistant.tasks.connection_sunset_task',
+        'schedule': crontab(hour=1, minute=45),
+    },
     # Expired refresh tokens leave the blacklist tables (token_blacklist, audit M11).
     'flush-expired-tokens-nightly': {
         'task': 'apps.support.scheduler.tasks.task_flush_expired_tokens',

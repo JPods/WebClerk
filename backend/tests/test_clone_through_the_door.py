@@ -109,3 +109,28 @@ def test_a_copy_that_would_lack_a_required_value_is_refused_and_nothing_is_made(
     assert response.status_code == 403 and 'clone_incomplete' in str(response.content)
     assert 'customer_id' in response.json()['message']
     assert Order.objects.count() == before                                 # the record `new` made is gone too
+
+
+def test_an_item_with_stock_is_copied_without_what_is_counted():
+    from decimal import Decimal
+
+    from apps.products.models import Item
+    item = Item.objects.create(name='Bolt', ida='BOLT-1', uom='EA')
+    Item.objects.filter(pk=item.pk).update(
+        quantity={'on_hand': 7, 'available': 7}, annual_turns=Decimal('3.50'), margin_velocity=Decimal('1.2500'),
+        velocity_category='star',
+        cost={**item.cost, 'standard': 2.0, 'avg': 2.5, 'last': 2.6, 'history': [{'avg': 2.5}]},
+        price={**item.price, 'base': 9.0})
+    from apps.core.services.door import Actor
+    from apps.core.services.record_clone import clone
+    admin = Contact.objects.create(email='copier@example.com', role='admin')
+    item.refresh_from_db()
+    copy = Item.objects.get(pk=clone(Actor(user=admin, kind='user'), 'item', item)['clone_id'])
+    assert copy.name == 'Bolt' and copy.uom == 'EA'
+    assert copy.price['base'] == 9.0 and copy.cost['standard'] == 2.0       # what a person sets is kept
+    assert not any(copy.quantity.get(k) for k in ('on_hand', 'available'))
+    assert not copy.cost.get('avg') and not copy.cost.get('last')
+    assert {'avg': 2.5} not in copy.cost['history']                         # its history is its own
+    assert copy.annual_turns == 0 and copy.margin_velocity == 0 and not copy.velocity_category
+    item.refresh_from_db()
+    assert item.quantity['on_hand'] == 7

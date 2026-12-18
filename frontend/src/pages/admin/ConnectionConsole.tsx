@@ -84,22 +84,36 @@ const ConnectionConsole: React.FC = () => {
     }
   };
 
+  const importBundle = async (r: Row) => {
+    try {
+      const res = await apiClient.post(`/wcapi/bundle/${r.id}/import/`, {});
+      const made = (res.data as any)?.data?.result;
+      setMessage({ text: made?.order_id ? `Order ${made.order_ida || made.order_id} made, planned. Review it, then approve it.`
+        : `Bundle ${r.id} imported.`, kind: 'ok' });
+      load();
+    } catch (e: any) {
+      setMessage({ text: refusedFrom(e, 'Not imported').message, kind: 'error' });
+    }
+  };
+
   const columns: RichColumn[] = [
     { name: 'direction', cell: (r) => DIRECTION_LABEL[r.direction] || r.direction },
     { name: 'partner', cell: (r) => r.partner?.name || '' },
     { name: 'record', cell: recordText },
-    { name: 'status' },
+    { name: 'status', cell: (r) => (r.waiting ? 'waiting for import' : r.status) },
     { name: 'dt_created', cell: (r) => when(r.dt_created) },
     { name: 'acted_by', cell: (r) => (r.acted_by ? `${r.acted_by.name || r.acted_by.id} (${r.acted_by.verb})` : r.direction === 'pull' ? 'partner' : '') },
     { name: 'error', cell: (r) => r.error || '' },
-    ...(page?.may_approve ? [{ name: 'approve', cell: (r: Row) => (canApprove(r)
+    ...(page?.may_approve ? [{ name: 'approve', cell: (r: Row) => (r.waiting
+      ? <button type="button" onClick={() => importBundle(r)} aria-label={`Import bundle ${r.id}`}>Import</button>
+      : canApprove(r)
       ? <button type="button" onClick={() => approve(r)} aria-label={`Approve ${r.record?.order_ida || r.id}`}>Approve</button> : null) }] : []),
   ];
 
   return (
     <div className="wc-connection-console">
       <h2 className="wc-portal-section-title">Connection Console</h2>
-      <p className="wc-console-hint">Every bundle sent to and received from partners. Admin sends and approves.</p>
+      <p className="wc-console-hint">Every bundle sent to and received from partners. What a partner sends waits here until an admin imports it. Admin sends, imports and approves.</p>
       <div className="wc-console-filters">
         <label className="wc-console-field"><span>direction</span>
           <select value={direction} onChange={(e) => setDirection(e.target.value)} aria-label="direction">

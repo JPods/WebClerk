@@ -673,6 +673,14 @@ def flagged_delete_task():
 
 
 @shared_task
+def connection_sunset_task():
+    """Daily at 01:45: Connections past their end date are switched off and the system
+    administrator is told, together (apps/sync/services/connection_sunset.py)."""
+    from apps.sync.services import connection_sunset
+    return connection_sunset.run()
+
+
+@shared_task
 def athena_document_pass_task():
     """Every 15 minutes: Athena reviews each held document and clears or rejects it, as the
     Athena login (apps/docs/services/athena_pass.py). No person clears a document."""

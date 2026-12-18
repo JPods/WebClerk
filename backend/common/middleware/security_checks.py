@@ -29,7 +29,7 @@ _unsigned_saves = defaultdict(int)    # user_id → count of saves without Athen
 AUTH_FAIL_LIMIT = 10           # failures per IP
 AUTH_FAIL_WINDOW = 300         # seconds (5 minutes)
 EMPTY_RESULT_THRESHOLD = 5    # consecutive zero-result queries before alert
-UNSIGNED_SAVE_LOG_INTERVAL = 10  # log every N unsigned saves per user
+UNSIGNED_SAVE_LOG_INTERVAL = 10  # alert every N unsigned saves per user
 
 
 class HttpsEnforcementMiddleware:
@@ -104,7 +104,7 @@ class SecurityAlertMiddleware:
         try:
             self._check_auth_failure(request, response)
             self._check_empty_results(request, response)
-            self._check_unsigned_save(request)
+            self._check_unsigned_save(request, response)
         except Exception:
             pass  # Security monitoring must never break the request
 
@@ -193,23 +193,30 @@ class SecurityAlertMiddleware:
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
             pass
 
-    def _check_unsigned_save(self, request):
-        """Track save requests without Athena validation token."""
+    def _check_unsigned_save(self, request, response):
+        """Track saves made without Athena validation token; a refused one saved nothing."""
         from common.middleware.athena_validation import is_save
-        if not is_save(request):
+        if response.status_code >= 400 or not is_save(request):
             return
 
         validated = getattr(request, '_athena_validated', None)
         if validated is False:
             user = getattr(request, 'user', None)
-            uid = getattr(user, 'id', 'anon') if user else 'anon'
+            if getattr(user, 'role', '') == 'agent':
+                return                  # agents save from scripts and never sign
+            uid = getattr(user, 'id', None) or 'anon'
             _unsigned_saves[uid] += 1
 
             if _unsigned_saves[uid] % UNSIGNED_SAVE_LOG_INTERVAL == 0:
-                security_logger.info(
-                    "[SECURITY] User %s has made %d saves without Athena "
+                security_logger.warning(
+                    "[SECURITY ALERT] User %s has made %d saves without Athena "
                     "validation token (X-Athena-Validated header absent)",
                     uid, _unsigned_saves[uid],
+                )
+                self._alice_observe(
+                    'unsigned_saves',
+                    f'User {uid} has made {_unsigned_saves[uid]} unsigned saves: not sent by a '
+                    f'WebClerk page, or a page that does not sign',
                 )
 
     @staticmethod

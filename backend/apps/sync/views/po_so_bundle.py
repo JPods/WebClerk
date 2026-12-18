@@ -28,7 +28,7 @@ from apps.sync.models.bundle import Bundle
 from apps.sync.models.connection import Connection
 from apps.sync.services.bundle_crypto import encrypt_payload
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
-from apps.sync.services.bundle_to_order import unpack_po_to_so_bundle, approve_bundle_order
+from apps.sync.services.bundle_to_order import ORDER_ROLES, approve_bundle_order
 from apps.transactions.models import Purchase, Order
 
 logger = logging.getLogger(__name__)
@@ -72,10 +72,6 @@ def _record_actor(bundle, request, verb: str) -> None:
     bundle.save(update_fields=['config', 'dt_modified', 'version'])
 
 
-#: Who releases a sales order made from a received bundle (security audit M3, 2026-11-29).
-BUNDLE_APPROVE_ROLES = ('superuser', 'admin', 'sales')
-
-
 def _approve_refusal(request, bundle_uuid):
     """Why this login may not approve the bundle; None when it may. Sales or admin, and the
     order it releases is one the door lets them see and edit."""
@@ -85,7 +81,7 @@ def _approve_refusal(request, bundle_uuid):
     from apps.core.services.role_filter import get_allowed_fields, get_edit_filters
 
     actor = Actor.from_request(request)
-    if actor.role not in BUNDLE_APPROVE_ROLES:
+    if actor.role not in ORDER_ROLES:
         return _refuse('role_required', 'Approving a received order is for sales or admin; '
                        f'your role is {actor.role or "none"}.')
     bundle = Bundle.objects.filter(config__bundle_uuid=bundle_uuid, direction="pull").first()
@@ -113,7 +109,7 @@ class POToSOSendView(APIView):
     Flow:
       1. Create bundle payload (cost→price mapping)
       2. POST to vendor's /wcapi/sync/receive/ endpoint
-      3. Vendor's receive handler calls unpack_po_to_so_bundle
+      3. The vendor's server stores it; a person there imports it as an order (bundle~import)
       4. Return bundle_uuid as tracking reference
     """
 
@@ -297,26 +293,16 @@ class BundleStatusView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        # Find the bundle
+        connection = Connection.by_sync_key(key)          # an active Connection, or none
+        if connection is None:
+            return Response({"detail": "invalid key"}, status=status.HTTP_403_FORBIDDEN)
         bundle = Bundle.objects.filter(
-            config__bundle_uuid=bundle_uuid,
-            direction="pull",
+            connection=connection, config__bundle_uuid=bundle_uuid, direction="pull",
         ).first()
-
         if not bundle:
             return Response(
                 {"detail": "bundle not found"},
                 status=status.HTTP_404_NOT_FOUND,
-            )
-
-        # Verify key matches connection
-        connection = bundle.connection
-        conn_config = connection.config if isinstance(connection.config, dict) else {}
-        import hmac
-        if not (connection.sync_key and hmac.compare_digest(connection.sync_key, key or "")):
-            return Response(
-                {"detail": "invalid key"},
-                status=status.HTTP_403_FORBIDDEN,
             )
 
         # Get the Order
@@ -392,26 +378,16 @@ class BundleCallbackView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Find our outbound bundle
+        connection = Connection.by_sync_key(key)          # an active Connection, or none
+        if connection is None:
+            return Response({"detail": "invalid key"}, status=status.HTTP_403_FORBIDDEN)
         bundle = Bundle.objects.filter(
-            config__bundle_uuid=bundle_uuid,
-            direction="push",
+            connection=connection, config__bundle_uuid=bundle_uuid, direction="push",
         ).first()
-
         if not bundle:
             return Response(
                 {"detail": "bundle not found"},
                 status=status.HTTP_404_NOT_FOUND,
-            )
-
-        # Verify key
-        connection = bundle.connection
-        conn_config = connection.config if isinstance(connection.config, dict) else {}
-        import hmac
-        if not (connection.sync_key and hmac.compare_digest(connection.sync_key, key or "")):
-            return Response(
-                {"detail": "invalid key"},
-                status=status.HTTP_403_FORBIDDEN,
             )
 
         # Update the Purchase's refs.links.bundle[] entry

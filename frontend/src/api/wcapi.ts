@@ -185,14 +185,19 @@ export function recordPath(model: string, id?: number | string | null): string {
   return id !== undefined && id !== null && id !== '' ? `/wcapi/${model}/${id}/` : `/wcapi/${model}/`;
 }
 
-export async function wcapiSave<T>(model: string, body: any, extraHeaders?: Record<string, string>,
-                                   recordId?: number | string): Promise<T> {
+/** Every save is signed here, over the exact text sent (utils/athenaToken): the server counts
+ *  unsigned saves and tells Alice. */
+async function signed(body: any): Promise<{ headers: Record<string, string> } | undefined> {
+  const token = await computeAthenaToken(JSON.stringify(body));
+  return token ? { headers: { 'X-Athena-Validated': token } } : undefined;
+}
+
+export async function wcapiSave<T>(model: string, body: any, recordId?: number | string): Promise<T> {
   // REST only (2026-09-24): the model and the id are the path; the body is the fields, flat.
   // A save changes a record that exists; a record is made by newRecord / createRecord.
   const id = recordId ?? body?.id;
   if (!id) throw new Error(`Saving ${model} needs its id — make the record with newRecord or createRecord`);
-  const config = extraHeaders ? { headers: extraHeaders } : undefined;
-  const res = await apiClient.put<ApiEnvelope<T>>(recordPath(model, id), body, config);
+  const res = await apiClient.put<ApiEnvelope<T>>(recordPath(model, id), body, await signed(body));
   windowChannel.send({ type: 'record-saved', model, id: Number(id) });
   return res.data.data;
 }
@@ -207,7 +212,7 @@ export type NewRecordResult = { id: number; record: Record<string, any> };
  */
 export async function newRecord(model_name: string, init: Record<string, any> = {}): Promise<NewRecordResult> {
   const resolved = resolveModelName(model_name);
-  const post = () => apiClient.post<ApiEnvelope<NewRecordResult>>(recordPath(resolved), init);
+  const post = async () => apiClient.post<ApiEnvelope<NewRecordResult>>(recordPath(resolved), init, await signed(init));
   try {
     return (await post()).data.data;
   } catch (err: any) {
@@ -525,21 +530,14 @@ export async function saveRecord(model_name: string, payload: any) {
     );
   }
 
-  // ── Athena: sign validated payload ──
-  const athenaToken = await computeAthenaToken(serialized);
-
-  const headers: Record<string, string> = {};
-  if (athenaToken) {
-    headers['X-Athena-Validated'] = athenaToken;
-  }
   try {
-    return await wcapiSave<any>(resolved, body, headers, id);
+    return await wcapiSave<any>(resolved, body, id);
   } catch (err: any) {
     // A value not on its list yet: ask, add it with one click, and save again (Bill,
     // 2026-10-29: support, not police).
     if (await addUnlistedIfAsked(err)) {
       try {
-        return await wcapiSave<any>(resolved, body, headers, id);
+        return await wcapiSave<any>(resolved, body, id);
       } catch (again: any) {
         throw new Error(getBackendErrorMessage(again, "Save failed"));
       }
@@ -630,7 +628,7 @@ export async function saveTransactionWithLines(model_name: string, payload: any)
   const body = docFields;                                   // flat: model and id are the path
 
   try {
-    return await wcapiSave<any>(resolved, body, undefined, docId as string | number | undefined);
+    return await wcapiSave<any>(resolved, body, docId as string | number | undefined);
   } catch (err: any) {
     throw new Error(getBackendErrorMessage(err, "Failed to save transaction"));
   }

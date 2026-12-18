@@ -19,6 +19,7 @@ a line a person fixed keeps its price.
 from __future__ import annotations
 
 import copy
+from decimal import Decimal
 from typing import Any, Dict, List
 
 #: Documents and their line model's foreign key to the header.
@@ -36,6 +37,12 @@ SKIP_FIELDS = {
     'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'version', 'dt_journaled', 'dt_approved',
     'parent_id', 'parent_model', 'totals', 'total', 'balance', 'metadata', 'times_used', 'dt_last_used',
     'status', 'search_vector', 'line_increment',
+}
+#: Counted or computed by the server, so a copy starts without it: what stock holds, what it cost,
+#: what it sold (lead, 2026-12-18). A whole field, or one leaf of it.
+COUNTED = {
+    'item': ('quantity', 'cost.avg', 'cost.last', 'cost.landed', 'cost.history', 'price.history', 'stats',
+             'row_version', 'margin_velocity', 'margin_pct', 'annual_turns', 'velocity_category'),
 }
 #: What a line copy carries: what a person enters on a line. The rest (physical, dimensions,
 #: totals) the line derives from its item and its document, as a new line does.
@@ -56,15 +63,19 @@ def first_status(model_key: str):
 
 
 def _values(record, skip) -> Dict[str, Any]:
+    """The record's filled fields but `skip` and what is COUNTED, as a person would send them."""
     out = {}
+    counted = COUNTED.get(record._meta.model_name, ())
     for field in record._meta.concrete_fields:
         name = field.attname if getattr(field, 'many_to_one', False) else field.name
-        if field.name in skip or name in skip or field.primary_key:
+        if field.name in skip or name in skip or name in counted or field.primary_key:
             continue
         value = getattr(record, name, None)
+        if isinstance(value, dict):
+            value = {k: v for k, v in value.items() if f'{name}.{k}' not in counted}
         if value in (None, '', [], {}):
             continue
-        out[name] = copy.deepcopy(value)
+        out[name] = str(value) if isinstance(value, Decimal) else copy.deepcopy(value)
     return out
 
 

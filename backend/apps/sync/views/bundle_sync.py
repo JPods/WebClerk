@@ -7,12 +7,16 @@ POST /wcapi/sync/receive/
   Returns: {"ack": true, "echo": "...", "dt_received": <ms>}
 
 Features:
-  - Idempotency: rejects duplicate bundles by idempotency_key
+  - Idempotency: the same idempotency_key, or with no key the same content, is stored once
   - Encryption: decrypts payload using connection's shared key
   - Sequence: records sequence for ordered processing
 """
 
+import hashlib
+import json
 import time
+
+from django.db import transaction
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -22,12 +26,21 @@ from apps.sync.models.bundle import Bundle
 from apps.sync.services.bundle_crypto import decrypt_payload
 
 
+def _content_key(payload, is_test: bool) -> str:
+    """The key of a bundle sent without one: the hash of its decrypted content (the envelope is
+    encrypted afresh each time), so the same content sent again is the same bundle."""
+    canon = json.dumps({"payload": payload, "test": is_test}, sort_keys=True, separators=(",", ":"), default=str)
+    return "sha256:" + hashlib.sha256(canon.encode()).hexdigest()
+
+
 class BundleReceiveView(APIView):
     """Accept an incoming bundle from a connected system.
 
     Authentication is via X-Sync-Key header matched against the Connection's sync key
     (encryption.credentials.sync_key).  No Django user auth — machine-to-machine.
-    Receiving stores the bundle; it imports nothing (import plan §17: preview, approve, import).
+    Receiving stores the bundle; it writes nothing else, whatever its type (Bill, 2026-12-18, Q354:
+    data from a synced connection waits for approval). A person imports it with their own role:
+    POST /wcapi/bundle/<id>/import/, the Import button of the Connection Console.
     """
 
     authentication_classes = []
@@ -51,25 +64,7 @@ class BundleReceiveView(APIView):
 
         data = request.data or {}
         dt_received = int(time.time() * 1000)
-        is_test = data.get("test", False)
-        idempotency_key = data.get("idempotency_key", "")
-        sequence = data.get("sequence", 0)
-
-        # Idempotency check — if we already received this bundle, re-ack
-        if idempotency_key:
-            existing = Bundle.objects.filter(
-                connection=matched,
-                config__idempotency_key=idempotency_key,
-            ).first()
-            if existing:
-                return Response({
-                    "ack": True,
-                    "echo": data.get("echo", ""),
-                    "dt_received": dt_received,
-                    "bundle_id": str(existing.id),
-                    "test": is_test,
-                    "duplicate": True,
-                })
+        is_test = bool(data.get("test", False))
 
         # Decrypt payload
         encrypted_envelope = data.get("encrypted_payload")
@@ -82,86 +77,34 @@ class BundleReceiveView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         else:
-            # Unencrypted fallback (legacy or test)
             payload = data.get("payload", data)
 
-        # Detect bundle_uuid in payload for po_to_so tracking
-        bundle_uuid = ""
-        if isinstance(payload, dict):
-            bundle_uuid = payload.get("bundle_uuid", "")
+        ack = {"ack": True, "echo": data.get("echo", ""), "dt_received": dt_received, "test": is_test}
+        idempotency_key = str(data.get("idempotency_key") or "") or _content_key(payload, is_test)
 
-        # Detect model_name from payload
-        bundle_model = ""
-        if isinstance(payload, dict):
-            bundle_model = payload.get("model_name", payload.get("type", ""))
+        # One at a time per Connection, so two copies arriving together store one bundle.
+        with transaction.atomic():
+            Connection.objects.select_for_update().get(pk=matched.pk)
+            existing = Bundle.objects.filter(
+                connection=matched, direction="pull", config__idempotency_key=idempotency_key,
+            ).first()
+            if existing:
+                return Response({**ack, "bundle_id": str(existing.id), "duplicate": True})
 
-        # Create a Bundle record for the incoming data
-        bundle_config = {
-            "idempotency_key": idempotency_key,
-            "sequence": sequence,
-        }
-        if bundle_uuid:
-            bundle_config["bundle_uuid"] = bundle_uuid
+            named = payload if isinstance(payload, dict) else {}
+            bundle_config = {"idempotency_key": idempotency_key, "sequence": data.get("sequence", 0)}
+            if named.get("bundle_uuid"):
+                bundle_config["bundle_uuid"] = named["bundle_uuid"]
+            if named.get("type"):
+                bundle_config["type"] = str(named["type"])[:100]
+            bundle = Bundle.objects.create(
+                connection=matched,
+                direction="pull",
+                model_name=str(named.get("model_name") or named.get("type") or "")[:100],
+                config=bundle_config,
+                status="",                          # received; a person imports it (bundle~import)
+                response={"dt_received": dt_received, "test": is_test},
+            )
+            bundle.save_payload_to_disk(payload)
 
-        bundle = Bundle.objects.create(
-            connection=matched,
-            direction="pull",
-            model_name=bundle_model,
-            config=bundle_config,
-            status="",                          # received; success only when the import route imports it
-            response={"dt_received": dt_received, "test": is_test},
-        )
-        bundle.save_payload_to_disk(payload)
-
-        # Auto-unpack po_to_so bundles into pending Orders
-        unpack_result = None
-        if isinstance(payload, dict) and payload.get("type") == "po_to_so" and not is_test:
-            try:
-                from apps.sync.services.bundle_to_order import unpack_po_to_so_bundle
-                unpack_result = unpack_po_to_so_bundle(bundle)
-            except Exception as e:
-                import logging
-                logging.getLogger(__name__).error(
-                    "Failed to unpack po_to_so bundle %s: %s", bundle.id, e
-                )
-
-        # Auto-upsert episode bundles
-        episode_result = None
-        if isinstance(payload, dict) and payload.get("type") == "episode" and not is_test:
-            try:
-                from apps.sync.services.episode_bundle import receive_episodes
-                episode_result = receive_episodes(payload)
-            except Exception as e:
-                import logging
-                logging.getLogger(__name__).error(
-                    "Failed to process episode bundle %s: %s", bundle.id, e
-                )
-
-        # Auto-process coaching feedback bundles
-        coaching_result = None
-        if isinstance(payload, dict) and payload.get("type") == "coaching_feedback" and not is_test:
-            try:
-                from apps.ai_assistant.services.support_feed import submit_coaching_feedback
-                coaching_result = submit_coaching_feedback(payload.get("feedback", []))
-            except Exception as e:
-                import logging
-                logging.getLogger(__name__).error(
-                    "Failed to process coaching feedback bundle %s: %s", bundle.id, e
-                )
-
-        resp_data = {
-            "ack": True,
-            "echo": data.get("echo", ""),
-            "dt_received": dt_received,
-            "bundle_id": str(bundle.id),
-            "test": is_test,
-        }
-        if unpack_result:
-            resp_data["order_id"] = unpack_result.get("order_id")
-            resp_data["order_ida"] = unpack_result.get("order_ida")
-        if episode_result:
-            resp_data["episodes"] = episode_result
-        if coaching_result:
-            resp_data["coaching_feedback"] = coaching_result
-
-        return Response(resp_data)
+        return Response({**ack, "bundle_id": str(bundle.id)})

@@ -360,10 +360,79 @@ def approve(ctx) -> Dict[str, Any]:
             'waiting_for': [n for n in AGENTS if n not in run['approvals']]}
 
 
+def _orders(actor, bundle, payload) -> Dict[str, Any]:
+    from apps.sync.services.bundle_to_order import import_order
+    return import_order(actor, bundle, payload)
+
+
+def _episodes(actor, bundle, payload) -> Dict[str, Any]:
+    from apps.sync.services.episode_bundle import ingest_episodes
+    return ingest_episodes(payload.get('episodes') or [], review_status='raw')
+
+
+def _feedback(actor, bundle, payload) -> Dict[str, Any]:
+    from apps.ai_assistant.services.support_feed import submit_coaching_feedback
+    return submit_coaching_feedback(payload.get('feedback') or [])
+
+
+def _typed(kind: str):
+    """(importer, roles) for a bundle whose payload names its type, or None. An order goes through
+    the door as the person importing it. Episodes and coaching feedback are not records the door
+    knows, so only admin takes them in."""
+    from apps.core.services.access import CONNECTION_SEND_ROLES
+    from apps.sync.services.bundle_to_order import ORDER_ROLES
+    return {'po_to_so': (_orders, ORDER_ROLES),
+            'episode': (_episodes, CONNECTION_SEND_ROLES),
+            'coaching_feedback': (_feedback, CONNECTION_SEND_ROLES)}.get(kind)
+
+
+def waiting(bundle) -> bool:
+    """A received bundle of a type a person imports, not imported yet, and not a test."""
+    return (bundle.direction == 'pull' and not bundle.status
+            and not (bundle.response or {}).get('test')
+            and _typed((bundle.config or {}).get('type') or '') is not None)
+
+
+def _import_typed(ctx, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """A person takes in one received bundle, with their own role (Bill, 2026-12-18, Q354)."""
+    from apps.core.services import access
+    bundle, kind = ctx.obj, payload['type']
+    importer, roles = _typed(kind)
+    user = getattr(ctx.actor, 'user', None)
+    if getattr(ctx.actor, 'acting_as', None) or access.own_role(user) not in roles:
+        raise Refused(403, 'role_required', f'A {kind} bundle is imported by {" or ".join(roles)}, '
+                      'from their own login.', {'roles': list(roles)})
+    if not waiting(bundle):
+        raise Refused(409, 'not_waiting', f'Bundle {bundle.pk} is not waiting to be imported: it was '
+                      'imported already, or it is a test or one this server sent.',
+                      {'status': bundle.status})
+    result = importer(ctx.actor, bundle, payload)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    name = ' '.join(filter(None, [user.name_first, user.name_last])) or user.email or ''
+    bundle.status, bundle.dt_processed = 'success', now_ms
+    bundle.response = {**(bundle.response or {}), **result}
+    bundle.config = {**(bundle.config or {}),
+                     'acted_by': {'id': user.pk, 'verb': 'imported', 'dt': now_ms, 'name': name}}
+    bundle.save(update_fields=['status', 'dt_processed', 'response', 'config', 'dt_modified', 'version'])
+    return result
+
+
+def _may_ask_import(actor) -> bool:
+    """A bundle is staff-only; an order's importers reach it for this one command. Which bundles
+    they may import, _import_typed and _require_superuser decide."""
+    from apps.core.services import access
+    from apps.sync.services.bundle_to_order import ORDER_ROLES
+    return not getattr(actor, 'acting_as', None) and access.own_role(getattr(actor, 'user', None)) in ORDER_ROLES
+
+
 def run_import(ctx) -> Dict[str, Any]:
     """A superuser applies every row through the door, all or nothing, once Alice and Athena
-    have approved exactly this content."""
+    have approved exactly this content. A received bundle that names its type (an order, episodes,
+    coaching feedback) is taken in by a person instead (_import_typed)."""
     from apps.core.services.save import save_record
+    payload = ctx.obj.get_payload()
+    if isinstance(payload, dict) and _typed(str(payload.get('type') or '')):
+        return _import_typed(ctx, payload)
     _require_superuser(ctx.actor)
     bundle = ctx.obj
     rows = _records(bundle)
@@ -432,4 +501,4 @@ def register() -> None:
     register_command('bundle', 'preview', preview)
     # The approvers reach the staff-only bundle for this one command, and only this one.
     register_command('bundle', 'approve', approve, admit=is_approver)
-    register_command('bundle', 'import', run_import)
+    register_command('bundle', 'import', run_import, admit=_may_ask_import)

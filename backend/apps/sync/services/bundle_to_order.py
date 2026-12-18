@@ -1,8 +1,8 @@
 """
 Bundle → Order — Receiving side of PO→SO cross-instance commerce.
 
-When a vendor's WC3 instance receives a po_to_so bundle, this service
-unpacks it into a pending Order (Sales Order) with lines.
+A received po_to_so bundle waits until a person imports it (Bill, 2026-12-18, Q354); import_order
+then makes it a planned Order (Sales Order) with lines, through the door, as that person.
 
 The bundle's cost→price mapping has already been applied by the sender.
 The lines arrive with price populated. The receiving sales team reviews
@@ -21,144 +21,59 @@ from typing import Any, Dict
 from django.db import transaction
 
 from apps.sync.models.bundle import Bundle
-from apps.sync.models.connection import Connection
-from apps.transactions.models import Order, OrderLine
+from apps.core.services.door import Refused
+from apps.transactions.models import Order
 
 logger = logging.getLogger(__name__)
 
 
-@transaction.atomic
-def unpack_po_to_so_bundle(bundle: Bundle) -> Dict[str, Any]:
-    """Unpack a po_to_so bundle into a pending Order.
+#: Who makes an order of a received bundle, and who releases it (security audit M3, 2026-11-29).
+ORDER_ROLES = ('superuser', 'admin', 'sales')
+_HEADER = ("attention", "address_full", "email", "phone", "ship_via", "price_level", "terms", "dt_needed")
+_LINE = ("line_number", "line_type", "quantity", "price", "tax", "physical")
+#: The sender's own record ids: here they would name another item, so they are left out.
+_SENDERS_IDS = ("id", "item_id", "item_fk_id", "uuid", "uuid_item")
 
-    Args:
-        bundle: The Bundle record with payload containing the PO data
 
-    Returns:
-        {order_id, order_ida, line_count, bundle_uuid}
-    """
-    payload = bundle.get_payload()
-    if not isinstance(payload, dict):
-        raise ValueError("Bundle payload is empty or invalid")
-
-    bundle_type = payload.get("type")
-    if bundle_type != "po_to_so":
-        raise ValueError(f"Expected po_to_so bundle, got: {bundle_type}")
-
+def import_order(actor, bundle: Bundle, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """A po_to_so bundle becomes a planned Order, saved through the door as the person importing
+    it: what their role may not write is refused, as if they had typed it. Sales then reviews
+    and approves it (approve_bundle_order)."""
+    from apps.core.services.save import save_record
+    lines_data = payload.get("lines")
+    if not isinstance(lines_data, list) or not lines_data or not all(isinstance(x, dict) for x in lines_data):
+        raise Refused(400, 'no_lines', 'The bundle carries no lines, so there is no order to make.', {})
+    header = payload.get("header") if isinstance(payload.get("header"), dict) else {}
+    sender = payload.get("sender") if isinstance(payload.get("sender"), dict) else {}
     bundle_uuid = payload.get("bundle_uuid", "")
-    header_data = payload.get("header", {})
-    lines_data = payload.get("lines", [])
-    sender = payload.get("sender", {})
-
-    if not lines_data:
-        raise ValueError("Bundle contains no lines")
-
     dt_now = int(time.time() * 1000)
 
-    # Create Order header
-    order = Order()
-    order.status = "planned"  # pending approval by sales team
-
-    # Copy header fields from bundle
-    for field in ("attention", "address_full", "email", "phone",
-                  "ship_via", "price_level", "terms", "dt_needed"):
-        val = header_data.get(field)
-        if val is not None and hasattr(order, field):
-            setattr(order, field, val)
-
-    # Set refs with bundle tracking
-    order.refs = {
-        "keywords": [],
+    values = {f: header[f] for f in _HEADER if header.get(f) not in (None, '')}
+    values["status"] = "planned"
+    values["lines"] = [{
+        **{f: copy.deepcopy(line[f]) for f in _LINE if line.get(f) not in (None, '', {})},
+        "item": {k: v for k, v in (line.get("item") or {}).items() if k not in _SENDERS_IDS},
+        "_dirty": True,
+    } for line in lines_data]
+    refs = {
         "tags": ["po_to_so"],
-        "links": {
-            "contact": [],
-            "item": [],
-            "bundle": [{
-                "bundle_uuid": bundle_uuid,
-                "bundle_id": bundle.pk,
-                "connection_id": bundle.connection_id,
-                "connection_name": bundle.connection.name if bundle.connection else "",
-                "direction": "received",
-                "type": "po_to_so",
-                "dt_received": dt_now,
-                "sender_purchase_id": sender.get("purchase_id"),
-                "sender_purchase_ida": sender.get("purchase_ida", ""),
-                "status": "pending_approval",
-            }],
-        },
-        "parents": [],
-    }
-
-    # Flow: trace origin to bundle
-    order.flow = {
-        "source": [{
-            "type": "bundle",
-            "id": bundle.pk,
+        "links": {"bundle": [{
             "bundle_uuid": bundle_uuid,
-        }],
-        "children": [],
+            "bundle_id": bundle.pk,
+            "connection_id": bundle.connection_id,
+            "connection_name": bundle.connection.name,
+            "direction": "received",
+            "type": "po_to_so",
+            "dt_received": (bundle.response or {}).get("dt_received") or bundle.dt_created,
+            "sender_purchase_id": sender.get("purchase_id"),
+            "sender_purchase_ida": sender.get("purchase_ida", ""),
+            "status": "pending_approval",
+        }]},
     }
-
-    order.save()
-
-    # Create lines
-    lines_created = 0
-    for line_data in lines_data:
-        ol = OrderLine()
-        ol.order = order
-        ol.line_number = line_data.get("line_number", 0)
-        ol.line_type = line_data.get("line_type", "product")
-        ol.status = "planned"
-
-        # Item data
-        ol.item = copy.deepcopy(line_data.get("item", {}))
-
-        # Quantity
-        ol.quantity = copy.deepcopy(line_data.get("quantity", {}))
-
-        # Price comes from sender's cost→price mapping
-        ol.price = copy.deepcopy(line_data.get("price", {}))
-
-        # Cost is empty — vendor calculates their own
-        ol.cost = {}
-
-        # Tax and physical
-        ol.tax = copy.deepcopy(line_data.get("tax", {}))
-        ol.physical = copy.deepcopy(line_data.get("physical", {}))
-
-        ol.save()
-        lines_created += 1
-
-    # Update bundle record
-    bundle.status = "success"
-    bundle.response = {
-        "order_id": order.pk,
-        "order_ida": getattr(order, "ida", ""),
-        "lines_created": lines_created,
-        "dt_unpacked": dt_now,
-    }
-    bundle.dt_processed = dt_now
-    bundle.save(update_fields=["status", "response", "dt_processed", "dt_modified", "version"])
-
-    # Recalculate totals
-    try:
-        order.refresh_from_db()
-        order.update_sell_cost_totals(persist=True)
-    except Exception:
-        pass
-
-    logger.info(
-        "PO→SO bundle unpacked: bundle=%s uuid=%s → order=%s lines=%d",
-        bundle.pk, bundle_uuid, order.pk, lines_created,
-    )
-
-    return {
-        "order_id": order.pk,
-        "order_ida": getattr(order, "ida", ""),
-        "line_count": lines_created,
-        "bundle_uuid": bundle_uuid,
-        "bundle_id": bundle.pk,
-    }
+    flow = {"source": [{"type": "bundle", "id": bundle.pk, "bundle_uuid": bundle_uuid}], "children": []}
+    made = save_record(actor, values, model_key='order', server_set={"refs": refs, "flow": flow}).obj
+    return {"order_id": made.pk, "order_ida": made.ida or "", "lines_created": len(lines_data),
+            "dt_unpacked": dt_now}
 
 
 @transaction.atomic

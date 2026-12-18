@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from apps.sync.services.bundle_import import waiting
+
 
 #: The partner's reply: only these keys say what went wrong.
 _ERROR_KEYS = ('error', 'detail', 'message')
@@ -64,6 +66,7 @@ def row(bundle) -> Dict[str, Any]:
         'dt_processed': bundle.dt_processed or None,
         'acted_by': ({'id': acted.get('id'), 'name': acted.get('name', ''), 'verb': acted.get('verb', ''),
                       'dt': acted.get('dt')} if acted else None),
+        'waiting': waiting(bundle),
         'approved': bool(response.get('approved')),
         'error': _error(bundle),
         'bundle_uuid': config.get('bundle_uuid') or '',

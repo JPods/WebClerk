@@ -58,20 +58,20 @@ export function lineBody(line: CorrectionLine | BuildLine, i: number): Record<st
  * removed ones ({id, _delete}). Count and adjust lines move stock as they save. */
 export async function saveWorkorderLines(workorderId: number, kind: 'count' | 'production',
                                          lines: Record<string, unknown>[]) {
-  return wcapiSave<any>('workorder', { kind, lines }, undefined, workorderId);
+  return wcapiSave<any>('workorder', { kind, lines }, workorderId);
 }
 
 /** A new, empty workorder of this kind; returns its id. */
 export async function createWorkorder(kind: 'count' | 'production'): Promise<number> {
   const made = await newRecord('workorder');
-  await wcapiSave<any>('workorder', { kind }, undefined, made.id);
+  await wcapiSave<any>('workorder', { kind }, made.id);
   return made.id;
 }
 
 /** A new workorder of this kind with these lines; returns the saved record. */
 async function newWorkorder(kind: 'count' | 'production', lines: Record<string, unknown>[]) {
   const made = await newRecord('workorder');
-  return wcapiSave<any>('workorder', { kind, lines }, undefined, made.id);
+  return wcapiSave<any>('workorder', { kind, lines }, made.id);
 }
 
 /** Save stock corrections as one count workorder. Returns the workorder record. */

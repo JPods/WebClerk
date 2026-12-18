@@ -63,4 +63,15 @@ describe('ConnectionConsole', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/sync/bundle/u2/approve/', {}));
     expect(screen.getByText('Send a purchase to a vendor')).toBeTruthy();
   });
+
+  it('shows a received bundle as waiting and imports it when admin says so', async () => {
+    const waiting = { ...rows[1], id: 5, status: '', record: { model: 'po_to_so' }, waiting: true };
+    manageAction.mockResolvedValue({ data: { ...page(true).data, results: [waiting] } });
+    post.mockResolvedValue({ data: { data: { result: { order_id: 9, order_ida: 'SO-9' } } } });
+    render(<ConnectionConsole />);
+    expect(await screen.findByText('waiting for import')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Import bundle 5'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/bundle/5/import/', {}));
+    expect(await screen.findByText(/Order SO-9 made, planned/)).toBeTruthy();
+  });
 });

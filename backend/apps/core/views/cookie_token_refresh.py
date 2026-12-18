@@ -83,6 +83,10 @@ class CookieTokenRefreshView(APIView):
                 new_access = new_refresh.access_token
                 new_access["role"] = getattr(user, "role", "user")
                 new_refresh["role"] = getattr(user, "role", "user")
+                # The save-signing key goes on with the session: without it every save made after
+                # the first refresh was unsigned (2026-12-18).
+                if old_refresh.get("athena_key"):
+                    new_access["athena_key"] = new_refresh["athena_key"] = old_refresh["athena_key"]
                 access_token = str(new_access)
             except User.DoesNotExist:
                 # User deleted — clear cookie and deny

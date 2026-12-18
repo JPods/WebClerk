@@ -290,14 +290,3 @@ def ingest_episodes(episodes: list, review_status: str = 'raw') -> dict:
         created, updated, skipped,
     )
     return {'created': created, 'updated': updated, 'skipped': skipped}
-
-
-# ── Legacy compat: receive_episodes called by BundleReceiveView ──────
-
-def receive_episodes(payload: dict) -> dict:
-    """Handle episode bundles arriving via /wcapi/sync/receive/.
-
-    Delegates to ingest_episodes. Episodes arrive as 'raw' and
-    need review before entering the feed.
-    """
-    return ingest_episodes(payload.get('episodes', []), review_status='raw')
