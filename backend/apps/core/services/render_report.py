@@ -127,10 +127,24 @@ def _get_line_model(model_name: str):
     return cls
 
 
+def _line_quantities(quantity, shipped_is_active: bool) -> Dict[str, Any]:
+    """What a line's quantity prints as. Its keys are active, staged and remaining; the document
+    gives active its meaning (base_line_model.default_quantity): ordered on an order, shipped on an
+    invoice, purchased on a purchase. What an order line has shipped is what its invoices took:
+    active less remaining. A line still to ship picks its remaining (fulfillment_ship)."""
+    q = quantity if isinstance(quantity, dict) else {}
+    active = Decimal(str(q.get("active") or 0))
+    remaining = Decimal(str(q.get("remaining") or 0))
+    return {
+        "qty": active,
+        "qty_shipped": active if shipped_is_active else active - remaining,
+        "qty_to_pick": remaining,
+    }
+
+
 def _extract_line_fields(line) -> Dict[str, Any]:
     """Pull useful display fields from a transaction line record."""
     item_data = getattr(line, "item", None) or {}
-    qty_data = getattr(line, "quantity", None) or {}
     price_data = getattr(line, "price", None) or {}
     cost_data = getattr(line, "cost", None) or {}
     tax_data = getattr(line, "tax", None) or {}
@@ -144,9 +158,6 @@ def _extract_line_fields(line) -> Dict[str, Any]:
     else:
         item_name = ""
         item_number = ""
-
-    qty_ordered = qty_data.get("ordered", 0) if isinstance(qty_data, dict) else 0
-    qty_shipped = qty_data.get("shipped", 0) if isinstance(qty_data, dict) else 0
 
     unit_price = price_data.get("unit", 0) if isinstance(price_data, dict) else 0
     extended = line_totals.get("amount", 0)
@@ -170,8 +181,7 @@ def _extract_line_fields(line) -> Dict[str, Any]:
         "line_number": getattr(line, "line_number", ""),
         "item_number": item_number,
         "item_name": item_name,
-        "qty_ordered": qty_ordered,
-        "qty_shipped": qty_shipped,
+        **_line_quantities(getattr(line, "quantity", None), shipped_is_active=line._meta.model_name == "invoiceline"),
         "unit_price": unit_price,
         "amount": extended,
         "discount_pct": discount_pct,
@@ -459,7 +469,7 @@ def _template_invoice(data: Dict, company: Dict) -> str:
         rows += f"""<tr>
             <td>{_safe(ln['item_number'])}</td>
             <td>{_safe(ln['item_name'])}</td>
-            <td class="text-right">{_qty(ln['qty_ordered'])}</td>
+            <td class="text-right">{_qty(ln['qty'])}</td>
             <td class="text-right">{_money(ln['unit_price'])}</td>
             <td class="text-right">{_money(ln['amount'])}</td>
         </tr>"""
@@ -528,7 +538,7 @@ def _template_pick_list(data: Dict, company: Dict) -> str:
             <td>{_safe(ln['item_number'])}</td>
             <td>{_safe(ln['item_name'])}</td>
             <td>{_safe(ln['bin_location'])}</td>
-            <td class="text-right">{_qty(ln['qty_ordered'])}</td>
+            <td class="text-right">{_qty(ln['qty_to_pick'])}</td>
             <td class="text-center" style="width:60pt">&#9744;</td>
         </tr>"""
 
@@ -571,12 +581,11 @@ def _template_packing_slip(data: Dict, company: Dict) -> str:
 
     rows = ""
     for ln in data.get("lines", []):
-        shipped = ln.get("qty_shipped") or ln.get("qty_ordered", 0)
         rows += f"""<tr>
             <td>{_safe(ln['item_number'])}</td>
             <td>{_safe(ln['item_name'])}</td>
-            <td class="text-right">{_qty(ln['qty_ordered'])}</td>
-            <td class="text-right">{_qty(shipped)}</td>
+            <td class="text-right">{_qty(ln['qty'])}</td>
+            <td class="text-right">{_qty(ln['qty_shipped'])}</td>
         </tr>"""
 
     return f"""<!DOCTYPE html><html><head><style>{_BASE_CSS}</style></head><body>
@@ -637,7 +646,7 @@ def _template_purchase_order(data: Dict, company: Dict) -> str:
         rows += f"""<tr>
             <td>{_safe(ln['item_number'])}</td>
             <td>{_safe(ln['item_name'])}</td>
-            <td class="text-right">{_qty(ln['qty_ordered'])}</td>
+            <td class="text-right">{_qty(ln['qty'])}</td>
             <td class="text-right">{_money(ln['unit_cost'])}</td>
             <td class="text-right">{_money(ext)}</td>
         </tr>"""
@@ -711,7 +720,7 @@ def _template_order_confirmation(data: Dict, company: Dict) -> str:
         rows += f"""<tr>
             <td>{_safe(ln['item_number'])}</td>
             <td>{_safe(ln['item_name'])}</td>
-            <td class="text-right">{_qty(ln['qty_ordered'])}</td>
+            <td class="text-right">{_qty(ln['qty'])}</td>
             <td class="text-right">{_money(ln['unit_price'])}</td>
             <td class="text-right">{_money(ln['amount'])}</td>
         </tr>"""
@@ -1008,7 +1017,7 @@ def _template_customs_proforma(data: Dict, company: Dict) -> str:
             <td>{_safe(ln['item_name'])}</td>
             <td class="text-center">{_safe(ln['hs_code'])}</td>
             <td class="text-center">{_safe(ln['country_of_origin'])}</td>
-            <td class="text-right">{_qty(ln['qty_ordered'])}</td>
+            <td class="text-right">{_qty(ln['qty'])}</td>
             <td class="text-right">{_safe(ln['weight'])}</td>
             <td class="text-right">{_money(ln['unit_price'])}</td>
             <td class="text-right">{_money(ext)}</td>
@@ -1095,7 +1104,7 @@ def _template_generic(data: Dict, company: Dict, report_name: str) -> str:
                 <td>{_safe(ln.get('line_number'))}</td>
                 <td>{_safe(ln.get('item_number'))}</td>
                 <td>{_safe(ln.get('item_name'))}</td>
-                <td class="text-right">{_qty(ln.get('qty_ordered'))}</td>
+                <td class="text-right">{_qty(ln.get('qty'))}</td>
                 <td class="text-right">{_money(ln.get('unit_price'))}</td>
                 <td class="text-right">{_money(ln.get('amount'))}</td>
             </tr>"""
@@ -1238,12 +1247,12 @@ def _resolve_template_key(report_name: str, report_data: Dict,
 
 def _normalize_sample_data(raw: Dict) -> Dict:
     """Convert sample JSON (nested item/quantity/price) to the flat format
-    that built-in templates expect (item_number, item_name, qty_ordered, etc.).
+    that built-in templates expect (item_number, item_name, qty, etc.).
 
     Sample JSON uses the same structure as config.form field references:
         item.ida_item, item.description, quantity.active, price.unit, etc.
     Templates expect the flat keys from _extract_line_fields():
-        item_number, item_name, qty_ordered, unit_price, amount, etc.
+        item_number, item_name, qty, unit_price, amount, etc.
     """
     data = dict(raw)
 
@@ -1272,8 +1281,8 @@ def _normalize_sample_data(raw: Dict) -> Dict:
             "item_name": item.get("description", "") or item.get("name", ""),
             "uom": item.get("uom", ""),
             "bin_location": item.get("bin_location", "") or item.get("bin", ""),
-            "qty_ordered": qty.get("active", 0) or qty.get("ordered", 0),
-            "qty_shipped": qty.get("shipped", 0),
+            # A sample line stands alone: nothing has been taken from it, and it ships whole.
+            **_line_quantities({"remaining": qty.get("active"), **qty}, shipped_is_active=True),
             "unit_price": price.get("unit", 0),
             "amount": line_totals.get("amount", 0),
             "discount_pct": price.get("discount_percent", 0) or price.get("discount_pct", 0),
