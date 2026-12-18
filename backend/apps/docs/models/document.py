@@ -99,7 +99,7 @@ class Document(BaseModel):
 
     def increment_access(self, by: int = 1, update_history: bool = True, contact_id: int = 0):
         """Atomically increment access counter and optionally stamp metadata.history.accessed
-        with when and by whom (the download counts here; upload_view._log_download)."""
+        with when and by whom (the download counts here; upload_view.log_download)."""
         if not self.pk:
             return
         type(self).objects.filter(pk=self.pk).update(count_accessed=F('count_accessed') + by)

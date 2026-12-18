@@ -50,6 +50,7 @@ const DbColumns = lazy(() => import('@/apps/common/components/panels/DbColumns')
 const LazyTimeClockWidget = lazy(() => import('@/components/widgets/TimeClockWidget').then(m => ({ default: m.TimeClockWidget })));
 const LazyBillableWidget = lazy(() => import('@/components/widgets/BillableWidget').then(m => ({ default: m.BillableWidget })));
 const LazyFileUploadPanel = lazy(() => import('@/components/common/FileUploadPanel'));
+const SharePanel = lazy(() => import('@/components/common/SharePanel'));
 
 const fallback = createElement('div', { className: 'p-4 text-xs text-slate-400' }, 'Loading...');
 const wrap = (el: ReactElement) => createElement(Suspense, { fallback }, el);
@@ -280,6 +281,9 @@ const registry: Record<string, PanelRenderer> = {
     recordId: ctx.recordId,
     recordIda: ctx.data?.ida,
   })),
+
+  // A document's private links, for people without a login (document~share).
+  share: (ctx) => (ctx.data?.id ? wrap(createElement(SharePanel, { documentId: ctx.data.id })) : waits('Save the document first.')),
 
   financials: (ctx) => {
     // Org models have ctx.data.financial; transaction models have ctx.data.totals

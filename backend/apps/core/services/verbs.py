@@ -119,6 +119,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'fulfill': _command('fulfill'),             # action~fulfill: units counted against a backorder
     'score': _command('score'),                 # vendor~score: the scorecard computed and kept
     'clear': _command('clear'),                 # document~clear: Athena's review, then the file is served
+    'share': _command('share'),                 # document~share: a private link for someone with no login (docs/share_links.py)
+    'shares': _command('shares'),               # document~shares: the document's private links; writes nothing
+    'unshare': _command('unshare'),             # document~unshare: cancel one of them, at once
     'reject': _command('reject'),               # document~reject: Athena refuses it; never served
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)
     'unlock': _command('unlock'),               # an admin or superuser lifts it
@@ -216,7 +219,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'spans', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
+NO_PROCESS_NOTE = frozenset({'comment', 'spans', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
                              'journalize', 'unjournalize'})
 
 

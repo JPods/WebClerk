@@ -17,6 +17,7 @@ class JSONOnlyMiddleware(MiddlewareMixin):
     """
     EXEMPT_PATHS = (
         '/wcapi/upload/',  # File upload requires multipart/form-data
+        '/wcapi/_shared/',  # A private document link's Open button is a plain form
     )
     
     def __init__(self, get_response):

@@ -307,22 +307,67 @@ def _door_shows(request, document_id: int) -> bool:
 DOWNLOAD_LOG = 'document_download'
 
 
-def _log_download(request, doc, ok: bool, code: str = '', reason: str = '') -> None:
+def log_download(request, doc, ok: bool, code: str = '', reason: str = '', link_id=None) -> None:
     """Every download, served or refused, in the Log with who and when (Bill, 2026-11-29). A served
     one also counts on the document: count_accessed and metadata.history.accessed {dt, contact_id}
-    (Document.increment_access, the model's own counter; server-kept)."""
+    (Document.increment_access, the model's own counter; server-kept). One made through a private
+    link names the link (share_view.py); ``doc`` is None when a token matched no link."""
     from apps.core.models.log import Log
     user = getattr(request, 'user', None)
-    details = {'document_id': doc.pk, 'who': getattr(user, 'pk', None), 'when': int(time.time() * 1000)}
+    doc_id = doc.pk if doc else None
+    details = {'document_id': doc_id, 'who': getattr(user, 'pk', None), 'when': int(time.time() * 1000)}
+    if link_id:
+        details['link'] = link_id
     if not ok:
         details.update(code=code, reason=(reason or '')[:500])
     try:
         Log.write(DOWNLOAD_LOG, 'downloaded' if ok else 'refused', user=user, model_name='document',
-                  record_id=doc.pk, name=(doc.name or '')[:200], details=details)
+                  record_id=doc_id, name=((doc.name if doc else '') or '')[:200], details=details)
     except Exception:                                   # the download stands; the miss is reported
-        logger.exception('document download log not written: document %s', doc.pk)
+        logger.exception('document download log not written: document %s', doc_id)
     if ok:
         doc.increment_access(contact_id=getattr(user, 'pk', 0) or 0)
+
+
+class FileRefused(Exception):
+    """The file is not served: the code and the plain reason, and the status a login is answered."""
+
+    def __init__(self, status_code: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status_code, code, message
+
+
+def file_response(doc):
+    """The document's file as a response, or FileRefused. Every way out passes here, so a signed-in
+    download and a private link meet the same checks: quarantine, then Athena's stamp on the bytes."""
+    from apps.docs.services.document_sanitizer import held_message, is_downloadable
+    if not is_downloadable(doc):
+        if doc.review_state == 'no_file':
+            raise FileRefused(status.HTTP_404_NOT_FOUND, 'no_file', held_message(doc))
+        raise FileRefused(status.HTTP_403_FORBIDDEN, 'document_held', held_message(doc))
+    # Athena's stamp, verified before any byte is served: her signature, and the bytes on disk
+    # still the ones she cleared. A stamp that fails sends the document back to her queue.
+    if (doc.config or {}).get("quarantine"):
+        from apps.docs.services import document_stamp
+        ok, code = document_stamp.verify(doc)
+        if not ok:
+            document_stamp.hold_again(doc, code)
+            raise FileRefused(status.HTTP_403_FORBIDDEN, 'stamp_' + code, document_stamp.REASONS.get(code, code))
+    inline = (doc.mime_type or "").lower() in INLINE_TYPES
+
+    inline_bytes = _decode_inline_content(doc)
+    if inline_bytes is not None:
+        response = HttpResponse(inline_bytes, content_type=doc.mime_type or "application/octet-stream")
+        response["Content-Disposition"] = (
+            f'{"inline" if inline else "attachment"}; filename="{_safe_filename(doc.name)}"')
+    else:
+        full_path = servable_file(doc)
+        if not full_path or not os.path.exists(full_path):
+            raise FileRefused(status.HTTP_404_NOT_FOUND, 'not_found', 'the file is not in WebClerk storage')
+        response = FileResponse(open(full_path, "rb"), as_attachment=not inline,
+                                filename=doc.name or None, content_type=doc.mime_type or None)
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 class DocumentDownloadView(APIView):
@@ -341,48 +386,15 @@ class DocumentDownloadView(APIView):
         if not _door_shows(request, document_id):
             raise Http404("document not found")
 
-        # Quarantine gate — document must be sanitized (and Athena-cleared if required)
-        from apps.docs.services.document_sanitizer import is_downloadable
-        if not is_downloadable(doc):
-            from apps.docs.services.document_sanitizer import held_message
-            if doc.review_state == 'no_file':
-                _log_download(request, doc, False, 'no_file', held_message(doc))
-                return Response({"detail": held_message(doc), "code": "no_file", "review_state": "no_file"},
-                                status=status.HTTP_404_NOT_FOUND)
-            _log_download(request, doc, False, 'document_held', held_message(doc))
-            return Response(
-                {"detail": held_message(doc), "code": "document_held", "review_state": doc.review_state},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        # Athena's stamp, verified before any byte is served: her signature, and the bytes on disk
-        # still the ones she cleared. A stamp that fails sends the document back to her queue.
-        if (doc.config or {}).get("quarantine"):
-            from apps.docs.services import document_stamp
-            ok, code = document_stamp.verify(doc)
-            if not ok:
-                document_stamp.hold_again(doc, code)
-                _log_download(request, doc, False, 'stamp_' + code, document_stamp.REASONS.get(code, code))
-                return Response({"detail": document_stamp.REASONS.get(code, code), "code": "stamp_" + code,
-                                 "review_state": doc.review_state}, status=status.HTTP_403_FORBIDDEN)
-        inline = (doc.mime_type or "").lower() in INLINE_TYPES
-
-        inline_bytes = _decode_inline_content(doc)
-        if inline_bytes is not None:
-            _log_download(request, doc, True)
-            response = HttpResponse(inline_bytes, content_type=doc.mime_type or "application/octet-stream")
-            response["Content-Disposition"] = (
-                f'{"inline" if inline else "attachment"}; filename="{_safe_filename(doc.name)}"')
-            response["X-Content-Type-Options"] = "nosniff"
-            return response
-
-        full_path = servable_file(doc)
-        if not full_path or not os.path.exists(full_path):
-            _log_download(request, doc, False, 'not_found', 'the file is not in WebClerk storage')
-            raise Http404("file not found")
-        _log_download(request, doc, True)
-        response = FileResponse(open(full_path, "rb"), as_attachment=not inline,
-                                filename=doc.name or None, content_type=doc.mime_type or None)
-        response["X-Content-Type-Options"] = "nosniff"
+        try:
+            response = file_response(doc)
+        except FileRefused as refused:
+            log_download(request, doc, False, refused.code, refused.message)
+            if refused.code == 'not_found':
+                raise Http404("file not found")
+            return Response({"detail": refused.message, "code": refused.code, "review_state": doc.review_state},
+                            status=refused.status)
+        log_download(request, doc, True)
         return response
 
 
