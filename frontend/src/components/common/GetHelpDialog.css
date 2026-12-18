@@ -246,6 +246,15 @@
   color: var(--db-accent-green, #4ade80);
 }
 
+.gh-failure {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: #3a1a1a;
+  border-radius: 4px;
+  font-size: var(--gh-fs-xs);
+  color: #fca5a5;
+}
+
 .gh-success--mt {
   margin-top: 12px;
 }

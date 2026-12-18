@@ -394,6 +394,21 @@ export default function GetHelpDialog({ open, onClose, trainingMode }: GetHelpDi
   );
 }
 
+/** Why a send failed, in the server's words when it gave any. */
+function failureReason(err: any): string {
+  return err?.response?.data?.message || err?.message || 'the server did not answer';
+}
+
+/** A send that failed: the form stays open above this, with what the person typed. */
+function NotSent({ reason }: { reason: string }) {
+  if (!reason) return null;
+  return (
+    <div className="gh-failure" role="alert">
+      Not sent: {reason} Your text is still here; you can try again or copy it.
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // TrainingNoteForm — direct training feedback, no paste step
 // ---------------------------------------------------------------------------
@@ -402,6 +417,7 @@ function TrainingNoteForm({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('tn- ');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -429,6 +445,7 @@ function TrainingNoteForm({ onClose }: { onClose: () => void }) {
   const handleSubmit = async () => {
     if (!note.trim()) return;
     setSubmitting(true);
+    setFailure('');
     try {
       const { submitFeedback } = await import('@/apps/docs/models/document/services/documentApi');
       const page = window.location.pathname;
@@ -438,8 +455,8 @@ function TrainingNoteForm({ onClose }: { onClose: () => void }) {
         training: true,
       });
       setSubmitted(true);
-    } catch {
-      setSubmitted(true);
+    } catch (err) {
+      setFailure(failureReason(err));
     }
     setSubmitting(false);
   };
@@ -468,6 +485,7 @@ function TrainingNoteForm({ onClose }: { onClose: () => void }) {
       <button onClick={handleSubmit} disabled={submitting || !note.trim()} className="gh-btn-green">
         {submitting ? 'Sending...' : 'Send to Alice'}
       </button>
+      <NotSent reason={failure} />
     </div>
   );
 }
@@ -484,8 +502,11 @@ function RequestWchqHelp({ elementText }: { elementText: string }) {
   const [question, setQuestion] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState('');
   const [existingAnswers, setExistingAnswers] = useState<any[]>([]);
   const [searched, setSearched] = useState(false);
+  // The question once it is recorded here: sending it again after a failure posts this one.
+  const [askedId, setAskedId] = useState<number | null>(null);
 
   // Search existing Q&A first before creating a new question
   const handleSearch = async (q: string) => {
@@ -493,7 +514,7 @@ function RequestWchqHelp({ elementText }: { elementText: string }) {
     try {
       const { manageAction } = await import('@/api/wcapi');
       const res = await manageAction('search_support_qa', { query: q, limit: 5 });
-      setExistingAnswers(res?.data?.results || []);
+      setExistingAnswers(res?.results || []);
       setSearched(true);
     } catch { setSearched(true); }
   };
@@ -501,28 +522,33 @@ function RequestWchqHelp({ elementText }: { elementText: string }) {
   const handleSubmit = async () => {
     if (!question.trim()) return;
     setSubmitting(true);
+    setFailure('');
     try {
       const { manageAction } = await import('@/api/wcapi');
       const { collectSupportContext } = await import('@/utils/supportContext');
       const context = collectSupportContext();
 
-      // Create Q&A question with diagnostic context
-      const qaRes = await manageAction('ask_support_qa', {
-        question: question,
-        context: elementText.slice(0, 500),
-        asked_by: 'user',
-      });
-
-      // Post to WCHQ with full diagnostic context
-      if (qaRes?.data?.id) {
-        await manageAction('post_qa_to_wchq', {
-          document_id: qaRes.data.id,
-          context: { ...context, pasted_element: elementText.slice(0, 300) },
+      // Record the question here, with diagnostic context
+      let documentId = askedId;
+      if (documentId === null) {
+        const asked = await manageAction('ask_support_qa', {
+          question: question,
+          context: elementText.slice(0, 500),
+          asked_by: 'user',
         });
+        documentId = asked.id as number;
+        setAskedId(documentId);
       }
+
+      // Post it to WCHQ with the full context. The server answers ok: false when it could not.
+      const posted = await manageAction('post_qa_to_wchq', {
+        document_id: documentId,
+        context: { ...context, pasted_element: elementText.slice(0, 300) },
+      });
+      if (!posted?.ok) throw new Error(posted?.message || posted?.error);
       setSubmitted(true);
-    } catch {
-      setSubmitted(true);
+    } catch (err) {
+      setFailure(failureReason(err));
     }
     setSubmitting(false);
   };
@@ -541,7 +567,7 @@ function RequestWchqHelp({ elementText }: { elementText: string }) {
         <input
           type="text"
           value={question}
-          onChange={(e) => { setQuestion(e.target.value); setSearched(false); setExistingAnswers([]); }}
+          onChange={(e) => { setQuestion(e.target.value); setSearched(false); setExistingAnswers([]); setAskedId(null); }}
           onKeyDown={(e) => { if (e.key === 'Enter') { if (searched) { handleSubmit(); } else { handleSearch(question); } } }}
           placeholder="What do you need help with?"
           className="gh-input gh-input--flex"
@@ -564,6 +590,7 @@ function RequestWchqHelp({ elementText }: { elementText: string }) {
           </button>
         )}
       </div>
+      <NotSent reason={failure} />
 
       {/* Show existing answers before letting user submit */}
       {searched && existingAnswers.length > 0 && (
@@ -604,6 +631,7 @@ function UserFeedback({ label, wcField, wcModel, sourcePath }: { label: string; 
   const [feedback, setFeedback] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState('');
 
   if (submitted) {
     return (
@@ -616,12 +644,13 @@ function UserFeedback({ label, wcField, wcModel, sourcePath }: { label: string; 
   const handleSubmit = async () => {
     if (!feedback.trim()) return;
     setSubmitting(true);
+    setFailure('');
     try {
       const { submitFeedback } = await import('@/apps/docs/models/document/services/documentApi');
       await submitFeedback({ label, feedback, field: wcField, model: wcModel, sourcePath });
       setSubmitted(true);
-    } catch {
-      setSubmitted(true);
+    } catch (err) {
+      setFailure(failureReason(err));
     }
     setSubmitting(false);
   };
@@ -646,6 +675,7 @@ function UserFeedback({ label, wcField, wcModel, sourcePath }: { label: string; 
           <button onClick={handleSubmit} disabled={submitting || !feedback.trim()} className="gh-btn-green">
             {submitting ? 'Submitting...' : 'Submit'}
           </button>
+          <NotSent reason={failure} />
         </div>
       )}
     </div>
