@@ -27602,6 +27602,10 @@
                     {
                       "label": "files",
                       "content": "files"
+                    },
+                    {
+                      "label": "share",
+                      "content": "share"
                     }
                   ],
                   "type": "tabs"

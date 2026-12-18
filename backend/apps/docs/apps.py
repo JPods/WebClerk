@@ -12,3 +12,5 @@ class DocsConfig(AppConfig):
         document_commands.register()
         from apps.docs.services import question_commands
         question_commands.register()
+        from apps.docs.services import share_links
+        share_links.register()

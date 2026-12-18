@@ -52,6 +52,9 @@ KNOWN_PUBLIC = (
     'wcapi/_image/<str:model_name>/<str:ida>/<str:size>',
     'wcapi/_inquiry/',
     'wcapi/_inquiry/start/',
+    # A private link to one document: a random token in the body, an end date, a rate limit
+    # (docs/services/share_links.py; Bill, 2026-12-17).
+    'wcapi/_shared/',
     'wcapi/_system_info/',
     # An invited contact sets a password: a token from the emailed link, once (invitation.py).
     'wcapi/accept/',

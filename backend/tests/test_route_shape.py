@@ -13,7 +13,7 @@ When the list is empty, delete it. Plan: Allie
 """
 from django.urls import get_resolver
 
-#: No record behind them: sign-in.
+#: No record named in them: sign-in, and a private link's page.
 OUT_OF_RULE = frozenset({
     'wcapi/accept/',
     'wcapi/login/',
@@ -24,6 +24,8 @@ OUT_OF_RULE = frozenset({
     'wcapi/register/',
     'wcapi/reset/',
     'wcapi/signup/',
+    # A page for a person without a login; it names no record (docs/services/share_links.py).
+    'wcapi/_shared/',
 })
 
 KNOWN_VIOLATIONS = frozenset({
