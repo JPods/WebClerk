@@ -27,6 +27,8 @@ class Command(BaseCommand):
             self.stdout.write(f"{verb}rejected {row['id']} {row['name']}: {'; '.join(row['reasons'])}")
         for row in out['left']:
             self.stdout.write(f"left     {row['id']} {row['name']}: {row['why']}")
+        for row in out['failed']:
+            self.stdout.write(f"failed   {row['id']} {row['name']}: {row['error']}")
         self.stdout.write(f"{out['waiting']} waiting: {len(out['cleared'])} {verb}cleared, "
-                          f"{len(out['rejected'])} {verb}rejected, {len(out['left'])} left."
+                          f"{len(out['rejected'])} {verb}rejected, {len(out['left'])} left, {len(out['failed'])} failed."
                           + ('' if options['apply'] else ' Run with --apply to do it.'))

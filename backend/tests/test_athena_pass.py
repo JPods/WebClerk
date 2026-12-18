@@ -13,6 +13,14 @@ ATHENA = 'athena@test-instance.internal'
 PNG = b'\x89PNG\r\n\x1a\n' + b'\0' * 32
 
 
+def _real_png():
+    from PIL import Image
+    from io import BytesIO
+    out = BytesIO()
+    Image.new('RGB', (4, 4)).save(out, 'PNG')
+    return out.getvalue()
+
+
 def _held(tmp_path, name, content, mime, status='sanitized'):
     path = tmp_path / 'quarantine' / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -48,6 +56,35 @@ def test_the_pass_clears_what_passes_and_rejects_what_fails_as_athena(world):
     assert good.downloadable and good.config['quarantine']['athena_reviewer'] == athena.pk
     assert bad.review_state == 'refused' and 'image/png' in bad.config['quarantine']['reason']
     assert pending.review_state == 'waiting_for_check'          # still waits for the upload checks
+
+
+def test_one_document_that_fails_is_recorded_and_the_rest_go_on(world, tmp_path, caplog):
+    """A picture stored inside an old record, over the size limit for config, stopped every pass."""
+    import base64
+    good, bad, _ = world
+    Contact.objects.create(email=ATHENA, role='agent')
+    stuck = Document.objects.create(name='old.png', mime_type='image/png', security_level=0)
+    content = base64.b64encode(_real_png() + b'\0' * 100_000).decode()
+    Document.objects.filter(pk=stuck.pk).update(path={'storage': 'inline'}, config={
+        'inline_content_b64': content, 'quarantine': {'status': 'sanitized', 'sanitized': True}})
+    after = _held(tmp_path, 'after.png', PNG, 'image/png')
+    out = athena_pass.run()
+    assert [r['id'] for r in out['failed']] == [stuck.pk] and 'JsonTooLarge' in out['failed'][0]['error']
+    assert [r['id'] for r in out['cleared']] == [good.pk, after.pk]
+    assert [r['id'] for r in out['rejected']] == [bad.pk]
+    stuck.refresh_from_db()
+    assert not stuck.downloadable and stuck.config['inline_content_b64'] == content     # held, untouched
+    assert f'document {stuck.pk} could not be reviewed' in caplog.text
+
+
+def test_an_old_document_whose_check_breaks_does_not_stop_the_rest(world, monkeypatch):
+    good, _, _ = world
+    Contact.objects.create(email=ATHENA, role='agent')
+    monkeypatch.setattr(athena_pass, 'waiting_legacy', lambda: [Document.objects.create(name='broken')])
+    monkeypatch.setattr(athena_pass, 'admit_legacy', lambda doc: 1 / 0)
+    out = athena_pass.run()
+    assert 'ZeroDivisionError' in out['failed'][0]['error']
+    assert [r['id'] for r in out['cleared']] == [good.pk]
 
 
 def test_the_command_reports_first_and_applies_on_word(world):

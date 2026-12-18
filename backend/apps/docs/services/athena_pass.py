@@ -4,7 +4,8 @@ person clears one).
 Each document the upload checks passed and that waits for review is put to document~clear as the
 installation's Athena login: it clears if her review passes, and is rejected with her reasons if it
 does not. A document still waiting for the upload checks (a virus scan that could not run) is left
-for them. With no Athena login on the installation, nothing is reviewed and every file stays held:
+for them. A document the pass cannot finish (an error, not a refusal) is listed under 'failed' with the
+error and logged; it stays held and is tried again next time, and the rest go on. With no Athena login on the installation, nothing is reviewed and every file stays held:
 that is the intended behaviour, not a fault; the held list says so.
 
 The scheduled task (apps.ai_assistant.tasks.athena_document_pass_task) and
@@ -82,6 +83,12 @@ def admit_legacy(doc) -> str:
     return q['status']
 
 
+def _failed(out: Dict[str, Any], doc, error: Exception) -> None:
+    """Record a document the pass could not finish: in the result and, with the traceback, in the log."""
+    out['failed'].append({'id': doc.pk, 'name': doc.name, 'error': f'{type(error).__name__}: {error}'})
+    logger.error('athena_pass: document %s could not be reviewed', doc.pk, exc_info=error)
+
+
 def run(apply: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:
     """Review each waiting document. Returns what happened, per document."""
     from apps.core.services.door import Actor, Refused
@@ -89,7 +96,7 @@ def run(apply: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:
     docs = list(waiting()[:limit] if limit else waiting())
     athena = athena_login()
     out: Dict[str, Any] = {'athena': bool(athena), 'waiting': len(docs), 'cleared': [], 'rejected': [],
-                           'left': []}
+                           'left': [], 'failed': []}
     if athena is None:
         out['note'] = 'No Athena login on this installation: files stay held until one exists.'
         return out
@@ -102,7 +109,12 @@ def run(apply: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:
             out['left'].append({'id': doc.pk, 'name': doc.name, 'why': 'written before quarantine: would be '
                                 'checked and reviewed in place'})
             continue
-        if admit_legacy(doc) == 'sanitized':
+        try:
+            status = admit_legacy(doc)
+        except Exception as error:  # one bad document never stops the rest
+            _failed(out, doc, error)
+            continue
+        if status == 'sanitized':
             docs.append(doc)
         else:
             out['left'].append({'id': doc.pk, 'name': doc.name, 'why': doc.config['quarantine'].get('reason', '')})
@@ -124,6 +136,8 @@ def run(apply: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:
                 out['rejected'].append({'id': doc.pk, 'name': doc.name, 'reasons': reasons or [refused.message]})
             else:
                 out['left'].append({'id': doc.pk, 'name': doc.name, 'why': refused.message})
+        except Exception as error:  # one bad document never stops the rest
+            _failed(out, doc, error)
     if apply and (out['cleared'] or out['rejected']):
         logger.info('athena_pass: cleared %d, rejected %d', len(out['cleared']), len(out['rejected']))
     return out
