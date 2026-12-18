@@ -51,6 +51,11 @@ PURPOSES = {
 INVENTORY_PURPOSES = (LINE_ADD, QTY_CHANGE, LINE_DELETE, OPENING_PURPOSE, ALLOCATION_PURPOSE)
 CASH_PURPOSES = (CASH_PURPOSE, RECEIPT_CASH_PURPOSE)
 
+# The item.quantity buckets a Pending moves. 'allocated' is here because a salesperson's
+# allocation is a movement like any other — entered, never derived (Bill, 2026-09-19) — and it
+# must reach available the same way. No save of the item writes one (products ItemBehaviour).
+STOCK_BUCKETS = ('on_so', 'on_po', 'on_wo', 'on_qt', 'on_in', 'on_rc', 'on_hand', 'in_process', 'allocated')
+
 
 from apps.core.services.door import Refused  # noqa: E402 — door imports models lazily
 
@@ -228,11 +233,8 @@ class Pending(CoreModel):
                 quantity = item.quantity or {}
                 self._note_count_book(item_id, quantity)
 
-                # Apply deltas from the pending data. 'allocated' is here because a
-                # salesperson's allocation is a movement like any other — entered, never
-                # derived (Bill, 2026-09-19) — and it must reach available the same way.
-                for field in ('on_so', 'on_po', 'on_wo', 'on_qt', 'on_in', 'on_rc', 'on_hand',
-                              'in_process', 'allocated'):
+                # Apply deltas from the pending data.
+                for field in STOCK_BUCKETS:
                     delta = data.get(field, 0) or 0
                     if delta:
                         current = Decimal(str(quantity.get(field, 0) or 0))

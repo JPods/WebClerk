@@ -1,14 +1,51 @@
 """The products' code hooks (core/services/behaviours.py)."""
+from decimal import Decimal, InvalidOperation
+
+from apps.core.models.pending import STOCK_BUCKETS
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
 
+def _same_figure(a, b) -> bool:
+    """One number, however it was sent (7, 7.0, "7"); nothing recorded is zero."""
+    try:
+        return Decimal(str(a or 0)) == Decimal(str(b or 0))
+    except InvalidOperation:
+        return a == b
+
+
+def _stock_is_moved_not_typed(ctx: HookContext) -> None:
+    """The stock buckets and the average cost are what the Pendings and the layers add up to.
+    The stock services write them past the door, each with the Pending that explains the change;
+    a save of the item, whoever sends it, may not (Bill, 2026-12-17, Q306)."""
+    changed = []
+    for field, leaves in (('quantity', STOCK_BUCKETS + ('available',)), ('cost', ('avg',))):
+        was, now = ctx.was.get(field), getattr(ctx.obj, field)
+        was, now = (v if isinstance(v, dict) else {} for v in (was, now))
+        for leaf in leaves:
+            if not _same_figure(was.get(leaf), now.get(leaf)):
+                changed.append(f'{field}.{leaf}')
+            elif leaf in was and leaf in now:
+                now[leaf] = was[leaf]           # an echo sent as text leaves the stored number
+    if changed:
+        raise Refused(409, 'stock_changes_with_movements',
+                      f"Nothing was saved: {', '.join(changed)} cannot be typed on the item. Stock moves "
+                      "through a receipt, an invoice, a count workorder (Adjust Inventory) or an "
+                      "allocation, and the average cost follows the receipts; each records what "
+                      "explains the change. To give an item a cost before its first receipt, set "
+                      "cost.standard. If you did not change these figures, stock moved while the "
+                      "item was open: reload it and make your change again.", {'fields': changed})
+
+
 class ItemBehaviour(ModelBehaviour):
-    """Time is not stock: an item with purpose time-tracking is never tracked (Bill, 2026-12-17:
+    """An item's stock figures are moved, never typed (_stock_is_moved_not_typed).
+
+    Time is not stock: an item with purpose time-tracking is never tracked (Bill, 2026-12-17:
     "all time-tracking purpose should be non-stocking"). Set, not refused, and said when the
     save asked for something else."""
 
     def before_save(self, ctx: HookContext) -> None:
+        _stock_is_moved_not_typed(ctx)
         item = ctx.obj
         if item.purpose != 'time-tracking' or item.is_not_tracked:
             return

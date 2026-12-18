@@ -174,6 +174,41 @@ class LogBehaviour(ModelBehaviour):
         clear_mark(ctx.obj)
 
 
+class PendingBehaviour(ModelBehaviour):
+    """A stock Pending is written by the stock services, which work past the door: the line, the
+    count or the allocation makes it, and its apply marks it. A save that rewrote one would leave
+    item.quantity and the layers disagreeing with the record that explains them, or apply it
+    twice; a save that made one would move stock nothing accounts for. Pendings are permanent, so
+    none is deleted here (Bill, 2026-12-17, Q306). Cash applications answer from their own guards,
+    which name the way to undo one (transactions cash_door)."""
+
+    #: What a stock Pending says and whether it has applied. Its name and comments may be edited.
+    KEPT = frozenset({'purpose', 'model_name', 'record_id', 'changes', 'config', 'metadata', 'dt_processed'})
+
+    def before_save(self, ctx: HookContext) -> None:
+        from apps.core.models.pending import DEFICIT_PURPOSE, INVENTORY_PURPOSES
+        from apps.core.services.door import Refused
+        stock = INVENTORY_PURPOSES + (DEFICIT_PURPOSE,)
+        changed = sorted(self.KEPT & ctx.changed)
+        if changed and (ctx.was.get('purpose') in stock or ctx.obj.purpose in stock):
+            raise Refused(409, 'stock_pending_is_the_record',
+                          f"Nothing was saved ({', '.join(changed)}): a stock Pending is the record of "
+                          "a movement, written when the stock moves. To correct stock, change the "
+                          "document line that moved it or save a count workorder (Adjust Inventory); "
+                          "either writes a new Pending.", {'id': ctx.obj.pk, 'fields': changed})
+
+    def before_delete(self, ctx: HookContext) -> None:
+        from apps.core.models.pending import CASH_PURPOSES
+        from apps.core.services.door import Refused
+        if ctx.obj.purpose in CASH_PURPOSES:
+            return
+        raise Refused(409, 'pending_is_permanent',
+                      "A Pending is permanent: it is the record of what changed, or of work still "
+                      "to do. To undo a stock movement, change the document line that made it or "
+                      "save a count workorder (Adjust Inventory).",
+                      {'id': ctx.obj.pk, 'purpose': ctx.obj.purpose})
+
+
 class ReportBehaviour(ModelBehaviour):
     """A report keeps config.log.count recent uses on metadata.used (services/report_use.py):
     a whole number 0..200, refused with coaching otherwise (Bill, 2026-11-29: "Perhaps we allow
@@ -509,6 +544,7 @@ def _link_action_attachments(obj, pending) -> Optional[str]:
 def _register_defaults() -> None:
     register('setting', SettingBehaviour())
     register('log', LogBehaviour())
+    register('pending', PendingBehaviour())
     register('report', ReportBehaviour())
     register('action', ActionBehaviour())
     for comm in ('email', 'address'):
