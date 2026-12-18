@@ -49,6 +49,20 @@ def find(token: str):
     return ShareLink.objects.select_related('document').filter(token_hash=token_hash(token)).first()
 
 
+def maker_is_active(link) -> bool:
+    """Whether the person who made the link is still an active contact. Making them inactive, or
+    deleting them, stops their links (the lead, 2026-12-18, Q321); making them active again
+    starts the ones still in date."""
+    from apps.core.models import Contact
+    return Contact.objects.filter(pk=link.made_by, is_active=True).exists()
+
+
+def state(link) -> str:
+    """The link's own state (ShareLink.state), or maker_inactive for a good link whose maker has left."""
+    own = link.state(_now_ms())
+    return 'maker_inactive' if own == 'active' and not maker_is_active(link) else own
+
+
 def count_opening(link) -> bool:
     """Count one opening, if the link is still good at this instant. One conditional update: two
     people cannot both take the last opening, and a cancel made a moment ago is honoured."""
@@ -127,7 +141,7 @@ def _text(data: dict, key: str, limit: int, ask: str) -> str:
 
 def _row(link, names: dict) -> Dict[str, Any]:
     """A link as its maker reads it: never the token, never its hash."""
-    return {'id': link.pk, 'for': link.made_for, 'why': link.reason, 'state': link.state(_now_ms()),
+    return {'id': link.pk, 'for': link.made_for, 'why': link.reason, 'state': state(link),
             'made_by': names.get(link.made_by) or f'contact {link.made_by}',
             'dt_created': link.dt_created, 'dt_expires': link.dt_expires,
             'openings': link.openings, 'max_openings': link.max_openings,

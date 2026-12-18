@@ -19,7 +19,8 @@ interface ShareRow {
 }
 interface Days { first: string; default: string; last: string }
 
-const STATE: Record<string, string> = { active: 'Open', cancelled: 'Cancelled', expired: 'Ended', used_up: 'Used up' };
+const STATE: Record<string, string> = { active: 'Open', cancelled: 'Cancelled', expired: 'Ended', used_up: 'Used up',
+  maker_inactive: 'Stopped: maker inactive' };
 const FIELD = { display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 12 } as const;
 
 const SharePanel: React.FC<{ documentId: number }> = ({ documentId }) => {
@@ -97,7 +98,7 @@ const SharePanel: React.FC<{ documentId: number }> = ({ documentId }) => {
     { name: 'openings', cell: (r) => (r.max_openings ? `${r.openings} of ${r.max_openings}` : String(r.openings)) },
     { name: 'last opened', cell: (r) => (r.dt_last_opened ? formatDt(r.dt_last_opened, 'datetime') : '') },
     { name: 'made by', cell: (r) => r.made_by },
-    { name: 'cancel', cell: (r) => (r.state === 'active'
+    { name: 'cancel', cell: (r) => (r.state === 'active' || r.state === 'maker_inactive'
       ? <button type="button" disabled={busy} onClick={() => cancel(r)} aria-label={`Cancel the link for ${r.for}`}>Cancel</button> : '') },
   ];
 

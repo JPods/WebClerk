@@ -166,6 +166,26 @@ def test_a_cancel_between_the_look_and_the_opening_wins(admin, doc, monkeypatch)
     assert _is_gone(_open(token)) and ShareLink.objects.get().openings == 0
 
 
+def test_a_link_stops_when_its_maker_is_made_inactive(doc):
+    maker = Contact.objects.create(email='maker@example.com', role='admin')
+    client = APIClient()
+    client.force_authenticate(user=maker)
+    token = _token(client, doc)
+    Contact.objects.filter(pk=maker.pk).update(is_active=False)
+    assert _is_gone(_open(token)) and ShareLink.objects.get().openings == 0
+    assert _downloads()[-1].config['details']['code'] == 'link_maker_inactive'
+    row = _login().post(f'/wcapi/document/{doc.pk}/shares/', {}, format='json').json()['data']['result']['links'][0]
+    assert row['state'] == 'maker_inactive'
+    Contact.objects.filter(pk=maker.pk).update(is_active=True)
+    assert _open(token).status_code == 200
+
+
+def test_a_link_stops_when_its_maker_is_deleted(admin, doc):
+    token = _token(admin, doc)
+    ShareLink.objects.update(made_by=0)                               # no such contact any more
+    assert _is_gone(_open(token))
+
+
 def test_deleting_the_document_ends_its_links(admin, doc):
     token = _token(admin, doc)
     assert admin.delete(f'/wcapi/document/{doc.pk}/delete/').status_code == 200

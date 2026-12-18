@@ -4,7 +4,7 @@ GET   a small page with an Open button. The same page for everyone: the server i
       token, so a mail scanner that opens the address learns nothing and uses nothing.
 POST  {token}, sent by that button: the document, through the same checks as a signed-in
       download (upload_view.file_response), or one plain answer. Expired, cancelled, used up,
-      unknown and held all read the same; which it was is in the Log.
+      made by someone since made inactive, unknown and held all read the same; which it was is in the Log.
 
 No login is read here: a signed-in person who opens a link is a visitor like any other.
 """
@@ -114,7 +114,7 @@ class SharedDocumentView(APIView):
             log_download(request, None, False, 'link_unknown')
             return gone()
         doc = link.document
-        state = link.state(share_links._now_ms())
+        state = share_links.state(link)
         if state != 'active':
             log_download(request, doc, False, 'link_' + state, link_id=link.pk)
             return gone()
