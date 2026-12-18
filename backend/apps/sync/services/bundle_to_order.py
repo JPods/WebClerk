@@ -29,8 +29,13 @@ logger = logging.getLogger(__name__)
 
 #: Who makes an order of a received bundle, and who releases it (security audit M3, 2026-11-29).
 ORDER_ROLES = ('superuser', 'admin', 'sales')
-_HEADER = ("attention", "address_full", "email", "phone", "ship_via", "price_level", "terms", "dt_needed")
-_LINE = ("line_number", "line_type", "quantity", "price", "tax", "physical")
+_HEADER = ("attention", "ship_via", "dt_needed")
+#: Not written to the order, but kept on its bundle link for the person reviewing it: terms and
+#: price level of a sale are this company's to set, from its own lists, and an order reads its
+#: address, email and phone from the customer's records; they are not fields to type.
+_FOR_REVIEW = ("terms", "price_level", "address_full", "email", "phone")
+#: Tax, weight and size are left to the line: the door works them out for this company.
+_LINE = ("line_number", "line_type", "price")
 #: The sender's own record ids: here they would name another item, so they are left out.
 _SENDERS_IDS = ("id", "item_id", "item_fk_id", "uuid", "uuid_item")
 
@@ -52,6 +57,8 @@ def import_order(actor, bundle: Bundle, payload: Dict[str, Any]) -> Dict[str, An
     values["status"] = "planned"
     values["lines"] = [{
         **{f: copy.deepcopy(line[f]) for f in _LINE if line.get(f) not in (None, '', {})},
+        # How far the buyer has received it is theirs; here the whole quantity is still to ship.
+        "quantity": {"active": (line.get("quantity") or {}).get("active") or 0},
         "item": {k: v for k, v in (line.get("item") or {}).items() if k not in _SENDERS_IDS},
         "_dirty": True,
     } for line in lines_data]
@@ -67,6 +74,7 @@ def import_order(actor, bundle: Bundle, payload: Dict[str, Any]) -> Dict[str, An
             "dt_received": (bundle.response or {}).get("dt_received") or bundle.dt_created,
             "sender_purchase_id": sender.get("purchase_id"),
             "sender_purchase_ida": sender.get("purchase_ida", ""),
+            **{f"sender_{f}": header[f] for f in _FOR_REVIEW if header.get(f)},
             "status": "pending_approval",
         }]},
     }

@@ -31,7 +31,8 @@ def conn():
 def _po(**kw):
     return {'type': 'po_to_so', 'bundle_uuid': str(uuid.uuid4()),
             'sender': {'purchase_id': 41, 'purchase_ida': 'PO-41'},
-            'header': {'attention': 'Receiving dock', 'terms': 'N30'},
+            'header': {'attention': 'Receiving dock', 'terms': 'THEIR-60', 'price_level': 'A',
+                       'address_full': '1 Made-up Road', 'email': 'buyer@example.com', 'phone': ''},
             'lines': [{'line_number': 1, 'item': {'item_id': 987654, 'ida': 'THEIRS-1', 'description': 'Widget'},
                        'quantity': {'active': 3}, 'price': {'unit': 4.0}}], **kw}
 
@@ -100,7 +101,10 @@ def test_admin_imports_an_order_once_through_the_door(conn):
     assert order.status == 'planned' and order.attention == 'Receiving dock'
     assert line.quantity['active'] == 3 and line.price['unit'] == 4.0
     assert line.item_fk_id is None and line.item['description'] == 'Widget'     # their id names nothing here
-    assert order.refs['links']['bundle'][0]['sender_purchase_ida'] == 'PO-41'
+    link = order.refs['links']['bundle'][0]
+    assert (link['sender_purchase_ida'], link['sender_terms'], link['sender_price_level']) == ('PO-41', 'THEIR-60', 'A')
+    assert link['sender_address_full'] == '1 Made-up Road'
+    assert 'THEIR-60' not in (order.terms or '')                            # terms of a sale are ours
     bundle = Bundle.objects.get()
     assert bundle.status == 'success' and bundle.config['acted_by']['verb'] == 'imported'
     again = _import(client, bundle_id)
@@ -179,3 +183,15 @@ def test_a_key_reads_only_its_own_connections_bundles(conn):
     other = Connection.objects.create(name='Other', type='api', status='active')
     Bundle.objects.create(connection=other, direction='pull', config={'bundle_uuid': 'b-other'})
     assert APIClient().get('/wcapi/sync/bundle/b-other/status/', HTTP_X_SYNC_KEY=KEY).status_code == 404
+
+
+def test_what_one_webclerk_sends_another_can_import(conn):
+    """The bundle create_po_so_bundle really builds, received and imported."""
+    from apps.sync.services.po_to_so_bundle import create_po_so_bundle
+    from tests.test_side_doors_go_through_the_door import _purchase_and_connection
+    po, vendor_conn, _ = _purchase_and_connection()
+    sent = Bundle.objects.get(pk=create_po_so_bundle(po.pk, vendor_conn.pk)['bundle_id'])
+    response = _import(_client('admin'), _receive(sent.get_payload())[1]['bundle_id'])
+    assert response.status_code == 200, response.content
+    [line] = Order.objects.get().lines.all()
+    assert line.price['unit'] == 4.0 and line.quantity['active'] == 1 and line.item_fk_id is None
