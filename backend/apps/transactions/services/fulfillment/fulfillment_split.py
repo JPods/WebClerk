@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Optional
 
 from django.db import transaction
 
+from apps.core.services.access import new_record_level
 from apps.transactions.models import Order, OrderLine
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,7 @@ def split_order_by_vendor(order_id: int) -> Dict[str, Any]:
 
         new_order = Order.objects.create(
             status='confirmed',
+            security_level=new_record_level('order'),
             vendor_id=vid,
             parent_model='order',
             parent_id=source.pk,
@@ -290,6 +292,7 @@ def create_commission_invoice(
     # Create invoice — manufacturer is the 'customer' (they owe us)
     invoice = Invoice.objects.create(
         status='pending',
+        security_level=new_record_level('invoice'),
         customer_id=vendor_id,
         vendor_id=vendor_id,
         parent_model='order',

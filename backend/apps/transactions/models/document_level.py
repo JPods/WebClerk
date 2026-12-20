@@ -7,7 +7,8 @@ save, up or down (here).
 
 Employees may set one line's level on purpose. Such a line keeps the stricter of its own level and
 its document's. Nothing records that a level was set on purpose: a line whose level equals its
-document's follows it.
+document's follows it, so a document raised to or past a line's own level (or set to 0) and then
+lowered brings that line down with it. Accepted 2026-12-20.
 """
 from django.db import transaction
 from django.db.models import Q

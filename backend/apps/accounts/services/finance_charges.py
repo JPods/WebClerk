@@ -25,6 +25,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.apps import apps as dj_apps
 from django.db import transaction
 
+from apps.core.services.access import new_record_level
+
 logger = logging.getLogger(__name__)
 
 REQUIRED_KEYS = ('finance_charge_pct', 'finance_charge_grace_days', 'finance_charge_term', 'finance_charge_minimum')
@@ -110,7 +112,7 @@ def assess_finance_charges(as_of: date | None = None, dry_run: bool = False) -> 
             continue
         with transaction.atomic():
             invoice = Invoice.objects.create(
-                customer_id=org_id, status='released', terms=term,
+                customer_id=org_id, status='released', terms=term, security_level=new_record_level('invoice'),
                 company=getattr(org, 'company', '') or '',
                 refs={'finance_charge': {'period': period, 'as_of': as_of.isoformat(), 'rate_pct': float(rate),
                                          'past_due': float(base), 'ledger_ids': [l.pk for l in ledgers]}},
