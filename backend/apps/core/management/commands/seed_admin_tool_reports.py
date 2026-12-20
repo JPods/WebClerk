@@ -64,7 +64,7 @@ ADMIN_TOOLS = [
     {
         'ida': 'admin-tool-seed-model-definitions',
         'name': 'Seed Model Definitions',
-        'description': 'Regenerate wc:model Setting records for all models. Use --force to overwrite.',
+        'description': 'Make the missing wc:model Setting records, or with --force rebuild what code decides in the existing ones.',
         'target_model': 'setting',
         'category': 'utility',
         'output_type': 'json',
@@ -75,14 +75,15 @@ ADMIN_TOOLS = [
             'default_args': [],
             'parameters': [
                 {'name': 'model', 'type': 'text', 'label': 'Model (blank=all)', 'required': False},
-                {'name': 'force', 'type': 'boolean', 'label': 'Overwrite existing', 'default': False},
+                {'name': 'force', 'type': 'boolean', 'label': 'Rebuild existing (keeps access, layout, lists)', 'default': False},
                 {'name': 'dry-run', 'type': 'boolean', 'label': 'Dry run (report only)', 'default': False},
             ],
         },
         'explanation': (
             'Creates or updates the consolidated wc:model Setting record for each model. '
             'Each record contains schema, access roles, behaviors, field groups, layouts, '
-            'select lists, formatting, and defaults. Without --force, skips existing records.'
+            'select lists, formatting, and defaults. Without --force, skips existing records. With it, '
+            'access, layout, select lists and list order are kept.'
         ),
     },
     {

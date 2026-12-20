@@ -25,7 +25,6 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         from apps.core.models.setting import Setting
-        from apps.core.services import field_leaves as fl
 
         apply_changes = options['apply']
         grown = 0
@@ -35,16 +34,11 @@ class Command(BaseCommand):
         for setting in settings:
             key = setting.parent_model
             config = dict(setting.config or {})
-            acc = dict(config.get('access') or {})
-            sets = dict(acc.get('sets') or {})
-            if not isinstance(sets.get('all'), list):
-                continue
             try:
-                leaves = sorted(fl.model_leaves(key)['leaves'])
+                acc, added = access.grown(key, config.get('access') or {})
             except (LookupError, AttributeError) as e:
                 self.stdout.write(self.style.WARNING(f"{key}: leaves unreadable ({e}) — skipped"))
                 continue
-            added = [leaf for leaf in leaves if leaf not in sets['all']]
             if not added:
                 continue
             grown += 1
@@ -52,8 +46,6 @@ class Command(BaseCommand):
                               + (' …' if len(added) > 8 else ''))
             if not apply_changes:
                 continue
-            sets['all'] = sorted(set(sets['all']) | set(added))
-            acc['sets'] = sets
             problems = access.validate_access(key, acc)
             if problems:
                 self.stdout.write(self.style.ERROR(f"  {key}: refused — {problems[:3]}"))

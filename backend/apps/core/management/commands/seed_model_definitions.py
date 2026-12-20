@@ -6,7 +6,7 @@ workbench_fields and db_defaults into a single config per model.
 
 Usage:
     python manage.py seed_model_definitions
-    python manage.py seed_model_definitions --force     # overwrite existing
+    python manage.py seed_model_definitions --force     # rebuild existing; see below
     python manage.py seed_model_definitions --dry-run   # report only
     python manage.py seed_model_definitions --model order  # one model only
 
@@ -22,10 +22,17 @@ Config structure:
         "defaults":     { fields: {…}, formatting: {currency, locale, date_format, number_precision} },
     }
 
+--force rebuilds what code decides (behaviors, field groups, shipped defaults) and keeps what a
+company decided: its access (only leaves the 'all' set lacks are added), its layout, select lists
+and list order, and every key or behavior the seed builds nothing for (help, access.publish, a
+comments.* behavior). It once replaced access with the default, and five employee roles lost
+actions and contacts on wc_demo (2026-12-19). For a field a role cannot read, use grow_access_leaves.
+
 Salvage strategy: reads existing records for each sub-purpose and merges
 their config into the combined structure. Auto-generates what's missing.
 """
-from django.core.management.base import BaseCommand
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
 from apps.core import layouts
 from apps.core.services.defaults import shipped_defaults
 from apps.core.models.setting import Setting
@@ -185,13 +192,37 @@ def build_model_config(model_key):
     return config
 
 
+def rebuilt(model_key: str, stored: dict, config: dict) -> dict:
+    """A stored definition with what the seed builds put in, and the company's own kept."""
+    from apps.core.services import access
+    out = _over(stored, config)
+    for part in ('behaviors', 'defaults'):
+        out[part] = _over(stored.get(part) or {}, config[part])
+    if (stored.get('access') or {}).get('roles'):       # a stub has none, and takes the default
+        out['access'] = access.grown(model_key, stored['access'])[0]
+    # config.layout is the company's: only the parts it lacks are added (apps/core/layouts);
+    # staff reset one part with POST /wcapi/_layout_reset/.
+    out['layout'] = layouts.fill(model_key, stored.get('layout'))[0]
+    # Select lists are an administrator's (purposes among them), and so is the order lists read in.
+    if isinstance(stored.get('selectlists'), dict):
+        out['selectlists'] = stored['selectlists']
+    if isinstance(stored.get('orderby'), list):
+        out['orderby'] = stored['orderby']
+    return out
+
+
+def _over(stored: dict, built: dict) -> dict:
+    """What the seed built over what is stored; where it built nothing, the stored stays."""
+    return {**built, **stored, **{k: v for k, v in built.items() if v not in ({}, [], '', None)}}
+
+
 # ─── Command ─────────────────────────────────────────────────────────────
 
 class Command(BaseCommand):
     help = 'Seed wc:model Setting records — one per model with combined definition'
 
     def add_arguments(self, parser):
-        parser.add_argument('--force', action='store_true', help='Overwrite existing (requires confirmation)')
+        parser.add_argument('--force', action='store_true', help="Rebuild existing; access, layout and lists are kept (requires confirmation)")
         parser.add_argument('--dry-run', action='store_true', help='Report only')
         parser.add_argument('--model', type=str, default=None, help='Seed one model only')
         parser.add_argument('--yes', action='store_true', help='Skip confirmation prompt')
@@ -209,9 +240,9 @@ class Command(BaseCommand):
         if force and not target and not dry_run and not skip_confirm:
             count = len(models)
             self.stdout.write(self.style.WARNING(
-                f'\n  ⚠  --force will overwrite behaviors, access, schema, and field_groups '
+                f'\n  ⚠  --force will rebuild behaviors, field_groups and shipped defaults '
                 f'on {count} model Settings.\n'
-                f'  config.layout is preserved (form sections, detail sections, cards).\n'
+                f'  Access, layout, select lists and list order are kept.\n'
                 f'  Use --model <name> to target one model, or --yes to skip this prompt.\n'
             ))
             confirm = input('  Type "yes" to proceed: ')
@@ -262,25 +293,17 @@ class Command(BaseCommand):
             )
 
             if existing:
-                # MERGE, not REPLACE.
-                # Seed regenerates: behaviors, access, schema, field_groups,
-                #   formatting, searches, defaults, enrichment. selectlists and orderby are kept.
-                # config.layout is the company's: kept, only the parts it lacks are added
-                #   (apps/core/layouts); staff reset one part with POST /wcapi/_layout_reset/.
-                config['layout'] = layouts.fill(model_key, (existing.config or {}).get('layout'))[0]
-                # Select lists are an administrator's (purposes among them): kept as they are.
-                old_lists = (existing.config or {}).get('selectlists')
-                if isinstance(old_lists, dict):
-                    config['selectlists'] = old_lists
-                # So is the order its lists read in.
-                old_order = (existing.config or {}).get('orderby')
-                if isinstance(old_order, list):
-                    config['orderby'] = old_order
-
+                config = rebuilt(canonical_key, existing.config or {}, config)
                 existing.config = config
                 existing.name = f'{meta.singular} Model Definition'
                 existing.explanation = expl
-                existing.save()
+                try:
+                    existing.save()
+                except ValidationError as e:
+                    # Its kept access names what the model no longer has: prune_access_leaves mends it.
+                    errors += 1
+                    self.stderr.write(f'  {model_key}: not written, {e}')
+                    continue
                 updated += 1
             else:
                 Setting.authorized_create(
@@ -302,3 +325,5 @@ class Command(BaseCommand):
             f'\n{action}: {created} created, {updated} updated, '
             f'{skipped} skipped, {errors} errors'
         ))
+        if errors:
+            raise CommandError(f'{errors} model definition(s) were not seeded; each is named above.')

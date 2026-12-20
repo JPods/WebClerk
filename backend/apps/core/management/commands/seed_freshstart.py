@@ -19,7 +19,7 @@ from django.core.management import call_command
 
 SEED_SEQUENCE = [
     # Foundation — model definitions first (replaces field_access + schema_map)
-    ('seed_model_definitions',  {}),
+    ('seed_model_definitions',  {'yes': True}),   # --force here is the person's yes
     ('seed_company_settings',   {}),
 
     # Data — GL and terms

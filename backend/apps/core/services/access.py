@@ -505,6 +505,19 @@ def default_access(key: str) -> dict:
     return {'sets': {'all': leaves}, 'roles': roles}
 
 
+def grown(key: str, acc: dict) -> tuple:
+    """``(access, added)``: the stored access with the model's current leaves added to its 'all'
+    set. Nothing else moves: a role that names its paths gets nothing new (Bill, 2026-09-27)."""
+    from apps.core.services import field_leaves as fl
+    held = (acc.get('sets') or {}).get('all')
+    if not isinstance(held, list):
+        return acc, []
+    added = sorted(set(fl.model_leaves(key)['leaves']) - set(held))
+    if not added:
+        return acc, []
+    return {**acc, 'sets': {**acc['sets'], 'all': sorted({*held, *added})}}, added
+
+
 # ── Validation ──────────────────────────────────────────────────────────
 
 def validate_access(key: str, acc: dict) -> list[str]:

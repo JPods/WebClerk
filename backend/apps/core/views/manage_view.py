@@ -108,7 +108,10 @@ def _run_admin_tool(params: Dict[str, Any]) -> Dict[str, Any]:
 
     # Capture stdout
     out = io.StringIO()
-    call_command(command, *args, stdout=out)
+    # Ticking the box and pressing Run is the person's yes: a question typed at the server's own
+    # terminal reaches nobody, and the request would wait for it.
+    answered = ['--yes'] if command == 'seed_model_definitions' and '--yes' not in args else []
+    call_command(command, *args, *answered, stdout=out)
     output = out.getvalue()
 
     # Try to parse as JSON; fall back to plain text
