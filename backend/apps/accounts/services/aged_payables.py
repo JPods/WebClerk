@@ -153,7 +153,7 @@ def aged_payables_report(
             vend_balance += val_available
 
             lines.append({
-                'type': {'receipt': 'RC'}.get(led['model_name'], 'PO'),
+                'type': {'receipt': 'RC', 'cash': 'Prepayment'}.get(led['model_name'], 'PO'),
                 'parent_id': led['parent_id'],
                 'number': led.get('ida', ''),
                 'date': rec_date.isoformat() if rec_date else '',

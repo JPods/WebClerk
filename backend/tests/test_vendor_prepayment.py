@@ -81,6 +81,7 @@ def test_a_prepayment_is_the_vendors_credit_in_every_place(vendor):
     from apps.accounts.services.aged_payables import aged_payables_report
     owed, = aged_payables_report(vendor_ids=[vendor.pk])['vendors']
     assert owed['balance_due'] == -100.0
+    assert [(line['type'], line['balance']) for line in owed['lines']] == [('Prepayment', -100.0)]
 
 
 def test_unmarked_cash_is_an_expense_in_every_place(vendor):
