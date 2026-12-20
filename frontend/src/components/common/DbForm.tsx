@@ -489,7 +489,8 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           model={modelName as 'order' | 'invoice' | 'receipt'}
           id={data.id}
           balance={Number(modelName === 'order' ? (data?.totals?.total ?? 0) : (data?.totals?.balance ?? data?.totals?.total ?? 0))}
-          customerId={data?.customer_id ?? null}
+          customerId={data?.customer ?? null}
+          vendorId={data?.vendor ?? null}
           partyName={data?.company?.name || data?.customer_company || data?.customer_name || ''}
           onDone={form.fetchData}
         />

@@ -38,6 +38,7 @@ Key methods:
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional, Dict, Any
@@ -207,6 +208,7 @@ def _cash_outside_its_own_range(cash):
 
 def compute_vendor_summary(org_id):
     """What we owe this vendor beside its ledger echo (FinSummary, AP side)."""
+    from apps.accounts.services.journalize import settles_payable
     from common.schemas.org_aspects import FinSummary
     from datetime import timezone as _tz
     Ledger = dj_apps.get_model('accounts', 'Ledger')
@@ -234,14 +236,20 @@ def compute_vendor_summary(org_id):
         out_of_range = _cash_outside_its_own_range(cash)
         if out_of_range:
             mismatches.append(out_of_range)
-        if cash.amount and cash.amount < 0:
+        if cash.amount and cash.amount < 0 and settles_payable(cash):     # an expense is nobody's credit
             # A seam: cash carries the direction of flow, so a payment out is negative and
             # so is what remains of it. `payable` above is positive — what we owe — so the
             # sign is flipped here to subtract like with like (Bill, 2026-09-20: "we flip
             # the AP sign where it meets cash"). Marked because an unmarked seam is where
             # this class of bug lives: refresh_cash_available subtracted where it should
             # have added, and every AP payment inflated this figure and `net` with it.
-            unapplied += abs(Decimal(str(cash.available or 0)))
+            available = abs(Decimal(str(cash.available or 0)))
+            unapplied += available
+            echo = -Decimal(str(Ledger.objects.filter(model_name='cash', parent_id=cash.pk)
+                                .aggregate(s=models.Sum('value_available'))['s'] or 0))
+            if available.quantize(cent) != echo.quantize(cent):
+                mismatches.append(f"cash {cash.ida or cash.pk}: available {available.quantize(cent)}, "
+                                  f"ledger {echo.quantize(cent)}")
 
     return FinSummary(
         payable=float(payable), payable_ledger=float(payable_ledger),
@@ -543,6 +551,8 @@ def _stage_cash_gl_accounts(cash) -> None:
         cash_method_name=method_name,
         cash_method_metadata=None,
     )
+    if cash.dt_journaled:
+        return                          # posted: the preview stays what the journal holds
     amount = _as_decimal_amount(getattr(cash, 'amount', 0))
     abs_amount = abs(amount)
     is_received = amount > 0  # positive = money in, negative = money out (refunds, disbursements)
@@ -564,17 +574,20 @@ def _stage_cash_gl_accounts(cash) -> None:
                  'account': defaults.get('accounts_receivable', ''), 'amount': float(abs_amount)},
             ],
         }
+    elif amount:
+        from apps.accounts.services.journalize import cash_out_accounts
+        stage = {'event': 'cash-disbursed', 'postings': []}
+        try:
+            debit, purpose, credit = cash_out_accounts(cash)
+            stage['postings'] = [
+                {'side': 'debit', 'purpose': purpose, 'account': debit, 'amount': float(abs_amount)},
+                {'side': 'credit', 'purpose': 'cash_disbursement', 'account': credit, 'amount': float(abs_amount)},
+            ]
+        except (ValueError, ValidationError) as e:      # it cannot post as it stands: say why
+            stage['error'] = '; '.join(e.messages) if isinstance(e, ValidationError) else str(e)
+        metadata['gl_accounts'] = stage
     else:
-        metadata['gl_accounts'] = {
-            'event': 'cash-disbursed',
-            'postings': [
-                {'side': 'debit', 'purpose': 'accounts_payable',
-                 'account': defaults.get('accounts_payable', defaults.get('accounts_receivable', '')),
-                 'amount': float(abs_amount)},
-                {'side': 'credit', 'purpose': 'cash_disbursement',
-                 'account': defaults.get('cash_receipt', ''), 'amount': float(abs_amount)},
-            ],
-        }
+        metadata.pop('gl_accounts', None)               # no money, no entry
 
     cash.metadata = metadata
     try:
@@ -813,40 +826,43 @@ def on_cash_save(cash) -> None:
     Args:
         cash: The saved Cash instance
     """
-    from .terms_ledger import cash_date, record_cash
-
     _stage_cash_gl_accounts(cash)
 
+    before = write_cash_ledger(cash)
+
+    # Update org balances: the cash's own customer, else its invoice's customer; its vendor; and the
+    # org its row was on before this save.
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    invoice = getattr(cash, 'invoice', None)
+    touched = {cash.customer_id or getattr(invoice, 'customer_id', None), cash.vendor_id, *before}
+    for org in OrgBase.objects.filter(id__in=touched - {None}).order_by('id'):
+        update_org_balances(org)
+
+
+def write_cash_ledger(cash) -> set:
+    """A cash's ledger row, made again from the cash: whole, or left as it was. Returns the orgs its
+    rows were on."""
+    from .terms_ledger import cash_date, record_cash
     Ledger = dj_apps.get_model('accounts', 'Ledger')
-    
+
     # Both or neither: a rebuild that fails leaves the rows as they were.
     with transaction.atomic():
-        # AUDIT: Delete existing ledgers for this cash before recreating
-        # This ensures idempotency - running twice produces same result
-        Ledger.objects.filter(
-            model_name='cash',
-            parent_id=cash.id
-        ).delete()
-    
+        own = Ledger.objects.filter(model_name='cash', parent_id=cash.id)
+        before = set(own.values_list('org_id', flat=True))
+        own.delete()
+
         # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
         # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
         # Kept at 0 when fully applied — the invoice ledgers carry what was paid.
-        invoice = getattr(cash, 'invoice', None)
         # A Cash that holds no money — empty, declined, a card not yet charged — credits no one.
         if getattr(cash, 'amount', None) is not None and getattr(cash, 'holds_money', True):
             record_cash(
-                invoice=invoice,
+                invoice=getattr(cash, 'invoice', None),
                 amount=Decimal(str(getattr(cash, 'available', None) or 0)),
                 dt_paid=cash_date(cash),
                 cash=cash
             )
-
-    # Update org balances — the cash's own customer, else its invoice's customer
-    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    org_id = getattr(cash, 'customer_id', None) or getattr(invoice, 'customer_id', None)
-    org = OrgBase.objects.filter(id=org_id).first() if org_id else None
-    if org:
-        update_org_balances(org)
+    return before
 
 
 def on_receipt_save(receipt) -> None:
@@ -930,7 +946,7 @@ def rebuild_org_ledgers(org: 'OrgBase') -> Dict[str, int]:
         - invoice_ledgers: Number of invoice ledgers created
         - cash_ledgers: Number of cash ledgers created
     """
-    from .terms_ledger import apply_terms_for_invoice, cash_date, record_cash
+    from .terms_ledger import apply_terms_for_invoice, apply_terms_for_payable
     
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     Invoice = dj_apps.get_model('transactions', 'Invoice')
@@ -952,6 +968,7 @@ def rebuild_org_ledgers(org: 'OrgBase') -> Dict[str, int]:
         counts = {
             'deleted': deleted_count,
             'invoice_ledgers': 0,
+            'receipt_ledgers': 0,
             'cash_ledgers': 0,
         }
         
@@ -966,17 +983,14 @@ def rebuild_org_ledgers(org: 'OrgBase') -> Dict[str, int]:
         # =======================================================================
         # STEP 3: Recreate cash ledgers from source documents  
         # =======================================================================
-        cash_entries = Cash.objects.filter(invoice__customer_id=org_id)
-        for cash in cash_entries:
-            pay_available = getattr(cash, 'available', 0)
-            if pay_available and pay_available != 0:
-                record_cash(
-                    invoice=getattr(cash, 'invoice', None),
-                    amount=Decimal(str(pay_available)),
-                    dt_paid=cash_date(cash),
-                    cash=cash
-                )
-                counts['cash_ledgers'] += 1
+        # A vendor's bills and prepayments are its rows too (2026-12-20: they were deleted and
+        # not made again, and so was a customer's cash that names no invoice).
+        for receipt in dj_apps.get_model('transactions', 'Receipt').objects.filter(vendor_id=org_id):
+            counts['receipt_ledgers'] += len(apply_terms_for_payable(receipt))
+        for cash in Cash.objects.filter(models.Q(customer_id=org_id) | models.Q(vendor_id=org_id)
+                                        | models.Q(customer_id__isnull=True, invoice__customer_id=org_id)):
+            write_cash_ledger(cash)
+            counts['cash_ledgers'] += Ledger.objects.filter(model_name='cash', parent_id=cash.pk).count()
         
         # =======================================================================
         # STEP 4: Recalculate org balances from fresh ledger data

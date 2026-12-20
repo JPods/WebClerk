@@ -642,6 +642,38 @@ def journalize_invoice(invoice_id: int) -> dict:
     return result
 
 
+def settles_payable(cash) -> bool:
+    """Cash paid out against what we owe, not for an expense: a prepayment, or a payment of one or
+    more receipts. It decides what the cash debits and whether it has a ledger row."""
+    if cash.is_prepayment:
+        return True
+    try:
+        return _paid_receipt(cash) is not None
+    except ValueError:                                  # it pays several receipts
+        return True
+
+
+def cash_out_accounts(cash) -> tuple:
+    """(debit account, its purpose, cash account) of cash paid out: the one answer for its journal
+    entry and for its preview (metadata.gl_accounts).
+
+    A payment of a payable settles the liability the payable credited: accounts_payable, or
+    small_stings_payable for a Small-Sting (Bill, 2026-10-22 — it debited an expense, so every paid
+    bill was expensed twice: once by the receipt's journal through AP, once here). A prepayment
+    debits accounts_payable before there is a bill (Bill, 2026-12-20, Q417), so the receipt that uses
+    it brings the cost and the payment does not. Cash that is neither is a direct expense: its
+    category's account."""
+    if cash.is_prepayment:
+        debit = _role('accounts_payable', f'prepayment {cash.ida}'), 'accounts_payable'
+    else:
+        receipt = _paid_receipt(cash)
+        debit = (_payable_account(receipt, f'cash {cash.ida}') if receipt is not None
+                 else (_get_category_gl(getattr(cash, 'category', '')), 'expense'))
+    Purchase = dj_apps.get_model('transactions', 'Purchase')
+    vendor_id = Purchase.objects.filter(pk=cash.purchase_id).values_list('vendor_id', flat=True).first()
+    return (*debit, (vendor_id and _get_org_gl_override(vendor_id, 'cash')) or _role('undeposited_funds'))
+
+
 def _record_exchange_loss(cash, fx: Optional[dict]) -> None:
     """The Erosion of an exchange loss; one per payment, replaced when it is posted again."""
     Erosion = dj_apps.get_model('accounts', 'Erosion')
@@ -661,7 +693,7 @@ def journalize_cash(cash_id: int) -> dict:
     """Journalize a cash entry — checkbook convention (signed amounts).
 
     Positive amount (received): Cash debit, AR credit — money in.
-    Negative amount (disbursed): AP debit, Cash credit — money out.
+    Negative amount (disbursed): Cash credit, and the debit cash_out_accounts names — money out.
 
     Args:
         cash_id: Cash PK
@@ -733,32 +765,11 @@ def journalize_cash(cash_id: int) -> dict:
             debit_account = _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}')
             debit_purpose = method
     else:
-        # Disbursement. A payment of a payable settles the liability the payable credited:
-        # Dr accounts_payable (Dr small_stings_payable for a Small-Sting) / Cr cash (Bill,
-        # 2026-10-22 — it debited an expense, so every paid bill was expensed twice: once by
-        # the receipt's journal through AP, once here). Cash that pays no payable is a
-        # direct expense: Dr the category's account / Cr cash.
         try:
-            receipt = _paid_receipt(cash)
+            debit_account, debit_purpose, cash_account = cash_out_accounts(cash)
         except ValueError as e:
             return {'created': 0, 'status': 'exception', 'error': str(e),
                     'source_id': cash_id, 'source_model': 'cash', 'postings': []}
-        if receipt is not None:
-            debit_account, debit_purpose = _payable_account(receipt, f'cash {cash.ida}')
-        else:
-            # Category → GL mapping lives in Setting selectlists
-            debit_account, debit_purpose = _get_category_gl(getattr(cash, 'category', '')), 'expense'
-        purchase_id = getattr(cash, 'purchase_id', None)
-        if purchase_id:
-            try:
-                Purchase = dj_apps.get_model('transactions', 'Purchase')
-                po = Purchase.objects.get(pk=purchase_id)
-                if po.vendor_id:
-                    cash_override = _get_org_gl_override(po.vendor_id, 'cash')
-                    if cash_override:
-                        cash_account = cash_override
-            except Exception:
-                pass
         credit_account, credit_purpose = cash_account, 'cash_disbursement'
 
     try:

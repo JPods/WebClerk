@@ -671,7 +671,21 @@ def cash_date(cash) -> Optional[datetime]:
     return datetime.fromtimestamp(made / 1000, timezone.utc) if made else None
 
 
-def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None, source: str = 'AR'):
+def cash_account_of(cash, invoice=None) -> Optional[tuple]:
+    """Whose account a cash's ledger row is on: (source, org_id, contact_id), or None when it is on
+    nobody's. Cash paid out against a payable — a prepayment, or a receipt's payment — is the
+    payee's credit (AP). Any other cash is the customer's (AR). Cash paid out for an expense is owed
+    by nobody and to nobody, so it has no row (Bill, 2026-12-20, Q417; it read as money owed to us)."""
+    from .journalize import settles_payable
+    if cash.amount and cash.amount < 0:
+        if settles_payable(cash):
+            contact_id = None if cash.vendor_id else cash.contact_id
+            return ('AP', cash.vendor_id, contact_id) if cash.vendor_id or contact_id else None
+    org_id = cash.customer_id or getattr(invoice, 'customer_id', None)
+    return None if cash.amount and cash.amount < 0 and not org_id else ('AR', org_id, None)
+
+
+def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None):
     """
     Create a cash ledger with NEGATIVE value to offset invoice ledgers.
     
@@ -704,10 +718,10 @@ def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None
         dt_paid: Datetime of cash receipt
         cash: Optional Cash instance for audit linkage
         gl_account_id: Optional GL account for FX variance posting
-        source: 'AR' for Accounts Receivable (default)
     
     Returns:
-        Created Ledger instance with negative value
+        Created Ledger instance with negative value: the customer's credit, or the vendor's when the
+        cash was paid out against a payable. None for cash that is on nobody's account.
     """
     from django.apps import apps as dj_apps
     Ledger = dj_apps.get_model('accounts', 'Ledger')
@@ -716,13 +730,20 @@ def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None
     pid = getattr(cash, 'id', None)
     
     # AUDIT: refs JSON provides alternative query path for cash lookups
-    org_id = getattr(cash, 'customer_id', None) or (getattr(invoice, 'customer_id', None) if invoice else None)
+    account = cash_account_of(cash, invoice) if cash else ('AR', getattr(invoice, 'customer_id', None), None)
+    if account is None:
+        return None
+    source, org_id, contact_id = account
     refs = {
         'links': {
             'parent': {'model': 'cash', 'id': pid},
             'org': {'id': org_id},
+            **({'contact': {'id': contact_id}} if contact_id else {}),
         }
     }
+    # A receivable is positive and the cash received against it, stored positive, is turned. A payable
+    # is positive too, and cash paid out is stored negative already: the credit it is.
+    sign = 1 if source == 'AP' else -1
     
     # AUDIT: Ensure Decimal type for precision
     val = (amount if isinstance(amount, Decimal) else Decimal(str(amount)))
@@ -732,17 +753,16 @@ def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None
     # value_original uses the full cash.amount for the immutable record.
     original_amount = Decimal(str(getattr(cash, 'amount', val))) if cash else val
 
-    # AUDIT: Create cash ledger with NEGATIVE value
-    # -abs(val) ensures negative regardless of input sign
     obj = Ledger(
         dt_recorded=dt_paid,                       # When cash was recorded
         model_name='cash',                      # Source document type
-        source=source,                             # Usually 'AR'
+        source=source,                             # 'AR' the customer's, 'AP' the vendor's
         parent_id=pid,                             # Cash record ID
         org_id=org_id,                             # Org FK for indexed queries
+        contact_id=contact_id,                     # A payee who is a person
         invoice=invoice,                           # FK to Invoice for allocation
-        value_original=float(-original_amount),  # Original cash amount, sign flipped (refund cash → positive)
-        value_available=float(-val),             # Current unapplied, sign flipped (tracks applications)
+        value_original=float(sign * original_amount),  # Original cash amount (refund cash → positive)
+        value_available=float(sign * val),         # Current unapplied (tracks applications)
         refs=refs,                                 # Additional metadata
         gl_account=gl_account_id,                  # GL account for FX variance
     )

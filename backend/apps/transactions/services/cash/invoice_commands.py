@@ -8,7 +8,8 @@ command, whose payload picks the rule; more rules will follow, each a named case
 Rules
 - ``oldest`` (no payload): the customer's available Cash, oldest first, up to the invoice
   balance. What it does not cover stays open.
-- ``cash`` (``{"cash_id": n, "amount": x}``): that payment's stated amount to this invoice.
+- ``cash`` (``{"cash_id": n, "amount": x}``): that payment's stated amount to this invoice. The one
+  rule a receipt has: a vendor's prepayment used on its bill (Bill, 2026-12-20, Q417).
 
 Every application goes through ``apply_cash_to_invoice`` — the one checked path (the cash row
 lock, the customer match, the journal's available). received is never written here; it is
@@ -38,18 +39,22 @@ def _balance(invoice) -> Decimal:
     return _d((invoice.totals or {}).get('balance'))
 
 
-def _apply(invoice, cash_id: int, amount: Decimal, reason: str, acted_by) -> Dict[str, Any]:
+def _apply(doc, cash_id: int, amount: Decimal, reason: str, acted_by) -> Dict[str, Any]:
     """One application through the checked path. ValueError when it refuses; the result says
     whether it applied or only queued (Pending._apply_cash queues only on a locked row; any
     other failure raises)."""
     from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
-    result = apply_cash_to_invoice(cash_id, invoice.pk, amount, reason=reason, acted_by=acted_by)
+    from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
+    apply_cash = apply_cash_to_receipt if doc._meta.model_name == 'receipt' else apply_cash_to_invoice
+    result = apply_cash(cash_id, doc.pk, amount, reason=reason, acted_by=acted_by)
     return {'cash_id': cash_id, 'amount': float(amount),
             'state': 'applied' if result.get('applied') else 'queued'}
 
 
 def _rule_oldest(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
     from apps.transactions.models import Cash
+    if ctx.model_key != 'invoice':
+        raise Refused(400, 'cash_id_required', 'Name the payment: {"cash_id": n, "amount": x}.')
     if not invoice.customer_id:
         raise Refused(400, 'customer_required',
                       f'Invoice {invoice.pk} names no customer, so it has no balance to draw on.')
@@ -85,25 +90,25 @@ def _rule_oldest(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
     return applied
 
 
-def _rule_cash(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
-    cash_id = ctx.data.get('cash_id')
+def _rule_cash(ctx, doc, acted_by) -> List[Dict[str, Any]]:
+    cash_id, name = ctx.data.get('cash_id'), ctx.model_key.title()
     amount = _d(ctx.data.get('amount'))
     if not cash_id:
         raise Refused(400, 'cash_id_required', 'Name the payment: {"cash_id": n, "amount": x}.')
     if amount <= 0:
         raise Refused(400, 'amount_required', 'Say how much of the payment to apply: "amount" > 0.')
     _may_use_cash(ctx.actor, int(cash_id))
-    balance = _balance(invoice)
+    balance = _balance(doc)
     if amount > balance:
         raise Refused(400, 'amount_exceeds_balance',
-                      f'Invoice {invoice.pk} has {balance} open; {amount} was asked. Nothing was '
+                      f'{name} {doc.pk} has {balance} open; {amount} was asked. Nothing was '
                       f'applied.', {'balance': float(balance), 'amount': float(amount)})
     try:
-        return [_apply(invoice, int(cash_id), amount,
+        return [_apply(doc, int(cash_id), amount,
                        ctx.data.get('reason') or f'apply_balance: cash {cash_id}', acted_by)]
     except ValueError as e:                     # the named payment was refused: coached 409
-        raise Refused(409, 'apply_refused', f'Cash {cash_id} was not applied to invoice '
-                      f'{invoice.pk}: {e}', {'cash_id': cash_id, 'amount': float(amount)})
+        raise Refused(409, 'apply_refused', f'Cash {cash_id} was not applied to {name.lower()} '
+                      f'{doc.pk}: {e}', {'cash_id': cash_id, 'amount': float(amount)})
 
 
 def _may_use_cash(actor, cash_id: int) -> None:
@@ -124,17 +129,17 @@ _RULE_FNS = {'oldest': _rule_oldest, 'cash': _rule_cash}
 
 
 def apply_balance(ctx) -> Dict[str, Any]:
-    """Apply a customer's money to this invoice by a rule (see the module docstring)."""
-    invoice = ctx.obj
+    """Apply money to this invoice or receipt by a rule (see the module docstring)."""
+    doc = ctx.obj
     rule = ctx.data.get('rule') or ('cash' if ctx.data.get('cash_id') else 'oldest')
     if rule not in _RULE_FNS:
         raise Refused(400, 'unknown_rule', f'apply_balance has no rule {rule!r}; rules: '
                       f'{", ".join(RULES)}.', {'rules': list(RULES)})
     acted_by = getattr(ctx.actor, 'user_id', None)
-    applied = _RULE_FNS[rule](ctx, invoice, acted_by)
-    invoice.refresh_from_db()
-    t = invoice.totals or {}
-    return {'rule': rule, 'applied': applied, 'received': t.get('received'),
+    applied = _RULE_FNS[rule](ctx, doc, acted_by)
+    doc.refresh_from_db()
+    t = doc.totals or {}
+    return {'rule': rule, 'applied': applied, 'received': t.get('received'), 'paid': t.get('paid'),
             'balance': t.get('balance'), 'cash_state': t.get('cash_state')}
 
 
@@ -219,13 +224,7 @@ def add_cash(ctx) -> Dict[str, Any]:
         why = reason or f'add_cash on {model_key} {doc.pk}'
         try:
             with transaction.atomic():           # the application alone; the Cash stands
-                if side['apply'] == 'invoice':
-                    applied = _apply(doc, cash.pk, amount, why, acted_by)
-                else:
-                    from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
-                    result = apply_cash_to_receipt(cash.pk, doc.pk, amount, reason=why, acted_by=acted_by)
-                    applied = {'cash_id': cash.pk, 'amount': float(amount),
-                               'state': 'applied' if result.get('applied') else 'queued'}
+                applied = _apply(doc, cash.pk, amount, why, acted_by)
         except ValueError as e:
             from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
             if cash.method in ADJUSTMENT_METHODS:
@@ -272,5 +271,6 @@ def add_cash(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     register_command('invoice', 'apply_balance', apply_balance)
+    register_command('receipt', 'apply_balance', apply_balance)
     for model_key in ADD_CASH_SIDES:
         register_command(model_key, 'add_cash', add_cash)

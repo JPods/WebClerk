@@ -441,6 +441,7 @@ class GlStage(BaseModel):
     dt_posted: int = 0
     postings: list[dict] = Field(default_factory=list)
     journal_count: int = 0
+    error: str = ''                  # why it cannot post as it stands
 
 
 class ReconciliationData(BaseModel):

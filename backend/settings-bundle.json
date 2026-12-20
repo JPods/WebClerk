@@ -17529,6 +17529,10 @@
                 "value": "deposit"
               },
               {
+                "label": "Prepayment",
+                "value": "prepayment"
+              },
+              {
                 "label": "Refund",
                 "value": "refund"
               },
@@ -17830,6 +17834,10 @@
             {
               "label": "Deposit",
               "value": "deposit"
+            },
+            {
+              "label": "Prepayment",
+              "value": "prepayment"
             },
             {
               "label": "Refund",

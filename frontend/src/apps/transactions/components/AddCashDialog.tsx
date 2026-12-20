@@ -5,7 +5,8 @@
  * POST /wcapi/<model>/<id>/add_cash/: the Cash is saved, then applied (invoice, receipt) or
  * kept as a deposit (order). "Write off the rest" adds a second Cash, method write-off, for
  * what is left — a company record against a loss account, never refused (Bill). On an invoice,
- * the customer's available cash is listed and applied through apply_balance.
+ * the customer's available cash is listed and applied through apply_balance; on a receipt, the
+ * vendor's prepayments are (Bill, 2026-12-20, Q417).
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
  * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
@@ -30,6 +31,7 @@ interface AddCashDialogProps {
   /** What is still open on the document (an order: its total). */
   balance: number;
   customerId?: number | null;
+  vendorId?: number | null;
   partyName?: string;
   onDone?: () => void;
 }
@@ -53,7 +55,7 @@ const ADJUSTMENTS = [
 const today = () => new Date().toISOString().slice(0, 10);
 
 const AddCashDialog: React.FC<AddCashDialogProps> = ({
-  isOpen, onClose, model, id, balance, customerId, partyName, onDone,
+  isOpen, onClose, model, id, balance, customerId, vendorId, partyName, onDone,
 }) => {
   const dispatch = useDispatch();
   const [available, setAvailable] = useState<any[]>([]);
@@ -70,11 +72,14 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
             [isOpen, balance]);
 
   const loadAvailable = useCallback(async () => {
-    if (model !== 'invoice' || !customerId) { setAvailable([]); return; }
     // Only cash with money left, asked of the server (Fable: 50 then a client filter could miss them).
-    const res = await getRecords('cash', { customer_id: customerId, available__gt: 0, limit: 50 });
-    setAvailable((res?.results || []).filter((c: any) => (c.available ?? 0) > 0.005));
-  }, [model, customerId]);
+    // Cash paid out is stored negative, so what is left of a prepayment is too.
+    const ask = model === 'invoice' && customerId ? { customer_id: customerId, available__gt: 0 }
+      : model === 'receipt' && vendorId ? { vendor_id: vendorId, category: 'prepayment', available__lt: 0 } : null;
+    if (!ask) { setAvailable([]); return; }
+    const res = await getRecords('cash', { ...ask, limit: 50 });
+    setAvailable((res?.results || []).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
+  }, [model, customerId, vendorId]);
 
   useEffect(() => { if (isOpen) loadAvailable(); }, [isOpen, loadAvailable]);
 
@@ -119,9 +124,9 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   };
 
   const applyExisting = async (cash: any) => {
-    const amount = Math.min(Number(cash.available) || 0, balance);
+    const amount = Math.min(Math.abs(Number(cash.available)) || 0, balance);
     try {
-      await applyBalance(id, { cash_id: cash.id, amount });
+      await applyBalance(model as 'invoice' | 'receipt', id, { cash_id: cash.id, amount });
       dispatch(showToast({ message: `${formatCurrency(amount)} applied from cash ${cash.ida || cash.id}`, type: 'success' }));
       onDone?.();
       onClose();
@@ -170,11 +175,11 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
       {available.length > 0 && (
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider db-text-muted mb-1">
-            Or apply cash already received
+            {model === 'receipt' ? 'Or use a prepayment' : 'Or apply cash already received'}
           </div>
           {available.map((c) => (
             <div key={c.id} className="flex items-center justify-between py-1 text-sm db-text">
-              <span>{c.ida || c.id} · {c.method || 'cash'} · {formatCurrency(c.available)} available</span>
+              <span>{c.ida || c.id} · {c.method || 'cash'} · {formatCurrency(Math.abs(c.available))} available</span>
               <button onClick={() => applyExisting(c)} className="px-2 py-0.5 text-xs rounded"
                       style={{ background: 'var(--db-btn-primary)', color: 'var(--db-btn-primary-text)' }}>
                 Apply

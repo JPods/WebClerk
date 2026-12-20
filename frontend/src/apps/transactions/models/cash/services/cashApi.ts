@@ -95,10 +95,11 @@ export const addCash = async (
   }
 };
 
-/** Apply a customer's money to an invoice by rule: none = oldest first; {cash_id, amount} = that payment. */
-export const applyBalance = async (invoiceId: number, body: { cash_id?: number; amount?: number | string; reason?: string } = {}) => {
+/** Apply money already recorded to an invoice or a receipt by rule: {cash_id, amount} = that payment (a
+ *  customer's cash, a vendor's prepayment); none = an invoice's customer's cash, oldest first. */
+export const applyBalance = async (model: 'invoice' | 'receipt', id: number, body: { cash_id?: number; amount?: number | string; reason?: string } = {}) => {
   try {
-    const res = await apiClient.post(`/wcapi/invoice/${invoiceId}/apply_balance/`, body);
+    const res = await apiClient.post(`/wcapi/${model}/${id}/apply_balance/`, body);
     return res.data?.data?.result ?? res.data?.data;
   } catch (err) {
     throw new Error(refusedFrom(err, 'Not applied').message);

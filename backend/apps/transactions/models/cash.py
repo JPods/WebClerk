@@ -345,6 +345,22 @@ class Cash(HardDeleteOnly, BaseModel):
             return
         self.company = org.build_company_snapshot(contact=contact)
 
+    #: The category that marks cash paid to a vendor before the bill: it is the vendor's credit
+    #: (accounts payable), not an expense, until a receipt uses it (Bill, 2026-12-20, Q417).
+    PREPAYMENT = 'prepayment'
+
+    @property
+    def is_prepayment(self) -> bool:
+        return self.category == self.PREPAYMENT
+
+    def _assert_prepayment_is_paid_to_a_vendor(self):
+        if self.is_prepayment and self.amount and (self.amount > 0 or not self.vendor_id):
+            from apps.core.services.door import Refused
+            raise Refused(400, 'prepayment_needs_vendor',
+                          'A prepayment is money paid out to a vendor. '
+                          + ('Make the amount negative (money out).' if self.amount > 0 else 'Name the vendor.')
+                          + ' Or choose another category.', {'category': self.category})
+
     #: Statuses in which a card Cash has not (yet) received money.
     UNSETTLED_GATEWAY_STATUSES = (None, '', 'pending', 'processing')
 
@@ -360,6 +376,7 @@ class Cash(HardDeleteOnly, BaseModel):
         return True
 
     def save(self, *args, **kwargs):
+        self._assert_prepayment_is_paid_to_a_vendor()
         self._populate_company_snapshot()
         # Checkbook convention: the sign is the truth. Money in is cash-in, money out
         # cash-out (Bite 2 #10: receipts saved without a type were stored as cash-out).

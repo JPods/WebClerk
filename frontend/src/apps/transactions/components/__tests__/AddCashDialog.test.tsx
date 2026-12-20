@@ -16,6 +16,7 @@ vi.mock('../SpreedlyCardForm', () => ({
   default: (p: any) => <div>card form for invoice {p.invoiceId}: {p.amount}</div>,
 }));
 
+import { getRecords } from '@/api/wcapi';
 import AddCashDialog from '../AddCashDialog';
 import AddRelatedDialog from '@/apps/common/components/dialogs/AddRelatedDialog';
 
@@ -100,5 +101,18 @@ describe('Charge a card', () => {
   it('is not offered on an order or a receipt', () => {
     render(<AddCashDialog isOpen onClose={() => {}} model="receipt" id={7} balance={40} />);
     expect(screen.queryByText('Charge a card')).toBeNull();
+  });
+});
+
+describe("A vendor's prepayment (Bill, 2026-12-20, Q417)", () => {
+  it('is listed on the receipt and used for what is open', async () => {
+    vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 12, ida: '12', method: 'check', available: -100 }] } as any);
+    applyBalance.mockResolvedValue({});
+    render(<AddCashDialog isOpen onClose={() => {}} model="receipt" id={2} balance={60} vendorId={5} />);
+    expect(await screen.findByText('Or use a prepayment')).toBeTruthy();
+    expect(screen.getByText(/\$100\.00 available/)).toBeTruthy();
+    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ vendor_id: 5, category: 'prepayment', available__lt: 0 }));
+    fireEvent.click(screen.getByText('Apply'));
+    await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('receipt', 2, { cash_id: 12, amount: 60 }));
   });
 });

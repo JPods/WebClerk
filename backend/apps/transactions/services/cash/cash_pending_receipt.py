@@ -107,6 +107,9 @@ def _check_receipt_application(cash, receipt, amount: Decimal) -> None:
         party_attr, party_label = 'vendor_id', 'vendor'
     else:
         party_attr, party_label = 'contact_id', 'payee contact'
+        if cash.is_prepayment:
+            raise ValueError(f"cash {cash.pk} is a prepayment to a vendor and receipt {receipt.pk} is owed to a "
+                             f"person. Pay the person named on the receipt.")
         if not cash.contact_id or cash.contact_id != receipt.contact_id:
             raise ValueError(
                 f"cannot apply cash {cash.pk} to receipt {receipt.pk}: the receipt is owed to "
