@@ -21079,6 +21079,10 @@
           "scope": {
             "type": "json",
             "label": "scope"
+          },
+          "owned_by": {
+            "type": "text",
+            "label": "owned by"
           }
         },
         "enrichment": {},
