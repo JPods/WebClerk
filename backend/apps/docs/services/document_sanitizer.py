@@ -257,13 +257,13 @@ def check_file(file_path: str, mime: str) -> tuple[str, list[str], list[str], st
             with open(file_path, "wb") as f:
                 f.write(cleaned)
             findings.extend(svg_notes)
-            actions.append("sanitized_svg")
+            actions.append("sanitized-svg")
         elif mime in IMAGE_TYPES:
             findings.extend(sanitize_image(file_path, mime))
-            actions.append("re_encoded_image")
+            actions.append("re-encoded-image")
         elif mime == "application/pdf":
             findings.extend(check_pdf(file_path))
-            actions.append("checked_pdf")
+            actions.append("checked-pdf")
             type_checked = False        # the PDF check has a stated limit: it needs the scan too
         else:
             type_checked = False
@@ -271,7 +271,7 @@ def check_file(file_path: str, mime: str) -> tuple[str, list[str], list[str], st
         findings.append(str(e))
         return "fail", findings, actions, scan
     if scan == "clean":
-        actions.append("virus_scanned")
+        actions.append("virus-scanned")
     return ("pass" if scan == "clean" or type_checked else "unchecked"), findings, actions, scan
 
 
@@ -347,7 +347,7 @@ def sanitize_document(doc, file_path: str | None = None) -> dict:
                     hasher.update(chunk)
             if doc.checksum != hasher.hexdigest():
                 doc.checksum = hasher.hexdigest()
-                actions.append("checksum_updated")
+                actions.append("checksum-updated")
             doc.size_bytes = os.path.getsize(file_path)
         q.update(sanitized=True, sanitized_at=now_ms, reason="")
         # Every upload waits for Athena's pass (Bill, 2026-11-29: "every document needs to be clear

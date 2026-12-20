@@ -89,7 +89,7 @@ def _check_balance(postings: dict, has_exchange_rate: bool = False) -> dict:
         if fx_account not in postings:
             postings[fx_account] = {
                 'debit': Decimal('0'), 'credit': Decimal('0'),
-                'purpose': 'fx_rounding_absorption',
+                'purpose': 'fx-rounding-absorption',
             }
         postings[fx_account][side] += abs(residual)
         return {
@@ -775,7 +775,7 @@ def journalize_cash(cash_id: int) -> dict:
                 created += 1
                 posting_list.append({
                     'account': surcharge_gl, 'debit': 0,
-                    'credit': float(fee_amount), 'purpose': 'dual_pricing_surcharge',
+                    'credit': float(fee_amount), 'purpose': 'dual-pricing-surcharge',
                 })
                 # The debit side of the surcharge is already captured in the
                 # full cash_receipt debit (abs_amount includes surcharge).
@@ -855,7 +855,7 @@ def journalize_cash(cash_id: int) -> dict:
                                 'account': fx_account,
                                 'debit': float(abs(fx_amount)) if fx_amount < 0 else 0,
                                 'credit': float(abs(fx_amount)) if fx_amount > 0 else 0,
-                                'purpose': f'fx_{direction}',
+                                'purpose': f'fx-{direction}',
                             })
 
                             # Document FX in the cash record

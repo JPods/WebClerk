@@ -4400,7 +4400,7 @@
             },
             {
               "label": "On-hold",
-              "value": "on_hold"
+              "value": "on-hold"
             }
           ],
           "consign": [

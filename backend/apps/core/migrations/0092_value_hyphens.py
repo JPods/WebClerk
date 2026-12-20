@@ -143,11 +143,15 @@ JSON = {
     'audit': {'refs.tags[]': AUDIT_PURPOSE},
     'cash': {'metadata.type': METHODS,
              'metadata.processing_fees[].type': _w('dual_pricing_surcharge'),
-             'metadata.gl_accounts.postings[].purpose': METHODS},
+             # a posting named for its adjustment; one named for its GL role keeps the role's name
+             'metadata.gl_accounts.postings[].purpose':
+                 {**METHODS, **_w('dual_pricing_surcharge fx_rounding_absorption')}},
     'connection': {'config.conflict_resolution': _w('wc3_wins newest_wins')},
     'contact': {'metadata.health.lifecycle': _w('at_risk')},
     'document': {'config.purpose': DOCUMENT_PURPOSE, 'metadata.purpose': DOCUMENT_PURPOSE,
-                 'config.decision': _w('auto_cleared'), 'config.status': _w('auto_cleared')},
+                 'config.decision': _w('auto_cleared'), 'config.status': _w('auto_cleared'),
+                 'config.quarantine.actions_taken[]': _w(
+                     'sanitized_svg re_encoded_image checked_pdf virus_scanned checksum_updated')},
     'order': {'refs.links.bundle[].status': _w('pending_approval')},
     'pending': {'changes.kind': KIND, 'changes.reason': REASONS, 'config.reason': REASONS,
                 'config.event.reason': REASONS,
@@ -211,15 +215,18 @@ def _option(option, words):
     return out
 
 
+def _value(option):
+    value = option.get('value') if isinstance(option, dict) else option
+    return value if isinstance(value, (str, int, float)) else None
+
+
 def _convert(value, words):
     """A value, an option, or a list of either."""
     if isinstance(value, list):
-        out = []
-        for entry in value:
-            new = _convert(entry, words)
-            if new == entry or new not in value:       # both spellings listed: one stays
-                out.append(new)
-        return out
+        held = {_value(entry) for entry in value}
+        out = [(entry, _convert(entry, words)) for entry in value]
+        return [new for entry, new in out              # both spellings listed: one stays
+                if new == entry or _value(new) not in held]
     return _option(value, words) if isinstance(value, dict) else _word(value, words)
 
 
@@ -267,7 +274,7 @@ def words_for(model_key, field):
 
 
 def definition(node, model_key):
-    """A model definition's config: its lists, guards, layout options and help."""
+    """The lists, guards and layout options in a Setting's config, read by the model it is for."""
     if isinstance(node, list):
         return [definition(entry, model_key) for entry in node]
     if not isinstance(node, dict):
@@ -306,8 +313,8 @@ def text(node, words):
 def setting_config(config, *, purpose, name, parent_model):
     if not isinstance(config, dict):
         return config
+    config = definition(config, parent_model or '')
     if purpose == 'wc:model':
-        config = definition(config, parent_model or '')
         if parent_model in TEXT and 'help' in config:
             config = {**config, 'help': text(config['help'], TEXT[parent_model])}
         return config
