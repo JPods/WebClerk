@@ -599,8 +599,7 @@ def test_approved_hours_with_no_order_go_straight_on_an_invoice_once(steve, task
     posted = {(j.account, j.debit or 0, j.credit or 0)
               for j in GlJournal.objects.filter(source_model='invoice', source_id=invoice.pk)}
     assert {('5000-cost_of_goods_sold', 300.0, 0), ('2160-labor_applied', 0, 300.0)} <= posted
-    with pytest.raises(Refused):                                # journalized: it takes no more
-        _add(steve, invoice, ids[2:], item=senior.pk)
+    assert _why_not(steve, invoice, ids[2:], item=senior.pk) == 'invoice_journalized'
     assert TimeEntry.objects.get(pk=ids[2]).invoice_line_id is None
 
 

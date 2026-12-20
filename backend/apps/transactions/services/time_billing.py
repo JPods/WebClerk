@@ -152,6 +152,9 @@ def add_time(ctx) -> Dict[str, Any]:
     from apps.transactions.models import TimeEntry
     from apps.transactions.models.time_sheet import APPROVED
     invoice, data = ctx.obj, ctx.data or {}
+    if invoice.dt_journaled:
+        raise Refused(409, 'invoice_journalized', 'This invoice is journalized and takes no more lines. '
+                      'Put the hours on a new invoice.', {})
     try:
         ids = sorted({int(i) for i in data.get('entries') or []})
         other = int(data['item']) if data.get('item') else None
