@@ -187,6 +187,31 @@ def test_the_bundles_ship_the_receivables_settings_a_statement_needs():
     assert shipped[0] == shipped[1] == shipped[2]
 
 
+def _finance_rates(o):
+    if isinstance(o, dict):
+        yield from (v for k, v in o.items() if k == 'finance_charge_pct')
+        for v in o.values():
+            yield from _finance_rates(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _finance_rates(v)
+
+
+@pytest.mark.parametrize('bundle', BUNDLES)
+def test_a_new_company_charges_no_finance_charge_it_did_not_choose(bundle):
+    rates = list(_finance_rates(json.loads((BACKEND / bundle).read_text())))
+    assert rates and set(rates) == {0}
+
+
+def test_the_shipped_settings_assess_no_finance_charge():
+    from apps.accounts.services.finance_charges import assess_finance_charges
+    from apps.transactions.models import Invoice
+    _late(_invoice(_customer('Long Overdue'), 5000.00), 400)
+    before = Invoice.objects.count()
+    result = assess_finance_charges()
+    assert (result['charged'], result['rate_pct'], Invoice.objects.count()) == ([], 0.0, before)
+
+
 def test_the_aging_report_counts_what_is_due_soon_as_current():
     names = [c['field'] for s in REPORT_LAYOUTS[410]['sections'] if s['type'] == 'data_table' for c in s['columns']]
     assert 'financial.customer.balances.current' in names and 'financial.customer.aging.future' not in names

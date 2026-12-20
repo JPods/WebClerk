@@ -115,6 +115,7 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
         ledgers = Ledger.objects.filter(
             value_available__isnull=False,
             refs__links__org__id=org_id,
+            **({'model_name': model_name} if model_name else {}),
         ).exclude(
             value_available=0
         ).values('dt_due', 'value_available')
@@ -129,6 +130,21 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     buckets['total'] = sum(buckets.values())
     
     return buckets
+
+
+def open_documents_aging(org_id, role: str, as_of_date: Optional[date] = None) -> Dict[str, Decimal]:
+    """What an org's stored aging is made of: a customer's open invoices, a vendor's open receipts.
+    Unapplied cash is shown apart (deposits.unapplied)."""
+    return calculate_aging_buckets(
+        org_id, as_of_date, model_name={'customer': 'invoice', 'vendor': 'receipt'}.get(role))
+
+
+def store_aging(role, buckets: Dict[str, Decimal]) -> None:
+    """Write aging where the screens read it: financial.<customer|vendor>.balances and .aging."""
+    role.balances.due = float(buckets['total'])
+    role.balances.current = float(buckets['current'] + buckets['future'])
+    for group in ('future', 'period_1', 'period_2', 'period_3'):
+        setattr(role.aging, group, float(buckets[group]))
 
 
 def _sale_dt_ms(doc) -> int:
@@ -328,9 +344,7 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     # AUDIT: Recalculate from source ledger records (single source of truth)
     # This ensures displayed balances always match actual ledger state
     org_type = getattr(org, 'org_type', 'customer')
-    # A customer's AR ages its invoices; unapplied cash is shown apart (deposits.unapplied).
-    buckets = calculate_aging_buckets(
-        org_id, model_name={'customer': 'invoice', 'vendor': 'receipt'}.get(org_type))
+    buckets = open_documents_aging(org_id, org_type)
     
     # The schema is the only shape org.financial may take. Loading through it
     # drops keys it does not declare and fills the ones it does.
@@ -343,12 +357,7 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     org_type = getattr(org, 'org_type', 'customer')
     if org_type in ('customer', 'vendor'):
         role = getattr(fin, org_type)
-        role.balances.due = total
-        role.balances.current = float(buckets['current'] + buckets['future'])
-        role.aging.future = float(buckets['future'])
-        role.aging.period_1 = float(buckets['period_1'])
-        role.aging.period_2 = float(buckets['period_2'])
-        role.aging.period_3 = float(buckets['period_3'])
+        store_aging(role, buckets)
         if role.credit.limit:
             role.credit.available = max(0.0, role.credit.limit - total)
             role.credit.used = total

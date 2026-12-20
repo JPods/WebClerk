@@ -10,7 +10,7 @@ from apps.accounts.models import Ledger
 from apps.accounts.services.aged_payables import aged_payables_report
 from apps.accounts.services.aged_receivables import aged_receivables_report
 from apps.accounts.services.aging import age_group
-from apps.accounts.services.ledger_balance import calculate_aging_buckets
+from apps.accounts.services.ledger_balance import calculate_aging_buckets, update_org_balances
 from apps.accounts.services.period_close import _compute_aging_for_source
 from apps.core.views.manage_view import _get_receivable_aging
 from apps.orgs.models import OrgBase
@@ -23,7 +23,6 @@ pytestmark = pytest.mark.django_db
 TODAY = datetime.date(2026, 12, 20)
 GROUPS = {-31: 'future', -30: 'current', 0: 'current', 1: 'period_1', 30: 'period_1', 31: 'period_2',
           60: 'period_2', 61: 'period_3', 90: 'period_3', 91: 'period_3', None: 'current'}
-CLOSE = {0: 'current', 30: 'current', 31: 'past_30', 60: 'past_30', 61: 'past_60', 90: 'past_60', 91: 'past_90'}
 
 
 def _row(org, days, value='10.00', source='AR', model_name='invoice'):
@@ -49,13 +48,44 @@ def test_every_report_puts_a_day_in_the_same_group(days, group):
     assert _mine(_get_receivable_aging({'as_of_date': TODAY.isoformat()})['rows'], buyer, 'org_id')[group] == 10.0
 
 
-@pytest.mark.parametrize('days,group', CLOSE.items())
-def test_the_period_close_turns_on_the_same_days(days, group):
-    buyer = _customer('Closer')
+def _stored(org):
+    org.refresh_from_db()
+    role = org.financial[org.org_type]
+    return {**role['aging'], 'current': role['balances']['current'], 'due': role['balances']['due']}
+
+
+@pytest.mark.parametrize('days,group', GROUPS.items())
+def test_the_period_close_stores_what_the_customer_screens_read(days, group):
+    buyer, seller = _customer('Closer'), OrgBase.objects.create(company='Paid At Close', org_type='vendor')
     _row(buyer, days)
+    _row(seller, days, source='AP', model_name='receipt')
+    for source, org in (('AR', buyer), ('AP', seller)):
+        assert _compute_aging_for_source(source, TODAY) == 1
+        expect = {'future': 0.0, 'period_1': 0.0, 'period_2': 0.0, 'period_3': 0.0, 'current': 0.0, 'due': 10.0}
+        expect[group] = 10.0
+        if group == 'future':
+            expect['current'] = 10.0                  # not yet past due
+        assert _stored(org) == expect
+
+
+def test_a_close_dated_today_stores_what_a_save_stores():
+    buyer = _customer('Same Either Way')
+    for days in (-45, -3, 12, 47, 75, 200):
+        _row(buyer, days, value=str(100 + days))
+    _row(buyer, None, '-40.00', model_name='cash')    # unapplied cash is shown apart
+    update_org_balances(buyer)
+    saved = _stored(buyer)
+    _compute_aging_for_source('AR', datetime.date.today())
+    assert _stored(buyer) == saved
+
+
+def test_a_customer_with_only_unapplied_cash_owes_nothing():
+    buyer = _customer('Paid Ahead')
+    Cash.objects.create(amount=Decimal('20.00'), customer_id=buyer.pk)
+    assert _stored(buyer)['due'] == 0.0
+    assert buyer.financial['customer']['deposits']['unapplied'] == 20.0
     _compute_aging_for_source('AR', TODAY)
-    buyer.refresh_from_db()
-    assert buyer.financial['customer']['aging'][group] == 10.0
+    assert _stored(buyer)['due'] == 0.0
 
 
 def test_receivables_hold_no_payables_and_payables_no_receivables():

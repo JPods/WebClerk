@@ -24,7 +24,7 @@ from django.apps import apps as dj_apps
 from django.db import transaction
 from django.db.models import Sum, Q, F
 
-from apps.accounts.services.aging import age_group, days_late
+from apps.accounts.services.aging import GROUPS, age_group, days_late
 
 logger = logging.getLogger(__name__)
 
@@ -51,86 +51,49 @@ def _period_range_ms(year: int, month: int):
 
 
 def _compute_aging_for_source(source: str, as_of: date, contact_aging: Optional[dict] = None) -> int:
-    """Recalculate aging buckets for all orgs with open ledger entries.
+    """Age every org with open ledger entries as of the period's last day.
+
+    Stored as a save stores it (ledger_balance.store_aging): the same documents, the same groups
+    and the same names, which are the ones the customer and vendor screens read.
 
     Args:
         source: 'AR' for customers, 'AP' for vendors
         as_of: date to compute aging against
-        contact_aging: when given, filled with {contact_id: buckets} for the payables owed to
-            a contact rather than an org (a Small-Sting's filer, Bill 2026-10-22). A contact
+        contact_aging: when given, filled with {contact_id: groups and total} for the payables owed
+            to a contact rather than an org (a Small-Sting's filer, Bill 2026-10-22). A contact
             carries no financial envelope, so the close records these on its EOM document.
 
     Returns:
         Number of orgs aged.
     """
+    from apps.accounts.services.ledger_balance import open_documents_aging, store_aging
+    from common.schemas.org_aspects import OrgFinancial
     Ledger = dj_apps.get_model("accounts", "Ledger")
     OrgBase = dj_apps.get_model("orgs", "OrgBase")
 
-    # Fetch all open ledger entries for this source
-    entries = (
-        Ledger.objects
-        # No dt_applied filter: nothing set it, so it matched everything. Open is what
-        # the excludes below say — value_available (fixed 2026-09-20).
-        .filter(source=source)
-        .exclude(value_available=0)
-        .exclude(value_available__isnull=True)
-        .values("org_id", "contact_id", "dt_due", "value_available")
-    )
-
-    # Build per-org aging buckets (per-contact for a payable owed to a person)
-    org_buckets: Dict[int, Dict[str, Decimal]] = {}
-    contact_buckets: Dict[int, Dict[str, Decimal]] = {}
-    for rec in entries:
-        oid = rec["org_id"]
-        target = org_buckets
-        if oid is None:
-            if contact_aging is None or rec["contact_id"] is None:
-                continue
-            oid, target = rec["contact_id"], contact_buckets
-
-        if oid not in target:
-            target[oid] = {
-                "current": Decimal("0"),
-                "past_30": Decimal("0"),
-                "past_60": Decimal("0"),
-                "past_90": Decimal("0"),
-                "total": Decimal("0"),
-            }
-
-        bucket = target[oid]
-        value = Decimal(str(rec["value_available"] or 0))
-        bucket["total"] += value
-
-        days = days_late(rec["dt_due"], as_of)
-        group = age_group(days)
-        if group == "period_3":                    # the close parts 61-90 from over 90
-            bucket["past_60" if days <= 90 else "past_90"] += value
-        else:
-            bucket["past_30" if group == "period_2" else "current"] += value
+    entries = (Ledger.objects.filter(source=source, value_available__isnull=False)
+               .exclude(value_available=0))
 
     if contact_aging is not None:
-        for cid, buckets in contact_buckets.items():
-            contact_aging[str(cid)] = {k: float(v) for k, v in buckets.items()}
+        for rec in (entries.filter(org_id__isnull=True, contact_id__isnull=False)
+                    .values("contact_id", "dt_due", "value_available")):
+            mine = contact_aging.setdefault(
+                str(rec["contact_id"]), {**dict.fromkeys(GROUPS, Decimal("0")), "total": Decimal("0")})
+            value = Decimal(str(rec["value_available"]))
+            mine[age_group(days_late(rec["dt_due"], as_of))] += value
+            mine["total"] += value
+        for mine in contact_aging.values():
+            mine.update({k: float(v) for k, v in mine.items()})
 
-    # Update org financial data with aging
-    aging_key = "customer" if source == "AR" else "vendor"
+    role = "customer" if source == "AR" else "vendor"
     orgs_aged = 0
-
-    for oid, buckets in org_buckets.items():
+    org_ids = entries.filter(org_id__isnull=False).order_by().values_list("org_id", flat=True).distinct()
+    for oid in org_ids:
         try:
             org = OrgBase.objects.get(pk=oid)
-            financial = copy.deepcopy(getattr(org, "financial", None) or {})
-            entity = financial.setdefault(aging_key, {})
-            entity["aging"] = {
-                "current": float(buckets["current"]),
-                "past_30": float(buckets["past_30"]),
-                "past_60": float(buckets["past_60"]),
-                "past_90": float(buckets["past_90"]),
-                "total": float(buckets["total"]),
-                "as_of": as_of.isoformat(),
-                "dt_computed": _now_ms(),
-            }
-            org.financial = financial
+            financial = OrgFinancial.model_validate(org.financial or {})
+            store_aging(getattr(financial, role), open_documents_aging(oid, role, as_of))
+            org.financial = financial.model_dump()
             org.save(update_fields=["financial", "dt_modified", "version"])
             orgs_aged += 1
         except Exception as e:

@@ -6076,7 +6076,7 @@
           "grace_period_1": 35,
           "grace_period_2": 65,
           "grace_period_3": 95,
-          "finance_charge_pct": 1.1,
+          "finance_charge_pct": 0,
           "late_followup_days": 10,
           "finance_charge_term": "DOR",
           "finance_charge_minimum": 1.0,
@@ -6230,7 +6230,7 @@
           "grace_period_2": 65,
           "grace_period_3": 95,
           "late_frequency": 10,
-          "finance_charge_pct": 1.1
+          "finance_charge_pct": 0
         },
         "commissions": {
           "track_sales_id": true,

@@ -103,7 +103,8 @@ Credits:   payments not applied (never late)
 ```
 
 The rule is `apps/accounts/services/aging.py`, used by the receivables and payables reports, the customer's
-statement, stored aging and the period close (which parts 61-90 from over 90).
+statement, stored aging and the period close. The close stores its aging, as of the period's last day, where a
+save stores it: `financial.<customer|vendor>.balances` and `.aging`. The next save ages it as of that day.
 
 Live query — no batch calculation needed.
 

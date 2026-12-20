@@ -235,7 +235,9 @@ def test_period_close_ages_payables_owed_to_a_contact(filer):
     _file(filer)
     contacts = {}
     _compute_aging_for_source('AP', date.today(), contact_aging=contacts)
-    assert contacts[str(filer.pk)]['total'] == 1.72
+    mine = contacts[str(filer.pk)]
+    assert set(mine) == {'future', 'current', 'period_1', 'period_2', 'period_3', 'total'}
+    assert mine['total'] == 1.72
 
 
 def test_an_installed_chart_gets_the_sting_accounts_and_roles_from_the_migration():
