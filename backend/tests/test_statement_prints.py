@@ -315,6 +315,15 @@ def test_the_notice_follows_the_oldest_invoice_the_unapplied_payments_do_not_cov
     assert (statement['period_1'], statement['period_2'], statement['period_3']) == (0.0, 30.0, 100.0)
 
 
+def test_a_credit_memo_is_called_one_and_an_overpaid_invoice_is_not():
+    buyer = _customer('Returned Goods')
+    memo, overpaid = _invoice(buyer, -11.20), _invoice(buyer, 30.00)
+    Ledger.objects.filter(model_name='invoice', parent_id=overpaid.pk).update(value_available=Decimal('-5'))
+    lines = {line['number']: line for line in customer_statement(buyer.pk)['statement']['lines']}
+    assert (lines[memo.ida]['type'], lines[memo.ida]['balance']) == ('Credit Memo', -11.2)
+    assert lines[overpaid.ida]['type'] == 'Invoice'
+
+
 def test_payments_that_cancel_are_listed_though_nothing_is_owed():
     buyer = _customer('Cancels')
     for amount in ('30.00', '-30.00'):
