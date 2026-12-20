@@ -52,6 +52,8 @@ const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
           <div className="wc-clock-times">
             <span>The work started:</span>
             <strong data-wc="clock-started">{new Date(question.dtIn).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</strong>
+            <span>Clock time until now:</span>
+            <strong data-wc="clock-until-now"><Elapsed since={question.dtIn} /></strong>
             <label htmlFor="wc-clock-stopped">The work stopped:</label>
             <input id="wc-clock-stopped" className="wc-clock-field" type="datetime-local" value={stopped} onChange={(e) => setStopped(e.target.value)} />
             <span>Hours:</span>

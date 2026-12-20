@@ -77,6 +77,7 @@ describe('the clock', () => {
     const save = await screen.findByText('Save the stop') as HTMLButtonElement;
     const shown = (name: string) => document.querySelector(`[data-wc="clock-${name}"]`)!.textContent;
     expect(shown('started')).toContain(new Date(dtIn).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
+    expect(shown('until-now')).toBe('120h 00m');
     expect(shown('hours')).toBe('1.00');
     const field = screen.getByLabelText('The work stopped:') as HTMLInputElement;
     const first = field.value;
