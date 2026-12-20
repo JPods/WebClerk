@@ -12,7 +12,7 @@ PY="${WC3_DIR}/venv/bin/python"
 
 # ── Generate instance UUID if missing ──────────────────────────
 # Before the seeds: a Connection is stamped with the database that owns it as it is made.
-if [ -f "$WC3_DIR/.env" ] && ! grep -q "WC_INSTANCE_UUID" "$WC3_DIR/.env" 2>/dev/null; then
+if [ -f "$WC3_DIR/.env" ] && ! grep -qE "^WC_INSTANCE_UUID=." "$WC3_DIR/.env" 2>/dev/null; then
     INSTANCE_UUID=$("$PY" -c "import uuid; print(uuid.uuid4())")
     echo "" >> "$WC3_DIR/.env"
     echo "# Unique identity for this WebClerk instance — generated once, never change" >> "$WC3_DIR/.env"
