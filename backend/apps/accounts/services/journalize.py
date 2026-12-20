@@ -345,9 +345,13 @@ def _paid_receipt(cash):
     if not receipt_id:
         from apps.core.models.pending import Pending
         from apps.transactions.services.cash.cash_pending_receipt import RECEIPT_CASH_PURPOSE
-        ids = {(p.changes or {}).get('receipt_id') for p in Pending.objects.filter(
-            purpose=RECEIPT_CASH_PURPOSE, changes__cash_id=cash.pk, changes__state='applied').only('changes')}
-        ids.discard(None)
+        # What is still applied: an application taken off again pays nothing.
+        applied: dict = {}
+        for p in Pending.objects.filter(purpose=RECEIPT_CASH_PURPOSE, changes__cash_id=cash.pk,
+                                        changes__state='applied').only('changes'):
+            key = (p.changes or {}).get('receipt_id')
+            applied[key] = applied.get(key, Decimal('0')) + Decimal(str(p.changes.get('amount') or 0))
+        ids = {key for key, amount in applied.items() if key and amount}
         if len(ids) > 1:
             raise ValueError(f'cash {cash.ida or cash.pk} pays {len(ids)} receipts; journalize it per '
                              f'receipt (one payment, one payable).')
@@ -647,6 +651,9 @@ def settles_payable(cash) -> bool:
     more receipts. It decides what the cash debits and whether it has a ledger row."""
     if cash.is_prepayment:
         return True
+    from apps.accounts.services.expense_to_payable import posted_expense
+    if posted_expense(cash)[1] > 0:                     # what its bills have not taken is an expense still
+        return False
     try:
         return _paid_receipt(cash) is not None
     except ValueError:                                  # it pays several receipts
@@ -675,7 +682,7 @@ def cash_out_accounts(cash) -> tuple:
 
 
 def expense_postings(cash_ids=None):
-    """The standing journal rows (not reversed) by which cash paid out debited an expense: any account
+    """The standing journal rows (not reversed) by which cash paid out first debited an expense: any account
     but the two a payment of a payable debits (cash_out_accounts). The journal is what was posted;
     marking the cash afterwards changes nothing there."""
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
@@ -686,7 +693,7 @@ def expense_postings(cash_ids=None):
     if cash_ids is not None:
         paid_out = paid_out.filter(pk__in=cash_ids)
     reversals = GlJournal.objects.filter(source_model='cash_reversal', reversal_of__isnull=False)
-    return (GlJournal.objects.filter(source_model='cash', debit__gt=0, source_id__in=paid_out.values('pk'))
+    return (GlJournal.objects.filter(source_model='cash', event_id='', debit__gt=0, source_id__in=paid_out.values('pk'))
             .exclude(account__in=[a for a in payable if a])
             .exclude(pk__in=reversals.values('reversal_of')))
 

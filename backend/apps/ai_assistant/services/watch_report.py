@@ -24,15 +24,26 @@ def this_week() -> str:
     return timezone.now().strftime('%Y-%W')
 
 
-def observe(category, model_name, message, detail='', record_id=None, dedup_key='', priority=0) -> bool:
-    """Create an AliceObservation unless an open one carries the same dedup_key. True when made."""
+def observe(category, model_name, message, detail='', record_id=None, dedup_key='', priority=0,
+            links=None, amount=None) -> bool:
+    """Create an AliceObservation unless an open one carries the same dedup_key. True when made.
+    ``links`` ({model: [ids]}) are the records it is about, ``amount`` the money."""
     from apps.ai_assistant.models.alice import AliceObservation
     if dedup_key and AliceObservation.objects.filter(dedup_key=dedup_key, resolved=False).exists():
         return False
     AliceObservation.objects.create(
         category=category, source='alice', priority=priority, message=message, detail=detail,
-        target_model=model_name, record_id=record_id, dedup_key=dedup_key)
+        target_model=model_name, record_id=record_id, dedup_key=dedup_key,
+        **({'refs': {'links': _link_entries(links)}} if links else {}),
+        **({'config': {'amount': float(amount)}} if amount is not None else {}))
     return True
+
+
+def _link_entries(links: dict) -> dict:
+    from apps.core.services.door import resolve_model
+    from common.denorm_registry import link_entry
+    return {key: [link_entry(record, key) for record in resolve_model(key)[0].objects.filter(pk__in=ids).order_by('pk')]
+            for key, ids in links.items()}
 
 
 def observe_all(found: list, kind: str, summary: str, *, note: str = '') -> int:
@@ -40,11 +51,17 @@ def observe_all(found: list, kind: str, summary: str, *, note: str = '') -> int:
     ``summary`` is the one report's message when there are many: "{n} items …"."""
     if len(found) <= REPORT_EACH_UP_TO:
         return sum(observe(**one) for one in found)
+    links: dict = {}
+    for one in found:
+        for model, ids in (one.get('links') or {one['model_name']: [one.get('record_id')]}).items():
+            if model:
+                links.setdefault(model, []).extend(i for i in ids if i)
     return int(observe(
         category=found[0]['category'], model_name=found[0]['model_name'],
         message=summary.format(n=len(found)),
         detail='\n'.join([*([note] if note else []), *(one['message'] for one in found)]),
-        dedup_key=f'{kind}_all_{this_week()}', priority=max(one['priority'] for one in found)))
+        dedup_key=f'{kind}_all_{this_week()}', priority=max(one['priority'] for one in found),
+        links=links, amount=sum(one['amount'] for one in found if one.get('amount') is not None) or None))
 
 
 def run_checks(name: str, checks: dict) -> dict:

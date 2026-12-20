@@ -110,7 +110,8 @@ def check_unapplied_cash_entries() -> dict:
                 dedup_key=f"unapplied_cash_{cash.id}",
                 message=f"Cash #{cash.id} ({cash.ida}) has ${cash.available:.2f} of ${cash.amount:.2f} "
                         f"{'received' if cash.amount > 0 else 'paid out'} not applied",
-                detail=f"Status: {cash.status}. It may need to be applied, or be left on account."))
+                detail=f"Status: {cash.status}. It may need to be applied, or be left on account.",
+                links={'cash': [cash.id]}, amount=cash.available))
     return {'cash_checked': checked, 'unapplied_found': len(found), 'expenses': expenses, 'no_money': no_money,
             'observations': observe_all(
                 found, 'unapplied_cash', '{n} payments have money not applied',
@@ -179,7 +180,8 @@ def check_expense_for_a_bill() -> dict:
     the bill both stand, and the cost is counted twice. This asks and changes nothing. A vendor with no
     open bill (fuel) is not asked about; an expense that names no vendor cannot be matched, and is counted.
     """
-    from apps.accounts.services.journalize import expense_postings, settles_payable
+    from apps.accounts.services.journalize import expense_postings
+    from apps.accounts.services.expense_to_payable import posted_expense
     from apps.transactions.models import Cash
 
     expenses = (Cash.objects.filter(pk__in=expense_postings().values('source_id'))
@@ -188,7 +190,11 @@ def check_expense_for_a_bill() -> dict:
     refunds = expenses.filter(vendor__isnull=True, customer__isnull=False).count()    # paid to a customer
     with_vendor, counted_twice = [], []
     for cash in expenses.filter(vendor__isnull=False):
-        (counted_twice if settles_payable(cash) else with_vendor).append(cash)
+        left = posted_expense(cash)[1]                  # what its bills have not taken from the expense
+        if left > -cash.available:
+            counted_twice.append(cash)
+        elif left:
+            with_vendor.append(cash)
     bills = _open_bills({cash.vendor_id for cash in with_vendor})
 
     questions = []
@@ -202,13 +208,14 @@ def check_expense_for_a_bill() -> dict:
             questions.append((same_reference or same_amount, same_reference, same_amount, cash, bill, len(ranked)))
     questions.sort(key=lambda q: q[:3], reverse=True)                    # the likely ones first
 
-    # Applied to a bill after it was posted as an expense (refused since Q420): no question, it is so.
+    # Applied to a bill and the whole cost still an expense (before Q422 moved it): no question, it is so.
     observations = observe_all([dict(
         category='anomaly', model_name='cash', record_id=cash.id, priority=2,
         dedup_key=f"expense_and_bill_{cash.id}",
         message=f"Cash #{cash.id} ({cash.ida}) ${-cash.amount:.2f} is posted as an expense and applied to a "
                 f"receipt of {cash.vendor.company}: the cost is counted twice",
-        detail="Ask an admin to unjournalize the payment, then journalize it again: it then pays the bill.")
+        detail="Ask an admin to unjournalize the payment, then journalize it again: it then pays the bill.",
+        links={'cash': [cash.id]}, amount=-cash.amount)
         for cash in counted_twice], 'expense_and_bill', '{n} payments posted as an expense also pay a receipt')
 
     asked = []
@@ -224,8 +231,10 @@ def check_expense_for_a_bill() -> dict:
                     f"are both {cash.vendor.company}",
             detail=f"{'Likely: ' + ' and '.join(why) if why else 'The amounts differ'}. "
                    f"{f'The vendor has {count} open bills; this is the closest. ' if count > 1 else ''}"
-                   f"If it is, the cost is counted twice: ask an admin to unjournalize the payment, mark it as "
-                   f"a prepayment, then apply it to the receipt. If not, nothing is wrong.",
+                   f"If it is, apply it to the receipt (receive the purchase first): the cost then "
+                   f"moves off the expense and is counted once. If not, nothing is wrong.",
+            links={'cash': [cash.id], bill['model']: [bill['id']]},
+            amount=-cash.available,
             dedup_key=f"expense_for_bill_{cash.id}_{bill['key']}",
             priority=1 if likely else 0,
         ))

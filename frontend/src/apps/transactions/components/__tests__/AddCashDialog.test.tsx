@@ -104,14 +104,14 @@ describe('Charge a card', () => {
   });
 });
 
-describe("A vendor's prepayment (Bill, 2026-12-20, Q417)", () => {
+describe("A vendor's payment already made (Bill, 2026-12-20, Q417, Q422)", () => {
   it('is listed on the receipt and used for what is open', async () => {
     vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 12, ida: '12', method: 'check', available: -100 }] } as any);
     applyBalance.mockResolvedValue({});
     render(<AddCashDialog isOpen onClose={() => {}} model="receipt" id={2} balance={60} vendorId={5} />);
-    expect(await screen.findByText('Or use a prepayment')).toBeTruthy();
+    expect(await screen.findByText('Or use a payment already made')).toBeTruthy();
     expect(screen.getByText(/\$100\.00 available/)).toBeTruthy();
-    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ vendor_id: 5, category: 'prepayment', available__lt: 0 }));
+    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ vendor_id: 5, available__lt: 0 }));
     fireEvent.click(screen.getByText('Apply'));
     await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('receipt', 2, { cash_id: 12, amount: 60 }));
   });

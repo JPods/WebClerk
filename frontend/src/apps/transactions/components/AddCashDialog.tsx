@@ -6,7 +6,8 @@
  * kept as a deposit (order). "Write off the rest" adds a second Cash, method write-off, for
  * what is left — a company record against a loss account, never refused (Bill). On an invoice,
  * the customer's available cash is listed and applied through apply_balance; on a receipt, the
- * vendor's prepayments are (Bill, 2026-12-20, Q417).
+ * vendor's payments with money left are: prepayments, and ones already posted as an expense
+ * (Bill, 2026-12-20, Q417 and Q422).
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
  * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
@@ -73,9 +74,9 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
 
   const loadAvailable = useCallback(async () => {
     // Only cash with money left, asked of the server (Fable: 50 then a client filter could miss them).
-    // Cash paid out is stored negative, so what is left of a prepayment is too.
+    // Cash paid out is stored negative, so what is left of a payment is too.
     const ask = model === 'invoice' && customerId ? { customer_id: customerId, available__gt: 0 }
-      : model === 'receipt' && vendorId ? { vendor_id: vendorId, category: 'prepayment', available__lt: 0 } : null;
+      : model === 'receipt' && vendorId ? { vendor_id: vendorId, available__lt: 0 } : null;
     if (!ask) { setAvailable([]); return; }
     const res = await getRecords('cash', { ...ask, limit: 50 });
     setAvailable((res?.results || []).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
@@ -175,11 +176,11 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
       {available.length > 0 && (
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider db-text-muted mb-1">
-            {model === 'receipt' ? 'Or use a prepayment' : 'Or apply cash already received'}
+            {model === 'receipt' ? 'Or use a payment already made' : 'Or apply cash already received'}
           </div>
           {available.map((c) => (
             <div key={c.id} className="flex items-center justify-between py-1 text-sm db-text">
-              <span>{c.ida || c.id} · {c.method || 'cash'} · {formatCurrency(Math.abs(c.available))} available</span>
+              <span>{c.ida || c.id} · {c.method || 'cash'}{model === 'receipt' && c.category ? ` · ${c.category}` : ''} · {formatCurrency(Math.abs(c.available))} available</span>
               <button onClick={() => applyExisting(c)} className="px-2 py-0.5 text-xs rounded"
                       style={{ background: 'var(--db-btn-primary)', color: 'var(--db-btn-primary-text)' }}>
                 Apply

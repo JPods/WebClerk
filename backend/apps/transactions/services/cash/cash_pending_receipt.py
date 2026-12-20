@@ -96,15 +96,6 @@ def _check_receipt_application(cash, receipt, amount: Decimal) -> None:
     """
     from apps.transactions.services.cash.cash_pending import _check_application
 
-    # Posted as an expense, its cost is in the books; the bill's own entry would bring it again
-    # (Bill, 2026-12-20, Q420). Taking an application back (a negative amount) is not refused.
-    from apps.accounts.services.journalize import expense_postings
-    if amount > 0 and expense_postings([cash.pk]).exists():
-        raise ValueError(
-            f"it is already posted as an expense, so paying {receipt.ida or receipt.pk} with it would count "
-            f"the cost twice. Ask an admin to unjournalize it, mark it as a prepayment (category), then "
-            f"apply it.")
-
     # The cash's spend, both sides, is counted inside the one check (B-5).
     # The payee is the vendor, else the receipt's contact: a Small-Sting is owed to the person
     # who filed it (Bill, 2026-10-22), and a payment to someone else does not pay it.
@@ -129,6 +120,10 @@ def _check_receipt_application(cash, receipt, amount: Decimal) -> None:
         cash, receipt, amount,
         target_applied=_committed(receipt_id=receipt.pk),
         party_attr=party_attr, party_label=party_label)
+
+    # Posted as an expense already: its cost moves to accounts payable with the application (Q422).
+    from apps.accounts.services.expense_to_payable import check_move
+    check_move(cash, receipt, amount)
 
 
 @transaction.atomic                      # locks, checks and writes together, as AR does (Fable L2 H-4)
@@ -240,6 +235,9 @@ def apply_receipt_cash_pending(pending) -> bool:
             pending.changes = changes
             pending.dt_processed = int(timezone.now().timestamp() * 1000)
             pending.save(update_fields=['changes', 'dt_processed', 'dt_modified', 'version'])
+
+            from apps.accounts.services.expense_to_payable import move_for_application
+            move_for_application(pending, cash, receipt)
 
             from apps.transactions.services.cash.cash_pending import record_application_event
             record_application_event(receipt, pending, changes, cash)

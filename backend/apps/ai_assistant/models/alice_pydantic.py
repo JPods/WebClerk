@@ -19,7 +19,7 @@ from common.schemas.envelopes import (
 # ═══════════════════════════════════════════════════════════════════════
 
 class AliceObservationConfig(ConfigBase):
-    pass
+    amount: Optional[float] = None        # the money it is about, when it is about money
 
 class AliceObservationMetadata(MetadataBase):
     pass

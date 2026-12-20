@@ -21,7 +21,8 @@ class AliceObservation(BaseModel):
 
     Created by alice-patterns.py (scheduled) or real-time signal handlers.
     Visible to users in the AliceHintBar and Help Dashboard.
-    Acknowledged observations are retained for 30 days then pruned.
+    Nothing prunes them: they are Alice's log of what was unusual (Bill, 2026-12-20, Q422). The
+    30-day rule is for the notes a contact's own metadata keeps (user_patterns).
     """
     CATEGORY_CHOICES = [
         ('pattern', 'Workflow Pattern'),

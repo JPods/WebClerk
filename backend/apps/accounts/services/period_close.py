@@ -342,6 +342,14 @@ def run_eom_close(
     }
 
 
+def is_period_closed(period_year: int, period_month: int) -> bool:
+    """The month was closed and not reopened since."""
+    last = (dj_apps.get_model("docs", "Document").objects
+            .filter(target_model="eom_close", config__period=f"{period_year}-{period_month:02d}")
+            .order_by("-dt_created", "-pk").first())
+    return last is not None and not (last.config or {}).get("reopened")
+
+
 def get_eom_status(
     period_year: int,
     period_month: int,
@@ -368,7 +376,7 @@ def get_eom_status(
         ).order_by("-dt_created").first()
 
         if eom_doc and eom_doc.config:
-            closed = True
+            closed = is_period_closed(period_year, period_month)
             dt_closed = eom_doc.config.get("dt_closed")
     except Exception:
         pass

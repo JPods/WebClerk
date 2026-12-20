@@ -652,6 +652,7 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
             source_model=reversal_model,
             event_id=orig.event_id,
             reversal_of=orig.pk,
+            dt_document=orig.dt_document,         # the period of the row it takes back
         )
         created += 1
 
