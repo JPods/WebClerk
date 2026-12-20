@@ -43,6 +43,7 @@ export interface DetailToolbarProps {
   documentText?: any;
   designMode?: boolean;
   userRole?: string;
+  /** Opens a record that may be edited (canEdit) and is not being edited. */
   onEdit?: () => void;
   onAddNew?: () => void;
   onSave?: () => void;
@@ -71,7 +72,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
   mode: modeProp, isEditing: isEditingProp,
   canEdit = true, saving = false, saveBlocked, canDelete = true,
   companyInfo, logos, documentText,
-  onAddNew, onSave, onCancel, onClose, onDelete,
+  onEdit, onAddNew, onSave, onCancel, onClose, onDelete,
   onWorkflowComplete, onWorkflowSaveFirst, onWorkflowRefresh,
   onAddCash, onApplyCash,
   className = '',
@@ -177,6 +178,9 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
         <ToolbarIcon action={TB.addRecord} title="Add New Record" onClick={onAddNew} />
       )}
 
+      {onEdit && canEdit && !isEditing && data?.id && (
+        <ToolbarIcon action={TB.edit} title="Edit this record" onClick={onEdit} />
+      )}
       <ToolbarIcon action={TB.save} title={saving ? 'Saving...' : (saveBlocked || 'Save')} disabled={!isEditing || saving || !!saveBlocked} onClick={onSave} />
       <ToolbarIcon action={TB.discard} title="Discard" disabled={!isEditing} onClick={onCancel} />
       {isEditing && saveBlocked && (

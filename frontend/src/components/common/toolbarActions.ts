@@ -13,7 +13,7 @@
  *   5. Add the png filename mapping to TB entries if filenames differ
  */
 import {
-  FilePlus, Save, RotateCcw, Trash,
+  FilePlus, Pencil, Save, RotateCcw, Trash,
   Trash2, Filter, List, Ban,
   ArrowUpNarrowWide, Printer, X,
   type LucideIcon,
@@ -47,6 +47,12 @@ export const TB: Record<string, ToolbarAction> = {
     icon: FilePlus,
     minimal: 'Add',
     emoji: '+',
+  },
+  edit: {
+    png: {},
+    icon: Pencil,
+    minimal: 'Edit',
+    emoji: '✎',
   },
   save: {
     png: { button_glass: 'OK', OSX: 'Done' },

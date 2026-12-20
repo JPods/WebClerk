@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 async function load(modelName: string, record: any, layout: any) {
-  api.getRecord.mockResolvedValue({ record });
+  api.getRecord.mockResolvedValue({ record, may_edit: true });
   const hook = renderHook(() => useRecordForm({ modelName, recordId: record.id, layout }));
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
   return hook;
@@ -166,7 +166,7 @@ describe('useRecordForm', () => {
   // ── The host enters a value and saves (the flight simulator's exercises) ──
   it('enters a line field by its path as the grid does, and tells the host why a save was refused', async () => {
     const line = { id: 1, line_number: 1, quantity: { active: 1, staged: 1, remaining: 1 } };
-    api.getRecord.mockResolvedValue({ record: { id: 22, version: 1, status: 'planned', totals: {}, lines: [line] } });
+    api.getRecord.mockResolvedValue({ record: { id: 22, version: 1, status: 'planned', totals: {}, lines: [line] }, may_edit: true });
     let actions: any = {};
     const register = (a: any) => { actions = a; };
     const { result } = renderHook(() => useRecordForm({ modelName: 'order', recordId: 22, layout: orderLayout, onRegisterActions: register }));
@@ -181,6 +181,30 @@ describe('useRecordForm', () => {
     let why = '';
     await act(async () => { expect(await actions.save({ onRefused: (said: string) => { why = said; } })).toBe(false); });
     expect(why).toBe('Not enough stock.');
+  });
+
+  it('opens again for edit after Discard, with what was stored', async () => {
+    const { result } = await load('contact', { id: 23, version: 1, name_first: 'Al', attention: 'Al', status: 'active' }, contactLayout);
+    act(() => result.current.startEdit());
+    act(() => result.current.setField('name_first', 'Bo'));
+    act(() => result.current.cancel());
+    expect(result.current.isEditing).toBe(false);
+    expect(result.current.canEdit).toBe(true);
+    act(() => result.current.startEdit());
+    expect(result.current.isEditing).toBe(true);
+    expect(result.current.editData.name_first).toBe('Al');
+  });
+
+  it.each([
+    ['the server says this person may not', { id: 24, status: 'active' }, false],
+    ['it is journalized', { id: 25, status: 'active', dt_journaled: 1 }, true],
+  ])('never opens for edit when %s', async (_why, record, may_edit) => {
+    api.getRecord.mockResolvedValue({ record, may_edit });
+    const { result } = renderHook(() => useRecordForm({ modelName: 'contact', recordId: record.id, layout: contactLayout, autoEdit: true }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.canEdit).toBe(false);
+    act(() => result.current.startEdit());
+    expect(result.current.isEditing).toBe(false);
   });
 
   it('will not open a closed record for edit', async () => {

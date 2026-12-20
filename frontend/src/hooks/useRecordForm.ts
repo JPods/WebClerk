@@ -169,6 +169,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   // ── Record state ─────────────────────────────────────────────────
   const [data, setData] = useState<any>(null);
+  const [mayEdit, setMayEdit] = useState(false);      // the server's answer, read with the record
   const [editData, setEditData] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -205,6 +206,7 @@ export function useRecordForm(opts: RecordFormOptions) {
           if (ct) record._contact = ct;
         } catch { /* contact not found */ }
       }
+      setMayEdit((response as any)?.may_edit === true);
       setData(record);
       setEditData({ ...record });
     } catch (err) {
@@ -225,7 +227,7 @@ export function useRecordForm(opts: RecordFormOptions) {
   const editTier = useMemo(() => editTierOf(data, layout), [data, layout]);
   const hold = useEditHold(modelName, recordId || undefined);
   useEffect(() => { if (isEditing) hold.touch(); }, [editData]); // eslint-disable-line react-hooks/exhaustive-deps
-  const canEdit = editTier !== 'closed' && !hold.heldBy;
+  const canEdit = mayEdit && editTier !== 'closed' && !hold.heldBy;
 
   const startEdit = useCallback(() => {
     if (!canEdit || !data) return;

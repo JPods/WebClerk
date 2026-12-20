@@ -146,17 +146,12 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
                           {'model_name': model_key})
 
     # Row-level edit rights: wide visibility, narrow edit.
-    if is_update:
-        from apps.core.services.role_filter import get_edit_filters
-        edit_filters = get_edit_filters(actor, model_key)
-        if edit_filters:
-            from django.db.models import Q
-            if not type(obj).objects.filter(pk=obj.pk).filter(Q(**edit_filters)).exists():
-                console_logger.info("[SAVE] Edit denied by edit_filters for %s #%s by %s",
-                                    model_key, getattr(obj, 'id', '?'), actor.describe())
-                raise Refused(403, 'edit_filter_denied',
-                              'You can only edit records assigned to you.',
-                              'Record does not match your edit permissions.')
+    if is_update and not _in_edit_scope(actor, obj, model_key):
+        console_logger.info("[SAVE] Edit denied by edit_filters for %s #%s by %s",
+                            model_key, getattr(obj, 'id', '?'), actor.describe())
+        raise Refused(403, 'edit_filter_denied',
+                      'You can only edit records assigned to you.',
+                      'Record does not match your edit permissions.')
 
     # Models that carry authority rather than business data.
     if model_key in STAFF_ONLY_MODELS:
@@ -414,6 +409,38 @@ def _same_as_stored(obj, key: str, value) -> bool:
         return False
 
 
+def _in_edit_scope(actor: Actor, obj, model_key: str) -> bool:
+    """Is this row one the role may edit (its block's edit_scope; none = every row it sees)?"""
+    from django.db.models import Q
+    from apps.core.services.role_filter import get_edit_filters
+    edit_filters = get_edit_filters(actor, model_key)
+    return not edit_filters or type(obj).objects.filter(pk=obj.pk).filter(Q(**edit_filters)).exists()
+
+
+def may_edit(actor: Actor, obj, model_key: str) -> bool:
+    """Would this door take an edit of this record from this person: the guards above, asked
+    before anything is typed, so the form offers Edit only where a save can succeed. Whether the
+    record itself is closed (journalized, its status) is the layout's edit rules."""
+    from apps.core.services import access
+    if not actor.is_guarded:
+        return True
+    model_key = access.model_key(model_key) or model_key
+    if model_key in STAFF_ONLY_MODELS and not access.is_admin(actor):
+        return False
+    return bool(_edit_list(actor, obj, model_key)) and _in_edit_scope(actor, obj, model_key)
+
+
+def _edit_list(actor: Actor, obj, model_key: str) -> set:
+    """What this person may write on this record: the role's edit list, and on their own contact
+    the self-edit fields."""
+    from apps.core.services import access
+    from apps.core.services.role_filter import get_allowed_fields
+    allowed = set(get_allowed_fields(actor, model_key, mode='edit'))
+    if model_key == 'contact' and getattr(obj, 'pk', None) and obj.pk == actor.user_id:
+        allowed |= set(access.SELF_CONTACT_EDIT)
+    return allowed
+
+
 def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
     """Keep only what the role's edit list enumerates — the one field authority.
 
@@ -424,15 +451,12 @@ def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
     """
     from apps.core.services import access
     from apps.core.services.field_projection import filter_data_by_fields
-    from apps.core.services.role_filter import get_allowed_fields
     from common.schemas.carrier import read_carrier
 
     # A carrier signal is typed or refused, never a field; a model's own hooks declare theirs.
     from apps.core.services.behaviours import behaviour_for
     read_carrier(data or {}, declared=behaviour_for(model_key).SIGNALS)
-    allowed = set(get_allowed_fields(actor, model_key, mode='edit'))
-    if model_key == 'contact' and getattr(obj, 'pk', None) and obj.pk == actor.user_id:
-        allowed |= set(access.SELF_CONTACT_EDIT)
+    allowed = _edit_list(actor, obj, model_key)
     admin = access.is_admin(actor)
     unlocked = _read_unlock(actor, data, obj, model_key)
     # 2026-09-20 ignores a FIELD the role may not edit; 2026-09-25 refuses a key that is no

@@ -1107,7 +1107,11 @@ class WCAPIGetView(APIView):
                 # What the browser's totals engine reads from outside the document (readme 107):
                 # tax policy, shipping services, the customer's exemption. Served, never stored.
                 payload["calc_context"] = calc_context(obj)
-            return api_response(data={"model_name": model_key, "record": payload}, status_code=status.HTTP_200_OK)
+            # Beside the record, not on it: may this person edit it (save.may_edit)?
+            from apps.core.services.save import may_edit
+            return api_response(data={"model_name": model_key, "record": payload,
+                                      "may_edit": may_edit(Actor.from_request(request), obj, self._normalize_model_key(model_key))},
+                                status_code=status.HTTP_200_OK)
 
         # List retrieval with filters, search, and pagination. visible_queryset applies the
         # role filter (RBAC query scoping, readmes/wcapi-query-scoping.md): an external user
