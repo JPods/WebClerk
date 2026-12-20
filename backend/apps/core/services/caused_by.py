@@ -60,6 +60,24 @@ def tell(code: str, message: str) -> None:
         told[code] = message
 
 
+_IMPORTING: contextvars.ContextVar[bool] = contextvars.ContextVar('wc_importing', default=False)
+
+
+@contextmanager
+def an_import() -> Iterator[None]:
+    """While records made elsewhere are loaded. They are history, not something that happened now,
+    so no document emails anyone about them."""
+    token = _IMPORTING.set(True)
+    try:
+        yield
+    finally:
+        _IMPORTING.reset(token)
+
+
+def importing() -> bool:
+    return _IMPORTING.get()
+
+
 # ── background tasks ─────────────────────────────────────────────────
 
 @before_task_publish.connect(weak=False, dispatch_uid='wc-caused-by-publish')

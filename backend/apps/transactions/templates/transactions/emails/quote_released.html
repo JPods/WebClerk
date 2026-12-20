@@ -1,13 +1,11 @@
 {% extends "transactions/emails/base_email.html" %}
 
-{% block subject %}Quote Submitted - {{ quote.ida }}{% endblock %}
+{% block subject %}Your Quote{% endblock %}
 
 {% block content %}
-<h2>Quote Submitted</h2>
-
 <p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
-<p>Your quote has been submitted successfully.</p>
+<p>Here is your quote.</p>
 
 <h3>Quote Details:</h3>
 <ul>
@@ -15,13 +13,16 @@
     {% if quote.purpose %}
     <li><strong>For:</strong> {{ quote.purpose }}</li>
     {% endif %}
-    <li><strong>Submitted:</strong> {{ when|date:"F j, Y" }}</li>
-    {% if quote.totals.total %}
-    <li><strong>Total Amount:</strong> ${{ quote.totals.total|floatformat:2 }}</li>
+    <li><strong>Date:</strong> {{ when|date:"F j, Y" }}</li>
+    {% if total %}
+    <li><strong>Total Amount:</strong> ${{ total|floatformat:2 }}</li>
+    {% endif %}
+    {% if credit %}
+    <li><strong>Credit to You:</strong> ${{ credit|floatformat:2 }}</li>
     {% endif %}
 </ul>
 
-<p>You will be notified when this quote is reviewed and approved.</p>
+<p>Please contact us to order, or with any question.</p>
 
 <p>Thank you for your business!</p>
 

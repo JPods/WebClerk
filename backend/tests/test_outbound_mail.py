@@ -357,10 +357,10 @@ def _document(model, buyer, customer, **kw):
 
 
 @pytest.mark.parametrize('model, says', [
-    ('Quote', ['Quote Submitted', '$1250.50']),
+    ('Quote', ['Your Quote', '$1250.50']),
     ('Order', ['Order Created', '$1250.50']),
     ('Invoice', ['Invoice Sent', 'Total Amount: $1250.50', 'Balance Due: $250.00']),
-    ('Cash', ['Payment Received', 'Amount: $1000.50', 'check 4471', 'remaining balance'])])
+    ('Cash', ['Payment Received', 'Amount: $1000.50', 'check 4471', 'balance due on this invoice is now $250.00'])])
 def test_each_document_email_carries_its_record(model, says, customer, buyer, chart_of_accounts):
     from datetime import datetime, timezone
     from apps.transactions.services.notify_email import TransactionEmailService as service
@@ -376,7 +376,7 @@ def test_each_document_email_carries_its_record(model, says, customer, buyer, ch
         record.totals = totals
         number, dated = record.ida, datetime.fromtimestamp(record.dt_created / 1000, tz=timezone.utc)
     mail.outbox.clear()
-    assert service.notify(record) is True
+    assert service.send(service.letter(record)).sent
     (sent,) = mail.outbox
     assert sent.to == ['real@customer.test'] and not sent.subject.startswith('[Demo]')
     html = sent.alternatives[0][0]
@@ -389,7 +389,7 @@ def test_each_document_email_carries_its_record(model, says, customer, buyer, ch
 def test_a_payment_for_no_invoice_does_not_say_one_is_paid(customer, buyer):
     from apps.transactions.models import Cash
     from apps.transactions.services.notify_email import TransactionEmailService
-    assert TransactionEmailService.notify(Cash(contact_id=buyer.pk, amount=20))
+    assert TransactionEmailService.send(TransactionEmailService.letter(Cash(contact_id=buyer.pk, amount=20))).sent
     assert 'invoice' not in mail.outbox[-1].body.lower()
 
 

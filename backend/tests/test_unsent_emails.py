@@ -1,7 +1,9 @@
 """Document emails that do not go by themselves (Bill, 2026-12-20, Q442 and Q443): the company turned
 them off, or the cash is not money received from a customer. The person is told and can send each once."""
 import json
+import re
 import secrets
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -15,6 +17,7 @@ from apps.transactions.services import notify_email, unsent_emails
 from common import outbound_mail
 
 REAL = 'real@customer.test'
+ADJUSTED = 'We have recorded an adjustment on your account. No money was paid or received. Amount: $50.00.'
 pytestmark = pytest.mark.django_db
 
 
@@ -108,7 +111,7 @@ def test_a_wrong_switch_is_refused(block):
 
 def test_the_profiles_older_email_keys_stay_and_do_not_decide():
     company = Setting.objects.get(purpose='wc:company_profile')
-    company.config = {**(company.config or {}), 'email': {'provider': '', 'auto_send': {'invoice_created': False}}}
+    company.config = {**(company.config or {}), 'email': {'provider': '', 'from_name': ''}}
     company.save()
     assert notify_email.automatic_email_on() is True
 
@@ -124,7 +127,7 @@ def test_turned_off_the_save_stands_and_the_person_is_told_and_can_send_once(tur
     assert mail.outbox == [] and _told(answer) == {'kept_to_send': 'Your company has automatic email turned off.'}
     (kept,) = _list(ann)['emails']
     assert (kept['model'], kept['id'], kept['why'], kept['to']) == ('quote', quote.pk, 'company_off', [REAL])
-    assert kept['ida'] == str(quote.ida) and kept['subject'].startswith('Quote Submitted')
+    assert kept['ida'] == str(quote.ida) and kept['subject'].startswith('Your Quote')
     assert REAL not in json.dumps(Contact.objects.get(pk=ann.pk).metadata)      # addresses are not stored
 
     version = Contact.objects.get(pk=ann.pk).version
@@ -238,8 +241,8 @@ def test_money_from_a_customer_goes_by_itself(ann, buyer, customer, chart_of_acc
 @pytest.mark.parametrize('kind, says, never', [
     ('refund', ['Refund Sent to You', 'We have sent you a refund.', 'Amount we paid you: $50.00'], 'received'),
     ('vendor', ['Payment Sent to You', 'We have sent you a payment.', 'Amount we paid you: $50.00'], 'refund'),
-    ('write-off', ['Adjustment to Your Account', 'No money was paid or received', 'Kind: write off', 'Amount: $50.00'], 'thank you'),
-    ('discount', ['Adjustment to Your Account', 'Kind: discount'], 'thank you')])
+    ('write-off', ['Adjustment to Your Account', ADJUSTED], 'write'),
+    ('discount', ['Adjustment to Your Account', ADJUSTED], 'discount')])
 def test_other_cash_waits_for_the_person_and_tells_the_truth(kind, says, never, ann, buyer, customer, vendor, chart_of_accounts):
     facts = {'refund': {'amount': -50, 'customer': customer, 'method': 'check'},
              'vendor': {'amount': -50, 'vendor': vendor, 'method': 'check'}}.get(
@@ -252,8 +255,8 @@ def test_other_cash_waits_for_the_person_and_tells_the_truth(kind, says, never, 
     (sent,) = mail.outbox
     for word in says:
         assert word in f'{sent.subject}\n{sent.body}', word
-    body = sent.body.lower().replace('no money was paid or received', '')
-    assert never not in body and 'none' not in body and '$-' not in body
+    body = f'{sent.subject}\n{sent.body}\n{sent.alternatives[0][0]}'.lower().replace('no money was paid or received', '')
+    assert never not in body and 'none' not in sent.body.lower() and '$-' not in body
 
 
 def test_money_back_from_a_vendor_waits(ann, buyer, vendor, chart_of_accounts):
@@ -271,3 +274,153 @@ def test_an_invoice_released_by_hand_is_governed_too(turned_off, ann, buyer, cus
     from apps.core.services.door import Actor, acts
     acts(lambda actor: invoice.save())(Actor(user=ann))
     assert mail.outbox == [] and _list(ann)['emails'][0]['model'] == 'invoice'
+
+
+# ── Add Cash (Q447) ──────────────────────────────────────────────────
+
+@pytest.fixture
+def invoice(customer, buyer, chart_of_accounts):
+    return _with_balance(Invoice.objects.create(customer=customer, contact_id=buyer.pk, status='open'), 100)
+
+
+def _with_balance(invoice, total):
+    """Its totals as a released invoice of this size has them."""
+    Invoice.objects.filter(pk=invoice.pk).update(totals={**(invoice.totals or {}), 'total': total, 'balance': total})
+    invoice.refresh_from_db()
+    return invoice
+
+
+def _add(person, invoice, **body):
+    answer = _client(person).post(f'/wcapi/invoice/{invoice.pk}/add_cash/', body, format='json')
+    assert answer.status_code == 200, answer.content
+    return answer
+
+
+def test_add_cash_thanks_the_customer_once(ann, invoice):
+    answer = _add(ann, invoice, amount='40', method='check')
+    assert [m.subject for m in mail.outbox] == ['Payment Received - Thank You'] and _told(answer) == {}
+    assert 'Amount: $40.00' in mail.outbox[0].body
+
+
+def test_add_cash_tells_the_person_about_a_write_off_and_a_refund(ann, invoice, customer, buyer):
+    assert 'adjustment' in _told(_add(ann, invoice, amount='5', method='write-off'))['kept_to_send']
+    memo = _with_balance(Invoice.objects.create(customer=customer, contact_id=buyer.pk, status='open'), -30)
+    assert 'refund' in _told(_add(ann, memo, amount='-30', method='check'))['kept_to_send']
+    assert mail.outbox == [] and len(_list(ann)['emails']) == 2
+    cash_id = _list(ann)['emails'][0]['id']
+    assert _do(ann, 'send_email', {'model': 'cash', 'record_id': cash_id}).json()['data']['result']['sent']
+    assert f'Credit memo: {memo.ida}' in mail.outbox[0].body and 'Invoice' not in mail.outbox[0].body
+
+
+def test_add_cash_obeys_the_company_switch(turned_off, ann, invoice):
+    assert 'turned off' in _told(_add(ann, invoice, amount='40', method='check'))['kept_to_send'] and mail.outbox == []
+
+
+def test_an_agent_a_seed_and_an_import_email_nobody_about_cash(ann, buyer, customer, invoice):
+    from apps.core.services import caused_by
+    from apps.core.services.door import Actor, acts
+    alice = Contact.objects.create(email='alice@1234.internal', role='agent', is_superuser=True, is_staff=True)
+    _add(alice, invoice, amount='40', method='check')
+    _complete(alice, amount=20, method='check', customer=customer, contact_id=buyer.pk)
+    seeded = Cash.objects.create(amount=20, method='check', customer=customer, contact_id=buyer.pk, status='pending')
+    seeded.status = 'complete'
+    seeded.save()
+
+    def load(actor):
+        with caused_by.an_import():
+            cash = Cash.objects.create(amount=20, method='check', customer=customer, contact_id=buyer.pk, status='pending')
+            cash.status = 'complete'
+            cash.save()
+            Quote.objects.create(customer=customer, contact_id=buyer.pk)
+    acts(load)(Actor(user=ann))
+    assert mail.outbox == [] and _list(ann)['emails'] == []
+
+
+def test_records_loaded_from_a_bundle_email_nobody(buyer, customer):
+    from apps.core.services.record_import import import_records
+    row = {'uuid': str(uuid.uuid4()), 'customer_id': customer.pk, 'contact_id': buyer.pk, 'status': 'planned'}
+    made = import_records('transactions.Order', [row], match_on=('uuid',))
+    assert made['created'] == 1, made
+    assert mail.outbox == []
+
+
+def test_a_card_the_gateway_charged_is_news_with_nobody_signed_in(buyer, customer):
+    cash = Cash.objects.create(amount=20, method='card', customer=customer, contact_id=buyer.pk, status='processing',
+                               gateway='spreedly', gateway_transaction_id='t-1')
+    cash.status = 'complete'
+    cash.save()
+    assert [m.subject for m in mail.outbox] == ['Payment Received - Thank You']
+
+
+# ── nothing false is said ────────────────────────────────────────────
+
+def _body(record):
+    service = notify_email.TransactionEmailService
+    letter = service.letter(record)
+    service.send(letter)
+    return letter.subject, mail.outbox[-1].body
+
+
+def test_a_credit_memo_asks_for_nothing(customer, buyer, chart_of_accounts):
+    memo = _with_balance(Invoice.objects.create(customer=customer, contact_id=buyer.pk, purpose='Returned bench'), -75.5)
+    subject, body = _body(memo)
+    assert subject == f'Credit Memo - {memo.ida} Returned bench'
+    for word in ('We have issued you a credit memo.', f'Credit memo: {memo.ida}', 'Credit to You: $75.50',
+                 'You owe nothing on this credit memo.'):
+        assert word in body
+    assert 'payment' not in body.lower() and 'invoice' not in body.lower() and '-75' not in body
+
+
+@pytest.mark.parametrize('total, balance', [(0, 0), (100, 0), (100, -20)])
+def test_an_invoice_with_nothing_due_asks_for_no_payment(total, balance, customer, buyer, chart_of_accounts):
+    invoice = Invoice.objects.create(customer=customer, contact_id=buyer.pk)
+    invoice.totals = {'total': total, 'balance': balance}
+    _, body = _body(invoice)
+    assert 'Nothing is due on this invoice.' in body and 'make payment' not in body and 'Balance Due' not in body and '$-' not in body
+
+
+@pytest.mark.parametrize('totals, says, never', [
+    ({'total': 100, 'balance': 60}, 'The balance due on this invoice is now $60.00.', 'fully paid'),
+    ({'total': 100, 'balance': 0}, 'This invoice is now fully paid.', 'balance due'),
+    ({'total': 100, 'balance': 0, 'adjusted': 5}, 'We have received your payment.', 'fully paid'),
+    ({'total': 100, 'balance': -10}, 'This invoice is now fully paid.', '$-'),
+    ({}, 'We have received your payment.', 'fully paid')])
+def test_a_payment_says_what_is_left(totals, says, never, customer, buyer, chart_of_accounts):
+    invoice = Invoice.objects.create(customer=customer, contact_id=buyer.pk)
+    invoice.totals = totals
+    _, body = _body(Cash(amount=40, method='check', customer=customer, contact_id=buyer.pk, invoice=invoice))
+    assert says in body and never not in body
+
+
+@pytest.mark.parametrize('model', ['Quote', 'Order'])
+def test_a_quote_and_an_order_show_a_credit_as_one_and_promise_nothing(model, customer, buyer):
+    from apps.transactions import models
+    record = getattr(models, model).objects.create(customer=customer, contact_id=buyer.pk)
+    mail.outbox.clear()
+    record.totals = {'total': -12}
+    _, body = _body(record)
+    assert 'Credit to You: $12.00' in body and 'Total Amount' not in body and '$-' not in body
+    assert 'notified' not in body and 'keep you updated' not in body
+    record.totals = {'total': 0}
+    assert '$' not in _body(record)[1]
+
+
+def test_the_migration_removes_one_key_and_nothing_else():
+    import importlib
+    from django.apps import apps
+    company = Setting.objects.get(purpose='wc:company_profile')
+    Setting.objects.filter(pk=company.pk).update(config={**(company.config or {}), 'email': {
+        'provider': 'smtp', 'automatic': False, 'auto_send': {'cash_received': False}}})
+    before = Setting.objects.filter(pk=company.pk).values().get()
+    importlib.import_module('apps.core.migrations.0101_profile_drops_auto_send').drop(apps, None)
+    after = Setting.objects.filter(pk=company.pk).values().get()
+    del before['config']['email']['auto_send']
+    assert after == before
+
+
+def test_no_shipped_bundle_carries_auto_send():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    for path in [*root.glob('*bundle.json'), *(root / 'backend').glob('*bundle.json')]:
+        profiles = re.findall(r'"purpose": "wc:company_profile"', path.read_text())
+        assert profiles and '"shipping_notification"' not in path.read_text(), path.name

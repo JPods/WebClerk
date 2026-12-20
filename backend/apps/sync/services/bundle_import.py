@@ -429,6 +429,7 @@ def run_import(ctx) -> Dict[str, Any]:
     """A superuser applies every row through the door, all or nothing, once Alice and Athena
     have approved exactly this content. A received bundle that names its type (an order, episodes,
     coaching feedback) is taken in by a person instead (_import_typed)."""
+    from apps.core.services.caused_by import an_import
     from apps.core.services.save import save_record
     payload = ctx.obj.get_payload()
     if isinstance(payload, dict) and _typed(str(payload.get('type') or '')):
@@ -446,7 +447,8 @@ def run_import(ctx) -> Dict[str, Any]:
     created = updated = 0
     for i, row in enumerate(rows):
         try:
-            result = save_record(ctx.actor, _row_for_door(row))
+            with an_import():
+                result = save_record(ctx.actor, _row_for_door(row))
         except Refused as e:                    # all or nothing: the command's transaction unwinds
             raise Refused(e.status, e.code, f'Row {i} ({row["model_name"]} {row["uuid"]}): {e.message} '
                           f'Nothing was imported.', {'row': i, 'details': e.details})

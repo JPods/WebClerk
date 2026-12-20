@@ -1,13 +1,11 @@
 {% extends "transactions/emails/base_email.html" %}
 
-{% block subject %}Order Created - {{ order.ida }}{% endblock %}
+{% block subject %}Order Created{% endblock %}
 
 {% block content %}
-<h2>Order Created</h2>
-
 <p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
-<p>Your order has been created and is now being processed.</p>
+<p>We have recorded your order.</p>
 
 <h3>Order Details:</h3>
 <ul>
@@ -16,12 +14,13 @@
     <li><strong>For:</strong> {{ order.purpose }}</li>
     {% endif %}
     <li><strong>Created:</strong> {{ when|date:"F j, Y" }}</li>
-    {% if order.totals.total %}
-    <li><strong>Total Amount:</strong> ${{ order.totals.total|floatformat:2 }}</li>
+    {% if total %}
+    <li><strong>Total Amount:</strong> ${{ total|floatformat:2 }}</li>
+    {% endif %}
+    {% if credit %}
+    <li><strong>Credit to You:</strong> ${{ credit|floatformat:2 }}</li>
     {% endif %}
 </ul>
-
-<p>We will keep you updated on the status of your order. You can expect to receive an invoice once the order is ready for shipment.</p>
 
 <p>Thank you for your business!</p>
 

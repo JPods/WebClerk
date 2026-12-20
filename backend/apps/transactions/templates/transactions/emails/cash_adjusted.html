@@ -1,21 +1,11 @@
 {% extends "transactions/emails/base_email.html" %}
 
-{% block content %}
-<h2>Adjustment to Your Account</h2>
+{% block subject %}Adjustment to Your Account{% endblock %}
 
+{% block content %}
 <p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
-<p>We have recorded an adjustment on your account. No money was paid or received.</p>
-
-<h3>Adjustment Details:</h3>
-<ul>
-    <li><strong>Amount:</strong> ${{ size|floatformat:2 }}</li>
-    <li><strong>Kind:</strong> {{ what }}</li>
-    <li><strong>Date:</strong> {{ cash.dt_cash|date:"F j, Y" }}</li>
-    {% if cash.invoice %}
-    <li><strong>Invoice:</strong> {{ cash.invoice.ida }}</li>
-    {% endif %}
-</ul>
+<p>We have recorded an adjustment on your account. No money was paid or received. Amount: ${{ size|floatformat:2 }}.</p>
 
 <p>Best regards,<br>
 {{ company_name|default:"WebClerk3 Team" }}</p>

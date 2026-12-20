@@ -1,13 +1,11 @@
 {% extends "transactions/emails/base_email.html" %}
 
-{% block subject %}Invoice Sent - {{ invoice.ida }}{% endblock %}
+{% block subject %}Invoice Sent{% endblock %}
 
 {% block content %}
-<h2>Invoice Sent</h2>
-
 <p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
-<p>Your invoice has been sent and is now available for payment.</p>
+<p>Here is your invoice.</p>
 
 <h3>Invoice Details:</h3>
 <ul>
@@ -16,15 +14,19 @@
     <li><strong>For:</strong> {{ invoice.purpose }}</li>
     {% endif %}
     <li><strong>Sent:</strong> {{ when|date:"F j, Y" }}</li>
-    {% if invoice.totals.total %}
-    <li><strong>Total Amount:</strong> ${{ invoice.totals.total|floatformat:2 }}</li>
+    {% if total %}
+    <li><strong>Total Amount:</strong> ${{ total|floatformat:2 }}</li>
     {% endif %}
-    {% if invoice.totals.balance %}
-    <li><strong>Balance Due:</strong> ${{ invoice.totals.balance|floatformat:2 }}</li>
+    {% if due %}
+    <li><strong>Balance Due:</strong> ${{ due|floatformat:2 }}</li>
     {% endif %}
 </ul>
 
-<p>Please review the invoice and make payment at your earliest convenience. Terms are {{ terms|default:"Net 30" }}.</p>
+{% if due %}
+<p>Please review the invoice and make payment. Terms are {{ terms }}.</p>
+{% else %}
+<p>Nothing is due on this invoice.</p>
+{% endif %}
 
 <p>Thank you for your business!</p>
 

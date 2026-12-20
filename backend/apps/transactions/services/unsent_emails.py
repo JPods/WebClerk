@@ -37,10 +37,9 @@ def _told(person_id: Optional[int]) -> bool:
     from apps.core.models import Contact
     from apps.core.services.access import is_portal
     from apps.core.services.door import Actor
-    from common.outbound_mail import is_internal
+    from apps.transactions.services.notify_email import is_agent
     person = Contact.objects.filter(pk=person_id).first() if person_id else None
-    return (person is not None and person.role != 'agent' and not is_internal(person.email)
-            and not is_portal(Actor(user=person)))
+    return person is not None and not is_agent(person) and not is_portal(Actor(user=person))
 
 
 def _change(person_id: int, work) -> Any:

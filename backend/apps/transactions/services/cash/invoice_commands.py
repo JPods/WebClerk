@@ -222,6 +222,10 @@ def add_cash(ctx) -> Dict[str, Any]:
         append_comment(cash, 'process', reason, user=getattr(ctx.actor, 'user_id', None))
         Cash.objects.filter(pk=cash.pk).update(comments=cash.comments)
 
+    # Complete from the start, so no status moves to send its email (Bill, 2026-12-20, Q447).
+    from apps.transactions.services.notify_email import TransactionEmailService
+    TransactionEmailService.after_commit(cash)
+
     applied = None
     if side['apply']:
         from django.db import transaction

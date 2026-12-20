@@ -3616,13 +3616,6 @@
           "note": "Email delivery config. Use WCHQ data services for SendGrid integration.",
           "provider": "smtp",
           "reply_to": "",
-          "auto_send": {
-            "po_to_vendor": false,
-            "invoice_created": false,
-            "payment_received": false,
-            "order_confirmation": false,
-            "shipping_notification": false
-          },
           "from_name": "",
           "smtp_host": "",
           "smtp_port": 587,

@@ -47,6 +47,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Iterable, Sequence
 
+from apps.core.services.caused_by import an_import
+
 logger = logging.getLogger(__name__)
 
 # Never overwritten, in any mode. The user's space.
@@ -197,7 +199,8 @@ def import_records(
                     continue
                 changed = _apply(existing, incoming, fields, replace=replace)
                 _authorize(existing)
-                existing.save()
+                with an_import():
+                    existing.save()
                 if replace:
                     replaced_n += 1
                 else:
@@ -211,7 +214,8 @@ def import_records(
                 obj = Model()
                 _apply(obj, incoming, fields, replace=True, creating=True)
                 _authorize(obj)
-                obj.save()
+                with an_import():
+                    obj.save()
                 created += 1
 
             target = existing if existing is not None else obj

@@ -1,0 +1,26 @@
+{% extends "transactions/emails/base_email.html" %}
+
+{% block subject %}Credit Memo{% endblock %}
+
+{% block content %}
+<p>Dear {{ contact.get_full_name|default:"customer" }},</p>
+
+<p>We have issued you a credit memo.</p>
+
+<h3>Credit Memo Details:</h3>
+<ul>
+    <li><strong>Credit memo:</strong> {{ invoice.ida }}</li>
+    {% if invoice.purpose %}
+    <li><strong>For:</strong> {{ invoice.purpose }}</li>
+    {% endif %}
+    <li><strong>Issued:</strong> {{ when|date:"F j, Y" }}</li>
+    <li><strong>Credit to You:</strong> ${{ credit|floatformat:2 }}</li>
+</ul>
+
+<p>You owe nothing on this credit memo.</p>
+
+<p>Thank you for your business!</p>
+
+<p>Best regards,<br>
+{{ company_name|default:"WebClerk3 Team" }}</p>
+{% endblock %}

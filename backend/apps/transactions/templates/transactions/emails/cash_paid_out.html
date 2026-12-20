@@ -1,8 +1,8 @@
 {% extends "transactions/emails/base_email.html" %}
 
-{% block content %}
-<h2>{% if refund %}Refund Sent to You{% else %}Payment Sent to You{% endif %}</h2>
+{% block subject %}{% if refund %}Refund Sent to You{% else %}Payment Sent to You{% endif %}{% endblock %}
 
+{% block content %}
 <p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
 <p>{% if refund %}We have sent you a refund.{% else %}We have sent you a payment.{% endif %}</p>
@@ -18,7 +18,7 @@
     {% endif %}
     <li><strong>Date:</strong> {{ cash.dt_cash|date:"F j, Y" }}</li>
     {% if cash.invoice %}
-    <li><strong>Invoice:</strong> {{ cash.invoice.ida }}</li>
+    <li><strong>{% if memo %}Credit memo{% else %}Invoice{% endif %}:</strong> {{ cash.invoice.ida }}</li>
     {% endif %}
 </ul>
 
