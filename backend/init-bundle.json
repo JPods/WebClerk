@@ -3547,7 +3547,7 @@
             "catalog_cleaning": false,
             "proximity_search": false
           },
-          "conflict_resolution": "newest_wins",
+          "conflict_resolution": "newest-wins",
           "sync_frequency_minutes": 60
         },
         "wchq": {
@@ -4040,7 +4040,7 @@
         "commission": {
           "note": "Commission GL account resolution chain: (1) invoice.commission.gl.expense/payable — set per transaction, (2) rep.gl_accounts.commission_expense/payable — set per rep, (3) this setting gl_accounts.expense/payable — system default, (4) gl_account_defaults.commission_expense/payable — chart of accounts default, (5) hardcoded 6100-commission_expense / 2210-commissions_payable. First non-empty value wins.",
           "tiers": [],
-          "pay_on": "invoice_journalized",
+          "pay_on": "invoice-journalized",
           "enabled": true,
           "gl_accounts": {
             "expense": "6100-commission_expense",
@@ -5518,7 +5518,7 @@
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               }
             ]
           },
@@ -5807,7 +5807,7 @@
           ]
         },
         "alice_coaching": {
-          "wchq_level": "receive_only",
+          "wchq_level": "receive-only",
           "manufacturer_reporting": "none"
         },
         "exchange_rates": {
@@ -6506,10 +6506,10 @@
                 },
                 "exclude": {
                   "method__in": [
-                    "write_off",
-                    "small_balance",
-                    "fx_gain",
-                    "fx_loss",
+                    "write-off",
+                    "small-balance",
+                    "fx-gain",
+                    "fx-loss",
                     "discount"
                   ]
                 }
@@ -6524,10 +6524,10 @@
                 },
                 "exclude": {
                   "method__in": [
-                    "write_off",
-                    "small_balance",
-                    "fx_gain",
-                    "fx_loss",
+                    "write-off",
+                    "small-balance",
+                    "fx-gain",
+                    "fx-loss",
                     "discount"
                   ]
                 }
@@ -6715,7 +6715,7 @@
               "field": "status",
               "labels": [
                 "open",
-                "in_progress",
+                "in-progress",
                 "complete"
               ]
             }
@@ -7293,7 +7293,7 @@
             "dt_expected": "When you expect to finish. May differ from deadline.",
             "dt_completed": "When this action was marked complete. Set by system.",
             "project_name": "Which project this action belongs to.",
-            "kanban_column": "backlog → todo → in_progress → review → done. Drag in Kanban view.",
+            "kanban_column": "backlog → todo → in-progress → review → done. Drag in Kanban view.",
             "retrospection": "Post-completion review — what worked, what to improve.",
             "percent_complete": "0-100. Update as work progresses."
           }
@@ -8940,7 +8940,7 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "Review",
@@ -9011,8 +9011,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -9037,8 +9037,8 @@
               "value": "alice"
             },
             {
-              "label": "episode_outcome",
-              "value": "episode_outcome"
+              "label": "episode-outcome",
+              "value": "episode-outcome"
             },
             {
               "label": "retrospection",
@@ -9147,8 +9147,8 @@
               "value": "event"
             },
             {
-              "label": "follow_up",
-              "value": "follow_up"
+              "label": "follow-up",
+              "value": "follow-up"
             },
             {
               "label": "other",
@@ -10883,7 +10883,7 @@
             },
             {
               "id": "msg-03",
-              "body": "help_lookup messages are counted per field. High frequency means users are confused — Alice flags these for admin attention.",
+              "body": "help-lookup messages are counted per field. High frequency means users are confused — Alice flags these for admin attention.",
               "type": "concept",
               "level": "intermediate",
               "title": "Help frequency = confusion"
@@ -10891,7 +10891,7 @@
           ],
           "fields": {
             "body": "The message content — feedback text, question, observation, etc.",
-            "kind": "Message type: feedback, help_lookup, chat, question, answer, observation, directive, forward.",
+            "kind": "Message type: feedback, help-lookup, chat, question, answer, observation, directive, forward.",
             "parent": "Links replies in a thread. Self-FK.",
             "sender": "Who sent it — user login name or agent name (alice, allie, noelle, etc.).",
             "status": "pending = unprocessed. read = seen. reviewed = classified. actioned = task created. forwarded = sent on. resolved = done.",
@@ -11710,7 +11710,7 @@
             },
             {
               "label": "Help lookup — shift-for-help query",
-              "value": "help_lookup"
+              "value": "help-lookup"
             },
             {
               "label": "Conversational exchange",
@@ -11786,7 +11786,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "clearance": [
@@ -12844,11 +12844,11 @@
             },
             {
               "label": "Power User",
-              "value": "power_user"
+              "value": "power-user"
             },
             {
-              "label": "console_capture",
-              "value": "console_capture"
+              "label": "console-capture",
+              "value": "console-capture"
             },
             {
               "label": "User",
@@ -12876,7 +12876,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "category": [
@@ -12922,19 +12922,19 @@
             },
             {
               "label": "PII Correction",
-              "value": "pii_correction"
+              "value": "pii-correction"
             },
             {
               "label": "Question for Bill",
-              "value": "bill_question"
+              "value": "bill-question"
             },
             {
               "label": "Field change request",
-              "value": "field_change_request"
+              "value": "field-change-request"
             },
             {
               "label": "Response grade",
-              "value": "response_grade"
+              "value": "response-grade"
             }
           ],
           "priority": [
@@ -13883,7 +13883,7 @@
             },
             {
               "label": "Power User",
-              "value": "power_user"
+              "value": "power-user"
             }
           ],
           "status": [
@@ -13907,7 +13907,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "preset_type": [
@@ -14886,12 +14886,12 @@
           ],
           "purpose": [
             {
-              "label": "ai_calculation_audit",
-              "value": "ai_calculation_audit"
+              "label": "ai-calculation-audit",
+              "value": "ai-calculation-audit"
             },
             {
-              "label": "ai_quantity_audit",
-              "value": "ai_quantity_audit"
+              "label": "ai-quantity-audit",
+              "value": "ai-quantity-audit"
             }
           ],
           "priority": [
@@ -16078,7 +16078,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -17240,7 +17240,7 @@
               },
               {
                 "label": "Credit Card",
-                "value": "credit_card"
+                "value": "credit-card"
               },
               {
                 "label": "Cash",
@@ -17323,11 +17323,11 @@
               },
               {
                 "label": "Credit Memo",
-                "value": "credit_memo"
+                "value": "credit-memo"
               },
               {
                 "label": "Write-off",
-                "value": "write_off"
+                "value": "write-off"
               }
             ]
           },
@@ -17492,11 +17492,11 @@
             },
             {
               "label": "Cash In",
-              "value": "cash_in"
+              "value": "cash-in"
             },
             {
               "label": "Cash Out",
-              "value": "cash_out"
+              "value": "cash-out"
             }
           ],
           "method": [
@@ -17514,7 +17514,7 @@
             },
             {
               "label": "Credit Card",
-              "value": "credit_card"
+              "value": "credit-card"
             },
             {
               "label": "Cash",
@@ -17529,12 +17529,12 @@
               "value": "discount"
             },
             {
-              "label": "write_off",
-              "value": "write_off"
+              "label": "write-off",
+              "value": "write-off"
             },
             {
               "label": "Credit transfer",
-              "value": "credit_transfer"
+              "value": "credit-transfer"
             }
           ],
           "status": [
@@ -17608,7 +17608,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "category": [
@@ -17626,11 +17626,11 @@
             },
             {
               "label": "Credit Memo",
-              "value": "credit_memo"
+              "value": "credit-memo"
             },
             {
               "label": "Write-off",
-              "value": "write_off"
+              "value": "write-off"
             }
           ]
         },
@@ -18771,7 +18771,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "priority": [
@@ -19837,25 +19837,25 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "adjustment_type": [
             {
               "label": "Percent Off",
-              "value": "percent_off"
+              "value": "percent-off"
             },
             {
               "label": "Fixed Price",
-              "value": "fixed_price"
+              "value": "fixed-price"
             },
             {
               "label": "Amount Off",
-              "value": "amount_off"
+              "value": "amount-off"
             },
             {
               "label": "Price Level",
-              "value": "price_level"
+              "value": "price-level"
             }
           ],
           "status": [
@@ -20953,7 +20953,7 @@
             },
             {
               "label": "WC_HQ installation",
-              "value": "wchq_installation"
+              "value": "wchq-installation"
             }
           ],
           "status": [
@@ -20989,7 +20989,7 @@
             },
             {
               "label": "Catalog source",
-              "value": "catalog_source"
+              "value": "catalog-source"
             }
           ]
         },
@@ -22734,8 +22734,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -22769,12 +22769,12 @@
             },
             {
               "label": "WC_HQ registration",
-              "value": "wchq_registration"
+              "value": "wchq-registration"
             }
           ],
           "transaction_role": [
             {
-              "value": "warranty_holder",
+              "value": "warranty-holder",
               "label": "Warranty Holder"
             }
           ]
@@ -23717,7 +23717,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -25615,8 +25615,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -27988,28 +27988,24 @@
               "value": "session"
             },
             {
-              "label": "support_qa",
-              "value": "support_qa"
+              "label": "support-qa",
+              "value": "support-qa"
             },
             {
               "label": "team-memory",
               "value": "team-memory"
             },
             {
-              "label": "team_memory",
-              "value": "team_memory"
-            },
-            {
-              "label": "wc3_go_live",
-              "value": "wc3_go_live"
+              "label": "wc3-go-live",
+              "value": "wc3-go-live"
             },
             {
               "label": "Hook review",
-              "value": "hook_review"
+              "value": "hook-review"
             },
             {
               "label": "Serial trends",
-              "value": "serial_trends"
+              "value": "serial-trends"
             }
           ],
           "confidential": [
@@ -28061,7 +28057,7 @@
             },
             {
               "label": "Needs review",
-              "value": "needs_review"
+              "value": "needs-review"
             }
           ]
         },
@@ -29067,7 +29063,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -30111,7 +30107,7 @@
           "opt_out": [
             {
               "label": "Opted Out",
-              "value": "opted_out"
+              "value": "opted-out"
             },
             {
               "label": "Bounced",
@@ -30123,7 +30119,7 @@
             },
             {
               "label": "Spam Complaint",
-              "value": "spam_complaint"
+              "value": "spam-complaint"
             },
             {
               "label": "false",
@@ -33757,27 +33753,27 @@
             },
             {
               "label": "Contra Asset",
-              "value": "contra_asset"
+              "value": "contra-asset"
             },
             {
               "label": "Contra Equity",
-              "value": "contra_equity"
+              "value": "contra-equity"
             },
             {
               "label": "Contra Revenue",
-              "value": "contra_revenue"
+              "value": "contra-revenue"
             },
             {
               "label": "Cost of Sales",
-              "value": "cost_of_sales"
+              "value": "cost-of-sales"
             },
             {
               "label": "Other Income",
-              "value": "other_income"
+              "value": "other-income"
             },
             {
               "label": "Other Expense",
-              "value": "other_expense"
+              "value": "other-expense"
             }
           ],
           "status": [
@@ -33801,7 +33797,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "category": [
@@ -33839,19 +33835,19 @@
             },
             {
               "label": "Prepaid & Other Current Assets",
-              "value": "other_current_assets"
+              "value": "other-current-assets"
             },
             {
               "label": "Property & Equipment",
-              "value": "fixed_assets"
+              "value": "fixed-assets"
             },
             {
               "label": "Current Liabilities",
-              "value": "current_liabilities"
+              "value": "current-liabilities"
             },
             {
               "label": "Long-Term Liabilities",
-              "value": "long_term_liabilities"
+              "value": "long-term-liabilities"
             },
             {
               "label": "Revenue",
@@ -33859,11 +33855,11 @@
             },
             {
               "label": "Cost of Sales",
-              "value": "cost_of_sales"
+              "value": "cost-of-sales"
             },
             {
               "label": "Operating Expenses",
-              "value": "operating_expenses"
+              "value": "operating-expenses"
             },
             {
               "label": "Other Income & Expense",
@@ -35158,7 +35154,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -36203,7 +36199,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "run_type": [
@@ -37301,7 +37297,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -38165,7 +38161,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -40439,11 +40435,11 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               },
               {
                 "label": "Complete",
@@ -40721,7 +40717,7 @@
               },
               {
                 "label": "In Transit",
-                "value": "in_transit"
+                "value": "in-transit"
               },
               {
                 "label": "Delivered",
@@ -40791,7 +40787,7 @@
               },
               {
                 "label": "Will Call",
-                "value": "will_call"
+                "value": "will-call"
               }
             ],
             "description": "UPS, FedEx, USPS, freight, etc.",
@@ -40811,7 +40807,7 @@
               },
               {
                 "label": "Next Day",
-                "value": "next_day"
+                "value": "next-day"
               },
               {
                 "label": "Priority",
@@ -41005,8 +41001,8 @@
               "value": "paid"
             },
             {
-              "label": "partially_paid",
-              "value": "partially_paid"
+              "label": "partially-paid",
+              "value": "partially-paid"
             },
             {
               "label": "pending",
@@ -41074,7 +41070,7 @@
             },
             {
               "label": "Credit Note",
-              "value": "credit_note"
+              "value": "credit-note"
             },
             {
               "label": "Deposit",
@@ -41122,7 +41118,7 @@
             },
             {
               "label": "In Transit",
-              "value": "in_transit"
+              "value": "in-transit"
             },
             {
               "label": "Delivered",
@@ -41160,7 +41156,7 @@
             },
             {
               "label": "Will Call",
-              "value": "will_call"
+              "value": "will-call"
             }
           ],
           "shipping.service": [
@@ -41174,7 +41170,7 @@
             },
             {
               "label": "Next Day",
-              "value": "next_day"
+              "value": "next-day"
             },
             {
               "label": "Priority",
@@ -41233,7 +41229,7 @@
               "label": "Local Delivery"
             },
             {
-              "value": "will_call",
+              "value": "will-call",
               "label": "Will Call"
             }
           ]
@@ -42732,8 +42728,8 @@
           ],
           "purpose": [
             {
-              "label": "cash_discount",
-              "value": "cash_discount"
+              "label": "cash-discount",
+              "value": "cash-discount"
             }
           ],
           "line_type": [
@@ -42759,7 +42755,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -44351,7 +44347,7 @@
               },
               {
                 "label": "Non-Inventory",
-                "value": "non_inventory"
+                "value": "non-inventory"
               },
               {
                 "label": "Shipping",
@@ -44655,7 +44651,7 @@
             },
             {
               "label": "Non-Inventory",
-              "value": "non_inventory"
+              "value": "non-inventory"
             },
             {
               "label": "Shipping",
@@ -44688,8 +44684,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -45664,7 +45660,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -46660,7 +46656,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -47711,7 +47707,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "batch_type": [
@@ -48907,7 +48903,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "model_name": [
@@ -49909,8 +49905,8 @@
           ],
           "purpose": [
             {
-              "label": "transaction_flow",
-              "value": "transaction_flow"
+              "label": "transaction-flow",
+              "value": "transaction-flow"
             },
             {
               "label": "Attachment",
@@ -51488,8 +51484,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -54205,11 +54201,11 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               },
               {
                 "label": "Complete",
@@ -54483,7 +54479,7 @@
               },
               {
                 "label": "In Transit",
-                "value": "in_transit"
+                "value": "in-transit"
               },
               {
                 "label": "Delivered",
@@ -54553,7 +54549,7 @@
               },
               {
                 "label": "Will Call",
-                "value": "will_call"
+                "value": "will-call"
               }
             ],
             "description": "UPS, FedEx, USPS, freight, etc.",
@@ -54573,7 +54569,7 @@
               },
               {
                 "label": "Next Day",
-                "value": "next_day"
+                "value": "next-day"
               },
               {
                 "label": "Priority",
@@ -54866,7 +54862,7 @@
             },
             {
               "label": "In Transit",
-              "value": "in_transit"
+              "value": "in-transit"
             },
             {
               "label": "Delivered",
@@ -54904,7 +54900,7 @@
             },
             {
               "label": "Will Call",
-              "value": "will_call"
+              "value": "will-call"
             }
           ],
           "shipping.service": [
@@ -54918,7 +54914,7 @@
             },
             {
               "label": "Next Day",
-              "value": "next_day"
+              "value": "next-day"
             },
             {
               "label": "Priority",
@@ -54977,7 +54973,7 @@
               "label": "Local Delivery"
             },
             {
-              "value": "will_call",
+              "value": "will-call",
               "label": "Will Call"
             }
           ]
@@ -56445,7 +56441,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "line_type": [
@@ -56471,7 +56467,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -59033,50 +59029,50 @@
           "purpose": [
             {
               "label": "Inventory — a line added moves its item",
-              "value": "inventory_line_add"
+              "value": "inventory-line-add"
             },
             {
               "label": "Inventory — a line's quantity changed",
-              "value": "inventory_qty_change"
+              "value": "inventory-qty-change"
             },
             {
               "label": "Inventory — a line deleted gives its quantity back",
-              "value": "inventory_line_delete"
+              "value": "inventory-line-delete"
             },
             {
               "label": "Inventory — stock a rebalance puts on the shelf, in a new layer",
-              "value": "inventory_opening"
+              "value": "inventory-opening"
             },
             {
               "label": "Inventory — goods set aside for an order, or given back",
-              "value": "inventory_allocation"
+              "value": "inventory-allocation"
             },
             {
               "label": "Inventory — a shortage open until receipts fill it",
-              "value": "inventory_deficit"
+              "value": "inventory-deficit"
             },
             {
               "label": "Cash — applied to an invoice (AR)",
-              "value": "cash_application"
+              "value": "cash-application"
             },
             {
               "label": "Cash — applied to a receipt (AP)",
-              "value": "cash_application_receipt"
+              "value": "cash-application-receipt"
             },
             {
               "label": "Ledger — a document to post to an outside ledger",
-              "value": "ledger_sync"
+              "value": "ledger-sync"
             },
             {
               "label": "Sync — a bundle to send over a connection",
-              "value": "sync_bundle_out"
+              "value": "sync-bundle-out"
             },
             {
               "label": "Log — an entry whose first write failed",
-              "value": "log_write"
+              "value": "log-write"
             },
             {
-              "value": "links_refresh",
+              "value": "links-refresh",
               "label": "Links — a record changed that other records copy; Alice's sweep rewrites the copies"
             }
           ]
@@ -60365,7 +60361,7 @@
             "tasks": "Task breakdown — sub-objectives with status tracking.",
             "dt_end": "Target completion date.",
             "intent": "One-line goal statement. What does \"done\" look like?",
-            "status": "active = in progress. complete = finished. on_hold = paused.",
+            "status": "active = in progress. complete = finished. on-hold = paused.",
             "purpose": "What this project is for — sprint, initiative, client project, etc.",
             "burndown": "Remaining effort across all actions.",
             "category": "Project type — sprint, campaign, client, internal, etc.",
@@ -61511,8 +61507,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -61548,7 +61544,7 @@
             },
             {
               "label": "On-hold",
-              "value": "on_hold"
+              "value": "on-hold"
             },
             {
               "label": "delete",
@@ -61558,7 +61554,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "category": [
@@ -61583,16 +61579,16 @@
               "value": "internal"
             },
             {
-              "label": "agent_ops",
-              "value": "agent_ops"
+              "label": "agent-ops",
+              "value": "agent-ops"
             },
             {
-              "label": "agent_sprint",
-              "value": "agent_sprint"
+              "label": "agent-sprint",
+              "value": "agent-sprint"
             },
             {
-              "label": "episode_outcomes",
-              "value": "episode_outcomes"
+              "label": "episode-outcomes",
+              "value": "episode-outcomes"
             },
             {
               "label": "gen",
@@ -64052,11 +64048,11 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               },
               {
                 "label": "Complete",
@@ -64330,7 +64326,7 @@
               },
               {
                 "label": "In Transit",
-                "value": "in_transit"
+                "value": "in-transit"
               },
               {
                 "label": "Delivered",
@@ -64400,7 +64396,7 @@
               },
               {
                 "label": "Will Call",
-                "value": "will_call"
+                "value": "will-call"
               }
             ],
             "description": "UPS, FedEx, USPS, freight, etc.",
@@ -64420,7 +64416,7 @@
               },
               {
                 "label": "Next Day",
-                "value": "next_day"
+                "value": "next-day"
               },
               {
                 "label": "Priority",
@@ -64705,7 +64701,7 @@
             },
             {
               "label": "In Transit",
-              "value": "in_transit"
+              "value": "in-transit"
             },
             {
               "label": "Delivered",
@@ -64743,7 +64739,7 @@
             },
             {
               "label": "Will Call",
-              "value": "will_call"
+              "value": "will-call"
             }
           ],
           "shipping.service": [
@@ -64757,7 +64753,7 @@
             },
             {
               "label": "Next Day",
-              "value": "next_day"
+              "value": "next-day"
             },
             {
               "label": "Priority",
@@ -64816,7 +64812,7 @@
               "label": "Local Delivery"
             },
             {
-              "value": "will_call",
+              "value": "will-call",
               "label": "Will Call"
             }
           ]
@@ -66285,7 +66281,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "line_type": [
@@ -66311,7 +66307,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -68264,11 +68260,11 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               },
               {
                 "label": "Complete",
@@ -68542,7 +68538,7 @@
               },
               {
                 "label": "In Transit",
-                "value": "in_transit"
+                "value": "in-transit"
               },
               {
                 "label": "Delivered",
@@ -68612,7 +68608,7 @@
               },
               {
                 "label": "Will Call",
-                "value": "will_call"
+                "value": "will-call"
               }
             ],
             "description": "UPS, FedEx, USPS, freight, etc.",
@@ -68632,7 +68628,7 @@
               },
               {
                 "label": "Next Day",
-                "value": "next_day"
+                "value": "next-day"
               },
               {
                 "label": "Priority",
@@ -68911,7 +68907,7 @@
             },
             {
               "label": "In Transit",
-              "value": "in_transit"
+              "value": "in-transit"
             },
             {
               "label": "Delivered",
@@ -68949,7 +68945,7 @@
             },
             {
               "label": "Will Call",
-              "value": "will_call"
+              "value": "will-call"
             }
           ],
           "shipping.service": [
@@ -68963,7 +68959,7 @@
             },
             {
               "label": "Next Day",
-              "value": "next_day"
+              "value": "next-day"
             },
             {
               "label": "Priority",
@@ -69022,7 +69018,7 @@
               "label": "Local Delivery"
             },
             {
-              "value": "will_call",
+              "value": "will-call",
               "label": "Will Call"
             }
           ]
@@ -70395,7 +70391,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "line_type": [
@@ -70421,7 +70417,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -71490,7 +71486,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             },
             {
               "label": "Checklist",
@@ -73245,21 +73241,21 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "source_type": [
             {
               "label": "Purchase Receipt",
-              "value": "purchase_receipt"
+              "value": "purchase-receipt"
             },
             {
               "label": "Inventory Adjustment",
-              "value": "inventory_adjustment"
+              "value": "inventory-adjustment"
             },
             {
               "label": "Small-Sting",
-              "value": "small_sting"
+              "value": "small-sting"
             }
           ],
           "parent_model": [
@@ -73314,7 +73310,7 @@
               "label": "Local Delivery"
             },
             {
-              "value": "will_call",
+              "value": "will-call",
               "label": "Will Call"
             }
           ],
@@ -74799,7 +74795,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "line_type": [
@@ -74825,7 +74821,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -77566,7 +77562,7 @@
               },
               {
                 "label": "Admin Tool",
-                "value": "admin_tool"
+                "value": "admin-tool"
               },
               {
                 "label": "Dashboard",
@@ -77749,12 +77745,12 @@
               "value": "mvp"
             },
             {
-              "label": "report_executable",
-              "value": "report_executable"
+              "label": "report-executable",
+              "value": "report-executable"
             },
             {
-              "label": "search_stored",
-              "value": "search_stored"
+              "label": "search-stored",
+              "value": "search-stored"
             },
             {
               "label": "seed",
@@ -77788,7 +77784,7 @@
             },
             {
               "label": "Admin Tool",
-              "value": "admin_tool"
+              "value": "admin-tool"
             },
             {
               "label": "Dashboard",
@@ -77835,8 +77831,8 @@
               "value": "utility"
             },
             {
-              "label": "customer_facing",
-              "value": "customer_facing"
+              "label": "customer-facing",
+              "value": "customer-facing"
             },
             {
               "label": "operations",
@@ -77847,12 +77843,12 @@
               "value": "search"
             },
             {
-              "label": "touch_template",
-              "value": "touch_template"
+              "label": "touch-template",
+              "value": "touch-template"
             },
             {
-              "label": "vendor_facing",
-              "value": "vendor_facing"
+              "label": "vendor-facing",
+              "value": "vendor-facing"
             }
           ],
           "editor_type": [
@@ -78960,11 +78956,11 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               },
               {
                 "label": "Complete",
@@ -79065,11 +79061,11 @@
             },
             {
               "label": "In Progress",
-              "value": "in_progress"
+              "value": "in-progress"
             },
             {
               "label": "On-hold",
-              "value": "on_hold"
+              "value": "on-hold"
             },
             {
               "label": "Complete",
@@ -79091,7 +79087,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -80391,7 +80387,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "line_type": [
@@ -80417,7 +80413,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -81450,7 +81446,7 @@
               },
               {
                 "label": "In service",
-                "value": "in_service"
+                "value": "in-service"
               },
               {
                 "label": "Damaged",
@@ -81613,7 +81609,7 @@
             },
             {
               "label": "In service",
-              "value": "in_service"
+              "value": "in-service"
             },
             {
               "label": "Damaged",
@@ -81623,7 +81619,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -83919,7 +83915,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "classification": [
@@ -84926,11 +84922,11 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             },
             {
               "label": "Hook review",
-              "value": "hook_review"
+              "value": "hook-review"
             }
           ],
           "direction": [
@@ -85927,7 +85923,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -86889,7 +86885,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "service_provider": [
@@ -87931,7 +87927,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -89185,7 +89181,7 @@
             },
             {
               "label": "No Answer",
-              "value": "no_answer"
+              "value": "no-answer"
             },
             {
               "label": "Bounced",
@@ -89198,8 +89194,8 @@
           ],
           "purpose": [
             {
-              "label": "agent_prompt_alice",
-              "value": "agent_prompt_alice"
+              "label": "agent-prompt-alice",
+              "value": "agent-prompt-alice"
             },
             {
               "label": "collections",
@@ -90206,7 +90202,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -91997,8 +91993,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -93082,7 +93078,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "priority": [
@@ -95537,11 +95533,11 @@
               },
               {
                 "label": "In Progress",
-                "value": "in_progress"
+                "value": "in-progress"
               },
               {
                 "label": "On-hold",
-                "value": "on_hold"
+                "value": "on-hold"
               },
               {
                 "label": "Complete",
@@ -95815,7 +95811,7 @@
               },
               {
                 "label": "In Transit",
-                "value": "in_transit"
+                "value": "in-transit"
               },
               {
                 "label": "Delivered",
@@ -95885,7 +95881,7 @@
               },
               {
                 "label": "Will Call",
-                "value": "will_call"
+                "value": "will-call"
               }
             ],
             "description": "UPS, FedEx, USPS, freight, etc.",
@@ -95905,7 +95901,7 @@
               },
               {
                 "label": "Next Day",
-                "value": "next_day"
+                "value": "next-day"
               },
               {
                 "label": "Priority",
@@ -96075,8 +96071,8 @@
               "value": "active"
             },
             {
-              "label": "on_hold",
-              "value": "on_hold"
+              "label": "on-hold",
+              "value": "on-hold"
             },
             {
               "label": "review",
@@ -96106,7 +96102,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "priority": [
@@ -96186,7 +96182,7 @@
             },
             {
               "label": "In Transit",
-              "value": "in_transit"
+              "value": "in-transit"
             },
             {
               "label": "Delivered",
@@ -96224,7 +96220,7 @@
             },
             {
               "label": "Will Call",
-              "value": "will_call"
+              "value": "will-call"
             }
           ],
           "shipping.service": [
@@ -96238,7 +96234,7 @@
             },
             {
               "label": "Next Day",
-              "value": "next_day"
+              "value": "next-day"
             },
             {
               "label": "Priority",
@@ -96297,7 +96293,7 @@
               "label": "Local Delivery"
             },
             {
-              "value": "will_call",
+              "value": "will-call",
               "label": "Will Call"
             }
           ]
@@ -97693,7 +97689,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "line_type": [
@@ -97719,7 +97715,7 @@
             },
             {
               "label": "Finance Charge",
-              "value": "finance_charge"
+              "value": "finance-charge"
             },
             {
               "label": "Count",
@@ -98237,7 +98233,7 @@
             "help_url": "https://webclerk.com/wc-works/connections/usps.html",
             "gl_account": "",
             "is_default": true,
-            "rate_method": "percent_of_goods",
+            "rate_method": "percent-of-goods",
             "carrier_code": "usps",
             "rate_percent": 4,
             "connection_id": 67,
@@ -101159,7 +101155,7 @@
             },
             {
               "label": "Refs mismatch — a record's FK and refs.links disagree",
-              "value": "refs_mismatch"
+              "value": "refs-mismatch"
             },
             {
               "label": "Coaching — a drill a person ran",
@@ -102120,7 +102116,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ],
           "subject_type": [
@@ -103380,8 +103376,8 @@
             "action": "apply_cash_to_invoice",
             "amount": 50.0,
             "expected_gl": [],
-            "explanation": "Partial application. We take $50 of the $80 and apply it to the $67.20 invoice.\n\nWhat changes:\n• Cash.available: $80 → $30 (decremented by apply amount)\n• Invoice.totals.received: $0 → $50\n• Invoice.totals.balance: $67.20 → $17.20\n• Invoice status: \"sent\" → \"partially_paid\"\n• Ledger value_available: -$80 → -$30 (on next cash save)\n\nWhat does NOT change:\n• Cash.amount stays $80 (immutable — the original cash)\n• Cash.tendered stays $100\n• Cash.change stays $20\n\nWC2: This is the ApplyCash dialog. The user picks invoices and allocates cash dollars across them. amountAvailable tracked how much was left to allocate.",
-            "instruction": "Apply $50 of the $80 cash to the $67.20 invoice.\n\nAfter this step:\n• Cash.available drops from $80 → $30\n• Invoice balance drops from $67.20 → $17.20\n• Ledger value_available updates to -$30 (tracks unapplied)\n• Pending application record created (purpose cash_application)",
+            "explanation": "Partial application. We take $50 of the $80 and apply it to the $67.20 invoice.\n\nWhat changes:\n• Cash.available: $80 → $30 (decremented by apply amount)\n• Invoice.totals.received: $0 → $50\n• Invoice.totals.balance: $67.20 → $17.20\n• Invoice status: \"sent\" → \"partially-paid\"\n• Ledger value_available: -$80 → -$30 (on next cash save)\n\nWhat does NOT change:\n• Cash.amount stays $80 (immutable — the original cash)\n• Cash.tendered stays $100\n• Cash.change stays $20\n\nWC2: This is the ApplyCash dialog. The user picks invoices and allocates cash dollars across them. amountAvailable tracked how much was left to allocate.",
+            "instruction": "Apply $50 of the $80 cash to the $67.20 invoice.\n\nAfter this step:\n• Cash.available drops from $80 → $30\n• Invoice balance drops from $67.20 → $17.20\n• Ledger value_available updates to -$30 (tracks unapplied)\n• Pending application record created (purpose cash-application)",
             "expected_cash": {
               "amount": 80.0,
               "change": 20.0,
@@ -103390,7 +103386,7 @@
             },
             "expected_invoice": {
               "total": 67.2,
-              "status": "partially_paid",
+              "status": "partially-paid",
               "received": 50.0,
               "balance_due": 17.2
             }
@@ -103436,7 +103432,7 @@
             "action": "apply_cash_to_invoice",
             "amount": 17.2,
             "explanation": "Invoice is fully paid. The $12.80 remaining on the cash is unapplied.\n\nThis is common in commerce: customer overpays, or pays a round number. The excess stays on account as available_cash_entries. It can be:\n• Applied to the next invoice\n• Refunded\n• Left on account as a credit\n\nWC2 tracked this with balanceAvailableCashEntries on Customer. WC3 tracks it with Cash.available and org.financial.available_cash_entries.",
-            "instruction": "Apply $17.20 more of the cash to the invoice.\n\nAfter this step:\n• Cash.available: $30 → $12.80\n• Invoice balance: $17.20 → $0\n• Invoice status: \"partially_paid\" → \"paid\"\n• $12.80 remains unapplied on account",
+            "instruction": "Apply $17.20 more of the cash to the invoice.\n\nAfter this step:\n• Cash.available: $30 → $12.80\n• Invoice balance: $17.20 → $0\n• Invoice status: \"partially-paid\" → \"paid\"\n• $12.80 remains unapplied on account",
             "expected_cash": {
               "amount": 80.0,
               "available": 12.8
@@ -104505,7 +104501,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -105235,7 +105231,7 @@
         "selectlists": {
           "purpose": [
             {
-              "value": "user_defined",
+              "value": "user-defined",
               "label": "User defined"
             }
           ],
@@ -107409,7 +107405,7 @@
           "purpose": [
             {
               "label": "User defined",
-              "value": "user_defined"
+              "value": "user-defined"
             }
           ]
         },
@@ -108247,7 +108243,7 @@
           },
           "metadata__source": {
             "field": "metadata__source",
-            "value": "question_for_bill",
+            "value": "question-for-bill",
             "lookup": "exact"
           }
         }
@@ -111856,12 +111852,12 @@
         "request_filters": {
           "status": {
             "field": "status",
-            "value": "needs_review",
+            "value": "needs-review",
             "lookup": "exact"
           },
           "config__purpose": {
             "field": "config__purpose",
-            "value": "support_qa",
+            "value": "support-qa",
             "lookup": "exact"
           }
         }
@@ -112007,7 +112003,7 @@
           },
           "config__purpose": {
             "field": "config__purpose",
-            "value": "support_qa",
+            "value": "support-qa",
             "lookup": "exact"
           }
         }
@@ -112141,7 +112137,7 @@
           },
           "config__purpose": {
             "field": "config__purpose",
-            "value": "support_qa",
+            "value": "support-qa",
             "lookup": "exact"
           }
         }
@@ -112943,7 +112939,7 @@
       "target_model": "invoice",
       "record_id": "",
       "output_type": "print",
-      "category": "customer_facing",
+      "category": "customer-facing",
       "role_required": "",
       "sort_order": 20,
       "explanation": "Print document template — Credit Memo. Minimum viable print definition. Config holds template structure, field mappings, and layout for PDF/print output. Used by the print pipeline to generate formatted documents.",
@@ -113078,7 +113074,7 @@
           ]
         },
         "filter": {
-          "invoice_type": "credit_note"
+          "invoice_type": "credit-note"
         },
         "sections": {
           "lines": {
@@ -113247,7 +113243,7 @@
           "0a8353cf-1ff7-43cf-913f-718e981ae454",
           "code",
           "credit",
-          "customer_facing",
+          "customer-facing",
           "dev-408",
           "document",
           "invoice",
@@ -113276,7 +113272,7 @@
       "target_model": "invoice",
       "record_id": "",
       "output_type": "print",
-      "category": "customer_facing",
+      "category": "customer-facing",
       "role_required": "",
       "sort_order": 10,
       "explanation": "Print document template — Invoice. Minimum viable print definition. Config holds template structure, field mappings, and layout for PDF/print output. Used by the print pipeline to generate formatted documents.",
@@ -113651,9 +113647,10 @@
         "parents": [],
         "keywords": [
           "07971b1b-05db-4610-9062-346a18f445ac",
+          "cash",
           "config",
           "customer",
-          "customer_facing",
+          "customer-facing",
           "definition",
           "document",
           "documents",
@@ -113670,7 +113667,6 @@
           "mvp",
           "mvp-invoice",
           "output",
-          "cash",
           "pdf/print",
           "pipeline",
           "plain",
@@ -115162,7 +115158,7 @@
       "target_model": "order",
       "record_id": "",
       "output_type": "print",
-      "category": "customer_facing",
+      "category": "customer-facing",
       "role_required": "",
       "sort_order": 10,
       "explanation": "Print document template — Order Confirmation. Minimum viable print definition. Config holds template structure, field mappings, and layout for PDF/print output. Used by the print pipeline to generate formatted documents.",
@@ -115522,7 +115518,7 @@
           "110fb8dd-8605-4577-bf8c-0803289911f9",
           "confirmation",
           "customer",
-          "customer_facing",
+          "customer-facing",
           "delivery",
           "dev-411",
           "items",
@@ -116988,7 +116984,7 @@
       "target_model": "cash",
       "record_id": "",
       "output_type": "print",
-      "category": "customer_facing",
+      "category": "customer-facing",
       "role_required": "",
       "sort_order": 10,
       "explanation": "Print document template — Payment Receipt. Minimum viable print definition. Config holds template structure, field mappings, and layout for PDF/print output. Used by the print pipeline to generate formatted documents.",
@@ -117243,11 +117239,11 @@
         "parents": [],
         "keywords": [
           "22bbc2df-19f3-4c51-b2bc-b62b46b774b1",
+          "cash",
           "customer",
-          "customer_facing",
+          "customer-facing",
           "dev-419",
           "mvp",
-          "cash",
           "print",
           "proof",
           "receipt"
@@ -117513,7 +117509,7 @@
       "target_model": "quote",
       "record_id": "",
       "output_type": "print",
-      "category": "customer_facing",
+      "category": "customer-facing",
       "role_required": "",
       "sort_order": 10,
       "explanation": "Print document template — Quote. Minimum viable print definition. Config holds template structure, field mappings, and layout for PDF/print output. Used by the print pipeline to generate formatted documents.",
@@ -117849,7 +117845,7 @@
           "00011c75-4e01-430c-befb-9475c3627579",
           "converted",
           "customer",
-          "customer_facing",
+          "customer-facing",
           "dev-416",
           "impact",
           "items",
@@ -118883,7 +118879,7 @@
       "target_model": "purchase",
       "record_id": "",
       "output_type": "print",
-      "category": "vendor_facing",
+      "category": "vendor-facing",
       "role_required": "",
       "sort_order": 10,
       "explanation": "Print document template — Purchase Order. Minimum viable print definition. Config holds template structure, field mappings, and layout for PDF/print output. Used by the print pipeline to generate formatted documents.",
@@ -119218,8 +119214,7 @@
           "print",
           "purchase",
           "quantities",
-          "vendor-facing",
-          "vendor_facing"
+          "vendor-facing"
         ],
         "categories": [],
         "depends_on": {},
@@ -121200,7 +121195,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -121305,7 +121300,7 @@
           "reminder",
           "text",
           "touch",
-          "touch_template",
+          "touch-template",
           "upcoming"
         ],
         "categories": [],
@@ -121326,7 +121321,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -121432,7 +121427,7 @@
           "plain",
           "print",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -121452,7 +121447,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -121557,7 +121552,7 @@
           "print",
           "text",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -121577,7 +121572,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -121683,7 +121678,7 @@
           "print",
           "request",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -121703,7 +121698,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -121809,7 +121804,7 @@
           "plain",
           "print",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -121829,7 +121824,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -121936,7 +121931,7 @@
           "plain",
           "print",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -121956,7 +121951,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122062,7 +122057,7 @@
           "print",
           "resolved",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -122082,7 +122077,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122187,7 +122182,7 @@
           "plain",
           "print",
           "touch",
-          "touch_template",
+          "touch-template",
           "upcoming"
         ],
         "categories": [],
@@ -122208,7 +122203,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122313,7 +122308,7 @@
           "route",
           "text",
           "touch",
-          "touch_template",
+          "touch-template",
           "way"
         ],
         "categories": [],
@@ -122334,7 +122329,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122440,7 +122435,7 @@
           "ready",
           "text",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -122460,7 +122455,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122557,15 +122552,15 @@
         "keywords": [
           "2917ebaa-02dd-4066-9204-db4eb66d4966",
           "active",
+          "cash",
           "dev-468",
           "email",
           "gentle",
-          "cash",
           "plain",
           "print",
           "reminder",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -122585,7 +122580,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122690,7 +122685,7 @@
           "quick",
           "text",
           "touch",
-          "touch_template",
+          "touch-template",
           "visit"
         ],
         "categories": [],
@@ -122711,7 +122706,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122816,7 +122811,7 @@
           "quote",
           "send",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -122836,7 +122831,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -122941,7 +122936,7 @@
           "running",
           "text",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -122961,7 +122956,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -123067,7 +123062,7 @@
           "scheduled",
           "service",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -123087,7 +123082,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -123194,7 +123189,7 @@
           "received",
           "thank",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -123214,7 +123209,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -123317,7 +123312,7 @@
           "text",
           "thank",
           "touch",
-          "touch_template"
+          "touch-template"
         ],
         "categories": [],
         "depends_on": {},
@@ -123337,7 +123332,7 @@
       "target_model": "touch",
       "record_id": "",
       "output_type": "print",
-      "category": "touch_template",
+      "category": "touch-template",
       "role_required": "",
       "sort_order": 0,
       "explanation": "",
@@ -123443,7 +123438,7 @@
           "receipt",
           "received",
           "touch",
-          "touch_template",
+          "touch-template",
           "warranty"
         ],
         "categories": [],

@@ -128,5 +128,5 @@ def _ask_admins(chosen: dict, before) -> None:
             status='open',
             priority=2,
             assigned_to=[{'id': admin.id}],
-            refs={'alice': {'source': 'system_admin', 'named': chosen}},
+            refs={'alice': {'source': ACTION_PURPOSE, 'named': chosen}},
         ).save()
