@@ -135,4 +135,13 @@ describe('A credit memo (Bill, 2026-12-20)', () => {
     await waitFor(() => expect(addCash).toHaveBeenCalledWith('invoice', 3, expect.objectContaining({ amount: -50 })));
     expect(screen.queryByText('Charge a card')).toBeNull();
   });
+
+  it('lists every payment, not the first page of them', async () => {
+    const some = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i, ida: String(from + i), method: 'check', available: -1 }));
+    vi.mocked(getRecords).mockResolvedValueOnce({ results: some(1, 1000), total: 1002 } as any)
+      .mockResolvedValueOnce({ results: some(1001, 2), total: 1002 } as any);
+    render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={-50} customerId={9} />);
+    await waitFor(() => expect(screen.getAllByText('Apply')).toHaveLength(1002));
+    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ offset: 1000 }));
+  }, 20000);
 });

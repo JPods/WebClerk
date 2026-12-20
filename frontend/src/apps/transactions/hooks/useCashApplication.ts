@@ -10,7 +10,8 @@
  */
 import { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { getRecords, manageAction, refusedFrom } from "@/api/wcapi";
+import { everyRecord } from "@/api/everyRecord";
+import { manageAction, refusedFrom } from "@/api/wcapi";
 import { showToast } from '../../../store/slices/toastSlice';
 
 export interface CashRecord {
@@ -86,39 +87,6 @@ export function useCashApplication() {
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * Get available cash for a customer (org)
-   * Filters to cash with amount > total applied
-   */
-  const getAvailableCashEntries = useCallback(async (orgId: string): Promise<CashRecord[]> => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      // Get all cash for this org
-      const result = await getRecords('cash', { 
-        org_id: orgId,
-        status: 'complete',
-        limit: 100 
-      });
-      
-      const cashEntries = result.results || [];
-      
-      // Filter to those with available amount
-      // Note: Backend should ideally handle this, but filter client-side for now
-      return cashEntries.filter((p: CashRecord) => {
-        return p.available > 0;
-      });
-    } catch (err: any) {
-      const msg = err?.message || 'Failed to fetch cash';
-      setError(msg);
-      dispatch(showToast({ message: msg, type: 'error' }));
-      return [];
-    } finally {
-      setLoading(false);
-    }
-  }, [dispatch]);
-
-  /**
    * Get unpaid invoices for a customer (org), or their credit memos not yet cleared
    */
   const getUnpaidInvoices = useCallback(async (orgId: string, creditMemos = false): Promise<InvoiceRecord[]> => {
@@ -128,14 +96,13 @@ export function useCashApplication() {
       
       // Invoice links its org as customer (org_id is not a field; wcapi drops unknown filters).
       // Money state is totals.cash_state, never status (status is workflow only).
-      const result = await getRecords('invoice', {
+      const invoices: InvoiceRecord[] = await everyRecord('invoice', {
         customer_id: orgId,
         totals__cash_state__in: [...(creditMemos ? UNREFUNDED_CASH_STATES : UNPAID_CASH_STATES)].join(','),
-        limit: 100,
-        ordering: 'dt_created'
+        ordering: 'dt_created,id',
       });
 
-      return (result.results || []).filter((inv: InvoiceRecord) => ((inv.totals?.balance ?? 0) < 0) === creditMemos);
+      return invoices.filter((inv) => ((inv.totals?.balance ?? 0) < 0) === creditMemos);
     } catch (err: any) {
       const msg = err?.message || 'Failed to fetch invoices';
       setError(msg);
@@ -205,7 +172,6 @@ export function useCashApplication() {
   return {
     loading,
     error,
-    getAvailableCashEntries,
     getUnpaidInvoices,
     applyCashToInvoice,
     calculateDaysPastDue,

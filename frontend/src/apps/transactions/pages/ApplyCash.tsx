@@ -24,7 +24,7 @@ import {
 import PageBreadcrumb from '@/components/common/PageBreadCrumb';
 import { formatDt } from '@/utils/fieldFormatters';
 import ComponentCard from '@/components/common/ComponentCard';
-import { getRecords, GetListPayload } from '@/api/wcapi';
+import { everyRecord } from '@/api/everyRecord';
 import { showToast } from '@/store/slices/toastSlice';
 import useCashApplication, {
   CashRecord,
@@ -37,7 +37,6 @@ import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbC
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
 
-type SearchPayload = Pick<GetListPayload, 'results'> & { items?: unknown[] };
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -108,18 +107,13 @@ const ApplyCash: React.FC = () => {
     try {
       const params: Record<string, unknown> = {
         status: 'complete',
-        limit: 200,
-        ordering: '-dt_created',
+        exclude__available: 0,
+        ordering: '-dt_created,-id',
       };
       if (filterDateFrom) params.dt_created__gte = filterDateFrom;
       if (filterDateTo) params.dt_created__lte = filterDateTo;
 
-      const result = (await getRecords('cash', params)) as SearchPayload;
-      const records: CashRecord[] = Array.isArray(result?.results)
-        ? result.results
-        : Array.isArray(result?.items)
-          ? (result.items as CashRecord[])
-          : [];
+      const records: CashRecord[] = await everyRecord('cash', params);
 
       // Money in (and its adjustments: a discount, a write-off), or out to a customer, with some left
       const unapplied = records.filter((p) => p.type === 'cash-in' ? p.available > 0.005 : !!p.customer && p.available < -0.005);

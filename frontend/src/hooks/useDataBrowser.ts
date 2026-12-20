@@ -26,6 +26,7 @@ import {
   deleteRecord,
   getAllWorkbenchFieldsSettings,
 } from '@/api/wcapi';
+import { readEveryPage } from '@/api/everyRecord';
 import type { PjpvFieldMeta } from '@/api/wcapi';
 import { useSchemaFormats, type SchemaFormatMap } from '@/hooks/useSchemaFormats';
 
@@ -287,26 +288,13 @@ export const PAGE_SIZE = 50;
 
 export interface ListQuery { model: string; isView: boolean; params: Record<string, unknown> }
 
-/** The most rows the server gives at once. */
-const READ_SIZE = 1000;
-
-/** Every record a list's query matches, not the page of them on screen. A short read is an error: a
- *  report must not leave records out unsaid. */
-export async function allListed({ model, isView, params }: ListQuery): Promise<any[]> {
-  const found = new Map<unknown, any>();
-  let total = 0;
-  for (let offset = 0; offset === 0 || offset < total; offset += READ_SIZE) {
-    const part = { ...params, limit: READ_SIZE, offset };
-    const reply = await (isView
-      ? getViewRows(Object.fromEntries(Object.entries(part).map(([k, v]) => [k, String(v)])))
-      : getRecords(model, part)) as { results?: any[]; total?: number };
-    const rows = reply?.results ?? [];
-    total = reply?.total ?? rows.length;
-    rows.forEach((r) => found.set(r.id ?? found.size, r));
-  }
-  if (found.size !== total) throw new Error(`read ${found.size} of the list's ${total} records; try again`);
-  return [...found.values()];
-}
+/** Every record a list's query matches, not the page of them on screen. */
+export const allListed = ({ model, isView, params }: ListQuery): Promise<any[]> => readEveryPage((page) => {
+  const part = { ...params, ...page };
+  return (isView
+    ? getViewRows(Object.fromEntries(Object.entries(part).map(([k, v]) => [k, String(v)])))
+    : getRecords(model, part)) as Promise<any>;
+});
 
 // ---------------------------------------------------------------------------
 // Hook

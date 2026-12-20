@@ -22,7 +22,8 @@ import type { LineCardSection } from '@/hooks/useDetailLayout';
 import type { TransactionLine } from '../../types/transactionTypes';
 import { formatCurrency } from '@/utils/stringUtils';
 import { useFormatting } from '@/context/FormattingContext';
-import { getRecords, refusedFrom } from '@/api/wcapi';
+import { everyRecord } from '@/api/everyRecord';
+import { refusedFrom } from '@/api/wcapi';
 import LineSerialsDialog, { isSerialDocument, itemIsSerialized, serialsNotYet, type LineSerialsResult } from './LineSerialsDialog';
 
 // ---------------------------------------------------------------------------
@@ -102,8 +103,8 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
   const [warehouses, setWarehouses] = useState<{ id: number; code: string; name: string }[]>([]);
   useEffect(() => {
     if (!isReceipt) return;
-    getRecords('warehouse', { is_active: true, limit: 200 })
-      .then((res: any) => setWarehouses(res?.results ?? []))
+    everyRecord('warehouse', { is_active: true })
+      .then(setWarehouses)
       .catch((err) => dispatch(showToast({ message: `Could not read the warehouses: ${refusedFrom(err).message}`, type: 'error' })));
   }, [isReceipt, dispatch]);
   const sayRefused = useCallback((message: string) => { dispatch(showToast({ message, type: 'info', duration: 8000 })); }, [dispatch]);

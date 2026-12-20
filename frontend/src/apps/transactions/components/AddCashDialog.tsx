@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import AddRelatedDialog, { RelatedField, RelatedValues } from '@/apps/common/components/dialogs/AddRelatedDialog';
-import { getRecords } from '@/api/wcapi';
+import { everyRecord } from '@/api/everyRecord';
 import { addCash, applyBalance } from '../models/cash/services/cashApi';
 import SpreedlyCardForm from './SpreedlyCardForm';
 import { useAppSelector } from '@/store/hooks';
@@ -80,8 +80,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
     const ask = model === 'invoice' && customerId ? { customer_id: customerId, ...(isCredit ? { available__lt: 0 } : { available__gt: 0 }) }
       : model === 'receipt' && vendorId ? { vendor_id: vendorId, available__lt: 0 } : null;
     if (!ask) { setAvailable([]); return; }
-    const res = await getRecords('cash', { ...ask, limit: 50 });
-    setAvailable((res?.results || []).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
+    setAvailable((await everyRecord('cash', ask)).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
   }, [model, customerId, vendorId, isCredit]);
 
   useEffect(() => { if (isOpen) loadAvailable(); }, [isOpen, loadAvailable]);
