@@ -30,7 +30,7 @@ def one_purpose(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '__latest__'),
+        ('core', '0091_action_project_lookup'),
         ('products', '0030_serial_site_geo_access_leaves'),
         ('transactions', '0064_time_sheet_and_entry'),
     ]
