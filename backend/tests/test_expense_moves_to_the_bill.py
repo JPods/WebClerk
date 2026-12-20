@@ -6,7 +6,6 @@ from decimal import Decimal
 import pytest
 from django.db import transaction
 from django.db.models import Sum
-from django.utils import timezone
 
 from apps.accounts.models import GlJournal, Ledger
 from apps.accounts.services.chart import role_account
@@ -16,7 +15,6 @@ from apps.ai_assistant.services.watch_accounting import check_expense_for_a_bill
 from apps.core.models import Pending
 from apps.core.services.door import Actor, Refused
 from apps.core.services.verbs import run_command
-from apps.docs.models import Document
 from apps.orgs.models import Vendor
 from apps.transactions.models import Cash, Purchase, PurchaseLine, Receipt, ReceiptLine
 from apps.transactions.services.cash.cash_door import CashDoorError, reverse_application
@@ -283,20 +281,19 @@ def test_every_way_in(vendor, ap):
         assert _gl(cash)[ap] == 100.0
 
 
-def test_a_closed_month_dates_the_entry_in_the_next_open_month(vendor):
+def test_a_closed_period_dates_the_entry_in_the_next(vendor):
     """Bill, 2026-12-20, Q426: the entry goes to the next period; nothing is refused."""
-    from apps.accounts.services.period_close import _period_range_ms
+    from apps.accounts.services.period_close import close_period, closed_through
+    from apps.transactions.services.time_sheet import company_day
     cash, receipt = _expense(vendor), _receipt(vendor)
-    today = timezone.now()
-    Document.objects.create(name='EOM Close', target_model='eom_close', config={'period': f'{today:%Y-%m}'})
-    following = _period_range_ms(today.year, today.month)[1]
+    close_period(company_day(cash.dt_created).isoformat(), proceed=True)
     pending = apply_cash_to_receipt(cash.pk, receipt.pk, 100)['pending_id']
     unapply_cash_application(pending, 'wrong bill')
     moved = GlJournal.objects.filter(source_model='cash', source_id=cash.pk).exclude(event_id='')
-    assert list(moved.values_list('dt_document', flat=True)) == [following] * 4
+    assert list(moved.values_list('dt_document', flat=True)) == [closed_through() + 1] * 4
     cash.refresh_from_db()
     said = [e['mgs'] for e in cash.comments['process'] if e.get('source') == 'period-close']
-    assert len(said) == 2 and all(f'{today:%B %Y}, where it belongs, is closed' in text for text in said)
+    assert len(said) == 2 and all('where it belongs, is in a closed period' in text for text in said)
 
 
 def test_no_payable_account_refuses_and_changes_nothing(vendor, monkeypatch):

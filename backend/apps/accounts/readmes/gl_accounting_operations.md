@@ -38,7 +38,7 @@ GlJournal
   ├── division             → department/division code
   ├── batch_id             → groups lines into one posting batch
   ├── dt_document          → the period the row reports in: the document's dt_created, or the first
-  │                          moment of the next open month when that month is closed
+  │                          moment after the last close when that is closed
   ├── dt_journaled         → when the row was posted (a row is posted when it is written)
   └── note                 → description
 ```
@@ -127,28 +127,49 @@ The reports and the statement are live queries — no batch calculation needed.
 
 ---
 
-## EOM Close
+## Closing the books
 
-`POST /wcapi/_manage/` with `run_eom_close` `{period_year, period_month, proceed}` (admin, accounting).
-No screen calls it yet. All of it stands or none of it: a step that fails is an error and nothing is closed.
+Screen: **Close the books** (`/period-close`, in the sidebar's dashboards and on the Journalize report).
+API: `POST /wcapi/_manage/` with `get_period_status` `{end_date}`, `close_period` `{end_date, proceed}`,
+`reopen_period` `{reason}`. Employees may read; accounting, admin and superuser close and reopen.
 
-0. **Unapplied cash is a warning, not a barrier** (Bill, 2026-12-20, Q426). Cash made by the end of the
-   month with money left to apply answers 409 `unapplied_cash`, listed for receivables and payables by
-   customer or vendor, and nothing has run. Send `"proceed": true` to close. `get_eom_status` shows the
-   same list at any time. Money paid out is negative. An expense is on nobody's account, so it is not listed.
-1. Aging as of the last day, customers and vendors. It is kept on the close record; an org's own aging
-   stays live. Money applied before the close runs counts as applied.
-2. GL balance (debits = credits) of the rows dated in the month (`dt_document`)
-3. Period summary: the invoices, purchases and cash made in the month (`dt_created`)
-4. `metadata.eom.period_locked` on the journalized documents whose GL rows are dated in the month
-5. The close record: a Document (`target_model` `eom_close`) holding all of the above
+**A close has an end date, and the books are closed through it.** The next period begins the moment after.
+A week, a month or several closes in a month are the same thing. `period_close.closed_through()` is the
+one answer to what is closed.
 
-**A closed month takes no new GL row.** Any entry that belongs in one (a late posting, a reversal, the move
-an application needs) is dated at the first moment of the next open month. `period_close.open_date` decides,
-and `GlJournal.save` asks it for every new row. The record's `comments.process` says which month the entry
-went to and why. Closing a month again writes a new close record; the last one counts.
+- **The day** is the company's (`regional.timezone`), from its midnight to the next, stored as UTC epoch ms.
+  The record keeps the moments, so a later change of time zone moves no period.
+- **The date** may be today or any day after the last close, not a future one. `accounting.period` in the
+  company profile, `{"length": "month"}` or `{"length": "week", "week_ends": "sunday"}`, only suggests it.
+- **Closing the last period again** makes a new record that stands; the one before is kept as `superseded`.
+- **Reopening** takes back the last close. Reopen again to go further back.
 
-`reopen_period()` takes the marks off and opens the month. Entries already dated later stay where they are.
+What a close does. All of it stands or none of it: a step that fails is an error and nothing is closed.
+
+1. GL balance of the rows dated in the period (`dt_document`). Debits that do not equal credits refuse the
+   close (`gl_out_of_balance`) and the entries are named: the correction belongs in this period.
+2. Warnings, never barriers: cash with money left to apply, for receivables and payables, and documents not
+   journalized, which will post to the next period. They answer 409 `confirm_close` until `"proceed": true`.
+   Money paid out is negative. An expense is on nobody's account, so it is not listed.
+3. Summary: the invoices, purchases and cash made in the period (`dt_created`), and refunds by count and
+   amount, those against a credit memo apart from those with nothing returned
+4. Aging at the end date, kept on the close record; an org's own aging stays live. Money applied before the
+   close runs counts as applied.
+5. `metadata.period_close.end_date` on the journalized documents whose GL rows are in the period
+6. The close record: a Document (`target_model` `period_close`) holding all of the above
+
+**A closed period takes no new GL row.** Any entry that belongs in one (a late posting, a reversal, the move
+an application needs) is dated at the first moment after the last close. `period_close.open_date` decides, and
+`GlJournal.save` asks it for every new row. The record's `comments.process` says which day and why.
+
+"Send period to accounting" still exports a calendar month in UTC (`gl_journal_bundle`), not a close.
+
+## Refunds to a customer
+
+| Cash category | Use it when | Posts |
+|---|---|---|
+| Refund against a credit memo (`refund`) | there is a credit memo: goods came back, or a price was corrected | debit receivables, credit cash; it waits for its credit memo |
+| Refund, nothing returned (`refund-expense`) | nothing comes back and there is no credit memo | debit 6570-refunds_nothing_returned, credit cash; no balance or stock moves |
 
 ---
 

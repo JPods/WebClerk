@@ -85,6 +85,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   "flight-sim": Plane,
   defaults: SlidersHorizontal,
   journalize: ScrollText,
+  "period-close": CalendarRange,
   databrowser: Database,
   json: Braces,
   "parade-print": FileText,
@@ -120,6 +121,7 @@ const ROUTE_MAP: Record<string, string> = {
   "flight-sim": "/flight-simulator",
   defaults: "/defaults",
   journalize: "/journalize/invoice",
+  "period-close": PageRoutes.periodClose,
   databrowser: "/databrowser",
   json: "/json-tree",
   adjust: "/inventory-adjust",
@@ -153,6 +155,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   "flight-sim": "Flight Sim",
   defaults: "Defaults",
   journalize: "Journalize",
+  "period-close": "Close the books",
   workorder: "Work Order",
   gantt: "Gantt",
   timesheet: "My Week",
@@ -214,7 +217,7 @@ const AppSidebar: React.FC = () => {
   // Every other model the server has is offered after those (Bill, 2026-12-14: "Still need to
   // show all models"): the server's list is the truth, this list is only the order of the first few.
   const [serverModels, setServerModels] = useState<string[]>([]);
-  const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'timesheet', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize'];
+  const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'timesheet', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize', 'period-close'];
   const pickerModels = useMemo(() => modelsToOffer(ALL_MODELS, serverModels, ALL_DASHBOARDS), [serverModels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [editingSection, setEditingSection] = useState<'models' | 'dashboards' | null>(null);

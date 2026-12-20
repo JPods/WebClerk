@@ -16,7 +16,7 @@
  * posts no GL entry (a zero cash, a workorder whose work carried no value) is ready and noted.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { manageAction } from '@/api/wcapi';
 import RecordLink from '@/components/common/RecordLink';
 import { formatCurrency } from '@/utils/stringUtils';
@@ -86,6 +86,7 @@ const EntryLines: React.FC<{ preview: Preview }> = ({ preview }) => (
 
 const JournalizeReport: React.FC = () => {
   const { model = '' } = useParams<{ model: string }>();
+  const navigate = useNavigate();
   const known = (POSTING_MODELS as readonly string[]).includes(model);
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState('');
@@ -166,6 +167,7 @@ const JournalizeReport: React.FC = () => {
                   title="The month's posted GL, by its documents' period, as a file for the accountant">
             Send period to accounting
           </button>
+          <button className="fs-btn" onClick={() => navigate('/period-close')}>Close the books</button>
         </span>
       </div>
       {sending && <SendPeriodToAccounting />}

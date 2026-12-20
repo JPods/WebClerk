@@ -4033,7 +4033,11 @@
           "export_format": "csv",
           "default_division": "",
           "fiscal_year_end_day": 31,
-          "fiscal_year_end_month": 12
+          "fiscal_year_end_month": 12,
+          "period": {
+            "length": "month",
+            "week_ends": "sunday"
+          }
         },
         "commission": {
           "note": "Commission GL account resolution chain: (1) invoice.commission.gl.expense/payable — set per transaction, (2) rep.gl_accounts.commission_expense/payable — set per rep, (3) this setting gl_accounts.expense/payable — system default, (4) gl_account_defaults.commission_expense/payable — chart of accounts default, (5) hardcoded 6100-commission_expense / 2210-commissions_payable. First non-empty value wins.",
@@ -17572,8 +17576,12 @@
                 "value": "prepayment"
               },
               {
-                "label": "Refund",
+                "label": "Refund against a credit memo",
                 "value": "refund"
+              },
+              {
+                "label": "Refund, nothing returned",
+                "value": "refund-expense"
               },
               {
                 "label": "Credit Memo",
@@ -17882,9 +17890,15 @@
               "expense": false
             },
             {
-              "label": "Refund",
+              "label": "Refund against a credit memo",
               "value": "refund",
               "expense": false
+            },
+            {
+              "label": "Refund, nothing returned",
+              "value": "refund-expense",
+              "expense": true,
+              "gl_account": "6570-refunds_nothing_returned"
             },
             {
               "label": "Credit Memo",

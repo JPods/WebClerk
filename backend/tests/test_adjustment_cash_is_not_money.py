@@ -63,10 +63,9 @@ def test_the_commerce_dashboard_counts_money_only():
 
 def test_period_close_leaves_adjustments_out_of_cash_received():
     _money_and_adjustments()
-    from datetime import datetime, timezone
-    from apps.accounts.services.period_close import _generate_period_summary
-    today = datetime.now(timezone.utc)
-    summary = _generate_period_summary(today.year, today.month)
+    import time
+    from apps.accounts.services.period_close import period_summary
+    summary = period_summary({'dt_start': 0, 'dt_through': int(time.time() * 1000)})
     assert summary['total_cash_entries'] == 130.0 - 10.0        # money in, less the adjustments (Bill, 2026-09-26)
     assert summary['adjustments'] == {m: 2.0 for m in ADJUSTMENT_METHODS}
 

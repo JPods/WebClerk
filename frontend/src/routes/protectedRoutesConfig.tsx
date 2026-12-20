@@ -26,6 +26,7 @@ const DefaultsConsole = React.lazy(() => import("../pages/admin/DefaultsConsole"
 const ConnectionConsole = React.lazy(() => import("../pages/admin/ConnectionConsole"));
 const HeldDocuments = React.lazy(() => import("../pages/admin/HeldDocuments"));
 const JournalizeReport = React.lazy(() => import("../pages/admin/JournalizeReport"));
+const PeriodClose = React.lazy(() => import("../pages/admin/PeriodClose"));
 const InventoryAdjust = React.lazy(() => import("../apps/products/pages/InventoryAdjust"));
 const CycleCountMobile = React.lazy(() => import("../apps/products/pages/CycleCountMobile"));
 const CustomPageLoader = React.lazy(() => import("./CustomPageLoader"));
@@ -173,6 +174,7 @@ export const protectedRoutesConfig = [
   { path: "/connection-console", element: <S><ConnectionConsole /></S> },
   { path: "/held-documents", element: <S><HeldDocuments /></S> },
   { path: PageRoutes.journalize, element: <S><JournalizeReport /></S> },
+  { path: PageRoutes.periodClose, element: <S><PeriodClose /></S> },
   { path: PageRoutes.modelWorkbench, element: <AllModelsWorkbench /> },
   { path: PageRoutes.whitelist, element: <WhitelistTester /> },
   { path: PageRoutes.paradePrint, element: <ParadePrint /> },

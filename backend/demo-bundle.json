@@ -4021,7 +4021,11 @@
           "export_format": "csv",
           "default_division": "",
           "fiscal_year_end_day": 31,
-          "fiscal_year_end_month": 12
+          "fiscal_year_end_month": 12,
+          "period": {
+            "length": "month",
+            "week_ends": "sunday"
+          }
         },
         "commission": {
           "note": "Commission GL account resolution chain: (1) invoice.commission.gl.expense/payable — set per transaction, (2) rep.gl_accounts.commission_expense/payable — set per rep, (3) this setting gl_accounts.expense/payable — system default, (4) gl_account_defaults.commission_expense/payable — chart of accounts default, (5) hardcoded 6100-commission_expense / 2210-commissions_payable. First non-empty value wins.",
@@ -17457,8 +17461,12 @@
                 "value": "prepayment"
               },
               {
-                "label": "Refund",
+                "label": "Refund against a credit memo",
                 "value": "refund"
+              },
+              {
+                "label": "Refund, nothing returned",
+                "value": "refund-expense"
               },
               {
                 "label": "Credit Memo",
@@ -17775,9 +17783,15 @@
               "expense": false
             },
             {
-              "label": "Refund",
+              "label": "Refund against a credit memo",
               "value": "refund",
               "expense": false
+            },
+            {
+              "label": "Refund, nothing returned",
+              "value": "refund-expense",
+              "expense": true,
+              "gl_account": "6570-refunds_nothing_returned"
             },
             {
               "label": "Credit Memo",
@@ -158928,6 +158942,151 @@
         "type_id": null,
         "account_credit": "2230-small_stings_payable",
         "account_debit": "6550-small_sting_expense",
+        "used_for": "expense",
+        "division": 0
+      },
+      {
+        "id": 61,
+        "uuid": "5d1f0c52-6a0e-4c0b-9b0e-6570a2d17e61",
+        "ida": "6570-refunds_nothing_returned",
+        "dt_created": 0,
+        "dt_modified": 0,
+        "version": 1,
+        "is_active": true,
+        "security_level": 0,
+        "dt_approved": 0,
+        "times_used": 0,
+        "dt_last_used": 0,
+        "purpose": null,
+        "status": "",
+        "config": {},
+        "is_deleted": false,
+        "is_archived": false,
+        "metadata": {
+          "flow": {},
+          "temp": [],
+          "flags": {
+            "schema_rev": 1,
+            "keywords_pending": false
+          },
+          "access": {
+            "edit": [],
+            "view": []
+          },
+          "health": {
+            "rating": 0,
+            "accuracy": 0,
+            "freshness": 0,
+            "consistency": 0,
+            "completeness": 0
+          },
+          "images": {
+            "hr": false,
+            "md": false,
+            "tn": false,
+            "source": "",
+            "gallery": [],
+            "primary": "",
+            "thumbnail": ""
+          },
+          "source": {},
+          "history": {
+            "synced": {
+              "dt": 0,
+              "contact_id": 0
+            },
+            "created": {
+              "dt": 1773544867096,
+              "contact_id": 0
+            },
+            "accessed": {
+              "dt": 1773544867096,
+              "contact_id": 0
+            },
+            "modified": {
+              "dt": 1789579248545,
+              "contact_id": 0
+            },
+            "verified": {
+              "dt": 0,
+              "contact_id": 0
+            }
+          },
+          "publish": "",
+          "version": "1.0",
+          "erosions": [],
+          "priority": "",
+          "security": "",
+          "documents": [],
+          "resources": {
+            "required": {},
+            "allocated": {}
+          },
+          "versioning": {
+            "changed_fields": [],
+            "keywords_dt_refreshed": 0
+          },
+          "audit_trail": [],
+          "explanation": "",
+          "import_data": null,
+          "userdefined": {},
+          "small_stings": []
+        },
+        "refs": {
+          "tags": [],
+          "links": {
+            "item": [],
+            "contact": []
+          },
+          "source": null,
+          "parents": [],
+          "keywords": [
+            "5d1f0c52-6a0e-4c0b-9b0e-6570a2d17e61",
+            "6570-refunds_nothing_returned",
+            "6570refundsnothingreturned",
+            "expense",
+            "refunds",
+            "returned"
+          ],
+          "categories": [],
+          "depends_on": {},
+          "related_ids": []
+        },
+        "prefs": {
+          "tags": [],
+          "pinned": false,
+          "search": [],
+          "userdefined": {}
+        },
+        "actions": {},
+        "comments": {
+          "notes": [],
+          "public": "",
+          "general": {
+            "public": [],
+            "foreign": [],
+            "process": []
+          },
+          "partner": "",
+          "process": [
+            {
+              "by": "seed_gl_accounts",
+              "dt": "2026-10-22T00:00:00Z",
+              "text": "Money paid back to a customer when nothing comes back and there is no credit memo: a check written as goodwill or to settle a complaint. Cash with the category 'Refund, nothing returned' debits it. Goods that do come back go on a credit memo (4910-sales_returns). Its own account so the count and amount of refunds are seen; your accountant may take it off sales.",
+              "kind": "account_use",
+              "capacity": "ops",
+              "replaces": null
+            }
+          ],
+          "records": {}
+        },
+        "health_rating": 50,
+        "name": "Refunds, Nothing Returned",
+        "type": "expense",
+        "category": "operating-expenses",
+        "type_id": null,
+        "account_credit": "1000-cash",
+        "account_debit": "6570-refunds_nothing_returned",
         "used_for": "expense",
         "division": 0
       }

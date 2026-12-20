@@ -13,6 +13,12 @@ def _ms(year, month, day):
     return int(datetime.datetime(year, month, day, 12, tzinfo=datetime.timezone.utc).timestamp() * 1000)
 
 
+def _debits(year, month):
+    from apps.accounts.services.period_close import gl_balance
+    start = int(datetime.datetime(year, month, 1, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+    return gl_balance({'dt_start': start, 'dt_through': start + 30 * 86_400_000})['total_debits']
+
+
 def _posted_invoice(created_ms):
     from apps.accounts.services.journalize import journalize_invoice
     from apps.orgs.models import Customer
@@ -29,7 +35,6 @@ def _posted_invoice(created_ms):
 
 def test_a_row_reports_in_its_documents_month_whenever_it_was_posted(chart_of_accounts):
     from apps.accounts.models import GlJournal
-    from apps.accounts.services.period_close import _verify_gl_balance
     september = _ms(2026, 9, 15)
     inv = _posted_invoice(september)
 
@@ -37,10 +42,10 @@ def test_a_row_reports_in_its_documents_month_whenever_it_was_posted(chart_of_ac
     assert all(r.dt_document == september for r in rows)
     assert all(r.dt_journaled > september for r in rows), 'posted now, not in September'
 
-    assert _verify_gl_balance(2026, 9)['total_debits'] == 50.0
+    assert _debits(2026, 9) == 50.0
     posted = datetime.datetime.fromtimestamp(rows[0].dt_journaled / 1000, datetime.timezone.utc)
     if (posted.year, posted.month) != (2026, 9):
-        assert _verify_gl_balance(posted.year, posted.month)['total_debits'] == 0
+        assert _debits(posted.year, posted.month) == 0
 
 
 def test_a_reversal_belongs_to_its_documents_month_and_a_row_with_no_document_to_its_posting(chart_of_accounts):

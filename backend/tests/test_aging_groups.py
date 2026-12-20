@@ -11,7 +11,7 @@ from apps.accounts.services.aged_payables import aged_payables_report
 from apps.accounts.services.aged_receivables import aged_receivables_report
 from apps.accounts.services.aging import age_group
 from apps.accounts.services.ledger_balance import calculate_aging_buckets, update_org_balances
-from apps.accounts.services.period_close import month_end_aging
+from apps.accounts.services.period_close import aging_at
 from apps.core.views.manage_view import _get_receivable_aging
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Cash
@@ -21,6 +21,7 @@ from tests.test_statement_prints import receivables_settings  # noqa: F401  (aut
 
 pytestmark = pytest.mark.django_db
 TODAY = datetime.date(2026, 12, 20)
+NOW = 4_102_444_800_000          # every document counts: these tests are about the groups
 GROUPS = {-31: 'future', -30: 'current', 0: 'current', 1: 'period_1', 30: 'period_1', 31: 'period_2',
           60: 'period_2', 61: 'period_3', 90: 'period_3', 91: 'period_3', None: 'current'}
 
@@ -62,7 +63,7 @@ def test_the_close_ages_by_the_same_groups_and_leaves_live_aging_alone(days, gro
     for source, org in (('AR', buyer), ('AP', seller)):
         org.refresh_from_db()
         live = org.financial
-        mine = _mine(month_end_aging(source, TODAY)['orgs'], org)
+        mine = _mine(aging_at(source, TODAY.isoformat(), NOW)['orgs'], org)
         assert {k: v for k, v in mine.items() if k in GROUPS.values() and v} == {group: 10.0} and mine['total'] == 10.0
         org.refresh_from_db()
         assert org.financial == live
@@ -74,7 +75,7 @@ def test_a_close_dated_today_ages_as_a_save_does():
         _row(buyer, days, value=str(100 + days))
     _row(buyer, None, '-40.00', model_name='cash')    # unapplied cash is shown apart
     update_org_balances(buyer)
-    saved, mine = _stored(buyer), _mine(month_end_aging('AR', datetime.date.today())['orgs'], buyer)
+    saved, mine = _stored(buyer), _mine(aging_at('AR', datetime.date.today().isoformat(), NOW)['orgs'], buyer)
     assert {k: mine[k] for k in ('future', 'period_1', 'period_2', 'period_3')} == {
         k: saved[k] for k in ('future', 'period_1', 'period_2', 'period_3')}
     assert (mine['current'] + mine['future'], mine['total']) == (saved['current'], saved['due'])
@@ -85,7 +86,7 @@ def test_a_customer_with_only_unapplied_cash_owes_nothing():
     Cash.objects.create(amount=Decimal('20.00'), customer_id=buyer.pk)
     assert _stored(buyer)['due'] == 0.0
     assert buyer.financial['customer']['deposits']['unapplied'] == 20.0
-    assert _mine(month_end_aging('AR', datetime.date.today())['orgs'], buyer) is None
+    assert _mine(aging_at('AR', datetime.date.today().isoformat(), NOW)['orgs'], buyer) is None
 
 
 def test_receivables_hold_no_payables_and_payables_no_receivables():

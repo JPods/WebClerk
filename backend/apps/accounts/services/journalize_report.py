@@ -58,7 +58,7 @@ def note(obj, model_key: str) -> str:
     return ''
 
 
-def _party(obj) -> str:
+def party_name(obj) -> str:
     for name in ('customer', 'vendor'):
         org = getattr(obj, name, None)
         if org is not None:
@@ -66,7 +66,7 @@ def _party(obj) -> str:
     return ''
 
 
-def _total(obj):
+def total_of(obj):
     if hasattr(obj, 'amount') and not hasattr(obj, 'totals'):
         return float(obj.amount or 0)
     total = (getattr(obj, 'totals', None) or {}).get('total')
@@ -78,6 +78,16 @@ def _total(obj):
 COMPLETES_NOTE = 'completes with no GL entry'
 
 
+def unposted_query(model_key: str, begin: Optional[int] = None, end: Optional[int] = None):
+    """The model's records not in the GL, oldest first, made between ``begin`` and ``end`` (inclusive)."""
+    qs = _model(model_key).objects.filter(dt_journaled=0, is_active=True)
+    if begin is not None:
+        qs = qs.filter(dt_created__gte=int(begin))
+    if end is not None:
+        qs = qs.filter(dt_created__lte=int(end))
+    return qs.order_by('dt_created', 'pk')
+
+
 def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
              end: Optional[int] = None) -> Dict[str, Any]:
     """The model's unposted records, oldest first, each ready (with its preview) or waiting (with
@@ -86,13 +96,7 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
     time (Bill, 2026-11-27: journalize at least weekly). They choose rows; they do not date the GL."""
     from apps.accounts.services.journalize import COMPLETES_STATUSES
     from apps.transactions.services.journal_preview import preview_for
-    Model = _model(model_key)
-    qs = Model.objects.filter(dt_journaled=0, is_active=True)
-    if begin is not None:
-        qs = qs.filter(dt_created__gte=int(begin))
-    if end is not None:
-        qs = qs.filter(dt_created__lte=int(end))
-    qs = qs.order_by('dt_created', 'pk')
+    qs = unposted_query(model_key, begin, end)
     rows: List[Dict[str, Any]] = []
     for obj in qs[:limit]:
         why, preview, completes = waiting(obj, model_key), None, False
@@ -102,8 +106,8 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
                 completes = preview['note'] in COMPLETES_STATUSES
                 why = '' if completes else (preview['note'] or 'Nothing to post.')
         row_note = COMPLETES_NOTE if completes else (note(obj, model_key) if not why else '')
-        row = {'id': obj.pk, 'ida': obj.ida, 'status': obj.status or '', 'party': _party(obj),
-               'total': _total(obj), 'dt_created': obj.dt_created, 'waiting': why,
+        row = {'id': obj.pk, 'ida': obj.ida, 'status': obj.status or '', 'party': party_name(obj),
+               'total': total_of(obj), 'dt_created': obj.dt_created, 'waiting': why,
                'note': row_note, 'preview': preview if not why else None}
         if not why and preview and preview.get('unallocated'):
             # Charges no line carries: the person ticks post_unallocated for this row, or it is

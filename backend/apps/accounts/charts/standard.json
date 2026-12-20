@@ -412,6 +412,14 @@
       "summary": "Freight, duty, handling or VAT on a receipt that no line carried when the receipt was journalized. The person confirmed the posting; each row names its receipt and the kind of charge. Review it weekly: move an amount into inventory by revaluing the layer, or leave it as the period's expense. Role: unallocated_receipt."
     },
     {
+      "ida": "6570-refunds_nothing_returned",
+      "name": "Refunds, Nothing Returned",
+      "type": "expense",
+      "category": "operating-expenses",
+      "used_for": "expense",
+      "summary": "Money paid back to a customer when nothing comes back and there is no credit memo: a check written as goodwill or to settle a complaint. Cash with the category 'Refund, nothing returned' debits it. Goods that do come back go on a credit memo (4910-sales_returns). Its own account so the count and amount of refunds are seen; your accountant may take it off sales."
+    },
+    {
       "ida": "6600-marketing",
       "name": "Marketing & Advertising",
       "type": "expense",

@@ -1635,8 +1635,8 @@ def get_week_to_accounting_scenario() -> Dict[str, Any]:
                 'row\'s answer.\n\n'
                 'A GL row carries two dates (Bill, 2026-11-27). dt_document is its period: the date of the '
                 'document it came from, so a month\'s rows are the month\'s business wherever you post them. '
-                'A month that is closed takes no new row: an entry that belongs there is dated in the next open '
-                'month, and its record says so. dt_journaled is when it was posted. Posting next Tuesday does not move last week\'s sales '
+                'A closed period takes no new row: an entry that belongs there is dated the first day of the next '
+                'period, and its record says so. dt_journaled is when it was posted. Posting next Tuesday does not move last week\'s sales '
                 'into this week.\n\n'
                 'The invoice is now journalized: its lines and figures are locked. Its status still answers '
                 'to you and to payment: paid in full reads paid.'
@@ -1711,8 +1711,8 @@ def get_week_to_accounting_scenario() -> Dict[str, Any]:
             },
             'explanation': (
                 'Accounting reads the GL by period. A row\'s period is its document\'s date (dt_document), '
-                'not the day it posted. So a week posted late still lands in its own week while its month is open, and a month '
-                'closes on the month\'s business.\n\n'
+                'not the day it posted. So a week posted late still lands in its own week while that week is open, and a period '
+                'closes on its own business.\n\n'
                 'The file is the month as the books hold it, by period, every row naming its source '
                 'document and its run. Only accounting, an admin or a superuser can send it.'
             ),

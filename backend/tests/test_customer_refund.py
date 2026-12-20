@@ -248,11 +248,12 @@ def test_money_back_on_an_invoice_reopens_it(customer, ar):
 
 
 def test_the_category_list_says_what_is_no_expense(customer, ar):
-    """The mark is on the list in its Setting (transactions 0070); the company can put it on its own."""
+    """The mark is on the list in its Setting (transactions 0070); the company can put it on its own.
+    Only a refund with nothing returned ships as an expense (0071)."""
     setting = Setting.objects.get(purpose='wc:model', parent_model='cash')
     before = setting.config
     marked = {e['value']: e.get('expense') for e in before['selectlists']['category']}
-    assert marked and set(marked.values()) == {False}
+    assert marked.pop('refund-expense') is True and marked and set(marked.values()) == {False}
     own = [*before['selectlists']['category'], {'label': 'Travel', 'value': 'Travel'},
            {'label': 'Goodwill', 'value': 'Goodwill', 'expense': False}]
     Setting.objects.filter(pk=setting.pk).update(config={**before, 'selectlists': {**before['selectlists'], 'category': own}})

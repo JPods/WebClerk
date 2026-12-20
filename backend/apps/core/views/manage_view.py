@@ -36,10 +36,10 @@ Actions:
     confirm_pack                   — record packed lines with tracking/carrier/weight
     ship_order                     — complete shipment via conversion chain (order -> invoice)
     get_shipment_status            — what has shipped vs pending for an order
-  EOM (End of Month) Close:
-    run_eom_close                  — warn of unapplied cash (409 until "proceed": true), then aging, GL verify, summary, lock period
-    get_eom_status                 — check if period is closed, what is pending, the unapplied cash
-    reopen_period                  — unlock a closed period (requires reason + contact)
+  Closing the books (accounts/services/period_close.py):
+    close_period                   — close through end_date (YYYY-MM-DD); 409 confirm_close with what to know until "proceed": true
+    get_period_status              — what closing through end_date would cover (default: the suggested day), and the closes so far
+    reopen_period                  — take back the last close (reason)
   Letter / Email Template (Mail Merge):
     merge_template                 — merge a Document template with a record
     preview_merge                  — preview merge without sending
@@ -886,10 +886,10 @@ _ACTION_DISPATCH = {
     "track_shipment": lambda p: _carrier_action('track', p),
     "validate_ship_address": lambda p: _carrier_action('validate_address', p),
     "cancel_carrier_shipment": lambda p: _carrier_action('cancel_shipment', p),
-    # ── EOM (End of Month) Close ──
-    "run_eom_close": lambda p: __import__('apps.accounts.services.period_close', fromlist=['run_eom_close']).run_eom_close(p['period_year'], p['period_month'], p.get('contact_id'), p.get('proceed') is True),
-    "get_eom_status": lambda p: __import__('apps.accounts.services.period_close', fromlist=['get_eom_status']).get_eom_status(p['period_year'], p['period_month']),
-    "reopen_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['reopen_period']).reopen_period(p['period_year'], p['period_month'], p['contact_id'], p['reason']),
+    # ── Closing the books ──
+    "close_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['close_period']).close_period(p['end_date'], p['_acted_by'], p.get('proceed') is True),
+    "get_period_status": lambda p: __import__('apps.accounts.services.period_close', fromlist=['get_period_status']).get_period_status(p.get('end_date')),
+    "reopen_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['reopen_period']).reopen_period(p.get('reason'), p['_acted_by']),
     # ── Letter / Email Template (Mail Merge) ──
     "merge_template": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['merge_template']).merge_template(p['template_id'], p['record_model'], p['record_id']),
     "preview_merge": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['preview_merge']).preview_merge(p['template_id'], p['record_model'], p['record_id']),
@@ -1041,7 +1041,7 @@ ACCOUNTS_WRITE_ACTIONS = frozenset({
     "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
     "unapply_cash_application", "transfer_credit",
     "journalize_selected", "force_to_balance",
-    "run_eom_close", "reopen_period",
+    "close_period", "reopen_period",
     "approve_small_sting", "reject_small_sting",
     "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
 })
@@ -1050,7 +1050,7 @@ ACCOUNTS_WRITE_ACTIONS = frozenset({
 ACCOUNTS_READ_ACTIONS = frozenset({
     "get_collections_dashboard", "get_customer_health", "get_receivable_aging",
     "get_aged_payables", "get_cash_conversion", "get_cash_forecast", "get_budget_vs_actual",
-    "get_accounting_dashboard", "get_journal_exceptions", "get_eom_status",
+    "get_accounting_dashboard", "get_journal_exceptions", "get_period_status",
     "get_commission_report", "get_rebate_summary", "check_credit_limit",
 })
 

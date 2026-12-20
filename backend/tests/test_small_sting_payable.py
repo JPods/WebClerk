@@ -230,10 +230,11 @@ def test_filing_through_manage_creates_the_payable(filer_client, filer):
 
 
 def test_period_close_ages_payables_owed_to_a_contact(filer):
+    import time
     from datetime import date
-    from apps.accounts.services.period_close import month_end_aging
+    from apps.accounts.services.period_close import aging_at
     _file(filer)
-    mine = month_end_aging('AP', date.today())['contacts'][str(filer.pk)]
+    mine = aging_at('AP', date.today().isoformat(), int(time.time() * 1000))['contacts'][str(filer.pk)]
     assert set(mine) == {'future', 'current', 'period_1', 'period_2', 'period_3', 'total'}
     assert mine['total'] == 1.72
 

@@ -127,14 +127,13 @@ def test_compute_totals_accepts_a_header_without_a_pk():
 def test_month_end_reports_real_sales_purchases_and_cash():
     """period_close summed a removed Invoice.total (and a Cash.total that never was) under
     except: every close reported 0 with 0 counts."""
-    from datetime import datetime, timezone
-    from apps.accounts.services.period_close import _generate_period_summary
+    import time
+    from apps.accounts.services.period_close import period_summary
     buyer = _customer('Month Buyer')
     a, b = _invoice(buyer, 30.00), _invoice(buyer, 70.00)
     Cash.objects.create(amount=Decimal('12.50'), customer_id=buyer.pk)
     Cash.objects.create(amount=Decimal('3.00'), customer_id=buyer.pk, method='write-off')   # not cash in
-    now = datetime.now(timezone.utc)
-    summary = _generate_period_summary(now.year, now.month)
+    summary = period_summary({'dt_start': 0, 'dt_through': int(time.time() * 1000)})
     assert summary['invoice_count'] >= 2
     assert Decimal(str(summary['total_sales'])) >= Decimal('100.00')
     assert summary['cash_count'] >= 2
