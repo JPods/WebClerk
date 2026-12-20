@@ -12664,6 +12664,18 @@
                 {
                   "tabs": [
                     {
+                      "label": "cash",
+                      "content": "cash"
+                    },
+                    {
+                      "label": "receipt",
+                      "content": "receipt"
+                    },
+                    {
+                      "label": "purchase",
+                      "content": "purchase"
+                    },
+                    {
                       "label": "contacts",
                       "content": "contacts"
                     },
@@ -12711,9 +12723,27 @@
                   "visible": true
                 },
                 {
-                  "field": "name",
-                  "label": "name",
+                  "field": "message",
+                  "label": "message",
                   "width": 200,
+                  "visible": true
+                },
+                {
+                  "field": "target_model",
+                  "label": "target_model",
+                  "width": 110,
+                  "visible": true
+                },
+                {
+                  "field": "record_id",
+                  "label": "record_id",
+                  "width": 80,
+                  "visible": true
+                },
+                {
+                  "field": "config.amount",
+                  "label": "amount",
+                  "width": 90,
                   "visible": true
                 },
                 {
@@ -12738,6 +12768,9 @@
             }
           },
           "tabs": [
+            "cash",
+            "receipt",
+            "purchase",
             "contacts",
             "actions",
             "touches",
@@ -13033,6 +13066,11 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "config.amount": {
+            "type": "currency",
+            "label": "amount",
+            "precision": 2
           }
         },
         "enrichment": {},
@@ -381308,6 +381346,83 @@
             "Generic CSV"
           ],
           "external_tool": true
+        },
+        "editor_type": "plain",
+        "content": "",
+        "script_before": "",
+        "script_during": "",
+        "script_after": ""
+      },
+      {
+        "id": 542,
+        "uuid": "5c0e2f4e-6d0b-4c39-9a55-0f7c9a1d4220",
+        "ida": "search-unusual-transactions",
+        "dt_created": 1786740000374,
+        "dt_modified": 1786740000374,
+        "version": 1,
+        "is_active": true,
+        "security_level": 0,
+        "dt_approved": 0,
+        "times_used": 0,
+        "dt_last_used": 0,
+        "purpose": "search-stored",
+        "status": "",
+        "is_deleted": false,
+        "is_archived": false,
+        "metadata": {
+          "foundational": true
+        },
+        "refs": {},
+        "prefs": {
+          "tags": [],
+          "pinned": false,
+          "search": [],
+          "userdefined": {}
+        },
+        "actions": {},
+        "comments": {
+          "general": {
+            "public": [],
+            "foreign": [],
+            "process": []
+          },
+          "records": {}
+        },
+        "health_rating": 65,
+        "name": "Unusual transactions",
+        "description": "Alice's log of unusual transactions: every anomaly she found, newest first.",
+        "target_model": "alice_observation",
+        "record_id": null,
+        "output_type": "search",
+        "category": "search",
+        "role_required": null,
+        "sort_order": 0,
+        "explanation": "",
+        "paths": {},
+        "config": {
+          "filters": {
+            "category": "anomaly",
+            "exclude__dedup_key__icontains": "select_unlisted"
+          },
+          "ordering": "-dt_created",
+          "rules": [
+            {
+              "field": "category",
+              "lookup": "exact",
+              "operatorKey": "eq",
+              "value": "anomaly",
+              "combine": "",
+              "valueType": "text"
+            },
+            {
+              "field": "dedup_key",
+              "lookup": "icontains",
+              "operatorKey": "not_contains",
+              "value": "select_unlisted",
+              "combine": "AND",
+              "valueType": "text"
+            }
+          ]
         },
         "editor_type": "plain",
         "content": "",

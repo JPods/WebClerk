@@ -3,7 +3,7 @@
   "source": "pack_init_bundle",
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
   "settings_count": 99,
-  "reports_count": 114,
+  "reports_count": 115,
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
@@ -12217,6 +12217,7 @@
               "comments.public.time",
               "comments.public.user",
               "comments.public.user_id",
+              "config.amount",
               "config.is_new",
               "contact",
               "contact_id",
@@ -12618,6 +12619,18 @@
                 {
                   "tabs": [
                     {
+                      "label": "cash",
+                      "content": "cash"
+                    },
+                    {
+                      "label": "receipt",
+                      "content": "receipt"
+                    },
+                    {
+                      "label": "purchase",
+                      "content": "purchase"
+                    },
+                    {
                       "label": "contacts",
                       "content": "contacts"
                     },
@@ -12665,9 +12678,27 @@
                   "visible": true
                 },
                 {
-                  "field": "name",
-                  "label": "name",
+                  "field": "message",
+                  "label": "message",
                   "width": 200,
+                  "visible": true
+                },
+                {
+                  "field": "target_model",
+                  "label": "target_model",
+                  "width": 110,
+                  "visible": true
+                },
+                {
+                  "field": "record_id",
+                  "label": "record_id",
+                  "width": 80,
+                  "visible": true
+                },
+                {
+                  "field": "config.amount",
+                  "label": "amount",
+                  "width": 90,
                   "visible": true
                 },
                 {
@@ -12692,6 +12723,9 @@
             }
           },
           "tabs": [
+            "cash",
+            "receipt",
+            "purchase",
             "contacts",
             "actions",
             "touches",
@@ -12983,6 +13017,11 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "config.amount": {
+            "type": "currency",
+            "label": "amount",
+            "precision": 2
           }
         },
         "enrichment": {},
@@ -109009,6 +109048,61 @@
       "script_before": "",
       "script_during": "",
       "script_after": ""
+    },
+    {
+      "uuid": "5c0e2f4e-6d0b-4c39-9a55-0f7c9a1d4220",
+      "ida": "search-unusual-transactions",
+      "name": "Unusual transactions",
+      "description": "Alice's log of unusual transactions: every anomaly she found, newest first.",
+      "target_model": "alice_observation",
+      "record_id": "",
+      "output_type": "search",
+      "category": "search",
+      "role_required": "",
+      "sort_order": 0,
+      "explanation": "",
+      "paths": {},
+      "config": {
+        "filters": {
+          "category": "anomaly",
+          "exclude__dedup_key__icontains": "select_unlisted"
+        },
+        "ordering": "-dt_created",
+        "rules": [
+          {
+            "field": "category",
+            "lookup": "exact",
+            "operatorKey": "eq",
+            "value": "anomaly",
+            "combine": "",
+            "valueType": "text"
+          },
+          {
+            "field": "dedup_key",
+            "lookup": "icontains",
+            "operatorKey": "not_contains",
+            "value": "select_unlisted",
+            "combine": "AND",
+            "valueType": "text"
+          }
+        ]
+      },
+      "metadata": {
+        "foundational": true
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {},
+      "editor_type": "plain",
+      "content": "",
+      "script_before": "",
+      "script_during": "",
+      "script_after": "",
+      "purpose": "search-stored"
     },
     {
       "uuid": "05cb1689-41b0-448c-beba-025354142b91",

@@ -1655,6 +1655,18 @@
      {
       "tabs": [
        {
+        "label": "cash",
+        "content": "cash"
+       },
+       {
+        "label": "receipt",
+        "content": "receipt"
+       },
+       {
+        "label": "purchase",
+        "content": "purchase"
+       },
+       {
         "label": "contacts",
         "content": "contacts"
        },
@@ -1702,9 +1714,27 @@
       "visible": true
      },
      {
-      "field": "name",
-      "label": "name",
+      "field": "message",
+      "label": "message",
       "width": 200,
+      "visible": true
+     },
+     {
+      "field": "target_model",
+      "label": "target_model",
+      "width": 110,
+      "visible": true
+     },
+     {
+      "field": "record_id",
+      "label": "record_id",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "field": "config.amount",
+      "label": "amount",
+      "width": 90,
       "visible": true
      },
      {
@@ -1729,6 +1759,9 @@
    }
   },
   "tabs": [
+   "cash",
+   "receipt",
+   "purchase",
    "contacts",
    "actions",
    "touches",

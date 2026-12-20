@@ -112,6 +112,23 @@ SEARCH_PRESETS = [
             },
         },
     },
+    {
+        # Alice's log (migration 0099): every anomaly but select-list values, which are settings.
+        'ida': 'search-unusual-transactions',
+        'name': 'Unusual transactions',
+        'description': "Alice's log of unusual transactions: every anomaly she found, newest first.",
+        'target_model': 'alice_observation',
+        'config': {
+            'filters': {'category': 'anomaly', 'exclude__dedup_key__icontains': 'select_unlisted'},
+            'ordering': '-dt_created',
+            'rules': [
+                {'field': 'category', 'lookup': 'exact', 'operatorKey': 'eq', 'value': 'anomaly',
+                 'combine': '', 'valueType': 'text'},
+                {'field': 'dedup_key', 'lookup': 'icontains', 'operatorKey': 'not_contains',
+                 'value': 'select_unlisted', 'combine': 'AND', 'valueType': 'text'},
+            ],
+        },
+    },
 ]
 
 
