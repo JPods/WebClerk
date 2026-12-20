@@ -38,7 +38,6 @@ from apps.transactions.models.base_line_model import (
     normalize_cost_map,
     _normalize_line_kind,
     forecast_probability,
-    quantity_bucket_deltas,
 )
 
 # Import trace debugging utilities

@@ -19,6 +19,9 @@ line values), held for the whole save so every receiver reads the same one.
 
 The delete half is a post_delete receiver, not an override of delete(): a header's CASCADE removes
 its lines without ever calling Line.delete().
+
+"After" is what the save wrote. On a purchase line a save that names its fields and leaves out the
+quantity moves nothing (BaseLineCore.STOCK_FOLLOWS_WRITE, Q409).
 ~/Allie/readmes/assessments/2026-09-22-one-door-line-pendings.md
 """
 from __future__ import annotations
@@ -122,10 +125,8 @@ def _snapshot_footprint(line, header) -> Footprint:
 
 
 def _current_footprint(line) -> Footprint:
-    from apps.transactions.models.base_line_model import line_item_id
-    header = line.parent
-    quantity = line.quantity if isinstance(line.quantity, dict) else {}
-    return footprint(line_item_id(line), quantity, header, line)
+    held = line._held_values()
+    return footprint(held['item_id'], held, line.parent, line)
 
 
 def _difference(before: Dict[str, float], after: Dict[str, float]) -> Dict[str, float]:

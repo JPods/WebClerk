@@ -401,36 +401,6 @@ def default_events() -> list:
 EVENTS_HELP = "What happened to this line: one event per Pending applied to it"
 
 
-# ---------------------------------------------------------------------------
-# Shared line behaviour: how a line moves inventory
-# ---------------------------------------------------------------------------
-# Every transaction line does the same thing to inventory — it moves quantity
-# into exactly one bucket, chosen by its transaction type. That rule was written
-# out longhand in each of the pending builders in services/line_manage.py, three
-# times in three different shapes. The copies drifted: a fix to the quote
-# probability guard in the line-add builder left the quantity-change and delete
-# builders still zeroing on_qt, so editing or deleting a quote line silently
-# wrote a zero. One rule, one place.
-
-#: pending type code -> the Item.quantity bucket that type moves.
-PENDING_TYPE_BUCKET: Dict[str, str] = {
-    'QT': 'on_qt',    # quote — forecast, weighted by close probability
-    'SO': 'on_so',   # sales order — reserved
-    'PO': 'on_po',   # purchase order — incoming
-    'WO': 'on_wo',   # work order — reserved for production
-    'IN': 'on_in',   # invoice — issued
-    'RC': 'on_rc',    # receipt — received
-}
-
-#: every bucket a pending record carries, so callers always emit a full envelope.
-QUANTITY_BUCKETS: tuple = ('on_so', 'on_po', 'on_wo', 'on_in', 'on_rc', 'on_qt', 'on_hand')
-
-#: pending types that also move on_hand, and in which direction, on a line ADD.
-#: Quantity changes and deletes do not touch on_hand. A receipt is not here: its
-#: goods are stock on every change, so it has its own rule in quantity_bucket_deltas.
-ON_HAND_DIRECTION: Dict[str, int] = {'IN': -1}
-
-
 def forecast_probability(transaction: Any) -> float:
     """Close probability for a quote, as a 0.0-1.0 multiplier.
 
@@ -455,56 +425,6 @@ def forecast_probability(transaction: Any) -> float:
     if value > 1.0:
         value = value / 100.0
     return value if value > 0 else 1.0
-
-
-def quantity_bucket_deltas(
-    pending_type: str,
-    quantity: Any,
-    transaction: Any = None,
-    *,
-    item: Any = None,
-    affect_on_hand: bool = False,
-) -> Dict[str, float]:
-    """Build the full bucket envelope for one pending record.
-
-    `quantity` is signed by the caller: positive to commit, negative to release.
-
-    A not-tracked item (flags.not_tracked: labor, freight) holds no stock, so every
-    bucket stays zero and the caller writes no Pending. Its cost rides on the line.
-
-    affect_on_hand is True only for a line ADD, where an invoice also decrements
-    on_hand. Quantity changes and deletes leave an invoice's on_hand alone, which
-    is why this is a parameter rather than a lookup. A receipt ignores it: see below.
-    """
-    deltas: Dict[str, float] = {bucket: 0 for bucket in QUANTITY_BUCKETS}
-    bucket = PENDING_TYPE_BUCKET.get(pending_type)
-    if bucket is None or (item is not None and item.is_not_tracked):
-        return deltas
-
-    qty = float(quantity or 0)
-    if pending_type == 'QT':
-        qty = qty * forecast_probability(transaction)
-    if pending_type == 'WO' and getattr(transaction, 'kind', '') == 'count':
-        # A count is an audit, not work: it reserves nothing. What it finds reaches
-        # on_hand when the line is completed (Bill, 2026-09-20).
-        return deltas
-    deltas[bucket] = qty
-
-    if pending_type == 'RC':
-        # Received goods are stock on every change: add, change and delete all move
-        # on_hand with on_rc. Goods received against a purchase are no longer on order.
-        # The three pending builders each carried a piece of this; an edit never moved
-        # on_po, so receiving 7 then correcting to 6 left one unit on order (D10).
-        deltas['on_hand'] = qty
-        if getattr(transaction, 'parent_model', None) == 'purchase' and getattr(transaction, 'parent_id', None):
-            deltas['on_po'] = -qty
-        return deltas
-
-    if affect_on_hand and pending_type in ON_HAND_DIRECTION:
-        deltas['on_hand'] = abs(float(quantity or 0)) * ON_HAND_DIRECTION[pending_type]
-        if float(quantity or 0) < 0:
-            deltas['on_hand'] = -deltas['on_hand']
-    return deltas
 
 
 def line_item_id(line) -> int | None:
@@ -679,6 +599,13 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
     # the query deferred one of them. Re-taken after every save and refresh.
     SNAPSHOT_FIELDS = ('item', 'item_fk_id', 'quantity', 'parent_line_id', 'version')
 
+    #: True: only what a save writes moves this line's stock (_held_values). A save that names its
+    #: fields and leaves out quantity still recomputes it in memory; posting that moved on_po for a
+    #: quantity the row never took, again at every such save (Q409, 2026-12-19). Set on purchase
+    #: lines; the other line types still post what is in memory.
+    STOCK_FOLLOWS_WRITE = False
+    _saving_fields = None       # the running save's update_fields; None writes every field
+
     def _take_snapshot(self) -> None:
         # Not while this line is being saved. Post_save receivers run inside save(), and one of
         # them applies a Pending that refreshes the line — re-snapshotting there would replace
@@ -690,17 +617,29 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         if not all(f in loaded for f in self.SNAPSHOT_FIELDS):
             self._loaded = None      # touching a deferred field here would load it
             return
-        quantity = loaded['quantity'] if isinstance(loaded['quantity'], dict) else {}
+        self._loaded = {**self._held_values(),
+                        'parent_line_id': loaded['parent_line_id'],
+                        'version': loaded['version']}
+
+    def _held_values(self) -> Dict[str, Any]:
+        """The item and quantity this line holds stock by, in plain values: as the running save
+        leaves them in the row where STOCK_FOLLOWS_WRITE, else as they are in memory."""
+        quantity = self.quantity if isinstance(self.quantity, dict) else {}
         remaining = quantity.get('remaining')
-        self._loaded = {
+        held = {
             'item_id': line_item_id(self),
             'active': float(quantity.get('active') or 0),
             'remaining': None if remaining is None else float(remaining),
             # A count line's book (plan §16a.2): its variance is active − staged.
             'staged': float(quantity.get('staged') or 0),
-            'parent_line_id': loaded['parent_line_id'],
-            'version': loaded['version'],
         }
+        was = getattr(self, '_loaded', None)
+        if self.STOCK_FOLLOWS_WRITE and self._saving_fields is not None and was:
+            if 'quantity' not in self._saving_fields:
+                held.update({k: was[k] for k in ('active', 'remaining', 'staged')})
+            if self._saving_fields.isdisjoint(('item', 'item_fk', 'item_fk_id')):
+                held['item_id'] = was['item_id']
+        return held
 
     @classmethod
     def from_db(cls, db, field_names, values):
@@ -791,12 +730,16 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
             line_contacts.settle(self, contacts_before)
 
         self._snapshot_held = True   # every post_save receiver reads the same "before"
+        fields = kwargs.get('update_fields')
+        self._saving_fields = None if fields is None else frozenset(fields)
         try:
             result = super().save(*args, **kwargs)
+            self._snapshot_held = False
+            line_contacts.link(self, contacts_before)
+            self._take_snapshot()    # after every receiver has read the old one
         finally:
             self._snapshot_held = False
-        line_contacts.link(self, contacts_before)
-        self._take_snapshot()        # after every receiver has read the old one
+            self._saving_fields = None
         return result
 
     def _assert_parent_not_journalized(self) -> None:

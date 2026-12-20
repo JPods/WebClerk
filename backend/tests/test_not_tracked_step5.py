@@ -42,12 +42,14 @@ def _order_line(item, qty):
                                     quantity={'active': qty}, status='open')
 
 
-def test_the_delta_builder_moves_nothing_for_a_not_tracked_item():
-    from apps.transactions.models.base_line_model import quantity_bucket_deltas
+def test_the_footprint_is_empty_for_a_not_tracked_item():
+    from apps.transactions.models import Order
+    from apps.transactions.services.line_door import footprint
     labor = _item('LABOR-S5', not_tracked=True, standard=45)
     widget = _item('WIDGET-S5')
-    assert not any(quantity_bucket_deltas('SO', 5, item=labor).values())
-    assert quantity_bucket_deltas('SO', 5, item=widget)['on_so'] == 5
+    order = Order.objects.create(status='open')
+    assert footprint(labor.pk, {'active': 5}, order) == (labor.pk, {})
+    assert footprint(widget.pk, {'active': 5}, order) == (widget.pk, {'on_so': 5})
 
 
 def test_an_order_line_for_labor_writes_no_pending_and_leaves_it_balanced():
