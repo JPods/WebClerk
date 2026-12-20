@@ -1688,16 +1688,14 @@ def get_week_to_accounting_scenario() -> Dict[str, Any]:
         },
         {
             'step': 5,
-            'title': 'The week in the GL, then the month to accounting',
+            'title': 'The week in the GL, then the period to accounting',
             'instruction': (
                 f'Open GL Journal. Set From {WEEK_FROM} and To {WEEK_TO}: on GL Journal they filter '
                 'dt_document, each row\'s period. This week\'s rows are there: SJ-1064-inv, SJ-1065-inv, '
                 'CJ-1060-cash, CJ-1061-cash, RJ-29 to RJ-32. Each row\'s batch_id names the run that posted '
                 'it (JB-…).\n\n'
-                'Back on Journalize, click "Send period to accounting". Choose the month (2026-11) and click '
-                'Check: the month\'s rows, debits and credits, and ✓ when they balance. Choose the '
-                'accountant\'s format (Generic CSV, QuickBooks IIF, Xero CSV, Sage CSV, Generic JSON) and '
-                'click Download.'
+                'On Journalize, click "Close the books, send to accounting". Once the period is closed, choose it '
+                'and the accountant\'s format, then click Send and download.'
             ),
             'action': 'review_gl',
             'model': 'gl_journal',
@@ -1713,7 +1711,7 @@ def get_week_to_accounting_scenario() -> Dict[str, Any]:
                 'Accounting reads the GL by period. A row\'s period is its document\'s date (dt_document), '
                 'not the day it posted. So a week posted late still lands in its own week while that week is open, and a period '
                 'closes on its own business.\n\n'
-                'The file is the month as the books hold it, by period, every row naming its source '
+                'The file is the closed period as the books hold it, every row naming its source '
                 'document and its run. Only accounting, an admin or a superuser can send it.'
             ),
         },

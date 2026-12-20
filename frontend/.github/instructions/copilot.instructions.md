@@ -257,7 +257,7 @@ A record opens at `/{model}/:id`.
 | One field | `src/apps/transactions/components/detail/FieldRow.tsx`, with the widgets in `src/components/widgets/` |
 | The panels | `src/components/common/panelRegistry.tsx` |
 
-- A record opens for reading; Edit starts the edit. A person whose preference `prefs.layout.detail.auto_edit` is true starts in edit.
+- A record opens for editing. A person whose `config.ui.detail.auto_edit` is false starts in reading, and Edit starts the edit.
 - Whether a record may be edited comes from the layout's `edit_rules` and the journal, not from the page.
 - To give a model a record page: add it to `recordRoutes.tsx` and give its definition a layout.
 - To add a panel: register it in `panelRegistry.tsx` and name it in the layout.

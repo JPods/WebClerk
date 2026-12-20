@@ -1,7 +1,7 @@
 """The flight simulator's consoles are Settings (readme 100; Bill 2026-11-05: wire the steps in),
 and so is the defaults console (readme 106; kind 'defaults', beside the simulations)."""
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 
 from apps.core.consoles import CONSOLES, EXERCISES, SCENARIOS, console_settings
 from apps.core.models import Setting
@@ -29,6 +29,21 @@ def test_every_console_seeds_once_with_its_steps(chart_of_accounts):
     assert rows['gl-audit'].config['steps'] == []      # no scenario yet: the description only
     call_command('seed_consoles', verbosity=0)         # a second run keeps the company's edits
     assert Setting.objects.filter(purpose='wc:console').count() == len(CONSOLES) + len(EXERCISES) + 1
+
+
+def test_one_named_lesson_is_rewritten_and_an_edited_one_beside_it_stays(chart_of_accounts):
+    _rates()
+    call_command('seed_consoles', verbosity=0)
+    consoles = Setting.objects.filter(purpose='wc:console')
+    for ida in ('week-to-accounting', 'first-sale'):
+        one = consoles.get(ida=ida)
+        Setting.objects.filter(pk=one.pk).update(config={**one.config, 'steps': [{'step': 1, 'title': 'Ours'}]})
+    call_command('seed_consoles', force=True, only='week-to-accounting', verbosity=0)
+    last = consoles.get(ida='week-to-accounting').config['steps'][-1]
+    assert '"Close the books, send to accounting"' in last['instruction'] and 'month' not in last['instruction']
+    assert consoles.get(ida='first-sale').config['steps'] == [{'step': 1, 'title': 'Ours'}]
+    with pytest.raises(CommandError, match='No console is named nope'):
+        call_command('seed_consoles', force=True, only='nope', verbosity=0)
 
 
 def test_the_shipped_set_is_what_the_console_reads(chart_of_accounts):
