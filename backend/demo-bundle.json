@@ -361219,8 +361219,8 @@
                 "grand_totals": true,
                 "group_subtotals": true,
                 "detail": {
-                  "source": "payments",
-                  "label": "Payment to apply or correct",
+                  "source": "to_correct",
+                  "label": "To apply or correct",
                   "fields": [
                     {
                       "field": "type"
@@ -361239,7 +361239,7 @@
                     },
                     {
                       "field": "balance",
-                      "label": "Unapplied",
+                      "label": "Remaining",
                       "format": "currency"
                     }
                   ]

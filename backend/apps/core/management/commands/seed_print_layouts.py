@@ -388,12 +388,12 @@ REPORT_LAYOUTS = {
                 {"field": "aging.credits", "label": "Unapplied", "align": "right", "format": "currency",
                  "flag": "payments"},
                 {"field": "balance_due", "label": "Net", "align": "right", "format": "currency"},
-             ], "detail": {"source": "payments", "label": "Payment to apply or correct", "fields": [
+             ], "detail": {"source": "to_correct", "label": "To apply or correct", "fields": [
                 {"field": "type"},
                 {"field": "number"},
                 {"field": "date", "format": "date"},
                 {"field": "original", "label": "Amount", "format": "currency"},
-                {"field": "balance", "label": "Unapplied", "format": "currency"},
+                {"field": "balance", "label": "Remaining", "format": "currency"},
              ]}},
             {"type": "footer", "fields": [
                 {"field": "as_of_date", "label": "Report Date", "format": "date"},

@@ -39,7 +39,7 @@ describe('the Aging Report shows unapplied payments (Bill, 2026-12-20)', () => {
     const doc = await page({ whole: true });
     const under = rowOf(doc, '(no customer)')!.nextElementSibling!;
     expect(under.className).toBe('up-detail-row');
-    expect(under.textContent).toMatch(/1007-cash.*2026.*Amount -\$80\.00.*Unapplied -\$17\.00/);
+    expect(under.textContent).toMatch(/1007-cash.*2026.*Amount -\$80\.00.*Remaining -\$17\.00/);
     expect(doc.querySelectorAll('.up-detail-row')).toHaveLength(3);
   });
 
@@ -48,6 +48,16 @@ describe('the Aging Report shows unapplied payments (Bill, 2026-12-20)', () => {
     expect(rowOf(doc, 'Paid Ahead')!.querySelector('.up-flag')?.textContent).toBe('-$20.00');
     expect(rowOf(doc, 'Square Deal')!.querySelector('.up-flag')).toBeNull();
     expect(doc.querySelector('tfoot .up-flag')?.textContent).toBe('-$42.00');
+  });
+
+  it('an invoice that names no customer is named on that line', async () => {
+    const lost = { ...reply.data.customers[2].lines[0], number: '1009-inv' };
+    const customers = reply.data.customers.map((c) => (c.id === null ? { ...c, lines: [...c.lines, lost] } : c));
+    get.mockResolvedValue({ data: { data: { ...reply.data, customers } } });
+    const doc = await page({ whole: true });
+    const under = rowOf(doc, '(no customer)')!.nextElementSibling!.nextElementSibling!;
+    expect(under.textContent).toMatch(/Invoice1009-inv.*Remaining \$30\.00/);
+    expect(doc.body.textContent).not.toContain('1006-inv');
   });
 
   it('a payment received and one paid out that cancel are flagged and listed', async () => {
@@ -59,7 +69,7 @@ describe('the Aging Report shows unapplied payments (Bill, 2026-12-20)', () => {
     const doc = await page({ whole: true });
     expect(rowOf(doc, 'Evens')!.querySelector('.up-flag')?.textContent).toBe('$0.00');
     expect([...doc.querySelectorAll('.up-detail-row')].map((r) => r.textContent)).toEqual([
-      expect.stringContaining('Unapplied -$5.00'), expect.stringMatching(/Paid to customer.*Unapplied \$5\.00/)]);
+      expect.stringContaining('Remaining -$5.00'), expect.stringMatching(/Paid to customer.*Remaining \$5\.00/)]);
   });
 
   it('for picked customers prints those and no others', async () => {

@@ -38,7 +38,7 @@ def _to_date(dt) -> Optional[date]:
 DOCUMENTS = ('invoice', 'cash')
 #: A balance's parts: what is owed by how late it is, less the payments not applied to anything.
 PARTS = (*GROUPS, 'credits')
-#: The line for payments that name no customer.
+#: The line for payments and invoices that name no customer.
 NO_CUSTOMER = '(no customer)'
 #: What a payment's line is called. The customer reads these on a Statement: the sign alone does not say
 #: who paid whom (Bill, 2026-12-20).
@@ -108,7 +108,7 @@ def get_company_receivables_config() -> dict:
 def aged_receivables_report(
     as_of_date: Optional[date] = None,
     customer_ids: Optional[list] = None,
-    min_balance: Decimal = Decimal('0.01'),
+    min_balance: Decimal = Decimal('0'),
 ) -> dict:
     """Generate aged receivables data for all customers (or a subset).
 
@@ -118,7 +118,8 @@ def aged_receivables_report(
     Args:
         as_of_date: Date to age against (defaults to today)
         customer_ids: Limit to specific customers (None = all with balance)
-        min_balance: Minimum absolute balance to include (filters zero-balance)
+        min_balance: Leave out smaller balances, when a caller asks. By default none: a customer whose
+            open items cancel still has them to settle
 
     Returns:
         {
@@ -127,7 +128,7 @@ def aged_receivables_report(
             'receivables_config': {...},
             'customers': [
                 {
-                    'id': 42,                   # None: payments that name no customer, last
+                    'id': 42,                   # None: payments and invoices that name no customer, last
                     'ida': '42',
                     'attention_rep': 'Rep Name',
                     'name': 'Contact Name',
@@ -192,11 +193,11 @@ def aged_receivables_report(
     except Exception:
         pass
 
-    # ── Every open receivable, by customer: what we owe a vendor is a payable (aged_payables) ──
+    # ── Every open receivable, by customer: what we owe a vendor is a payable (aged_payables). One that
+    #    names no customer is grouped under None, so the total is the whole receivables ledger. ──
     ledger_qs = Ledger.objects.filter(
         source='AR',
         value_available__isnull=False,
-        org_id__isnull=False,
     ).exclude(value_available=0).exclude(model_name='cash')       # payments: unapplied_payments
 
     if customer_ids:
@@ -246,9 +247,7 @@ def aged_receivables_report(
     }
 
     for org_id in sorted(org_ids, key=lambda pk: pk or 0):
-        org = orgs.get(org_id)
-        if not org and org_id is not None:
-            continue
+        org = orgs[org_id] if org_id is not None else None
 
         ledgers = org_ledgers[org_id]
 
@@ -367,7 +366,7 @@ def aged_receivables_report(
         for k in PARTS:
             grand[k] += cust_aging[k]
 
-    # Sort customers by company name, the payments of no customer last
+    # Sort customers by company name, what names no customer last
     customers.sort(key=lambda c: (c['id'] is None, c['company'].lower()))
 
     return {

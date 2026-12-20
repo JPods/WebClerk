@@ -7,6 +7,7 @@ import json
 from decimal import Decimal
 
 import pytest
+from django.db.models import Sum
 
 from apps.accounts.models import Ledger
 from apps.accounts.services.aged_receivables import NO_CUSTOMER, aged_receivables_report, unapplied_payments
@@ -91,6 +92,30 @@ def test_payments_that_name_no_customer_have_their_own_line_last():
     assert (last['id'], last['company'], last['balance_due']) == (None, NO_CUSTOMER, -17.0)
     assert [(p['number'], p['original'], p['balance']) for p in last['lines']] == [(lost.ida, -17.0, -17.0)]
     assert None not in _rows(customer_ids=[buyer.pk]), "one customer's report is theirs alone"
+
+
+def test_open_invoices_that_name_no_customer_are_on_that_line_and_the_net_is_the_whole_ledger():
+    buyer = _customer('Named')
+    _late(_invoice(buyer, 100.00), 5)
+    _cash('20.00', customer_id=buyer.pk)
+    _cash('17.00')
+    lost = _invoice(buyer, 60.00)
+    type(lost).objects.filter(pk=lost.pk).update(customer_id=None)
+    Ledger.objects.filter(model_name='invoice', parent_id=lost.pk).update(org_id=None)
+    report = aged_receivables_report()
+    last = report['customers'][-1]
+    assert (last['company'], last['aged'], last['balance_due']) == (NO_CUSTOMER, 60.0, 43.0)
+    assert lost.ida in [line['number'] for line in last['lines']]
+    whole = Ledger.objects.filter(source='AR').aggregate(n=Sum('value_available'))['n']
+    assert Decimal(str(report['grand_totals']['balance_due'])) == whole == 123
+    assert None not in _rows(customer_ids=[buyer.pk]), "one customer's report is theirs alone"
+
+
+def test_a_customer_whose_open_items_cancel_is_listed():
+    buyer = _customer('Memo To Apply')
+    _invoice(buyer, 50.00), _invoice(buyer, -50.00)
+    mine = _rows()[buyer.pk]
+    assert (mine['balance_due'], len(mine['lines'])) == (0.0, 2)
 
 
 def test_a_payment_on_an_invoice_is_that_invoices_customers():

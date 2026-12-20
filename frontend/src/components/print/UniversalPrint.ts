@@ -561,7 +561,7 @@ export const isAgingReport = (layout: PrintLayout): boolean =>
 
 /** The Aging Report's rows: the aged receivables report's own customers, each with the payments it has
  *  not applied (Bill, 2026-12-20: "a flag to apply the payment or correct the payment data"). `whole`
- *  asks for everyone, with the payments that name no customer, less the ids in `omit`; otherwise only the
+ *  asks for everyone, with what names no customer, less the ids in `omit`; otherwise only the
  *  customers handed in. */
 export async function withAging(data: any, layout: PrintLayout): Promise<any> {
   if (!isAgingReport(layout)) return data;
@@ -569,7 +569,10 @@ export async function withAging(data: any, layout: PrintLayout): Promise<any> {
   const { customers, as_of_date } = res.data.data;
   const ids = new Set(data.whole ? data.omit : (data.rows ?? [data]).map((r: any) => Number(r?.id)));
   const rows = customers.filter((c: any) => (data.whole ? !ids.has(c.id) : ids.has(c.id)))
-    .map((c: any) => ({ ...c, payments: c.lines.filter((l: any) => l.credits !== 0) }));
+    .map((c: any) => {
+      const payments = c.lines.filter((l: any) => l.credits !== 0);
+      return { ...c, payments, to_correct: c.id === null ? c.lines : payments };   // its invoices want a customer
+    });
   return { rows, as_of_date, scope: data.scope };
 }
 

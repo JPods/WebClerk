@@ -2,7 +2,7 @@
 2026-12-20: "a flag to apply the payment or correct the payment data").
 
 Its rows become the aged receivables report's own customers (UniversalPrint.withAging), so its net is that
-report's total. Payments are listed under their customer; they have no age and stay out of the age groups.
+report's total. Payments are listed under their customer, and invoices that name no customer on that line; they have no age and stay out of the age groups.
 A report a company has given other columns keeps them as they are: these rows do not carry them.
 """
 import copy
@@ -20,10 +20,10 @@ SERVED = {
 SAME = {'ida', 'company', 'attention_rep'}
 UNAPPLIED = [{'field': 'aging.credits', 'label': 'Unapplied', 'flag': 'payments', **MONEY},
              {'field': 'balance_due', 'label': 'Net', **MONEY}]
-DETAIL = {'source': 'payments', 'label': 'Payment to apply or correct', 'fields': [
+DETAIL = {'source': 'to_correct', 'label': 'To apply or correct', 'fields': [
     {'field': 'type'}, {'field': 'number'}, {'field': 'date', 'format': 'date'},
     {'field': 'original', 'label': 'Amount', 'format': 'currency'},
-    {'field': 'balance', 'label': 'Unapplied', 'format': 'currency'}]}
+    {'field': 'balance', 'label': 'Remaining', 'format': 'currency'}]}
 
 
 def with_unapplied(config):
