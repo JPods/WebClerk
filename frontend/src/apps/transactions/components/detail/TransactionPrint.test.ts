@@ -4,7 +4,7 @@ import { renderPrintHtml } from './TransactionPrint';
 import { formatValue } from '@/components/print/UniversalPrint';
 import { SHIPPED_FORMATTING, resolveFormatting } from '@/utils/formatting';
 
-const quote = { ida: '1108-qt', status: 'planned', company: 'Acme', totals: { amount: 1234.5, tax: 61.73, total: 1296.23 },
+const quote = { ida: '1108-qt', status: 'planned', company: { id: 1, ida: 'C-1', name: 'Acme Co' }, totals: { amount: 1234.5, tax: 61.73, total: 1296.23 },
   lines: [{ item: { ida_item: 'AF-2011', description: 'Boost' }, quantity: { active: 2, remaining: 2 }, price: { unit: 617.25 }, totals: { amount: 1234.5 } }] };
 
 describe("a customer's currency reaches its quote's print", () => {
@@ -24,10 +24,19 @@ describe("a customer's currency reaches its quote's print", () => {
   });
 });
 
+describe("the detail print reads the company envelope's name", () => {
+  it('in the title and in a header field', () => {
+    const layout: any = { sections: [{ type: 'header', columns: [{ title: 'Customer', fields: [{ field: 'company', label: 'Company' }] }] }] };
+    const html = renderPrintHtml(quote, { name: 'Us' }, {}, 'quote', layout, '');
+    expect(html).toContain('<title>QUOTE_1108-qt_Acme_Co</title>');
+    expect(html).toContain('<span class="lbl">Company</span><span>Acme Co</span>');
+  });
+});
+
 describe('the print page shows record text as text (security audit H6, 2026-11-29)', () => {
   const evil = '<img src=x onerror="alert(1)">';
   const hostile = {
-    ida: `Q-1${evil}`, status: evil, company: evil, terms: evil, conditions_description: evil,
+    ida: `Q-1${evil}`, status: evil, company: { name: evil }, terms: evil, conditions_description: evil,
     comments: { public: evil }, customer_name: evil,
     totals: { amount: 1, total: 1 },
     lines: [{ item: { ida_item: evil, description: evil }, quantity: { active: evil, remaining: evil },

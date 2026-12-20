@@ -88,6 +88,30 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
     assert _cells('pick_list', 'order', order)[3] == '1'
 
 
+def test_the_browsers_packed_reply_is_the_one_the_server_gives():
+    """The browser's test reads orderPacked.json. A hand-written mock without `result` passed there
+    while every order's packing slip printed blank (2026-12-19)."""
+    import json
+    from pathlib import Path
+    from tests.helpers.auth import make_authenticated_client
+    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack
+    from apps.products.models import Item
+    item = Item.objects.create(name='Widget')
+    order, line = _document('Order', 10)
+    line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
+    line.save()
+    confirm_pack(order.pk, [{'line_id': line.pk, 'qty_packed': 6}])
+    reply = make_authenticated_client().post(f'/wcapi/order/{order.pk}/packed/', {}, format='json')
+    assert reply.status_code == 200, reply.content
+    got = reply.json()
+    assert got['data'].pop('record')['id'] == order.pk
+    fixture = json.loads((Path(rr.__file__).resolve().parents[4] / 'frontend/src/components/print/__fixtures__'
+                          / 'orderPacked.json').read_text())
+    fixture.pop('_about')
+    fixture['data']['result'] = {'order_id': order.pk, 'lines': {str(line.pk): 6.0}}
+    assert got == fixture
+
+
 def test_the_saved_order_forms_name_the_same_figures():
     """The forms the browser prints: seeded, shipped in the bundles, and corrected on a live database."""
     import importlib

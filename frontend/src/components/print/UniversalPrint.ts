@@ -70,13 +70,28 @@ export function formatValue(v: unknown, format?: string, fmt?: Formatting): stri
 // Dot-notation field resolver
 // ---------------------------------------------------------------------------
 
+/** A record's company as printed text. A document's company is an envelope {id, ida, name, …} and
+ *  prints its name; a customer's, vendor's or contact's company is a text column. An envelope with
+ *  no name prints empty: no other field stands in for it. */
+export function companyText(company: unknown): string {
+  const name = company && typeof company === 'object' ? (company as { name?: unknown }).name : company;
+  return name == null ? '' : String(name);
+}
+
 function resolve(data: any, path: string): unknown {
   if (!data || !path) return undefined;
+  if (path === 'company') return companyText(data.company);
   return path.split('.').reduce((obj: any, key: string) => obj?.[key], data);
+}
+
+/** A measure is an envelope {value, unit} (a line's physical.weight): it prints as its value and unit. */
+function isMeasure(v: unknown): v is { value: unknown; unit?: string } {
+  return !!v && typeof v === 'object' && 'value' in v && 'unit' in v;
 }
 
 function resolveField(data: any, field: PrintField): string {
   const raw = resolve(data, field.field);
+  if (isMeasure(raw)) return [formatValue(raw.value, field.format), raw.unit].filter(Boolean).join(' ');
   return formatValue(raw, field.format);
 }
 
@@ -232,7 +247,7 @@ function renderSignature(section: SignatureSection): string {
   const preamble = section.preamble
     ? `<div class="up-sig-preamble">${esc(section.preamble)}</div>` : '';
   const blocks = section.blocks.map(b => {
-    const lines = b.lines.map(l => `<div class="up-sig-line">${esc(l)}</div>`).join('');
+    const lines = (b.lines ?? [b.label]).map(l => `<div class="up-sig-line">${esc(l)}</div>`).join('');
     return `<div class="up-sig-block">${lines}</div>`;
   }).join('');
   return `<div class="up-signature">${preamble}<div class="up-sig-row">${blocks}</div></div>`;
@@ -454,7 +469,7 @@ export function generatePrintHtml(
   const recordCount = isList ? (data?.rows?.length || 0) : 0;
   const printName = isList
     ? `${title.toUpperCase()}_${recordCount}_records`
-    : `${title.toUpperCase()}_${ida}_${(data?.company || '').replace(/\s+/g, '_')}`;
+    : `${title.toUpperCase()}_${ida}_${companyText(data?.company).replace(/\s+/g, '_')}`;
 
   const idLine = isList ? `${recordCount} records` : String(ida);
   const docInfo = `<div class="up-doc-info"><div class="up-doc-title">${esc(title.toUpperCase())}</div><div class="up-doc-id">${esc(idLine)}</div><div style="font-size:11px;color:#64748b">${esc(data?.status || '')}</div></div>`;
@@ -507,7 +522,7 @@ export async function withPacked(data: any, layout: PrintLayout): Promise<any> {
     s.type === 'line_items' && (s as LineItemsSection).columns.some((c) => c.field === 'quantity.packed'));
   if (!asks || !data?.id || !Array.isArray(data.lines)) return data;
   const res = await apiClient.post(`${recordPath('order', data.id)}packed/`, {});
-  const packed: Record<string, number> = res.data.data.lines;
+  const packed: Record<string, number> = res.data.data.result.lines;
   return { ...data, lines: data.lines.map((l: any) => (
     { ...l, quantity: { ...l.quantity, packed: packed[String(l.id)] ?? 0 } })) };
 }

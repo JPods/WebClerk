@@ -76,7 +76,7 @@ export interface SignatureSection {
   preamble?: string;
   blocks: {
     label: string;
-    lines: string[];    // ["Signature", "Date"]
+    lines?: string[];   // ["Signature", "Date"]; a block without them is one line to sign, its label
   }[];
 }
 

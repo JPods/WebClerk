@@ -301,6 +301,23 @@ export function periodFilters(filters: Record<string, unknown>, periodField: str
   return out;
 }
 
+/** What is typed under the list's column headers, as the server takes it: one flat parameter per
+ *  column. Text matches anywhere in the value; a picked option matches exactly. A leaf of an
+ *  envelope (company.name, emails[0].email) is named by its key path. */
+export function columnFilterParams(
+  filters: Record<string, string>,
+  behaviors: Record<string, { type?: string; options?: unknown }>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [field, value] of Object.entries(filters)) {
+    if (!value.trim()) continue;
+    const path = field.replace(/\[(\d+)\]/g, '.$1').replace(/\./g, '__');
+    const picked = behaviors[field]?.type === 'select' && !!behaviors[field]?.options;
+    out[`${path}__${picked ? 'exact' : 'icontains'}`] = value.trim();
+  }
+  return out;
+}
+
 export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, extraFilters?: Record<string, unknown>) {
   const authUser = useSelector((s: RootState) => s.auth?.user);
   const isSuperuser = !!(authUser?.is_superuser);
@@ -353,6 +370,8 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const [recordsError, setRecordsError] = useState<string | null>(null);
   const [totalRecords, setTotalRecords] = useState(0);
   const [page, setPage] = useState(0);
+  // The list's column filters, with the model they were typed for: another model's list ignores them.
+  const [columnFilters, setColumnFilters] = useState<{ model: string; params: Record<string, string> } | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -686,6 +705,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
             if (v !== undefined && v !== null && v !== '') params[k] = v;
           }
         }
+        if (columnFilters?.model === selectedModel) Object.assign(params, columnFilters.params);
 
         const list = await getRecords(selectedModel, params) as { results?: unknown; total?: number };
         if (modelChangeRef.current !== fetchId) { dbLog('fetchRecords:stale (model changed)'); return; }
@@ -840,7 +860,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
       dbLog.error('fetchRecords:failed', { model: selectedModel, error: msg });
     }
     finally { setRecordsLoading(false); fetchingRef.current = false; }
-  }, [selectedModel, modelNames, page, activeSearch, sort, isActiveWindow, extraFiltersKey]);
+  }, [selectedModel, modelNames, page, activeSearch, sort, isActiveWindow, extraFiltersKey, columnFilters]);
   // NOTE: workbenchSettingsMap intentionally excluded — it changes when layouts are saved,
   // which would cause infinite re-fetch. We read it inside fetchRecords via closure.
 
@@ -1271,6 +1291,13 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, colWidths, persistSetting, schemaFormats]);
 
+  const filterColumns = useCallback((filters: Record<string, string>) => {
+    setPage(0);
+    setColumnFilters({ model: selectedModel, params: columnFilterParams(filters, listBehaviors) });
+  }, [selectedModel, listBehaviors]);
+
+  const columnsFiltered = columnFilters?.model === selectedModel;
+
   return {
     modelFormatting,
     periodField,
@@ -1279,7 +1306,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     handleSelectModel,
     // Records
     records, setRecords, recordsLoading, recordsError, totalRecords, setTotalRecords, page, setPage, totalPages,
-    displayRecords, fetchRecords,
+    displayRecords, fetchRecords, filterColumns, columnsFiltered,
     // Search
     searchTerm, setSearchTerm,
     // Sort

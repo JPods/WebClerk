@@ -4,6 +4,7 @@ const post = vi.fn();
 vi.mock('@/api/axios', () => ({ default: { post: (...a: any[]) => post(...a) } }));
 vi.mock('@/api/wcapi', () => ({ manageAction: vi.fn(), recordPath: (m: string, id: number) => `/wcapi/${m}/${id}/` }));
 import { generatePrintHtml, withPacked } from './UniversalPrint';
+import packedReply from './__fixtures__/orderPacked.json';
 
 const form = (field: string, model = 'order') => ({ model, title: 'Packing Slip', sections: [
   { type: 'line_items', columns: [{ field: 'item.description' }, { field, label: 'Qty Shipped', format: 'number' }] }] }) as any;
@@ -11,7 +12,7 @@ const order = { id: 5, lines: [{ id: 1, item: { description: 'Bolt' }, quantity:
   { id: 2, item: { description: 'Nut' }, quantity: { active: 8 } }] };
 
 describe("an order's packing slip prints what was packed in the shipment (Bill, 2026-12-18, Q314)", () => {
-  beforeEach(() => { post.mockReset().mockResolvedValue({ data: { data: { lines: { 1: 6 } } } }); });
+  beforeEach(() => { post.mockReset().mockResolvedValue({ data: packedReply }); });
 
   it('takes the figure from the server, 0 for a line not packed', async () => {
     const data = await withPacked(order, form('quantity.packed'));

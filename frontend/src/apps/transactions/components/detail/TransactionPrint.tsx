@@ -5,7 +5,7 @@ import { formatDt } from '@/utils/fieldFormatters';
 import { formatCurrency } from '@/utils/stringUtils';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
-import { esc, logReportPrint } from '@/components/print/UniversalPrint';
+import { companyText, esc, logReportPrint } from '@/components/print/UniversalPrint';
 
 /**
  * Open a print-ready window rendering any transaction as clean HTML.
@@ -82,6 +82,7 @@ export function renderPrintHtml(
 
   // Build header columns from layout
   const getFieldValue = (field: string): string => {
+    if (field === 'company') return companyText(d?.company);
     if (field.includes('.')) {
       const val = field.split('.').reduce((obj: any, key: string) => obj?.[key], d);
       return val != null ? String(val) : '';
@@ -133,7 +134,7 @@ export function renderPrintHtml(
     return s + (l.totals?.amount ?? 0);
   }, 0);
 
-  const printName = `${modelName.toUpperCase()}_${d.ida}_${(d.company || '').replace(/\s+/g, '_')}`;
+  const printName = `${modelName.toUpperCase()}_${d.ida}_${companyText(d.company).replace(/\s+/g, '_')}`;
 
   return `<!DOCTYPE html><html><head><title>${esc(printName)}</title>
     <style>body{font-family:-apple-system,system-ui,sans-serif;font-size:12px;color:#1a1a1a;margin:0.5in;line-height:1.4}

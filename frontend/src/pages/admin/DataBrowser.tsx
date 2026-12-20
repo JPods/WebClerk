@@ -911,8 +911,10 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         <div data-wc="db-list-pane" className="db-list-pane" data-zone="db.list | .db-list-pane | DataBrowser.tsx" data-theme={listTheme}>
           {db.recordsLoading && <div className="db-status-msg">Loading...</div>}
           {db.recordsError && <div className="db-status-msg db-status-msg--error">{db.recordsError}</div>}
-          {!db.recordsLoading && (
+          {/* The grid holds the filter boxes: it stays while a column filter refetches. */}
+          {(!db.recordsLoading || db.columnsFiltered) && (
             <DataGrid
+              key={db.selectedModel}
               records={db.displayRecords}
               columns={itemRichColumns ? itemRichColumns.map(c => c.name) : db.visibleListFields}
               richColumns={itemRichColumns}
@@ -926,21 +928,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               hideToolbar
               externalShowFilters={showFilters}
               externalShowDupes={false}
-              onFilterChange={async (filters) => {
-                // Server-side column filtering — re-fetch with filters as query params
-                if (Object.keys(filters).length === 0) {
-                  db.fetchRecords();
-                  return;
-                }
-                try {
-                  const { getRecords } = await import('@/api/wcapi');
-                  const params: Record<string, any> = { limit: 500, filters };
-                  const res = await getRecords(db.selectedModel, params) as any;
-                  const results = Array.isArray(res.results) ? res.results : [];
-                  db.setRecords(results);
-                  db.setTotalRecords(res.total ?? results.length);
-                } catch (e) { console.error('Server filter failed:', e); }
-              }}
+              onFilterChange={db.filterColumns}
               onSelectRecord={(id) => {
                 // Both modes: select record — right panel renders db.detail (Admin) or ui.json (App)
                 db.setSelectedId(id); db.setIsDirty(false);

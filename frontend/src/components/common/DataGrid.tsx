@@ -471,8 +471,8 @@ export default function DataGrid(props: DataGridProps) {
     return records.filter((rec) =>
       Object.entries(filters).every(([field, filterVal]) => {
         if (!filterVal.trim()) return true;
-        const v = String(rec[field] ?? '').toLowerCase();
-        return v.includes(filterVal.toLowerCase());
+        const v = String(valueAt(rec, field) ?? '').toLowerCase();
+        return v.includes(filterVal.trim().toLowerCase());
       })
     );
   }, [records, filters]);

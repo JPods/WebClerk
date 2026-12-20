@@ -1,0 +1,15 @@
+{
+  "_about": "The reply of POST /wcapi/order/<id>/packed/ without its record. backend/tests/test_printed_quantities.py holds the server to this shape.",
+  "status": "success",
+  "error": null,
+  "code": 200,
+  "message": "",
+  "data": {
+    "result": {
+      "order_id": 5,
+      "lines": {
+        "1": 6.0
+      }
+    }
+  }
+}
