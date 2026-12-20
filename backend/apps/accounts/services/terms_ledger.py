@@ -470,7 +470,7 @@ def apply_terms_for_invoice(invoice, total: Optional[Decimal] = None, term=None,
     TOTAL RESOLUTION (if total not provided):
     1. Check invoice.total.total or invoice.total.amount
     2. Fallback: Aggregate invoice lines
-    3. Zero: no rows. The ones it had go (replace=True), unless money is settled on it (below)
+    3. Zero: no rows; with money settled on it, one row holding that money as a credit
     
     Args:
         invoice: Invoice instance to process
@@ -498,26 +498,16 @@ def apply_terms_for_invoice(invoice, total: Optional[Decimal] = None, term=None,
 
     # AUDIT: replace=True provides idempotency by clearing this invoice's own
     # ledgers. Cash ledgers also carry invoice_id; they belong to the cash.
-    own = Ledger.objects.filter(invoice_id=getattr(invoice, 'id'), model_name='invoice')
-    if not total:
-        # It asks for nothing, so it has no row (expected_ledger_rows; Bill, 2026-09-26). With money
-        # settled on it, its balance is a credit that must show in the ledger (Bill, 2026-09-19),
-        # and no rule says which row carries it: said aloud, left as it was, until Bill decides.
-        settled = [k for k in ('received', 'adjusted') if D(str((invoice.totals or {}).get(k) or 0))]
-        if replace and settled and own.exists():
-            logger.error("terms_ledger: invoice %s totals 0 with money %s on it; its ledger rows still "
-                         "hold what it asked before.", invoice.pk, ' and '.join(settled))
-        elif replace:
-            own.delete()
-        return []
-    if term is None:
-        term = resolve_term(invoice)
     if replace:
-        own.delete()
-
-    if total < 0:
-        # Credit memo: one ledger, available immediately — no schedule to wait on
+        Ledger.objects.filter(invoice_id=getattr(invoice, 'id'), model_name='invoice').delete()
+    if not total and not settled_on(invoice):
+        return []                              # it asks for nothing and holds nothing
+    if total <= 0:
+        # A credit memo, or a total of 0 with money settled on it (Bill, 2026-12-20, Q416): one
+        # ledger, available immediately — no schedule to wait on
         term = None
+    elif term is None:
+        term = resolve_term(invoice)
     records = create_ledger_records(invoice_id=invoice, total=total, term=term, strategy=strategy)
     allocate_received(invoice)
     return records
@@ -545,8 +535,8 @@ def apply_terms_for_payable(receipt, total=None, replace: bool = True):
         total = D(str((getattr(receipt, 'totals', None) or {}).get('total') or 0))
     if replace:
         Ledger.objects.filter(parent_id=receipt.pk, model_name='receipt').delete()
-    if not total:
-        return []
+    if not total and not settled_on(receipt):
+        return []                              # nothing owed, nothing paid
 
     # A receipt is a transaction: it carries its own vendor and terms (inherited from
     # the purchase it receives against when it is created).
@@ -568,7 +558,9 @@ def apply_terms_for_payable(receipt, total=None, replace: bool = True):
     from datetime import datetime, timezone as _tz
     if isinstance(dt, int):
         dt = datetime.fromtimestamp(dt / 1000, _tz.utc)
-    schedule = compute_schedule(dt or datetime.now(_tz.utc), total, resolve_term(receipt))
+    schedule = compute_schedule(dt or datetime.now(_tz.utc), total,
+                                # total 0 with money paid on it: one row, the vendor's credit (Q416)
+                                resolve_term(receipt) if total else None)
 
     created = []
     for e, value in zip(schedule, allocate_instalments(total, schedule)):
@@ -594,15 +586,30 @@ def apply_terms_for_payable(receipt, total=None, replace: bool = True):
     return created
 
 
+def settled_on(document):
+    """The money settled on an invoice (received) or a receipt (paid), adjustments included."""
+    t = getattr(document, 'totals', None) or {}
+    return sum((Decimal(str(t.get(k) or 0)) for k in ('received', 'paid', 'adjusted')), Decimal('0'))
+
+
+def _zero_total_row_is_wrong(document, ledgers) -> bool:
+    """A document of total 0 has one row while money is settled on it and none otherwise, so money
+    applied to it or taken back off it makes or removes the row: there is nothing to spread."""
+    total = (getattr(document, 'totals', None) or {}).get('total')
+    return total is not None and not Decimal(str(total)) and len(ledgers) != bool(settled_on(document))
+
+
 def allocate_paid(receipt) -> None:
     """Spread what has been paid over the payable's ledgers, earliest due first,
     so Σ receipt ledgers = the receipt's balance. The AP mirror of allocate_received."""
     from decimal import Decimal as D
     from django.apps import apps as dj_apps
     Ledger = dj_apps.get_model('accounts', 'Ledger')
-    t = getattr(receipt, 'totals', None) or {}
-    remaining = D(str(t.get('paid') or 0)) + D(str(t.get('adjusted') or 0))
+    remaining = settled_on(receipt)
     ledgers = list(Ledger.objects.filter(parent_id=receipt.pk, model_name='receipt').order_by('dt_due', 'id'))
+    if _zero_total_row_is_wrong(receipt, ledgers):
+        apply_terms_for_payable(receipt)
+        return
     for i, ledger in enumerate(ledgers):
         original = D(str(ledger.value_original or 0))
         last = i == len(ledgers) - 1
@@ -632,11 +639,13 @@ def allocate_received(invoice) -> None:
     from decimal import Decimal as D
     Ledger = dj_apps.get_model('accounts', 'Ledger')
 
-    t = getattr(invoice, 'totals', None) or {}
-    remaining = D(str(t.get('received') or 0)) + D(str(t.get('adjusted') or 0))
+    remaining = settled_on(invoice)
     ledgers = list(Ledger.objects.filter(
         invoice_id=invoice.pk, model_name='invoice',
     ).order_by('dt_due', 'id'))
+    if _zero_total_row_is_wrong(invoice, ledgers):
+        apply_terms_for_invoice(invoice, replace=True)
+        return
     for i, ledger in enumerate(ledgers):
         original = D(str(ledger.value_original or 0))
         last = i == len(ledgers) - 1
@@ -745,20 +754,23 @@ def expected_ledger_rows(document, model_name: str, term=None) -> int:
     """How many ledger rows a document's terms call for — the count the writers create.
 
     Bill, 2026-09-26: rows per document = instalments of its terms, open or paid (a paid
-    instalment keeps its row at 0). Invoice: total 0 → none; a credit memo (total < 0) → one;
-    else one per schedule entry. Receipt: total 0 or no vendor → none; else one per entry.
+    instalment keeps its row at 0). Invoice: a credit memo (total < 0) → one; else one per
+    schedule entry. Receipt: no vendor → none; else one per entry. Either with total 0: none, or
+    one while money is settled on it (Bill, 2026-12-20, Q416).
     """
     from decimal import Decimal as D
     total = D(str((getattr(document, 'totals', None) or {}).get('total') or 0))
-    if not total:
+    if not total and not settled_on(document):
         return 0
     if model_name == 'invoice':
-        if total < 0:
+        if total <= 0:
             return 1
         dt = getattr(document, 'dt_created', None)
     else:
         if not getattr(document, 'vendor_id', None):
             return 0
+        if not total:
+            return 1
         dt = getattr(document, 'dt_received', None) or getattr(document, 'dt_created', None)
     if isinstance(dt, (int, float)):
         dt = datetime.fromtimestamp(dt / 1000, timezone.utc)
