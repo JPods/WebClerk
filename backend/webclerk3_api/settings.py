@@ -951,7 +951,7 @@ CELERY_BEAT_SCHEDULE = {
     },
 
     # ── Alice: Accounting watchdog (daily 2:50 AM) ────────────────
-    # GL balance, invoice balance, unapplied cash, aging
+    # GL balance, invoice balance, unapplied cash, aging, expenses that may be a bill's payment
     'alice-accounting-watchdog-nightly': {
         'task': 'apps.ai_assistant.tasks.accounting_watchdog_task',
         'schedule': crontab(hour=2, minute=50),

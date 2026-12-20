@@ -447,6 +447,7 @@ def accounting_watchdog_task() -> dict:
     - Unapplied cash
     - Orphaned ledger entries
     - 90+ day past-due aging
+    - Payments posted as an expense whose vendor has an open bill
     """
     logger.info("Starting accounting watchdog")
     started = timezone.now()

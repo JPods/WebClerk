@@ -7,6 +7,7 @@ Scans for:
 3. Cash not applied to any invoice
 4. Ledger entries with no matching transaction
 5. Aging anomalies (past-due invoices with no collection action)
+6. Payments posted as an expense whose vendor also has an open receipt or purchase
 
 Creates AliceObservation records for anything out of balance.
 
@@ -31,6 +32,7 @@ def run_accounting_watchdog() -> dict:
     results['unapplied_cash_entries'] = check_unapplied_cash_entries()
     results['orphan_ledger'] = check_orphan_ledger_entries()
     results['aging'] = check_aging_anomalies()
+    results['expense_for_a_bill'] = check_expense_for_a_bill()
 
     total_obs = sum(r.get('observations', 0) for r in results.values())
     logger.info("Accounting watchdog complete: %d observations created", total_obs)
@@ -280,11 +282,111 @@ def check_aging_anomalies() -> dict:
     }
 
 
+def check_expense_for_a_bill() -> dict:
+    """Ask about a payment posted as an expense whose vendor also has a bill not fully paid.
+
+    Bill, 2026-12-20 (Q420): "users may pay a vendor by their checkbook, load the expense records, then
+    create a purchase document." Nobody then applies the payment, so nothing refuses it: the expense and
+    the bill both stand, and the cost is counted twice. This asks and changes nothing. A vendor with no
+    open bill (fuel) is not asked about; an expense that names no vendor cannot be matched, and is counted.
+    """
+    from apps.accounts.services.journalize import expense_postings
+    from apps.transactions.models import Cash
+
+    expenses = (Cash.objects.filter(pk__in=expense_postings().values('source_id')).exclude(available=0)
+                .exclude(status__in=['failed', 'canceled']).select_related('vendor').order_by('pk'))
+    no_vendor = expenses.filter(vendor__isnull=True, customer__isnull=True).count()
+    with_vendor = list(expenses.filter(vendor__isnull=False))
+    bills = _open_bills({cash.vendor_id for cash in with_vendor})
+
+    questions = []
+    for cash in with_vendor:
+        paid = -cash.available
+        words = set((cash.reference_number or '').lower().replace('#', ' ').replace(',', ' ').split())
+        ranked = [(bool(words & bill['names']), paid in (bill['open'], bill['total']),
+                   -abs(bill['open'] - paid), bill) for bill in bills.get(cash.vendor_id, [])]
+        if ranked:
+            same_reference, same_amount, _, bill = max(ranked, key=lambda r: r[:3])
+            questions.append((same_reference or same_amount, same_reference, same_amount, cash, bill, len(ranked)))
+    questions.sort(key=lambda q: q[:3], reverse=True)                    # the likely ones first
+
+    observations = 0
+    for likely, same_reference, same_amount, cash, bill, count in questions:
+        why = [text for yes, text in ((same_reference, 'the reference number matches'),
+                                      (same_amount, 'the amounts are equal')) if yes]
+        observations += _create_observation(
+            category='anomaly',
+            model_name='cash',
+            record_id=cash.id,
+            message=f"Is this payment for this bill? Cash #{cash.id} ({cash.ida}) ${-cash.available:.2f}, posted as "
+                    f"an expense, and {bill['model']} #{bill['id']} ({bill['ida']}) with ${bill['open']:.2f} open "
+                    f"are both {cash.vendor.company}",
+            detail=f"{'Likely: ' + ' and '.join(why) if why else 'The amounts differ'}. "
+                   f"{f'The vendor has {count} open bills; this is the closest. ' if count > 1 else ''}"
+                   f"If it is, the cost is counted twice: ask an admin to unjournalize the payment, mark it as "
+                   f"a prepayment, then apply it to the receipt. If not, nothing is wrong.",
+            dedup_key=f"expense_for_bill_{cash.id}_{bill['key']}",
+            priority=1 if likely else 0,
+        )
+
+    if no_vendor:
+        observations += _create_observation(
+            category='anomaly',
+            model_name='cash',
+            message=f"{no_vendor} payments posted as an expense name no vendor",
+            detail="They cannot be matched to a bill, so a cost counted twice among them would not be noticed. "
+                   "Name the vendor on a payment for it to be checked.",
+            dedup_key=f"expense_no_vendor_{timezone.now().strftime('%Y-%W')}",  # weekly dedup
+            priority=0,
+        )
+
+    return {
+        'expenses_checked': len(with_vendor),
+        'possible_bills': len(questions),
+        'no_vendor': no_vendor,
+        'observations': observations,
+    }
+
+
+def _open_bills(vendor_ids) -> dict:
+    """{vendor_id: [bill]}: each receipt and purchase not fully paid. A purchase is paid through its
+    receipts, so one with an open receipt is that receipt's question, and one closed after receiving asks
+    no more. ``key`` is the purchase's when there is one: receiving it later is not a second question."""
+    from apps.transactions.models import Purchase, Receipt
+
+    def money(doc, name):
+        return Decimal(str((doc.totals or {}).get(name) or 0)).quantize(Decimal('0.01'))
+
+    bills, received = {}, {}                        # received: {purchase_id: [paid so far, has an open receipt]}
+
+    def add(doc, model, still_open, key):
+        bills.setdefault(doc.vendor_id, []).append({
+            'model': model, 'id': doc.pk, 'ida': doc.ida, 'open': still_open, 'total': money(doc, 'total'),
+            'key': key, 'names': {(doc.ida or '').lower()} - {''}})
+
+    for receipt in Receipt.objects.filter(vendor_id__in=vendor_ids).exclude(status='canceled').order_by('pk'):
+        purchase_id = receipt.parent_id if receipt.parent_model == 'purchase' else None
+        balance = money(receipt, 'balance')
+        if purchase_id:
+            so_far = received.setdefault(purchase_id, [Decimal('0'), False])
+            so_far[0] += money(receipt, 'paid')
+            so_far[1] = so_far[1] or balance > 0
+        if balance > 0:
+            add(receipt, 'receipt', balance, f'purchase_{purchase_id}' if purchase_id else f'receipt_{receipt.pk}')
+    for purchase in Purchase.objects.filter(vendor_id__in=vendor_ids).exclude(status='canceled').order_by('pk'):
+        paid, has_open_receipt = received.get(purchase.pk, (Decimal('0'), False))
+        still_open = money(purchase, 'total') - paid
+        if has_open_receipt or still_open <= 0 or (purchase.pk in received and purchase.status == 'complete'):
+            continue
+        add(purchase, 'purchase', still_open, f'purchase_{purchase.pk}')
+    return bills
+
+
 # ── Helpers ──────────────────────────────────────────────────────────
 
 def _create_observation(category, model_name, message, detail='',
-                        record_id=None, dedup_key='', priority=0):
-    """Create an AliceObservation, deduped."""
+                        record_id=None, dedup_key='', priority=0) -> bool:
+    """Create an AliceObservation, deduped. True when one was made."""
     try:
         from apps.ai_assistant.models.alice import AliceObservation
 
@@ -292,7 +394,7 @@ def _create_observation(category, model_name, message, detail='',
             if AliceObservation.objects.filter(
                 dedup_key=dedup_key, resolved=False
             ).exists():
-                return
+                return False
 
         AliceObservation.objects.create(
             category=category,
@@ -304,5 +406,7 @@ def _create_observation(category, model_name, message, detail='',
             record_id=record_id,
             dedup_key=dedup_key,
         )
+        return True
     except Exception as e:
         logger.warning("Failed to create accounting observation: %s", e)
+        return False
