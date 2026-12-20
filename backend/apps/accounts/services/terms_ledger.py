@@ -51,6 +51,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional
 
+from django.db import transaction
+
 logger = logging.getLogger(__name__)
 
 
@@ -515,6 +517,7 @@ def apply_terms_for_invoice(invoice, total: Optional[Decimal] = None, term=None,
     return records
 
 
+@transaction.atomic      # the old rows go only if the new ones are written
 def apply_terms_for_payable(receipt, total=None, replace: bool = True):
     """Payables work like receivables (Bill, 2026-09-19): each payable creates ledger
     rows with a due date, so AP has a water level the same way AR does.
@@ -642,6 +645,15 @@ def allocate_received(invoice) -> None:
         if ledger.value_available != available:
             ledger.value_available = available
             ledger.save(update_fields=['value_available'])
+
+
+def cash_date(cash) -> Optional[datetime]:
+    """When this cash moved: its dt_cash, else when its record was made. A ledger row is an echo, so
+    its date is the primary record's, never the time of the save that rebuilt it (2026-12-19)."""
+    if getattr(cash, 'dt_cash', None):
+        return cash.dt_cash
+    made = getattr(cash, 'dt_created', None)          # epoch ms, UTC
+    return datetime.fromtimestamp(made / 1000, timezone.utc) if made else None
 
 
 def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None, source: str = 'AR'):

@@ -152,7 +152,8 @@ def detect_late_payment(cash, daily_rate: D = D('0.0005')) -> Optional['Erosion'
     if not cash_amount or cash_amount <= 0:
         return None
 
-    dt_paid = getattr(cash, 'dt_cash', None) or getattr(cash, 'dt_created', None)
+    from .terms_ledger import cash_date
+    dt_paid = cash_date(cash)
     if dt_paid is None:
         return None
     if not dt_paid.tzinfo:

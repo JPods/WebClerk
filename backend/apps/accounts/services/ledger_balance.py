@@ -858,31 +858,33 @@ def on_cash_save(cash) -> None:
     Args:
         cash: The saved Cash instance
     """
-    from .terms_ledger import record_cash
+    from .terms_ledger import cash_date, record_cash
 
     _stage_cash_gl_accounts(cash)
 
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     
-    # AUDIT: Delete existing ledgers for this cash before recreating
-    # This ensures idempotency - running twice produces same result
-    Ledger.objects.filter(
-        model_name='cash',
-        parent_id=cash.id
-    ).delete()
+    # Both or neither: a rebuild that fails leaves the rows as they were.
+    with transaction.atomic():
+        # AUDIT: Delete existing ledgers for this cash before recreating
+        # This ensures idempotency - running twice produces same result
+        Ledger.objects.filter(
+            model_name='cash',
+            parent_id=cash.id
+        ).delete()
     
-    # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
-    # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
-    # Kept at 0 when fully applied — the invoice ledgers carry what was paid.
-    invoice = getattr(cash, 'invoice', None)
-    # A Cash that holds no money — empty, declined, a card not yet charged — credits no one.
-    if getattr(cash, 'amount', None) is not None and getattr(cash, 'holds_money', True):
-        record_cash(
-            invoice=invoice,
-            amount=Decimal(str(getattr(cash, 'available', None) or 0)),
-            dt_paid=getattr(cash, 'dt_cash', None) or timezone.now(),
-            cash=cash
-        )
+        # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
+        # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
+        # Kept at 0 when fully applied — the invoice ledgers carry what was paid.
+        invoice = getattr(cash, 'invoice', None)
+        # A Cash that holds no money — empty, declined, a card not yet charged — credits no one.
+        if getattr(cash, 'amount', None) is not None and getattr(cash, 'holds_money', True):
+            record_cash(
+                invoice=invoice,
+                amount=Decimal(str(getattr(cash, 'available', None) or 0)),
+                dt_paid=cash_date(cash),
+                cash=cash
+            )
 
     # Update org balances — the cash's own customer, else its invoice's customer
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
@@ -973,7 +975,7 @@ def rebuild_org_ledgers(org: 'OrgBase') -> Dict[str, int]:
         - invoice_ledgers: Number of invoice ledgers created
         - cash_ledgers: Number of cash ledgers created
     """
-    from .terms_ledger import apply_terms_for_invoice, record_cash
+    from .terms_ledger import apply_terms_for_invoice, cash_date, record_cash
     
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     Invoice = dj_apps.get_model('transactions', 'Invoice')
@@ -1016,7 +1018,7 @@ def rebuild_org_ledgers(org: 'OrgBase') -> Dict[str, int]:
                 record_cash(
                     invoice=getattr(cash, 'invoice', None),
                     amount=Decimal(str(pay_available)),
-                    dt_paid=getattr(cash, 'dt_cash', None) or timezone.now(),
+                    dt_paid=cash_date(cash),
                     cash=cash
                 )
                 counts['cash_ledgers'] += 1

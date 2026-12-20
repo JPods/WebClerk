@@ -54,6 +54,10 @@ FK_CLEANUP = [
     ('products_specification', 'item_id', 'products_item'),
 ]
 
+# A ledger row names its record by parent_id and model_name, with no foreign key; raw SQL fires no
+# receiver (cash_door._on_record_deleted), so they are removed here.
+LEDGER_PARENTS = [('cash', 'transactions_cash'), ('invoice', 'invoices'), ('receipt', 'receipt')]
+
 
 class Command(BaseCommand):
     help = 'Remove all demo data tagged with refs.demo_source="demo-baseline"'
@@ -79,10 +83,14 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             # First, clean up FK-referenced records that aren't directly tagged.
-            for child_table, fk_col, parent_table in FK_CLEANUP:
+            cleanup = [(child, parent, f"{fk_col} IN (SELECT id FROM {parent} WHERE {TAG_MATCH})")
+                       for child, fk_col, parent in FK_CLEANUP]
+            cleanup += [('ledger', parent, f"model_name = '{model}' AND parent_id IN "
+                                           f"(SELECT id FROM {parent} WHERE {TAG_MATCH})")
+                        for model, parent in LEDGER_PARENTS]
+            for child_table, parent_table, where in cleanup:
                 if not (table_exists(child_table) and table_exists(parent_table)):
                     continue
-                where = f"{fk_col} IN (SELECT id FROM {parent_table} WHERE {TAG_MATCH})"
                 cursor.execute(f"SELECT COUNT(*) FROM {child_table} WHERE {where}", [source])
                 count = cursor.fetchone()[0]
                 if not dry_run and count > 0:
