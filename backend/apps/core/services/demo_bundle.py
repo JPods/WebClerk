@@ -159,6 +159,7 @@ def strip_contact_history(config: dict | None, metadata: dict | None, prefs: dic
     if isinstance(metadata.get("myCarryOn"), dict):
         metadata["myCarryOn"] = {k: v for k, v in metadata["myCarryOn"].items() if k != "token"}
     prefs["userdefined"] = {}
+    prefs.pop("demo_email", None)          # a tester's own address, here only
     return config, metadata, prefs
 
 

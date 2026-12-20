@@ -49,6 +49,14 @@ def is_disposable() -> bool:
     return data_set_kind() in DISPOSABLE
 
 
+def sources_agree() -> bool:
+    """Both say live, or both say the same other kind. Nothing said, or a word that is no kind,
+    is live. Outgoing mail asks this: treated as live, data that one side calls demo would mail
+    real people (common/outbound_mail.py)."""
+    server, database = (k if k in DISPOSABLE else LIVE for k in (server_kind(), database_kind()))
+    return server == database
+
+
 def disagreement() -> str:
     """Why the data is treated as live, for a refusal to say."""
     return (f"The server's .env says {server_kind()!r} (DATA_SET_KIND) and the database says "

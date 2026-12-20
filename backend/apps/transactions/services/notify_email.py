@@ -1,9 +1,13 @@
-from django.core.mail import send_mail, EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.conf import settings
 from django.utils.html import strip_tags
+import re
+from datetime import datetime, timezone
+from html import unescape
 from typing import Optional, Dict, Any
 import logging
+
+from common import outbound_mail
 
 logger = logging.getLogger(__name__)
 from apps.communications.models import Email
@@ -69,47 +73,39 @@ class TransactionEmailService:
         subject: str,
         recipient_emails: list[str],
         context: Dict[str, Any],
-        from_email: Optional[str] = None
     ) -> bool:
-        """Send an HTML email using a template."""
+        """Send an HTML email using a template. On demo data it goes to the person who caused it
+        and to no one else; that and who is told is outbound_mail.send's. It is tried once: one
+        that is not sent is not kept, so nothing sends it later."""
         if not recipient_emails:
             return False
-
-        if from_email is None:
-            from_email = settings.DEFAULT_FROM_EMAIL
 
         try:
             # Render HTML content
             html_content = render_to_string(f'transactions/emails/{template_name}.html', context)
 
-            # Create plain text version by stripping HTML
-            text_content = strip_tags(html_content)
+            # The plain text version: what the body says, without the style sheet
+            words = unescape(strip_tags(re.sub(r'(?is)<head>.*?</head>', '', html_content)))
+            text_content = '\n'.join(line for line in (x.strip() for x in words.splitlines()) if line)
 
-            # Prepare recipients
-            to_emails = recipient_emails
             bcc_emails = []
 
             # Add BCC admin if configured
             if getattr(settings, 'EMAIL_BCC_ADMIN', False):
                 admin_email = getattr(settings, 'EMAIL_ADMIN_RECIPIENT', '')
-                if admin_email and admin_email not in to_emails:
+                if admin_email and admin_email not in recipient_emails:
                     bcc_emails.append(admin_email)
 
-            # Send email
-            email = EmailMultiAlternatives(
-                subject=subject,
-                body=text_content,
-                from_email=from_email,
-                to=to_emails,
-                bcc=bcc_emails
-            )
-            email.attach_alternative(html_content, "text/html")
-            email.send()
-
-            return True
+            return outbound_mail.send(subject=subject, text=text_content, html=html_content,
+                                      to=recipient_emails, bcc=bcc_emails).sent
         except Exception as e:
-            logger.error("Failed to send email: %s", e)
+            logger.error("Failed to send email %s: %s", template_name, e)
             return False
+
+    @staticmethod
+    def when(epoch_ms) -> Optional[datetime]:
+        """A record's dt_ stamp (UTC epoch ms) as a date a template can write."""
+        return datetime.fromtimestamp(epoch_ms / 1000, tz=timezone.utc) if epoch_ms else None
 
     @staticmethod
     def subject(what: str, document) -> str:
@@ -132,6 +128,7 @@ class TransactionEmailService:
 
         context = {
             'quote': quote,
+            'when': cls.when(quote.dt_modified),
             'contact': Contact.objects.get(id=quote.contact_id),
             'company_name': getattr(settings, 'COMPANY_NAME', 'WebClerk3'),
         }
@@ -159,6 +156,7 @@ class TransactionEmailService:
 
         context = {
             'order': order,
+            'when': cls.when(order.dt_created),
             'contact': Contact.objects.get(id=order.contact_id),
             'company_name': getattr(settings, 'COMPANY_NAME', 'WebClerk3'),
         }
@@ -192,6 +190,7 @@ class TransactionEmailService:
 
         context = {
             'invoice': invoice,
+            'when': cls.when(invoice.dt_modified),
             'contact': Contact.objects.get(id=invoice.contact_id),
             'company_name': getattr(settings, 'COMPANY_NAME', 'WebClerk3'),
             'terms': terms,

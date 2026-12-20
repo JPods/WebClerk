@@ -2,7 +2,7 @@
  * ForgotPassword — a person asks for a link to choose a new password (Bill, 2026-12-01).
  *
  * POST /wcapi/reset/ {email}. The server answers the same for every address, so this page
- * says the same: it never tells whether an address has an account. The emailed link opens
+ * says what it said: it never tells whether an address has an account. The emailed link opens
  * /accept, the page an invitation uses.
  *
  * LastChecked: 2026-12-01 | WhereUsed: Router (/reset-password), SignInForm | WhoCreated: Claude
@@ -16,15 +16,15 @@ import AuthLayout from './AuthPageLayout';
 const ForgotPassword: React.FC = () => {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [answer, setAnswer] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await apiClient.post('/wcapi/reset/', { email: email.trim() });
-      setSent(true);
+      const res = await apiClient.post('/wcapi/reset/', { email: email.trim() });
+      setAnswer(res.data.message);
     } catch (err) {
       setError(refusedFrom(err, 'The request was not sent').message);
     } finally { setBusy(false); }
@@ -34,8 +34,8 @@ const ForgotPassword: React.FC = () => {
     <AuthLayout>
       <div className="wc-console-request wc-auth-form" style={{ maxWidth: 420, margin: "0 auto" }}>
         <h1 className="wc-portal-section-title">Forgot your password</h1>
-        {sent ? (
-          <p>If that address has an account, a link is on its way. It works once, for 3 days.</p>
+        {answer ? (
+          <p>{answer} A link works once, for 3 days.</p>
         ) : (
           <form onSubmit={submit}>
             <label className="wc-console-field"><span>Email</span>

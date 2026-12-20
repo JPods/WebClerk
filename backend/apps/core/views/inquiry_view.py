@@ -40,7 +40,6 @@ from django.conf import settings
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.core.mail import EmailMultiAlternatives
 from django.utils.html import escape
 from django.core.validators import validate_email
 from corsheaders.signals import check_request_enabled
@@ -56,6 +55,7 @@ from apps.core.models import Action, Contact, Report
 from apps.core.models.action_pydantic import InquiryForm
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
+from common import outbound_mail
 from common.schemas.defaults import schema_classes
 
 logger = logging.getLogger(__name__)
@@ -239,14 +239,14 @@ class InquiryStartView(_Public):
         )
         html = _link_email_html(fields['site'], {'link': link, 'topic': topic, 'site_name': site['name']})
         try:
-            mail = EmailMultiAlternatives(f'Your {topic} form', body, settings.DEFAULT_FROM_EMAIL, [fields['email']])
-            if html:
-                mail.attach_alternative(html, 'text/html')
-            mail.send()
+            outcome = outbound_mail.send(subject=f'Your {topic} form', text=body, to=[fields['email']], html=html or '')
         except Exception as e:
             logger.error('[INQUIRY] could not send link to %s: %s', fields['email'], e)
             return Response({'ok': False, 'errors': {'email': 'We could not send the email just now — please try again later.'}},
                             status=502)
+        if not outcome.sent:        # demo data: a visitor is never mailed from it (outbound_mail.py)
+            return Response({'ok': False, 'errors': {'email':
+                'This site is not sending email to visitors now, so no link was sent.'}}, status=503)
         logger.info('[INQUIRY] link sent to %s (%s)', fields['email'], fields['page'])
         return Response({'ok': True})
 

@@ -90,6 +90,7 @@ CORS_ALLOWED_ORIGINS = (
     'https://www.webserving.com',
 )
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = ('X-WC-Email-Not-Sent',)      # common/middleware/actor.py
 
 # Required by Django when making cookie-authenticated requests from the Vite origin.
 CSRF_TRUSTED_ORIGINS = [
@@ -372,15 +373,10 @@ CSP_STYLE_SRC   = ("'self'", "'unsafe-inline'", "cdn.jsdelivr.net")
 CSP_IMG_SRC     = ("'self'", "data:", "cdn.jsdelivr.net")
 
 
-# Email configuration
-# - Default to SMTP backend, but switch to console backend automatically during pytest runs
-# - Provide safe defaults for host/port/user/pass so settings import never fails in CI
-# Server and login come from the 'smtp' Connection; *.internal addresses are never sent to.
-EMAIL_BACKEND = config('EMAIL_BACKEND', default='common.mail_backend.ConnectionEmailBackend')
-
-# Use console backend when running tests to avoid real SMTP connections
-if os.environ.get('PYTEST_CURRENT_TEST'):
-    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+# Email configuration. Every email goes through common/outbound_mail.py, which on demo data sends
+# only to the tester's own address. This backend refuses any other message, so .env cannot name
+# another one. Under pytest, pytest-django puts Django's in-memory backend in its place.
+EMAIL_BACKEND = 'common.mail_backend.ConnectionEmailBackend'
 
 # Host, port and login: the active Connection with channel 'smtp' (common/mail_backend.py).
 EMAIL_USE_TLS = True

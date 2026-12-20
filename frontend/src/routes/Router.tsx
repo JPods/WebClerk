@@ -11,6 +11,7 @@ import PrivateRoute from "./PrivateRoute";
 import PortalRoute from "./PortalRoute";
 import { recordRoutes } from "./recordRoutes";
 import { ScrollToTop, Toster } from "../components/wrapper";
+import { DemoEmailPanel } from "../components/common/DemoEmail";
 import { SignIn, SignUp, UserProfiles } from "../pages/wrapperPage";
 import DataBrowser from "../pages/admin/DataBrowser";
 import NotFoundPage from "../pages/NotFoundPage";
@@ -98,6 +99,7 @@ const Router: React.FC = () => {
       <WindowManagerNavigationSync />
       <ScrollToTop />
       <Toster />
+      <DemoEmailPanel />
       <FloatingWidgets />
       <Routes>
         {/* Public */}

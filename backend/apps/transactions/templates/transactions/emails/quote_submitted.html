@@ -1,19 +1,21 @@
-{% extends "base_email.html" %}
+{% extends "transactions/emails/base_email.html" %}
 
-{% block subject %}Quote Submitted - {{ quote.name }}{% endblock %}
+{% block subject %}Quote Submitted - {{ quote.ida }}{% endblock %}
 
 {% block content %}
 <h2>Quote Submitted</h2>
 
-<p>Dear {{ contact.get_full_name }},</p>
+<p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
 <p>Your quote has been submitted successfully.</p>
 
 <h3>Quote Details:</h3>
 <ul>
-    <li><strong>Quote:</strong> {{ quote.name }}</li>
-    <li><strong>ID:</strong> {{ quote.id }}</li>
-    <li><strong>Submitted:</strong> {{ quote.dt_modified|date:"F j, Y, g:i a" }}</li>
+    <li><strong>Quote:</strong> {{ quote.ida }}</li>
+    {% if quote.purpose %}
+    <li><strong>For:</strong> {{ quote.purpose }}</li>
+    {% endif %}
+    <li><strong>Submitted:</strong> {{ when|date:"F j, Y" }}</li>
     {% if quote.totals.total %}
     <li><strong>Total Amount:</strong> ${{ quote.totals.total|floatformat:2 }}</li>
     {% endif %}

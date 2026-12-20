@@ -6,6 +6,7 @@ import configReducer from "./slices/configSlice";
 import loadingReducer from "./slices/loadingSlice";
 import toastReducer from "./slices/toastSlice";
 import companyReducer from "./slices/companySlice";
+import demoEmailReducer from "./slices/demoEmailSlice";
 
 export const store = configureStore({
   reducer: {
@@ -14,6 +15,7 @@ export const store = configureStore({
     loading: loadingReducer,
     toast: toastReducer,
     company: companyReducer,
+    demoEmail: demoEmailReducer,
   },
 });
 

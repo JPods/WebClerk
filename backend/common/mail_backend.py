@@ -1,11 +1,10 @@
-"""The one outbound mail path.
+"""The mail server behind common/outbound_mail.py.
 
 - The SMTP server and its login come from the active Connection with channel 'smtp'
   (config.endpoint = host, config.port, config.use_tls; encryption.credentials
   username/password). No key in .env or a Setting (Bill, 2026-09-18).
-- Nothing is ever sent to a *.internal address. Agent logins (Alice, Andi) use
-  <name>@<instance-uuid>.internal by default so mail meant for them can never leave
-  the instance — it is dropped here and logged.
+- It takes only what outbound_mail.send hands it. Anything else (a library, Django's own error
+  mail, a new module that mails by itself) is refused, because nothing decided who may receive it.
 """
 from __future__ import annotations
 
@@ -13,14 +12,13 @@ import logging
 
 from django.core.mail.backends.smtp import EmailBackend as SMTPBackend
 
+from common.outbound_mail import PASSED
+
 logger = logging.getLogger(__name__)
 
-INTERNAL_SUFFIX = '.internal'
 
-
-def is_internal(address: str) -> bool:
-    addr = (address or '').strip().rstrip('>').lower()
-    return addr.endswith(INTERNAL_SUFFIX)
+class NotThroughOutboundMail(Exception):
+    """A message that did not come from common.outbound_mail.send."""
 
 
 class ConnectionEmailBackend(SMTPBackend):
@@ -49,16 +47,11 @@ class ConnectionEmailBackend(SMTPBackend):
         return super().open()
 
     def send_messages(self, email_messages):
-        outgoing = []
-        for message in email_messages or []:
-            for field in ('to', 'cc', 'bcc'):
-                kept = [a for a in getattr(message, field) or [] if not is_internal(a)]
-                dropped = [a for a in getattr(message, field) or [] if is_internal(a)]
-                if dropped:
-                    logger.info('[MAIL] not sent to agent address(es) %s: %s', dropped, message.subject)
-                setattr(message, field, kept)
-            if message.recipients():
-                outgoing.append(message)
-        if not outgoing:
-            return 0
-        return super().send_messages(outgoing)
+        messages = list(email_messages or [])
+        for message in messages:
+            if not getattr(message, PASSED, False):
+                logger.error('[MAIL] refused, it did not come through common/outbound_mail.py: %s', message.subject)
+                if self.fail_silently:
+                    return 0
+                raise NotThroughOutboundMail('Email is sent with common.outbound_mail.send only.')
+        return super().send_messages(messages)

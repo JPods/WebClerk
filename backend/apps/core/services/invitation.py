@@ -66,7 +66,7 @@ def invite(contact, *, reason: str = '', then: str = 'see your units and any cla
     you."). It is our own text, never a stranger's.
     """
     from django.conf import settings
-    from django.core.mail import EmailMultiAlternatives
+    from common import outbound_mail
     if not contact.email:
         return {'sent': False, 'why': 'no_email'}
     if not contact.is_active:
@@ -84,12 +84,13 @@ def invite(contact, *, reason: str = '', then: str = 'see your units and any cla
         + f'{company}\n'
     )
     try:
-        EmailMultiAlternatives(f'Your account with {company}', body, settings.DEFAULT_FROM_EMAIL,
-                               [contact.email]).send()
+        outcome = outbound_mail.send(subject=f'Your account with {company}', text=body, to=[contact.email])
     except Exception as exc:  # the placement stands; the caller reports the email was not sent
         logger.error('[INVITE] could not send to contact %s: %s', contact.pk, exc)
         return {'sent': False, 'why': 'send_failed'}
-    logger.info('[INVITE] sent to contact %s', contact.pk)
+    if not outcome.sent:
+        return {'sent': False, 'why': outcome.why}
+    logger.info('[INVITE] sent for contact %s', contact.pk)
     return {'sent': True, 'why': ''}
 
 
@@ -131,10 +132,11 @@ def request_reset(email: str) -> bool:
 
     The caller answers the same whatever this returns: who is a contact is not told to a
     stranger. A contact with no password is not sent one (that is an invitation, and whoever
-    gives the role sends it). At most PER_CONTACT_PER_DAY a day to one contact."""
+    gives the role sends it). At most PER_CONTACT_PER_DAY a day to one contact. On demo data the
+    link goes to the demo address filled in on that account, else nowhere (outbound_mail.py)."""
     from django.conf import settings
     from django.contrib.auth import get_user_model
-    from django.core.mail import EmailMultiAlternatives
+    from common import outbound_mail
     email = (email or '').strip()
     if not email:
         return False
@@ -151,12 +153,14 @@ def request_reset(email: str) -> bool:
         f'{company}\n'
     )
     try:
-        EmailMultiAlternatives(f'A new password for {company}', body, settings.DEFAULT_FROM_EMAIL,
-                               [contact.email]).send()
+        outcome = outbound_mail.send(subject=f'A new password for {company}', text=body,
+                                     to=[contact.email], account_id=contact.pk)
     except Exception as exc:
         logger.error('[RESET] could not send to contact %s: %s', contact.pk, exc)
         return False
-    logger.info('[RESET] link sent to contact %s', contact.pk)
+    if not outcome.sent:
+        return False
+    logger.info('[RESET] link sent for contact %s', contact.pk)
     return True
 
 

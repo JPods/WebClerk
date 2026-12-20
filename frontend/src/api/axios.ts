@@ -3,6 +3,7 @@ import axios, { AxiosError, AxiosInstance, AxiosResponse } from "axios";
 import { AuthURL, NetworkInfo } from "../routes/network";
 import { store } from "../store";
 import { clearUser, setRefreshExpires } from "../store/slices/authSlice";
+import { emailNotSent } from "../store/slices/demoEmailSlice";
 import {
   onRequestStart,
   onResponseSuccess,
@@ -50,6 +51,13 @@ export const clearResponseCache = () => {
   } catch {
     // ignore storage access errors
   }
+};
+
+/** The server left out an email this call caused, and says why (common/middleware/actor.py).
+ *  The call itself succeeded, so it is told beside whatever the page says. */
+export const tellEmailNotSent = (res: AxiosResponse) => {
+  const told = res.headers?.["x-wc-email-not-sent"];
+  if (told) store.dispatch(emailNotSent(Object.values(JSON.parse(told) as Record<string, string>).join(" ")));
 };
 
 const getCacheKey = (
@@ -241,6 +249,7 @@ const attachAuthInterceptors = (client: AxiosInstance) => {
       onResponseSuccess(res);
       const trackId = (res.config as any)?._requestTrackId;
       if (trackId) completeRequestTracking(trackId, "success");
+      tellEmailNotSent(res);
       return res;
     },
     async (error: AxiosError) => {

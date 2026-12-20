@@ -166,6 +166,13 @@ def chart_of_accounts(db):
     return standard['roles']
 
 
+@pytest.fixture(autouse=True)
+def _live_unless_the_test_says(settings):
+    """What the data is comes from the test, not from the .env of whoever runs it: a server that
+    says demo over a test database that says nothing sends no email (common/outbound_mail.py)."""
+    settings.DATA_SET_KIND = 'live'
+
+
 @pytest.fixture
 def demo_data(db, settings):
     """Demo data: the server and the company profile both say so (core/services/data_set.py)."""

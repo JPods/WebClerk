@@ -1,0 +1,28 @@
+.demo-email-button.is-missing { border-color: var(--wc-accent, #f59e0b); color: var(--wc-topbar-text, inherit); font-weight: 600; }
+.demo-email-panel {
+  position: fixed; top: 52px; right: 16px; z-index: 9998; box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px)); padding: 16px; border-radius: 8px;
+  background: var(--wc-surface, #fff); color: var(--wc-text, #111);
+  border: 1px solid var(--wc-border, #e5e7eb); border-top: 4px solid #f59e0b;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3); font-size: var(--wc-font-size, 13px);
+}
+.demo-email-panel h2 { margin: 0 0 8px; font-size: calc(var(--wc-font-size, 13px) + 3px); font-weight: 600; }
+.demo-email-panel p { margin: 0 0 10px; }
+.demo-email-panel label span { display: block; margin-bottom: 4px; font-weight: 600; }
+.demo-email-panel input {
+  box-sizing: border-box; width: 100%; padding: 6px 8px; border-radius: 6px; font: inherit;
+  border: 1px solid var(--wc-border, #e5e7eb); background: var(--wc-surface-alt, #fff); color: inherit;
+}
+.demo-email-panel button {
+  margin: 0 8px 0 0; padding: 6px 14px; border-radius: 6px; font: inherit; cursor: pointer;
+  border: 1px solid var(--wc-border, #e5e7eb); background: transparent; color: inherit;
+}
+.demo-email-panel form { margin-bottom: 8px; }
+.demo-email-panel button[type='submit'] { border-color: #2563eb; background: #2563eb; color: #fff; }
+.demo-email-panel button:disabled { opacity: 0.5; cursor: default; }
+.demo-email-panel button.demo-email-suggest {
+  display: block; margin: 6px 0 10px; padding: 0; border: none; text-align: left;
+  text-decoration: underline; overflow-wrap: anywhere;
+}
+.demo-email-panel .demo-email-hint { margin-top: 10px; color: var(--wc-text-muted, #666); }
+.demo-email-panel .demo-email-error { color: #dc2626; }

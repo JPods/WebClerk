@@ -18,9 +18,10 @@ from typing import Any, Dict, List, Optional
 
 from django.apps import apps as dj_apps
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils.html import strip_tags
+
+from common import outbound_mail
 
 logger = logging.getLogger(__name__)
 
@@ -314,7 +315,7 @@ def send_email(
     to_email: Optional[str] = None,
     contact_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Merge template and send via Django email backend.
+    """Merge template and send (common/outbound_mail.py: on demo data, to the tester only).
 
     Args:
         template_id: PK of the template Document
@@ -324,7 +325,7 @@ def send_email(
         contact_id: optional contact to log against
 
     Returns:
-        {sent, to, subject, dt_sent}
+        {sent, to, subject, dt_sent}, or {sent: False, to, subject, error, why}
     """
     merged = merge_template(template_id, record_model, record_id)
 
@@ -333,17 +334,10 @@ def send_email(
         raise ValueError("No recipient email available — provide to_email or ensure record has contact email")
 
     subject = merged["subject"]
-    from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@webclerk.com")
 
     try:
-        send_mail(
-            subject=subject,
-            message=merged["body_text"],
-            from_email=from_email,
-            recipient_list=[recipient],
-            html_message=merged["body_html"],
-            fail_silently=False,
-        )
+        outcome = outbound_mail.send(subject=subject, text=merged["body_text"], to=[recipient],
+                                     html=merged["body_html"])
     except Exception as e:
         logger.error("send_email failed: template=%s record=%s/%s to=%s: %s",
                       template_id, record_model, record_id, recipient, e)
@@ -353,7 +347,12 @@ def send_email(
             "subject": subject,
             "error": str(e),
         }
+    if not outcome.sent:
+        return {"sent": False, "to": recipient, "subject": subject,
+                "error": outcome.message, "why": outcome.why}
 
+    # Who received it: on demo data the tester, not the record's contact.
+    received = ", ".join(outcome.to)
     dt_sent = _now_ms()
 
     # Log the send in the record's metadata.communications[]
@@ -366,7 +365,7 @@ def send_email(
         comms.append({
             "type": "email",
             "template_id": template_id,
-            "to": recipient,
+            "to": received,
             "subject": subject,
             "dt_sent": dt_sent,
             "contact_id": contact_id,
@@ -379,7 +378,7 @@ def send_email(
 
     return {
         "sent": True,
-        "to": recipient,
+        "to": received,
         "subject": subject,
         "dt_sent": dt_sent,
     }

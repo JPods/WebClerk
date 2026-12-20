@@ -52,6 +52,8 @@ class CoreConfig(AppConfig):
         exercise.register_exercise_commands()
         from apps.core.services import invitation
         invitation.register()
+        # The person behind a background task travels with it: the worker needs this as the web does.
+        from apps.core.services import caused_by  # noqa: F401
 
         # Audit: field-level changes on save, written to the Log (purpose audit)
         try:

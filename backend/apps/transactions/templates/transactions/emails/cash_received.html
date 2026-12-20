@@ -1,11 +1,11 @@
-{% extends "base_email.html" %}
+{% extends "transactions/emails/base_email.html" %}
 
 {% block subject %}Payment Received - Thank You{% endblock %}
 
 {% block content %}
 <h2>Payment Received</h2>
 
-<p>Dear {{ contact.get_full_name }},</p>
+<p>Dear {{ contact.get_full_name|default:"customer" }},</p>
 
 <p>We have received your payment. Thank you!</p>
 
@@ -13,14 +13,16 @@
 <ul>
     <li><strong>Amount:</strong> ${{ cash.amount|floatformat:2 }}</li>
     <li><strong>Reference:</strong> {{ cash.reference_number|default:"N/A" }}</li>
-    <li><strong>Method:</strong> {{ cash.cash_method.name|default:"N/A" }}</li>
-    <li><strong>Date:</strong> {{ cash.cash_date|date:"F j, Y, g:i a" }}</li>
-    <li><strong>Invoice:</strong> {{ cash.invoice_id.name }} (ID: {{ cash.invoice_id.id }})</li>
+    <li><strong>Method:</strong> {{ cash.method|default:"N/A" }}</li>
+    <li><strong>Date:</strong> {{ cash.dt_cash|date:"F j, Y" }}</li>
+    {% if cash.invoice %}
+    <li><strong>Invoice:</strong> {{ cash.invoice.ida }}</li>
+    {% endif %}
 </ul>
 
-{% if cash.invoice_id.totals.balance %}
-<p>Your remaining balance for this invoice is ${{ cash.invoice_id.totals.balance|floatformat:2 }}.</p>
-{% else %}
+{% if cash.invoice and cash.invoice.totals.balance %}
+<p>Your remaining balance for this invoice is ${{ cash.invoice.totals.balance|floatformat:2 }}.</p>
+{% elif cash.invoice %}
 <p>This invoice is now fully paid. Thank you for your prompt payment!</p>
 {% endif %}
 

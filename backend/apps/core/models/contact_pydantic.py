@@ -258,6 +258,16 @@ class ContactPrefs(RecordPrefsBase):
     #: The language this person reads and writes: an ISO 639-1 code (en, es, ar, bn). Empty
     #: means en. A bare string saved to a translated field lands in it (Bill, 2026-09-26).
     language: Optional[str] = None
+    #: Where email this person causes on demo data goes, instead of to the demo's contacts
+    #: (Bill, 2026-12-20; common/outbound_mail.py). Only the person fills it in: the save door
+    #: refuses anyone else (save_view._contact_account_denial).
+    demo_email: Optional[str] = None
+
+    @field_validator('demo_email', mode='before')
+    @classmethod
+    def _one_address(cls, v):
+        from common.outbound_mail import clean_demo_address
+        return clean_demo_address(v) or None
 
     @field_validator('language', mode='before')
     @classmethod

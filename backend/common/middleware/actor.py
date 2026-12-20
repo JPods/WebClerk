@@ -10,9 +10,16 @@ run, so an Actor built here would see an anonymous user on every token-authentic
 Built on first read, it sees the authenticated user and any validated act-as. Nothing may
 read request.actor before the view: a middleware that did would fix the identity too early.
 """
+import json
+
 from django.utils.functional import SimpleLazyObject
 
+from apps.core.services import caused_by
 from apps.core.services.door import Actor
+
+#: What the person is told beside the answer, as JSON {code: message}; frontend/src/api/axios.ts
+#: shows it. A header, so it goes with any answer: the save that caused it has succeeded.
+EMAIL_NOT_SENT = 'X-WC-Email-Not-Sent'
 
 
 class ActorMiddleware:
@@ -21,4 +28,8 @@ class ActorMiddleware:
 
     def __call__(self, request):
         request.actor = SimpleLazyObject(lambda: Actor.from_request(request))
-        return self.get_response(request)
+        with caused_by.request_person(request) as told:
+            response = self.get_response(request)
+        if told:
+            response[EMAIL_NOT_SENT] = json.dumps(told)      # ASCII, as a header must be
+        return response

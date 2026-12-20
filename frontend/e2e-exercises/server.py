@@ -6,7 +6,7 @@ exercises need on it (mark_data_set, seed_consoles), makes a login for each role
 stop; then it drops the copy. It never writes to the database it copied.
 
 A copy carries the live Connections (the agent bus, the mail server, WC_HQ). They are switched off
-in SQL before any WebClerk code runs on the copy. Mail has a dummy backend, the queue is memory,
+in SQL before any WebClerk code runs on the copy, the mail server with them. The queue is memory,
 the cache is this process's, and HOME is a folder of its own, so no script of this machine runs.
 """
 import os
@@ -78,7 +78,7 @@ def main():
                   'DB_MODE': env_file('DB_MODE', default='local'), 'DEBUG': 'True', 'DATA_SET_KIND': 'demo',
                   'DATA_SET_NAME': 'exercises browser test', 'CELERY_BROKER_URL': 'memory://',
                   'CELERY_RESULT_BACKEND': 'cache+memory://', 'CACHE_URL': '', 'EMAIL_NOTIFICATIONS_ENABLED': 'False',
-                  'EMAIL_BACKEND': 'django.core.mail.backends.dummy.EmailBackend', 'DATA_DIR': str(work / 'data'),
+                  'DATA_DIR': str(work / 'data'),
                   'WORK_DIR': str(work / 'work'), 'HOME': str(work / 'home'), 'PYTHONUNBUFFERED': '1',
                   'PGPASSFILE': os.environ.get('PGPASSFILE', str(pathlib.Path.home() / '.pgpass')),
                   **{secret: '' for secret in ('SENTRY_DSN', 'WCHQ_API_KEY', 'ZEROBOUNCE_API_KEY', 'NATALIE_ALICE_TOKEN',

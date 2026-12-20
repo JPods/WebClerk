@@ -34,6 +34,7 @@ def _make_assignee(contact, serial, holder, sender_id=None) -> dict:
     from django.db import transaction
     from apps.core.models import Contact
     from apps.core.services import invitation
+    from common import outbound_mail
     if contact.role in ('', 'user'):
         # 'user' is a contact with no access. The role is the command's to set, as the contact it
         # makes is; the unit's process comment names the contact and the role.
@@ -45,6 +46,9 @@ def _make_assignee(contact, serial, holder, sender_id=None) -> dict:
         return {'role': ASSIGNEE, 'invited': False, 'why': 'has_login'}
     if not contact.email:
         return {'role': ASSIGNEE, 'invited': False, 'why': 'no_email'}
+    nowhere = outbound_mail.destination_now().why
+    if nowhere:            # demo data and no demo address: the person placing it is told on screen
+        return {'role': ASSIGNEE, 'invited': False, 'why': nowhere}
     if not invitation.within_limits(contact, sender_id):
         return {'role': ASSIGNEE, 'invited': False, 'why': 'daily_limit'}
     by = getattr(holder, 'company', '') or 'Your supplier'

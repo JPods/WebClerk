@@ -5,6 +5,9 @@
     python manage.py set_connection_login --test someone@example.com
     python manage.py set_connection_login --channel smtp | --id 70
 
+On demo data --test sends nothing: email from it goes only to a signed-in person's own demo
+address (common/outbound_mail.py). Sign in, fill yours in, and release a document instead.
+
 Why a command: encryption.credentials never leaves the server and no screen writes it, so until
 2026-12-04 the only way in was the one-time move from .env (move_keys_to_connections). The mail
 Connection sat active with no login and every message was refused (554, 2026-09-18 and 12-04).
@@ -58,13 +61,12 @@ class Command(BaseCommand):
 
     def _send_test(self, address: str) -> None:
         from django.conf import settings
-        from django.core.mail import EmailMessage, get_connection
+        from common import outbound_mail
         try:
-            sent = EmailMessage('WebClerk mail test', 'This WebClerk can send mail.',
-                                settings.DEFAULT_FROM_EMAIL, [address],
-                                connection=get_connection(fail_silently=False)).send()
+            outcome = outbound_mail.send(subject='WebClerk mail test', text='This WebClerk can send mail.',
+                                         to=[address])
         except Exception as exc:
             raise CommandError(f'The login is saved, but the server refused the test: {exc}')
-        if not sent:
-            raise CommandError(f'The login is saved, but nothing was sent to {address}.')
+        if not outcome.sent:
+            raise CommandError(f'The login is saved, but nothing was sent to {address}. {outcome.message}')
         self.stdout.write(f'Sent a test from {settings.DEFAULT_FROM_EMAIL} to {address}.')

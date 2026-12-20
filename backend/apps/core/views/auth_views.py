@@ -13,7 +13,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.authentication import BaseAuthentication  # NEW
 from rest_framework.throttling import ScopedRateThrottle
 
+from common import outbound_mail
 from common.api_responses import api_response
+from apps.core.services.door import Actor, acts
 from apps.core.views.token_cookie import REFRESH_COOKIE_NAME, set_refresh_cookie, clear_refresh_cookie
 from apps.orgs.models import OrgBase, OrgType
 
@@ -213,7 +215,38 @@ class AuthMeView(APIView):
             "config": contact_config,
             "image_url": image_url,
         }
-        return api_response(data={"user": data}, message="authenticated")
+        return api_response(data={"user": data, "demo_email": _demo_email(user)}, message="authenticated")
+
+    def patch(self, request):
+        """{demo_email}: where email this person causes on demo data goes ('' for nowhere)."""
+        if not request.user.is_authenticated:
+            return api_response(data=None, message="unauthenticated", status_code=401)
+        body = request.data if isinstance(request.data, dict) else {}
+        if set(body) != {"demo_email"}:
+            return api_response(data=None, message="Send demo_email, and nothing else.", status_code=400,
+                                error={"code": "unknown_fields", "details": sorted(set(body) - {"demo_email"})})
+        try:
+            address = outbound_mail.clean_demo_address(body["demo_email"])
+        except ValueError as e:
+            return api_response(data=None, message=str(e), status_code=400,
+                                error={"code": "not_an_address", "details": str(e)})
+        _keep_demo_email(Actor.from_request(request), address)
+        return api_response(data={"demo_email": _demo_email(request.user)}, message="saved")
+
+
+def _demo_email(user) -> dict:
+    """What the browser needs: mode (real | demo | stopped), their address, and why there is no email."""
+    where = outbound_mail.destination(user.pk)
+    return {"mode": where.mode, "address": where.address, "why": where.why, "message": where.message}
+
+
+@acts
+def _keep_demo_email(actor, address: str) -> None:
+    from apps.core.models import Contact
+    with transaction.atomic():
+        contact = Contact.objects.select_for_update().get(pk=actor.user_id)
+        contact.prefs = {**(contact.prefs or {}), "demo_email": address or None}
+        contact.save(update_fields=["prefs", "dt_modified", "version"])
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -351,8 +384,16 @@ class AuthResetView(APIView):
     """A person who forgot their password asks for a link (invitation.request_reset).
 
     POST {email}. The answer is the same whether or not the address is a contact's, so the
-    route tells a stranger nothing. The link is the invitation's: it opens /accept.
+    route tells a stranger nothing. The link is the invitation's: it opens /accept. On demo data
+    the answer says where a link goes, the same to everyone (common/outbound_mail.py).
     """
+    ANSWER = {
+        outbound_mail.REAL: 'If that address has an account, a link is on its way.',
+        outbound_mail.DEMO: ('This is demo data. If that address has an account with a demo email address '
+                             'filled in, a link is on its way there. If it has none, no email is sent: '
+                             'ask whoever runs this demo to set a password for you.'),
+        outbound_mail.STOPPED: 'This server is not sending email now, so no link was sent. Ask whoever runs it.',
+    }
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
     throttle_classes = [ScopedRateThrottle]
@@ -362,5 +403,5 @@ class AuthResetView(APIView):
         from apps.core.services import invitation
         body = request.data if isinstance(request.data, dict) else {}
         invitation.request_reset(str(body.get("email") or ""))
-        return api_response(data=None, message="If that address has an account, a link is on its way.")
+        return api_response(data=None, message=self.ANSWER[outbound_mail.mode()])
 

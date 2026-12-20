@@ -9,6 +9,7 @@ import { useAppSelector } from '../../store/hooks';
 import { getRecords } from '../../api/wcapi';
 import { formatCurrency } from '@/utils/stringUtils';
 import { logout } from '../../api/auth';
+import { DemoEmailButton } from '../../components/common/DemoEmail';
 import CustomerConsole from '../Portal/CustomerConsole';
 import AssigneeConsole from '../Portal/AssigneeConsole';
 
@@ -255,6 +256,7 @@ const PortalDashboard: React.FC = () => {
           <h2>Welcome, {user?.name_first || 'User'}</h2>
           {user?.company && <span className="wc-portal-company">{user.company}</span>}
         </div>
+        <DemoEmailButton className="wc-console-link" />
         <button type="button" className="wc-console-link"
                 onClick={() => { logout().catch(() => undefined).finally(() => { window.location.href = '/login'; }); }}>
           Sign out

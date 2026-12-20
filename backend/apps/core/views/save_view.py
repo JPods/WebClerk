@@ -142,6 +142,22 @@ def _setting_edit_warning(user, model_key: str, obj):
     return warning
 
 
+def _names_demo_email(obj, data) -> bool:
+    """The save would put another address in this contact's prefs.demo_email."""
+    stored = (getattr(obj, 'prefs', None) or {}).get('demo_email') or ''
+    for key, value in data.items():
+        if _key_root(key) != 'prefs':
+            continue
+        if key == 'prefs':
+            value = json.loads(value) if isinstance(value, str) and value.strip() else value
+            value = value.get('demo_email') if isinstance(value, dict) else None
+        elif 'demo_email' not in key:
+            continue
+        if value and value != stored:
+            return True
+    return False
+
+
 def _contact_account_denial(user, obj, data, is_update):
     """Return the name of the first contact field this user may not change, else None.
 
@@ -150,7 +166,10 @@ def _contact_account_denial(user, obj, data, is_update):
       - email: may be set on a new contact; changed only on their own contact
       - privilege fields: never
       - org scope fields: never on their own contact (prevents self re-homing into another org)
+    And for everyone, admins included: prefs.demo_email is filled in by the person themselves.
     """
+    if not (is_update and obj is not None and obj.pk == getattr(user, 'pk', None)) and _names_demo_email(obj, data or {}):
+        return 'prefs.demo_email'
     from apps.core.services.access import own_role
     # Admin is superuser or an own role of admin — not is_staff (Bill, 2026-09-23).
     if user and getattr(user, 'is_authenticated', False) and (

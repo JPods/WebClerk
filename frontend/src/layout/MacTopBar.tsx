@@ -23,6 +23,7 @@ import { clearTokens } from "../api/axios";
 import { clearUser } from "../store/slices/authSlice";
 import TaskManagerIndicator from "../components/header/TaskManagerIndicator";
 import HelpMenu from "../components/common/HelpMenu";
+import { DemoEmailButton } from "../components/common/DemoEmail";
 
 type Props = {
   activePath: string;
@@ -172,6 +173,8 @@ export default function MacTopBar({ activePath }: Props) {
           <option value="dark">Dark</option>
           <option value="light">Light</option>
         </select>
+
+        <DemoEmailButton className="topbar-ctl" />
 
         {/* User — avatar + name + sign out */}
         <div className="flex items-center gap-1.5 pl-1.5 border-l" style={{ borderColor: 'var(--wc-topbar-border)' }}>
