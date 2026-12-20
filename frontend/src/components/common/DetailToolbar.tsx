@@ -156,7 +156,8 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
     const printForm = config.form;
     if (printForm) {
       // Report has a form.json — use UniversalPrint
-      openUniversalPrint(rec, companyInfo, printForm as PrintLayout, { formatting }).catch(notPrinted);
+      openUniversalPrint(rec, companyInfo, printForm as PrintLayout,
+        { formatting, reportConfig: config, report: { id: report.id, name: report.name } }).catch(notPrinted);
     } else if (layout) {
       // Fallback to detail-layout-based HTML print
       openPrintWindow(rec, companyInfo, logos, documentText, modelName, layout, formatting).catch(notPrinted);

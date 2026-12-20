@@ -348,7 +348,8 @@ export function formatDt(value: unknown, mode?: 'date' | 'datetime' | 'datetime_
     if (isNaN(ms) || ms < 1e10) return String(value);
     d = new Date(ms);
   } else if (typeof value === 'string') {
-    d = new Date(value);
+    // A bare date (a due date) is that day everywhere; Date reads it as midnight UTC, the day before here.
+    d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00` : value);
   } else {
     return String(value);
   }

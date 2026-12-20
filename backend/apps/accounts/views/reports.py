@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.permissions import IsStaffRole
+from common.api_responses import api_response
 
 from apps.accounts.services.aged_receivables import (
     aged_receivables_report,
@@ -90,7 +91,10 @@ class CustomerStatementView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        report = customer_statement(cid, as_of_date=as_of)
+        try:
+            report = customer_statement(cid, as_of_date=as_of)
+        except ValueError as e:                 # names the company setting the report needs
+            return api_response(success=False, status_code=400, message=str(e))
         from apps.core.services import report_use
         report_use.record(report_use.report_named('statement'), request.user, output='report',
                           model='customer', count=1, ids=[cid], filters={'as_of': as_of_str},

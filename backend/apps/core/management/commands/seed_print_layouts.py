@@ -330,7 +330,7 @@ REPORT_LAYOUTS = {
 
     # --- CUSTOMER ---
 
-    409: {  # Statement
+    409: {  # Statement: statement.* and its table are what aged_receivables.customer_statement serves
         "model": "customer", "title": "Statement", "paper": "letter",
         "sections": [
             COMPANY_HEADER,
@@ -342,23 +342,25 @@ REPORT_LAYOUTS = {
                 ]},
                 {"title": "Statement Info", "fields": [
                     {"field": "ida", "label": "Account #"},
-                    {"field": "financial.customer.balances.due", "label": "Balance Due", "format": "currency"},
+                    {"field": "statement.balance_due", "label": "Balance Due", "format": "currency"},
                     {"field": "terms", "label": "Terms"},
                 ]},
             ]},
             {"type": "data_table", "grand_totals": True, "columns": [
-                {"field": "ida", "label": "Invoice #", "align": "left", "width": "15%"},
-                {"field": "dt_created", "label": "Date", "align": "left", "format": "date", "width": "12%"},
-                {"field": "terms", "label": "Terms", "align": "left", "width": "12%"},
-                {"field": "totals.total", "label": "Amount", "align": "right", "format": "currency"},
-                {"field": "totals.balance", "label": "Balance", "align": "right", "format": "currency"},
+                {"field": "type", "label": "Type", "align": "left", "width": "8%"},
+                {"field": "number", "label": "Number", "align": "left", "width": "18%"},
+                {"field": "date", "label": "Date", "align": "left", "format": "date", "width": "14%"},
+                {"field": "due", "label": "Due", "align": "left", "format": "date", "width": "14%"},
+                {"field": "original", "label": "Amount", "align": "right", "format": "currency"},
+                {"field": "balance", "label": "Balance", "align": "right", "format": "currency"},
             ]},
             {"type": "totals", "rows": [
-                {"field": "financial.customer.aging.future", "label": "Current", "format": "currency"},
-                {"field": "financial.customer.aging.period_1", "label": "1-30 Days", "format": "currency"},
-                {"field": "financial.customer.aging.period_2", "label": "31-60 Days", "format": "currency"},
-                {"field": "financial.customer.aging.period_3", "label": "61+ Days", "format": "currency"},
-                {"field": "financial.customer.balances.due", "label": "Total Due", "format": "currency", "bold": True},
+                {"field": "statement.future", "label": "Due after 30 Days", "format": "currency"},
+                {"field": "statement.current", "label": "Due within 30 Days", "format": "currency"},
+                {"field": "statement.period_1", "label": "1-30 Days", "format": "currency"},
+                {"field": "statement.period_2", "label": "31-60 Days", "format": "currency"},
+                {"field": "statement.period_3", "label": "61+ Days", "format": "currency"},
+                {"field": "statement.balance_due", "label": "Total Due", "format": "currency", "bold": True},
             ]},
             {"type": "conditional_text", "source": "statement.comments"},
             {"type": "footer", "fields": [
@@ -448,11 +450,19 @@ REPORT_LAYOUTS = {
 }
 
 # Dunning messages for Statement — stored in config.statement.comments
+# One notice an age group, by the days the oldest open invoice is late. `held` keeps a rule from
+# printing until Bill answers Q412 on the wording.
 STATEMENT_COMMENTS = [
-    {"when": "aging.past_61 > 0",   "text": "FINAL NOTICE: Your account is over 90 days past due. Immediate payment is required to avoid collection action.", "style": "bold"},
-    {"when": "aging.past_31_60 > 0", "text": "Your account is seriously past due. Please contact us immediately to arrange payment."},
-    {"when": "aging.past_1_30 > 0",  "text": "Your account is past due. Please remit payment at your earliest convenience."},
-    {"default": True,                "text": "Thank you for your continued business and prompt payment."},
+    {"when": "statement.days_past_due > 90", "held": True, "style": "bold",
+     "text": "FINAL NOTICE: Your account is over 90 days past due. "
+             "Immediate payment is required to avoid collection action."},
+    {"when": "statement.days_past_due > 60", "held": True,
+     "text": "Your account is over 60 days past due. Please contact us immediately to arrange payment."},
+    {"when": "statement.days_past_due > 30", "held": True,
+     "text": "Your account is over 30 days past due. Please remit payment now."},
+    {"when": "statement.days_past_due > 0", "held": True,
+     "text": "Your account is past due. Please remit payment at your earliest convenience."},
+    {"default": True, "text": "Thank you for your continued business and prompt payment."},
 ]
 
 # Map of report_id → extra config keys to set (beyond config.form)

@@ -140,8 +140,9 @@ export interface ConditionalTextSection {
 }
 
 export interface ConditionalTextRule {
-  when?: string;      // expression: "aging.past_61 > 0"
+  when?: string;      // expression: "statement.days_past_due > 60"
   default?: boolean;  // true = fallback if no other rule matches
+  held?: boolean;     // true = written but never printed
   text: string;
   style?: string;     // "bold" | "italic"
 }

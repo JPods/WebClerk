@@ -358,6 +358,7 @@ function renderConditionalText(section: ConditionalTextSection, data: any): stri
   if (!Array.isArray(rules) || rules.length === 0) return '';
 
   for (const rule of rules) {
+    if (rule.held) continue;                       // written, and not to print yet
     if (rule.default) {
       const s = rule.style === 'bold' ? 'font-weight:700;' : '';
       return `<div class="up-conditional-text" style="padding:8px 0;${s}">${esc(rule.text)}</div>`;
@@ -464,7 +465,7 @@ export function generatePrintHtml(
 ): string {
   current = fmt;
   const title = layout.title || layout.model || 'Document';
-  const isList = layout.sections.some(s => s.type === 'data_table');
+  const isList = layout.sections.some(s => s.type === 'data_table') && !isOneRecordTable(layout);
   const ida = isList ? '' : (data?.ida || data?.id || '');
   const recordCount = isList ? (data?.rows?.length || 0) : 0;
   const printName = isList
@@ -527,6 +528,21 @@ export async function withPacked(data: any, layout: PrintLayout): Promise<any> {
     { ...l, quantity: { ...l.quantity, packed: packed[String(l.id)] ?? 0 } })) };
 }
 
+/** A document for one record whose table lists others: a customer's Statement. A layout with a table and
+ *  no address block is a list report, one row a record. */
+export const isOneRecordTable = (layout: PrintLayout): boolean =>
+  ['data_table', 'address_blocks'].every((type) => layout.sections.some((s) => s.type === type));
+
+/** The customer with what they owe, when its layout is a Statement: the open invoices and unapplied
+ *  payments as rows, and the figures as `statement`. The server ages them, for this and for the aged
+ *  receivables report alike. */
+export async function withStatement(data: any, layout: PrintLayout): Promise<any> {
+  if (layout.model !== 'customer' || !isOneRecordTable(layout) || !data?.id) return data;
+  const res = await apiClient.get(`/wcapi/reports/statement/${data.id}/`);
+  const { statement } = res.data.data;
+  return { ...data, rows: statement.lines, statement };
+}
+
 /** Opens a print window and writes what `build` makes into it. A build that fails is written there
  *  too, with its reason: a window left blank says nothing. A blocked window is thrown. */
 export async function intoPrintWindow(features: string, build: () => Promise<string>, autoprint = true): Promise<void> {
@@ -554,12 +570,13 @@ export async function openUniversalPrint(
               report?: { id?: number; name?: string } },
 ): Promise<void> {
   await intoPrintWindow('width=850,height=1000', async () => {
-    const shown = await withPacked(data, layout);      // a slip with no quantities would look like nothing shipped
+    // A slip with no quantities, or a statement with no invoices, would look like there were none.
+    const shown = await withStatement(await withPacked(data, layout), layout);
     // The form hands its formatting along; a dialog with only the record resolves it here.
-    const fmt = options?.formatting ?? (layout.model && !Array.isArray(shown?.rows)
+    const fmt = options?.formatting ?? (layout.model && !Array.isArray(data?.rows)
       ? await documentFormatting(layout.model, shown) : SHIPPED_FORMATTING);
     const html = generatePrintHtml(shown, companyInfo, layout, options?.reportConfig, fmt);
-    logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, shown);
+    logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, data);
     return html;
   }, options?.autoprint !== false);
 }

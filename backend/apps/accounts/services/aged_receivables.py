@@ -47,6 +47,24 @@ def _bucket_key(days: int) -> str:
     return 'period_3'
 
 
+#: The documents a ledger row echoes.
+DOCUMENTS = ('invoice', 'cash', 'receipt')
+#: A ledger row whose invoice or payment was deleted is owed on no document: the line says so.
+NO_DOCUMENT = '(no document)'
+
+
+def _documents(ledgers) -> dict:
+    """{(model_name, id): (ida, dt_created)} for the documents these ledger rows echo: a row carries
+    neither its document's number nor its date."""
+    wanted: dict[str, set] = {}
+    for ledger in ledgers:
+        if ledger['model_name'] in DOCUMENTS and ledger['parent_id']:
+            wanted.setdefault(ledger['model_name'], set()).add(ledger['parent_id'])
+    return {(name, pk): (ida, dt_created) for name, ids in wanted.items()
+            for pk, ida, dt_created in dj_apps.get_model('transactions', name).objects
+            .filter(pk__in=ids).values_list('pk', 'ida', 'dt_created')}
+
+
 def get_company_receivables_config() -> dict:
     """company profile config.receivables — finance charge rate, grace periods,
     dunning headings. Raises when the section is missing: a report must not
@@ -94,8 +112,9 @@ def aged_receivables_report(
                     'lines': [
                         {
                             'type': 'Inv',
-                            'number': '0220-3338',
-                            'date': '2011-01-21',
+                            'number': '0220-3338',      # the document's own ida
+                            'date': 1295568000000,      # when it was made
+                            'due': '2011-02-20',
                             'original': 6148.60,
                             'balance': 6148.60,
                             'future': 0, 'current': 0,
@@ -149,8 +168,7 @@ def aged_receivables_report(
     org_ledgers: dict[int, list] = {}
     for ledger in ledger_qs.select_related('org').values(
         'id', 'org_id', 'model_name', 'parent_id',
-        'value_original', 'value_available', 'dt_due', 'dt_recorded',
-        'ida',
+        'value_original', 'value_available', 'dt_due',
     ):
         org_id = ledger['org_id']
         if org_id not in org_ledgers:
@@ -179,6 +197,8 @@ def aged_receivables_report(
     orgs = {
         o.id: o for o in OrgBase.objects.filter(id__in=org_ids)
     }
+
+    documents = _documents(ledger for rows in org_ledgers.values() for ledger in rows)
 
     # Get open order totals per customer
     open_orders_qs = Order.objects.filter(
@@ -212,7 +232,6 @@ def aged_receivables_report(
             val_available = Decimal(str(led['value_available'] or 0))
             val_original = Decimal(str(led['value_original'] or 0))
             due_date = _to_date(led['dt_due'])
-            rec_date = _to_date(led['dt_recorded'])
 
             # Determine type
             model_name = led.get('model_name', '')
@@ -248,10 +267,12 @@ def aged_receivables_report(
             cust_aging[bucket] += val_available
             cust_balance += val_available
 
+            number, dt_created = documents.get((model_name, led['parent_id']), (NO_DOCUMENT, 0))
             lines.append({
                 'type': line_type,
-                'number': led.get('ida', ''),
-                'date': rec_date.isoformat() if rec_date else '',
+                'number': number,
+                'date': dt_created,
+                'due': due_date.isoformat() if due_date else '',
                 'original': float(val_original),
                 'balance': float(val_available),
                 'future': float(line_buckets['future']),
@@ -322,6 +343,9 @@ def aged_receivables_report(
             'summary': float(cust_balance + cust_open_orders),
             'aging': {k: float(v) for k, v in cust_aging.items()},
             'aging_period': aging_period,
+            # How late the oldest open invoice is; nothing is late when unapplied payments cover it all.
+            'days_past_due': max((line['days'] for line in lines if line['balance'] > 0 and cust_balance > 0),
+                                 default=0),
             'heading': period_msg.get('heading', ''),
             'closing': period_msg.get('closing', ''),
             'lines': lines,
@@ -348,13 +372,18 @@ def aged_receivables_report(
 def customer_statement(customer_id: int, as_of_date: Optional[date] = None) -> dict:
     """Generate statement data for a single customer.
 
-    Convenience wrapper — returns same structure as aged_receivables_report
-    but for one customer, with response_area options included.
+    The same structure as aged_receivables_report for one customer, with response_area options
+    and `statement`: that customer's figures and lines, which the printed Statement names
+    (zeros and no lines when nothing is open).
     """
     report = aged_receivables_report(
         as_of_date=as_of_date,
         customer_ids=[customer_id],
     )
+
+    mine = report['customers'][0] if report['customers'] else {'lines': [], 'days_past_due': 0}
+    report['statement'] = {'as_of_date': report['as_of_date'], **report['grand_totals'],
+                           'days_past_due': mine['days_past_due'], 'lines': mine['lines']}
 
     # Add response area options (from company settings or defaults)
     report['response_area'] = [

@@ -23,6 +23,11 @@ fix = importlib.import_module('apps.core.migrations.0094_print_forms_name_served
 BACKEND = pathlib.Path(settings.BASE_DIR)
 #: Put on an order's lines by the browser as it prints (UniversalPrint.withPacked).
 PUT_ON_LINES = {'quantity.packed'}
+fixture_statement = json.loads((BACKEND.parent / 'frontend/src/components/print/__fixtures__'
+                                / 'customerStatement.json').read_text())['data']['statement']
+#: Put on a customer by the browser as it prints a Statement (UniversalPrint.withStatement): the aged
+#: receivables report's own figures. test_statement_prints.py holds the server to these names.
+STATEMENT, STATEMENT_LINE = set(fixture_statement) - {'lines'}, set(fixture_statement['lines'][0])
 
 
 @pytest.fixture
@@ -48,15 +53,22 @@ def _names(form):
     one_record = any(s['type'] == 'address_blocks' for s in form['sections'])
     for section in form['sections']:
         kind = section['type']
-        if kind == 'conditional_text' or (kind == 'data_table' and one_record):
-            continue        # a rule in the report's config; the rows of a statement are other records
+        if kind == 'conditional_text':
+            continue                                    # rules in the report's config, checked by _rules
         fields = [*section.get('fields', []), *section.get('rows', []),
                   *[f for c in section.get('columns', []) for f in c.get('fields', [c])]]
         names = [f['field'] for f in fields] + [section[k] for k in ('group_by', 'subtitle_field') if section.get(k)]
         if kind in ('comments', 'conditions'):
             names.append(section['source'])
         for name in names:
-            yield kind == 'line_items', kind, name
+            yield kind == 'line_items', 'statement' if kind == 'data_table' and one_record else kind, name
+
+
+def _rules(config):
+    """The fields a Statement's notices are chosen by."""
+    for rule in (config.get('statement') or {}).get('comments') or []:
+        if rule.get('when'):
+            yield 'notice', rule['when'].split()[0]
 
 
 def _wrong(model, form, served):
@@ -68,6 +80,10 @@ def _wrong(model, form, served):
                 wrong.append(f'{kind}: {name}')
             continue
         top, _, rest = name.partition('.')
+        if kind == 'statement' or (model == 'customer' and top == 'statement'):
+            if name not in STATEMENT_LINE if kind == 'statement' else rest not in STATEMENT:
+                wrong.append(f'{kind}: {name}')
+            continue
         if top not in served(model) or (rest and not _is_leaf(field_leaves.model_leaves(model), name)) \
                 or (top in ('addresses', 'emails', 'phones') and model in fix.FIELDS and party_roles(model)
                     and rest.split('.')[0] not in party_roles(model)):
@@ -112,6 +128,7 @@ def test_there_are_forms_to_check():
 @pytest.mark.parametrize('model,config', SHIPPED)
 def test_every_name_is_a_field_of_its_record(model, config, served):
     assert _wrong(model, config['form'], served) == []
+    assert [n for _, n in _rules(config) if n.partition('.')[::2] not in {('statement', k) for k in STATEMENT}] == []
     assert fix.respell(model, config) == config              # what the migration makes is what we ship
 
 

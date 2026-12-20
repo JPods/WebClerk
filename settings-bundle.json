@@ -66872,18 +66872,6 @@
                           "link": true,
                           "field": "purchase.ida",
                           "label": ".ida"
-                        },
-                        {
-                          "field": "config.ship_to.company",
-                          "label": ".company"
-                        },
-                        {
-                          "field": "config.ship_to.address1",
-                          "label": ".address1"
-                        },
-                        {
-                          "field": "config.ship_to.city_state_zip",
-                          "label": ".city_state_zip"
                         }
                       ]
                     },
@@ -72152,26 +72140,6 @@
                     {
                       "title": "ship_to",
                       "fields": [
-                        {
-                          "field": "config.ship_to.company",
-                          "label": ".company"
-                        },
-                        {
-                          "field": "config.ship_to.phone",
-                          "label": ".phone"
-                        },
-                        {
-                          "field": "config.ship_to.attention",
-                          "label": ".attention"
-                        },
-                        {
-                          "field": "config.ship_to.address1",
-                          "label": ".address1"
-                        },
-                        {
-                          "field": "config.ship_to.city_state_zip",
-                          "label": ".city_state_zip"
-                        },
                         {
                           "field": "ship_via",
                           "label": "ship_via"

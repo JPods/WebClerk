@@ -71346,31 +71346,6 @@
                   "layout": "three-column",
                   "columns": [
                     {
-                      "title": "ship_to",
-                      "fields": [
-                        {
-                          "field": "config.ship_to.company",
-                          "label": ".company"
-                        },
-                        {
-                          "field": "config.ship_to.phone",
-                          "label": ".phone"
-                        },
-                        {
-                          "field": "config.ship_to.attention",
-                          "label": ".attention"
-                        },
-                        {
-                          "field": "config.ship_to.address1",
-                          "label": ".address1"
-                        },
-                        {
-                          "field": "config.ship_to.city_state_zip",
-                          "label": ".city_state_zip"
-                        }
-                      ]
-                    },
-                    {
                       "title": "requisition",
                       "fields": [
                         {
@@ -360756,7 +360731,7 @@
                         "label": "Account #"
                       },
                       {
-                        "field": "financial.customer.balances.due",
+                        "field": "statement.balance_due",
                         "label": "Balance Due",
                         "format": "currency"
                       },
@@ -360772,34 +360747,41 @@
                 "type": "data_table",
                 "columns": [
                   {
+                    "field": "type",
+                    "label": "Type",
                     "align": "left",
-                    "field": "ida",
-                    "label": "Invoice #",
-                    "width": "15%"
+                    "width": "8%"
                   },
                   {
+                    "field": "number",
+                    "label": "Number",
                     "align": "left",
-                    "field": "dt_created",
+                    "width": "18%"
+                  },
+                  {
+                    "field": "date",
                     "label": "Date",
-                    "width": "12%",
-                    "format": "date"
-                  },
-                  {
                     "align": "left",
-                    "field": "terms",
-                    "label": "Terms",
-                    "width": "12%"
+                    "format": "date",
+                    "width": "14%"
                   },
                   {
-                    "align": "right",
-                    "field": "totals.total",
+                    "field": "due",
+                    "label": "Due",
+                    "align": "left",
+                    "format": "date",
+                    "width": "14%"
+                  },
+                  {
+                    "field": "original",
                     "label": "Amount",
+                    "align": "right",
                     "format": "currency"
                   },
                   {
-                    "align": "right",
-                    "field": "totals.balance",
+                    "field": "balance",
                     "label": "Balance",
+                    "align": "right",
                     "format": "currency"
                   }
                 ],
@@ -360808,29 +360790,34 @@
               {
                 "rows": [
                   {
-                    "field": "financial.customer.aging.future",
-                    "label": "Current",
+                    "field": "statement.future",
+                    "label": "Due after 30 Days",
                     "format": "currency"
                   },
                   {
-                    "field": "financial.customer.aging.period_1",
+                    "field": "statement.current",
+                    "label": "Due within 30 Days",
+                    "format": "currency"
+                  },
+                  {
+                    "field": "statement.period_1",
                     "label": "1-30 Days",
                     "format": "currency"
                   },
                   {
-                    "field": "financial.customer.aging.period_2",
+                    "field": "statement.period_2",
                     "label": "31-60 Days",
                     "format": "currency"
                   },
                   {
-                    "field": "financial.customer.aging.period_3",
+                    "field": "statement.period_3",
                     "label": "61+ Days",
                     "format": "currency"
                   },
                   {
-                    "bold": true,
-                    "field": "financial.customer.balances.due",
+                    "field": "statement.balance_due",
                     "label": "Total Due",
+                    "bold": true,
                     "format": "currency"
                   }
                 ],
@@ -360981,17 +360968,25 @@
           "statement": {
             "comments": [
               {
-                "text": "FINAL NOTICE: Your account is over 90 days past due. Immediate payment is required to avoid collection action.",
-                "when": "aging.past_61 > 0",
-                "style": "bold"
+                "when": "statement.days_past_due > 90",
+                "held": true,
+                "style": "bold",
+                "text": "FINAL NOTICE: Your account is over 90 days past due. Immediate payment is required to avoid collection action."
               },
               {
-                "text": "Your account is seriously past due. Please contact us immediately to arrange payment.",
-                "when": "aging.past_31_60 > 0"
+                "when": "statement.days_past_due > 60",
+                "held": true,
+                "text": "Your account is over 60 days past due. Please contact us immediately to arrange payment."
               },
               {
-                "text": "Your account is past due. Please remit payment at your earliest convenience.",
-                "when": "aging.past_1_30 > 0"
+                "when": "statement.days_past_due > 30",
+                "held": true,
+                "text": "Your account is over 30 days past due. Please remit payment now."
+              },
+              {
+                "when": "statement.days_past_due > 0",
+                "held": true,
+                "text": "Your account is past due. Please remit payment at your earliest convenience."
               },
               {
                 "text": "Thank you for your continued business and prompt payment.",

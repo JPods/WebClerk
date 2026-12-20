@@ -929,7 +929,7 @@ def _template_statement(data: Dict, company: Dict) -> str:
     for pmt in cash_entries:
         pmt_ida = getattr(pmt, "ida", "") if hasattr(pmt, "ida") else pmt.get("ida", "")
         pmt_date = _date_str(getattr(pmt, "dt_created", None) if hasattr(pmt, "dt_created") else pmt.get("dt_created"))
-        pmt_total = Decimal(str(getattr(pmt, "total", 0) if hasattr(pmt, "total") else pmt.get("total", 0) or 0))
+        pmt_total = Decimal(str(pmt.get("total", 0) if isinstance(pmt, dict) else pmt.amount or 0))   # a sample, or Cash
         pmt_rows += f"""<tr>
             <td>{pmt_ida}</td>
             <td>{pmt_date}</td>
