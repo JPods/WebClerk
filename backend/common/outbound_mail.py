@@ -1,8 +1,9 @@
 """The one place an email leaves WebClerk from: ``send``.
 
-On demo data no email reaches anyone but the tester (Bill, 2026-12-20: "In the demo data we should
-only send to the user stated email. If the user does not provide one, inform them that email will
-not be sent from the demo until that address is filled."):
+On demo data no email reaches anyone but the tester. "Demo" here is demo, training and dev: every
+kind of data that is not live (Q444). Bill, 2026-12-20: "In the demo data we should only send to
+the user stated email. If the user does not provide one, inform them that email will not be sent
+from the demo until that address is filled."
 
     live data                        the real recipients
     demo data, a signed-in person    only the demo address that person filled in (prefs.demo_email);
@@ -34,9 +35,10 @@ INTERNAL_SUFFIX = '.internal'
 #: Set on a message by ``send``; the backend refuses one without it.
 PASSED = 'wc_passed_outbound_mail'
 
-NO_DEMO_ADDRESS = ('This is demo data. Email will not be sent from the demo until you fill in the '
-                   'address that all demo email should go to.')
-NOBODY_SIGNED_IN = ('This is demo data. Email from it goes only to the demo address of the person '
+#: {kind}: demo, training or dev.
+NO_DEMO_ADDRESS = ('This is {kind} data. Email will not be sent from it until you fill in the '
+                   'address that all its email should go to.')
+NOBODY_SIGNED_IN = ('This is {kind} data. Email from it goes only to the demo address of the person '
                     'signed in, and nobody signed in caused this one, so it was not sent.')
 
 
@@ -82,7 +84,7 @@ def mode() -> str:
     from apps.core.services import data_set
     if not data_set.sources_agree():
         return STOPPED
-    return DEMO if data_set.is_demo() else REAL
+    return DEMO if data_set.is_disposable() else REAL
 
 
 def demo_address(person_id: int) -> str:
@@ -103,11 +105,12 @@ def destination(person_id: Optional[int]) -> Destination:
     if now == STOPPED:
         return Destination(STOPPED, why='data_set_unclear', message=(
             f'Email is not sent: it is not certain whether this is demo data. {data_set.disagreement()}'))
+    kind = data_set.data_set_kind()
     if not person_id:
-        return Destination(DEMO, why='nobody_signed_in', message=NOBODY_SIGNED_IN)
+        return Destination(DEMO, why='nobody_signed_in', message=NOBODY_SIGNED_IN.format(kind=kind))
     address = demo_address(person_id)
     if not address:
-        return Destination(DEMO, why='no_demo_address', message=NO_DEMO_ADDRESS)
+        return Destination(DEMO, why='no_demo_address', message=NO_DEMO_ADDRESS.format(kind=kind))
     return Destination(DEMO, address=address)
 
 
@@ -161,12 +164,14 @@ def _outside(addresses: Iterable[str], subject: str) -> List[str]:
 
 
 def _say_who(subject, text, html, to, cc, bcc):
+    from apps.core.services import data_set
+    kind = data_set.data_set_kind().title()
     meant = '; '.join(f'{how} {", ".join(people)}' for how, people in
                       (('to', to), ('cc', cc), ('bcc', bcc)) if people)
-    line = f'Demo email. On live data this would have gone {meant}. It was sent only to you.'
+    line = f'{kind} email. On live data this would have gone {meant}. It was sent only to you.'
     if html:
         shown = f'<p><strong>{escape(line)}</strong></p>'
         html, put = re.subn(r'<body[^>]*>', lambda m: m.group(0) + shown, html, count=1, flags=re.I)
         if not put:
             html = shown + html
-    return f'[Demo] {subject}', f'{line}\n\n{text}', html
+    return f'[{kind}] {subject}', f'{line}\n\n{text}', html

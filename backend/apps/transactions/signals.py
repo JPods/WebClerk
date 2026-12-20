@@ -499,20 +499,13 @@ def track_quote_status_change(sender, instance: Quote, **kwargs):
 @receiver(post_save, sender=Quote)
 def send_quote_submitted_notification(sender, instance: Quote, created, **kwargs):
     if not created and _moved_to(instance, kwargs, {instance.STATUS_RELEASED}):
-        _after_commit(lambda: TransactionEmailService.send_quote_submitted_notification(instance))
+        _after_commit(lambda: TransactionEmailService.notify(instance))
 
 
 @receiver(post_save, sender=Order)
 def send_order_created_notification(sender, instance: Order, created, **kwargs):
-    if not created:
-        return
-
-    def send():
-        try:
-            TransactionEmailService.send_order_created_notification(instance)
-        except Exception as e:
-            logger.warning(f"Order notification failed for order {instance.ida}: {e}")
-    _after_commit(send)
+    if created:
+        _after_commit(lambda: TransactionEmailService.notify(instance))
 
 
 @receiver(pre_save, sender=Invoice)
@@ -532,7 +525,7 @@ def send_invoice_sent_notification(sender, instance: Invoice, created, **kwargs)
     if moved_by_system():        # paid -> released, or a data fix: nobody sent an invoice
         return
     if not created and _moved_to(instance, kwargs, {instance.STATUS_RELEASED}):
-        _after_commit(lambda: TransactionEmailService.send_invoice_sent_notification(instance))
+        _after_commit(lambda: TransactionEmailService.notify(instance))
 
 
 @receiver(pre_save, sender=Cash)
@@ -549,7 +542,7 @@ def track_cash_status_change(sender, instance: Cash, **kwargs):
 @receiver(post_save, sender=Cash)
 def send_cash_received_notification(sender, instance: Cash, created, **kwargs):
     if not created and _moved_to(instance, kwargs, {'complete'}):
-        _after_commit(lambda: TransactionEmailService.send_cash_received_notification(instance))
+        _after_commit(lambda: TransactionEmailService.notify(instance))
 
 
 @receiver(post_save, sender=Receipt)

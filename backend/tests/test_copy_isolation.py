@@ -393,7 +393,6 @@ def outside(monkeypatch, settings, scripts_run):
     import psycopg2
     import redis
     settings.EMAIL_BACKEND = 'common.mail_backend.ConnectionEmailBackend'
-    settings.EMAIL_NOTIFICATIONS_ENABLED = settings.EMAIL_INVOICE_SENT_ENABLED = True
     settings.TESTING = False
     reached = []
 

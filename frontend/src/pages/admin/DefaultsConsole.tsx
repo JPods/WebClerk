@@ -15,6 +15,7 @@ import { useDispatch } from 'react-redux';
 import { getRecords, saveRecord } from '@/api/wcapi';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusalMessage } from '@/hooks/useRecordForm';
+import AutomaticEmail from './AutomaticEmail';
 
 export interface DefaultsRow {
   model: string;
@@ -140,6 +141,7 @@ const DefaultsConsole: React.FC = () => {
         Formatting is the company's (the first row); a model's formatting cell left empty follows it,
         shown dimmed, and a value typed there overrides it for that model.
       </p>
+      {company && <AutomaticEmail company={company} onSaved={load} />}
       <table style={{ borderCollapse: 'collapse', fontSize: 13 }} data-wc-defaults-console>
         <thead>
           <tr>

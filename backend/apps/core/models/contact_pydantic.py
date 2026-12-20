@@ -218,6 +218,10 @@ class ContactMetadata(MetadataBase):
     images: dict = Field(default_factory=dict)    # legacy image paths
     search_log: list[SearchLogEntry] = Field(default_factory=list)
     navigation_log: list[NavigationLogEntry] = Field(default_factory=list)
+    #: Document emails this person caused that did not go, until they send or dismiss each one
+    #: (transactions/services/unsent_emails.py), and how many older ones the list no longer holds.
+    unsent_emails: list[dict] = Field(default_factory=list)
+    unsent_emails_older: int = 0
 
 
 # ── .prefs (inherits RecordPrefsBase) ──────────────────────────────

@@ -24,6 +24,7 @@ import { clearUser } from "../store/slices/authSlice";
 import TaskManagerIndicator from "../components/header/TaskManagerIndicator";
 import HelpMenu from "../components/common/HelpMenu";
 import { DemoEmailButton } from "../components/common/DemoEmail";
+import { UnsentEmailsButton } from "../components/common/UnsentEmails";
 
 type Props = {
   activePath: string;
@@ -174,6 +175,7 @@ export default function MacTopBar({ activePath }: Props) {
           <option value="light">Light</option>
         </select>
 
+        <UnsentEmailsButton className="topbar-ctl" />
         <DemoEmailButton className="topbar-ctl" />
 
         {/* User — avatar + name + sign out */}

@@ -109,6 +109,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'invite': _command('invite'),
     'delink': _command('delink'),               # contact~delink: off its customer or vendor, on a confirm (contact_delink.py)
     'serials': _command('serials'),               # <line>~serials: a serialized line's units (line_serials.py)
+    'unsent_emails': _command('unsent_emails'),   # contact~unsent_emails: one's own; writes nothing (unsent_emails.py)
+    'send_email': _command('send_email'),         # contact~send_email: send one of them
+    'dismiss_email': _command('dismiss_email'),   # contact~dismiss_email: leave one, or all, unsent
     'comment': _command('comment'),             # action~comment: one entry added to comments.public (action_comment.py)
     'assign': _command('assign'),               # serial~assign: the customer places the unit with their own customer (serial_assign.py)
     'stock': _command('stock'),                 # serial~stock: a new unit enters stock (serial_receive.py)
@@ -230,7 +233,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

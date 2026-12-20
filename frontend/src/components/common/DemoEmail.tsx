@@ -1,5 +1,5 @@
 /**
- * DemoEmail — where email from demo data goes (Bill, 2026-12-20: "users should fill in an email
+ * DemoEmail — where email from demo, training and dev data goes (Bill, 2026-12-20: "users should fill in an email
  * address they want all demo emails sent to during their testing, generally their own").
  *
  * DemoEmailButton sits beside the person's name and says which address is filled in. DemoEmailPanel
@@ -22,7 +22,7 @@ export function DemoEmailButton({ className = "" }: { className?: string }) {
   const missing = mode === "stopped" || !address;
   return (
     <button type="button" data-wc="demo-email-button" className={`${className} demo-email-button${missing ? " is-missing" : ""}`}
-      title="This is demo data. All email you cause goes to this address and to no one else."
+      title="This is not live data. All email you cause goes to this address and to no one else."
       onClick={() => dispatch(openDemoEmail())}>
       {mode === "stopped" ? "Email is off" : `Demo email: ${address || "fill in"}`}
     </button>
@@ -68,7 +68,7 @@ export function DemoEmailPanel() {
       {notSent && <p>Your work is saved. Only the email was left out.</p>}
       {mode === "stopped" ? <p>{notSent || message}</p> : (
         <form onSubmit={save}>
-          <p>{notSent || "This is demo data. All email you cause goes to this address and to no one else."}</p>
+          <p>{notSent || "This is not live data. All email you cause goes to this address and to no one else."}</p>
           <label>
             <span>Send my demo email to</span>
             <input type="email" data-wc="demo-email-input" autoComplete="email" value={draft}
@@ -80,7 +80,7 @@ export function DemoEmailPanel() {
             </button>
           )}
           {error && <p className="demo-email-error" role="status">{error}</p>}
-          <p className="demo-email-hint">The email says who would have received it. One that was not sent is not sent later.</p>
+          <p className="demo-email-hint">The email says who would have received it. One that was not sent is not sent by itself later.</p>
           <button type="submit" data-wc="demo-email-save" disabled={busy || draft.trim() === address}>Save</button>
         </form>
       )}

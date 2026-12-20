@@ -160,7 +160,7 @@ def test_a_line_edit_that_settles_a_released_invoice_sets_it_paid(buyer):
 def test_the_systems_status_moves_send_no_invoice_sent_email(buyer, monkeypatch, django_capture_on_commit_callbacks):
     from apps.transactions.services.notify_email import TransactionEmailService
     sent = []
-    monkeypatch.setattr(TransactionEmailService, 'send_invoice_sent_notification',
+    monkeypatch.setattr(TransactionEmailService, 'notify',
                         classmethod(lambda cls, invoice: sent.append(invoice.pk) or True))
     invoice = _invoice(buyer.pk)
     with django_capture_on_commit_callbacks(execute=True):

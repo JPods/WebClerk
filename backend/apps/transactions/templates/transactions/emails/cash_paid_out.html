@@ -1,0 +1,27 @@
+{% extends "transactions/emails/base_email.html" %}
+
+{% block content %}
+<h2>{% if refund %}Refund Sent to You{% else %}Payment Sent to You{% endif %}</h2>
+
+<p>Dear {{ contact.get_full_name|default:"customer" }},</p>
+
+<p>{% if refund %}We have sent you a refund.{% else %}We have sent you a payment.{% endif %}</p>
+
+<h3>{% if refund %}Refund{% else %}Payment{% endif %} Details:</h3>
+<ul>
+    <li><strong>Amount we paid you:</strong> ${{ size|floatformat:2 }}</li>
+    {% if cash.reference_number %}
+    <li><strong>Reference:</strong> {{ cash.reference_number }}</li>
+    {% endif %}
+    {% if cash.method %}
+    <li><strong>Method:</strong> {{ cash.method }}</li>
+    {% endif %}
+    <li><strong>Date:</strong> {{ cash.dt_cash|date:"F j, Y" }}</li>
+    {% if cash.invoice %}
+    <li><strong>Invoice:</strong> {{ cash.invoice.ida }}</li>
+    {% endif %}
+</ul>
+
+<p>Best regards,<br>
+{{ company_name|default:"WebClerk3 Team" }}</p>
+{% endblock %}

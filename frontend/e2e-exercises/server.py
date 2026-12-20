@@ -77,7 +77,7 @@ def main():
         django = {**os.environ, 'LOCAL_DATABASE_NAME': COPY, 'WEBSERVING_DATABASE_NAME': f'{COPY}_none',
                   'DB_MODE': env_file('DB_MODE', default='local'), 'DEBUG': 'True', 'DATA_SET_KIND': 'demo',
                   'DATA_SET_NAME': 'exercises browser test', 'CELERY_BROKER_URL': 'memory://',
-                  'CELERY_RESULT_BACKEND': 'cache+memory://', 'CACHE_URL': '', 'EMAIL_NOTIFICATIONS_ENABLED': 'False',
+                  'CELERY_RESULT_BACKEND': 'cache+memory://', 'CACHE_URL': '',
                   'DATA_DIR': str(work / 'data'),
                   'WORK_DIR': str(work / 'work'), 'HOME': str(work / 'home'), 'PYTHONUNBUFFERED': '1',
                   'PGPASSFILE': os.environ.get('PGPASSFILE', str(pathlib.Path.home() / '.pgpass')),

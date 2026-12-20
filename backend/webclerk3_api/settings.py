@@ -402,13 +402,8 @@ PORTAL_URL = config('PORTAL_URL', default='http://localhost:5173')
 # Email Notification Settings
 COMPANY_NAME = config('COMPANY_NAME', default='WebClerk3')
 
-# Transaction Email Notifications
-# Enable/disable specific email notifications
-EMAIL_NOTIFICATIONS_ENABLED = config('EMAIL_NOTIFICATIONS_ENABLED', default=True, cast=bool)
-EMAIL_QUOTE_SUBMITTED_ENABLED = config('EMAIL_QUOTE_SUBMITTED_ENABLED', default=True, cast=bool)
-EMAIL_ORDER_CREATED_ENABLED = config('EMAIL_ORDER_CREATED_ENABLED', default=True, cast=bool)
-EMAIL_INVOICE_SENT_ENABLED = config('EMAIL_INVOICE_SENT_ENABLED', default=True, cast=bool)
-EMAIL_CASH_RECEIVED_ENABLED = config('EMAIL_CASH_RECEIVED_ENABLED', default=True, cast=bool)
+# Whether documents email by themselves is the company's own setting, not .env:
+# transactions/services/notify_email.py automatic_email_on.
 
 # Additional recipient emails for notifications (comma-separated)
 EMAIL_ADDITIONAL_RECIPIENTS = config('EMAIL_ADDITIONAL_RECIPIENTS', default='')

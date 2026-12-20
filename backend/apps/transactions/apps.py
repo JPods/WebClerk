@@ -30,6 +30,10 @@ class TransactionsConfig(AppConfig):
         from .services.cash import invoice_commands
         invoice_commands.register()
 
+        # Document emails that did not go, for the person who caused them (services/unsent_emails.py).
+        from .services import unsent_emails
+        unsent_emails.register()
+
         # Production workorders: expand and complete (services/workorder_bom.py).
         from .services import workorder_bom
         workorder_bom.register()

@@ -1,0 +1,23 @@
+.unsent-emails-button { border-color: var(--wc-accent, #f59e0b); font-weight: 600; }
+.unsent-emails-panel {
+  position: fixed; top: 52px; right: 16px; z-index: 9997; box-sizing: border-box;
+  display: flex; flex-direction: column; width: min(420px, calc(100vw - 32px)); max-height: min(60vh, 520px);
+  padding: 16px; border-radius: 8px;
+  background: var(--wc-surface, #fff); color: var(--wc-text, #111);
+  border: 1px solid var(--wc-border, #e5e7eb); border-top: 4px solid #f59e0b;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3); font-size: var(--wc-font-size, 13px);
+}
+.unsent-emails-panel h2 { margin: 0 0 8px; font-size: calc(var(--wc-font-size, 13px) + 3px); font-weight: 600; }
+.unsent-emails-panel p { margin: 0 0 10px; }
+.unsent-emails-panel .unsent-emails-said { font-weight: 600; }
+.unsent-emails-panel ul { flex: 1 1 auto; min-height: 60px; margin: 0 0 10px; padding: 0; overflow-y: auto; list-style: none; }
+.unsent-emails-panel li { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; border-top: 1px solid var(--wc-border, #e5e7eb); overflow-wrap: anywhere; }
+.unsent-emails-panel a { font-weight: 600; text-decoration: underline; }
+.unsent-emails-panel .unsent-emails-why { color: var(--wc-text-muted, #666); }
+.unsent-emails-panel button {
+  margin: 0 8px 0 0; padding: 6px 14px; border-radius: 6px; font: inherit; cursor: pointer;
+  border: 1px solid var(--wc-border, #e5e7eb); background: transparent; color: inherit;
+}
+.unsent-emails-panel > button { align-self: flex-start; margin-top: 6px; }
+.unsent-emails-panel button.is-send { border-color: #2563eb; background: #2563eb; color: #fff; }
+.unsent-emails-panel button:disabled { opacity: 0.5; cursor: default; }

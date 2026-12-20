@@ -90,7 +90,7 @@ def serialize_row(obj) -> dict:
 CONTACT_HISTORY_KEYS = {
     "config": ("original_mac", "phone_original"),
     "metadata": ("email_history", "email2", "phone", "company", "import_data", "audit_trail",
-                 "history", "search_log", "navigation_log", "zb", "databrowser"),
+                 "history", "search_log", "navigation_log", "zb", "databrowser", "unsent_emails", "unsent_emails_older"),
 }
 
 # Email domains allowed to appear verbatim in a public bundle.

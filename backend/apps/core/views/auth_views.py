@@ -14,6 +14,7 @@ from rest_framework.authentication import BaseAuthentication  # NEW
 from rest_framework.throttling import ScopedRateThrottle
 
 from common import outbound_mail
+from apps.transactions.services.notify_email import automatic_email_on
 from common.api_responses import api_response
 from apps.core.services.door import Actor, acts
 from apps.core.views.token_cookie import REFRESH_COOKIE_NAME, set_refresh_cookie, clear_refresh_cookie
@@ -215,7 +216,8 @@ class AuthMeView(APIView):
             "config": contact_config,
             "image_url": image_url,
         }
-        return api_response(data={"user": data, "demo_email": _demo_email(user)}, message="authenticated")
+        return api_response(data={"user": data, "demo_email": _demo_email(user),
+                                  "automatic_email": automatic_email_on()}, message="authenticated")
 
     def patch(self, request):
         """{demo_email}: where email this person causes on demo data goes ('' for nowhere)."""
@@ -389,9 +391,9 @@ class AuthResetView(APIView):
     """
     ANSWER = {
         outbound_mail.REAL: 'If that address has an account, a link is on its way.',
-        outbound_mail.DEMO: ('This is demo data. If that address has an account with a demo email address '
+        outbound_mail.DEMO: ('This is not live data. If that address has an account with a demo email address '
                              'filled in, a link is on its way there. If it has none, no email is sent: '
-                             'ask whoever runs this demo to set a password for you.'),
+                             'ask whoever runs this server to set a password for you.'),
         outbound_mail.STOPPED: 'This server is not sending email now, so no link was sent. Ask whoever runs it.',
     }
     permission_classes = [permissions.AllowAny]

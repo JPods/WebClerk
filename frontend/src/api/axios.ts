@@ -4,6 +4,7 @@ import { AuthURL, NetworkInfo } from "../routes/network";
 import { store } from "../store";
 import { clearUser, setRefreshExpires } from "../store/slices/authSlice";
 import { emailNotSent } from "../store/slices/demoEmailSlice";
+import { emailKept } from "../store/slices/unsentEmailSlice";
 import {
   onRequestStart,
   onResponseSuccess,
@@ -57,7 +58,11 @@ export const clearResponseCache = () => {
  *  The call itself succeeded, so it is told beside whatever the page says. */
 export const tellEmailNotSent = (res: AxiosResponse) => {
   const told = res.headers?.["x-wc-email-not-sent"];
-  if (told) store.dispatch(emailNotSent(Object.values(JSON.parse(told) as Record<string, string>).join(" ")));
+  if (!told) return;
+  const { kept_to_send, ...other } = JSON.parse(told) as Record<string, string>;
+  if (kept_to_send) store.dispatch(emailKept());            // it waits in a list: components/common/UnsentEmails.tsx
+  const why = Object.values(other).join(" ");
+  if (why) store.dispatch(emailNotSent(why));
 };
 
 const getCacheKey = (

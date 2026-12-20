@@ -20,6 +20,7 @@ from common.mail_backend import ConnectionEmailBackend, NotThroughOutboundMail
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 HEADER = 'X-WC-Email-Not-Sent'
 TESTER = 'tester@mine.test'
+NO_DEMO_ADDRESS = outbound_mail.NO_DEMO_ADDRESS.format(kind='demo')
 pytestmark = pytest.mark.django_db
 
 
@@ -75,6 +76,20 @@ def test_on_demo_data_every_recipient_becomes_the_tester(demo_data):
     assert raw['To'] == TESTER and not raw['Cc'] and not raw['Bcc'] and not raw['Reply-To']
 
 
+@pytest.mark.parametrize('kind', ['training', 'dev'])
+def test_training_and_dev_data_follow_the_demo_rule(demo_data, settings, kind):
+    settings.DATA_SET_KIND = kind
+    demo_data.config = {**demo_data.config, 'data_set': {'kind': kind}}
+    demo_data.save()
+    assert outbound_mail.mode() == outbound_mail.DEMO
+    assert outbound_mail.send(subject='x', text='x', to=['real@customer.test']).why == 'nobody_signed_in'
+    held = _as(_person())
+    assert held.why == 'no_demo_address' and held.message.startswith(f'This is {kind} data.')
+    assert _as(_person('tom@staff.test', demo=TESTER), cc=['c@customer.test'], bcc=['d@customer.test']).sent
+    assert _everyone() == [TESTER] and mail.outbox[0].subject == f'[{kind.title()}] Hello'
+    assert 'c@customer.test' in mail.outbox[0].body and 'd@customer.test' in mail.outbox[0].body
+
+
 def test_on_live_data_everyone_receives_it_as_written():
     out = _as(_person(demo=TESTER), cc=['c@customer.test'], bcc=['d@customer.test'], html='<p>Hi</p>')
     (sent,) = mail.outbox
@@ -85,7 +100,7 @@ def test_on_live_data_everyone_receives_it_as_written():
 
 def test_without_a_demo_address_nothing_is_sent(demo_data):
     out = _as(_person())
-    assert (out.sent, out.why, out.message) == (False, 'no_demo_address', outbound_mail.NO_DEMO_ADDRESS)
+    assert (out.sent, out.why, out.message) == (False, 'no_demo_address', NO_DEMO_ADDRESS)
     assert mail.outbox == []
 
 
@@ -208,7 +223,7 @@ def _told(answer):
 def test_a_save_succeeds_and_says_no_email_goes_out(demo_data, customer, buyer, commit_at_once):
     answer = _release(_person(), buyer, customer)
     assert answer.status_code == 200, answer.content
-    assert mail.outbox == [] and _told(answer) == {'no_demo_address': outbound_mail.NO_DEMO_ADDRESS}
+    assert mail.outbox == [] and _told(answer) == {'no_demo_address': NO_DEMO_ADDRESS}
 
 
 def test_the_email_of_a_save_comes_to_the_one_who_saved(demo_data, customer, buyer, commit_at_once, settings):
@@ -235,7 +250,7 @@ def test_each_person_fills_in_their_own_address(demo_data):
     client = _client(Contact.objects.get(pk=ann.pk))
     me = client.get('/wcapi/me/').json()['data']
     assert me['demo_email'] == {'mode': 'demo', 'address': '', 'why': 'no_demo_address',
-                                'message': outbound_mail.NO_DEMO_ADDRESS}
+                                'message': NO_DEMO_ADDRESS}
     for bad in ('no address', 'a@x.test, b@x.test', 'alice@1234.internal'):
         refused = client.patch('/wcapi/me/', {'demo_email': bad}, format='json')
         assert refused.status_code == 400 and refused.json()['error']['code'] == 'not_an_address'
@@ -283,7 +298,7 @@ def test_a_forgotten_password_goes_to_the_accounts_own_demo_address(demo_data):
     assert _everyone() == [TESTER] and f'?c={with_one.pk}&' in mail.outbox[0].body
     # a stranger cannot tell the three apart
     assert len({(a.status_code, a.json()['message'], HEADER in a.headers) for a in answers}) == 1
-    assert 'demo data' in answers[0].json()['message'] and HEADER not in answers[0].headers
+    assert 'not live data' in answers[0].json()['message'] and HEADER not in answers[0].headers
 
 
 def test_a_forgotten_password_when_the_two_disagree(settings):
@@ -326,7 +341,7 @@ def test_a_letter_and_a_campaign_on_demo_data(demo_data, customer, buyer):
     mail.outbox.clear()
     run = acts(lambda actor: bulk_send(letter.pk, 'order', [o.pk for o in orders]))
     held = run(Actor(user=_person()))
-    assert (held['sent'], held['failed']) == (0, 2) and held['errors'][0]['error'] == outbound_mail.NO_DEMO_ADDRESS
+    assert (held['sent'], held['failed']) == (0, 2) and held['errors'][0]['error'] == NO_DEMO_ADDRESS
     assert mail.outbox == []
     assert run(Actor(user=_person('tom@staff.test', demo=TESTER)))['sent'] == 2
     assert _everyone() == [TESTER, TESTER]
@@ -341,12 +356,12 @@ def _document(model, buyer, customer, **kw):
     return getattr(models, model).objects.create(customer=customer, contact_id=buyer.pk, purpose='Two benches', **kw)
 
 
-@pytest.mark.parametrize('model, method, says', [
-    ('Quote', 'send_quote_submitted_notification', ['Quote Submitted', '$1250.50']),
-    ('Order', 'send_order_created_notification', ['Order Created', '$1250.50']),
-    ('Invoice', 'send_invoice_sent_notification', ['Invoice Sent', 'Total Amount: $1250.50', 'Balance Due: $250.00']),
-    ('Cash', 'send_cash_received_notification', ['Payment Received', 'Amount: $1000.50', 'check 4471', 'remaining balance'])])
-def test_each_document_email_carries_its_record(model, method, says, customer, buyer, chart_of_accounts):
+@pytest.mark.parametrize('model, says', [
+    ('Quote', ['Quote Submitted', '$1250.50']),
+    ('Order', ['Order Created', '$1250.50']),
+    ('Invoice', ['Invoice Sent', 'Total Amount: $1250.50', 'Balance Due: $250.00']),
+    ('Cash', ['Payment Received', 'Amount: $1000.50', 'check 4471', 'remaining balance'])])
+def test_each_document_email_carries_its_record(model, says, customer, buyer, chart_of_accounts):
     from datetime import datetime, timezone
     from apps.transactions.services.notify_email import TransactionEmailService as service
     totals = {'total': 1250.5, 'balance': 250.0}
@@ -361,7 +376,7 @@ def test_each_document_email_carries_its_record(model, method, says, customer, b
         record.totals = totals
         number, dated = record.ida, datetime.fromtimestamp(record.dt_created / 1000, tz=timezone.utc)
     mail.outbox.clear()
-    assert getattr(service, method)(record) is True
+    assert service.notify(record) is True
     (sent,) = mail.outbox
     assert sent.to == ['real@customer.test'] and not sent.subject.startswith('[Demo]')
     html = sent.alternatives[0][0]
@@ -374,7 +389,7 @@ def test_each_document_email_carries_its_record(model, method, says, customer, b
 def test_a_payment_for_no_invoice_does_not_say_one_is_paid(customer, buyer):
     from apps.transactions.models import Cash
     from apps.transactions.services.notify_email import TransactionEmailService
-    assert TransactionEmailService.send_cash_received_notification(Cash(contact_id=buyer.pk, amount=20))
+    assert TransactionEmailService.notify(Cash(contact_id=buyer.pk, amount=20))
     assert 'invoice' not in mail.outbox[-1].body.lower()
 
 

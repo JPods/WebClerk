@@ -14,10 +14,8 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def sent(monkeypatch):
     calls = []
-    service = notify_email.TransactionEmailService
-    for name in ('send_invoice_sent_notification', 'send_cash_received_notification'):
-        monkeypatch.setattr(service, name,
-                            staticmethod(lambda obj, _n=name: calls.append((_n, obj.pk))))
+    monkeypatch.setattr(notify_email.TransactionEmailService, 'notify',
+                        staticmethod(lambda obj: calls.append((obj._meta.model_name, obj.pk))))
     return calls
 
 
@@ -30,7 +28,7 @@ def test_an_invoice_released_and_saved_again_sends_one_email(
         invoice.metadata = {**(invoice.metadata or {}), 'shipped': True}
         invoice.save(update_fields=['metadata'])
         invoice.save()
-    assert sent == [('send_invoice_sent_notification', invoice.pk)]
+    assert sent == [('invoice', invoice.pk)]
 
 
 def test_a_rolled_back_release_sends_nothing(sent, django_capture_on_commit_callbacks):
@@ -53,4 +51,4 @@ def test_a_completed_cash_sends_one_received_email(sent, django_capture_on_commi
         cash.add_audit_entry('gateway_completed', {})
         cash.save()
         cash.save(update_fields=['metadata'])
-    assert sent == [('send_cash_received_notification', cash.pk)]
+    assert sent == [('cash', cash.pk)]
