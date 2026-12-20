@@ -135,6 +135,6 @@ export function formatDate(value) {
  */
 export function statusBadge(status) {
   if (!status) return '';
-  const cls = `badge badge-${status.toLowerCase().replace(/\s+/g, '_')}`;
+  const cls = `badge badge-${status.toLowerCase().replace(/\s+/g, '-')}`;
   return `<span class="${cls}">${status}</span>`;
 }

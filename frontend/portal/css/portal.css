@@ -141,7 +141,7 @@ tr:hover { background: #f9fafb; }
 .badge-released { background: #dbeafe; color: #1e40af; }
 .badge-planned { background: #fef9c3; color: #854d0e; }
 .badge-hold { background: #fee2e2; color: #991b1b; }
-.badge-in_progress { background: #e0e7ff; color: #3730a3; }
+.badge-in-progress { background: #e0e7ff; color: #3730a3; }
 .badge-canceled { background: #f3f4f6; color: #6b7280; }
 
 /* --- Form sections --- */
