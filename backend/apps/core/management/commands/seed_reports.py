@@ -10,6 +10,8 @@ documents users would print, email, or export. These serve as examples
 and can be customized per deployment.
 """
 from django.core.management.base import BaseCommand
+from apps.core.management.commands.seed_draft_forms import draft_form
+from apps.core.management.commands.seed_print_layouts import EXTRA_CONFIG, REPORT_LAYOUTS
 from apps.core.models.report import Report
 
 
@@ -26,7 +28,7 @@ REPORTS = [
     # ── Invoices ──
     {'target_model': 'invoice', 'name': 'Invoice', 'description': 'Standard invoice with line items, totals, and cash terms', 'output_type': 'print', 'category': 'report', 'sort_order': 1, 'config': {'template': 'invoice', 'route': '/transactions/invoice/print/{id}'}},
     {'target_model': 'invoice', 'name': 'Credit Memo', 'description': 'Credit memo for returned goods or price adjustments', 'output_type': 'print', 'category': 'report', 'sort_order': 2, 'config': {'template': 'credit_memo'}},
-    {'target_model': 'invoice', 'name': 'Past Due Notice', 'description': 'Past due cash reminder with aging details', 'output_type': 'print', 'category': 'statement', 'sort_order': 3, 'config': {'template': 'past_due_notice'}},
+    {'target_model': 'invoice', 'name': 'Past Due Notice', 'description': 'Past due cash reminder with aging details', 'output_type': 'print', 'category': 'statement', 'sort_order': 3, 'config': {'form': draft_form('487')}},
     {'target_model': 'invoice', 'name': 'Invoice Email', 'description': 'Email invoice to customer with PDF attachment', 'output_type': 'email', 'category': 'letter', 'sort_order': 10, 'config': {'template': 'invoice_email'}},
     {'target_model': 'invoice', 'name': 'Invoice Line Export', 'description': 'CSV export of invoice lines', 'output_type': 'export', 'category': 'export', 'sort_order': 20, 'config': {'template': 'invoice_lines_csv'}},
 
@@ -48,7 +50,7 @@ REPORTS = [
     {'target_model': 'workorder', 'name': 'Time & Materials Summary', 'description': 'Summary of labor hours and materials used', 'output_type': 'print', 'category': 'summary', 'sort_order': 3, 'config': {'template': 'time_materials'}},
 
     # ── Customers ──
-    {'target_model': 'customer', 'name': 'Customer Statement', 'description': 'Account statement with open invoices and aging', 'output_type': 'print', 'category': 'statement', 'sort_order': 1, 'config': {'template': 'customer_statement'}},
+    {'target_model': 'customer', 'name': 'Statement', 'description': 'Account statement with open invoices and aging', 'output_type': 'print', 'category': 'statement', 'sort_order': 1, 'config': {'form': REPORT_LAYOUTS[409], **EXTRA_CONFIG[409]}},
     {'target_model': 'customer', 'name': 'Customer Profile', 'description': 'Customer profile with contact info, addresses, and history', 'output_type': 'print', 'category': 'report', 'sort_order': 2, 'config': {'template': 'customer_profile'}},
     {'target_model': 'customer', 'name': 'Aging Report', 'description': 'Accounts receivable aging by customer', 'output_type': 'print', 'category': 'report', 'sort_order': 3, 'config': {'template': 'ar_aging'}},
     {'target_model': 'customer', 'name': 'Customer List Export', 'description': 'CSV export of customer records', 'output_type': 'export', 'category': 'export', 'sort_order': 20, 'config': {'template': 'customer_export'}},

@@ -24,6 +24,8 @@ from django.apps import apps as dj_apps
 from django.db import transaction
 from django.db.models import Sum, Q, F
 
+from apps.accounts.services.aging import age_group, days_late
+
 logger = logging.getLogger(__name__)
 
 
@@ -99,22 +101,12 @@ def _compute_aging_for_source(source: str, as_of: date, contact_aging: Optional[
         value = Decimal(str(rec["value_available"] or 0))
         bucket["total"] += value
 
-        dt_due = rec["dt_due"]
-        if dt_due is None:
-            bucket["current"] += value
-            continue
-
-        due_date = dt_due.date() if isinstance(dt_due, datetime) else dt_due
-        days = (as_of - due_date).days
-
-        if days < 30:
-            bucket["current"] += value
-        elif days < 60:
-            bucket["past_30"] += value
-        elif days < 90:
-            bucket["past_60"] += value
+        days = days_late(rec["dt_due"], as_of)
+        group = age_group(days)
+        if group == "period_3":                    # the close parts 61-90 from over 90
+            bucket["past_60" if days <= 90 else "past_90"] += value
         else:
-            bucket["past_90"] += value
+            bucket["past_30" if group == "period_2" else "current"] += value
 
     if contact_aging is not None:
         for cid, buckets in contact_buckets.items():

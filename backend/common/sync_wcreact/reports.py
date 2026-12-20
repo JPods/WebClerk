@@ -57,7 +57,6 @@ REPORT_DEFS: dict[str, list[dict]] = {
         {"name": "SalesYTD with ProductSummary",    "description": "YTD sales with product breakdown",              "output_type": "print", "category": "report",    "sort_order": 90},
         {"name": "Receivable Summary",              "description": "Summary of outstanding receivables",            "output_type": "print", "category": "summary",   "sort_order": 100},
         {"name": "Condition Report",                "description": "Print condition report (QA)",                   "output_type": "print", "category": "report",    "sort_order": 110},  # wc2: Print Condition Report QA
-        {"name": "Customer Statement",              "description": "Periodic account statement with balances",      "output_type": "print", "category": "statement", "sort_order": 115},
         {"name": "Customer Profile",                "description": "Customer profile with contact and sales data",  "output_type": "print", "category": "report",    "sort_order": 116},
         {"name": "Aging Report",                    "description": "Receivables aging (current/30/60/90)",          "output_type": "print", "category": "report",    "sort_order": 117},
         {"name": "Receivables Report",              "description": "Detailed report of what customer owes",         "output_type": "print", "category": "report",    "sort_order": 118},

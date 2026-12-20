@@ -338,10 +338,10 @@ class Cash(HardDeleteOnly, BaseModel):
             from apps.core.models import Contact as ContactModel
             contact = ContactModel.objects.filter(pk=self.contact_id).first()
         current = self.company if isinstance(self.company, dict) else {}
-        current_contact_id = current.get('contact_id')
+        # One taken before the org had a contact names none, and is taken again now that it has.
         if (current.get('id') == org.id
                 and current.get('name')
-                and current_contact_id == (contact.pk if contact else None)):
+                and current.get('contact_id') == (contact.pk if contact else org.contact_id)):
             return
         self.company = org.build_company_snapshot(contact=contact)
 

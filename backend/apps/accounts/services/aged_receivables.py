@@ -22,6 +22,8 @@ from django.db import models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
+from apps.accounts.services.aging import GROUPS, age_group, days_late
+
 
 def _to_date(dt) -> Optional[date]:
     if dt is None:
@@ -31,24 +33,10 @@ def _to_date(dt) -> Optional[date]:
     return dt
 
 
-def _days_past_due(due_date: date, as_of: date) -> int:
-    return (as_of - due_date).days
-
-
-def _bucket_key(days: int) -> str:
-    if days < -30:
-        return 'future'
-    if days < 0:
-        return 'current'
-    if days < 30:
-        return 'period_1'
-    if days < 60:
-        return 'period_2'
-    return 'period_3'
-
-
-#: The documents a ledger row echoes.
-DOCUMENTS = ('invoice', 'cash', 'receipt')
+#: The documents a receivable echoes.
+DOCUMENTS = ('invoice', 'cash')
+#: A balance's parts: what is owed by how late it is, less the payments not applied to anything.
+PARTS = (*GROUPS, 'credits')
 #: A ledger row whose invoice or payment was deleted is owed on no document: the line says so.
 NO_DOCUMENT = '(no document)'
 
@@ -108,6 +96,7 @@ def aged_receivables_report(
                     'aging': {
                         'future': 0, 'current': 0,
                         'period_1': 0, 'period_2': 0, 'period_3': 6148.60,
+                        'credits': 0,                   # payments not applied, negative
                     },
                     'lines': [
                         {
@@ -155,8 +144,9 @@ def aged_receivables_report(
     except Exception:
         pass
 
-    # ── Query all non-zero ledgers grouped by org ──
+    # ── Every open receivable, by customer: what we owe a vendor is a payable (aged_payables) ──
     ledger_qs = Ledger.objects.filter(
+        source='AR',
         value_available__isnull=False,
         org_id__isnull=False,
     ).exclude(value_available=0)
@@ -177,11 +167,7 @@ def aged_receivables_report(
 
     # ── Build customer sections ──
     customers = []
-    grand = {
-        'balance_due': Decimal('0'), 'future': Decimal('0'),
-        'current': Decimal('0'), 'period_1': Decimal('0'),
-        'period_2': Decimal('0'), 'period_3': Decimal('0'),
-    }
+    grand = {'balance_due': Decimal('0'), **{part: Decimal('0') for part in PARTS}}
 
     # Get org details
     org_ids = list(org_ledgers.keys())
@@ -221,11 +207,7 @@ def aged_receivables_report(
 
         # Build detail lines and customer totals
         lines = []
-        cust_aging = {
-            'future': Decimal('0'), 'current': Decimal('0'),
-            'period_1': Decimal('0'), 'period_2': Decimal('0'),
-            'period_3': Decimal('0'),
-        }
+        cust_aging = {part: Decimal('0') for part in PARTS}
         cust_balance = Decimal('0')
 
         for led in ledgers:
@@ -243,12 +225,9 @@ def aged_receivables_report(
                 line_type = model_name[:3].capitalize() if model_name else '?'
 
             # Age the line
-            if due_date:
-                days = _days_past_due(due_date, as_of_date)
-            else:
-                days = 0
-
-            bucket = _bucket_key(days)
+            late = days_late(due_date, as_of_date)
+            days = max(late or 0, 0)
+            bucket = 'credits' if model_name == 'cash' else age_group(late)
 
             # Finance charge: monthly rate × months past due × balance
             finance = Decimal('0')
@@ -257,11 +236,7 @@ def aged_receivables_report(
                 finance = val_available * (finance_pct / Decimal('100')) * months
 
             # Build per-bucket amounts for this line
-            line_buckets = {
-                'future': Decimal('0'), 'current': Decimal('0'),
-                'period_1': Decimal('0'), 'period_2': Decimal('0'),
-                'period_3': Decimal('0'),
-            }
+            line_buckets = {part: Decimal('0') for part in PARTS}
             line_buckets[bucket] = val_available
 
             cust_aging[bucket] += val_available
@@ -275,12 +250,8 @@ def aged_receivables_report(
                 'due': due_date.isoformat() if due_date else '',
                 'original': float(val_original),
                 'balance': float(val_available),
-                'future': float(line_buckets['future']),
-                'current': float(line_buckets['current']),
-                'period_1': float(line_buckets['period_1']),
-                'period_2': float(line_buckets['period_2']),
-                'period_3': float(line_buckets['period_3']),
-                'days': max(days, 0),
+                **{part: float(amount) for part, amount in line_buckets.items()},
+                'days': days,
                 'finance': float(finance.quantize(Decimal('0.01'))),
             })
 
@@ -354,7 +325,7 @@ def aged_receivables_report(
 
         # Accumulate grand totals
         grand['balance_due'] += cust_balance
-        for k in ('future', 'current', 'period_1', 'period_2', 'period_3'):
+        for k in PARTS:
             grand[k] += cust_aging[k]
 
     # Sort customers by company name

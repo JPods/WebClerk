@@ -30,6 +30,7 @@ describe('the Customer Statement prints what the customer owes (2026-12-20)', ()
     for (const text of ['1001-inv', '1002-inv', '1003-cash', '$75.00', '-$5.00']) expect(html).toContain(text);
     expect(html).toMatch(/Total Due<\/span><span>\$110\.00</);
     expect(html).toMatch(/61\+ Days<\/span><span>\$40\.00</);
+    expect(html).toMatch(/Unapplied Payments<\/span><span>-\$5\.00</);
     expect(html).toContain('<title>STATEMENT_9_Acme_Inc</title>');     // one customer's, not a list
   });
 
@@ -59,8 +60,9 @@ describe('past-due notices', () => {
   const rules: any[] = config.statement.comments;
   const thanks = rules.find((r) => r.default).text;
 
-  it('none prints while they are held (Q412)', () => {
-    for (const days of [0, 1, 31, 61, 91]) expect(notice(days, rules)).toBe(thanks);
+  it('a late account gets neither a held notice nor thanks for paying on time (Q412)', () => {
+    for (const days of [1, 31, 61, 91]) expect(notice(days, rules)).toBeUndefined();
+    expect(notice(0, rules)).toBe(thanks);
   });
 
   it('released, each age group has its own, and none is sent when nothing is past due', () => {

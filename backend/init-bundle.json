@@ -3,7 +3,7 @@
   "source": "pack_init_bundle",
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
   "settings_count": 99,
-  "reports_count": 116,
+  "reports_count": 114,
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
@@ -3716,19 +3716,6 @@
           },
           "components_version": "1.0.0"
         },
-        "ar_aging": {
-          "grace_period_1": 35,
-          "grace_period_2": 65,
-          "grace_period_3": 95,
-          "closing_period_1": "We would appreciate payment of these items within the next few days.",
-          "closing_period_2": "Please remit payment immediately.",
-          "closing_period_3": "We cannot maintain our business without receiving payment for the products we provide.",
-          "heading_period_1": "Our records show that we have not received payments for the invoice(s) listed below.",
-          "heading_period_2": "These invoices are past due. No further orders will be shipped until we receive payment in full.",
-          "heading_period_3": "These invoices are critically overdue. Immediate payment is required to maintain our business relationship.",
-          "finance_charge_pct": 1.1,
-          "late_followup_days": 10
-        },
         "currency": {
           "code": "USD",
           "note": "Currency display and exchange rate configuration. Synced from WCHQ.",
@@ -6049,6 +6036,26 @@
             }
           },
           "active_gateway_type": ""
+        },
+        "receivables": {
+          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
+          "messages": {
+            "closing_period_1": "We would appreciate payment of these items within the next few days.",
+            "closing_period_2": "Please remit payment immediately.",
+            "closing_period_3": "We cannot maintain our business without receiving payment for the products we provide.",
+            "heading_period_1": "Our records show that we have not received payments for the invoice(s) listed below.",
+            "heading_period_2": "These invoices are past due. No further orders will be shipped until we receive payment in full.",
+            "heading_period_3": "These invoices are critically overdue. Immediate payment is required to maintain our business relationship."
+          },
+          "default_term": "N30",
+          "grace_period_1": 35,
+          "grace_period_2": 65,
+          "grace_period_3": 95,
+          "finance_charge_pct": 1.1,
+          "late_followup_days": 10,
+          "finance_charge_term": "DOR",
+          "finance_charge_minimum": 1.0,
+          "finance_charge_grace_days": 35
         }
       },
       "metadata": {
@@ -110939,7 +110946,7 @@
                 },
                 {
                   "align": "right",
-                  "field": "financial.customer.aging.future",
+                  "field": "financial.customer.balances.current",
                   "label": "Current",
                   "format": "currency"
                 },
@@ -111310,128 +111317,6 @@
       "script_after": ""
     },
     {
-      "uuid": "b9bf73c8-99b0-4f21-bd2d-547a3a750e71",
-      "ida": "498",
-      "name": "Customer Statement",
-      "description": "Account statement with open invoices and aging",
-      "target_model": "customer",
-      "record_id": "",
-      "output_type": "print",
-      "category": "statement",
-      "role_required": "",
-      "sort_order": 1,
-      "explanation": "",
-      "paths": {},
-      "config": {
-        "template": "customer_statement"
-      },
-      "metadata": {
-        "flow": {},
-        "temp": [],
-        "flags": {
-          "schema_rev": 1,
-          "keywords_pending": false
-        },
-        "access": {
-          "edit": [],
-          "view": []
-        },
-        "health": {
-          "rating": 0,
-          "accuracy": 0,
-          "freshness": 0,
-          "consistency": 0,
-          "completeness": 0
-        },
-        "images": {
-          "hr": false,
-          "md": false,
-          "tn": false,
-          "source": ""
-        },
-        "source": {},
-        "history": {
-          "synced": {
-            "dt": 0,
-            "contact_id": 0
-          },
-          "created": {
-            "dt": 1788173855662,
-            "contact_id": 0
-          },
-          "accessed": {
-            "dt": 1788173855662,
-            "contact_id": 0
-          },
-          "modified": {
-            "dt": 1788173855662,
-            "contact_id": 0
-          },
-          "verified": {
-            "dt": 0,
-            "contact_id": 0
-          }
-        },
-        "publish": "",
-        "version": "1.0",
-        "erosions": [],
-        "priority": "",
-        "security": "",
-        "documents": [],
-        "resources": {
-          "required": {},
-          "allocated": {}
-        },
-        "versioning": {
-          "size_activity": {},
-          "changed_fields": [],
-          "keywords_dt_refreshed": 1788174057800
-        },
-        "audit_trail": [],
-        "explanation": "",
-        "import_data": null,
-        "userdefined": {},
-        "small_stings": [],
-        "foundational": true
-      },
-      "prefs": {
-        "tags": [],
-        "pinned": false,
-        "search": [],
-        "userdefined": {}
-      },
-      "refs": {
-        "tags": [],
-        "links": {
-          "item": [],
-          "contact": []
-        },
-        "source": null,
-        "parents": [],
-        "keywords": [
-          "account",
-          "aging",
-          "b9bf73c8-99b0-4f21-bd2d-547a3a750e71",
-          "customer",
-          "dev-498",
-          "invoices",
-          "open",
-          "plain",
-          "print",
-          "seed",
-          "statement"
-        ],
-        "categories": [],
-        "depends_on": {},
-        "related_ids": []
-      },
-      "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
-    },
-    {
       "uuid": "e1179cc1-f44d-4f60-9c8c-6c522b01b257",
       "ida": "MVP-STATEMENT",
       "name": "Statement",
@@ -111447,12 +111332,12 @@
       "config": {
         "form": {
           "model": "customer",
-          "paper": "letter",
           "title": "Statement",
+          "paper": "letter",
           "sections": [
             {
-              "logo": true,
               "type": "company_header",
+              "logo": true,
               "show_address": true,
               "show_contact": true
             },
@@ -111498,6 +111383,7 @@
             },
             {
               "type": "data_table",
+              "grand_totals": true,
               "columns": [
                 {
                   "field": "type",
@@ -111537,10 +111423,10 @@
                   "align": "right",
                   "format": "currency"
                 }
-              ],
-              "grand_totals": true
+              ]
             },
             {
+              "type": "totals",
               "rows": [
                 {
                   "field": "statement.future",
@@ -111568,13 +111454,17 @@
                   "format": "currency"
                 },
                 {
+                  "field": "statement.credits",
+                  "label": "Unapplied Payments",
+                  "format": "currency"
+                },
+                {
                   "field": "statement.balance_due",
                   "label": "Total Due",
-                  "bold": true,
-                  "format": "currency"
+                  "format": "currency",
+                  "bold": true
                 }
-              ],
-              "type": "totals"
+              ]
             },
             {
               "type": "conditional_text",
@@ -114093,7 +113983,164 @@
       "explanation": "",
       "paths": {},
       "config": {
-        "template": "past_due_notice"
+        "form": {
+          "model": "invoice",
+          "title": "Past Due Notice",
+          "paper": "letter",
+          "draft": true,
+          "sections": [
+            {
+              "type": "company_header",
+              "logo": true,
+              "show_address": true,
+              "show_contact": true
+            },
+            {
+              "type": "meta_row",
+              "fields": [
+                {
+                  "field": "ida",
+                  "label": "Invoice #"
+                },
+                {
+                  "field": "dt_created",
+                  "label": "Invoice Date",
+                  "format": "date"
+                },
+                {
+                  "field": "terms",
+                  "label": "Terms"
+                },
+                {
+                  "field": "status",
+                  "label": "Status"
+                }
+              ]
+            },
+            {
+              "type": "address_blocks",
+              "columns": [
+                {
+                  "title": "To",
+                  "fields": [
+                    {
+                      "field": "company",
+                      "label": "Company"
+                    },
+                    {
+                      "field": "attention",
+                      "label": "Attn"
+                    },
+                    {
+                      "field": "addresses.bill_to.full_address",
+                      "label": "Address"
+                    },
+                    {
+                      "field": "phones.bill_to.number",
+                      "label": "Phone"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "detail_fields",
+              "fields": [
+                {
+                  "field": "totals.total",
+                  "label": "Amount invoiced",
+                  "format": "currency"
+                },
+                {
+                  "field": "totals.balance",
+                  "label": "Amount still due",
+                  "format": "currency"
+                }
+              ]
+            },
+            {
+              "type": "line_items",
+              "show_footer_totals": false,
+              "columns": [
+                {
+                  "field": "item.ida_item",
+                  "label": "Item #",
+                  "align": "left",
+                  "width": "18%"
+                },
+                {
+                  "field": "item.description",
+                  "label": "Description",
+                  "align": "left",
+                  "width": "42%"
+                },
+                {
+                  "field": "quantity.active",
+                  "label": "Qty",
+                  "align": "right",
+                  "format": "number"
+                },
+                {
+                  "field": "price.unit",
+                  "label": "Unit",
+                  "align": "right",
+                  "format": "currency"
+                },
+                {
+                  "field": "totals.amount",
+                  "label": "Amount",
+                  "align": "right",
+                  "format": "currency"
+                }
+              ]
+            },
+            {
+              "type": "totals",
+              "rows": [
+                {
+                  "field": "totals.amount",
+                  "label": "Subtotal",
+                  "format": "currency"
+                },
+                {
+                  "field": "totals.tax",
+                  "label": "Tax",
+                  "format": "currency"
+                },
+                {
+                  "field": "totals.shipping",
+                  "label": "Shipping",
+                  "format": "currency"
+                },
+                {
+                  "field": "totals.total",
+                  "label": "Total",
+                  "format": "currency",
+                  "emphasis": true
+                }
+              ]
+            },
+            {
+              "type": "comments",
+              "source": "comments.public",
+              "label": "Note"
+            },
+            {
+              "type": "conditions",
+              "source": "conditions_description",
+              "label": "Terms and Conditions"
+            },
+            {
+              "type": "footer",
+              "fields": [
+                {
+                  "field": "ida",
+                  "label": "Invoice #"
+                }
+              ]
+            }
+          ]
+        }
       },
       "metadata": {
         "flow": {},

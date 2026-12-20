@@ -95,11 +95,15 @@ Multi-period installments: one invoice → N ledger records, each aging independ
 
 ```
 Future:    due > today + 30
-Current:   today < due ≤ today + 30
-Period 1:  0-30 days past due
+Current:   today ≤ due ≤ today + 30, or no due date
+Period 1:  1-30 days past due
 Period 2:  31-60 days past due
-Period 3:  60+ days past due
+Period 3:  61+ days past due
+Credits:   payments not applied (never late)
 ```
+
+The rule is `apps/accounts/services/aging.py`, used by the receivables and payables reports, the customer's
+statement, stored aging and the period close (which parts 61-90 from over 90).
 
 Live query — no batch calculation needed.
 

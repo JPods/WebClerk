@@ -80,7 +80,11 @@ COMPANY_PROFILE_CONFIG = {
         "footer_text": "",
     },
     "receivables": {
+        "default_term": "N30",
         "finance_charge_pct": 0,         # monthly finance charge % (e.g., 1.5)
+        "finance_charge_grace_days": 35,
+        "finance_charge_term": "DOR",
+        "finance_charge_minimum": 1.0,
         "days_between_statements": 30,   # skip customer if statement sent within this window
         "send_by_day": {
             "period_1": 35,              # 30-day overdue: send statement by day 35

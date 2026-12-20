@@ -7,6 +7,8 @@ server ages (aged_receivables.customer_statement), put on the customer as it pri
 notices asked for aging.past_61 and the like, which nothing carries: there is one for each age group,
 by the days the oldest open invoice is late, and each is held until Bill answers Q412.
 
+The server drew a second customer statement; its report is switched off and the browser's is the one.
+
 A requisition has no ship-to (its purchase does), so its form loses the column that could never fill.
 The seeds and bundles say the same; tests/test_statement_prints.py holds them together.
 """
@@ -29,6 +31,7 @@ ROWS = [
     {'field': 'statement.period_1', 'label': '1-30 Days', **MONEY},
     {'field': 'statement.period_2', 'label': '31-60 Days', **MONEY},
     {'field': 'statement.period_3', 'label': '61+ Days', **MONEY},
+    {'field': 'statement.credits', 'label': 'Unapplied Payments', **MONEY},
     {'field': 'statement.balance_due', 'label': 'Total Due', 'bold': True, **MONEY},
 ]
 #: One notice an age group, the oldest first. `held` keeps a rule from printing: take it off when Bill
@@ -50,9 +53,15 @@ def restate(config):
     """A customer report's config, its one-customer statement naming what it is given."""
     sections = ((config or {}).get('form') or {}).get('sections') or []
     kinds = {s.get('type') for s in sections}
-    if not {'address_blocks', 'data_table'} <= kinds:
-        return config                                           # a list of customers, or no statement
+    if not kinds:
+        return config
     config = copy.deepcopy(config)
+    if not {'address_blocks', 'data_table'} <= kinds:
+        for section in config['form']['sections']:              # a list of customers: the Aging Report
+            for column in section.get('columns') or []:
+                if (column.get('field'), column.get('label')) == ('financial.customer.aging.future', 'Current'):
+                    column['field'] = 'financial.customer.balances.current'    # due soon is current too
+        return config
     for section in config['form']['sections']:
         if section['type'] == 'data_table' and any(c.get('field') == 'totals.balance' for c in section['columns']):
             section['columns'] = copy.deepcopy(COLUMNS)
@@ -91,7 +100,16 @@ def _gone(node):
     return bool(fields) and all(isinstance(f, dict) and _gone(f) for f in fields)
 
 
+def drawn_by_the_server(config):
+    """The server's own customer statement: it aged by another date and left unapplied payments out."""
+    return (config or {}).get('template') == 'customer_statement' and not config.get('form')
+
+
 def forward(apps, schema_editor):
+    Report = apps.get_model('core', 'Report')
+    for report in Report.objects.filter(target_model='customer', is_active=True):
+        if drawn_by_the_server(report.config):
+            Report.objects.filter(pk=report.pk).update(is_active=False)      # the Statement report is the one
     for rows, change in ((apps.get_model('core', 'Report').objects.filter(target_model='customer'), restate),
                          (apps.get_model('core', 'Setting').objects.filter(purpose='wc:model'), without_ship_to)):
         for row in rows:

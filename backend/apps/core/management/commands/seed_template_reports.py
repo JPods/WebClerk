@@ -90,47 +90,6 @@ PACKING_SLIP_TEMPLATE = """\
 *Packing slip — no prices — {{ida}} — customer copy*
 """
 
-# ── Customer Statement ─────────────────────────────────────────────────────────
-# Contact-level report. Lines = open invoices from the AR aging service.
-# The #each block iterates the invoices array provided by the data source.
-
-CUSTOMER_STATEMENT_TEMPLATE = """\
-# Account Statement
-
-**{{name}}**
-{{config.addresses.billing}}
-
-**Statement Date:** {{dt_created|date}}  **Account #:** {{ida}}  **Phone:** {{config.communication.phone}}
-
----
-
-## Open Invoices
-
-| Date | Invoice # | Due Date | Amount | Balance |
-|------|-----------|----------|--------|---------|
-{{#each invoices}}
-| {{dt_created|date}} | {{ida}} | {{dt_due|date}} | {{totals.total|currency}} | {{totals.balance|currency}} |
-{{/each}}
-
----
-
-| | |
-|-|-|
-| **Current (0–30 days)** | {{aging.current|currency}} |
-| **31–60 days** | {{aging.past_31_60|currency}} |
-| **61–90 days** | {{aging.past_61_90|currency}} |
-| **Over 90 days** | {{aging.past_90|currency}} |
-| **Total Balance Due** | **{{aging.balance_due|currency}}** |
-
----
-
-*Please remit cash to the address above. Questions? Call {{config.communication.phone}} or email {{config.communication.email}}*
-
----
-*Statement generated {{dt_created|date}}  ·  Account {{ida}}  ·  Customer copy*
-"""
-
-
 # ── Report definitions ─────────────────────────────────────────────────────────
 
 TEMPLATE_REPORTS = [
@@ -164,26 +123,11 @@ TEMPLATE_REPORTS = [
             'hide_prices': True,
         },
     },
-    {
-        'ida': 'wchq-rpt-customer-statement-md',
-        'name': 'Customer Statement',
-        'description': 'Open invoice statement with aging buckets — current / 30 / 60 / 90+ days',
-        'target_model': 'contact',
-        'output_type': 'merge',
-        'category': 'statement',
-        'purpose': 'financial',
-        'sort_order': 2,
-        'config': {
-            'action': 'markdown_template',
-            'template': CUSTOMER_STATEMENT_TEMPLATE,
-            'data_source': 'customer_statement',
-        },
-    },
 ]
 
 
 class Command(BaseCommand):
-    help = 'Seed markdown template Report records (pick list, packing slip, customer statement)'
+    help = 'Seed markdown template Report records (pick list, packing slip)'
 
     def add_arguments(self, parser):
         parser.add_argument(

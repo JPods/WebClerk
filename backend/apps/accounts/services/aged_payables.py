@@ -23,6 +23,8 @@ from django.db import models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
+from apps.accounts.services.aging import age_group, days_late
+
 
 def _to_date(dt) -> Optional[date]:
     if dt is None:
@@ -30,22 +32,6 @@ def _to_date(dt) -> Optional[date]:
     if isinstance(dt, datetime):
         return dt.date()
     return dt
-
-
-def _days_past_due(due_date: date, as_of: date) -> int:
-    return (as_of - due_date).days
-
-
-def _bucket_key(days: int) -> str:
-    if days < -30:
-        return 'future'
-    if days < 0:
-        return 'current'
-    if days < 30:
-        return 'period_1'
-    if days < 60:
-        return 'period_2'
-    return 'period_3'
 
 
 def aged_payables_report(
@@ -153,12 +139,9 @@ def aged_payables_report(
             due_date = _to_date(led['dt_due'])
             rec_date = _to_date(led['dt_recorded'])
 
-            if due_date:
-                days = _days_past_due(due_date, as_of_date)
-            else:
-                days = 0
-
-            bucket = _bucket_key(days)
+            late = days_late(due_date, as_of_date)
+            days = max(late or 0, 0)
+            bucket = age_group(late)
 
             line_buckets = {
                 'future': Decimal('0'), 'current': Decimal('0'),
@@ -181,7 +164,7 @@ def aged_payables_report(
                 'period_1': float(line_buckets['period_1']),
                 'period_2': float(line_buckets['period_2']),
                 'period_3': float(line_buckets['period_3']),
-                'days': max(days, 0),
+                'days': days,
             })
 
         if abs(vend_balance) < min_balance:

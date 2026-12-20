@@ -142,19 +142,6 @@ def test_month_end_reports_real_sales_purchases_and_cash():
     assert Decimal(str(summary['total_cash_entries'])) >= Decimal('9.50'), 'and counts as negative cash received'
 
 
-def test_a_customer_statement_lists_its_open_invoices():
-    """render_report filtered .exclude(balance=0) on a removed column and keyed a customer's
-    statement on contact_id."""
-    from apps.core.services.render_report import _load_statement_data
-    buyer = _customer('Statement Buyer')
-    open_inv = _invoice(buyer, 40.00)
-    paid_inv = _invoice(buyer, 10.00)
-    _pay(paid_inv, buyer, '10.00')
-    data = _load_statement_data('orgbase', buyer.pk)
-    ids = {i.pk for i in data['invoices']}
-    assert open_inv.pk in ids and paid_inv.pk not in ids
-
-
 def test_a_jpods_trip_is_paid_from_the_riders_prepaid_balance():
     """Bill, 2026-09-26: the trip is paid from prepaid Cash; received is the application."""
     from apps.core.models import Contact
@@ -234,7 +221,7 @@ def test_a_vendor_statement_lists_its_open_bills_not_invoices():
     vendor = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
     bill = Receipt.objects.create(vendor_id=vendor.pk, totals={'total': 80.0, 'balance': 80.0})
     stray = Invoice.objects.create(customer_id=vendor.pk, totals={'total': 5.0, 'balance': 5.0})
-    data = _load_statement_data('vendor', vendor.pk)
+    data = _load_statement_data(vendor.pk)
     ids = {d.pk for d in data['invoices']}
     assert bill.pk in ids and not any(isinstance(d, Invoice) for d in data['invoices'])
 

@@ -53,19 +53,6 @@ REPORTS = [
         },
     },
     {
-        'name': 'Statement',
-        'description': 'Customer statement — open invoices, cash, aging, balance',
-        'category': 'customer-facing',
-        'target_model': 'contact',
-        'config': {
-            'data_source': 'customer_statement',
-            'fields': ['customer.company', 'customer.address', 'customer.phone',
-                        'aging.balance_due', 'aging.current', 'aging.past_1_30', 'aging.past_31_60', 'aging.past_61',
-                        'lines[].type', 'lines[].number', 'lines[].date', 'lines[].total', 'lines[].balance',
-                        'lines[].days', 'lines[].finance'],
-        },
-    },
-    {
         'name': 'Credit Memo',
         'description': 'Credit note / reversal document with reason',
         'category': 'customer-facing',

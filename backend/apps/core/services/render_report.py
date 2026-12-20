@@ -1202,7 +1202,6 @@ _TEMPLATE_MAP = {
     "commission_report": _template_commission_report,
     "broker_commission_report": _template_commission_report,
     "statement": _template_statement,
-    "past_due_notice": _template_statement,
 }
 
 
@@ -1233,7 +1232,7 @@ def _resolve_template_key(report_name: str, report_data: Dict,
         return "customs_proforma"
     if "commission" in name_lower:
         return "commission_report"
-    if "statement" in name_lower or "past due" in name_lower:
+    if "statement" in name_lower:
         return "statement"
     if "confirmation" in name_lower:
         return "order_confirmation"
@@ -1404,7 +1403,9 @@ def render_report(
     if sample_data is not None:
         data = _normalize_sample_data(sample_data)
     elif template_key == "statement" and record_id:
-        data = _load_statement_data(effective_model, record_id)
+        if effective_model != "vendor":
+            raise ValueError("A customer's statement prints in the browser: use the customer's Statement report")
+        data = _load_statement_data(record_id)
     elif template_key == "commission_report":
         data = _load_commission_data(effective_model, record_id, filters)
     elif record_id:
@@ -1457,49 +1458,25 @@ def render_report(
     }
 
 
-def _load_statement_data(model_name: str, record_id: int) -> Dict[str, Any]:
-    """Load customer info + open invoices + recent cash for a statement."""
-    # Load the customer/contact
-    model_cls = _get_model_class(model_name)
-    if not model_cls:
-        raise ValueError(f"Unknown model: {model_name}")
-    record = model_cls.objects.filter(id=record_id).first()
-    if not record:
-        raise ValueError(f"{model_name} id={record_id} not found")
-
-    contact_name = getattr(record, "name", "") or getattr(record, "ida", "")
-    addr = getattr(record, "address_full", "") or ""
-
-    # Whose statement: a vendor's is AP (its bills — receipts — and the cash paid it);
-    # a customer's or a contact's is AR (invoices and the cash received).
-    from apps.orgs.models import OrgBase
+def _load_statement_data(record_id: int) -> Dict[str, Any]:
+    """A vendor, the bills we owe them (receipts) and the last payments, for the Vendor Statement.
+    A customer's statement has one source, aged_receivables.customer_statement, and the browser draws it."""
     from common.json_lookups import totals_balance
-    is_vendor = model_name == 'vendor' or getattr(record, 'org_type', '') == 'vendor'
-    if is_vendor:
-        owner, doc_model = 'vendor_id', 'receipt'
-    else:
-        owner = 'customer_id' if isinstance(record, OrgBase) else 'contact_id'
-        doc_model = 'invoice'
+    vendor = _get_model_class("vendor").objects.filter(id=record_id).first()
+    if not vendor:
+        raise ValueError(f"vendor id={record_id} not found")
 
     # Open documents: balance is a leaf of totals (.balance is a read-only property).
-    Document = _get_model_class(doc_model)
-    invoices = list(
-        Document.objects.filter(**{owner: record_id}, is_active=True)
-        .annotate(_balance=totals_balance())
-        .exclude(_balance=0).exclude(_balance=None)
-        .order_by("dt_created")[:500]
-    )
-
-    Cash = _get_model_class("cash")
-    cash_entries = list(
-        Cash.objects.filter(**{owner: record_id}, is_active=True).order_by("-dt_created")[:20]
-    )
-
+    owed = {"vendor_id": record_id, "is_active": True}
     return {
-        "contact_name": contact_name,
-        "address_full": addr,
-        "invoices": invoices,
-        "cash_entries": cash_entries,
+        "contact_name": getattr(vendor, "name", "") or vendor.ida or "",
+        "address_full": vendor.address_full or "",
+        "invoices": list(
+            _get_model_class("receipt").objects.filter(**owed)
+            .annotate(_balance=totals_balance())
+            .exclude(_balance=0).exclude(_balance=None)
+            .order_by("dt_created")[:500]),
+        "cash_entries": list(_get_model_class("cash").objects.filter(**owed).order_by("-dt_created")[:20]),
         "as_of_date": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d"),
     }
 

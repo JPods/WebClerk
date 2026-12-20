@@ -360,6 +360,7 @@ REPORT_LAYOUTS = {
                 {"field": "statement.period_1", "label": "1-30 Days", "format": "currency"},
                 {"field": "statement.period_2", "label": "31-60 Days", "format": "currency"},
                 {"field": "statement.period_3", "label": "61+ Days", "format": "currency"},
+                {"field": "statement.credits", "label": "Unapplied Payments", "format": "currency"},
                 {"field": "statement.balance_due", "label": "Total Due", "format": "currency", "bold": True},
             ]},
             {"type": "conditional_text", "source": "statement.comments"},
@@ -378,7 +379,7 @@ REPORT_LAYOUTS = {
              "group_label": "Rep", "group_subtotals": True, "columns": [
                 {"field": "ida", "label": "Account #", "align": "left", "width": "12%"},
                 {"field": "company", "label": "Customer", "align": "left", "width": "25%"},
-                {"field": "financial.customer.aging.future", "label": "Current", "align": "right", "format": "currency"},
+                {"field": "financial.customer.balances.current", "label": "Current", "align": "right", "format": "currency"},
                 {"field": "financial.customer.aging.period_1", "label": "1-30", "align": "right", "format": "currency"},
                 {"field": "financial.customer.aging.period_2", "label": "31-60", "align": "right", "format": "currency"},
                 {"field": "financial.customer.aging.period_3", "label": "61+", "align": "right", "format": "currency"},

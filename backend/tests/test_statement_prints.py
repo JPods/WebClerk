@@ -71,9 +71,10 @@ def test_the_statement_names_each_open_invoice_and_unapplied_payment(owing):
 def test_the_statement_adds_up_and_is_the_aged_receivables_report(owing):
     buyer = owing[0]
     statement = customer_statement(buyer.pk)['statement']
-    ages = ('future', 'current', 'period_1', 'period_2', 'period_3')
+    ages = ('future', 'current', 'period_1', 'period_2', 'period_3', 'credits')
     assert statement['balance_due'] == 110.0 == sum(line['balance'] for line in statement['lines'])
     assert sum(statement[age] for age in ages) == 110.0 and statement['period_3'] == 40.0
+    assert statement['credits'] == -5.0, 'money not applied is a credit, never late'
     report = next(c for c in aged_receivables_report()['customers'] if c['id'] == buyer.pk)
     assert report['balance_due'] == statement['balance_due']
     assert report['aging'] == {age: statement[age] for age in ages}
@@ -123,22 +124,75 @@ def test_a_company_without_receivables_settings_is_told_what_is_missing(receivab
     assert reply.status_code == 400 and 'config.receivables' in reply.json()['message'], reply.content
 
 
-@pytest.mark.parametrize('name', ['Customer Statement', 'Vendor Statement'])
-def test_the_servers_statement_prints_with_a_payment(name, owing):
-    """It asked a Cash for its total; cash has an amount."""
+def _report(name, model, config):
     from apps.core.models import Report
+    Report.objects.filter(name=name).delete()
+    return Report.objects.create(name=name, target_model=model, output_type='print', category='statement',
+                                 config=config)
+
+
+def test_the_servers_vendor_statement_prints_with_a_payment():
+    """It asked a Cash for its total; cash has an amount."""
     from apps.core.services.render_report import render_report
     from apps.orgs.models import OrgBase
-    model = name.split()[0].lower()
-    party = owing[0]
-    if model == 'vendor':
-        party = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
-        Cash.objects.create(amount=Decimal('25.00'), vendor_id=party.pk)
-    Report.objects.filter(name=name).delete()
-    Report.objects.create(name=name, target_model=model, output_type='print', category='statement',
-                          config={'template': name.lower().replace(' ', '_')})
-    html = render_report(name, model, party.pk, fmt='html')['html']
+    _report('Vendor Statement', 'vendor', {'template': 'vendor_statement'})
+    seller = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
+    Cash.objects.create(amount=Decimal('25.00'), vendor_id=seller.pk)
+    html = render_report('Vendor Statement', 'vendor', seller.pk, fmt='html')['html']
     assert 'Recent Payments' in html and '25.00' in html
+
+
+@pytest.mark.parametrize('config', [{'template': 'customer_statement'}, {'template': 'statement'}])
+def test_the_server_draws_no_customer_statement_of_its_own(config, owing):
+    """It aged by another date and left unapplied payments out: 5611 was asked for 139.92 and owed 58.92."""
+    _report('Statement', 'customer', config)
+    reply = make_authenticated_client().get(
+        '/wcapi/report/run/', {'report': 'Statement', 'model': 'customer', 'id': owing[0].pk})
+    assert reply.status_code == 404 and 'prints in the browser' in reply.json()['message'], reply.content
+
+
+def test_the_servers_own_customer_statement_report_is_retired():
+    from django.apps import apps
+    from apps.core.models import Report
+    old = _report('Customer Statement', 'customer', {'template': 'customer_statement'})
+    drawn = _report('Our Statement', 'customer', {'template': 'customer_statement', **OLD_FORM})
+    _change().forward(apps, None)
+    assert Report.objects.get(pk=old.pk).is_active is False
+    assert Report.objects.get(pk=drawn.pk).is_active is True
+
+
+def test_each_install_has_one_customer_statement_and_the_browser_draws_it():
+    from apps.core.management.commands.seed_reports import REPORTS
+    found = {'seed': REPORTS}
+    for bundle in BUNDLES[:2]:
+        data = json.loads((BACKEND / bundle).read_text())
+        found[bundle] = data.get('reports') or data['data']['core.Report']
+    for where, reports in found.items():
+        mine = [r for r in reports if r['target_model'] == 'customer' and 'tatement' in r['name']]
+        assert [r['name'] for r in mine] == ['Statement'], where
+        assert mine[0]['config']['form'] == REPORT_LAYOUTS[409], where
+        late = next(r for r in reports if r['name'] == 'Past Due Notice')
+        assert late['config']['form']['sections'], where
+
+
+def test_the_bundles_ship_the_receivables_settings_a_statement_needs():
+    from apps.accounts.services.finance_charges import REQUIRED_KEYS
+    shipped = []
+    for bundle in BUNDLES:
+        config = next(s['config'] for s in json.loads((BACKEND / bundle).read_text())['settings']
+                      if s.get('purpose') == 'wc:company_profile')
+        assert 'ar_aging' not in config, 'the old name of receivables, read by nothing'
+        assert all(config['receivables'].get(k) not in (None, '') for k in REQUIRED_KEYS)
+        shipped.append(config['receivables'])
+    assert shipped[0] == shipped[1] == shipped[2]
+
+
+def test_the_aging_report_counts_what_is_due_soon_as_current():
+    names = [c['field'] for s in REPORT_LAYOUTS[410]['sections'] if s['type'] == 'data_table' for c in s['columns']]
+    assert 'financial.customer.balances.current' in names and 'financial.customer.aging.future' not in names
+    old = {'form': {'sections': [{'type': 'data_table', 'columns': [
+        {'field': 'financial.customer.aging.future', 'label': 'Current'}]}]}}
+    assert _change().restate(old)['form']['sections'][0]['columns'][0]['field'] == 'financial.customer.balances.current'
 
 
 # ── The forms and settings a database already holds ──────────────────────────────────

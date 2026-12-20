@@ -45,33 +45,12 @@ from typing import TYPE_CHECKING, Optional, Dict, Any
 from django.db import models, transaction
 from django.apps import apps as dj_apps
 
+from apps.accounts.services.aging import age_group, days_late
 from apps.accounts.services.gl_defaults import get_invoice_cash_staging_defaults
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
 
 if TYPE_CHECKING:
     from apps.orgs.models import OrgBase
-
-
-# =============================================================================
-# AGING BUCKET CONFIGURATION
-# =============================================================================
-# These boundaries determine how receivables are categorized for collection
-# and reporting. Modify with caution - affects financial statements.
-#
-# Standard aging periods (based on days past due date):
-#   Future:   Not yet due (more than 30 days until due)
-#   Current:  Due within 30 days (not past due)
-#   Period 1: 1-30 days past due (first follow-up)
-#   Period 2: 31-60 days past due (escalated collection)
-#   Period 3: 60+ days past due (serious delinquency)
-# =============================================================================
-AGING_PERIODS = {
-    'future': lambda days: days < -30,  # Due more than 30 days from now
-    'current': lambda days: -30 <= days < 0,  # Due within 30 days
-    'period_1': lambda days: 0 <= days < 30,  # 1-30 days past due
-    'period_2': lambda days: 30 <= days < 60,  # 31-60 days past due
-    'period_3': lambda days: days >= 60,  # Over 60 days past due
-}
 
 
 def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
@@ -144,41 +123,8 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
         dt_due = ledger['dt_due']
         value = Decimal(str(ledger['value_available'] or 0))
         
-        if dt_due is None:
-            # AUDIT: No due date - conservative treatment as current (not past due)
-            # This prevents incorrectly flagging items as delinquent
-            buckets['current'] += value
-            continue
-        
-        # Convert datetime to date if needed
-        if isinstance(dt_due, datetime):
-            due_date = dt_due.date()
-        else:
-            due_date = dt_due
-        
-        # AUDIT: days_past_due calculation
-        # Positive = past due, Negative = not yet due
-        # Example: due_date=Jan 15, as_of_date=Jan 25 → days_past_due = 10 (past due)
-        # Example: due_date=Jan 25, as_of_date=Jan 15 → days_past_due = -10 (future)
-        days_past_due = (as_of_date - due_date).days
-        
-        # =======================================================================
-        # BUCKET ASSIGNMENT
-        # =======================================================================
-        # Assign to appropriate bucket based on days past due
-        # These thresholds match standard accounting aging periods
-        # =======================================================================
-        if days_past_due < -30:
-            buckets['future'] += value
-        elif days_past_due < 0:
-            buckets['current'] += value
-        elif days_past_due < 30:
-            buckets['period_1'] += value
-        elif days_past_due < 60:
-            buckets['period_2'] += value
-        else:
-            buckets['period_3'] += value
-    
+        buckets[age_group(days_late(dt_due, as_of_date))] += value
+
     # Calculate total
     buckets['total'] = sum(buckets.values())
     

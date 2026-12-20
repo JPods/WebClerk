@@ -265,6 +265,11 @@ DRAFTS = {
 }
 
 
+def draft_form(ida):
+    model, title, sections = DRAFTS[ida]
+    return {"model": model, "title": title, "paper": "letter", "draft": True, "sections": sections}
+
+
 class Command(BaseCommand):
     help = "Draft form layouts for print reports that have none"
 
@@ -296,13 +301,7 @@ class Command(BaseCommand):
                 skipped += 1
                 continue
 
-            config["form"] = {
-                "model": model,
-                "title": title,
-                "paper": "letter",
-                "draft": True,
-                "sections": sections,
-            }
+            config["form"] = draft_form(ida)
             report.config = config
             report.explanation = (report.explanation or "").strip() or (
                 f"Draft layout — {title} rendered from {model} sample data. "

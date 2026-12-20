@@ -358,12 +358,12 @@ function renderConditionalText(section: ConditionalTextSection, data: any): stri
   if (!Array.isArray(rules) || rules.length === 0) return '';
 
   for (const rule of rules) {
-    if (rule.held) continue;                       // written, and not to print yet
     if (rule.default) {
       const s = rule.style === 'bold' ? 'font-weight:700;' : '';
       return `<div class="up-conditional-text" style="padding:8px 0;${s}">${esc(rule.text)}</div>`;
     }
     if (rule.when && evaluateCondition(rule.when, data)) {
+      if (rule.held) return '';                    // written, not to print yet; no later rule speaks for it
       const s = rule.style === 'bold' ? 'font-weight:700;' : '';
       return `<div class="up-conditional-text" style="padding:8px 0;${s}">${esc(rule.text)}</div>`;
     }
