@@ -154,6 +154,9 @@ def _not_enumerated(actor, model_name: str, payload: dict, prefix: str = "") -> 
     accepted = frozenset(field_leaves.collections(model_name))
     offered = {f"{prefix}{p}"
                for p in _leaf_paths(payload, collections=accepted) - _NOT_A_FIELD}
+    # Taking a line off is a change of its quantity, so whoever may edit that may remove the line.
+    # Judged as a field, the marker was in no role's list and nobody could (2026-12-19, Q403).
+    offered = {'lines.quantity.active' if p == 'lines._delete' else p for p in offered}
     # An underscore key is a signal (common/schemas/carrier.py), admitted or refused by the
     # carrier and the behaviour's SIGNALS, never by the field enumeration: _totals_preview
     # is a dict, and its leaves are not fields of the record (readme 107).

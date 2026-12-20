@@ -93,3 +93,22 @@ def test_a_marked_line_that_is_not_on_the_document_fails_hard():
         )
     assert refused.value.code == 'line_not_found'
     assert _on_so(item) == 5                                        # released once, not twice
+
+
+@pytest.mark.parametrize('role, may', [('admin', True), ('customer', False)])
+def test_whoever_may_change_a_lines_quantity_may_remove_it(role, may):
+    """The marker was judged as a field no role's list names, so every person was refused (2026-12-19)."""
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.save import save_record
+    from apps.transactions.models import OrderLine
+
+    order, _keep, remove = _order_with_two_lines(_item(f'DEL-{role}'))
+    person = Contact.objects.create(email=f'{role}@example.com', role=role, attention=role)
+    payload = {'model_name': 'order', 'id': order.pk, 'lines': [{'id': remove.pk, '_delete': True}]}
+    if may:
+        save_record(Actor(user=person), payload)
+    else:
+        with pytest.raises(Refused):
+            save_record(Actor(user=person), payload)
+    assert OrderLine.objects.filter(pk=remove.pk).exists() is not may
