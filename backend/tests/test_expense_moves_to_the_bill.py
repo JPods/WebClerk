@@ -283,24 +283,20 @@ def test_every_way_in(vendor, ap):
         assert _gl(cash)[ap] == 100.0
 
 
-def test_a_closed_month_refuses_and_changes_nothing(vendor):
+def test_a_closed_month_dates_the_entry_in_the_next_open_month(vendor):
+    """Bill, 2026-12-20, Q426: the entry goes to the next period; nothing is refused."""
+    from apps.accounts.services.period_close import _period_range_ms
     cash, receipt = _expense(vendor), _receipt(vendor)
     today = timezone.now()
-    closed = Document.objects.create(name='EOM Close', target_model='eom_close', config={'period': f'{today:%Y-%m}'})
-    with pytest.raises(Refused, match='is closed. Reopen it') as e:
-        run_command(Actor.system(), 'apply_balance', 'receipt', receipt.pk, {'cash_id': cash.pk, 'amount': 100})
-    assert e.value.status == 409
-    assert GlJournal.objects.count() == 2 and not Pending.objects.filter(changes__cash_id=cash.pk).exists()
-    closed.config = {**closed.config, 'reopened': True}
-    closed.save()
+    Document.objects.create(name='EOM Close', target_model='eom_close', config={'period': f'{today:%Y-%m}'})
+    following = _period_range_ms(today.year, today.month)[1]
     pending = apply_cash_to_receipt(cash.pk, receipt.pk, 100)['pending_id']
-    closed.config = {**closed.config, 'reopened': False}
-    closed.save()
-    rows = GlJournal.objects.count()
-    with pytest.raises(ValueError, match='is closed'):
-        unapply_cash_application(pending, 'wrong bill')
-    receipt.refresh_from_db()
-    assert GlJournal.objects.count() == rows and receipt.totals['paid'] == 100
+    unapply_cash_application(pending, 'wrong bill')
+    moved = GlJournal.objects.filter(source_model='cash', source_id=cash.pk).exclude(event_id='')
+    assert list(moved.values_list('dt_document', flat=True)) == [following] * 4
+    cash.refresh_from_db()
+    said = [e['mgs'] for e in cash.comments['process'] if e.get('source') == 'period-close']
+    assert len(said) == 2 and all(f'{today:%B %Y}, where it belongs, is closed' in text for text in said)
 
 
 def test_no_payable_account_refuses_and_changes_nothing(vendor, monkeypatch):

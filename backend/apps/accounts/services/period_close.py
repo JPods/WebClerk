@@ -2,8 +2,12 @@
 End of Month (EOM) Close Service
 =================================
 
-Period closing procedure: aging recalculation, GL balance verification,
-period summary generation, transaction locking, and audit trail.
+Period closing procedure: month-end aging, GL balance verification, period summary, the
+cash not yet applied, transaction locking, and the close record that keeps them. All of it
+stands or none of it: a step that fails is an error, and nothing is closed.
+
+A closed month takes no new GL row (Bill, 2026-12-20, Q426). An entry that belongs in one is
+dated in the next open month: ``open_date``, which GlJournal.save asks for every new row.
 
 WebClerk is commerce, not accounting. EOM produces summary data and locks
 transactions so they feed cleanly into an accounting program. It does not
@@ -13,21 +17,16 @@ All datetimes are UTC (Axiom 14).
 """
 from __future__ import annotations
 
-import copy
-import logging
 import time
-from datetime import date, datetime, timezone as dt_tz
+from datetime import date, datetime, timedelta, timezone as dt_tz
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from django.apps import apps as dj_apps
-from django.db import transaction
-from django.db.models import Sum, Q, F
+from django.db import connection, transaction
+from django.db.models import F, Q, Sum
 
 from apps.accounts.services.aging import GROUPS, age_group, days_late
-
-logger = logging.getLogger(__name__)
-
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
@@ -50,56 +49,146 @@ def _period_range_ms(year: int, month: int):
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
-def _compute_aging_for_source(source: str, as_of: date, contact_aging: Optional[dict] = None) -> int:
-    """Age every org with open ledger entries as of the period's last day.
+# ---------------------------------------------------------------------------
+# Which month an entry falls in
+# ---------------------------------------------------------------------------
 
-    Stored as a save stores it (ledger_balance.store_aging): the same documents, the same groups
-    and the same names, which are the ones the customer and vendor screens read.
+def _close_record(year: int, month: int):
+    """The last close of a month, reopened or not."""
+    return (dj_apps.get_model("docs", "Document").objects
+            .filter(target_model="eom_close", config__period=f"{year}-{month:02d}")
+            .order_by("-dt_created", "-pk").first())
 
-    Args:
-        source: 'AR' for customers, 'AP' for vendors
-        as_of: date to compute aging against
-        contact_aging: when given, filled with {contact_id: groups and total} for the payables owed
-            to a contact rather than an org (a Small-Sting's filer, Bill 2026-10-22). A contact
-            carries no financial envelope, so the close records these on its EOM document.
 
-    Returns:
-        Number of orgs aged.
+def is_period_closed(period_year: int, period_month: int) -> bool:
+    """The month was closed and not reopened since."""
+    last = _close_record(period_year, period_month)
+    return last is not None and not (last.config or {}).get("reopened")
+
+
+def open_date(ms: int) -> int:
+    """The date (UTC epoch ms) a GL entry that belongs at ``ms`` takes: the same, or the first moment
+    of the next open month when its own is closed."""
+    at = datetime.fromtimestamp(ms / 1000, dt_tz.utc)
+    year, month = at.year, at.month
+    while is_period_closed(year, month):
+        ms = _period_range_ms(year, month)[1]
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return ms
+
+
+def month_name(ms: int) -> str:
+    return f"{datetime.fromtimestamp(ms / 1000, dt_tz.utc):%B %Y}"
+
+
+_PERIODS_LOCK = 20261220      # any constant: the advisory lock closing and posting share
+
+
+def hold_periods(closing: bool = False) -> None:
+    """Until this transaction ends, no month closes while an entry posts, and none posts while one
+    closes: an entry never lands in a month whose totals were just recorded."""
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT pg_advisory_xact_lock{'' if closing else '_shared'}(%s)", [_PERIODS_LOCK])
+
+
+# ---------------------------------------------------------------------------
+# What the close record keeps
+# ---------------------------------------------------------------------------
+
+def month_end_aging(source: str, as_of: date) -> Dict[str, Any]:
+    """What is open on the documents made by the end of ``as_of``, aged to that day: 'AR' customers'
+    invoices, 'AP' vendors' receipts. The same groups as a customer's and vendor's live aging
+    (ledger_balance.open_documents_aging), which it does not touch. Money applied before the close
+    runs counts as applied.
+
+    {orgs: [{id, name, <groups>, total}], contacts: {contact_id: <groups>, total}, totals}. A payable
+    owed to a contact rather than an org is a Small-Sting's filer's (Bill, 2026-10-22).
     """
-    from apps.accounts.services.ledger_balance import open_documents_aging, store_aging
-    from common.schemas.org_aspects import OrgFinancial
     Ledger = dj_apps.get_model("accounts", "Ledger")
-    OrgBase = dj_apps.get_model("orgs", "OrgBase")
-
+    end = int(datetime(as_of.year, as_of.month, as_of.day, tzinfo=dt_tz.utc).timestamp() * 1000) + 86_400_000
+    later = Q()
+    for name in ("Invoice", "Receipt", "Cash"):
+        later |= Q(model_name=name.lower(), parent_id__in=dj_apps.get_model("transactions", name).objects
+                   .filter(dt_created__gte=end).values("pk"))
     entries = (Ledger.objects.filter(source=source, value_available__isnull=False)
-               .exclude(value_available=0))
+               .exclude(value_available=0).exclude(later))
+    document = {"AR": "invoice", "AP": "receipt"}[source]
 
-    if contact_aging is not None:
-        for rec in (entries.filter(org_id__isnull=True, contact_id__isnull=False)
-                    .values("contact_id", "dt_due", "value_available")):
-            mine = contact_aging.setdefault(
-                str(rec["contact_id"]), {**dict.fromkeys(GROUPS, Decimal("0")), "total": Decimal("0")})
-            value = Decimal(str(rec["value_available"]))
-            mine[age_group(days_late(rec["dt_due"], as_of))] += value
-            mine["total"] += value
-        for mine in contact_aging.values():
-            mine.update({k: float(v) for k, v in mine.items()})
+    def blank():
+        return dict.fromkeys((*GROUPS, "total"), Decimal("0"))
+    orgs, contacts, totals = {}, {}, blank()
+    for row in entries.values("org_id", "contact_id", "model_name", "dt_due", "value_available"):
+        if row["org_id"] and row["model_name"] == document:
+            mine = orgs.setdefault(row["org_id"], blank())
+        elif source == "AP" and not row["org_id"] and row["contact_id"]:
+            mine = contacts.setdefault(str(row["contact_id"]), blank())
+        else:
+            continue                                     # unapplied cash is listed apart
+        group = age_group(days_late(row["dt_due"], as_of))
+        for part in (mine, totals):
+            part[group] += row["value_available"]
+            part["total"] += row["value_available"]
 
-    role = "customer" if source == "AR" else "vendor"
-    orgs_aged = 0
-    org_ids = entries.filter(org_id__isnull=False).order_by().values_list("org_id", flat=True).distinct()
-    for oid in org_ids:
-        try:
-            org = OrgBase.objects.get(pk=oid)
-            financial = OrgFinancial.model_validate(org.financial or {})
-            store_aging(getattr(financial, role), open_documents_aging(oid, role, as_of))
-            org.financial = financial.model_dump()
-            org.save(update_fields=["financial", "dt_modified", "version"])
-            orgs_aged += 1
-        except Exception as e:
-            logger.warning("EOM aging update failed for org %s: %s", oid, e)
+    def said(part):
+        return {key: float(value) for key, value in part.items()}
+    names = dict(dj_apps.get_model("orgs", "OrgBase").objects.filter(pk__in=orgs).values_list("pk", "company"))
+    return {"orgs": [{"id": pk, "name": names.get(pk) or "", **said(part)} for pk, part in sorted(orgs.items())],
+            "contacts": {pk: said(part) for pk, part in contacts.items()}, "totals": said(totals)}
 
-    return orgs_aged
+
+def unapplied_cash(year: int, month: int) -> Dict[str, Any]:
+    """The cash made by the end of the month with money left to apply, for receivables and for payables
+    (Bill, 2026-12-20, Q426). Amounts carry cash's own sign: money paid out is negative. Whose it is, and
+    that an expense is nobody's, is cash_account_of's answer, as it is the ledger's.
+
+    {receivables|payables: {count, total, parties: [{model, id, name, count, total, cash: [...]}]}}
+    """
+    from apps.accounts.services.terms_ledger import cash_account_of
+    Cash = dj_apps.get_model("transactions", "Cash")
+    OrgBase = dj_apps.get_model("orgs", "OrgBase")
+    Contact = dj_apps.get_model("core", "Contact")
+    _, end = _period_range_ms(year, month)
+    sides = {"AR": {}, "AP": {}}
+    for cash in (Cash.objects.filter(dt_created__lt=end).exclude(available=0).exclude(available__isnull=True)
+                 .select_related("invoice").order_by("pk")):
+        account = cash_account_of(cash, cash.invoice)
+        if account is None:
+            continue
+        side, org_id, contact_id = account
+        sides[side].setdefault((org_id, contact_id), []).append({
+            "id": cash.pk, "ida": cash.ida, "path": f"/cash/{cash.pk}", "dt_created": cash.dt_created,
+            "method": cash.method or "", "amount": float(cash.amount), "available": float(cash.available)})
+
+    def total(rows):
+        return round(sum(row["available"] for row in rows), 2)
+    parties = [key for found in sides.values() for key in found]
+    orgs = {pk: (kind, name) for pk, kind, name in OrgBase.objects.filter(
+        pk__in=[org for org, _ in parties if org]).values_list("pk", "org_type", "company")}
+    contacts = {c.pk: str(c) for c in Contact.objects.filter(pk__in=[c for org, c in parties if c and not org])}
+
+    def party(org_id, contact_id):
+        if org_id:
+            model, name = orgs.get(org_id, ("", ""))
+            return {"model": model or "", "id": org_id, "name": name or ""}
+        if contact_id:
+            return {"model": "contact", "id": contact_id, "name": contacts.get(contact_id, "")}
+        return {"model": "", "id": None, "name": "(no customer or vendor)"}
+
+    def said(found):
+        rows = [row for group in found.values() for row in group]
+        return {"count": len(rows), "total": total(rows), "parties": sorted(
+            ({**party(*key), "count": len(group), "total": total(group), "cash": group} for key, group in found.items()),
+            key=lambda p: (p["id"] is None, p["name"].lower()))}
+    return {"receivables": said(sides["AR"]), "payables": said(sides["AP"])}
+
+
+def unapplied_warning(year: int, month: int, unapplied: Dict[str, Any]) -> str:
+    """The warning in words; '' when all cash is applied."""
+    said = [f"{name} {side['count']} ({side['total']:,.2f})" for name, side in unapplied.items() if side["count"]]
+    if not said:
+        return ""
+    return (f"Cash made by the end of {date(year, month, 1):%B %Y} is not applied yet: {', '.join(said)}. The month can "
+            f"be closed and the books balance; an entry that applying it later needs is dated in the next open month.")
 
 
 def _verify_gl_balance(year: int, month: int) -> Dict[str, Any]:
@@ -108,12 +197,7 @@ def _verify_gl_balance(year: int, month: int) -> Dict[str, Any]:
     Uses the GlJournal entries whose document belongs to the period (dt_document), whenever
     they were posted.
     """
-    try:
-        GlJournal = dj_apps.get_model("accounts", "GlJournal")
-    except LookupError:
-        # Model may not exist yet
-        return {"balanced": True, "total_debits": 0, "total_credits": 0, "difference": 0}
-
+    GlJournal = dj_apps.get_model("accounts", "GlJournal")
     start, end = _period_range_ms(year, month)  # UTC epoch ms (Axiom 14)
 
     totals = GlJournal.objects.filter(
@@ -190,143 +274,83 @@ def _generate_period_summary(year: int, month: int) -> Dict[str, Any]:
 
 
 def _lock_period_transactions(year: int, month: int) -> int:
-    """Lock all journalized transactions for the period.
+    """Mark the journalized documents whose GL rows are in the period (metadata.eom.period_locked).
 
-    Only locks records that have already been journalized (dt_journaled != 0,
-    set by the journalize service). This sets a period lock flag
-    in metadata to prevent reopening without explicit reopen_period.
-
-    Returns count of records marked.
+    The GL row says the month, not the document's dt_created: a December document posted after
+    December closed is in January's GL, and it is January's close that marks it. One already marked by
+    an earlier month keeps that mark. Returns the count marked.
     """
-    start, end = _period_range_ms(year, month)  # dt_created is UTC epoch ms (Axiom 14)
-    locked_count = 0
-    period_key = f"{year}-{month:02d}"
-
-    for model_name in ("Invoice", "Cash", "Purchase"):
-        try:
-            Model = dj_apps.get_model("transactions", model_name)
-            records = Model.objects.filter(
-                dt_created__gte=start,
-                dt_created__lt=end,
-                dt_journaled__gt=0,
-            )
-            for record in records:
-                meta = copy.deepcopy(getattr(record, "metadata", None) or {})
-                eom = meta.setdefault("eom", {})
-                if eom.get("period_locked") == period_key:
-                    continue  # already locked for this period
-                eom["period_locked"] = period_key
-                eom["dt_period_locked"] = _now_ms()
-                record.metadata = meta
-                record.save(update_fields=["metadata", "dt_modified", "version"])
-                locked_count += 1
-        except Exception as e:
-            logger.warning("EOM: lock failed for %s: %s", model_name, e)
-
-    return locked_count
+    from apps.accounts.models.gl_journal import DOCUMENTS
+    GlJournal = dj_apps.get_model("accounts", "GlJournal")
+    start, end = _period_range_ms(year, month)
+    posted = GlJournal.objects.filter(dt_document__gte=start, dt_document__lt=end, source_id__isnull=False)
+    marked = 0
+    for source_model, name in DOCUMENTS.items():
+        Model = dj_apps.get_model("transactions", name)
+        for pk, metadata in Model.objects.filter(
+                pk__in=posted.filter(source_model=source_model).values("source_id"), dt_journaled__gt=0,
+        ).select_for_update().values_list("pk", "metadata"):
+            eom = (metadata or {}).get("eom") or {}
+            if eom.get("period_locked"):
+                continue
+            # An update, not a save: the mark changes no figure, so nothing is recomputed or sent.
+            Model.objects.filter(pk=pk).update(
+                metadata={**(metadata or {}), "eom": {**eom, "period_locked": f"{year}-{month:02d}",
+                                                      "dt_period_locked": _now_ms()}},
+                dt_modified=_now_ms(), version=F("version") + 1)
+            marked += 1
+    return marked
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
+def _check_period(year: int, month: int) -> None:
+    if not (1 <= month <= 12):
+        raise ValueError("period_month must be 1-12")
+    if year < 2000 or year > 2100:
+        raise ValueError("period_year must be 2000-2100")
+
+
 @transaction.atomic
 def run_eom_close(
     period_year: int,
     period_month: int,
     contact_id: Optional[int] = None,
+    proceed: bool = False,
 ) -> Dict[str, Any]:
-    """Run end-of-month closing procedure.
+    """Close a month. Every step stands or none does.
 
-    Steps:
-        1. Recalculate customer aging (AR)
-        2. Recalculate vendor aging (AP)
-        3. Verify GL balance (debits = credits)
-        4. Generate period summary
-        5. Lock journalized transactions for the period
-        6. Create EOM document record with summary
-        7. Return results
+    Cash not yet applied is a warning, not a barrier (Bill, 2026-12-20, Q426): without ``proceed`` the
+    answer is 409 ``unapplied_cash`` with the list, and nothing has run; with it the month closes and
+    the close record keeps the list.
+
+    Steps: month-end aging, customers and vendors, kept on the close record (an org's own aging stays
+    live); GL balance (debits = credits); period summary; the mark on the period's documents; the close
+    record, a Document.
 
     Args:
-        period_year: 4-digit year
-        period_month: 1-12
+        period_year, period_month: the month
         contact_id: who initiated the close (for audit)
-
-    Returns:
-        {period, gl_balanced, total_sales, total_purchases, total_cash_entries,
-         customers_aged, vendors_aged, transactions_locked}
+        proceed: the person has seen the unapplied cash
     """
-    if not (1 <= period_month <= 12):
-        raise ValueError("period_month must be 1-12")
-    if period_year < 2000 or period_year > 2100:
-        raise ValueError("period_year must be 2000-2100")
-
+    from apps.core.services.door import Refused
+    _check_period(period_year, period_month)
+    hold_periods(closing=True)
     period_key = f"{period_year}-{period_month:02d}"
-    as_of = date(period_year, period_month, 1)
-    # Use last day of month for aging
-    if period_month == 12:
-        as_of_end = date(period_year, 12, 31)
-    else:
-        as_of_end = date(period_year, period_month + 1, 1)
-        from datetime import timedelta
-        as_of_end = as_of_end - timedelta(days=1)
+    unapplied = unapplied_cash(period_year, period_month)
+    warning = unapplied_warning(period_year, period_month, unapplied)
+    if warning and not proceed:
+        raise Refused(409, "unapplied_cash", f'{warning} Nothing is closed yet. To close it, send "proceed": true.',
+                      {"period": period_key, "unapplied_cash": unapplied})
 
-    # 1. Customer aging
-    customers_aged = _compute_aging_for_source("AR", as_of_end)
-
-    # 2. Vendor aging
-    contact_payables: Dict[str, Any] = {}
-    vendors_aged = _compute_aging_for_source("AP", as_of_end, contact_aging=contact_payables)
-
-    # 3. GL balance verification
+    last_day = _period_range(period_year, period_month)[1].date() - timedelta(days=1)
+    customers, vendors = month_end_aging("AR", last_day), month_end_aging("AP", last_day)
     gl_result = _verify_gl_balance(period_year, period_month)
-
-    # 4. Period summary
     summary = _generate_period_summary(period_year, period_month)
-
-    # 5. Lock transactions
-    transactions_locked = _lock_period_transactions(period_year, period_month)
-
-    # 6. Create EOM document record
-    try:
-        Document = dj_apps.get_model("docs", "Document")
-        eom_doc = Document(
-            name=f"EOM Close — {period_key}",
-            target_model="eom_close",
-            status="active",
-            body=f"End of month close for {period_key}",
-            config={
-                "period": period_key,
-                "period_year": period_year,
-                "period_month": period_month,
-                "gl_balanced": gl_result["balanced"],
-                "gl_debits": gl_result["total_debits"],
-                "gl_credits": gl_result["total_credits"],
-                "gl_difference": gl_result["difference"],
-                "total_sales": summary["total_sales"],
-                "total_purchases": summary["total_purchases"],
-                "total_cash_entries": summary["total_cash_entries"],
-                "total_commissions": summary["total_commissions"],
-                "invoice_count": summary["invoice_count"],
-                "purchase_count": summary["purchase_count"],
-                "cash_count": summary["cash_count"],
-                "customers_aged": customers_aged,
-                "vendors_aged": vendors_aged,
-                "contact_payables": contact_payables,
-                "transactions_locked": transactions_locked,
-                "dt_closed": _now_ms(),
-                "closed_by_contact_id": contact_id,
-            },
-        )
-        eom_doc.save()
-        doc_id = eom_doc.pk
-    except Exception as e:
-        logger.error("EOM: failed to create document record: %s", e)
-        doc_id = None
-
-    return {
+    result = {
         "period": period_key,
-        "document_id": doc_id,
         "gl_balanced": gl_result["balanced"],
         "gl_debits": gl_result["total_debits"],
         "gl_credits": gl_result["total_credits"],
@@ -334,20 +358,33 @@ def run_eom_close(
         "total_purchases": summary["total_purchases"],
         "total_cash_entries": summary["total_cash_entries"],
         "total_commissions": summary["total_commissions"],
-        "customers_aged": customers_aged,
-        "vendors_aged": vendors_aged,
-        "contacts_aged": len(contact_payables),
-        "contact_payables": contact_payables,
-        "transactions_locked": transactions_locked,
+        "customers_aged": len(customers["orgs"]),
+        "vendors_aged": len(vendors["orgs"]),
+        "contact_payables": vendors["contacts"],
+        "transactions_locked": _lock_period_transactions(period_year, period_month),
+        "warning": warning,
+        "unapplied_cash": unapplied,
     }
-
-
-def is_period_closed(period_year: int, period_month: int) -> bool:
-    """The month was closed and not reopened since."""
-    last = (dj_apps.get_model("docs", "Document").objects
-            .filter(target_model="eom_close", config__period=f"{period_year}-{period_month:02d}")
-            .order_by("-dt_created", "-pk").first())
-    return last is not None and not (last.config or {}).get("reopened")
+    record = dj_apps.get_model("docs", "Document")(
+        name=f"EOM Close — {period_key}",
+        target_model="eom_close",
+        status="active",
+        body=f"End of month close for {period_key}",
+        config={
+            **result,
+            "period_year": period_year,
+            "period_month": period_month,
+            "gl_difference": gl_result["difference"],
+            "invoice_count": summary["invoice_count"],
+            "purchase_count": summary["purchase_count"],
+            "cash_count": summary["cash_count"],
+            "aging": {"as_of": last_day.isoformat(), "customers": customers, "vendors": vendors},
+            "dt_closed": _now_ms(),
+            "closed_by_contact_id": contact_id,
+        },
+    )
+    record.save()
+    return {**result, "document_id": record.pk, "contacts_aged": len(vendors["contacts"])}
 
 
 def get_eom_status(
@@ -357,62 +394,22 @@ def get_eom_status(
     """Check if EOM has been run for a period and what is pending.
 
     Returns:
-        {closed, dt_closed, pending_invoices, pending_cash_entries, gl_balance}
+        {closed, dt_closed, pending_invoices, pending_cash_entries, gl_balance, warning, unapplied_cash}
     """
-    if not (1 <= period_month <= 12):
-        raise ValueError("period_month must be 1-12")
-
-    period_key = f"{period_year}-{period_month:02d}"
+    _check_period(period_year, period_month)
     start, end = _period_range_ms(period_year, period_month)  # dt_created is UTC epoch ms (Axiom 14)
-
-    # Check if EOM document exists
-    closed = False
-    dt_closed = None
-    try:
-        Document = dj_apps.get_model("docs", "Document")
-        eom_doc = Document.objects.filter(
-            target_model="eom_close",
-            name__icontains=period_key,
-        ).order_by("-dt_created").first()
-
-        if eom_doc and eom_doc.config:
-            closed = is_period_closed(period_year, period_month)
-            dt_closed = eom_doc.config.get("dt_closed")
-    except Exception:
-        pass
-
-    # Count pending (unjournalized) invoices
-    pending_invoices = 0
-    try:
-        Invoice = dj_apps.get_model("transactions", "Invoice")
-        pending_invoices = Invoice.objects.filter(
-            dt_created__gte=start, dt_created__lt=end,
-            dt_journaled=0,
-        ).count()
-    except Exception:
-        pass
-
-    # Count pending cash
-    pending_cash_entries = 0
-    try:
-        Cash = dj_apps.get_model("transactions", "Cash")
-        pending_cash_entries = Cash.objects.filter(
-            dt_created__gte=start, dt_created__lt=end,
-            dt_journaled=0,
-        ).count()
-    except Exception:
-        pass
-
-    # GL balance
-    gl_result = _verify_gl_balance(period_year, period_month)
-
+    last = _close_record(period_year, period_month)
+    waiting = {"dt_created__gte": start, "dt_created__lt": end, "dt_journaled": 0}
+    unapplied = unapplied_cash(period_year, period_month)
     return {
-        "period": period_key,
-        "closed": closed,
-        "dt_closed": dt_closed,
-        "pending_invoices": pending_invoices,
-        "pending_cash_entries": pending_cash_entries,
-        "gl_balance": gl_result,
+        "period": f"{period_year}-{period_month:02d}",
+        "closed": is_period_closed(period_year, period_month),
+        "dt_closed": (last.config or {}).get("dt_closed") if last else None,
+        "pending_invoices": dj_apps.get_model("transactions", "Invoice").objects.filter(**waiting).count(),
+        "pending_cash_entries": dj_apps.get_model("transactions", "Cash").objects.filter(**waiting).count(),
+        "gl_balance": _verify_gl_balance(period_year, period_month),
+        "warning": unapplied_warning(period_year, period_month, unapplied),
+        "unapplied_cash": unapplied,
     }
 
 
@@ -441,60 +438,30 @@ def reopen_period(
         raise ValueError("reason is required to reopen a period")
     if not contact_id:
         raise ValueError("contact_id is required to reopen a period")
-    if not (1 <= period_month <= 12):
-        raise ValueError("period_month must be 1-12")
-
+    _check_period(period_year, period_month)
+    hold_periods(closing=True)
     period_key = f"{period_year}-{period_month:02d}"
-    start, end = _period_range_ms(period_year, period_month)  # dt_created is UTC epoch ms (Axiom 14)
+    if not is_period_closed(period_year, period_month):
+        raise ValueError(f"{period_key} is not closed")
+    reopened = {"contact_id": contact_id, "reason": reason.strip(), "dt_reopened": _now_ms()}
 
-    # Remove period lock from transactions
+    from apps.accounts.models.gl_journal import DOCUMENTS
     unlocked = 0
-    for model_name in ("Invoice", "Cash", "Purchase"):
-        try:
-            Model = dj_apps.get_model("transactions", model_name)
-            records = Model.objects.filter(
-                dt_created__gte=start,
-                dt_created__lt=end,
-            )
-            for record in records:
-                meta = copy.deepcopy(getattr(record, "metadata", None) or {})
-                eom = meta.get("eom", {})
-                if eom.get("period_locked") == period_key:
-                    eom.pop("period_locked", None)
-                    eom.pop("dt_period_locked", None)
-                    # Audit trail
-                    reopens = eom.setdefault("reopens", [])
-                    reopens.append({
-                        "contact_id": contact_id,
-                        "reason": reason.strip(),
-                        "dt_reopened": _now_ms(),
-                    })
-                    meta["eom"] = eom
-                    record.metadata = meta
-                    record.save(update_fields=["metadata", "dt_modified", "version"])
-                    unlocked += 1
-        except Exception as e:
-            logger.warning("EOM reopen: unlock failed for %s: %s", model_name, e)
+    for name in DOCUMENTS.values():
+        Model = dj_apps.get_model("transactions", name)
+        for pk, metadata in (Model.objects.filter(metadata__eom__period_locked=period_key)
+                             .select_for_update().values_list("pk", "metadata")):
+            eom = {k: v for k, v in metadata["eom"].items() if k not in ("period_locked", "dt_period_locked")}
+            eom["reopens"] = [*(eom.get("reopens") or []), reopened]
+            Model.objects.filter(pk=pk).update(metadata={**metadata, "eom": eom},
+                                               dt_modified=_now_ms(), version=F("version") + 1)
+            unlocked += 1
 
-    # Mark EOM document as reopened
-    try:
-        Document = dj_apps.get_model("docs", "Document")
-        eom_doc = Document.objects.filter(
-            target_model="eom_close",
-            name__icontains=period_key,
-        ).order_by("-dt_created").first()
-
-        if eom_doc:
-            data = copy.deepcopy(eom_doc.config or {})
-            data["reopened"] = True
-            data["dt_reopened"] = _now_ms()
-            data["reopened_by_contact_id"] = contact_id
-            data["reopen_reason"] = reason.strip()
-            eom_doc.config = data
-            eom_doc.status = "reopened"
-            eom_doc.save(update_fields=["config", "status", "dt_modified", "version"])
-    except Exception as e:
-        logger.warning("EOM reopen: document update failed: %s", e)
+    record = _close_record(period_year, period_month)
+    record.config = {**record.config, "reopened": True, "dt_reopened": reopened["dt_reopened"],
+                     "reopened_by_contact_id": contact_id, "reopen_reason": reopened["reason"]}
+    record.status = "reopened"
+    record.save(update_fields=["config", "status", "dt_modified", "version"])
 
     return {
         "period": period_key,

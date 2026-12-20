@@ -652,9 +652,10 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
             source_model=reversal_model,
             event_id=orig.event_id,
             reversal_of=orig.pk,
-            dt_document=orig.dt_document,         # the period of the row it takes back
+            dt_document=orig.dt_document,         # the period of the row it takes back, while it is open
         )
         created += 1
+    instance.refresh_from_db(fields=['comments'])     # a reversal dated in a later month noted it there
 
     # A GL function reverses GL; it never writes a mark on the source. The unjournalize
     # command clears dt_journaled (invoice 1050-inv was left journalized with its lock

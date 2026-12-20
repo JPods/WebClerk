@@ -44,7 +44,8 @@ class GlJournal(BaseModel):
     # The period this row belongs to: its document's dt_created (Bill, 2026-11-27: "dt_created
     # will be best. It is simple. If they need to adjust it, an admin or superuser can adjust
     # it."). dt_journaled says when it was posted; a document posted a week late still reports
-    # in its own month. A row with no document carries its own posting time.
+    # in its own month. A row with no document carries its own posting time. A month that is closed
+    # takes no new row: it is dated in the next open month (period_close.open_date; Bill, 2026-12-20).
     dt_document = models.BigIntegerField(default=0, db_index=True,
         help_text="UTC epoch ms of the source document's dt_created; the row's reporting period.")
     note = models.CharField(max_length=255, blank=True, default='')
@@ -72,11 +73,22 @@ class GlJournal(BaseModel):
             self.dt_journaled = int(time.time() * 1000)
         if not self.dt_document:
             self.dt_document = document_date(self.source_model, self.source_id) or self.dt_journaled
-        if self._state.adding:
-            self._log_posted()
-        return super().save(*args, **kwargs)
+        if not self._state.adding:
+            return super().save(*args, **kwargs)
+        from django.db import transaction
+        from apps.accounts.services.period_close import hold_periods, month_name, open_date
+        with transaction.atomic():
+            hold_periods()
+            belongs, self.dt_document = self.dt_document, open_date(self.dt_document)
+            moved = '' if self.dt_document == belongs else (
+                f'dated {month_name(self.dt_document)}, the next open month: {month_name(belongs)}, '
+                f'where it belongs, is closed.')
+            self._log_posted(moved)
+            if moved:
+                self._tell_source(moved, belongs)
+            return super().save(*args, **kwargs)
 
-    def _log_posted(self) -> None:
+    def _log_posted(self, moved: str = '') -> None:
         """Who posted this row and when, in comments.process — the place its document logs the
         same act (Bill, 2026-11-26: "All journals should be logged in the journal and the
         originating record"). The person is the one whose door verb is running; our own code (a
@@ -86,20 +98,44 @@ class GlJournal(BaseModel):
         actor = acting_actor()
         user = getattr(actor, 'user', None) if actor is not None else None
         source = f'{self.source_model} {self.source_id}' if self.source_model else (self.source or 'journal')
-        append_comment(self, 'process', f'Posted from {source}.', user=user, source='journalize',
+        text = f'Posted from {source}, {moved}' if moved else f'Posted from {source}.'
+        append_comment(self, 'process', text, user=user, source='journalize',
                        data={'dt': self.dt_journaled})
+
+    def _tell_source(self, moved: str, belongs: int) -> None:
+        """The record whose entry this is says, once an entry, which month it went to and why."""
+        from django.apps import apps
+        from apps.core.services.comment_stamp import append_comment
+        from apps.core.services.door import acting_actor
+        base = (self.source_model or '').removesuffix('_reversal').removesuffix('_commission')
+        model = {**{key: ('transactions', name) for key, name in DOCUMENTS.items()},
+                 'orgbase': ('orgs', 'OrgBase'), 'adjustment': ('products', 'Item')}.get(base)
+        record = model and apps.get_model(*model).objects.select_for_update(of=('self',)).filter(pk=self.source_id).first()
+        if not record:
+            return
+        # One entry is many rows. A record's entry is posted once between two reversals of it, and
+        # reversed once between two postings, so the count of the other kind names the entry; a cash
+        # and a workorder post several, each by its event.
+        others = GlJournal.objects.filter(source_id=self.source_id, source_model__startswith=base)
+        others = others.filter(reversal_of__isnull=self.reversal_of is not None).count()
+        event = self.event_id if base in ('cash', 'workorder') else self.batch_id
+        if append_comment(record, 'process', f'GL entry {self.ida} is {moved}', source='period-close',
+                          user=getattr(acting_actor(), 'user', None),
+                          key=f'open-month:{self.source_model}:{event}:{self.dt_document}:{others}',
+                          data={'belongs': belongs, 'dated': self.dt_document}):
+            type(record).objects.filter(pk=record.pk).update(comments=record.comments)
 
 
 #: The models a GL row's source_model names. A reversal ('invoice_reversal') belongs to the
 #: same document, and so to the same period, as the rows it reverses.
-_DOCUMENTS = {'invoice': 'Invoice', 'cash': 'Cash', 'receipt': 'Receipt',
-              'workorder': 'WorkOrder', 'purchase': 'Purchase'}
+DOCUMENTS = {'invoice': 'Invoice', 'cash': 'Cash', 'receipt': 'Receipt',
+             'workorder': 'WorkOrder', 'purchase': 'Purchase'}
 
 
 def document_date(source_model: str, source_id) -> int:
     """The dt_created of the document a GL row came from, or 0 when it names none we know (a
     manual entry, an adjustment). The one place the journal learns its period."""
-    name = _DOCUMENTS.get((source_model or '').removesuffix('_reversal'))
+    name = DOCUMENTS.get((source_model or '').removesuffix('_reversal'))
     if not name or not source_id:
         return 0
     from django.apps import apps

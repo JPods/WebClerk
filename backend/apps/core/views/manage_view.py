@@ -37,8 +37,8 @@ Actions:
     ship_order                     — complete shipment via conversion chain (order -> invoice)
     get_shipment_status            — what has shipped vs pending for an order
   EOM (End of Month) Close:
-    run_eom_close                  — aging, GL verify, summary, lock period
-    get_eom_status                 — check if period is closed, what is pending
+    run_eom_close                  — warn of unapplied cash (409 until "proceed": true), then aging, GL verify, summary, lock period
+    get_eom_status                 — check if period is closed, what is pending, the unapplied cash
     reopen_period                  — unlock a closed period (requires reason + contact)
   Letter / Email Template (Mail Merge):
     merge_template                 — merge a Document template with a record
@@ -887,7 +887,7 @@ _ACTION_DISPATCH = {
     "validate_ship_address": lambda p: _carrier_action('validate_address', p),
     "cancel_carrier_shipment": lambda p: _carrier_action('cancel_shipment', p),
     # ── EOM (End of Month) Close ──
-    "run_eom_close": lambda p: __import__('apps.accounts.services.period_close', fromlist=['run_eom_close']).run_eom_close(p['period_year'], p['period_month'], p.get('contact_id')),
+    "run_eom_close": lambda p: __import__('apps.accounts.services.period_close', fromlist=['run_eom_close']).run_eom_close(p['period_year'], p['period_month'], p.get('contact_id'), p.get('proceed') is True),
     "get_eom_status": lambda p: __import__('apps.accounts.services.period_close', fromlist=['get_eom_status']).get_eom_status(p['period_year'], p['period_month']),
     "reopen_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['reopen_period']).reopen_period(p['period_year'], p['period_month'], p['contact_id'], p['reason']),
     # ── Letter / Email Template (Mail Merge) ──

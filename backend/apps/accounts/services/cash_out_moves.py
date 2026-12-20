@@ -74,13 +74,12 @@ def _applications(cash, doc=None):
     return found.filter(purpose=CASH_PURPOSE, changes__invoice_id=doc.pk)
 
 
-def _plan(cash, doc, amount: Decimal, dated_today: bool = True):
+def _plan(cash, doc, amount: Decimal):
     """(debit account, credit account, amount) of the entry an application of ``amount`` needs, or None
     when the payment is on the document's account already. ValueError, in words for a person,
     when it cannot be posted."""
     from apps.accounts.services.chart import require_account
     from apps.accounts.services.journalize import _payable_account, _receivable_account
-    from apps.accounts.services.period_close import is_period_closed
 
     source, side, left = posted_to(cash)
     to = 'payable' if _is_receipt(doc) else 'receivable'
@@ -107,10 +106,6 @@ def _plan(cash, doc, amount: Decimal, dated_today: bool = True):
             require_account(account, used_by=f'cash {cash.ida}')
     except ValidationError as e:
         raise ValueError(f"{was} cannot be made: {'; '.join(e.messages)} Nothing was changed.")
-    today = datetime.now(timezone.utc)
-    if dated_today and is_period_closed(today.year, today.month):
-        raise ValueError(f"{was} needs an open period: {today:%B %Y} is closed. Reopen it, then try again. "
-                         f"Nothing was changed.")
     return debit, credit, move
 
 
@@ -141,7 +136,7 @@ def move_for_application(pending, cash, doc) -> None:
         return
     taken_off = (amount if _is_receipt(doc) else -amount) < 0
     rows = _post(cash, doc, event, plan, taken_off,
-                 dt_document=int(datetime.now(timezone.utc).timestamp() * 1000))    # the open period
+                 dt_document=int(datetime.now(timezone.utc).timestamp() * 1000))
     _restage(cash)
     _tell(pending, cash, doc, plan, rows, taken_off)
 
@@ -154,7 +149,7 @@ def move_for_applied(cash) -> list:
     for pending in _applications(cash).filter(changes__state='applied', changes__reverses__isnull=True).order_by('pk'):
         model, key = (('Receipt', 'receipt_id') if pending.purpose == RECEIPT_CASH_PURPOSE else ('Invoice', 'invoice_id'))
         doc = dj_apps.get_model('transactions', model).objects.filter(pk=pending.changes.get(key)).first()
-        plan = doc and live(pending) and _plan(cash, doc, _d(live(pending)), dated_today=False)
+        plan = doc and live(pending) and _plan(cash, doc, _d(live(pending)))
         if plan:
             rows += _post(cash, doc, str(pending.uuid), plan, False)
     if rows:

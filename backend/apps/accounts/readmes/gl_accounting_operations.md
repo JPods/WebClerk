@@ -37,7 +37,8 @@ GlJournal
   ├── reversal_of          → the row this row reverses
   ├── division             → department/division code
   ├── batch_id             → groups lines into one posting batch
-  ├── dt_document          → the document's dt_created: the period the row reports in
+  ├── dt_document          → the period the row reports in: the document's dt_created, or the first
+  │                          moment of the next open month when that month is closed
   ├── dt_journaled         → when the row was posted (a row is posted when it is written)
   └── note                 → description
 ```
@@ -108,8 +109,8 @@ Credits:   payments not applied (never late)
 ```
 
 The rule is `apps/accounts/services/aging.py`, used by the receivables and payables reports, the customer's
-statement, stored aging and the period close. The close stores its aging, as of the period's last day, where a
-save stores it: `financial.<customer|vendor>.balances` and `.aging`. The next save ages it as of that day.
+statement, stored aging and the period close. The close keeps its aging, as of the period's last day, on the
+close record; stored aging (`financial.<customer|vendor>.balances` and `.aging`) is only ever live.
 
 The reports and the statement are live queries — no batch calculation needed.
 
@@ -128,14 +129,26 @@ The reports and the statement are live queries — no batch calculation needed.
 
 ## EOM Close
 
-`run_eom_close(year, month)` — idempotent, re-runnable:
-1. Aging as of the period's last day, customers and vendors
-2. GL balance verification (debits = credits)
-3. Period summary generation
-4. Transaction locking (journalized docs become read-only)
-5. A Document that records the close
+`POST /wcapi/_manage/` with `run_eom_close` `{period_year, period_month, proceed}` (admin, accounting).
+No screen calls it yet. All of it stands or none of it: a step that fails is an error and nothing is closed.
 
-`reopen_period()` unlocks if correction needed.
+0. **Unapplied cash is a warning, not a barrier** (Bill, 2026-12-20, Q426). Cash made by the end of the
+   month with money left to apply answers 409 `unapplied_cash`, listed for receivables and payables by
+   customer or vendor, and nothing has run. Send `"proceed": true` to close. `get_eom_status` shows the
+   same list at any time. Money paid out is negative. An expense is on nobody's account, so it is not listed.
+1. Aging as of the last day, customers and vendors. It is kept on the close record; an org's own aging
+   stays live. Money applied before the close runs counts as applied.
+2. GL balance (debits = credits) of the rows dated in the month (`dt_document`)
+3. Period summary: the invoices, purchases and cash made in the month (`dt_created`)
+4. `metadata.eom.period_locked` on the journalized documents whose GL rows are dated in the month
+5. The close record: a Document (`target_model` `eom_close`) holding all of the above
+
+**A closed month takes no new GL row.** Any entry that belongs in one (a late posting, a reversal, the move
+an application needs) is dated at the first moment of the next open month. `period_close.open_date` decides,
+and `GlJournal.save` asks it for every new row. The record's `comments.process` says which month the entry
+went to and why. Closing a month again writes a new close record; the last one counts.
+
+`reopen_period()` takes the marks off and opens the month. Entries already dated later stay where they are.
 
 ---
 
