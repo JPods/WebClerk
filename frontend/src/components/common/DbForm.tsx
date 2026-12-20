@@ -12,6 +12,7 @@
  * registered with the host), the flight simulator and a window. A workflow that converts
  * this document opens what it made, with the lines for review, here — every host, one path.
  */
+import { personUI } from '@/utils/contactUI';
 import { useModelBehaviors } from '@/hooks/useModelBehaviors';
 import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { FormattingProvider } from '@/context/FormattingContext';
@@ -132,7 +133,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const afterSave = useCallback(() => { onSaved?.(); onAfterSave?.(); }, [onSaved, onAfterSave]);
   const form = useRecordForm({
     modelName, recordId, layout: activeLayout,
-    autoEdit: authUser?.prefs?.layout?.detail?.auto_edit === true,
+    autoEdit: personUI<boolean>(authUser, 'detail.auto_edit'),
     draft, onRegisterDraft, onRegisterActions, onEditStateChange, onAfterSave: afterSave,
   });
   const { data, currentData, isEditing } = form;

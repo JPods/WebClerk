@@ -79,7 +79,7 @@ export interface RecordFormOptions {
   modelName: string;
   recordId: number;
   layout: DetailLayout | null;
-  /** The person's prefs.layout.detail.auto_edit: open straight into edit. */
+  /** The person's config.ui.detail.auto_edit (contactUI personUI): open straight into edit. */
   autoEdit?: boolean;
   /** In a list: hand over unsaved edits before the list moves on; take them back on Undo. */
   draft?: Record<string, any> | null;

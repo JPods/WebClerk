@@ -137,6 +137,16 @@ export function getUI<T = any>(path: string, fallback?: T): T {
 }
 
 /**
+ * What the signed-in person saved on their Contact (config.ui, with the session's user), or the one
+ * default above when they saved nothing. For a choice a form needs as it opens: the cache getUI reads
+ * is the browser's, which may be new or have served someone else.
+ */
+export function personUI<T = any>(user: { config?: Record<string, any> | null } | null | undefined, path: string): T {
+  const saved = _deepGet(user?.config?.ui ?? {}, path);
+  return (saved ?? _deepGet(DEFAULTS, path)) as T;
+}
+
+/**
  * Set a UI config value by dot path. Saves to localStorage immediately, server async.
  *
  *   setUI('theme.active', 'light');
