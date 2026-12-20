@@ -12,6 +12,7 @@ import { refusedFrom } from '@/api/wcapi';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
+import InvoiceTimeDialog from './InvoiceTimeDialog';
 
 interface ActionDef {
   key: string;
@@ -29,7 +30,7 @@ interface ActionDef {
   /** Shown only when this holds for the record. */
   when?: (record: any) => boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue' | 'production_note';
+  dialog?: 'serial_issue' | 'production_note' | 'invoice_time';
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
   on?: (record: any) => { model: string; id: number } | null;
 }
@@ -80,6 +81,8 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'journalize', label: 'Journalize', command: 'journalize',
       confirm: 'Post this invoice to the GL (revenue, tax, COGS) and accrue its commission? This locks the invoice.',
       params: () => ({}) },
+    { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
+      when: (r) => !r?.dt_journaled },
     { key: 'assign_serial_on_ship', label: 'Assign Serial', needsDialog: true },
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this invoice with fresh dates?',
@@ -235,7 +238,11 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     const action = actions.find(a => a.key === key);
     if (!action) return;
 
-    if (action.dialog) { setDialogFor(action); return; }
+    if (action.dialog) {
+      if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
+      setDialogFor(action);
+      return;
+    }
     if (action.needsDialog) {
       dispatch(showToast({ message: `${action.label}: dialog not yet implemented in toolbar`, type: 'info' }));
       return;
@@ -304,6 +311,10 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     {dialogFor?.dialog === 'serial_issue' && (
       <SerialIssueDialog busy={loading} onCancel={() => setDialogFor(null)}
         onIssue={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
+    )}
+    {dialogFor?.dialog === 'invoice_time' && (
+      <InvoiceTimeDialog invoiceId={Number(record?.id)} busy={loading} onCancel={() => setDialogFor(null)}
+        onAdd={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
     )}
     {completeReport && <OrderCompleteReport report={completeReport} onClose={() => setCompleteReport(null)} />}
     {openLines && (

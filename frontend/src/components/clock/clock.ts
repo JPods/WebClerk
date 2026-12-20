@@ -80,17 +80,19 @@ export async function clock(verb: ClockVerb, actionId: number, body: Record<stri
     if (result?.times) tell(actionId, result.times);
     for (const other of result?.stopped || []) tell(other.action_id, other.times);
     return true;
-  } catch (err) {
+  } catch (err: any) {
+    // the server's sentence alone: its details (ids, moments) are for this code
     const refusal = refusedFrom(err, "The time was not saved.");
+    const said = err?.response?.data?.message || refusal.message;
     const details = (refusal.details || {}) as any;
     if (refusal.code === "clock_running") {
       set({ running: details.running || state.running, message: "",
         question: { kind: "running", actionId, running: details.running || [] } });
     } else if (refusal.code === "clock_too_long" && details.id && verb !== "clock_change") {
       set({ message: "", question: { kind: "too_long", actionId: details.action_id, id: details.id, dtIn: details.dt_in,
-        message: refusal.message } });
+        message: said } });
     } else {
-      set({ question: null, message: refusal.message });
+      set({ question: null, message: said });
     }
     return false;
   }

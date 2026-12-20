@@ -166,11 +166,11 @@ def add_time(ctx) -> Dict[str, Any]:
                    .filter(pk__in=ids).order_by('dt_begin', 'id'))
     if len(entries) != len(ids):
         raise Refused(404, 'time_entry_not_found', 'Some of those hours are no longer there. Read the list again.',
-                      {'entries': sorted(set(ids) - {e.pk for e in entries})})
+                      {'entries': [{'id': i} for i in sorted(set(ids) - {e.pk for e in entries})]})
 
     def refuse(which, status, code, message):
         if which:
-            raise Refused(status, code, message, {'entries': [e.pk for e in which]})
+            raise Refused(status, code, message, {'entries': [{'id': e.pk} for e in which]})
     refuse([e for e in entries if e.invoice_line_id], 409, 'time_already_billed',
            'Some of those hours are already on an invoice. Read the list again.')
     refuse([e for e in entries if e.order_line_id], 409, 'time_on_an_order',
@@ -193,7 +193,7 @@ def add_time(ctx) -> Dict[str, Any]:
         item, hours = items[item_id], sum((e.hours for e in group), Decimal('0'))
         if not sells_hours(item):
             raise Refused(400, 'time_item_not_hours', f'{item.name or item.ida} is not sold by the hour. '
-                          'Choose an item whose unit is HR.', {'item': item_id})
+                          'Choose an item whose unit is HR.', {'item': {'id': item_id}})
         quote = resolve_price(item, customer_id=invoice.customer_id, qty=hours, level=invoice.price_level)
         quotes.append((item_id, quote))
         lines.append({'_dirty': True, 'item_fk_id': item_id,

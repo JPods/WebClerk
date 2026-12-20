@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays, billedCells, cellFor, fullLine, isEmptyRow, linesOf, showHours, totals, typedInto, weekDays, weekQuery,
-  weekStart, withRow, withStanding, withoutRow, rowKey, type TimeSheet,
+  weekStart, withRow, withStanding, withoutRow, rowKey, toggleKept, withBillable, withNote, type TimeSheet,
 } from "./weekSheet";
 
 const MONDAY = "2026-12-14";
@@ -37,7 +37,7 @@ describe("the week sheet", () => {
     const sheet = { id: 1, dt_begin: 0, config: { lines: [{ order_line: 7, hours: [1], planned: [], notes: [] }] } } as unknown as TimeSheet;
     const [line] = linesOf(sheet);
     expect(line.hours).toEqual([1, null, null, null, null, null, null]);
-    expect([line.planned.length, line.notes.length, line.is_billable]).toEqual([7, 7, true]);
+    expect([line.planned.length, line.notes.length, line.is_billable]).toEqual([7, 7, undefined]);   // billable unsaid: the server fills the item's usual
     expect(linesOf(null)).toEqual([]);
   });
 
@@ -109,5 +109,28 @@ describe("standing rows", () => {
     expect(shown[0].hours[0]).toBe(8);                 // the sheet's own row is kept as it is
     expect(shown.slice(2).every(isEmptyRow)).toBe(true);
     expect(rowKey({ item_id: 5, project_id: 60 })).toBe("item:5|project:60");
+  });
+
+  it("keeps a row every week as the work it is for, and stops when asked again", () => {
+    const kept = toggleKept([], { ...task, item_id: 3 });
+    expect(kept).toEqual([{ order_line: 7 }]);
+    const more = toggleKept(kept, { item_id: 3, project_id: 9 });
+    expect(more).toEqual([{ order_line: 7 }, { item_id: 3, project_id: 9 }]);
+    expect(toggleKept(more, { order_line: 7 })).toEqual([{ item_id: 3, project_id: 9 }]);
+    expect(withStanding([task], more).map(rowKey)).toEqual(["line:7", "item:3|project:9"]);
+  });
+
+  it("holds the person's choice of billable and a note for a day", () => {
+    expect(withBillable([task, pto], 1, false).map((l) => l.is_billable)).toEqual([undefined, false]);
+    const noted = withNote([task, pto], 1, 2, "Dentist")!;
+    expect(noted[1].notes[2]).toBe("Dentist");
+    expect(withNote(noted, 1, 2, "Dentist")).toBeNull();
+    // a row with a note is not empty, so it is not offered for removal
+    expect(isEmptyRow(withNote([fullLine({ item_id: 3 })], 0, 0, "x")![0])).toBe(false);
+  });
+
+  it("locks the billed day of a time item on a project", () => {
+    const sheet = { id: 1, dt_begin: 0 } as TimeSheet;
+    expect([...billedCells(sheet, [{ dt_begin: 24 * 3600000, item: 3, project_id: 9, status: "billed" }])]).toEqual(["item:3|project:9|1"]);
   });
 });

@@ -8,7 +8,7 @@
  */
 import React, { useCallback, useMemo, useState, useEffect } from "react";
 import type { WidgetProps } from "./types";
-import { getRecords, getTimeBillingItems } from "@/api/wcapi";
+import { getRecords, getTimeBillingItems, refusedFrom } from "@/api/wcapi";
 
 interface ActionBillable {
   model_name?: string;
@@ -67,6 +67,7 @@ interface RateSelectProps {
 const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) => {
   const [items, setItems] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [problem, setProblem] = useState('');
 
   // Load the time items (cached — rarely changes)
   useEffect(() => {
@@ -74,7 +75,7 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
     setLoaded(true);
     getTimeBillingItems()
       .then((list) => setItems(Array.isArray(list) ? list : []))
-      .catch(() => {});
+      .catch((err) => setProblem(refusedFrom(err, 'Could not read the time items.').message));
   }, [loaded]);
 
   const selectItem = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -112,7 +113,7 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
         onChange={selectItem}
         disabled={disabled}
       >
-        <option value="">a time item…</option>
+        <option value="">{problem || 'a time item…'}</option>
         {items.map((item: any) => (
           <option key={item.id} value={String(item.id)}>{item.name}{item.price?.base != null ? ` · ${item.price.base}/${(item.uom || '').toLowerCase()}` : ''}</option>
         ))}
@@ -141,9 +142,9 @@ const RateSelect: React.FC<RateSelectProps> = ({ billable, patch, disabled }) =>
 };
 
 // ── Bill-to — a document, named by its model and ida ──────────────────
-// Billable time needs an order. The customer is the order's, shown so the person can see
-// they chose the right one; a line of the order is offered, not required. With no order the
-// time is tracked and not billed (Bill, 2026-12-16). The server sets the same and is the truth.
+// The customer is the order's, shown so the person can see they chose the right one; a line of the
+// order is offered, not required. With no order, whether the time is billable is the person's
+// choice, and it may go straight on an invoice (Bill, 2026-12-19, Q395). The server is the truth.
 
 const BILL_MODELS = ["order"];
 
@@ -181,7 +182,7 @@ const BillToSection: React.FC<BillToSectionProps> = ({ billable, patch, disabled
     if (ida === (billable.ida || '')) { setMissing(''); return; }
     if (!ida) {
       setMissing('');
-      patch({ ida: '', record_id: null, order_line: null, is_billable: false,
+      patch({ ida: '', record_id: null, order_line: null,
         customer_id: null, contact_id: null, company: '', attention: '' });
       return;
     }
@@ -236,7 +237,7 @@ const BillToSection: React.FC<BillToSectionProps> = ({ billable, patch, disabled
         <input
           className="text-xs rounded border px-1.5 py-0.5" style={{ ...field, width: 110 }} data-wc="bill-to-ida"
           list="bill-to-orders" placeholder="order ida…" value={typed} disabled={disabled}
-          title="The order this time is billed to. Leave it empty to track the time without billing it."
+          title="The order this time is billed to. With none, approved time can go straight on an invoice."
           onChange={(e) => setTyped(e.target.value)}
           onBlur={(e) => take(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); take((e.target as HTMLInputElement).value); } }}
@@ -252,7 +253,7 @@ const BillToSection: React.FC<BillToSectionProps> = ({ billable, patch, disabled
           </span>
         ) : (
           <span className="text-xs italic" data-wc="bill-to-none" style={dim}>
-            {missing ? `There is no order ${missing}.` : 'no order: the time is tracked, not billed'}
+            {missing ? `There is no order ${missing}.` : 'no order: approved time can go straight on an invoice'}
           </span>
         )}
       </div>

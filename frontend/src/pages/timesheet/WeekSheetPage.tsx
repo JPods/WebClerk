@@ -1,4 +1,4 @@
-/* LastChecked: 2026-12-14 | WhereUsed: /timesheet route | WhoCreated: Bill+Claude */
+/* LastChecked: 2026-12-19 | WhereUsed: /timesheet route | WhoCreated: Bill+Claude */
 /**
  * WeekSheetPage — My Week: one person's time sheet for one week (Bill, 2026-12-14).
  *
@@ -7,6 +7,10 @@
  * it: the sheet is saved. Days to come hold planned hours (the forecast); today and the days
  * behind hold hours worked, and a plan with nothing entered against it shows dashed, as a guess
  * to confirm. Approve turns the hours worked into time entries, which orders and invoices draw on.
+ *
+ * ★ keeps a row every week (contact.config.ui.timesheet.rows; Bill, 2026-12-19, Q397). With none kept,
+ * a week starts with the last one's rows. Whether a row is billable is the person's decision; its time
+ * item only gives the first guess.
  *
  * The server keeps the sheet well formed and does the approving (services/time_sheet.py); this
  * page reads, shows and sends what was typed. The arithmetic is weekSheet.ts.
@@ -19,8 +23,8 @@ import { getUI, setUI } from "@/utils/contactUI";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import ActionTimePanel from "./ActionTimePanel";
 import {
-  addDays, billedCells, cellFor, fromDay, isEmptyRow, linesOf, rowKey, showHours, toDay, totals, typedInto, weekDays,
-  weekQuery, weekStart, withRow, withStanding, withoutRow,
+  addDays, billedCells, cellFor, fromDay, isEmptyRow, linesOf, rowKey, showHours, toDay, toggleKept, totals, typedInto,
+  weekDays, weekQuery, weekStart, withBillable, withNote, withRow, withStanding, withoutRow,
   type Cell, type SheetLine, type TimeSheet, type WorkKey,
 } from "./weekSheet";
 
@@ -32,6 +36,8 @@ const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const results = (res: any): any[] => (Array.isArray(res?.results) ? res.results : []);
 const personName = (c: any): string => c?.attention || c?.name || c?.email || `Contact ${c?.id}`;
 const lineLabel = (l: any): string => l?.item?.description || l?.item?.ida_item || `Line ${l?.line_number ?? l?.id}`;
+
+const emptyWeek = () => { const { hours, planned, notes } = linesOf({ id: 0, dt_begin: 0, config: { lines: [{} as SheetLine] } })[0]; return { hours, planned, notes }; };
 
 const cellStyle = (cell: Cell, isToday: boolean, locked: boolean): React.CSSProperties => ({
   width: "100%", textAlign: "right", padding: "4px 6px", borderRadius: 4, outline: "none",
@@ -54,11 +60,14 @@ const WeekSheetPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [named, setNamed] = useState<Record<number, Line>>({});
   const [projects, setProjects] = useState<Named[]>([]);
-  // The time items this person keeps on their sheet (contact preference); null = all of them.
-  const [myItems, setMyItems] = useState<number[] | null>(() => getUI<number[] | null>("timesheet.items", null));
+  // The rows the signed-in person sees every week, saved in their own contact.config.
+  const [kept, setKept] = useState<WorkKey[]>(() => getUI<WorkKey[]>("timesheet.rows", []) || []);
+  // With none kept and no sheet yet: the rows of the last sheet, which the server will start this one with.
+  const [lastRows, setLastRows] = useState<SheetLine[]>([]);
+  const [notesOpen, setNotesOpen] = useState<string | null>(null);      // the row whose notes are shown
   const [pickItem, setPickItem] = useState<number | "">("");
   const [pickProject, setPickProject] = useState<number | "">("");
-  const [timeItems, setTimeItems] = useState<(Named & { admin: boolean })[]>([]);
+  const [timeItems, setTimeItems] = useState<(Named & { billable: boolean })[]>([]);
   const [onlyWorked, setOnlyWorked] = useState(false);
   const [orders, setOrders] = useState<Named[]>([]);
   const [pickOrder, setPickOrder] = useState<number | "">("");
@@ -72,24 +81,24 @@ const WeekSheetPage: React.FC = () => {
 
   // People whose week can be shown, the projects, and the open orders rows are picked from.
   useEffect(() => {
+    const unread = (what: string) => (err: unknown) => setMessage(refusedFrom(err, `Could not read ${what}.`).message);
     getRecords("contact", { is_staff: true, is_active: true, limit: 200 })
       .then((res) => setPeople(results(res).map((c) => ({ id: Number(c.id), label: personName(c) }))))
-      .catch(() => setPeople([]));
+      .catch(unread("the people"));
     getRecords("project", { is_active: true, limit: 500 })
       .then((res) => setProjects(results(res).map((p) => ({ id: Number(p.id), label: p.name || `Project ${p.id}`, sub: p.ida }))))
-      .catch(() => setProjects([]));
-    // The company's time items (purpose time-tracking): billed rates, and administrative time
-    // with no price (holiday, PTO, training).
+      .catch(unread("the projects"));
+    // The company's time items (purpose time-tracking), paid and unpaid alike.
     getRecords("item", { purpose: "time-tracking", is_active: true, limit: 200 })
       .then((res) => setTimeItems(results(res).map((i) => ({ id: Number(i.id), label: i.name || i.ida,
-        // no price = administrative time (holiday, PTO, training)
-        admin: !Number(i.price?.base),
-        sub: Number(i.price?.base) ? `${i.ida} · ${Number(i.price.base)}/${String(i.uom || "hr").toLowerCase()}` : `${i.ida} · not billed` }))
+        billable: i.config?.service?.billing?.is_billable !== false,
+        sub: i.config?.service?.billing?.is_billable === false ? `${i.ida} · generally not billed`
+          : `${i.ida}${Number(i.price?.base) ? ` · ${Number(i.price.base)}/${String(i.uom || "hr").toLowerCase()}` : ""}` }))
         .sort((a, b) => a.label.localeCompare(b.label))))
-      .catch(() => setTimeItems([]));
+      .catch(unread("the time items"));
     getRecords("order", { status: "open", limit: 200 })
       .then((res) => setOrders(results(res).map((o) => ({ id: Number(o.id), label: `${o.ida} ${o.company?.name || ""}`.trim() }))))
-      .catch(() => setOrders([]));
+      .catch(unread("the open orders"));
   }, []);
 
   const load = useCallback(async () => {
@@ -100,6 +109,9 @@ const WeekSheetPage: React.FC = () => {
         contact_id: personId, dt_begin__gte: q.from, dt_begin__lte: q.to, limit: 1,
       }, { cache: false } as any))[0] as TimeSheet | undefined;
       setSheet(found ? { ...found, id: Number(found.id) } : null);
+      const before = found ? null : results(await getRecords("time_sheet", {
+        contact_id: personId, dt_begin__lt: q.from, ordering: "-dt_begin", limit: 1 }, { cache: false } as any))[0];
+      setLastRows(linesOf(before).map((l) => ({ ...l, ...emptyWeek() })));
       const entries = found ? results(await getRecords("time_entry", { time_sheet_id: found.id, status: "billed", limit: 200 },
         { cache: false } as any)) : [];
       setBilled(billedCells(found || null, entries));
@@ -112,14 +124,12 @@ const WeekSheetPage: React.FC = () => {
   useEffect(() => { load(); }, [load]);
 
   const sheetLines = useMemo(() => linesOf(sheet), [sheet]);
-  // Standing rows: the time items, all of them or the ones this person keeps (Bill, 2026-12-14).
-  const standing = useMemo<WorkKey[]>(() =>
-    timeItems.filter((i) => !myItems || myItems.includes(i.id)).map((i) => ({ item_id: i.id })),
-  [timeItems, myItems]);
-  const keepItems = (ids: number[] | null) => { setMyItems(ids); setUI("timesheet.items", ids); };
-  const dropItem = (id: number) => keepItems((myItems || timeItems.map((i) => i.id)).filter((x) => x !== id));
-  const standingKeys = useMemo(() => new Set(standing.map(rowKey)), [standing]);
-  const lines = useMemo(() => withStanding(sheetLines, standing), [sheetLines, standing]);
+  // What is kept is the signed-in person's: another person's week shows only its own rows.
+  const mine = personId != null && Number(personId) === Number(me?.id);
+  const keptKeys = useMemo(() => new Set(mine ? kept.map(rowKey) : []), [kept, mine]);
+  const lines = useMemo(() => withStanding(sheetLines, mine && kept.length ? kept : sheet ? [] : lastRows),
+    [sheetLines, kept, mine, sheet, lastRows]);
+  const keep = (work: WorkKey) => { const next = toggleKept(kept, work); setKept(next); setUI("timesheet.rows", next); };
   const approved = sheet?.status === "approved";
 
   // Name each order line a row shows: its order and its task.
@@ -133,7 +143,7 @@ const WeekSheetPage: React.FC = () => {
       return { id, order_id: orderId, label: lineLabel(line), sub: `Order ${orderId}`,
         hours: Number(line?.quantity?.active || 0) } as Line;
     })).then((found) => { if (alive) setNamed((prev) => ({ ...prev, ...Object.fromEntries(found.map((l) => [l.id, l])) })); })
-      .catch(() => { /* a row without its name still shows its id */ });
+      .catch((err) => setMessage(refusedFrom(err, "Could not read the order lines.").message));
     return () => { alive = false; };
   }, [lines, named]);
 
@@ -144,7 +154,7 @@ const WeekSheetPage: React.FC = () => {
     getRecords("order_line", { order_id: pickOrder, limit: 200 })
       .then((res) => setOrderLines(results(res).map((l) => ({ id: Number(l.id), order_id: Number(pickOrder),
         label: lineLabel(l), sub: order?.label, hours: Number(l?.quantity?.active || 0) }))))
-      .catch(() => setOrderLines([]));
+      .catch((err) => { setOrderLines([]); setMessage(refusedFrom(err, "Could not read the order's lines.").message); });
   }, [pickOrder, orders]);
 
   const failed = (err: unknown, otherwise: string) =>
@@ -177,20 +187,23 @@ const WeekSheetPage: React.FC = () => {
 
   const startWeek = () => save(() => null);
   const addRow = (work: WorkKey) => save((now) => { const next = withRow(now, work); return next === now ? null : next; });
-  const removeRow = (index: number) => save((now) => withoutRow(now, index));
-  const onSheet = (index: number) => index < sheetLines.length;
+  // Taking a row off also stops keeping it; a row that is only kept has nothing on the sheet to take off.
+  const removeRow = (row: SheetLine, index: number) => {
+    if (keptKeys.has(rowKey(row))) keep(row);
+    if (index < sheetLines.length) save((now) => withoutRow(now, index));
+  };
+  /** Change one row, which joins the sheet first if it is only kept. */
+  const changeRow = (row: SheetLine, change: (all: SheetLine[], at: number) => SheetLine[] | null) => save((now) => {
+    const all = withRow(now, row);
+    return change(all, all.findIndex((l) => rowKey(l) === rowKey(row)));
+  });
+  const billable = (row: SheetLine) => row.is_billable ?? (timeItems.find((i) => i.id === row.item_id)?.billable ?? true);
 
   const commit = (row: number, index: number, cell: Cell, typed: string) => {
     setDraft((d) => { const { [`${row}|${index}`]: _gone, ...rest } = d; return rest; });
     const locked = billed.has(`${rowKey(lines[row])}|${index}`);
     if (!typedInto(lines, row, index, cell, typed, locked)) return;
-    const key = rowKey(lines[row]);
-    save((now) => {
-      // a standing row joins the sheet with the first hours typed into it
-      const all = withRow(now, lines[row]);
-      const at = all.findIndex((l) => rowKey(l) === key);
-      return typedInto(all, at, index, cellFor(all[at], index, days[index], today), typed, locked);
-    });
+    changeRow(lines[row], (all, at) => typedInto(all, at, index, cellFor(all[at], index, days[index], today), typed, locked));
   };
 
   const approve = async () => {
@@ -279,42 +292,37 @@ const WeekSheetPage: React.FC = () => {
                 </th>
               ))}
               <th style={{ ...th, width: 70 }}>Total</th>
-              <th style={{ ...th, width: 28 }} />
+              <th style={{ ...th, width: 60 }} title="Whether these hours may be billed to a customer. You decide; the time item only suggests.">Billable</th>
+              <th style={{ ...th, width: 110 }} />
             </tr>
           </thead>
           <tbody>
             {!sheet && (
-              <tr><td colSpan={10} style={{ ...td, padding: "8px 4px", color: "var(--db-text-muted)" }}>
+              <tr><td colSpan={11} style={{ ...td, padding: "8px 4px", color: "var(--db-text-muted)" }}>
                 No sheet for this week yet. Type hours in any row, or{" "}
                 <button style={button} disabled={busy} onClick={startWeek}>Start this week</button>{" "}
-                with the rows of the last one.
+                {mine && kept.length ? "with the rows you keep (★)." : "with the rows of the last one."}
               </td></tr>
             )}
-            {/* Two groups, each in alphabetical order: project and billed time, then administrative
-                time (Bill, 2026-12-14). ri stays the row's place in the sheet. */}
-            {lines.map((row, ri) => ({ row, ri, name: rowName(row),
-                admin: !row.order_line && !!timeItems.find((i) => i.id === row.item_id)?.admin }))
+            {/* The rows kept every week, then the rest, each in alphabetical order. ri stays the row's
+                place in the sheet. */}
+            {lines.map((row, ri) => ({ row, ri, name: rowName(row), isKept: keptKeys.has(rowKey(row)) }))
               .filter(({ row }) => !(onlyWorked && isEmptyRow(row)))
-              .sort((a, b) => Number(a.admin) - Number(b.admin) || a.name.label.localeCompare(b.name.label)
+              .sort((a, b) => Number(b.isKept) - Number(a.isKept) || a.name.label.localeCompare(b.name.label)
                 || (a.name.sub || "").localeCompare(b.name.sub || ""))
-              .map(({ row, ri, name, admin }, n, all) => {
-              const heading = n === 0 || all[n - 1].admin !== admin;
+              .map(({ row, ri, name, isKept }) => {
+              const key = rowKey(row);
+              const noted = row.notes.some(Boolean);
               return (
-                <Fragment key={rowKey(row)}>
-                {heading && (
-                  <tr data-wc="sheet-group"><td colSpan={10} style={{ ...td, paddingTop: n ? 14 : 4, fontWeight: 600,
-                    color: "var(--db-text-muted)", borderBottom: "1px solid var(--db-border)" }}>
-                    {admin ? "Administrative time" : "Projects and billed time"}
-                  </td></tr>
-                )}
-                <tr>
+                <Fragment key={key}>
+                <tr data-wc="sheet-row">
                   <td style={td}>
                     <div>{name.label}</div>
                     <div style={{ color: "var(--db-text-muted)", fontSize: "0.85em" }}>{name.sub}</div>
                   </td>
                   {days.map((d, i) => {
                     const cell = cellFor(row, i, d, today);
-                    const key = `${ri}|${i}`;
+                    const cellKey = `${ri}|${i}`;
                     const locked = billed.has(`${rowKey(row)}|${i}`);
                     return (
                       <td key={d} style={td}>
@@ -322,30 +330,51 @@ const WeekSheetPage: React.FC = () => {
                           aria-label={`${name.label} ${d}`}
                           inputMode="decimal"
                           disabled={locked}
-                          title={locked ? "Billed: these hours are on an invoice" : cell.isGuess ? "Planned. Press Enter to confirm, or type the hours worked" : undefined}
+                          title={[row.notes[i], locked ? "Billed: these hours are on an invoice" : cell.isGuess ? "Planned. Press Enter to confirm, or type the hours worked" : ""].filter(Boolean).join(" — ") || undefined}
                           style={cellStyle(cell, d === today, locked)}
-                          value={draft[key] ?? showHours(cell.hours)}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
+                          value={draft[cellKey] ?? showHours(cell.hours)}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, [cellKey]: e.target.value }))}
                           onKeyDown={(e) => {
                             if (e.key !== "Enter") return;
                             // Enter on a guess confirms it as hours worked; otherwise it saves what was typed.
-                            if (cell.isGuess && draft[key] === undefined) commit(ri, i, cell, showHours(cell.hours));
+                            if (cell.isGuess && draft[cellKey] === undefined) commit(ri, i, cell, showHours(cell.hours));
                             else (e.target as HTMLInputElement).blur();
                           }}
-                          onBlur={() => { if (draft[key] !== undefined) commit(ri, i, cell, draft[key]); }}
+                          onBlur={() => { if (draft[cellKey] !== undefined) commit(ri, i, cell, draft[cellKey]); }}
                         />
                       </td>
                     );
                   })}
                   <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{showHours(sums.byRow[ri]) || "0"}</td>
-                  <td style={td}>
-                    {!onSheet(ri) && row.item_id && (
-                      <button style={{ ...button, padding: "0 6px" }} title="Take this item off my rows (it stays in the list below)"
-                        onClick={() => dropItem(row.item_id as number)}>–</button>
-                    )}
-                    {onSheet(ri) && !standingKeys.has(rowKey(row)) && isEmptyRow(row) && <button style={{ ...button, padding: "0 6px" }} title="Take this row off the sheet" onClick={() => removeRow(ri)}>×</button>}
+                  <td style={{ ...td, textAlign: "center" }}>
+                    <input type="checkbox" aria-label={`${name.label} billable`} checked={billable(row)}
+                      disabled={busy || days.some((_, i) => billed.has(`${key}|${i}`))}
+                      onChange={(e) => { const say = e.target.checked; changeRow(row, (all, at) => withBillable(all, at, say)); }} />
+                  </td>
+                  <td style={{ ...td, whiteSpace: "nowrap" }}>
+                    {mine && <button style={{ ...button, padding: "0 6px", color: isKept ? "var(--db-accent)" : undefined }} aria-pressed={isKept} data-wc="sheet-keep"
+                      title={isKept ? "Shown every week. Click to stop" : "Show this row every week"} onClick={() => keep(row)}>{isKept ? "★" : "☆"}</button>}{" "}
+                    <button style={{ ...button, padding: "0 6px", color: noted ? "var(--db-accent)" : undefined }} aria-expanded={notesOpen === key} data-wc="sheet-notes"
+                      title={noted ? "Notes: what was done each day" : "Add a note to a day"} onClick={() => setNotesOpen(notesOpen === key ? null : key)}>✎</button>{" "}
+                    {isEmptyRow(row) && (ri < sheetLines.length || isKept) && <button style={{ ...button, padding: "0 6px" }}
+                      title="Take this row off" onClick={() => removeRow(row, ri)}>×</button>}
                   </td>
                 </tr>
+                {notesOpen === key && (
+                  <tr data-wc="sheet-notes-row">
+                    <td style={{ ...td, color: "var(--db-text-muted)", textAlign: "right" }}>notes</td>
+                    {days.map((d, i) => (
+                      <td key={d} style={td}>
+                        <textarea aria-label={`${name.label} ${d} note`} rows={2} defaultValue={row.notes[i]} placeholder="note"
+                          style={{ width: "100%", fontSize: "0.85em", padding: 3, borderRadius: 4, border: "1px solid var(--db-border)",
+                            background: "var(--db-surface)", color: "var(--db-text)" }}
+                          onBlur={(e) => { const note = e.target.value.trim();
+                            if (note !== (row.notes[i] || "")) changeRow(row, (all, at) => withNote(all, at, i, note)); }} />
+                      </td>
+                    ))}
+                    <td colSpan={3} style={td} />
+                  </tr>
+                )}
                 </Fragment>
               );
             })}
@@ -355,7 +384,7 @@ const WeekSheetPage: React.FC = () => {
               <td style={{ ...td, fontWeight: 600 }}>Day total</td>
               {sums.byDay.map((h, i) => <td key={days[i]} style={{ ...td, textAlign: "right", fontWeight: 600, paddingRight: 10 }}>{showHours(h) || "0"}</td>)}
               <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{showHours(sums.week) || "0"}</td>
-              <td style={td} />
+              <td colSpan={2} style={td} />
             </tr>
           </tfoot>
         </table>
@@ -380,7 +409,7 @@ const WeekSheetPage: React.FC = () => {
           )}
           <span style={{ color: "var(--db-text-muted)" }}>or</span>
           <select aria-label="Time item" style={select} value={pickItem} onChange={(e) => setPickItem(e.target.value ? Number(e.target.value) : "")}>
-            <option value="">a time item…</option>
+            <option value="">{pickProject === "" ? "a time item…" : "no time item"}</option>
             {timeItems.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
           </select>
           <span style={{ color: "var(--db-text-muted)" }}>on</span>
@@ -388,15 +417,11 @@ const WeekSheetPage: React.FC = () => {
             <option value="">no project</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
-          <button style={button} disabled={busy || pickItem === ""} onClick={() => {
-            if (pickItem === "") return;
-            if (pickProject === "" && myItems && !myItems.includes(pickItem)) keepItems([...myItems, pickItem]);
-            else addRow({ item_id: pickItem, project_id: pickProject === "" ? null : pickProject });
+          <button style={button} disabled={busy || (pickItem === "" && pickProject === "")} onClick={() => {
+            addRow({ item_id: pickItem || null, project_id: pickProject || null });
             setPickItem(""); setPickProject("");
           }}>Add</button>
-          {myItems && (
-            <button style={button} onClick={() => keepItems(null)} title="Show a row for every time item again">All time items</button>
-          )}
+          <span style={{ color: "var(--db-text-muted)" }}>★ shows a row every week</span>
         </div>
 
         <ActionTimePanel sheet={sheet} stamp={sheet} onChanged={load} onWeek={setMonday} onStart={startWeek}

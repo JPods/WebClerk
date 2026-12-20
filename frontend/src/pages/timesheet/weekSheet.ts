@@ -18,6 +18,7 @@ export interface SheetLine {
   action_id?: number | null;
   /** The time item: PTO, training, a billing rate. */
   item_id?: number | null;
+  /** The person's choice. Left out of a new row: the server fills in the item's usual. */
   is_billable?: boolean;
   hours: (number | null)[];
   planned: (number | null)[];
@@ -99,7 +100,7 @@ export const fullLine = (line: Partial<SheetLine> & WorkKey): SheetLine => ({
   project_id: line.project_id ?? null,
   action_id: line.action_id ?? null,
   item_id: line.item_id ?? null,
-  is_billable: line.is_billable ?? true,
+  is_billable: line.is_billable ?? undefined,
   hours: week(line.hours, null),
   planned: week(line.planned, null),
   notes: week(line.notes, ""),
@@ -112,8 +113,26 @@ export const withRow = (lines: SheetLine[], work: WorkKey): SheetLine[] =>
   lines.some((l) => rowKey(l) === rowKey(work)) ? lines
     : [...lines, fullLine(work.order_line ? { order_line: work.order_line } : { project_id: work.project_id, item_id: work.item_id })];
 
+/** The work a row is for, as it is kept in the person's preferences (ui.timesheet.rows). */
+export const workOf = (w: WorkKey): WorkKey =>
+  w.order_line ? { order_line: w.order_line }
+    : { ...(w.item_id ? { item_id: w.item_id } : {}), ...(w.project_id ? { project_id: w.project_id } : {}) };
+
+/** The kept rows with this work added, or taken off when it is there. */
+export const toggleKept = (kept: WorkKey[], work: WorkKey): WorkKey[] =>
+  kept.some((k) => rowKey(k) === rowKey(work)) ? kept.filter((k) => rowKey(k) !== rowKey(work)) : [...kept, workOf(work)];
+
+/** The lines with one row marked billable or not. */
+export const withBillable = (lines: SheetLine[], row: number, is_billable: boolean): SheetLine[] =>
+  lines.map((l, i) => (i === row ? { ...l, is_billable } : l));
+
+/** The lines with a note on one day of a row; null when it says the same. */
+export const withNote = (lines: SheetLine[], row: number, index: number, note: string): SheetLine[] | null =>
+  (lines[row]?.notes[index] || "") === note ? null
+    : lines.map((l, i) => (i === row ? { ...l, notes: l.notes.map((n, d) => (d === index ? note : n)) } : l));
+
 /** The lines, then an empty row for each standing piece of work the sheet does not hold yet:
- * the time items the person keeps on their sheet. A standing row is only shown;
+ * the rows the person keeps every week. A standing row is only shown;
  * it joins the sheet when hours are typed into it. */
 export const withStanding = (lines: SheetLine[], standing: WorkKey[]): SheetLine[] =>
   standing.reduce((all, work) => withRow(all, work), lines);
@@ -121,7 +140,8 @@ export const withStanding = (lines: SheetLine[], standing: WorkKey[]): SheetLine
 export const withoutRow = (lines: SheetLine[], index: number): SheetLine[] => lines.filter((_, i) => i !== index);
 
 /** True when a row holds no hours at all, so taking it off loses nothing. */
-export const isEmptyRow = (line: SheetLine): boolean => [...line.hours, ...line.planned].every((h) => !h);
+export const isEmptyRow = (line: SheetLine): boolean =>
+  [...line.hours, ...line.planned].every((h) => !h) && line.notes.every((n) => !n);
 
 /** What one cell shows. `day` and `today` are calendar days. */
 export const cellFor = (line: SheetLine, index: number, day: string, today: string): Cell => {
@@ -162,13 +182,13 @@ export const totals = (lines: SheetLine[], days: string[], today: string) => {
 };
 
 /** Which cells an invoice has billed: `rowKey|index`, from the sheet's billed entries. */
-export const billedCells = (sheet: TimeSheet | null, entries: { dt_begin: number; order_line?: number | null; project_id?: number | null; status?: string | null }[]): Set<string> => {
+export const billedCells = (sheet: TimeSheet | null, entries: (WorkKey & { dt_begin: number; item?: number | null; status?: string | null })[]): Set<string> => {
   const out = new Set<string>();
   if (!sheet) return out;
   for (const e of entries) {
     if (e.status !== "billed") continue;
     const index = Math.round((Number(e.dt_begin) - Number(sheet.dt_begin)) / (24 * HOUR));
-    if (index >= 0 && index < DAYS) out.add(`${rowKey(e)}|${index}`);
+    if (index >= 0 && index < DAYS) out.add(`${rowKey({ ...e, item_id: e.item_id ?? e.item })}|${index}`);
   }
   return out;
 };
