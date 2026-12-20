@@ -6,129 +6,149 @@
   },
   "report_type": "aging",
   "dt_created": 1785542400000,
-  "as_of_date": 1785542400000,
+  "as_of_date": "2026-08-01",
   "company": "Summit Distribution Group",
   "title": "Accounts Receivable Aging Summary",
   "lines": [
     {
       "ida": "PCBM-287",
       "company": "Pacific Coast Building Materials",
-      "rep": "Karen Volz",
+      "attention_rep": "Karen Volz",
+      "not_due": 9395.97,
       "aging": {
-        "current": 9395.97,
-        "past_1_30": 4210.00,
-        "past_31_60": 0.00,
-        "past_61": 0.00,
-        "balance_due": 13605.97
-      }
+        "period_1": 4210.0,
+        "period_2": 0.0,
+        "period_3": 0.0,
+        "credits": -500.0
+      },
+      "aged": 13605.97,
+      "balance_due": 13105.97
     },
     {
       "ida": "RHS-142",
       "company": "Ridgeline Hardware & Supply",
-      "rep": "Karen Volz",
+      "attention_rep": "Karen Volz",
+      "not_due": 4263.35,
       "aging": {
-        "current": 4263.35,
-        "past_1_30": 0.00,
-        "past_31_60": 2180.50,
-        "past_61": 0.00,
-        "balance_due": 6443.85
-      }
+        "period_1": 0.0,
+        "period_2": 2180.5,
+        "period_3": 0.0,
+        "credits": 0.0
+      },
+      "aged": 6443.85,
+      "balance_due": 6443.85
     },
     {
       "ida": "CNT-401",
       "company": "Central Nebraska Tools & Fasteners",
-      "rep": "Karen Volz",
+      "attention_rep": "Karen Volz",
+      "not_due": 1875.0,
       "aging": {
-        "current": 1875.00,
-        "past_1_30": 3620.40,
-        "past_31_60": 1450.00,
-        "past_61": 0.00,
-        "balance_due": 6945.40
-      }
+        "period_1": 3620.4,
+        "period_2": 1450.0,
+        "period_3": 0.0,
+        "credits": 0.0
+      },
+      "aged": 6945.4,
+      "balance_due": 6945.4
     },
     {
       "ida": "MWS-088",
       "company": "Midwest Steel & Supply",
-      "rep": "David Okoye",
+      "attention_rep": "David Okoye",
+      "not_due": 12450.0,
       "aging": {
-        "current": 12450.00,
-        "past_1_30": 8340.75,
-        "past_31_60": 0.00,
-        "past_61": 0.00,
-        "balance_due": 20790.75
-      }
+        "period_1": 8340.75,
+        "period_2": 0.0,
+        "period_3": 0.0,
+        "credits": 0.0
+      },
+      "aged": 20790.75,
+      "balance_due": 20790.75
     },
     {
       "ida": "HBR-312",
       "company": "Harbor Point Marine Services",
-      "rep": "David Okoye",
+      "attention_rep": "David Okoye",
+      "not_due": 0.0,
       "aging": {
-        "current": 0.00,
-        "past_1_30": 5120.00,
-        "past_31_60": 3890.25,
-        "past_61": 2415.00,
-        "balance_due": 11425.25
-      }
+        "period_1": 5120.0,
+        "period_2": 3890.25,
+        "period_3": 2415.0,
+        "credits": 0.0
+      },
+      "aged": 11425.25,
+      "balance_due": 11425.25
     },
     {
       "ida": "GVL-177",
       "company": "Greenville Contractors Warehouse",
-      "rep": "David Okoye",
+      "attention_rep": "David Okoye",
+      "not_due": 7830.0,
       "aging": {
-        "current": 7830.00,
-        "past_1_30": 0.00,
-        "past_31_60": 0.00,
-        "past_61": 0.00,
-        "balance_due": 7830.00
-      }
+        "period_1": 0.0,
+        "period_2": 0.0,
+        "period_3": 0.0,
+        "credits": 0.0
+      },
+      "aged": 7830.0,
+      "balance_due": 7830.0
     },
     {
       "ida": "ALP-503",
       "company": "Alpine Plumbing & Heating Supply",
-      "rep": "Rachel Dunn",
+      "attention_rep": "Rachel Dunn",
+      "not_due": 3240.8,
       "aging": {
-        "current": 3240.80,
-        "past_1_30": 1580.00,
-        "past_31_60": 0.00,
-        "past_61": 4750.60,
-        "balance_due": 9571.40
-      }
+        "period_1": 1580.0,
+        "period_2": 0.0,
+        "period_3": 4750.6,
+        "credits": 0.0
+      },
+      "aged": 9571.4,
+      "balance_due": 9571.4
     },
     {
       "ida": "LCC-205",
       "company": "Lakeview Community Center",
-      "rep": "Rachel Dunn",
+      "attention_rep": "Rachel Dunn",
+      "not_due": 4925.0,
       "aging": {
-        "current": 4925.00,
-        "past_1_30": 0.00,
-        "past_31_60": 0.00,
-        "past_61": 0.00,
-        "balance_due": 4925.00
-      }
+        "period_1": 0.0,
+        "period_2": 0.0,
+        "period_3": 0.0,
+        "credits": 0.0
+      },
+      "aged": 4925.0,
+      "balance_due": 4925.0
     },
     {
       "ida": "TRC-619",
       "company": "Tri-County Rental & Equipment",
-      "rep": "Rachel Dunn",
+      "attention_rep": "Rachel Dunn",
+      "not_due": 0.0,
       "aging": {
-        "current": 0.00,
-        "past_1_30": 6780.00,
-        "past_31_60": 4250.00,
-        "past_61": 3190.50,
-        "balance_due": 14220.50
-      }
+        "period_1": 6780.0,
+        "period_2": 4250.0,
+        "period_3": 3190.5,
+        "credits": 0.0
+      },
+      "aged": 14220.5,
+      "balance_due": 14220.5
     },
     {
       "ida": "PKR-044",
       "company": "Parker Industrial Coatings",
-      "rep": "David Okoye",
+      "attention_rep": "David Okoye",
+      "not_due": 2890.0,
       "aging": {
-        "current": 2890.00,
-        "past_1_30": 2890.00,
-        "past_31_60": 1445.00,
-        "past_61": 0.00,
-        "balance_due": 7225.00
-      }
+        "period_1": 2890.0,
+        "period_2": 1445.0,
+        "period_3": 0.0,
+        "credits": 0.0
+      },
+      "aged": 7225.0,
+      "balance_due": 7225.0
     }
   ]
 }

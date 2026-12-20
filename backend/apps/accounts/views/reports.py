@@ -49,10 +49,10 @@ class AgedReceivablesView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        report = aged_receivables_report(
-            as_of_date=as_of,
-            customer_ids=customer_ids,
-        )
+        try:
+            report = aged_receivables_report(as_of_date=as_of, customer_ids=customer_ids)
+        except ValueError as e:                 # names the company setting the report needs
+            return api_response(success=False, status_code=400, message=str(e))
         from apps.core.services import report_use
         rows = next((report.get(k) for k in ('rows', 'customers', 'results') if isinstance(report, dict)
                      and isinstance(report.get(k), list)), [])

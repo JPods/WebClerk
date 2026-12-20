@@ -1236,6 +1236,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         onClose={() => setShowReportsDialog(null)}
         listRecords={checkedRows.length > 1 ? checkedRows : db.records}
         listTotal={checkedRows.length > 1 ? checkedRows.length : db.totalRecords}
+        listWhole={checkedRows.length === 0 && !db.searchTerm.trim() && !db.columnsFiltered && !extraFilters}
         companyInfo={companyInfo}
         onExecuteReport={(report) => {
           const config = report.config as any || {};

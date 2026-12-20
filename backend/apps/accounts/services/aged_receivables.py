@@ -8,7 +8,8 @@ Produces the data for two documents:
 
 Both share the same data structure. The print layout JSON controls presentation.
 
-Data comes from Ledger records (single source of truth for receivables).
+What is owed comes from the invoices' Ledger records. What was paid and not applied comes from the
+payments themselves: only a Cash record's own `available` is authoritative.
 Company settings control the finance charge rate and send thresholds; the Statement report holds its notices.
 """
 from __future__ import annotations
@@ -37,8 +38,31 @@ def _to_date(dt) -> Optional[date]:
 DOCUMENTS = ('invoice', 'cash')
 #: A balance's parts: what is owed by how late it is, less the payments not applied to anything.
 PARTS = (*GROUPS, 'credits')
+#: The line for payments that name no customer.
+NO_CUSTOMER = '(no customer)'
 #: A ledger row whose invoice or payment was deleted is owed on no document: the line says so.
 NO_DOCUMENT = '(no document)'
+
+
+def unapplied_payments(customer_ids: Optional[list] = None) -> list:
+    """Each payment with money still available, shaped as a ledger row: one received is negative, for it
+    lowers what is owed; one we paid the customer is positive, for it raises it.
+
+    A payment is its own customer's, else its invoice's. One that names neither has org_id None: money we
+    hold and cannot say whose, to be corrected (Bill, 2026-12-20). Money paid out to no customer, or to a
+    vendor, is no receivable.
+    """
+    Cash = dj_apps.get_model('transactions', 'Cash')
+    rows = []
+    for cash in Cash.objects.exclude(available=0).select_related('invoice').order_by('pk'):
+        org_id = cash.customer_id or (cash.invoice.customer_id if cash.invoice_id else None)
+        if not cash.holds_money or (org_id is None and (cash.vendor_id or cash.available < 0)):
+            continue
+        if customer_ids and org_id not in customer_ids:
+            continue
+        rows.append({'org_id': org_id, 'model_name': 'cash', 'parent_id': cash.pk, 'dt_due': None,
+                     'value_original': -cash.amount, 'value_available': -cash.available})
+    return rows
 
 
 def _documents(ledgers) -> dict:
@@ -83,20 +107,24 @@ def aged_receivables_report(
             'receivables_config': {...},
             'customers': [
                 {
-                    'id': 42,
+                    'id': 42,                   # None: payments that name no customer, last
+                    'ida': '42',
+                    'attention_rep': 'Rep Name',
                     'name': 'Contact Name',
                     'company': 'Company Name',
                     'attention': 'Accounts Payable',
                     'address': {...},
                     'phone': '...',
                     'fax': '...',
-                    'balance_due': 6148.60,
+                    'not_due': 0,               # future + current
+                    'aged': 6148.60,            # every open invoice, before payments not applied
+                    'balance_due': 6148.60,     # aged + aging.credits
                     'open_orders': 0.00,
                     'summary': 6148.60,
                     'aging': {
                         'future': 0, 'current': 0,
                         'period_1': 0, 'period_2': 0, 'period_3': 6148.60,
-                        'credits': 0,                   # payments not applied, negative
+                        'credits': 0,                   # payments not applied: received less paid out, negative
                     },
                     'lines': [
                         {
@@ -149,17 +177,16 @@ def aged_receivables_report(
         source='AR',
         value_available__isnull=False,
         org_id__isnull=False,
-    ).exclude(value_available=0)
+    ).exclude(value_available=0).exclude(model_name='cash')       # payments: unapplied_payments
 
     if customer_ids:
         ledger_qs = ledger_qs.filter(org_id__in=customer_ids)
 
     # Group ledgers by org
     org_ledgers: dict[int, list] = {}
-    for ledger in ledger_qs.select_related('org').values(
-        'id', 'org_id', 'model_name', 'parent_id',
-        'value_original', 'value_available', 'dt_due',
-    ):
+    for ledger in [*ledger_qs.values('org_id', 'model_name', 'parent_id',
+                                     'value_original', 'value_available', 'dt_due'),
+                   *unapplied_payments(customer_ids)]:
         org_id = ledger['org_id']
         if org_id not in org_ledgers:
             org_ledgers[org_id] = []
@@ -198,9 +225,9 @@ def aged_receivables_report(
         for row in open_orders_qs
     }
 
-    for org_id in sorted(org_ids):
+    for org_id in sorted(org_ids, key=lambda pk: pk or 0):
         org = orgs.get(org_id)
-        if not org:
+        if not org and org_id is not None:
             continue
 
         ledgers = org_ledgers[org_id]
@@ -255,8 +282,9 @@ def aged_receivables_report(
                 'finance': float(finance.quantize(Decimal('0.01'))),
             })
 
-        # Skip customers below minimum balance
-        if abs(cust_balance) < min_balance:
+        # Skip customers below minimum balance, but never one with a payment to apply,
+        # though received and paid out cancel
+        if abs(cust_balance) < min_balance and all(led['model_name'] != 'cash' for led in ledgers):
             continue
 
         # Sort lines by date
@@ -273,7 +301,7 @@ def aged_receivables_report(
         address = {}
         try:
             Contact = dj_apps.get_model('core', 'Contact')
-            contact = Contact.objects.filter(customer_id=org_id).first()
+            contact = Contact.objects.filter(customer_id=org_id).first() if org else None
             if contact:
                 contact_name = getattr(contact, 'display_name', '') or ''
                 attention = getattr(contact, 'attention', '') or 'Accounts Payable'
@@ -289,12 +317,16 @@ def aged_receivables_report(
 
         customer_data = {
             'id': org_id,
+            'ida': org.ida if org else '',
             'name': contact_name,
-            'company': getattr(org, 'display_name', '') or getattr(org, 'company', ''),
+            'company': (getattr(org, 'display_name', '') or org.company) if org else NO_CUSTOMER,
+            'attention_rep': (org.attention_rep or None) if org else None,
             'attention': attention,
             'address': address,
             'phone': phone,
             'fax': fax,
+            'not_due': float(cust_aging['future'] + cust_aging['current']),
+            'aged': float(cust_balance - cust_aging['credits']),
             'balance_due': float(cust_balance),
             'open_orders': float(cust_open_orders),
             'summary': float(cust_balance + cust_open_orders),
@@ -311,8 +343,8 @@ def aged_receivables_report(
         for k in PARTS:
             grand[k] += cust_aging[k]
 
-    # Sort customers by company name
-    customers.sort(key=lambda c: c['company'].lower())
+    # Sort customers by company name, the payments of no customer last
+    customers.sort(key=lambda c: (c['id'] is None, c['company'].lower()))
 
     return {
         'as_of_date': as_of_date.isoformat(),

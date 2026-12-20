@@ -1,0 +1,243 @@
+{
+  "_about": "The reply of GET /wcapi/reports/aged_receivables/. backend/tests/test_aging_report_unapplied.py holds the server to this shape.",
+  "status": "success",
+  "error": false,
+  "code": 200,
+  "message": "",
+  "data": {
+    "as_of_date": "2026-12-19",
+    "company": {},
+    "receivables_config": {},
+    "customers": [
+      {
+        "id": 9,
+        "ida": "9",
+        "name": "",
+        "company": "Acme Inc",
+        "attention_rep": "Ann Rep",
+        "attention": "",
+        "address": {},
+        "phone": "",
+        "fax": "",
+        "not_due": 135.0,
+        "aged": 175.0,
+        "balance_due": 170.0,
+        "open_orders": 0.0,
+        "summary": 170.0,
+        "aging": {
+          "future": 60.0,
+          "current": 75.0,
+          "period_1": 0.0,
+          "period_2": 0.0,
+          "period_3": 40.0,
+          "credits": -5.0
+        },
+        "days_past_due": 75,
+        "lines": [
+          {
+            "type": "Inv",
+            "number": "1001-inv",
+            "date": 1786742331908,
+            "due": "2026-10-05",
+            "original": 40.0,
+            "balance": 40.0,
+            "future": 0.0,
+            "current": 0.0,
+            "period_1": 0.0,
+            "period_2": 0.0,
+            "period_3": 40.0,
+            "credits": 0.0,
+            "days": 75,
+            "finance": 0.0
+          },
+          {
+            "type": "Inv",
+            "number": "1002-inv",
+            "date": 1786742331908,
+            "due": "2027-02-20",
+            "original": 60.0,
+            "balance": 60.0,
+            "future": 60.0,
+            "current": 0.0,
+            "period_1": 0.0,
+            "period_2": 0.0,
+            "period_3": 0.0,
+            "credits": 0.0,
+            "days": 0,
+            "finance": 0.0
+          },
+          {
+            "type": "Inv",
+            "number": "1005-inv",
+            "date": 1786742331908,
+            "due": "2026-12-29",
+            "original": 75.0,
+            "balance": 75.0,
+            "future": 0.0,
+            "current": 75.0,
+            "period_1": 0.0,
+            "period_2": 0.0,
+            "period_3": 0.0,
+            "credits": 0.0,
+            "days": 0,
+            "finance": 0.0
+          },
+          {
+            "type": "Pay",
+            "number": "1003-cash",
+            "date": 1786742331908,
+            "due": "",
+            "original": -25.0,
+            "balance": -5.0,
+            "future": 0.0,
+            "current": 0.0,
+            "period_1": 0.0,
+            "period_2": 0.0,
+            "period_3": 0.0,
+            "credits": -5.0,
+            "days": 0,
+            "finance": 0.0
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "ida": "12",
+        "name": "",
+        "company": "Paid Ahead",
+        "attention_rep": null,
+        "attention": "",
+        "address": {},
+        "phone": "",
+        "fax": "",
+        "not_due": 0.0,
+        "aged": 0.0,
+        "balance_due": -20.0,
+        "open_orders": 0.0,
+        "summary": -20.0,
+        "aging": {
+          "future": 0.0,
+          "current": 0.0,
+          "period_1": 0.0,
+          "period_2": 0.0,
+          "period_3": 0.0,
+          "credits": -20.0
+        },
+        "days_past_due": 0,
+        "lines": [
+          {
+            "type": "Pay",
+            "number": "1004-cash",
+            "date": 1786742331908,
+            "due": "",
+            "original": -20.0,
+            "balance": -20.0,
+            "future": 0.0,
+            "current": 0.0,
+            "period_1": 0.0,
+            "period_2": 0.0,
+            "period_3": 0.0,
+            "credits": -20.0,
+            "days": 0,
+            "finance": 0.0
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "ida": "14",
+        "name": "",
+        "company": "Square Deal",
+        "attention_rep": null,
+        "attention": "",
+        "address": {},
+        "phone": "",
+        "fax": "",
+        "not_due": 0.0,
+        "aged": 30.0,
+        "balance_due": 30.0,
+        "open_orders": 0.0,
+        "summary": 30.0,
+        "aging": {
+          "future": 0.0,
+          "current": 0.0,
+          "period_1": 30.0,
+          "period_2": 0.0,
+          "period_3": 0.0,
+          "credits": 0.0
+        },
+        "days_past_due": 9,
+        "lines": [
+          {
+            "type": "Inv",
+            "number": "1006-inv",
+            "date": 1786742331908,
+            "due": "2026-12-10",
+            "original": 30.0,
+            "balance": 30.0,
+            "future": 0.0,
+            "current": 0.0,
+            "period_1": 30.0,
+            "period_2": 0.0,
+            "period_3": 0.0,
+            "credits": 0.0,
+            "days": 9,
+            "finance": 0.0
+          }
+        ]
+      },
+      {
+        "id": null,
+        "ida": "",
+        "name": "",
+        "company": "(no customer)",
+        "attention_rep": null,
+        "attention": "",
+        "address": {},
+        "phone": "",
+        "fax": "",
+        "not_due": 0.0,
+        "aged": 0.0,
+        "balance_due": -17.0,
+        "open_orders": 0.0,
+        "summary": -17.0,
+        "aging": {
+          "future": 0.0,
+          "current": 0.0,
+          "period_1": 0.0,
+          "period_2": 0.0,
+          "period_3": 0.0,
+          "credits": -17.0
+        },
+        "days_past_due": 0,
+        "lines": [
+          {
+            "type": "Pay",
+            "number": "1007-cash",
+            "date": 1786742331908,
+            "due": "",
+            "original": -80.0,
+            "balance": -17.0,
+            "future": 0.0,
+            "current": 0.0,
+            "period_1": 0.0,
+            "period_2": 0.0,
+            "period_3": 0.0,
+            "credits": -17.0,
+            "days": 0,
+            "finance": 0.0
+          }
+        ]
+      }
+    ],
+    "grand_totals": {
+      "balance_due": 163.0,
+      "future": 60.0,
+      "current": 75.0,
+      "period_1": 30.0,
+      "period_2": 0.0,
+      "period_3": 40.0,
+      "credits": -42.0
+    }
+  }
+}

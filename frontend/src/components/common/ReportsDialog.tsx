@@ -17,7 +17,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { getRecords, getRecord, saveRecord, createRecord, getFormLibrary, checkoutForm, submitFormToLibrary, restoreFormFromLibrary } from '@/api/wcapi';
 import type { FormLibraryEntry } from '@/api/wcapi';
-import { openUniversalPrint } from '@/components/print/UniversalPrint';
+import { isAgingReport, openUniversalPrint } from '@/components/print/UniversalPrint';
 import { fetchPrintLayout } from '@/hooks/usePrintLayout'; // fallback for reports without config.form
 import PrintLayoutDesigner from '@/components/print/PrintLayoutDesigner';
 import type { PrintLayout } from '@/components/print/printLayoutTypes';
@@ -64,6 +64,8 @@ interface Props {
   onExecuteReport?: (report: ReportRecord) => boolean;
   /** How many records the list holds; listRecords is the page of them on screen. */
   listTotal?: number;
+  /** Nothing is picked, searched or filtered: the list is every record. */
+  listWhole?: boolean;
   /** Company info for print headers/footers */
   companyInfo?: any;
   /** Whether user has edit authority on reports (default true) */
@@ -119,7 +121,7 @@ function categoryColor(cat?: string): string {
 // ---------------------------------------------------------------------------
 
 const ReportsDialog: React.FC<Props> = ({
-  open, model, context, selectedId, listRecords, listTotal,
+  open, model, context, selectedId, listRecords, listTotal, listWhole,
   fontSize, onClose,
   onExecuteReport,
   companyInfo,
@@ -299,6 +301,10 @@ const ReportsDialog: React.FC<Props> = ({
         const printOpts = { reportConfig: report.config || {}, report: { id: report.id, name: report.name } };
 
         if (has('data_table') && !has('address_blocks')) {       // a list: one row a record
+          if (listWhole && isAgingReport(layout)) {                // the server ages every customer, not this page
+            await openUniversalPrint({ whole: true }, companyInfo, layout, printOpts);
+            return;
+          }
           if (!listRecords?.length) { say(`${report.name}: the list has no records to print`, 'info'); return; }
           await openUniversalPrint({ rows: listRecords }, companyInfo, layout, printOpts);
           if (listTotal && listTotal > listRecords.length) {
@@ -343,7 +349,7 @@ const ReportsDialog: React.FC<Props> = ({
     }
     window.open(url, '_blank');
     onClose();
-  }, [onExecuteReport, model, selectedId, listRecords, listTotal, companyInfo, dispatch, onClose]);
+  }, [onExecuteReport, model, selectedId, listRecords, listTotal, listWhole, companyInfo, dispatch, onClose]);
 
   // ---- Keyboard: Escape, Enter, Arrow keys ----
   useEffect(() => {

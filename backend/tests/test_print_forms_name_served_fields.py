@@ -27,6 +27,11 @@ fixture_statement = json.loads((BACKEND.parent / 'frontend/src/components/print/
                                 / 'customerStatement.json').read_text())['data']['statement']
 #: Put on a customer by the browser as it prints a Statement (UniversalPrint.withStatement): the aged
 #: receivables report's own figures. test_statement_prints.py holds the server to these names.
+#: The Aging Report's rows are the aged receivables report's customers (UniversalPrint.withAging), each
+#: with its unapplied payments. test_aging_report_unapplied.py holds the server to these names.
+aged_customer = json.loads((BACKEND.parent / 'frontend/src/components/print/__fixtures__'
+                            / 'agedReceivables.json').read_text())['data']['customers'][0]
+AGED = {*aged_customer, *(f'aging.{group}' for group in aged_customer['aging'])}
 STATEMENT, STATEMENT_LINE = set(fixture_statement) - {'lines'}, set(fixture_statement['lines'][0])
 
 
@@ -73,7 +78,13 @@ def _rules(config):
 
 def _wrong(model, form, served):
     wrong = []
-    for is_line, kind, name in _names(form):
+    names = list(_names(form))
+    if model == 'customer' and any(kind == 'data_table' and name.startswith('aging.') for _, kind, name in names):
+        payment = [f['field'] for s in form['sections'] for f in s.get('detail', {}).get('fields', [])]
+        return [f'aging: {name}' for _, kind, name in names
+                if name not in (AGED if kind == 'data_table' else {'as_of_date'})] + [
+                f'payment: {name}' for name in payment if name not in aged_customer['lines'][0]]
+    for is_line, kind, name in names:
         if is_line:
             known = field_leaves.model_leaves(f'{model}_line')
             if name not in PUT_ON_LINES and not _is_leaf(known, name):

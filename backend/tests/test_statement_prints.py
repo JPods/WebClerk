@@ -218,7 +218,7 @@ def test_the_shipped_settings_assess_no_finance_charge():
 
 def test_the_aging_report_counts_what_is_due_soon_as_current():
     names = [c['field'] for s in REPORT_LAYOUTS[410]['sections'] if s['type'] == 'data_table' for c in s['columns']]
-    assert 'financial.customer.balances.current' in names and 'financial.customer.aging.future' not in names
+    assert 'not_due' in names and 'aging.future' not in names
     old = {'form': {'sections': [{'type': 'data_table', 'columns': [
         {'field': 'financial.customer.aging.future', 'label': 'Current'}]}]}}
     assert _change().restate(old)['form']['sections'][0]['columns'][0]['field'] == 'financial.customer.balances.current'

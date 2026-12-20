@@ -361172,45 +361172,84 @@
                   },
                   {
                     "align": "right",
-                    "field": "financial.customer.balances.current",
+                    "field": "not_due",
                     "label": "Current",
                     "format": "currency"
                   },
                   {
                     "align": "right",
-                    "field": "financial.customer.aging.period_1",
+                    "field": "aging.period_1",
                     "label": "1-30",
                     "format": "currency"
                   },
                   {
                     "align": "right",
-                    "field": "financial.customer.aging.period_2",
+                    "field": "aging.period_2",
                     "label": "31-60",
                     "format": "currency"
                   },
                   {
                     "align": "right",
-                    "field": "financial.customer.aging.period_3",
+                    "field": "aging.period_3",
                     "label": "61+",
                     "format": "currency"
                   },
                   {
                     "align": "right",
-                    "field": "financial.customer.balances.due",
-                    "label": "Total",
+                    "field": "aged",
+                    "label": "Aged",
+                    "format": "currency"
+                  },
+                  {
+                    "field": "aging.credits",
+                    "label": "Unapplied",
+                    "flag": "payments",
+                    "align": "right",
+                    "format": "currency"
+                  },
+                  {
+                    "field": "balance_due",
+                    "label": "Net",
+                    "align": "right",
                     "format": "currency"
                   }
                 ],
                 "group_by": "attention_rep",
                 "group_label": "Rep",
                 "grand_totals": true,
-                "group_subtotals": true
+                "group_subtotals": true,
+                "detail": {
+                  "source": "payments",
+                  "label": "Payment to apply or correct",
+                  "fields": [
+                    {
+                      "field": "type"
+                    },
+                    {
+                      "field": "number"
+                    },
+                    {
+                      "field": "date",
+                      "format": "date"
+                    },
+                    {
+                      "field": "original",
+                      "label": "Amount",
+                      "format": "currency"
+                    },
+                    {
+                      "field": "balance",
+                      "label": "Unapplied",
+                      "format": "currency"
+                    }
+                  ]
+                }
               },
               {
                 "type": "footer",
                 "fields": [
                   {
-                    "field": "dt_created",
+                    "field": "as_of_date",
                     "label": "Report Date",
                     "format": "date"
                   }

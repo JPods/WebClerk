@@ -117,6 +117,10 @@ function styleAttr(field: PrintField): string {
   return parts.length ? ` style="${parts.join(';')}"` : '';
 }
 
+/** A flagged column stands out where a row carries something to act on, even when its sum is zero. */
+const flagAttr = (field: PrintField, rows: any[]): string =>
+  field.flag && rows.some((row) => (resolve(row, field.flag!) as any[] | undefined)?.length) ? ' class="up-flag"' : '';
+
 // ---------------------------------------------------------------------------
 // Section renderers
 // ---------------------------------------------------------------------------
@@ -289,7 +293,7 @@ function renderDataTable(section: DataTableSection, data: any): string {
           return s + (typeof v === 'number' ? v : Number(v) || 0);
         }, 0);
         const formatted = c.format === 'currency' ? fmtCurrency(total) : fmtNumber(total);
-        return `<td${styleAttr(c)} style="font-weight:700;${c.align === 'right' ? 'text-align:right;' : ''}">${formatted}</td>`;
+        return `<td${flagAttr(c, subset)}${styleAttr(c)} style="font-weight:700;${c.align === 'right' ? 'text-align:right;' : ''}">${formatted}</td>`;
       }
       if (ci === 0) return `<td style="font-weight:700">${esc(label)}</td>`;
       return '<td></td>';
@@ -311,9 +315,14 @@ function renderDataTable(section: DataTableSection, data: any): string {
     for (const row of groupRows) {
       const cells = cols.map(c => {
         const val = resolveField(row, c);
-        return `<td${styleAttr(c)}>${esc(val)}</td>`;
+        return `<td${flagAttr(c, [row])}${styleAttr(c)}>${esc(val)}</td>`;
       }).join('');
       tbody += `<tr>${cells}</tr>`;
+      for (const item of (section.detail && resolve(row, section.detail.source) as any[]) || []) {
+        const said = section.detail!.fields.map((f) =>
+          `<span>${f.label ? `${esc(f.label)} ` : ''}${esc(resolveField(item, f))}</span>`).join('');
+        tbody += `<tr class="up-detail-row"><td colspan="${cols.length}"><span>${esc(section.detail!.label)}</span>${said}</td></tr>`;
+      }
     }
     // Group subtotals
     if (section.group_subtotals && groupBy && groupKey !== '__all__') {
@@ -429,6 +438,9 @@ body { font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; font-size:
 .up-footer { display: flex; gap: 16px; margin-top: 16px; border-top: 1px solid #ddd; padding-top: 12px; }
 .up-footer-box { flex: 1; border: 1px solid #ddd; border-radius: 4px; padding: 8px 12px; text-align: center; }
 .up-footer-label { font-size: 10px; font-weight: 700; color: #999; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
+.up-flag { background: #fef3c7; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.up-detail-row td { padding: 2px 8px 4px 24px; color: #555; }
+.up-detail-row span { margin-right: 14px; }
 .up-group-header td { font-size: 11px; }
 .up-subtotal-row td { border-top: 1px solid #999; font-size: 11px; }
 .up-grand-total td { border-top: 2px solid #333; font-size: 12px; padding-top: 6px; }
@@ -542,6 +554,24 @@ export async function withStatement(data: any, layout: PrintLayout): Promise<any
   return { ...data, rows: statement.lines, statement };
 }
 
+/** A list of customers whose form names their aging: the Aging Report. */
+export const isAgingReport = (layout: PrintLayout): boolean =>
+  layout.model === 'customer' && !isOneRecordTable(layout) && layout.sections.some((s) =>
+    s.type === 'data_table' && (s as DataTableSection).columns.some((c) => c.field.startsWith('aging.')));
+
+/** The Aging Report's rows: the aged receivables report's own customers, each with the payments it has
+ *  not applied (Bill, 2026-12-20: "a flag to apply the payment or correct the payment data"). `whole`
+ *  asks for everyone, with the payments that name no customer; otherwise only the customers handed in. */
+export async function withAging(data: any, layout: PrintLayout): Promise<any> {
+  if (!isAgingReport(layout)) return data;
+  const res = await apiClient.get('/wcapi/reports/aged_receivables/');
+  const { customers, as_of_date } = res.data.data;
+  const picked = new Set((data?.rows ?? [data]).map((r: any) => Number(r?.id)));
+  const rows = customers.filter((c: any) => data?.whole || (c.id !== null && picked.has(c.id)))
+    .map((c: any) => ({ ...c, payments: c.lines.filter((l: any) => l.type === 'Pay') }));
+  return { rows, as_of_date };
+}
+
 /** Opens a print window and writes what `build` makes into it. A build that fails is written there
  *  too, with its reason: a window left blank says nothing. A blocked window is thrown. */
 export async function intoPrintWindow(features: string, build: () => Promise<string>, autoprint = true): Promise<void> {
@@ -570,12 +600,13 @@ export async function openUniversalPrint(
 ): Promise<void> {
   await intoPrintWindow('width=850,height=1000', async () => {
     // A slip with no quantities, or a statement with no invoices, would look like there were none.
-    const shown = await withStatement(await withPacked(data, layout), layout);
+    const shown = await withAging(await withStatement(await withPacked(data, layout), layout), layout);
     // The form hands its formatting along; a dialog with only the record resolves it here.
     const fmt = options?.formatting ?? (layout.model && !Array.isArray(data?.rows)
       ? await documentFormatting(layout.model, shown) : SHIPPED_FORMATTING);
     const html = generatePrintHtml(shown, companyInfo, layout, options?.reportConfig, fmt);
-    logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, data);
+    logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model,
+      isAgingReport(layout) ? shown : data);
     return html;
   }, options?.autoprint !== false);
 }

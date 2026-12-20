@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 const { print, toast, record, reports } = vi.hoisted(() => ({
   print: vi.fn(), toast: vi.fn(), record: vi.fn(), reports: { rows: [] as any[] } }));
 vi.mock('react-redux', () => ({ useDispatch: () => (a: any) => toast(a.payload.message) }));
-vi.mock('@/components/print/UniversalPrint', () => ({ openUniversalPrint: print }));
+vi.mock('@/components/print/UniversalPrint', () => ({ openUniversalPrint: print,
+  isAgingReport: (layout: any) => layout.model === 'customer' }));
 vi.mock('@/components/print/PrintLayoutDesigner', () => ({ default: () => null }));
 vi.mock('./TokenBuilder', () => ({ default: () => null }));
 vi.mock('@/api/wcapi', () => ({
@@ -38,6 +39,16 @@ describe('a print report run from a list', () => {
   it('says when the list holds more than the page printed', async () => {
     await run(report('Cash Journal', ['data_table']), { listTotal: 48 });
     expect(toast).toHaveBeenCalledWith('Cash Journal printed the 2 records on this page, of 48');
+  });
+  it('the Aging Report of an unfiltered list is every customer, not the page', async () => {
+    const aging = { ...report('Aging Report', ['data_table']),
+      config: { form: { model: 'customer', sections: [{ type: 'data_table' }] } } };
+    await run(aging, { listTotal: 48, listWhole: true });
+    expect(print.mock.calls[0][0]).toEqual({ whole: true });
+    expect(toast).not.toHaveBeenCalled();
+    cleanup(); print.mockClear();
+    await run(aging, { listTotal: 48 });
+    expect(print.mock.calls[0][0]).toEqual({ rows: list });
   });
   it('a document prints the selected record, its own table or not', async () => {
     await run(report('Receipt', ['address_blocks', 'data_table']), { selectedId: 2, context: 'detail' });

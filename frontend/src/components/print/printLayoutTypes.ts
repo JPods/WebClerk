@@ -18,6 +18,7 @@ export interface PrintField {
   align?: 'left' | 'right' | 'center';
   width?: string;       // CSS width: "40%", "120px"
   style?: string;       // "bold" | "italic" | "bold italic"
+  flag?: string;        // a data_table column that stands out on a row whose list of this name has items
 }
 
 /** The party columns of a document's address blocks, naming the fields its record serves (the
@@ -128,6 +129,8 @@ export interface DataTableSection {
   group_subtotals?: boolean;
   /** Show grand totals at bottom */
   grand_totals?: boolean;
+  /** Under a row, one line for each item of the list it carries at `source` (a customer's payments) */
+  detail?: { source: string; label?: string; fields: PrintField[] };
 }
 
 /** Conditional text — first matching rule wins (top-down).

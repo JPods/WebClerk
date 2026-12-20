@@ -371,7 +371,7 @@ REPORT_LAYOUTS = {
         ],
     },
 
-    410: {  # Aging Report
+    410: {  # Aging Report: its rows are the customers of aged_receivables.aged_receivables_report
         "model": "customer", "title": "Aging Report", "paper": "letter",
         "sections": [
             COMPANY_HEADER_COMPACT,
@@ -379,14 +379,23 @@ REPORT_LAYOUTS = {
              "group_label": "Rep", "group_subtotals": True, "columns": [
                 {"field": "ida", "label": "Account #", "align": "left", "width": "12%"},
                 {"field": "company", "label": "Customer", "align": "left", "width": "25%"},
-                {"field": "financial.customer.balances.current", "label": "Current", "align": "right", "format": "currency"},
-                {"field": "financial.customer.aging.period_1", "label": "1-30", "align": "right", "format": "currency"},
-                {"field": "financial.customer.aging.period_2", "label": "31-60", "align": "right", "format": "currency"},
-                {"field": "financial.customer.aging.period_3", "label": "61+", "align": "right", "format": "currency"},
-                {"field": "financial.customer.balances.due", "label": "Total", "align": "right", "format": "currency"},
-            ]},
+                {"field": "not_due", "label": "Current", "align": "right", "format": "currency"},
+                {"field": "aging.period_1", "label": "1-30", "align": "right", "format": "currency"},
+                {"field": "aging.period_2", "label": "31-60", "align": "right", "format": "currency"},
+                {"field": "aging.period_3", "label": "61+", "align": "right", "format": "currency"},
+                {"field": "aged", "label": "Aged", "align": "right", "format": "currency"},
+                {"field": "aging.credits", "label": "Unapplied", "align": "right", "format": "currency",
+                 "flag": "payments"},
+                {"field": "balance_due", "label": "Net", "align": "right", "format": "currency"},
+             ], "detail": {"source": "payments", "label": "Payment to apply or correct", "fields": [
+                {"field": "type"},
+                {"field": "number"},
+                {"field": "date", "format": "date"},
+                {"field": "original", "label": "Amount", "format": "currency"},
+                {"field": "balance", "label": "Unapplied", "format": "currency"},
+             ]}},
             {"type": "footer", "fields": [
-                {"field": "dt_created", "label": "Report Date", "format": "date"},
+                {"field": "as_of_date", "label": "Report Date", "format": "date"},
             ]},
         ],
     },
