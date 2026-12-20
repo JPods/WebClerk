@@ -54,6 +54,7 @@ class ReceiptLine(BaseExecLineModel):
 
     def save(self, *args, **kwargs):
         self._assert_reduction_is_held()
+        self._assert_received_goods_stay(kwargs.get('update_fields'))
         super().save(*args, **kwargs)
 
     def _assert_reduction_is_held(self):
@@ -82,6 +83,32 @@ class ReceiptLine(BaseExecLineModel):
                               f'(shipped, used or scrapped), so this line can come down to {gone:g} at the '
                               f'least. A count workorder corrects the rest.',
                               {'line_id': self.pk, 'received': was, 'held': held, 'lowest': gone})
+
+    def _assert_received_goods_stay(self, update_fields=None):
+        """Goods already received are in their warehouse: naming another on the line does not move
+        them, so it is refused, here as on the screen (Bill, 2026-12-20, Q413)."""
+        if not self.pk or (update_fields is not None
+                           and {'warehouse', 'warehouse_id'}.isdisjoint(update_fields)):
+            return
+        stored = (type(self).objects.filter(pk=self.pk)
+                  .values('warehouse_id', 'inventory_layer__warehouse_id', 'quantity').first()) or {}
+        was, now = stored.get('warehouse_id'), self.warehouse_id
+        if str(now) == str(was):
+            return
+        landed = stored.get('inventory_layer__warehouse_id')
+        if landed is None and was and float((stored.get('quantity') or {}).get('active') or 0):
+            # Received, and the layer not made yet (the item is locked): its Pending names this one.
+            from apps.transactions.models.base_line_model import line_item_id
+            from apps.transactions.services.line_door import _is_tracked
+            landed = was if _is_tracked(line_item_id(self)) else None
+        if landed is None or str(now) == str(landed):
+            return
+        from apps.core.services.door import Refused
+        from apps.products.models import Warehouse
+        code = Warehouse.objects.filter(pk=landed).values_list('code', flat=True).first()
+        raise Refused(409, 'line_already_received',
+                      f"Line {self.line_number}'s goods are already in warehouse {code}. To receive them "
+                      f"somewhere else, set received to 0 and add a new line there.")
 
     class Meta:
         db_table = "receipt_line"  # Singular to match existing table

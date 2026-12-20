@@ -82,3 +82,60 @@ def test_saved_again_and_corrected_the_line_stays_in_its_warehouse(receipt):
 
 def test_a_new_line_marked_deleted_is_not_asked_for_a_warehouse(receipt):
     assert _save(receipt, _new(_item(), _delete=True)) == []
+
+
+def _two(receipt):
+    here, there = (Warehouse.objects.create(code=c, name=c) for c in ('HERE', 'THERE'))
+    return here, there
+
+
+@pytest.mark.parametrize('field', ['warehouse', 'warehouse_id'])
+@pytest.mark.parametrize('to_none', [False, True])
+def test_a_received_lines_warehouse_is_not_changed(receipt, field, to_none):
+    """The screen refuses it; so does the server, and nothing moves."""
+    here, there = _two(receipt)
+    item = _item()
+    line, = _save(receipt, _new(item, 3, warehouse=here.pk))
+    with pytest.raises(Refused) as e:
+        _save(receipt, {'id': line.pk, field: None if to_none else there.pk, '_dirty': True})
+    assert (e.value.status, e.value.code) == (409, 'line_already_received')
+    assert 'already in warehouse HERE' in str(e.value)
+    assert 'set received to 0 and add a new line there' in str(e.value)
+    line.refresh_from_db()
+    item.refresh_from_db()
+    assert (line.warehouse_id, line.inventory_layer.warehouse_id, item.quantity['on_hand']) == (here.pk, here.pk, 3)
+
+
+def test_the_same_warehouse_sent_again_is_no_change(receipt):
+    here, _ = _two(receipt)
+    line, = _save(receipt, _new(_item(), 3, warehouse=here.pk))
+    for sent in (here.pk, str(here.pk)):
+        line, = _save(receipt, {'id': line.pk, 'warehouse': sent, 'quantity': {'active': 2}, '_dirty': True})
+        assert (line.warehouse_id, line.qty_received) == (here.pk, 2)
+
+
+def test_what_the_message_says_to_do_works(receipt):
+    here, there = _two(receipt)
+    item = _item()
+    line, = _save(receipt, _new(item, 3, warehouse=here.pk))
+    old, new = _save(receipt, {'id': line.pk, 'quantity': {'active': 0}, '_dirty': True},
+                     _new(item, 3, warehouse=there.pk))
+    item.refresh_from_db()
+    assert (old.qty_received, new.inventory_layer.warehouse_id, item.quantity['on_hand']) == (0, there.pk, 3)
+
+
+def test_a_line_with_nothing_received_yet_takes_another_warehouse(receipt):
+    here, there = _two(receipt)
+    line, = _save(receipt, _new(_item(), 0, warehouse=here.pk))
+    line, = _save(receipt, {'id': line.pk, 'warehouse': there.pk, '_dirty': True})
+    assert line.warehouse_id == there.pk
+    line, = _save(receipt, {'id': line.pk, 'quantity': {'active': 4}, '_dirty': True})
+    assert line.inventory_layer.warehouse_id == there.pk
+
+
+def test_goods_received_but_still_waiting_to_post_stay_too(receipt):
+    here, there = _two(receipt)
+    line, = _save(receipt, _new(_item(), 3, warehouse=here.pk))
+    ReceiptLine.objects.filter(pk=line.pk).update(inventory_layer=None)     # its Pending has not applied
+    with pytest.raises(Refused, match='already in warehouse HERE'):
+        _save(receipt, {'id': line.pk, 'warehouse': there.pk, '_dirty': True})
