@@ -302,6 +302,13 @@ def refresh_invoice_cash(invoice) -> Dict[str, Any]:
     return result
 
 
+def available_by_journal(cash) -> Decimal:
+    """What a cash still has to give: its amount less what its applications and refunds took."""
+    from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
+    return (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
+            - refunded(cash)) if cash.holds_money else Decimal('0')
+
+
 def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:
     """What this cash still has to give, counting both sides of the house.
 
@@ -314,13 +321,10 @@ def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:
     positive and the payment out that settles it is negative — so an AP application is
     **added**, and available moves toward zero on both sides.
     """
-    from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
-
     # Compare the row, not the instance: a caller may hold a copy loaded before this
     # application applied (reverse_application does), which read as false drift (Fable).
     cash.refresh_from_db(fields=['available', 'version', 'dt_modified', 'amount', 'metadata'])
-    available = (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-                 - refunded(cash)) if cash.holds_money else Decimal('0')
+    available = available_by_journal(cash)
     if _d(cash.available) != available:
         # After an application the recompute is meant to move available by its amount.
         # Before one (``before_use``: the application check) every earlier application has

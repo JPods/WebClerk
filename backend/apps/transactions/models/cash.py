@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import models
 from django.utils.timezone import now as django_now
 
@@ -375,6 +377,12 @@ class Cash(HardDeleteOnly, BaseModel):
             return self.status not in self.UNSETTLED_GATEWAY_STATUSES
         return True
 
+    def _amount_is_changing(self, update_fields) -> bool:
+        if update_fields is not None and 'amount' not in update_fields:
+            return False
+        stored = type(self).objects.filter(pk=self.pk).values_list('amount', flat=True).first()
+        return stored is not None and stored != Decimal(str(self.amount or 0))
+
     def save(self, *args, **kwargs):
         self._assert_prepayment_is_paid_to_a_vendor()
         self._populate_company_snapshot()
@@ -394,6 +402,12 @@ class Cash(HardDeleteOnly, BaseModel):
             # New cash: tendered defaults to amount if not set
             if not self.tendered:
                 self.tendered = self.amount
+        elif self._amount_is_changing(kwargs.get('update_fields')):
+            # The amount was corrected: what is left to apply moves with it (it stayed at the old one).
+            from apps.transactions.services.cash.cash_pending import available_by_journal
+            self.available = available_by_journal(self)
+            if kwargs.get('update_fields') is not None:
+                kwargs['update_fields'] = list({*kwargs['update_fields'], 'available'})
         # Compute change whenever tendered exceeds amount
         if self.tendered > abs(self.amount):
             self.change = self.tendered - abs(self.amount)
