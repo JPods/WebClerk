@@ -148,6 +148,21 @@ def generate_pick_list(order_id: int) -> List[Dict[str, Any]]:
     return pick_list
 
 
+def packed_in_shipment(order) -> Dict[int, float]:
+    """{order line id: quantity} packed in the order's shipment, for its packing slip (Bill,
+    2026-12-18, Q314): what is packed and not yet shipped, or once all has left, the last
+    shipment. Empty when nothing was packed."""
+    shipping = (getattr(order, "metadata", None) or {}).get("shipping") or {}
+    packed = [pl for pl in shipping.get("packed_lines") or [] if isinstance(pl, dict) and pl.get("line_id")]
+    this = [pl for pl in packed if not pl.get("invoice_id")]
+    if packed and not this:
+        this = [pl for pl in packed if pl["invoice_id"] == packed[-1]["invoice_id"]]
+    out: Dict[int, float] = {}
+    for pl in this:
+        out[int(pl["line_id"])] = out.get(int(pl["line_id"]), 0) + float(pl.get("qty_packed") or 0)
+    return out
+
+
 @transaction.atomic
 def confirm_pack(
     order_id: int,

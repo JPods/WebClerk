@@ -11079,6 +11079,161 @@
               "create": true,
               "delete": true,
               "edit_scope": {}
+            },
+            "accounting": {
+              "view": [
+                "id",
+                "ida",
+                "dt_created",
+                "kind",
+                "status",
+                "sender",
+                "sender_contact_id",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "edit": [
+                "kind",
+                "status",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "edit_scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "create": true,
+              "delete": false
+            },
+            "sales": {
+              "view": [
+                "id",
+                "ida",
+                "dt_created",
+                "kind",
+                "status",
+                "sender",
+                "sender_contact_id",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "edit": [
+                "kind",
+                "status",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "edit_scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "create": true,
+              "delete": false
+            },
+            "production": {
+              "view": [
+                "id",
+                "ida",
+                "dt_created",
+                "kind",
+                "status",
+                "sender",
+                "sender_contact_id",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "edit": [
+                "kind",
+                "status",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "edit_scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "create": true,
+              "delete": false
+            },
+            "warehouse": {
+              "view": [
+                "id",
+                "ida",
+                "dt_created",
+                "kind",
+                "status",
+                "sender",
+                "sender_contact_id",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "edit": [
+                "kind",
+                "status",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "edit_scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "create": true,
+              "delete": false
+            },
+            "support": {
+              "view": [
+                "id",
+                "ida",
+                "dt_created",
+                "kind",
+                "status",
+                "sender",
+                "sender_contact_id",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "edit": [
+                "kind",
+                "status",
+                "receiver",
+                "subject",
+                "body",
+                "context"
+              ],
+              "scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "edit_scope": {
+                "sender_contact_id": "$user.contact_id"
+              },
+              "create": true,
+              "delete": false
             }
           },
           "publish": {
@@ -116237,7 +116392,7 @@
                 },
                 {
                   "align": "right",
-                  "field": "quantity.active",
+                  "field": "quantity.packed",
                   "label": "Qty Shipped",
                   "format": "number"
                 }
@@ -116524,7 +116679,7 @@
                 },
                 {
                   "align": "right",
-                  "field": "quantity.staged",
+                  "field": "quantity.remaining",
                   "label": "Qty",
                   "format": "number"
                 },

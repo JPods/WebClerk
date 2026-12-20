@@ -113,7 +113,7 @@ REPORT_LAYOUTS = {
                 {"field": "item.ida_item", "label": "Item #", "align": "left", "width": "20%"},
                 {"field": "item.description", "label": "Description", "align": "left", "width": "35%"},
                 {"field": "item.bin", "label": "Bin", "align": "left", "width": "15%"},
-                {"field": "quantity.staged", "label": "Qty", "align": "right", "format": "number"},
+                {"field": "quantity.remaining", "label": "Qty", "align": "right", "format": "number"},
                 {"field": "physical.weight", "label": "Weight", "align": "right", "format": "number"},
             ]},
             {"type": "footer", "fields": [
@@ -141,7 +141,7 @@ REPORT_LAYOUTS = {
             {"type": "line_items", "show_footer_totals": False, "columns": [
                 {"field": "item.ida_item", "label": "Item #", "align": "left", "width": "20%"},
                 {"field": "item.description", "label": "Description", "align": "left", "width": "50%"},
-                {"field": "quantity.active", "label": "Qty Shipped", "align": "right", "format": "number"},
+                {"field": "quantity.packed", "label": "Qty Shipped", "align": "right", "format": "number"},
             ]},
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "Order #"},

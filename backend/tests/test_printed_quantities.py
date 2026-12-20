@@ -47,15 +47,87 @@ def test_a_part_quantity_prints_its_decimals():
     assert _cells('invoice', 'invoice', doc)[2] == '2.50'
 
 
-def test_an_order_part_shipped_picks_what_is_left_and_shows_what_went():
+def test_an_order_part_shipped_picks_what_is_left():
     order, ordered = _document('Order', 10)
     invoice, _shipped = _document('Invoice', 6, refs={'source': {'order_line_id': ordered.pk}})
     ordered.refresh_from_db()
     assert ordered.quantity['remaining'] == 4
     assert _cells('order_confirmation', 'order', order)[2] == '10'
     assert _cells('pick_list', 'order', order)[3] == '4'
-    assert _cells('packing_slip', 'order', order)[2:] == ['10', '6']
+    assert _cells('packing_slip', 'order', order)[2:] == ['10', '0']       # nothing was packed
     assert _cells('packing_slip', 'invoice', invoice)[2:] == ['6', '6']
+
+
+def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
+    """Bill, 2026-12-18, Q314: not everything invoiced so far. Before a shipment leaves it is what is
+    packed and waiting; after, the last shipment."""
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
+    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack, ship_order
+    from apps.products.models import Item
+    item = Item.objects.create(name='Widget')
+    order, line = _document('Order', 10)
+    line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
+    line.save()
+    order.refresh_from_db()
+
+    def shown():
+        data = run_command(Actor.system(), 'packed', 'order', order.pk, {})
+        printed = _cells('packing_slip', 'order', order)[3]
+        assert float(printed) == data['lines'].get(str(line.pk), 0)      # the browser's figure is the server's
+        return printed
+
+    confirm_pack(order.pk, [{'line_id': line.pk, 'qty_packed': 4}, {'line_id': line.pk, 'qty_packed': 2}])
+    assert shown() == '6'
+    ship_order(order.pk, {}, actor=Actor.system())
+    assert shown() == '6'
+    confirm_pack(order.pk, [{'line_id': line.pk, 'qty_packed': 3}])
+    assert shown() == '3'
+    ship_order(order.pk, {}, actor=Actor.system())
+    assert shown() == '3'
+    assert _cells('pick_list', 'order', order)[3] == '1'
+
+
+def test_the_saved_order_forms_name_the_same_figures():
+    """The forms the browser prints: seeded, shipped in the bundles, and corrected on a live database."""
+    import importlib
+    import json
+    from pathlib import Path
+    from apps.core.management.commands.seed_print_layouts import REPORT_LAYOUTS
+    fix = importlib.import_module('apps.core.migrations.0093_help_sends_and_order_forms').with_order_figures
+
+    def quantities(form):
+        return [c['field'] for s in form['sections'] if s['type'] == 'line_items'
+                for c in s['columns'] if c['field'].startswith('quantity.')]
+    assert quantities(REPORT_LAYOUTS[412]) == ['quantity.remaining']
+    assert quantities(REPORT_LAYOUTS[413]) == ['quantity.packed']
+    expect = {'pick_list': ['quantity.remaining'], 'pick_request': ['quantity.remaining'],
+              'packing_slip': ['quantity.packed']}
+    backend, seen = Path(rr.__file__).resolve().parents[3], 0
+
+    def walk(node):
+        nonlocal seen
+        if isinstance(node, dict):
+            config = node.get('config')
+            if node.get('target_model') == 'order' and isinstance(config, dict) and config.get('form') \
+                    and config.get('template') in expect:
+                assert quantities(config['form']) == expect[config['template']], node.get('name')
+                seen += 1
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child)
+    for name in ('init-bundle.json', 'demo-bundle.json'):
+        walk(json.loads((backend / name).read_text()))
+    assert seen >= 4
+
+    old = {'template': 'packing_slip', 'form': {'sections': [{'type': 'line_items', 'columns': [
+        {'field': 'item.description'}, {'field': 'quantity.active', 'label': 'Qty Shipped'}]}]}}
+    assert quantities(fix(old)['form']) == ['quantity.packed'] and quantities(old['form']) == ['quantity.active']
+    ordered = {'template': 'packing_slip', 'form': {'sections': [{'type': 'line_items', 'columns': [
+        {'field': 'quantity.active', 'label': 'Ordered'}]}]}}
+    assert fix(ordered) == ordered                                        # a column a person labelled otherwise
 
 
 def test_a_sample_document_prints_its_quantities():

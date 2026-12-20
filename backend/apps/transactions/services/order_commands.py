@@ -50,9 +50,19 @@ def pick(ctx) -> Dict[str, Any]:
     return {'order_id': ctx.obj.pk, 'lines': generate_pick_list(ctx.obj.pk)}
 
 
+def packed(ctx) -> Dict[str, Any]:
+    """What was packed in the order's shipment, by line, for its packing slip; writes nothing.
+
+    (fulfillment_ship.packed_in_shipment; render_report prints the same figures.)
+    """
+    from apps.transactions.services.fulfillment.fulfillment_ship import packed_in_shipment
+    return {'order_id': ctx.obj.pk, 'lines': {str(k): v for k, v in packed_in_shipment(ctx.obj).items()}}
+
+
 def register() -> None:
     from apps.core.services.verbs import register_command
     register_command('order', 'complete', complete)
     register_command('order', 'ship', ship)
     register_command('order', 'pack', pack)
     register_command('order', 'pick', pick)
+    register_command('order', 'packed', packed)

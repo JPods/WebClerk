@@ -130,14 +130,14 @@ def _get_line_model(model_name: str):
 def _line_quantities(quantity, shipped_is_active: bool) -> Dict[str, Any]:
     """What a line's quantity prints as. Its keys are active, staged and remaining; the document
     gives active its meaning (base_line_model.default_quantity): ordered on an order, shipped on an
-    invoice, purchased on a purchase. What an order line has shipped is what its invoices took:
-    active less remaining. A line still to ship picks its remaining (fulfillment_ship)."""
+    invoice, purchased on a purchase. An order's shipped quantity is what was packed in the shipment
+    (_load_single_record sets it). A line still to ship picks its remaining (fulfillment_ship)."""
     q = quantity if isinstance(quantity, dict) else {}
     active = Decimal(str(q.get("active") or 0))
     remaining = Decimal(str(q.get("remaining") or 0))
     return {
         "qty": active,
-        "qty_shipped": active if shipped_is_active else active - remaining,
+        "qty_shipped": active if shipped_is_active else Decimal("0"),
         "qty_to_pick": remaining,
     }
 
@@ -178,6 +178,7 @@ def _extract_line_fields(line) -> Dict[str, Any]:
     bin_location = item_data.get("bin", "") if isinstance(item_data, dict) else ""
 
     return {
+        "line_id": getattr(line, "pk", None),
         "line_number": getattr(line, "line_number", ""),
         "item_number": item_number,
         "item_name": item_name,
@@ -260,6 +261,11 @@ def _load_single_record(model_name: str, record_id: int) -> Dict[str, Any]:
             lines = [_extract_line_fields(ln) for ln in line_qs]
         except Exception as e:
             logger.warning("Failed to load lines for %s/%s: %s", model_name, record_id, e)
+    if record._meta.model_name == "order":
+        from apps.transactions.services.fulfillment.fulfillment_ship import packed_in_shipment
+        packed = packed_in_shipment(record)
+        for ln in lines:
+            ln["qty_shipped"] = Decimal(str(packed.get(ln["line_id"], 0)))
 
     data["lines"] = lines
     return data

@@ -68,7 +68,7 @@ PACKING_SLIP_TEMPLATE = """\
 
 | Field | Value |
 |-------|-------|
-| **Order #** | {{ida}} |
+| **Invoice #** | {{ida}} |
 | **Ship Date** | {{dt_created|date}} |
 | **Ship Via** | {{ship_via}} |
 | **Tracking #** |  |
@@ -154,7 +154,7 @@ TEMPLATE_REPORTS = [
         'ida': 'wchq-rpt-packing-slip-md',
         'name': 'Packing Slip',
         'description': 'Packing slip for shipment — ship-to address, line items, qty shipped, weight. No prices.',
-        'target_model': 'order',
+        'target_model': 'invoice',     # its quantity.active is what shipped
         'output_type': 'merge',
         'category': 'report',
         'purpose': 'operational',

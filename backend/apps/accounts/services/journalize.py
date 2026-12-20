@@ -18,13 +18,16 @@ Accounting programs consume them.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
+import logging
 import time
 
 from django.apps import apps as dj_apps
 from django.db import models, transaction
 
+
+logger = logging.getLogger(__name__)
 
 IDA_MAX = 40   # common.models BaseModel.ida
 
@@ -269,25 +272,52 @@ def _get_category_gl(category: str) -> str:
     return gl or role_account('default_expense', used_by=f'expense category "{category or "(none)"}"')
 
 
-def _update_org_fx_metrics(org_id: int, fx_amount: float):
-    """Update org financial.fx gain/loss metrics after FX settlement.
+def _exchange_difference(cash) -> Optional[dict]:
+    """What a payment is worth today beyond what its invoices booked, in base currency; None when
+    nothing is owed to the exchange.
 
-    fx_amount is signed: positive = gain, negative = loss.
-    Updates mtd, ytd, and alltime accumulators.
+    Every stored amount is base currency. A payment P on an invoice written at rate R is P x R of
+    the customer's money; at today's rate T that is worth P x R / T. The difference is
+    P x R / T - P: a gain above zero, a loss below (Bill, 2026-12-18, Q311). P is what the payment
+    paid on each invoice: its applications, or its own invoice when it has none yet. An adjustment
+    (discount, write-off) is not money, so it has none.
+
+    Raises ValueError when an invoice's currency has no rate today: without it the entry would
+    leave the difference out and nobody would know.
     """
-    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    org = OrgBase.objects.filter(pk=org_id).first()
-    if not org:
-        return
-    financial = org.financial if isinstance(org.financial, dict) else {}
-    fx = financial.get('fx', {})
-    if not isinstance(fx, dict):
-        fx = {}
-    fx['gain_loss_mtd'] = float(fx.get('gain_loss_mtd', 0)) + fx_amount
-    fx['gain_loss_ytd'] = float(fx.get('gain_loss_ytd', 0)) + fx_amount
-    fx['gain_loss_alltime'] = float(fx.get('gain_loss_alltime', 0)) + fx_amount
-    financial['fx'] = fx
-    OrgBase.objects.filter(pk=org_id).update(financial=financial)
+    from apps.accounts.services.exchange_rates import get_rate
+    from apps.core.models.pending import Pending
+    if cash.amount <= 0 or (cash.method or '').lower() in ADJUSTMENT_ROLES:
+        return None
+    paid: dict = {}
+    for p in Pending.objects.filter(purpose='cash-application', changes__state='applied', changes__cash_id=cash.pk):
+        if p.changes.get('invoice_id'):
+            pk = int(p.changes['invoice_id'])
+            paid[pk] = paid.get(pk, Decimal('0')) + Decimal(str(p.changes.get('amount') or 0))
+    if not paid and cash.invoice_id:
+        paid[cash.invoice_id] = Decimal(str(cash.amount)) - Decimal(str(cash.fee_amount or 0))
+    invoices = dj_apps.get_model('transactions', 'Invoice').objects.in_bulk(list(paid))
+    total, moved = Decimal('0'), []
+    for pk, amount in paid.items():
+        finance = (invoices[pk].finance or {}) if pk in invoices else {}
+        written, currency = finance.get('exchange_rate'), finance.get('exchange_currency')
+        if not written or not currency or Decimal(str(written)) == 1:
+            continue                                    # home currency
+        today = get_rate(currency)
+        if not today:
+            raise ValueError(f'Invoice {invoices[pk].ida} is in {currency} and there is no rate for {currency} '
+                             f'today. Enter it in the exchange rates, then journalize cash {cash.ida}.')
+        written = Decimal(str(written))
+        if written == today:
+            continue
+        difference = (amount * written / today - amount).quantize(Decimal('0.01'), ROUND_HALF_UP)
+        if difference:
+            total += difference
+            moved.append({'invoice_id': pk, 'currency': currency, 'captured_rate': float(written),
+                          'current_rate': float(today), 'amount': float(difference)})
+    if not total:
+        return None
+    return {'amount': float(total), 'direction': 'gain' if total > 0 else 'loss', 'invoices': moved}
 
 
 # Default fallback accounts
@@ -612,6 +642,21 @@ def journalize_invoice(invoice_id: int) -> dict:
     return result
 
 
+def _record_exchange_loss(cash, fx: Optional[dict]) -> None:
+    """The Erosion of an exchange loss; one per payment, replaced when it is posted again."""
+    Erosion = dj_apps.get_model('accounts', 'Erosion')
+    Erosion.objects.filter(category='fx-loss', source_model='cash', source_id=cash.pk, is_auto=True).delete()
+    if not fx or fx['direction'] != 'loss':
+        return
+    from django.utils import timezone
+    from apps.accounts.services.value_erosion import _process_comment
+    Erosion.objects.create(
+        category='fx-loss', amount=abs(Decimal(str(fx['amount']))), org_id=cash.customer_id,
+        contact_id=cash.contact_id, source_model='cash', source_id=cash.pk, parent_model='invoice',
+        parent_id=fx['invoices'][0]['invoice_id'], dt_event=timezone.now(), is_auto=True,
+        comments=_process_comment(f'Exchange loss of {abs(fx["amount"])} on cash {cash.ida}'))
+
+
 def journalize_cash(cash_id: int) -> dict:
     """Journalize a cash entry — checkbook convention (signed amounts).
 
@@ -722,6 +767,12 @@ def journalize_cash(cash_id: int) -> dict:
         return {'created': 0, 'status': 'exception', 'error': str(e),
                 'source_id': cash_id, 'source_model': 'cash', 'postings': []}
 
+    try:
+        fx = _exchange_difference(cash)
+    except ValueError as e:
+        return {'created': 0, 'status': 'exception', 'error': str(e),
+                'source_id': cash_id, 'source_model': 'cash', 'postings': []}
+
     created = 0
     posting_list = []
     with transaction.atomic():
@@ -781,6 +832,27 @@ def journalize_cash(cash_id: int) -> dict:
                 # full cash_receipt debit (abs_amount includes surcharge).
                 # This credit splits the surcharge revenue from AR.
 
+        # The exchange difference, in this entry: cash on one side, the exchange difference
+        # account on the other (Bill, 2026-12-18, Q311). A gain debits cash, a loss credits it.
+        if fx:
+            difference = abs(fx['amount'])
+            fx_account = _role('fx_gain_loss', f'cash {cash.ida} exchange {fx["direction"]}')
+            debit, credit = ((cash_account, fx_account) if fx['direction'] == 'gain' else (fx_account, cash_account))
+            note = f'Exchange {fx["direction"]}: ' + ', '.join(
+                f'{i["currency"]} {i["captured_rate"]} to {i["current_rate"]}' for i in fx['invoices'])
+            for account, side in ((debit, 'debit'), (credit, 'credit')):
+                GlJournal.objects.create(
+                    ida=ida, account=account, source='automation', type='general', note=note,
+                    source_id=cash_id, source_model='cash', **{'debit': None, 'credit': None, side: difference})
+                created += 1
+                posting_list.append({'account': account, 'debit': 0, 'credit': 0, side: difference,
+                                     'purpose': f'fx-{fx["direction"]}'})
+        before = cash.metadata or {}
+        if fx or 'fx' in before:                        # posted again, it says this posting's
+            kept = {k: v for k, v in before.items() if k != 'fx'}
+            Cash.objects.filter(pk=cash_id).update(metadata={**kept, **({'fx': fx} if fx else {})})
+        _record_exchange_loss(cash, fx)
+
         # Mark cash as journalized — dt_journaled non-zero = locked
         now = _now_ms()
         from django.utils import timezone
@@ -790,133 +862,9 @@ def journalize_cash(cash_id: int) -> dict:
             dt_modified=now,
         )
 
-    # FX settlement — if cash is against a foreign-currency invoice,
-    # compare the rate captured at invoice time to the current rate and
-    # post a GL entry for the gain/loss.
-    fx_result = None
-    invoice_id = getattr(cash, 'invoice_id', None)
-    if is_received and invoice_id:
-        try:
-            Invoice = dj_apps.get_model('transactions', 'Invoice')
-            invoice = Invoice.objects.get(pk=invoice_id)
-            finance = invoice.finance or {}
-            captured_rate = finance.get('exchange_rate')
-            currency = finance.get('exchange_currency')
-
-            if captured_rate and currency and captured_rate != 1:
-                from apps.accounts.services.exchange_rates import get_rate
-                current_rate = get_rate(currency)
-
-                if current_rate is not None:
-                    captured = Decimal(str(captured_rate))
-                    current = Decimal(str(float(current_rate)))
-
-                    if captured != current:
-                        # FX difference on the cash amount
-                        base_at_captured = abs_amount / captured if captured else abs_amount
-                        base_at_current = abs_amount / current if current else abs_amount
-                        fx_amount = (base_at_current - base_at_captured).quantize(Decimal('0.01'))
-
-                        if fx_amount != 0:
-                            direction = 'gain' if fx_amount > 0 else 'loss'
-                            fx_account = _role('fx_gain_loss')
-
-                            # Post FX gain/loss GL entry
-                            fx_ida = journal_ida('FX', cash.ida)
-
-                            if fx_amount > 0:
-                                # FX gain: debit AR (we received more value), credit FX gain/loss
-                                GlJournal.objects.create(
-                                    ida=fx_ida,
-                                    account=fx_account,
-                                    debit=None,
-                                    credit=float(abs(fx_amount)),
-                                    source='automation',
-                                    type='general',
-                                    source_id=cash_id,
-                                    source_model='cash',
-                                    note=f'FX {direction}: {currency} {captured}→{current}',
-                                )
-                            else:
-                                # FX loss: debit FX gain/loss, credit AR (we received less value)
-                                GlJournal.objects.create(
-                                    ida=fx_ida,
-                                    account=fx_account,
-                                    debit=float(abs(fx_amount)),
-                                    credit=None,
-                                    source='automation',
-                                    type='general',
-                                    source_id=cash_id,
-                                    source_model='cash',
-                                    note=f'FX {direction}: {currency} {captured}→{current}',
-                                )
-                            created += 1
-                            posting_list.append({
-                                'account': fx_account,
-                                'debit': float(abs(fx_amount)) if fx_amount < 0 else 0,
-                                'credit': float(abs(fx_amount)) if fx_amount > 0 else 0,
-                                'purpose': f'fx-{direction}',
-                            })
-
-                            # Document FX in the cash record
-                            cash_meta = dict(cash.metadata or {})
-                            cash_meta['fx'] = {
-                                'captured_rate': float(captured),
-                                'current_rate': float(current),
-                                'currency': currency,
-                                'direction': direction,
-                                'amount': float(fx_amount),
-                                'invoice_id': invoice_id,
-                            }
-                            Cash.objects.filter(pk=cash_id).update(metadata=cash_meta)
-
-                            fx_result = {
-                                'fx_amount': float(fx_amount),
-                                'direction': direction,
-                                'currency': currency,
-                                'captured_rate': float(captured),
-                                'current_rate': float(current),
-                            }
-
-                            # Auto-create Erosion record for FX loss
-                            if direction == 'loss':
-                                try:
-                                    from apps.accounts.services.value_erosion import _safe_decimal
-                                    Erosion = dj_apps.get_model('accounts', 'Erosion')
-                                    Erosion.objects.create(
-                                        category='fx-loss',
-                                        amount=abs(fx_amount),
-                                        org_id=getattr(invoice, 'customer_id', None),
-                                        contact_id=getattr(invoice, 'contact_id', None),
-                                        source_model='cash',
-                                        source_id=cash_id,
-                                        parent_model='invoice',
-                                        parent_id=invoice_id,
-                                        dt_event=timezone.now(),
-                                        config={'note': f'FX loss: {currency} rate {captured}→{current} on cash {cash.ida}'},
-                                        is_auto=True,
-                                    )
-                                except Exception as e:
-                                    logger.warning('FX erosion record failed: %s', e)
-
-                            # Update org financial.fx metrics
-                            try:
-                                customer_id = getattr(invoice, 'customer_id', None)
-                                if customer_id:
-                                    _update_org_fx_metrics(customer_id, float(fx_amount))
-                            except Exception as e:
-                                logger.warning('Org FX metric update failed: %s', e)
-
-                            logger.info(
-                                'FX settlement: cash %s — %s %.2f (%s rate %.4f→%.4f)',
-                                cash_id, direction, abs(fx_amount), currency, captured, current,
-                            )
-        except Exception as e:
-            logger.warning('FX settlement check failed for cash %s: %s', cash_id, e)
-
     result = {'created': created, 'postings': posting_list, 'cash_ida': cash.ida}
-    if fx_result:
-        result['fx'] = fx_result
+    if fx:
+        result['fx'] = fx
     return result
 
 

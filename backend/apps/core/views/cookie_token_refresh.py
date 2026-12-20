@@ -10,6 +10,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import permissions, status
 from rest_framework.authentication import BaseAuthentication
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -29,6 +30,9 @@ class CookieTokenRefreshView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
+    # Its own limit, not shared with other signed-out requests (Q360).
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'token_refresh'
 
     def post(self, request):
         raw_token = request.COOKIES.get(REFRESH_COOKIE_NAME)

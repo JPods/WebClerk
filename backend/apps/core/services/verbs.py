@@ -100,6 +100,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
+    'packed': _command('packed'),               # order~packed: what this shipment holds, for its slip; writes nothing
     'issue': _command('issue'),                 # serial~issue: to a customer on an invoice (serial_commands.py)
     'return': _command('return'),               # serial~return: back from the customer, waiting for inspection
     'claim': _command('claim'),                 # serial~claim: a warranty claim, an Action (serial_service.py)
@@ -227,7 +228,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
+NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback',
                              'journalize', 'unjournalize'})
 
 

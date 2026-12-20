@@ -6,3 +6,7 @@ class AiAssistantConfig(AppConfig):
     name = "apps.ai_assistant"
     label = "ai_assistant"
     verbose_name = "AI Assistant"
+
+    def ready(self):
+        from . import behaviours
+        behaviours.register_all()

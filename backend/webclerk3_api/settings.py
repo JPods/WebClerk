@@ -327,6 +327,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "user": "1000/minute",
         "anon": "60/minute",
+        "token_refresh": "30/minute",  # sign-in renewal, per address: an office shares one (Bill, 2026-12-18, Q360)
         "auth": "10/minute",         # auth endpoints — tighter limit for brute force prevention
         "cash": "10/minute",
         "webhook": "30/minute",

@@ -3,9 +3,9 @@
 All transactions operate in base currency (like all datetimes are UTC).
 Exchange rates live in a single Setting record (purpose='wc:exchange_rates').
 When printing or sharing with a trading partner, the rate captured at
-transaction time is applied. At settlement, the difference between the
-captured rate and the current bank rate creates a balancing cash
-record journalized to an FX gain/loss GL account.
+transaction time is applied. When the payment is journalized, the difference
+between the captured rate and the current rate posts in its own entry, cash
+against the fx_gain_loss account (journalize._exchange_difference).
 
 Setting config structure:
     {
@@ -23,7 +23,7 @@ Setting config structure:
 
 Usage:
     from apps.accounts.services.exchange_rates import (
-        get_rate, convert, capture_rate, settle_fx_difference,
+        get_rate, convert, capture_rate,
     )
 
     rate = get_rate('EUR')                     # current rate
@@ -196,107 +196,3 @@ def capture_rate(currency_code: str, transaction) -> Optional[float]:
     transaction.save(update_fields=['finance', 'dt_modified', 'version'])
 
     return rate_float
-
-
-def settle_fx_difference(
-    invoice_id: int,
-    cash_id: int,
-) -> dict:
-    """Create a balancing cash record for FX gain/loss at settlement.
-
-    When cash is received, the difference between the rate captured
-    on the invoice and the current bank rate creates a gain or loss.
-    This is journalized to the FX gain/loss GL account.
-
-    Args:
-        invoice_id: Invoice PK (has captured rate in finance envelope)
-        cash_id: Cash PK (just received)
-
-    Returns:
-        {fx_amount, direction, cash_id} or {error}
-    """
-    Invoice = apps.get_model('transactions', 'Invoice')
-    Cash = apps.get_model('transactions', 'Cash')
-
-    try:
-        invoice = Invoice.objects.get(pk=invoice_id)
-    except Invoice.DoesNotExist:
-        return {'error': f'Invoice {invoice_id} not found'}
-
-    try:
-        cash = Cash.objects.get(pk=cash_id)
-    except Cash.DoesNotExist:
-        return {'error': f'Cash {cash_id} not found'}
-
-    finance = invoice.finance or {}
-    captured_rate = finance.get('exchange_rate')
-    currency = finance.get('exchange_currency')
-
-    if not captured_rate or not currency:
-        return {'fx_amount': 0, 'direction': 'none', 'message': 'No exchange rate on invoice'}
-
-    current_rate = get_rate(currency)
-    if current_rate is None:
-        return {'error': f'No current rate for {currency}'}
-
-    captured = Decimal(str(captured_rate))
-    current = Decimal(str(float(current_rate)))
-
-    if captured == current:
-        return {'fx_amount': 0, 'direction': 'none', 'message': 'Rates unchanged'}
-
-    # FX difference on the invoice total
-    invoice_total = Decimal(str((invoice.totals or {}).get('total', 0) or 0))
-    if invoice_total <= 0:
-        return {'fx_amount': 0, 'direction': 'none'}
-
-    # Amount in base currency at captured rate vs current rate
-    base_at_captured = invoice_total / captured if captured else invoice_total
-    base_at_current = invoice_total / current if current else invoice_total
-    fx_amount = (base_at_current - base_at_captured).quantize(Decimal('0.01'))
-
-    if fx_amount == 0:
-        return {'fx_amount': 0, 'direction': 'none'}
-
-    direction = 'gain' if fx_amount > 0 else 'loss'
-
-    # Create balancing cash record
-    from apps.accounts.services.terms_ledger import record_cash
-    from datetime import datetime, timezone as tz
-
-    fx_cash = record_cash(
-        invoice=invoice,
-        amount=abs(fx_amount),
-        dt_paid=datetime.now(tz.utc),
-        cash=None,
-        gl_account_id=None,
-        source='FX',
-    )
-
-    # Mark it as FX adjustment
-    if fx_cash:
-        meta = fx_cash.refs or {}
-        meta['fx'] = {
-            'captured_rate': float(captured),
-            'current_rate': float(current),
-            'currency': currency,
-            'direction': direction,
-            'invoice_id': invoice_id,
-            'cash_id': cash_id,
-        }
-        fx_cash.refs = meta
-        fx_cash.save(update_fields=['refs'])
-
-    logger.info(
-        'FX settlement: invoice=%d %s %.2f (%s rate %.4f → %.4f)',
-        invoice_id, direction, abs(fx_amount), currency, captured, current,
-    )
-
-    return {
-        'fx_amount': float(fx_amount),
-        'direction': direction,
-        'fx_ledger_id': fx_cash.pk if fx_cash else None,
-        'captured_rate': float(captured),
-        'current_rate': float(current),
-        'currency': currency,
-    }

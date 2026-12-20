@@ -8,7 +8,8 @@
  * Users tweak field mappings in the DataBrowser Setting editor.
  */
 import { formatDt } from '@/utils/fieldFormatters';
-import { manageAction } from '@/api/wcapi';
+import apiClient from '@/api/axios';
+import { manageAction, recordPath } from '@/api/wcapi';
 import { SHIPPED_FORMATTING, documentFormatting, money, number, type Formatting } from '@/utils/formatting';
 import type {
   PrintLayout, PrintField,
@@ -498,6 +499,19 @@ export function logReportPrint(report: { id?: number; name?: string } | undefine
   }).catch(() => { /* a print is never refused for its own record */ });
 }
 
+/** The record with quantity.packed on its lines, when an order's layout prints it: what was packed in
+ *  the shipment, which no line stores (Bill, 2026-12-18, Q314). The server says it (order~packed), the
+ *  figure its own packing slip prints. */
+export async function withPacked(data: any, layout: PrintLayout): Promise<any> {
+  const asks = layout.model === 'order' && layout.sections.some((s) =>
+    s.type === 'line_items' && (s as LineItemsSection).columns.some((c) => c.field === 'quantity.packed'));
+  if (!asks || !data?.id || !Array.isArray(data.lines)) return data;
+  const res = await apiClient.post(`${recordPath('order', data.id)}packed/`, {});
+  const packed: Record<string, number> = res.data.data.lines;
+  return { ...data, lines: data.lines.map((l: any) => (
+    { ...l, quantity: { ...l.quantity, packed: packed[String(l.id)] ?? 0 } })) };
+}
+
 export async function openUniversalPrint(
   data: any,
   companyInfo: any,
@@ -507,6 +521,12 @@ export async function openUniversalPrint(
 ): Promise<void> {
   const w = window.open('', '_blank', 'width=850,height=1000');
   if (!w) return;
+  try {
+    data = await withPacked(data, layout);
+  } catch (e) {
+    w.close();       // a slip with no quantities would look like nothing shipped
+    throw e;
+  }
   logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, data);
 
   // The form hands its formatting along; a dialog with only the record resolves it here.

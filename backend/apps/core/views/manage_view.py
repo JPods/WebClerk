@@ -1197,11 +1197,14 @@ SUPPORT_WORK_ACTIONS = frozenset({
     "answer_support_qa", "score_support_qa", "escalate_support_qa", "save_alice_observation",
 })
 
+#: A question to WCHQ from the Help dialog: every employee (Bill, 2026-12-18, Q315); agents as before, not.
+HELP_SEND_ACTIONS = frozenset({"post_qa_to_wchq"})
+
 #: System tools, and changes others live with that cannot be taken back: admin.
 ADMIN_ACTIONS = frozenset({
     "run_admin_tool", "flush_frontend", "scan_code_standards", "scan_changed_files",
     "get_migration_report", "merge_records", "journal_dedup_delete", "approve_field_change",
-    "promote_search_preset", "post_qa_to_wchq", "generate_kanban_projects", "get_held_documents",
+    "promote_search_preset", "generate_kanban_projects", "get_held_documents",
 })
 
 #: (actions, roles, what the refusal calls them) — the one table the gate and its words read.
@@ -1217,6 +1220,7 @@ _ACTION_GROUPS = (
     (EMAIL_ACTIONS, EMPLOYEE_ROLES, 'sends email for the company'),
     (BULK_EMAIL_ACTIONS, BULK_EMAIL_ROLES, 'sends email to many people'),
     (SUPPORT_WORK_ACTIONS, OPERATIONS_ROLES, 'is support work'),
+    (HELP_SEND_ACTIONS, EMPLOYEE_ROLES, 'sends a question to WCHQ'),
     (ADMIN_ACTIONS, ADMIN_ROLES, 'is an admin tool'),
 )
 

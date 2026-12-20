@@ -429,6 +429,19 @@ STAFF_LOG_ACCESS = {
     'create': True, 'delete': False,
 }
 
+#: The Help dialog (Bill, 2026-12-18, Q315): every employee sends a training note, feedback or a help
+#: lookup to Alice, and reads back only their own. AiMessageBehaviour makes the login the sender.
+#: Clearance and classification are not theirs: those decide what may leave the company.
+MESSAGE_STAFF_ROLES = tuple(r for r in EMPLOYEE_ROLES if r not in ('superuser', 'admin'))
+STAFF_MESSAGE_ACCESS = {
+    'view': ['id', 'ida', 'dt_created', 'kind', 'status', 'sender', 'sender_contact_id', 'receiver',
+             'subject', 'body', 'context'],
+    'edit': ['kind', 'status', 'receiver', 'subject', 'body', 'context'],
+    'scope': {'sender_contact_id': '$user.contact_id'},
+    'edit_scope': {'sender_contact_id': '$user.contact_id'},
+    'create': True, 'delete': False,
+}
+
 #: Commands a portal person may run; every other command is staff's.
 #: Each one checks for itself whose record it is.
 PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign'), ('serial', 'claim'),
@@ -468,9 +481,11 @@ def default_access(key: str) -> dict:
     if key in ACCOUNTING_MODELS:
         agent.update(edit=[], create=False)
     roles = {'superuser': full, 'admin': dict(full), 'agent': agent}
-    if key == 'log':
-        roles.update({r: {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
-                          for k, v in STAFF_LOG_ACCESS.items()} for r in LOG_STAFF_ROLES})
+    for own_rows, staff_roles, block in (('log', LOG_STAFF_ROLES, STAFF_LOG_ACCESS),
+                                         ('ai_message', MESSAGE_STAFF_ROLES, STAFF_MESSAGE_ACCESS)):
+        if key == own_rows:
+            roles.update({r: {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
+                              for k, v in block.items()} for r in staff_roles})
     for portal_roles, table in PORTAL_TABLES:
         portal = portal_block(table, key)
         if not portal:
