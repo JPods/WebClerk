@@ -11,7 +11,7 @@ vi.mock('@/utils/contactUI', () => ({ getUI: (_p: string, d: any) => d, setUI: v
 import ClockButton from './ClockButton';
 import RunningClocks from './RunningClocks';
 import ActionTime from './ActionTime';
-import { resetClocks, showElapsed } from './clock';
+import { resetClocks, showElapsed, toLocalInput } from './clock';
 
 const HOUR = 3600000;
 const answer = (result: any) => ({ data: { data: { result } } });
@@ -74,7 +74,18 @@ describe('the clock', () => {
       : refuse('clock_too_long', 'Enter when the work really stopped.', { action_id: 5, id: 's5', dt_in: dtIn }));
     show(null);
     fireEvent.click(await screen.findByText('Stop'));
-    fireEvent.click(await screen.findByText('Save the stop'));
+    const save = await screen.findByText('Save the stop') as HTMLButtonElement;
+    const shown = (name: string) => document.querySelector(`[data-wc="clock-${name}"]`)!.textContent;
+    expect(shown('started')).toContain(new Date(dtIn).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
+    expect(shown('hours')).toBe('1.00');
+    const field = screen.getByLabelText('The work stopped:') as HTMLInputElement;
+    const first = field.value;
+    fireEvent.change(field, { target: { value: toLocalInput(dtIn + 2.5 * HOUR) } });
+    expect(shown('hours')).toBe('2.50');
+    fireEvent.change(field, { target: { value: toLocalInput(dtIn - HOUR) } });
+    expect(save.disabled).toBe(true);                         // a stop before the start
+    fireEvent.change(field, { target: { value: first } });
+    fireEvent.click(save);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const sent = sentTo('/wcapi/action/5/clock_out/').slice(-1)[0];
     expect(sent.span).toBe('s5');

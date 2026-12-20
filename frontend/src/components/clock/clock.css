@@ -38,6 +38,9 @@
 .wc-clock-dialog { width: 420px; max-width: 100%; border-radius: 10px; background: var(--db-surface); color: var(--db-text);
   padding: 18px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
 
+.wc-clock-times { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 8px 12px; }
+.wc-clock-times .wc-clock-field { justify-self: start; }
+
 .wc-clock-page { height: 100%; overflow: auto; background: var(--db-bg); color: var(--db-text); padding: 16px; font-size: 15px; }
 .wc-clock-page-in { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .wc-clock-page h1 { font-size: 20px; font-weight: 700; }

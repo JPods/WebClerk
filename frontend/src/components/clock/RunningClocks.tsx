@@ -33,6 +33,9 @@ export const ClockList: React.FC<{ running: RunningClock[]; big?: boolean }> = (
 
 const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
   const [stopped, setStopped] = useState(() => toLocalInput(question.kind === "too_long" ? question.dtIn + 3600000 : Date.now()));
+  // the stop field holds minutes, so the start is counted from its minute
+  const end = stopped ? parseDatetimeInput(stopped) : null;
+  const hours = question.kind === "too_long" && end ? (end - Math.floor(question.dtIn / 60000) * 60000) / 3600000 : null;
   return (
     <div className="wc-clock-veil">
       <div className="wc-clock-dialog" role="dialog" aria-modal="true" aria-label="Clock" data-wc="clock-question">
@@ -46,10 +49,16 @@ const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
           </div>
         </> : <>
           <div>{question.message}</div>
-          <label>The work stopped{" "}
-            <input className="wc-clock-field" type="datetime-local" value={stopped} onChange={(e) => setStopped(e.target.value)} /></label>
+          <div className="wc-clock-times">
+            <span>The work started:</span>
+            <strong data-wc="clock-started">{new Date(question.dtIn).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</strong>
+            <label htmlFor="wc-clock-stopped">The work stopped:</label>
+            <input id="wc-clock-stopped" className="wc-clock-field" type="datetime-local" value={stopped} onChange={(e) => setStopped(e.target.value)} />
+            <span>Hours:</span>
+            <strong data-wc="clock-hours">{hours === null ? "" : hours.toFixed(2)}</strong>
+          </div>
           <div className="wc-clock-row">
-            <button type="button" className="wc-clock-btn" disabled={!stopped}
+            <button type="button" className="wc-clock-btn" disabled={hours === null || hours <= 0}
               onClick={() => clock("clock_out", question.actionId, { span: question.id, dt_out: parseDatetimeInput(stopped) })}>Save the stop</button>
             <button type="button" className="wc-clock-plain" onClick={cancelQuestion}>Cancel</button>
           </div>
