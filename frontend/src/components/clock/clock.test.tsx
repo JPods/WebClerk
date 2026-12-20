@@ -78,14 +78,14 @@ describe('the clock', () => {
     const shown = (name: string) => document.querySelector(`[data-wc="clock-${name}"]`)!.textContent;
     expect(shown('started')).toContain(new Date(dtIn).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
     expect(shown('until-now')).toBe('120h 00m');
-    expect(shown('hours')).toBe('1.00');
+    expect(shown('hours')).toBe('120h 00m');                  // the stop starts at now: no guess to save by mistake
+    expect(save.disabled).toBe(true);
     const field = screen.getByLabelText('The work stopped:') as HTMLInputElement;
-    const first = field.value;
     fireEvent.change(field, { target: { value: toLocalInput(dtIn + 2.5 * HOUR) } });
-    expect(shown('hours')).toBe('2.50');
+    expect(shown('hours')).toBe('2h 30m');
     fireEvent.change(field, { target: { value: toLocalInput(dtIn - HOUR) } });
     expect(save.disabled).toBe(true);                         // a stop before the start
-    fireEvent.change(field, { target: { value: first } });
+    fireEvent.change(field, { target: { value: toLocalInput(dtIn + HOUR) } });
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const sent = sentTo('/wcapi/action/5/clock_out/').slice(-1)[0];

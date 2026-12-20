@@ -12,7 +12,7 @@ import { getUI, setUI } from "@/utils/contactUI";
 import { PageRoutes } from "@/routes/Routes";
 import { parseDatetimeInput } from "@/utils/fieldFormatters";
 import { Elapsed } from "./ClockButton";
-import { cancelQuestion, clearMessage, clock, readClocks, toLocalInput, useClocks, type ClockQuestion, type RunningClock } from "./clock";
+import { cancelQuestion, clearMessage, clock, readClocks, showElapsed, toLocalInput, useClocks, type ClockQuestion, type RunningClock } from "./clock";
 import "./clock.css";
 
 /** Each running clock: what it is on, how long, and Stop. */
@@ -32,10 +32,11 @@ export const ClockList: React.FC<{ running: RunningClock[]; big?: boolean }> = (
 );
 
 const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
-  const [stopped, setStopped] = useState(() => toLocalInput(question.kind === "too_long" ? question.dtIn + 3600000 : Date.now()));
+  const [stopped, setStopped] = useState(() => toLocalInput(Date.now()));
   // the stop field holds minutes, so the start is counted from its minute
   const end = stopped ? parseDatetimeInput(stopped) : null;
   const hours = question.kind === "too_long" && end ? (end - Math.floor(question.dtIn / 60000) * 60000) / 3600000 : null;
+  const tooLong = hours !== null && hours > 24;         // the server takes a day at most (action_clock.LONGEST_MS)
   return (
     <div className="wc-clock-veil">
       <div className="wc-clock-dialog" role="dialog" aria-modal="true" aria-label="Clock" data-wc="clock-question">
@@ -57,10 +58,11 @@ const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
             <label htmlFor="wc-clock-stopped">The work stopped:</label>
             <input id="wc-clock-stopped" className="wc-clock-field" type="datetime-local" value={stopped} onChange={(e) => setStopped(e.target.value)} />
             <span>Hours:</span>
-            <strong data-wc="clock-hours">{hours === null ? "" : hours.toFixed(2)}</strong>
+            <strong data-wc="clock-hours">{hours === null ? "" : showElapsed(hours * 3600000)}</strong>
           </div>
+          {tooLong && <div className="wc-clock-muted">More than a day. Change the stop to when the work really ended, then save.</div>}
           <div className="wc-clock-row">
-            <button type="button" className="wc-clock-btn" disabled={hours === null || hours <= 0}
+            <button type="button" className="wc-clock-btn" disabled={hours === null || hours <= 0 || tooLong}
               onClick={() => clock("clock_out", question.actionId, { span: question.id, dt_out: parseDatetimeInput(stopped) })}>Save the stop</button>
             <button type="button" className="wc-clock-plain" onClick={cancelQuestion}>Cancel</button>
           </div>
