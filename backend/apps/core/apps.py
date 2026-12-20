@@ -46,6 +46,8 @@ class CoreConfig(AppConfig):
         edit_hold.register()
         from apps.core.services import action_comment
         action_comment.register()
+        from apps.core.services import action_clock
+        action_clock.register()
         from apps.core.services import invitation
         invitation.register()
 

@@ -250,6 +250,7 @@ def _echoes_stored(obj, key: str, value) -> bool:
 #: only by their own service under a row lock (a campaign's tally is the field-level case). A
 #: payload that sends one has it dropped; a changed value is named in "Not saved".
 SERVER_KEPT_LEAVES = {
+    'action': ('config.times',),       # its clock (services/action_clock.py): a stale form would restart one
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
     # Where a document's file lies: only the upload and the sanitizer write it. A save that could
     # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the

@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from django.db.models import F
 
+from apps.core.services.action_clock import action_name
 from apps.core.services.door import Refused
 from apps.transactions.services import time_sheet as sheets
 
@@ -79,14 +80,6 @@ def _bill_line(action) -> Tuple[Optional[dict], Optional[int]]:
     return order, line
 
 
-def _name(action) -> str:
-    """The action's text: action.en, or whichever language it has."""
-    text = action.action
-    if isinstance(text, dict):
-        text = text.get('en') or next((v for v in text.values() if v), '')
-    return str(text or f'Action {action.pk}')
-
-
 def _actions(contact_id: int):
     from apps.core.models import Action
     return Action.objects.filter(config__times__entries__contains=[{'who': contact_id}])
@@ -100,7 +93,7 @@ def _mine(action, contact_id: int) -> List[dict]:
 
 def _row(action, span: dict, sheet) -> dict:
     order, line = _bill_line(action)
-    return {'action_id': action.pk, 'action': _name(action), 'id': span.get('id'),
+    return {'action_id': action.pk, 'action': action_name(action), 'id': span.get('id'),
             'dt_in': span['dt_in'], 'day': (sheets.company_day(span['dt_in']) - sheets.company_day(sheet.dt_begin)).days,
             'hours': span_hours(span), 'reason': span.get('reason') or '', 'order': order,
             'order_line': line, 'linked': span.get('linked') or None}
@@ -174,10 +167,10 @@ class _Sheet:
     def add(self, action, span: dict, work: Optional[dict]) -> None:
         """The span onto a row; with no row it is dismissed: accounted for, no hours anywhere."""
         if isinstance(span.get('linked'), dict):
-            raise Refused(409, 'span_already_linked', f'That time on "{_name(action)}" is already on a time '
+            raise Refused(409, 'span_already_linked', f'That time on "{action_name(action)}" is already on a time '
                           f'sheet. Take it back first to move it.', {'action_id': action.pk, 'id': span.get('id')})
         if sheets.week_begin(span['dt_in']) != self.sheet.dt_begin:
-            raise Refused(400, 'span_other_week', f'That time on "{_name(action)}" is in another week. '
+            raise Refused(400, 'span_other_week', f'That time on "{action_name(action)}" is in another week. '
                           f'Open that week to put it on a row.', {'action_id': action.pk, 'id': span.get('id')})
         day = (sheets.company_day(span['dt_in']) - sheets.company_day(self.sheet.dt_begin)).days
         self.moved += 1
@@ -195,10 +188,17 @@ class _Sheet:
         line['hours'][day] = round((line['hours'][day] or 0) + hours, 2)
         span['linked'] = {'time_sheet': self.sheet.pk, 'day': day, 'hours': hours, **work}
 
+    def fits(self, span: dict, work: dict) -> bool:
+        """Whether the row's day still holds 24 hours or fewer with this span on it."""
+        day = (sheets.company_day(span['dt_in']) - sheets.company_day(self.sheet.dt_begin)).days
+        key = sheets.work_key(work['order_line'], work['project_id'], None, work['item_id'])
+        line = next((l for l in self.lines if sheets.line_key(l) == key), None)
+        return ((line['hours'][day] if line else None) or 0) + span_hours(span) <= 24
+
     def take_back(self, action, span: dict) -> None:
         link = span.get('linked') if isinstance(span.get('linked'), dict) else None
         if not link or link.get('time_sheet') != self.sheet.pk:
-            raise Refused(409, 'span_not_on_sheet', f'That time on "{_name(action)}" is not on this sheet.',
+            raise Refused(409, 'span_not_on_sheet', f'That time on "{action_name(action)}" is not on this sheet.',
                           {'action_id': action.pk, 'id': span.get('id')})
         key = sheets.work_key(link.get('order_line'), link.get('project_id'), None, link.get('item_id'))
         line = None if link.get('dismissed') else next((l for l in self.lines if sheets.line_key(l) == key), None)
@@ -259,16 +259,21 @@ def transfer(ctx) -> Dict[str, Any]:
     """Every pending span of the week whose action names an order and a line goes on that line.
     A span whose action names no order, or an order with several lines and none chosen, stays
     pending for the person to place."""
-    moving, left = _Sheet(ctx), 0
+    moving, left, too_long = _Sheet(ctx), 0, []
     for row in spans(ctx)['pending']:
         if not row['order_line']:
             left += 1
             continue
         action, span = moving.span(row['action_id'], str(row['id']))
-        moving.add(action, span, {'order_line': row['order_line'], 'project_id': None, 'item_id': None})
+        work = {'order_line': row['order_line'], 'project_id': None, 'item_id': None}
+        if not moving.fits(span, work):
+            left += 1                                  # one forgotten clock does not hold back the rest
+            too_long.append({'action_id': action.pk, 'action': action_name(action), 'hours': row['hours']})
+            continue
+        moving.add(action, span, work)
     if moving.moved:
         moving.write()
-    return {'id': ctx.obj.pk, 'linked': moving.moved, 'pending': left,
+    return {'id': ctx.obj.pk, 'linked': moving.moved, 'pending': left, 'too_long': too_long,
             'process_note': f'time_sheet~transfer: {moving.moved} clock span(s) put on their order line, {left} left pending'}
 
 

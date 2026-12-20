@@ -135,6 +135,12 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'release': _command('release'),
     'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
     'from_contact': _command('from_contact'),
+    # The clock on an action: the one writer of config.times (services/action_clock.py)
+    'clock_in': _command('clock_in'),
+    'clock_out': _command('clock_out'),
+    'clock_change': _command('clock_change'),   # correct a span, or add a past one
+    'clock_remove': _command('clock_remove'),
+    'clocks': _command('clocks'),               # contact~clocks: one's own running clocks; writes nothing
     # An action's clock time on a week sheet (transactions/services/time_spans.py)
     'spans': _command('spans'),                 # time_sheet~spans: pending and linked clock spans; writes nothing
     'link': _command('link'),                   # time_sheet~link: chosen spans onto one row
@@ -219,7 +225,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'spans', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
+NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
                              'journalize', 'unjournalize'})
 
 

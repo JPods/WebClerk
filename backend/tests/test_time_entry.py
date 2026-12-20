@@ -223,21 +223,19 @@ def test_the_model_definitions_list_their_purposes_and_statuses():
 # ── the action clock ──────────────────────────────────────────────────────────
 
 def _action(person, project, spans, billable=None):
-    """An action saved by a person with clock spans: (day, hour in, hours, percent active)."""
-    entries = [{'id': uuid.uuid4().hex, 'dt_in': _ms(day, hour, 0),
-                **({'dt_out': _ms(day, hour, 0) + int(hours * 3600000)} if hours else {}),
-                'percent_active': share}
-               for day, hour, hours, share in spans]
-    config = {'times': {'entries': entries}, **({'billable': billable} if billable else {})}
-    made = save_record(Actor(user=person), {'model_name': 'action', 'action': 'Survey the creek'})
-    save_record(Actor(user=person), {'model_name': 'action', 'id': made.obj_id, 'project_id': project.pk, 'config': config})
+    """An action with a person's clock spans: (day, hour in, hours, percent active); 0 hours is running."""
     from apps.core.models import Action
-    return Action.objects.get(pk=made.obj_id)
-
-
-def test_a_clock_span_that_names_no_one_is_the_person_who_saved_it(steve, task):
-    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)])
-    assert [s['who'] for s in action.config['times']['entries']] == [steve.pk]
+    made = save_record(Actor(user=person), {'model_name': 'action', 'action': 'Survey the creek'})
+    save_record(Actor(user=person), {'model_name': 'action', 'id': made.obj_id, 'project_id': project.pk,
+                                     **({'config': {'billable': billable}} if billable else {})})
+    action = Action.objects.get(pk=made.obj_id)
+    entries = [{'id': uuid.uuid4().hex, 'who': person.pk, 'dt_in': _ms(day, hour, 0),
+                'dt_out': _ms(day, hour, 0) + int(hours * 3600000) if hours else None, 'percent_active': share}
+               for day, hour, hours, share in spans]
+    # written as stored, so a test may use days to come; the clock's own commands are tested in test_action_clock.py
+    action.config = {**(action.config or {}), 'times': {'entries': entries}}
+    action.save(update_fields=['config'])
+    return action
 
 
 def test_hours_approved_on_an_action_take_its_project_and_rate(steve, task):
@@ -372,6 +370,19 @@ def test_on_command_clock_time_goes_to_the_order_line_its_action_names(steve, ta
     result = run_command(Actor(user=steve), 'transfer', 'time_sheet', sheet.pk, {})
     assert (result['linked'], result['pending']) == (0, 2)
     assert later.pk in [r['action_id'] for r in _spans(steve, sheet)['pending']]
+
+
+def test_one_span_too_long_for_its_day_does_not_hold_back_the_rest(steve, task):
+    order, line = task['order'], task['line']
+    bill = {'ida': order.ida, 'order_line': line.pk}
+    _action(steve, task['project'], [(MONDAY, 8, 2, 100), (MONDAY + dt.timedelta(days=1), 8, 3, 100)], billable=bill)
+    forgotten = _action(steve, task['project'], [(MONDAY, 9, 23, 100)], billable=bill)
+    sheet = _sheet(steve, [{'order_line': line.pk, 'hours': [1]}])
+    result = run_command(Actor(user=steve), 'transfer', 'time_sheet', sheet.pk, {})
+    assert (result['linked'], result['pending']) == (2, 1)
+    assert [(r['action_id'], r['hours']) for r in result['too_long']] == [(forgotten.pk, 23.0)]
+    sheet.refresh_from_db()
+    assert sheet.config['lines'][0]['hours'][:2] == [3.0, 3.0]
 
 
 
