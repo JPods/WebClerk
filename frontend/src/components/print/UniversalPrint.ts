@@ -527,6 +527,25 @@ export async function withPacked(data: any, layout: PrintLayout): Promise<any> {
     { ...l, quantity: { ...l.quantity, packed: packed[String(l.id)] ?? 0 } })) };
 }
 
+/** Opens a print window and writes what `build` makes into it. A build that fails is written there
+ *  too, with its reason: a window left blank says nothing. A blocked window is thrown. */
+export async function intoPrintWindow(features: string, build: () => Promise<string>, autoprint = true): Promise<void> {
+  const w = window.open('', '_blank', features);
+  if (!w) throw new Error('the browser blocked the print window');
+  let html: string;
+  try {
+    html = await build();
+  } catch (e: any) {
+    const why = e?.response?.data?.message || e?.message || String(e);
+    html = `<!DOCTYPE html><html><head><title>Did not print</title></head><body><h1>Did not print</h1><p role="alert">${esc(why)}</p></body></html>`;
+    autoprint = false;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  if (autoprint) setTimeout(() => w.print(), 300);
+}
+
 export async function openUniversalPrint(
   data: any,
   companyInfo: any,
@@ -534,26 +553,13 @@ export async function openUniversalPrint(
   options?: { autoprint?: boolean; reportConfig?: Record<string, unknown>; formatting?: Formatting;
               report?: { id?: number; name?: string } },
 ): Promise<void> {
-  const w = window.open('', '_blank', 'width=850,height=1000');
-  if (!w) return;
-  try {
-    data = await withPacked(data, layout);
-  } catch (e) {
-    w.close();       // a slip with no quantities would look like nothing shipped
-    throw e;
-  }
-  logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, data);
-
-  // The form hands its formatting along; a dialog with only the record resolves it here.
-  const fmt = options?.formatting ?? (layout.model && !Array.isArray(data?.rows)
-    ? await documentFormatting(layout.model, data) : SHIPPED_FORMATTING);
-  const html = generatePrintHtml(data, companyInfo, layout, options?.reportConfig, fmt);
-
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
-
-  if (options?.autoprint !== false) {
-    setTimeout(() => w.print(), 300);
-  }
+  await intoPrintWindow('width=850,height=1000', async () => {
+    const shown = await withPacked(data, layout);      // a slip with no quantities would look like nothing shipped
+    // The form hands its formatting along; a dialog with only the record resolves it here.
+    const fmt = options?.formatting ?? (layout.model && !Array.isArray(shown?.rows)
+      ? await documentFormatting(layout.model, shown) : SHIPPED_FORMATTING);
+    const html = generatePrintHtml(shown, companyInfo, layout, options?.reportConfig, fmt);
+    logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model, shown);
+    return html;
+  }, options?.autoprint !== false);
 }

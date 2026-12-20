@@ -12,6 +12,16 @@
   "address_full": "127 Elm Avenue\nCharlotte, NC 28203",
   "phone": "(704) 555-0219",
   "email": "mitchell.family@gmail.com",
+  "dt_due": 1787616000000,
+  "attention_rep": "Karen Bell",
+  "addresses": {
+    "bill_to": {
+      "company": "",
+      "attention": "David & Sarah Mitchell",
+      "full_address": "127 Elm Avenue\nCharlotte, NC 28203"
+    }
+  },
+  "phones": {"bill_to": {"number": "(704) 555-0219"}},
   "terms": "50% deposit, balance on completion",
   "price_level": "Retail",
   "conditions_description": "Quote valid for 30 days from date above. Custom orders are non-refundable. Installation includes removal of existing fixtures. Permit fees not included — municipality requires separate application. Timeline estimate: 3-4 weeks from deposit.",
@@ -19,9 +29,7 @@
     "public": "Thank you for choosing us for your kitchen renovation. This quote includes all materials, labor, and standard installation. Appliances quoted at current pricing — subject to manufacturer availability."
   },
   "config": {
-    "valid_until": 1787616000000,
-    "project_name": "Mitchell Kitchen Renovation",
-    "salesperson": "Karen Bell"
+    "project_name": "Mitchell Kitchen Renovation"
   },
   "source": {
     "campaign_name": "HomeShow-2026"

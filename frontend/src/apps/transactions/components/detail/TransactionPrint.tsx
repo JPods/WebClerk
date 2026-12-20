@@ -5,7 +5,7 @@ import { formatDt } from '@/utils/fieldFormatters';
 import { formatCurrency } from '@/utils/stringUtils';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
-import { companyText, esc, logReportPrint } from '@/components/print/UniversalPrint';
+import { companyText, esc, logReportPrint, intoPrintWindow } from '@/components/print/UniversalPrint';
 
 /**
  * Open a print-ready window rendering any transaction as clean HTML.
@@ -25,28 +25,25 @@ export async function openPrintWindow(
   layout?: DetailLayout | null,
   fmt: Formatting = SHIPPED_FORMATTING,
 ): Promise<void> {
-  const w = window.open('', '_blank', 'width=800,height=1000');
-  if (!w) return;
-  logReportPrint({ name: `${modelName} print` }, modelName, data);
-  w.document.write('<html><body><p>Loading...</p></body></html>');
-  // Resolve conditions text from Setting by id
-  let conditionsText = '';
-  if (data.conditions_description) {
-    const parts = data.conditions_description.split('|');
-    if (parts.length >= 2) {
-      try {
-        const res = await getRecord('setting', Number(parts[1]));
-        const setting = res?.record || res;
-        conditionsText = setting?.config?.current?.text || parts[0];
-      } catch { conditionsText = parts[0]; }
-    } else {
-      conditionsText = parts[0];
+  await intoPrintWindow('width=800,height=1000', async () => {
+    // Resolve conditions text from Setting by id
+    let conditionsText = '';
+    if (data.conditions_description) {
+      const parts = data.conditions_description.split('|');
+      if (parts.length >= 2) {
+        try {
+          const res = await getRecord('setting', Number(parts[1]));
+          const setting = res?.record || res;
+          conditionsText = setting?.config?.current?.text || parts[0];
+        } catch { conditionsText = parts[0]; }
+      } else {
+        conditionsText = parts[0];
+      }
     }
-  }
-  w.document.open();
-  w.document.write(renderPrintHtml(data, companyInfo, documentText, modelName, layout, conditionsText, fmt));
-  w.document.close();
-  setTimeout(() => w.print(), 300);
+    const html = renderPrintHtml(data, companyInfo, documentText, modelName, layout, conditionsText, fmt);
+    logReportPrint({ name: `${modelName} print` }, modelName, data);
+    return html;
+  });
 }
 
 /** The printed document as HTML: the data, the company, the layout's columns, and the stored

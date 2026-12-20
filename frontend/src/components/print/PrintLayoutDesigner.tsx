@@ -13,6 +13,7 @@
  * LastChecked: 2026-08-12 | WhereUsed: ReportsDialog | WhoCreated: Bill+Claude
  */
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { partyColumns } from './printLayoutTypes';
 import type { PrintLayout, PrintLayoutSection, PrintField } from './printLayoutTypes';
 import { generatePrintHtml } from './UniversalPrint';
 import { generateFormSvg, downloadSvg } from './SvgFormGenerator';
@@ -152,21 +153,12 @@ function setSectionFields(section: PrintLayoutSection, fields: PrintField[]): Pr
 // Pre-built panel templates
 // ---------------------------------------------------------------------------
 
-const PANEL_TEMPLATES: Record<string, () => PrintLayoutSection> = {
+const PANEL_TEMPLATES: Record<string, (model: string) => PrintLayoutSection> = {
   company_header: () => ({ type: 'company_header', logo: true, show_address: true, show_contact: true }),
-  address_blocks: () => ({
+  address_blocks: (model) => ({
     type: 'address_blocks',
     columns: [
-      { title: 'Bill To', fields: [
-        { field: 'attention', label: 'attn' },
-        { field: 'company', label: 'company' },
-        { field: 'address_full', label: 'address' },
-      ]},
-      { title: 'Ship To', fields: [
-        { field: 'config.ship_to.company', label: 'company' },
-        { field: 'config.ship_to.attention', label: 'attn' },
-        { field: 'config.ship_to.address1', label: 'address' },
-      ]},
+      ...partyColumns(model),
       { title: 'Info', fields: [
         { field: 'ida', label: 'order #' },
         { field: 'status', label: 'status' },
@@ -328,11 +320,11 @@ const PrintLayoutDesigner: React.FC<PrintLayoutDesignerProps> = ({
   const addSection = useCallback((type: string) => {
     const template = PANEL_TEMPLATES[type];
     if (!template) return;
-    setSections(prev => [...prev, template()]);
+    setSections(prev => [...prev, template(model)]);
     setDirty(true);
     setInsertMenuOpen(false);
     setSelectedSection(sections.length); // select newly added
-  }, [sections.length]);
+  }, [sections.length, model]);
 
   const removeSection = useCallback((idx: number) => {
     setSections(prev => prev.filter((_, i) => i !== idx));

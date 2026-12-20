@@ -12,11 +12,19 @@
   "address_full": "850 Lakeshore Drive\nMadison, WI 53703",
   "phone": "(608) 555-0214",
   "email": "smitchell@lakeviewcc.org",
+  "priority": "high",
+  "dt_needed": 1786147200000,
+  "addresses": {
+    "bill_to": {
+      "company": "Lakeview Community Center",
+      "attention": "Sarah Mitchell",
+      "full_address": "850 Lakeshore Drive\nMadison, WI 53703"
+    }
+  },
+  "phones": {"bill_to": {"number": "(608) 555-0214"}},
   "customer_id": "LCC-205",
   "description": "Commercial HVAC system repair — rooftop unit #3 compressor replacement and refrigerant recharge. Unit is a Carrier 48TM016, serving the main gymnasium and east wing offices.",
   "config": {
-    "priority": "High",
-    "deadline": 1786147200000,
     "assigned_tech": "Mike Donovan",
     "tech_phone": "(608) 555-0177",
     "equipment_tag": "RTU-03",

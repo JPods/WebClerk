@@ -8,16 +8,17 @@
   "status": "applied",
   "dt_created": 1785715200000,
   "attention": "Maria Santos",
-  "company": "Ridgeline Hardware & Supply",
+  "company": {"name": "Ridgeline Hardware & Supply", "attention": "Maria Santos", "full_address": "420 Main Street\nBurlington, VT 05401"},
   "address_full": "420 Main Street\nBurlington, VT 05401",
   "phone": "(802) 555-0173",
   "email": "maria@ridgelinehardware.com",
+  "amount": 7841.2,
+  "method": "check",
+  "reference_number": "4892",
   "comments": {
     "public": "Check #4892 — applied to INV-2026-0847 and INV-2026-0791"
   },
   "config": {
-    "cash_method": "Check",
-    "check_number": "4892",
     "bank_name": "Peoples United Bank"
   },
   "source": {},

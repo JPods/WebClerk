@@ -51,7 +51,8 @@ def _safe(val, default="") -> str:
 
 
 def _resolve(data: dict, field_path: str) -> str:
-    """Resolve a dotted field path like 'config.ship_to.company' from nested dict."""
+    """Resolve a dotted field path like 'addresses.ship_to.company' from nested dict;
+    a company envelope is its name."""
     parts = field_path.split(".")
     current = data
     for part in parts:
@@ -59,7 +60,7 @@ def _resolve(data: dict, field_path: str) -> str:
             current = current.get(part)
         else:
             return ""
-    return _safe(current)
+    return _safe(current.get("name") if isinstance(current, dict) and field_path == "company" else current)
 
 
 def _get_company_logo_url() -> str:

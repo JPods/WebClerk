@@ -12,19 +12,26 @@
   "address_full": "13135 W Lisbon Rd\nBrookfield, WI 53005",
   "phone": "(800) 555-0462",
   "email": "orders@milwaukeetool-dist.com",
+  "addresses": {
+    "vendor": {
+      "company": "Milwaukee Tool Distribution",
+      "attention": "Accounts Receivable",
+      "full_address": "13135 W Lisbon Rd\nBrookfield, WI 53005"
+    },
+    "ship_to": {
+      "company": "Our Warehouse",
+      "attention": "Receiving — Bay 3",
+      "full_address": "500 Commerce Way\nPortland, OR 97209"
+    }
+  },
+  "phones": {"vendor": {"number": "(800) 555-0462"}, "ship_to": {"number": "(503) 555-0122"}},
+  "ship_via": "UPS Freight",
   "terms": "2% 10 Net 30",
   "conditions_description": "Purchase orders are subject to our standard terms. Vendor agrees to ship within 10 business days of PO date. Short shipments must be noted on BOL.",
   "comments": {
     "public": "Annual restock — please ship complete. Confirm availability before shipping."
   },
   "config": {
-    "ship_to": {
-      "attention": "Receiving — Bay 3",
-      "company": "Our Warehouse",
-      "address": "500 Commerce Way\nPortland, OR 97209",
-      "phone": "(503) 555-0122"
-    },
-    "ship_via": "UPS Freight",
     "ship_date": 1785801600000
   },
   "source": {

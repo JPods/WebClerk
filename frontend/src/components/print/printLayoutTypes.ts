@@ -12,12 +12,36 @@
 // ---------------------------------------------------------------------------
 
 export interface PrintField {
-  field: string;        // dot-notation: "config.ship_to.company", "totals.amount"
+  field: string;        // dot-notation: "addresses.ship_to.company", "totals.amount"
   label?: string;       // display label; defaults to field name if omitted
   format?: 'text' | 'currency' | 'date' | 'number' | 'percent';
   align?: 'left' | 'right' | 'center';
   width?: string;       // CSS width: "40%", "120px"
   style?: string;       // "bold" | "italic" | "bold italic"
+}
+
+/** The party columns of a document's address blocks, naming the fields its record serves (the
+ *  server's table: backend/common/schemas/aspects.DOCUMENT_PARTIES). Cash keeps its party's details
+ *  in `company`; a model that is no document (customer, contact) has its own address_full. */
+export function partyColumns(model: string): { title: string; fields: PrintField[] }[] {
+  const block = (title: string, role: string) => ({ title, fields: [
+    { field: `addresses.${role}.company`, label: 'Company' },
+    { field: `addresses.${role}.attention`, label: 'Attn' },
+    { field: `addresses.${role}.full_address`, label: 'Address' }] });
+  const own = (title: string, attention: string, address: string) => ({ title, fields: [
+    { field: attention, label: 'Attn' }, { field: 'company', label: 'Company' }, { field: address, label: 'Address' }] });
+  switch (model) {
+    case 'quote': case 'order': case 'invoice': case 'workorder':
+      return [own('Bill To', 'attention', 'addresses.bill_to.full_address'), block('Ship To', 'ship_to')];
+    case 'purchase':
+      return [own('Vendor', 'attention', 'addresses.vendor.full_address'), block('Ship To', 'ship_to')];
+    case 'receipt':
+      return [own('Vendor', 'attention', 'addresses.vendor.full_address')];
+    case 'cash':
+      return [own('Received From', 'company.attention', 'company.full_address')];
+    default:
+      return [own('Contact', 'attention', 'address_full')];
+  }
 }
 
 // ---------------------------------------------------------------------------

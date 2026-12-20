@@ -25,12 +25,12 @@ def sell_addresses(info_title, info_label):
         {"title": "Bill To", "fields": [
             {"field": "attention", "label": "Attn"},
             {"field": "company", "label": "Company"},
-            {"field": "address_full", "label": "Address"},
+            {"field": "addresses.bill_to.full_address", "label": "Address"},
         ]},
         {"title": "Ship To", "fields": [
-            {"field": "config.ship_to.company", "label": "Company"},
-            {"field": "config.ship_to.attention", "label": "Attn"},
-            {"field": "config.ship_to.address1", "label": "Address"},
+            {"field": "addresses.ship_to.company", "label": "Company"},
+            {"field": "addresses.ship_to.attention", "label": "Attn"},
+            {"field": "addresses.ship_to.full_address", "label": "Address"},
         ]},
         {"title": info_title, "fields": [
             {"field": "ida", "label": f"{info_label} #"},
@@ -87,7 +87,7 @@ REPORT_LAYOUTS = {
             CONDITIONS,
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "Order #"},
-                {"field": "customer_id", "label": "Customer #"},
+                {"field": "customer", "label": "Customer #"},
             ]},
         ],
     },
@@ -104,15 +104,14 @@ REPORT_LAYOUTS = {
             ]},
             {"type": "address_blocks", "columns": [
                 {"title": "Ship To", "fields": [
-                    {"field": "config.ship_to.company", "label": "Company"},
-                    {"field": "config.ship_to.attention", "label": "Attn"},
-                    {"field": "config.ship_to.address1", "label": "Address"},
+                    {"field": "addresses.ship_to.company", "label": "Company"},
+                    {"field": "addresses.ship_to.attention", "label": "Attn"},
+                    {"field": "addresses.ship_to.full_address", "label": "Address"},
                 ]},
             ]},
             {"type": "line_items", "show_footer_totals": False, "columns": [
                 {"field": "item.ida_item", "label": "Item #", "align": "left", "width": "20%"},
                 {"field": "item.description", "label": "Description", "align": "left", "width": "35%"},
-                {"field": "item.bin", "label": "Bin", "align": "left", "width": "15%"},
                 {"field": "quantity.remaining", "label": "Qty", "align": "right", "format": "number"},
                 {"field": "physical.weight", "label": "Weight", "align": "right", "format": "number"},
             ]},
@@ -128,14 +127,14 @@ REPORT_LAYOUTS = {
             COMPANY_HEADER,
             {"type": "address_blocks", "columns": [
                 {"title": "Ship To", "fields": [
-                    {"field": "config.ship_to.company", "label": "Company"},
-                    {"field": "config.ship_to.attention", "label": "Attn"},
-                    {"field": "config.ship_to.address1", "label": "Address"},
+                    {"field": "addresses.ship_to.company", "label": "Company"},
+                    {"field": "addresses.ship_to.attention", "label": "Attn"},
+                    {"field": "addresses.ship_to.full_address", "label": "Address"},
                 ]},
                 {"title": "Order Info", "fields": [
                     {"field": "ida", "label": "Order #"},
                     {"field": "dt_created", "label": "Date", "format": "date"},
-                    {"field": "config.ship_via", "label": "Ship Via"},
+                    {"field": "ship_via", "label": "Ship Via"},
                 ]},
             ]},
             {"type": "line_items", "show_footer_totals": False, "columns": [
@@ -145,7 +144,7 @@ REPORT_LAYOUTS = {
             ]},
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "Order #"},
-                {"field": "customer_id", "label": "Customer #"},
+                {"field": "customer", "label": "Customer #"},
             ]},
         ],
     },
@@ -169,7 +168,7 @@ REPORT_LAYOUTS = {
             CONDITIONS,
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "Invoice #"},
-                {"field": "customer_id", "label": "Customer #"},
+                {"field": "customer", "label": "Customer #"},
             ]},
         ],
     },
@@ -182,7 +181,7 @@ REPORT_LAYOUTS = {
                 {"title": "Bill To", "fields": [
                     {"field": "attention", "label": "Attn"},
                     {"field": "company", "label": "Company"},
-                    {"field": "address_full", "label": "Address"},
+                    {"field": "addresses.bill_to.full_address", "label": "Address"},
                 ]},
                 {"title": "Credit Memo Info", "fields": [
                     {"field": "ida", "label": "Credit Memo #"},
@@ -199,7 +198,7 @@ REPORT_LAYOUTS = {
             ]},
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "Credit Memo #"},
-                {"field": "customer_id", "label": "Customer #"},
+                {"field": "customer", "label": "Customer #"},
             ]},
         ],
     },
@@ -214,7 +213,7 @@ REPORT_LAYOUTS = {
                 {"title": "Prepared For", "fields": [
                     {"field": "attention", "label": "Attn"},
                     {"field": "company", "label": "Company"},
-                    {"field": "address_full", "label": "Address"},
+                    {"field": "addresses.bill_to.full_address", "label": "Address"},
                 ]},
                 {"title": "Quote Info", "fields": [
                     {"field": "ida", "label": "Quote #"},
@@ -246,19 +245,19 @@ REPORT_LAYOUTS = {
                 {"title": "Vendor", "fields": [
                     {"field": "attention", "label": "Attn"},
                     {"field": "company", "label": "Company"},
-                    {"field": "address_full", "label": "Address"},
+                    {"field": "addresses.vendor.full_address", "label": "Address"},
                 ]},
                 {"title": "Ship To", "fields": [
-                    {"field": "config.ship_to.company", "label": "Company"},
-                    {"field": "config.ship_to.attention", "label": "Attn"},
-                    {"field": "config.ship_to.address1", "label": "Address"},
+                    {"field": "addresses.ship_to.company", "label": "Company"},
+                    {"field": "addresses.ship_to.attention", "label": "Attn"},
+                    {"field": "addresses.ship_to.full_address", "label": "Address"},
                 ]},
                 {"title": "PO Info", "fields": [
                     {"field": "ida", "label": "PO #"},
                     {"field": "status", "label": "Status"},
                     {"field": "dt_created", "label": "Date", "format": "date"},
                     {"field": "terms", "label": "Terms"},
-                    {"field": "config.ship_via", "label": "Ship Via"},
+                    {"field": "ship_via", "label": "Ship Via"},
                 ]},
             ]},
             COMMENTS,
@@ -305,26 +304,26 @@ REPORT_LAYOUTS = {
             COMPANY_HEADER,
             {"type": "address_blocks", "columns": [
                 {"title": "Received From", "fields": [
-                    {"field": "attention", "label": "Attn"},
+                    {"field": "company.attention", "label": "Attn"},
                     {"field": "company", "label": "Company"},
-                    {"field": "address_full", "label": "Address"},
+                    {"field": "company.full_address", "label": "Address"},
                 ]},
                 {"title": "Payment Info", "fields": [
                     {"field": "ida", "label": "Receipt #"},
                     {"field": "dt_created", "label": "Date", "format": "date"},
-                    {"field": "config.cash_method", "label": "Method"},
-                    {"field": "config.reference", "label": "Reference"},
+                    {"field": "method", "label": "Method"},
+                    {"field": "reference_number", "label": "Reference"},
                 ]},
             ]},
             {"type": "detail_fields", "fields": [
-                {"field": "totals.total", "label": "Amount Received", "format": "currency"},
+                {"field": "amount", "label": "Amount Received", "format": "currency"},
             ]},
             {"type": "totals", "left_text": "Thank you for your payment.", "rows": [
-                {"field": "totals.total", "label": "Total Received", "format": "currency", "bold": True},
+                {"field": "amount", "label": "Total Received", "format": "currency", "bold": True},
             ]},
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "Receipt #"},
-                {"field": "customer_id", "label": "Customer #"},
+                {"field": "customer", "label": "Customer #"},
             ]},
         ],
     },
@@ -343,7 +342,7 @@ REPORT_LAYOUTS = {
                 ]},
                 {"title": "Statement Info", "fields": [
                     {"field": "ida", "label": "Account #"},
-                    {"field": "aging.balance_due", "label": "Balance Due", "format": "currency"},
+                    {"field": "financial.customer.balances.due", "label": "Balance Due", "format": "currency"},
                     {"field": "terms", "label": "Terms"},
                 ]},
             ]},
@@ -355,11 +354,11 @@ REPORT_LAYOUTS = {
                 {"field": "totals.balance", "label": "Balance", "align": "right", "format": "currency"},
             ]},
             {"type": "totals", "rows": [
-                {"field": "aging.current", "label": "Current", "format": "currency"},
-                {"field": "aging.past_1_30", "label": "1-30 Days", "format": "currency"},
-                {"field": "aging.past_31_60", "label": "31-60 Days", "format": "currency"},
-                {"field": "aging.past_61", "label": "61+ Days", "format": "currency"},
-                {"field": "aging.balance_due", "label": "Total Due", "format": "currency", "bold": True},
+                {"field": "financial.customer.aging.future", "label": "Current", "format": "currency"},
+                {"field": "financial.customer.aging.period_1", "label": "1-30 Days", "format": "currency"},
+                {"field": "financial.customer.aging.period_2", "label": "31-60 Days", "format": "currency"},
+                {"field": "financial.customer.aging.period_3", "label": "61+ Days", "format": "currency"},
+                {"field": "financial.customer.balances.due", "label": "Total Due", "format": "currency", "bold": True},
             ]},
             {"type": "conditional_text", "source": "statement.comments"},
             {"type": "footer", "fields": [
@@ -373,15 +372,15 @@ REPORT_LAYOUTS = {
         "model": "customer", "title": "Aging Report", "paper": "letter",
         "sections": [
             COMPANY_HEADER_COMPACT,
-            {"type": "data_table", "grand_totals": True, "group_by": "rep",
+            {"type": "data_table", "grand_totals": True, "group_by": "attention_rep",
              "group_label": "Rep", "group_subtotals": True, "columns": [
                 {"field": "ida", "label": "Account #", "align": "left", "width": "12%"},
                 {"field": "company", "label": "Customer", "align": "left", "width": "25%"},
-                {"field": "aging.current", "label": "Current", "align": "right", "format": "currency"},
-                {"field": "aging.past_1_30", "label": "1-30", "align": "right", "format": "currency"},
-                {"field": "aging.past_31_60", "label": "31-60", "align": "right", "format": "currency"},
-                {"field": "aging.past_61", "label": "61+", "align": "right", "format": "currency"},
-                {"field": "aging.balance_due", "label": "Total", "align": "right", "format": "currency"},
+                {"field": "financial.customer.aging.future", "label": "Current", "align": "right", "format": "currency"},
+                {"field": "financial.customer.aging.period_1", "label": "1-30", "align": "right", "format": "currency"},
+                {"field": "financial.customer.aging.period_2", "label": "31-60", "align": "right", "format": "currency"},
+                {"field": "financial.customer.aging.period_3", "label": "61+", "align": "right", "format": "currency"},
+                {"field": "financial.customer.balances.due", "label": "Total", "align": "right", "format": "currency"},
             ]},
             {"type": "footer", "fields": [
                 {"field": "dt_created", "label": "Report Date", "format": "date"},
@@ -399,13 +398,9 @@ REPORT_LAYOUTS = {
                 {"field": "ida", "label": "Requisition #"},
                 {"field": "status", "label": "Status"},
                 {"field": "dt_created", "label": "Date", "format": "date"},
-                {"field": "company", "label": "Requested By"},
             ]},
             {"type": "comments", "source": "comments.public", "label": "Justification"},
             cost_lines(),
-            {"type": "totals", "rows": [
-                {"field": "totals.total", "label": "Estimated Total", "format": "currency", "bold": True},
-            ]},
             {"type": "signature", "preamble": "Approval:", "blocks": [
                 {"label": "Approved By", "lines": ["Signature", "Date"]},
             ]},
@@ -425,24 +420,19 @@ REPORT_LAYOUTS = {
                 {"title": "Customer", "fields": [
                     {"field": "attention", "label": "Attn"},
                     {"field": "company", "label": "Company"},
-                    {"field": "address_full", "label": "Address"},
+                    {"field": "addresses.bill_to.full_address", "label": "Address"},
                 ]},
                 {"title": "Work Order Info", "fields": [
                     {"field": "ida", "label": "WO #"},
                     {"field": "status", "label": "Status"},
                     {"field": "dt_created", "label": "Date", "format": "date"},
-                    {"field": "config.priority", "label": "Priority"},
-                    {"field": "config.deadline", "label": "Due", "format": "date"},
+                    {"field": "priority", "label": "Priority"},
+                    {"field": "dt_needed", "label": "Due", "format": "date"},
                 ]},
-            ]},
-            {"type": "detail_fields", "fields": [
-                {"field": "description", "label": "Description"},
             ]},
             COMMENTS,
             cost_lines(),
             {"type": "totals", "rows": [
-                {"field": "totals.materials", "label": "Materials", "format": "currency"},
-                {"field": "totals.labor", "label": "Labor", "format": "currency"},
                 {"field": "totals.total", "label": "Total", "format": "currency", "bold": True},
             ]},
             {"type": "signature", "preamble": "Work completed and accepted:", "blocks": [
@@ -451,7 +441,7 @@ REPORT_LAYOUTS = {
             ]},
             {"type": "footer", "fields": [
                 {"field": "ida", "label": "WO #"},
-                {"field": "customer_id", "label": "Customer #"},
+                {"field": "customer", "label": "Customer #"},
             ]},
         ],
     },

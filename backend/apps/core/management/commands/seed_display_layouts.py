@@ -31,10 +31,10 @@ BILL_TO_CARD = {
 SHIP_TO_CARD = {
     'title': 'Ship To',
     'fields': [
-        {'field': 'config.ship_to.company', 'label': 'Company'},
-        {'field': 'config.ship_to.attention', 'label': 'Attn'},
-        {'field': 'config.ship_to.phone', 'label': 'Phone'},
-        {'field': 'config.ship_to.address_full', 'label': 'Address'},
+        {'field': 'addresses.ship_to.company', 'label': 'Company'},
+        {'field': 'addresses.ship_to.attention', 'label': 'Attn'},
+        {'field': 'phones.ship_to.number', 'label': 'Phone'},
+        {'field': 'addresses.ship_to.full_address', 'label': 'Address'},
     ],
 }
 

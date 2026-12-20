@@ -21,6 +21,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.constants.model_registry import get_model
+from common.schemas.aspects import party_roles
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ _JSON_PATHS = {
             "totals.total", "totals.balance",
         ],
         "config": [
-            "config.po_num", "config.ship_via", "config.fob",
+            "config.po_num", "config.fob",
         ],
     },
     "invoice": {
@@ -288,7 +289,9 @@ class ReportFieldsView(APIView):
                     "group": group,
                 })
         # Model-specific paths
-        for group, paths in _JSON_PATHS.get(model_name, {}).items():
+        parties = {"addresses": [f"addresses.{role}.{leaf}" for role in party_roles(model_name)
+                                 for leaf in ("company", "attention", "full_address")]}
+        for group, paths in {**_JSON_PATHS.get(model_name, {}), **parties}.items():
             for p in paths:
                 json_paths.append({
                     "field": p,

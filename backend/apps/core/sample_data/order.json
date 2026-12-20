@@ -12,6 +12,21 @@
   "address_full": "1200 Harbor Blvd, Suite 300\nOakland, CA 94607",
   "phone": "(510) 555-0288",
   "email": "jchen@pacificcoastbm.com",
+  "dt_needed": 1785628800000,
+  "addresses": {
+    "bill_to": {
+      "company": "Pacific Coast Building Materials",
+      "attention": "James Chen",
+      "full_address": "1200 Harbor Blvd, Suite 300\nOakland, CA 94607"
+    },
+    "ship_to": {
+      "company": "Alameda Point Phase 2",
+      "attention": "Site Foreman — Tony Reyes",
+      "full_address": "2100 Main Street\nAlameda, CA 94501"
+    }
+  },
+  "phones": {"bill_to": {"number": "(510) 555-0288"}, "ship_to": {"number": "(510) 555-0341"}},
+  "ship_via": "Will Call / Company Truck",
   "terms": "Net 45",
   "price_level": "Contractor",
   "conditions_description": "Orders over $5,000 qualify for free freight. Contractor pricing requires valid license on file. Backorders ship as available unless cancelled in writing.",
@@ -20,14 +35,6 @@
     "shipping": "Construction site — forklift on site. No liftgate needed."
   },
   "config": {
-    "ship_to": {
-      "attention": "Site Foreman — Tony Reyes",
-      "company": "Alameda Point Phase 2",
-      "address": "2100 Main Street\nAlameda, CA 94501",
-      "phone": "(510) 555-0341"
-    },
-    "ship_via": "Will Call / Company Truck",
-    "ship_date": 1785628800000
   },
   "source": {
     "campaign_name": "PO-PCBM-7892"

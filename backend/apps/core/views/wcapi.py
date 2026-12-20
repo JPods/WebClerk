@@ -8,6 +8,7 @@ import re
 
 logger = logging.getLogger(__name__)
 
+from django.core.exceptions import FieldError, ValidationError
 from django.db.models import Q
 from rest_framework import serializers, status
 from rest_framework.response import Response
@@ -18,7 +19,7 @@ from django.utils import timezone
 from apps.core.services import access, list_order
 from apps.core.services import record_serialize as services
 from apps.core.services.door import Actor
-from apps.core.constants.filter_operators import ALLOWED_LOOKUPS
+from apps.core.constants.filter_operators import ALLOWED_LOOKUPS, TEXT_LOOKUPS
 from apps.core.services.field_projection import filter_response_data
 from apps.core.utils.registry import resolve, get as get_registry_config
 from common.api_responses import api_response
@@ -28,6 +29,8 @@ from common.api_responses import api_response
 
 
 
+#: A filter so prefixed leaves out the records it matches.
+EXCLUDE = 'exclude__'
 JSON_KEY = re.compile(r'^[A-Za-z0-9_]{1,40}$')
 
 
@@ -106,6 +109,16 @@ class UnknownFilterError(ValueError):
             elif filterable:
                 hints.append(f"Fields you can filter include: {', '.join(filterable[:8])}.")
         return hints
+
+
+class RefusedFilterError(ValueError):
+    """A filter whose field exists but whose comparison or value the database cannot apply
+    (amount=abc, customer__gte=x). Ignoring it answered with every record (2026-12-20)."""
+
+    def __init__(self, model_key: str, key: str, value: Any, reason: Exception):
+        self.key = key
+        said = ' '.join(getattr(reason, 'messages', None) or [str(reason)])
+        super().__init__(f"{model_key}: the filter {key}={str(value)[:60]} cannot be applied. {said}")
 
 
 def delete_response(request, model_key, record_id):
@@ -465,6 +478,9 @@ class WCAPIGetView(APIView):
                 return False
             return value          # not a bool: the caller coaches it as an unknown filter
 
+        if lookup_type in TEXT_LOOKUPS:
+            return value          # as typed: amount__icontains=9 made 9.0 found one of eight
+
         if lookup_type in {"in", "range"}:
             if isinstance(value, str):
                 parts = [part.strip() for part in value.split(",") if part.strip()]
@@ -589,9 +605,9 @@ class WCAPIGetView(APIView):
             return candidate or None
         return None
 
-    def _parse_filters(self, request, model_key: str, ModelCls, reserved_keys: Optional[Set[str]] = None) -> Dict[str, Any]:
+    def _parse_filters(self, params, model_key: str, ModelCls, reserved_keys: Optional[Set[str]] = None) -> Dict[str, Any]:
         """
-        Parse and validate filter parameters from query string.
+        Parse and validate filter parameters: the query string's, or a saved search's filters.
         
         Supports:
         - Field equality: ?status=active&priority=high
@@ -616,14 +632,22 @@ class WCAPIGetView(APIView):
                     return candidate
             return None
         
-        logger.info(f"[_parse_filters] model_key={model_key}, query_params={dict(request.query_params)}")
+        logger.info(f"[_parse_filters] model_key={model_key}, params={dict(params)}")
         
-        for key, value in request.query_params.items():
+        def add(filter_key: str, filter_value: Any) -> None:
+            filters[EXCLUDE + filter_key if negated else filter_key] = filter_value
+
+        for key, value in params.items():
+            # exclude__status__icontains=open: every record the comparison does not match
+            # (the Filter panel's "not contains").
+            asked, negated = key, key.startswith(EXCLUDE)
+            if negated:
+                key = key[len(EXCLUDE):]
             # Skip reserved parameters
             if key in {'model_name', 'model', 'id', 'fields', 'limit', 'offset', 'page', 'page_size',
                     'q', 'search', 'keyword', 'search_fields', 'saved_search', 'saved_search_name',
                     'saved_search_id', 'search_id', 'order_by', 'ordering', 'sort',
-                    'format', 'raw', 'include_resolved'}:
+                    'format', 'raw', 'include_resolved'} and not negated:
                 continue
             if key in reserved_keys:
                 continue
@@ -649,7 +673,7 @@ class WCAPIGetView(APIView):
                     field_base = fk_name
                     key = fk_name + ('__' + key.split('__')[1] if '__' in key else '')
             if field_base not in field_names:
-                unknown.append(key)
+                unknown.append(asked)
                 continue
             
             # Support common lookup formats
@@ -664,22 +688,29 @@ class WCAPIGetView(APIView):
                     else:
                         lookup_type, path = 'exact', parts
                     if not path or not all(JSON_KEY.match(part) for part in path):
-                        unknown.append(key)
+                        unknown.append(asked)
                         continue
                     if lookup_type == 'in':
-                        filters[key] = self._coerce_filter_value('', value, 'in')
+                        add(key, self._coerce_filter_value('', value, 'in'))
+                    elif lookup_type in TEXT_LOOKUPS - {'contains'}:       # contains is JSON containment here
+                        add(key, value)
                     else:
-                        filters[key] = _json_scalar(value)
+                        add(key, _json_scalar(value))
                     continue
                 lookup_type = parts[0]
-                if lookup_type not in ALLOWED_LOOKUPS:
-                    unknown.append(key)
+                if lookup_type not in ALLOWED_LOOKUPS or len(parts) > 1:
+                    unknown.append(asked)
+                    continue
+
+                # A link's column shows the linked record's id: text is matched in that id.
+                if lookup_type in TEXT_LOOKUPS and field_types.get(field_base) in {'ForeignKey', 'OneToOneField'}:
+                    add(f'{field_base}__pk__{lookup_type}', value)
                     continue
                 
                 # Handle 'ne' (not equal) by converting to Q object later
                 if lookup_type == 'ne':
                     # Store for later Q object handling
-                    filters[key] = self._coerce_filter_value(field_types.get(field_base, ''), value, lookup_type)
+                    add(key, self._coerce_filter_value(field_types.get(field_base, ''), value, lookup_type))
                     continue
 
             coerced = self._coerce_filter_value(field_types.get(field_base, ''), value, lookup_type)
@@ -689,10 +720,9 @@ class WCAPIGetView(APIView):
 
             # User searching for "" on a nullable field means "find nulls"
             if coerced == '' and lookup_type == 'exact':
-                filter_key = field_base + '__isnull'
-                filters[filter_key] = True
+                add(field_base + '__isnull', True)
             else:
-                filters[key] = coerced
+                add(key, coerced)
 
         if unknown:
             # Coach with columns a caller can actually filter — not JSON envelopes
@@ -737,27 +767,6 @@ class WCAPIGetView(APIView):
     def _parse_search_fields(self, request, ModelCls) -> List[str]:
         raw = request.query_params.get("search_fields")
         return self._validate_search_fields(ModelCls, raw)
-
-    def _normalize_saved_filters(self, raw_filters: Any, ModelCls) -> Dict[str, Any]:
-        if not isinstance(raw_filters, dict):
-            return {}
-
-        field_names = {f.name for f in ModelCls._meta.get_fields()}
-        allowed_lookups = ALLOWED_LOOKUPS
-
-        normalized: Dict[str, Any] = {}
-        for key, value in raw_filters.items():
-            if not isinstance(key, str) or not key:
-                continue
-            field_base = key.split("__")[0]
-            if field_base not in field_names:
-                continue
-            if "__" in key:
-                lookup_type = key.split("__", 1)[1]
-                if lookup_type not in allowed_lookups:
-                    continue
-            normalized[key] = value
-        return normalized
 
     def _resolve_saved_search(self, request, model_key: str) -> Optional[Dict[str, Any]]:
         """A stored search is a Report record with purpose 'search-stored'.
@@ -878,42 +887,25 @@ class WCAPIGetView(APIView):
         except Exception:
             return qs
 
-    def _apply_filters(self, qs, filters: Dict[str, Any]) -> Any:
+    def _apply_filters(self, qs, filters: Dict[str, Any], model_key: str) -> Any:
+        """The queryset with every filter applied: equality and lookups, `__ne`, and `exclude__`.
+
+        One the database cannot apply is refused by name (RefusedFilterError), never skipped.
         """
-        Apply validated filters to queryset with proper Q object handling.
-        
-        Handles both regular filters and 'ne' (not equal) filters.
-        """
-        if not filters:
-            logger.info("[_apply_filters] No filters to apply")
-            return qs
-        
-        # Separate 'ne' filters (not equal)
-        ne_filters = {}
-        regular_filters = {}
-        
         for key, value in filters.items():
-            if '__ne' in key:
-                ne_filters[key.replace('__ne', '')] = value
-            else:
-                regular_filters[key] = value
-        
-        logger.info(f"[_apply_filters] regular_filters={regular_filters}, ne_filters={ne_filters}")
-        
-        try:
-            # Apply regular filters
-            if regular_filters:
-                qs = qs.filter(**regular_filters)
-                logger.info(f"[_apply_filters] Filter applied with {regular_filters}")
-            
-            # Apply not-equal filters using Q object negation
-            for key, value in ne_filters.items():
-                qs = qs.exclude(**{key: value})
-        except Exception as e:
-            # If filtering fails, return the queryset as-is
-            logger.error(f"[_apply_filters] Filter failed: {e}")
-            pass
-        
+            path, leave_out = key, key.startswith(EXCLUDE)
+            if leave_out:
+                path = path[len(EXCLUDE):]
+            if path.endswith('__ne'):
+                path, leave_out = path[:-len('__ne')], not leave_out
+            try:
+                if leave_out:      # by id: a record without the value is kept, in an envelope too
+                    matched = qs.model._base_manager.filter(**{path: value})
+                    qs = qs.exclude(pk__in=matched.values('pk'))
+                else:
+                    qs = qs.filter(**{path: value})
+            except (FieldError, ValidationError, ValueError, TypeError) as e:
+                raise RefusedFilterError(model_key, key, value, e) from e
         return qs
 
     def _parse_pagination(self, request, defaults: Optional[Dict[str, Any]] = None) -> tuple[int, int]:
@@ -1182,7 +1174,9 @@ class WCAPIGetView(APIView):
             # The saved search's own parameters (its keyword and request filters) are not fields.
             keyword_param = saved_data.get("request_keyword")
             reserved = consumed_filter_params | ({keyword_param} if isinstance(keyword_param, str) else set())
-            filters = self._parse_filters(request, model_key, ModelCls, reserved_keys=reserved)
+            filters = self._parse_filters(request.query_params, model_key, ModelCls, reserved_keys=reserved)
+            saved = saved_data.get("filters")
+            saved_filters = self._parse_filters(saved, model_key, ModelCls) if isinstance(saved, dict) else {}
         except UnknownFilterError as e:
             # Alice tracks rejected filters and recommends the fix; repeats escalate
             # to WC_HQ, then to Bill (apps/ai_assistant/services/filter_coach.py).
@@ -1200,7 +1194,6 @@ class WCAPIGetView(APIView):
                        "details": {"model_name": model_key, "fields": e.keys}},
             )
         explicit_filter_keys = set(filters.keys())
-        saved_filters = self._normalize_saved_filters(saved_data.get("filters"), ModelCls)
         for key, value in saved_filters.items():
             filters.setdefault(key, value)
         for key, value in relative_filters.items():
@@ -1208,7 +1201,16 @@ class WCAPIGetView(APIView):
         for key, value in saved_request_filters.items():
             if key not in explicit_filter_keys:
                 filters[key] = value
-        qs = self._apply_filters(qs, filters)
+        try:
+            qs = self._apply_filters(qs, filters, model_key)
+        except RefusedFilterError as e:
+            return api_response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
+                error={"code": "refused_filter",
+                       "details": {"model_name": model_key, "fields": [e.key]}},
+            )
         
         # Get total count before pagination
         total_count = qs.count()

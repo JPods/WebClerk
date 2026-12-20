@@ -151,14 +151,15 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       return;
     }
 
+    const notPrinted = (e: any) =>
+      dispatch(showToast({ message: `${report.name} did not print: ${e?.response?.data?.message || e.message}`, type: 'error' }));
     const printForm = config.form;
     if (printForm) {
       // Report has a form.json — use UniversalPrint
-      openUniversalPrint(rec, companyInfo, printForm as PrintLayout, { formatting }).catch((e) =>
-        dispatch(showToast({ message: `${report.name} did not print: ${e?.response?.data?.message || e.message}`, type: 'error' })));
+      openUniversalPrint(rec, companyInfo, printForm as PrintLayout, { formatting }).catch(notPrinted);
     } else if (layout) {
       // Fallback to detail-layout-based HTML print
-      openPrintWindow(rec, companyInfo, logos, documentText, modelName, layout, formatting);
+      openPrintWindow(rec, companyInfo, logos, documentText, modelName, layout, formatting).catch(notPrinted);
     } else {
       dispatch(showToast({ message: `${report.name || 'Report'}: no layout configured`, type: 'info' }));
     }

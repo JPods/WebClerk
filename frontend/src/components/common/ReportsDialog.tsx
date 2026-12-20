@@ -13,6 +13,8 @@
  * LastChecked: 2026-07-21 | WhereUsed: DataBrowser, TransactionDetailBase | WhoCreated: Bill+Claude
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useDispatch } from 'react-redux';
+import { showToast } from '@/store/slices/toastSlice';
 import { getRecords, getRecord, saveRecord, createRecord, getFormLibrary, checkoutForm, submitFormToLibrary, restoreFormFromLibrary } from '@/api/wcapi';
 import type { FormLibraryEntry } from '@/api/wcapi';
 import { openUniversalPrint } from '@/components/print/UniversalPrint';
@@ -58,8 +60,10 @@ interface Props {
   fontSize: number;
   onClose: () => void;
   /** Called when user double-clicks a report row — executes the report.
-   *  If not provided, default: opens /wcapi/report/run/ in new tab. */
-  onExecuteReport?: (report: ReportRecord) => void;
+   *  Returns true when the page ran it; any other report runs here. */
+  onExecuteReport?: (report: ReportRecord) => boolean;
+  /** How many records the list holds; listRecords is the page of them on screen. */
+  listTotal?: number;
   /** Company info for print headers/footers */
   companyInfo?: any;
   /** Whether user has edit authority on reports (default true) */
@@ -115,13 +119,14 @@ function categoryColor(cat?: string): string {
 // ---------------------------------------------------------------------------
 
 const ReportsDialog: React.FC<Props> = ({
-  open, model, context, selectedId, listRecords,
+  open, model, context, selectedId, listRecords, listTotal,
   fontSize, onClose,
   onExecuteReport,
   companyInfo,
   canEditReports = true,
   canCreateReports = true,
 }) => {
+  const dispatch = useDispatch();
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadedModel, setLoadedModel] = useState('');
@@ -267,6 +272,79 @@ const ReportsDialog: React.FC<Props> = ({
   // was never a route, and the fallback below would run them as print reports.
   const filteredReports = reports.filter((r) => (r.output_type || '').toLowerCase() !== 'export');
 
+  // Scroll selected row into view
+  useEffect(() => {
+    if (selectedIndex < 0 || !listRef.current) return;
+    const rows = listRef.current.querySelectorAll('[data-wc="reports-dialog-row"]');
+    rows[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex]);
+
+  // ---- Execute report (double-click or Enter) ----
+  const executeReport = useCallback(async (report: ReportRecord) => {
+    if (onExecuteReport?.(report)) {
+      onClose();
+      return;
+    }
+    const say = (message: string, type: 'error' | 'info') => dispatch(showToast({ message, type }));
+    const ot = (report.output_type || '').toLowerCase();
+
+    // Print reports → universal print renderer (JSON-driven). One with a server template and no
+    // form is the server's to draw, below.
+    const form = report.config?.form as PrintLayout | undefined;
+    if (ot === 'print' && (form || !report.config?.template)) {
+      onClose();
+      try {
+        const layout = form || await fetchPrintLayout(model);
+        const has = (type: string) => layout.sections.some((s) => s.type === type);
+        const printOpts = { reportConfig: report.config || {}, report: { id: report.id, name: report.name } };
+
+        if (has('data_table') && !has('address_blocks')) {       // a list: one row a record
+          if (!listRecords?.length) { say(`${report.name}: the list has no records to print`, 'info'); return; }
+          await openUniversalPrint({ rows: listRecords }, companyInfo, layout, printOpts);
+          if (listTotal && listTotal > listRecords.length) {
+            say(`${report.name} printed the ${listRecords.length} records on this page, of ${listTotal}`, 'info');
+          }
+        } else if (selectedId) {                                 // one record's document
+          const recordRes = await getRecord(model, selectedId);
+          await openUniversalPrint((recordRes as any)?.record || recordRes, companyInfo, layout, printOpts);
+        } else {
+          say(`${report.name} prints one ${model}: select one in the list first`, 'info');
+        }
+      } catch (e: any) {
+        say(`${report.name} did not print: ${e?.response?.data?.message || e?.message || e}`, 'error');
+      }
+      return;
+    }
+
+    // Screen reports → navigate to config.screen_url (e.g. /parade)
+    if (ot === 'screen') {
+      const screenUrl = (report.config as any)?.screen_url;
+      if (screenUrl) {
+        window.open(screenUrl, '_blank');
+      } else {
+        say(`${report.name} has no screen to open`, 'info');
+      }
+      onClose();
+      return;
+    }
+
+    if (ot === 'json' || ot === 'search') {
+      say(`${report.name} does not run from the Reports dialog`, 'info');
+      onClose();
+      return;
+    }
+
+    // Fallback — open report endpoint in new tab
+    const reportName = encodeURIComponent(report.name);
+    const modelName = encodeURIComponent(model);
+    let url = `/wcapi/report/run/?report=${reportName}&model=${modelName}`;
+    if (selectedId) {
+      url += `&id=${selectedId}`;
+    }
+    window.open(url, '_blank');
+    onClose();
+  }, [onExecuteReport, model, selectedId, listRecords, listTotal, companyInfo, dispatch, onClose]);
+
   // ---- Keyboard: Escape, Enter, Arrow keys ----
   useEffect(() => {
     if (!open) return;
@@ -285,73 +363,7 @@ const ReportsDialog: React.FC<Props> = ({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [open, onClose, selectedIndex, filteredReports.length]);
-
-  // Scroll selected row into view
-  useEffect(() => {
-    if (selectedIndex < 0 || !listRef.current) return;
-    const rows = listRef.current.querySelectorAll('[data-wc="reports-dialog-row"]');
-    rows[selectedIndex]?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex]);
-
-  // ---- Execute report (double-click or Enter) ----
-  const executeReport = useCallback(async (report: ReportRecord) => {
-    if (onExecuteReport) {
-      onExecuteReport(report);
-      onClose();
-      return;
-    }
-    const ot = (report.output_type || '').toLowerCase();
-
-    // Print reports → universal print renderer (JSON-driven)
-    if (ot === 'print') {
-      onClose();
-      try {
-        const form = report.config?.form as PrintLayout | undefined;
-        const layout = form || await fetchPrintLayout(model);
-        const hasDataTable = layout?.sections?.some((s: any) => s.type === 'data_table');
-
-        const printOpts = { reportConfig: report.config || {}, report: { id: report.id, name: report.name } };
-
-        if (hasDataTable && listRecords?.length) {
-          // List report — pass current list records as rows
-          await openUniversalPrint({ rows: listRecords }, companyInfo, layout, printOpts);
-        } else if (context === 'detail' && selectedId) {
-          // Single-record form
-          const recordRes = await getRecord(model, selectedId);
-          const record = (recordRes as any)?.record || recordRes;
-          await openUniversalPrint(record, companyInfo, layout, printOpts);
-        } else if (listRecords?.length) {
-          // List context, no data_table section — still pass rows
-          await openUniversalPrint({ rows: listRecords }, companyInfo, layout, printOpts);
-        }
-      } catch (e) {
-        console.error('[ReportsDialog] Print failed:', e);
-      }
-      return;
-    }
-
-    // Screen reports → navigate to config.screen_url (e.g. /parade)
-    if (ot === 'screen') {
-      const screenUrl = (report.config as any)?.screen_url;
-      if (screenUrl) {
-        window.open(screenUrl, '_blank');
-      }
-      onClose();
-      return;
-    }
-
-    // Fallback — open report endpoint in new tab
-    const reportName = encodeURIComponent(report.name);
-    const modelName = encodeURIComponent(model);
-    let url = `/wcapi/report/run/?report=${reportName}&model=${modelName}`;
-    if (context === 'detail' && selectedId) {
-      url += `&id=${selectedId}`;
-    }
-    window.open(url, '_blank');
-    onClose();
-  }, [onExecuteReport, model, context, selectedId, onClose]);
-
+  }, [open, onClose, selectedIndex, filteredReports.length, executeReport]);
 
   if (!open) return null;
 

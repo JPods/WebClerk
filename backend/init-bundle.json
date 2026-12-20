@@ -110964,36 +110964,36 @@
                 },
                 {
                   "align": "right",
-                  "field": "aging.current",
+                  "field": "financial.customer.aging.future",
                   "label": "Current",
                   "format": "currency"
                 },
                 {
                   "align": "right",
-                  "field": "aging.past_1_30",
+                  "field": "financial.customer.aging.period_1",
                   "label": "1-30",
                   "format": "currency"
                 },
                 {
                   "align": "right",
-                  "field": "aging.past_31_60",
+                  "field": "financial.customer.aging.period_2",
                   "label": "31-60",
                   "format": "currency"
                 },
                 {
                   "align": "right",
-                  "field": "aging.past_61",
+                  "field": "financial.customer.aging.period_3",
                   "label": "61+",
                   "format": "currency"
                 },
                 {
                   "align": "right",
-                  "field": "aging.balance_due",
+                  "field": "financial.customer.balances.due",
                   "label": "Total",
                   "format": "currency"
                 }
               ],
-              "group_by": "rep",
+              "group_by": "attention_rep",
               "group_label": "Rep",
               "grand_totals": true,
               "group_subtotals": true
@@ -111509,7 +111509,7 @@
                       "label": "Account #"
                     },
                     {
-                      "field": "aging.balance_due",
+                      "field": "financial.customer.balances.due",
                       "label": "Balance Due",
                       "format": "currency"
                     },
@@ -111561,28 +111561,28 @@
             {
               "rows": [
                 {
-                  "field": "aging.current",
+                  "field": "financial.customer.aging.future",
                   "label": "Current",
                   "format": "currency"
                 },
                 {
-                  "field": "aging.past_1_30",
+                  "field": "financial.customer.aging.period_1",
                   "label": "1-30 Days",
                   "format": "currency"
                 },
                 {
-                  "field": "aging.past_31_60",
+                  "field": "financial.customer.aging.period_2",
                   "label": "31-60 Days",
                   "format": "currency"
                 },
                 {
-                  "field": "aging.past_61",
+                  "field": "financial.customer.aging.period_3",
                   "label": "61+ Days",
                   "format": "currency"
                 },
                 {
                   "bold": true,
-                  "field": "aging.balance_due",
+                  "field": "financial.customer.balances.due",
                   "label": "Total Due",
                   "format": "currency"
                 }
@@ -113126,7 +113126,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "addresses.bill_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -113221,7 +113221,7 @@
                   "label": "Credit Memo #"
                 },
                 {
-                  "field": "customer_id",
+                  "field": "customer",
                   "label": "Customer #"
                 }
               ]
@@ -113459,7 +113459,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "addresses.bill_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -113468,15 +113468,15 @@
                   "title": "Ship To",
                   "fields": [
                     {
-                      "field": "config.ship_to.company",
+                      "field": "addresses.ship_to.company",
                       "label": "Company"
                     },
                     {
-                      "field": "config.ship_to.attention",
+                      "field": "addresses.ship_to.attention",
                       "label": "Attn"
                     },
                     {
-                      "field": "config.ship_to.address1",
+                      "field": "addresses.ship_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -113595,7 +113595,7 @@
                   "label": "Invoice #"
                 },
                 {
-                  "field": "customer_id",
+                  "field": "customer",
                   "label": "Customer #"
                 }
               ]
@@ -115345,7 +115345,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "addresses.bill_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -115354,15 +115354,15 @@
                   "title": "Ship To",
                   "fields": [
                     {
-                      "field": "config.ship_to.company",
+                      "field": "addresses.ship_to.company",
                       "label": "Company"
                     },
                     {
-                      "field": "config.ship_to.attention",
+                      "field": "addresses.ship_to.attention",
                       "label": "Attn"
                     },
                     {
-                      "field": "config.ship_to.address1",
+                      "field": "addresses.ship_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -115475,7 +115475,7 @@
                   "label": "Order #"
                 },
                 {
-                  "field": "customer_id",
+                  "field": "customer",
                   "label": "Customer #"
                 }
               ]
@@ -116342,15 +116342,15 @@
                   "title": "Ship To",
                   "fields": [
                     {
-                      "field": "config.ship_to.company",
+                      "field": "addresses.ship_to.company",
                       "label": "Company"
                     },
                     {
-                      "field": "config.ship_to.attention",
+                      "field": "addresses.ship_to.attention",
                       "label": "Attn"
                     },
                     {
-                      "field": "config.ship_to.address1",
+                      "field": "addresses.ship_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -116368,7 +116368,7 @@
                       "format": "date"
                     },
                     {
-                      "field": "config.ship_via",
+                      "field": "ship_via",
                       "label": "Ship Via"
                     }
                   ]
@@ -116407,7 +116407,7 @@
                   "label": "Order #"
                 },
                 {
-                  "field": "customer_id",
+                  "field": "customer",
                   "label": "Customer #"
                 }
               ]
@@ -116641,15 +116641,15 @@
                   "title": "Ship To",
                   "fields": [
                     {
-                      "field": "config.ship_to.company",
+                      "field": "addresses.ship_to.company",
                       "label": "Company"
                     },
                     {
-                      "field": "config.ship_to.attention",
+                      "field": "addresses.ship_to.attention",
                       "label": "Attn"
                     },
                     {
-                      "field": "config.ship_to.address1",
+                      "field": "addresses.ship_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -116670,12 +116670,6 @@
                   "field": "item.description",
                   "label": "Description",
                   "width": "35%"
-                },
-                {
-                  "align": "left",
-                  "field": "item.bin",
-                  "label": "Bin",
-                  "width": "15%"
                 },
                 {
                   "align": "right",
@@ -117163,7 +117157,7 @@
                   "title": "Received From",
                   "fields": [
                     {
-                      "field": "attention",
+                      "field": "company.attention",
                       "label": "Attn"
                     },
                     {
@@ -117171,7 +117165,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "company.full_address",
                       "label": "Address"
                     }
                   ]
@@ -117189,11 +117183,11 @@
                       "format": "date"
                     },
                     {
-                      "field": "config.cash_method",
+                      "field": "method",
                       "label": "Method"
                     },
                     {
-                      "field": "config.reference",
+                      "field": "reference_number",
                       "label": "Reference"
                     }
                   ]
@@ -117204,7 +117198,7 @@
               "type": "detail_fields",
               "fields": [
                 {
-                  "field": "totals.total",
+                  "field": "amount",
                   "label": "Amount Received",
                   "format": "currency"
                 }
@@ -117214,7 +117208,7 @@
               "rows": [
                 {
                   "bold": true,
-                  "field": "totals.total",
+                  "field": "amount",
                   "label": "Total Received",
                   "format": "currency"
                 }
@@ -117230,7 +117224,7 @@
                   "label": "Receipt #"
                 },
                 {
-                  "field": "customer_id",
+                  "field": "customer",
                   "label": "Customer #"
                 }
               ]
@@ -117696,7 +117690,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "addresses.bill_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -119066,7 +119060,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "addresses.vendor.full_address",
                       "label": "Address"
                     }
                   ]
@@ -119075,15 +119069,15 @@
                   "title": "Ship To",
                   "fields": [
                     {
-                      "field": "config.ship_to.company",
+                      "field": "addresses.ship_to.company",
                       "label": "Company"
                     },
                     {
-                      "field": "config.ship_to.attention",
+                      "field": "addresses.ship_to.attention",
                       "label": "Attn"
                     },
                     {
-                      "field": "config.ship_to.address1",
+                      "field": "addresses.ship_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -119109,7 +119103,7 @@
                       "label": "Terms"
                     },
                     {
-                      "field": "config.ship_via",
+                      "field": "ship_via",
                       "label": "Ship Via"
                     }
                   ]
@@ -119786,10 +119780,6 @@
                   "field": "dt_created",
                   "label": "Date",
                   "format": "date"
-                },
-                {
-                  "field": "company",
-                  "label": "Requested By"
                 }
               ]
             },
@@ -119833,17 +119823,6 @@
                 }
               ],
               "show_footer_totals": true
-            },
-            {
-              "rows": [
-                {
-                  "bold": true,
-                  "field": "totals.total",
-                  "label": "Estimated Total",
-                  "format": "currency"
-                }
-              ],
-              "type": "totals"
             },
             {
               "type": "signature",
@@ -124376,7 +124355,7 @@
                       "label": "Company"
                     },
                     {
-                      "field": "address_full",
+                      "field": "addresses.bill_to.full_address",
                       "label": "Address"
                     }
                   ]
@@ -124398,24 +124377,15 @@
                       "format": "date"
                     },
                     {
-                      "field": "config.priority",
+                      "field": "priority",
                       "label": "Priority"
                     },
                     {
-                      "field": "config.deadline",
+                      "field": "dt_needed",
                       "label": "Due",
                       "format": "date"
                     }
                   ]
-                }
-              ]
-            },
-            {
-              "type": "detail_fields",
-              "fields": [
-                {
-                  "field": "description",
-                  "label": "Description"
                 }
               ]
             },
@@ -124463,16 +124433,6 @@
             {
               "rows": [
                 {
-                  "field": "totals.materials",
-                  "label": "Materials",
-                  "format": "currency"
-                },
-                {
-                  "field": "totals.labor",
-                  "label": "Labor",
-                  "format": "currency"
-                },
-                {
                   "bold": true,
                   "field": "totals.total",
                   "label": "Total",
@@ -124509,7 +124469,7 @@
                   "label": "WO #"
                 },
                 {
-                  "field": "customer_id",
+                  "field": "customer",
                   "label": "Customer #"
                 }
               ]

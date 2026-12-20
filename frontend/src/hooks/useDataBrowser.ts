@@ -301,6 +301,15 @@ export function periodFilters(filters: Record<string, unknown>, periodField: str
   return out;
 }
 
+/** A registered database view's rows. A refusal (a filter the view cannot apply) is thrown with the
+ *  server's reason: an empty list would say there are no such rows. */
+export async function getViewRows(params: Record<string, string>): Promise<any> {
+  const res = await fetch(`/wcapi/_view/?${new URLSearchParams(params)}`, { credentials: 'include' });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json?.message || json?.error?.details || `the view answered ${res.status}`);
+  return json.data;
+}
+
 /** What is typed under the list's column headers, as the server takes it: one flat parameter per
  *  column. Text matches anywhere in the value; a picked option matches exactly. A leaf of an
  *  envelope (company.name, emails[0].email) is named by its key path. */
@@ -666,12 +675,11 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
           }
         }
 
-        const qs = new URLSearchParams(params).toString();
-        const res = await fetch(`/wcapi/_view/?${qs}`, { credentials: 'include' });
-        const json = await res.json();
+        if (columnFilters?.model === selectedModel) Object.assign(params, columnFilters.params);
+
+        const payload = await getViewRows(params);
         if (modelChangeRef.current !== fetchId) { dbLog('fetchRecords:stale (model changed)'); return; }
 
-        const payload = json?.data || json;
         resultList = toRecList(payload?.results);
         resultTotal = typeof payload?.total === 'number' ? payload.total : resultList.length;
 

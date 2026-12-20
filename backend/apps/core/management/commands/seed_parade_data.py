@@ -54,8 +54,8 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
                         totals[k] = -abs(totals[k])
 
         elif "shipping" in name_lower or "ship" in name_lower:
-            data.setdefault("config", {})["ship_via"] = "FedEx Freight"
-            data["config"]["ship_date"] = 1785801600000
+            data["ship_via"] = "FedEx Freight"
+            data.setdefault("config", {})["ship_date"] = 1785801600000
             data["config"]["tracking_number"] = "7489 3920 4831"
             data["config"]["weight_total"] = "247 lbs"
 
@@ -64,6 +64,9 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
             data["company"] = "Werkzeug GmbH"
             data["address_full"] = "Industriestr. 42\n70173 Stuttgart\nGermany"
             data["phone"] = "+49 711 555 0188"
+            data["addresses"]["bill_to"] = {"company": data["company"], "attention": data["attention"],
+                                            "full_address": data["address_full"]}
+            data["phones"]["bill_to"] = {"number": data["phone"]}
             data["email"] = "mueller@werkzeug-gmbh.de"
             data.setdefault("config", {})["currency"] = "EUR"
             data["config"]["incoterms"] = "FOB Origin"
@@ -82,8 +85,8 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
                 ln.setdefault("quantity", {}).setdefault("weight", 18.5 + i * 3)
 
         elif "bill of lading" in name_lower or "bol" in name_lower:
-            data.setdefault("config", {})["ship_via"] = "Consolidated Freight"
-            data["config"]["bol_number"] = "BOL-2026-9472"
+            data["ship_via"] = "Consolidated Freight"
+            data.setdefault("config", {})["bol_number"] = "BOL-2026-9472"
             data["config"]["freight_class"] = "85"
             data["config"]["pieces"] = 4
             data["config"]["weight_total"] = "247 lbs"
@@ -264,8 +267,8 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
             data["config"]["bank_account"] = "Operating — ****4821"
         elif "disbursement" in name_lower:
             data["ida"] = "DSB-2026-0294"
-            data.setdefault("config", {})["cash_method"] = "ACH"
-            data["config"]["check_number"] = ""
+            data["method"] = "ach"
+            data["reference_number"] = ""
             data["totals"]["total"] = -3200.00  # outbound
         elif "reconciliation" in name_lower:
             data.setdefault("config", {})["bank_statement_date"] = "2026-07-31"
@@ -392,6 +395,8 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
             "company": "Pacific Coast Building Materials",
             "address_full": "2100 Main Street\nAlameda, CA 94501",
             "phone": "(510) 555-0341",
+            "addresses": {"bill_to": {"company": "Pacific Coast Building Materials", "attention": "Tony Reyes",
+                                      "full_address": "2100 Main Street\nAlameda, CA 94501"}},
             "config": {
                 "assigned_to": "Tony Reyes",
                 "due_date": 1786060800000,

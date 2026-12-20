@@ -10,7 +10,8 @@ import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layou
 import JsonEnvelopePanel from '../../components/common/JsonEnvelopePanel';
 import FieldOrderDialog from '../../components/common/FieldOrderDialog';
 import RelatedDialog from '../../components/common/RelatedDialog';
-import ReportsDialog from '../../components/common/ReportsDialog';
+import ReportsDialog, { type ReportRecord } from '../../components/common/ReportsDialog';
+import { selectCompanyInfo } from '../../store/slices/companySlice';
 import MarkdownEditor, { type FieldPath } from '../../components/common/MarkdownEditor';
 import DataGrid from '../../components/common/DataGrid';
 import { getRecords, savesField } from '../../api/wcapi';
@@ -174,6 +175,8 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     }
   }, []);
 
+  const companyInfo = useAppSelector(selectCompanyInfo);
+
   // --- Cmd+P print shortcut ---
   useReportShortcuts({
     model: db.selectedModel,
@@ -182,7 +185,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       if (db.selectedId && db.selectedRecord) {
         try {
           const layout = await fetchPrintLayout(db.selectedModel);
-          await openUniversalPrint(db.selectedRecord, null, layout);
+          await openUniversalPrint(db.selectedRecord, companyInfo, layout);
         } catch (e) {
           console.error('[DataBrowser] Print failed:', e);
           setShowReportsDialog('detail');
@@ -555,6 +558,50 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     const v = db.savedViews.find((sv) => sv.name === viewName);
     if (v) db.loadView(v);
   }, [db.savedViews, db.loadView]);
+
+  // The Reports dialog prints what is checked: one row its document, several the list of them.
+  const checkedRows = db.records.filter((r: any) => db.selectedRowIds.has(numId(r.id) ?? -1));
+
+  /** A report that acts on this list rather than printing it. */
+  const runListAction = async (report: ReportRecord) => {
+    const config = report.config as any || {};
+    if (config.action === 'open_dedup_panel') {
+      setShowReportsDialog(null);
+      setShowDedup(true);
+      // Load dedup records into the list
+      try {
+        const { manageAction } = await import('@/api/wcapi');
+        const res = await manageAction('find_duplicates', {
+          model: db.selectedModel,
+          match_fields: config.match_fields || ['name_first+name_last'],
+          limit: 500,
+        }) as any;
+        const groups = res?.groups || [];
+        const records = groups.flatMap((g: any) =>
+          g.records.map((r: any) => ({ id: r.id, ida: r.ida, ...r.fields }))
+        );
+        db.setRecords(records);
+        db.setTotalRecords(records.length);
+      } catch { /* no-op */ }
+    } else if (config.action === 'normalize_phones') {
+      setShowReportsDialog(null);
+      const { manageAction } = await import('@/api/wcapi');
+      const res = await manageAction('normalize_phones', { default_country: 'US' });
+      alert(JSON.stringify(res, null, 2));
+      db.fetchRecords();
+    } else if (config.action === 'email_quality_scan') {
+      setShowReportsDialog(null);
+      const { manageAction } = await import('@/api/wcapi');
+      const res = await manageAction('email_quality_scan', {});
+      alert(JSON.stringify(res, null, 2));
+      db.fetchRecords();
+    } else if (config.action === 'markdown_template' || (report.output_type || '').toLowerCase() === 'merge') {
+      setShowReportsDialog(null);
+      setMdTemplateContent(config.template || config.template_content || `# ${report.name}\n\n`);
+      setMdTemplateName(report.name || '');
+      setShowMarkdownTemplate(showReportsDialog);
+    }
+  };
 
   return (
     <>
@@ -1183,48 +1230,19 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         open={showReportsDialog !== null}
         model={db.selectedModel}
         context={showReportsDialog || 'list'}
-        selectedId={showReportsDialog === 'detail' ? db.selectedId : null}
+        selectedId={showReportsDialog === 'detail' ? db.selectedId : checkedRows.length === 1 ? numId(checkedRows[0].id) : null}
         theme={t}
         fontSize={baseFontSize}
         onClose={() => setShowReportsDialog(null)}
-        onExecuteReport={async (report) => {
+        listRecords={checkedRows.length > 1 ? checkedRows : db.records}
+        listTotal={checkedRows.length > 1 ? checkedRows.length : db.totalRecords}
+        companyInfo={companyInfo}
+        onExecuteReport={(report) => {
           const config = report.config as any || {};
-          if (config.action === 'open_dedup_panel') {
-            setShowReportsDialog(null);
-            setShowDedup(true);
-            // Load dedup records into the list
-            try {
-              const { manageAction } = await import('@/api/wcapi');
-              const res = await manageAction('find_duplicates', {
-                model: db.selectedModel,
-                match_fields: config.match_fields || ['name_first+name_last'],
-                limit: 500,
-              }) as any;
-              const groups = res?.groups || [];
-              const records = groups.flatMap((g: any) =>
-                g.records.map((r: any) => ({ id: r.id, ida: r.ida, ...r.fields }))
-              );
-              db.setRecords(records);
-              db.setTotalRecords(records.length);
-            } catch { /* no-op */ }
-          } else if (config.action === 'normalize_phones') {
-            setShowReportsDialog(null);
-            const { manageAction } = await import('@/api/wcapi');
-            const res = await manageAction('normalize_phones', { default_country: 'US' });
-            alert(JSON.stringify(res, null, 2));
-            db.fetchRecords();
-          } else if (config.action === 'email_quality_scan') {
-            setShowReportsDialog(null);
-            const { manageAction } = await import('@/api/wcapi');
-            const res = await manageAction('email_quality_scan', {});
-            alert(JSON.stringify(res, null, 2));
-            db.fetchRecords();
-          } else if (config.action === 'markdown_template' || (report.output_type || '').toLowerCase() === 'merge') {
-            setShowReportsDialog(null);
-            setMdTemplateContent(config.template || config.template_content || `# ${report.name}\n\n`);
-            setMdTemplateName(report.name || '');
-            setShowMarkdownTemplate(showReportsDialog);
-          }
+          const own = ['open_dedup_panel', 'normalize_phones', 'email_quality_scan', 'markdown_template'].includes(config.action)
+            || (report.output_type || '').toLowerCase() === 'merge';
+          if (own) void runListAction(report);
+          return own;
         }}
       />
 

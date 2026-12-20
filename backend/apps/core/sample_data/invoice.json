@@ -12,6 +12,20 @@
   "address_full": "420 Main Street\nBurlington, VT 05401",
   "phone": "(802) 555-0173",
   "email": "maria@ridgelinehardware.com",
+  "addresses": {
+    "bill_to": {
+      "company": "Ridgeline Hardware & Supply",
+      "attention": "Maria Santos",
+      "full_address": "420 Main Street\nBurlington, VT 05401"
+    },
+    "ship_to": {
+      "company": "Ridgeline Hardware — Warehouse",
+      "attention": "Receiving Dept",
+      "full_address": "88 Industrial Park Dr\nSouth Burlington, VT 05403"
+    }
+  },
+  "phones": {"bill_to": {"number": "(802) 555-0173"}, "ship_to": {"number": "(802) 555-0199"}},
+  "ship_via": "FedEx Freight",
   "terms": "Net 30",
   "price_level": "Wholesale",
   "conditions_description": "All sales are subject to our standard terms and conditions. Returns accepted within 30 days with original packaging. Freight claims must be filed within 5 business days of delivery.",
@@ -20,13 +34,6 @@
     "shipping": "Fragile items on pallet 2. Use liftgate."
   },
   "config": {
-    "ship_to": {
-      "attention": "Receiving Dept",
-      "company": "Ridgeline Hardware — Warehouse",
-      "address": "88 Industrial Park Dr\nSouth Burlington, VT 05403",
-      "phone": "(802) 555-0199"
-    },
-    "ship_via": "FedEx Freight",
     "ship_date": 1785801600000
   },
   "source": {

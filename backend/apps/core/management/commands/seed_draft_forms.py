@@ -36,12 +36,12 @@ def bill_ship():
         {"title": "Bill To", "fields": [
             {"field": "company", "label": "Company"},
             {"field": "attention", "label": "Attn"},
-            {"field": "address_full", "label": "Address"},
+            {"field": "addresses.bill_to.full_address", "label": "Address"},
         ]},
         {"title": "Ship To", "fields": [
-            {"field": "config.ship_to.company", "label": "Company"},
-            {"field": "config.ship_to.attention", "label": "Attn"},
-            {"field": "config.ship_to.address", "label": "Address"},
+            {"field": "addresses.ship_to.company", "label": "Company"},
+            {"field": "addresses.ship_to.attention", "label": "Attn"},
+            {"field": "addresses.ship_to.full_address", "label": "Address"},
         ]},
     ]}
 
@@ -51,8 +51,8 @@ def sold_to():
         {"title": "To", "fields": [
             {"field": "company", "label": "Company"},
             {"field": "attention", "label": "Attn"},
-            {"field": "address_full", "label": "Address"},
-            {"field": "phone", "label": "Phone"},
+            {"field": "addresses.bill_to.full_address", "label": "Address"},
+            {"field": "phones.bill_to.number", "label": "Phone"},
         ]},
     ]}
 
@@ -78,8 +78,20 @@ def totals(kind="full"):
     return {"type": "totals", "rows": rows}
 
 
+def cash_rows():
+    """One row a cash record: cash has no lines."""
+    return {"type": "data_table", "grand_totals": True, "columns": [
+        {"field": "ida", "label": "Entry #", "align": "left", "width": "14%"},
+        {"field": "dt_created", "label": "Date", "align": "left", "width": "14%", "format": "date"},
+        {"field": "company", "label": "Company", "align": "left", "width": "32%"},
+        {"field": "method", "label": "Method", "align": "left", "width": "12%"},
+        {"field": "reference_number", "label": "Reference", "align": "left", "width": "14%"},
+        {"field": "amount", "label": "Amount", "format": "currency", "align": "right"},
+    ]}
+
+
 def conditions():
-    return {"type": "conditions", "field": "conditions_description", "label": "Terms and Conditions"}
+    return {"type": "conditions", "source": "conditions_description", "label": "Terms and Conditions"}
 
 
 def signature(*labels):
@@ -99,29 +111,28 @@ DRAFTS = {
         company_header(address=False, contact=False),
         meta_row(("ida", "Order #"), ("company", "Customer"),
                  ("dt_created", "Date", {"format": "date"}),
-                 ("config.ship_via", "Ship Via")),
+                 ("ship_via", "Ship Via")),
         {"type": "address_blocks", "columns": [
             {"title": "Pull For", "fields": [
-                {"field": "config.ship_to.company", "label": "Company"},
-                {"field": "config.ship_to.address", "label": "Address"},
-                {"field": "config.ship_date", "label": "Needed", "format": "date"},
+                {"field": "addresses.ship_to.company", "label": "Company"},
+                {"field": "addresses.ship_to.full_address", "label": "Address"},
+                {"field": "dt_needed", "label": "Needed", "format": "date"},
             ]},
         ]},
         {"type": "line_items", "show_footer_totals": False, "columns": [
             {"field": "item.ida_item", "label": "Item #", "align": "left", "width": "20%"},
             {"field": "item.description", "label": "Description", "align": "left", "width": "40%"},
-            {"field": "item.uom", "label": "Unit", "align": "left", "width": "10%"},
+            {"field": "item.unit_measure", "label": "Unit", "align": "left", "width": "10%"},
             {"field": "quantity.active", "label": "Requested", "align": "right", "format": "number"},
-            {"field": "item.bin", "label": "Bin", "align": "left", "width": "12%"},
         ]},
-        {"type": "comments", "source": "comments.shipping", "label": "Handling"},
+        {"type": "comments", "source": "addresses.ship_to.instructions", "label": "Handling"},
         signature("Pulled by", "Checked by"),
         footer(("ida", "Order #")),
     ]),
     "483": ("order", "Proforma Invoice", [
         company_header(),
         meta_row(("ida", "Proforma #"), ("dt_created", "Date", {"format": "date"}),
-                 ("terms", "Terms"), ("config.ship_via", "Ship Via")),
+                 ("terms", "Terms"), ("ship_via", "Ship Via")),
         bill_ship(),
         priced_lines(),
         totals(),
@@ -153,11 +164,10 @@ DRAFTS = {
     "490": ("quote", "Quote / Quote", [
         company_header(),
         meta_row(("ida", "Quote #"), ("dt_created", "Date", {"format": "date"}),
-                 ("config.valid_until", "Valid Until", {"format": "date"}),
-                 ("config.salesperson", "Prepared By")),
+                 ("dt_due", "Valid Until", {"format": "date"}),
+                 ("attention_rep", "Prepared By")),
         sold_to(),
         {"type": "detail_fields", "fields": [
-            {"field": "config.project_name", "label": "Project"},
             {"field": "price_level", "label": "Price level"},
         ]},
         priced_lines(),
@@ -170,7 +180,7 @@ DRAFTS = {
     "491": ("quote", "Estimate", [
         company_header(contact=False),
         meta_row(("ida", "Estimate #"), ("dt_created", "Date", {"format": "date"}),
-                 ("config.valid_until", "Valid Until", {"format": "date"})),
+                 ("dt_due", "Valid Until", {"format": "date"})),
         sold_to(),
         priced_lines(),
         totals(kind="short"),
@@ -180,11 +190,10 @@ DRAFTS = {
     "492": ("quote", "Bid Document", [
         company_header(),
         meta_row(("ida", "Bid #"), ("dt_created", "Date", {"format": "date"}),
-                 ("config.project_name", "Project"),
-                 ("config.valid_until", "Bid Valid Until", {"format": "date"})),
+                 ("dt_due", "Bid Valid Until", {"format": "date"})),
         sold_to(),
         {"type": "detail_fields", "fields": [
-            {"field": "config.salesperson", "label": "Bid prepared by"},
+            {"field": "attention_rep", "label": "Bid prepared by"},
             {"field": "terms", "label": "Payment terms"},
         ]},
         priced_lines(),
@@ -200,12 +209,9 @@ DRAFTS = {
         meta_row(("ida", "Work Order #"), ("dt_created", "Date", {"format": "date"}),
                  ("company", "Customer"), ("status", "Status")),
         sold_to(),
-        {"type": "detail_fields", "fields": [
-            {"field": "description", "label": "Work performed"},
-        ]},
         {"type": "line_items", "show_footer_totals": False, "columns": [
             {"field": "item.ida_item", "label": "Part / Task", "align": "left", "width": "20%"},
-            {"field": "item.category", "label": "Type", "align": "left", "width": "16%"},
+            {"field": "line_type", "label": "Type", "align": "left", "width": "16%"},
             {"field": "item.description", "label": "Description", "align": "left", "width": "44%"},
             {"field": "quantity.staged", "label": "Qty / Hrs", "align": "right", "format": "number"},
         ]},
@@ -217,68 +223,44 @@ DRAFTS = {
         company_header(contact=False),
         meta_row(("ida", "Work Order #"), ("company", "Customer"),
                  ("dt_created", "Date", {"format": "date"})),
-        {"type": "data_table", "grand_totals": True, "columns": [
+        {"type": "line_items", "show_footer_totals": True, "columns": [
             {"field": "item.ida_item", "label": "Item", "align": "left", "width": "20%"},
             {"field": "item.description", "label": "Description", "align": "left", "width": "44%"},
             {"field": "quantity.staged", "label": "Qty / Hrs", "align": "right", "format": "number"},
             {"field": "cost.unit", "label": "Rate", "align": "right", "format": "currency"},
             {"field": "totals.cost", "label": "Amount", "align": "right", "format": "currency"},
         ]},
-        {"type": "detail_fields", "fields": [
-            {"field": "description", "label": "Scope"},
-        ]},
         footer(("ida", "Work Order #")),
     ]),
 
     # ---- cash ----
-    "524": ("cash", "Cash Journal", [
-        company_header(address=False),
-        meta_row(("ida", "Entry #"), ("dt_created", "Date", {"format": "date"}),
-                 ("status", "Status")),
-        {"type": "data_table", "grand_totals": True, "columns": [
-            {"field": "item.ida_item", "label": "Account", "align": "left", "width": "22%"},
-            {"field": "item.description", "label": "Description", "align": "left", "width": "46%"},
-            {"field": "totals.amount", "label": "Amount", "align": "right", "format": "currency"},
-        ]},
-        totals(kind="short"),
-        footer(("ida", "Entry #")),
-    ]),
+    "524": ("cash", "Cash Journal", [company_header(address=False), cash_rows()]),
     "525": ("cash", "Disbursement Report", [
         company_header(address=False),
-        meta_row(("ida", "Reference"), ("dt_created", "Date", {"format": "date"}),
-                 ("company", "Paid To")),
-        {"type": "data_table", "grand_totals": True, "columns": [
-            {"field": "item.ida_item", "label": "Account", "align": "left", "width": "22%"},
-            {"field": "item.description", "label": "Description", "align": "left", "width": "46%"},
-            {"field": "totals.amount", "label": "Amount", "align": "right", "format": "currency"},
-        ]},
+        cash_rows(),
         {"type": "comments", "source": "comments.public", "label": "Note"},
-        footer(("ida", "Reference")),
     ]),
 
     # ---- item ----
     "506": ("item", "Product Spec Sheet", [
         company_header(),
-        meta_row(("ida_item", "Item #"), ("uom", "Unit"), ("status", "Status")),
+        meta_row(("ida", "Item #"), ("uom", "Unit"), ("status", "Status")),
         {"type": "detail_fields", "fields": [
             {"field": "description", "label": "Description"},
-            {"field": "long_description", "label": "Detail"},
-            {"field": "sell.price", "label": "List price", "format": "currency"},
-            {"field": "config.weight", "label": "Weight"},
-            {"field": "config.dimensions", "label": "Dimensions"},
+            {"field": "price.retail", "label": "List price", "format": "currency"},
         ]},
-        footer(("ida_item", "Item #")),
+        footer(("ida", "Item #")),
     ]),
     "507": ("item", "Price List", [
         company_header(contact=False),
         meta_row(("dt_created", "As of", {"format": "date"})),
         {"type": "detail_fields", "fields": [
-            {"field": "ida_item", "label": "Item #"},
+            {"field": "ida", "label": "Item #"},
             {"field": "description", "label": "Description"},
             {"field": "uom", "label": "Unit"},
-            {"field": "sell.price", "label": "Price", "format": "currency"},
+            {"field": "price.retail", "label": "Price", "format": "currency"},
         ]},
-        footer(("ida_item", "Item #")),
+        footer(("ida", "Item #")),
     ]),
 }
 

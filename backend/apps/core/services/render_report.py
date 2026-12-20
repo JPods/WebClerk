@@ -1261,6 +1261,8 @@ def _normalize_sample_data(raw: Dict) -> Dict:
         item_number, item_name, qty, unit_price, amount, etc.
     """
     data = dict(raw)
+    if isinstance(data.get("company"), dict):      # the loader's flat record has the name
+        data["company"] = data["company"].get("name", "")
 
     # Extract contact_name from refs if present
     refs = data.get("refs", {})

@@ -96,7 +96,7 @@ const PrimaryContactCard: React.FC<Props> = ({ model, org, anchor, onOpenContact
     try {
       // The version the card loaded: a stale one is refused (412), like any save.
       const res = await apiClient.post(`/wcapi/${model}/${org.id}/from_contact/`, { contact_id: id, version: org.version, ...what });
-      const out = res.data?.data ?? res.data ?? {};
+      const out = res.data.data.result;
       const said = [...(out.set || []).map((r: string) => `${PARTY_LABEL[r] || r} set`),
                     ...(out.filled?.length ? [`filled ${out.filled.join(', ')}`] : what.fill ? ['nothing was missing'] : [])];
       dispatch(showToast({ message: `${model} takes contact #${id}: ${said.join('; ')}`, type: 'success' }));

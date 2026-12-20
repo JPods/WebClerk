@@ -14,6 +14,9 @@ ALLOWED_LOOKUPS = frozenset({
     'in', 'range', 'isnull', 'ne',
 })
 
+#: Lookups that compare text
+TEXT_LOOKUPS = frozenset({'iexact', 'contains', 'icontains', 'startswith', 'endswith'})
+
 # Operators that require negation via Q objects (not direct filter kwargs)
 NEGATED_LOOKUPS = frozenset({'ne', 'not_contains'})
 

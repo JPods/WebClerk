@@ -59,10 +59,9 @@ PACKING_SLIP_TEMPLATE = """\
 
 **Ship To:**
 
-{{config.ship_to.company}}
-{{config.ship_to.attention}}
-{{config.ship_to.address1}}
-{{config.ship_to.city_state_zip}}
+{{addresses.ship_to.company}}
+{{addresses.ship_to.attention}}
+{{addresses.ship_to.full_address}}
 
 ---
 

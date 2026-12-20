@@ -3,14 +3,44 @@
  * per model, so Cmd+P works for any transaction model.
  */
 import { useMemo } from 'react';
-import type { PrintLayout } from '@/components/print/printLayoutTypes';
+import { partyColumns, type PrintLayout, type PrintLayoutSection } from '@/components/print/printLayoutTypes';
 
 // Cache layouts by model name to avoid re-fetching
 
 /** Generate a sensible default print layout for a transaction model */
 function defaultPrintLayout(model: string): PrintLayout {
   const isSell = ['order', 'invoice', 'quote'].includes(model);
+  const isDocument = isSell || ['workorder', 'purchase', 'receipt'].includes(model);
   const title = model.charAt(0).toUpperCase() + model.slice(1).replace(/_/g, ' ');
+
+  // What the record keeps its money in: a document its lines and totals, cash one amount, others none.
+  const lines: PrintLayoutSection = {
+    type: 'line_items',
+    columns: [
+      { field: 'item.ida_item', label: 'Item', align: 'left' },
+      { field: 'item.description', label: 'Description', align: 'left', width: '40%' },
+      { field: 'quantity.active', label: 'Qty', align: 'right' },
+      { field: isSell ? 'price.unit' : 'cost.unit', label: isSell ? 'Unit Price' : 'Unit Cost', align: 'right', format: 'currency' },
+      { field: 'totals.amount', label: 'amount', align: 'right', format: 'currency' },
+    ],
+    show_footer_totals: true,
+  };
+  const figures: PrintLayoutSection[] = isDocument ? [
+    lines,
+    {
+      type: 'totals',
+      rows: [
+        { field: 'totals.amount', label: 'Subtotal', format: 'currency' },
+        { field: 'totals.tax', label: 'Tax', format: 'currency' },
+        { field: 'totals.shipping', label: 'Shipping', format: 'currency' },
+        { field: 'totals.total', label: 'Total', format: 'currency', style: 'bold' },
+      ],
+      left_text: 'Thank you for your business.',
+    },
+    { type: 'conditions', source: 'conditions_description' },
+  ] : model === 'cash' ? [
+    { type: 'totals', rows: [{ field: 'amount', label: 'Amount', format: 'currency', bold: true }] },
+  ] : model === 'requisition' ? [lines] : [];
 
   return {
     model,
@@ -23,62 +53,27 @@ function defaultPrintLayout(model: string): PrintLayout {
       {
         type: 'address_blocks',
         columns: [
-          {
-            title: 'Bill To',
-            fields: [
-              { field: 'attention', label: 'Attn' },
-              { field: 'company', label: 'Company' },
-              { field: 'address_full', label: 'Address' },
-            ],
-          },
-          {
-            title: 'Ship To',
-            fields: [
-              { field: 'config.ship_to.company', label: 'Company' },
-              { field: 'config.ship_to.attention', label: 'Attn' },
-              { field: 'config.ship_to.address1', label: 'Address' },
-            ],
-          },
+          ...partyColumns(model),
           {
             title: title + ' Info',
             fields: [
               { field: 'ida', label: `${title} #` },
               { field: 'status', label: 'Status' },
               { field: 'dt_created', label: 'Date', format: 'date' },
-              { field: 'terms', label: 'Terms' },
-              { field: 'price_level', label: 'Price Level' },
+              ...(isDocument ? [{ field: 'terms', label: 'Terms' }, { field: 'price_level', label: 'Price Level' }] : []),
+              ...(model === 'cash' ? [{ field: 'method', label: 'Method' }, { field: 'reference_number', label: 'Reference' }] : []),
             ],
           },
         ],
       },
       { type: 'comments', source: 'comments.public', label: 'Comments' },
-      {
-        type: 'line_items',
-        columns: [
-          { field: 'item.ida_item', label: 'Item', align: 'left' },
-          { field: 'item.description', label: 'Description', align: 'left', width: '40%' },
-          { field: 'quantity.active', label: 'Qty', align: 'right' },
-          { field: isSell ? 'price.unit' : 'cost.unit', label: isSell ? 'Unit Price' : 'Unit Cost', align: 'right', format: 'currency' },
-          { field: 'totals.amount', label: 'amount', align: 'right', format: 'currency' },
-        ],
-        show_footer_totals: true,
-      },
-      {
-        type: 'totals',
-        rows: [
-          { field: 'totals.amount', label: 'Subtotal', format: 'currency' },
-          { field: 'totals.tax', label: 'Tax', format: 'currency' },
-          { field: 'totals.shipping', label: 'Shipping', format: 'currency' },
-          { field: 'totals.total', label: 'Total', format: 'currency', style: 'bold' },
-        ],
-        left_text: 'Thank you for your business.',
-      },
-      { type: 'conditions', source: 'conditions_description' },
+      ...figures,
       {
         type: 'footer',
         fields: [
           { field: 'ida', label: `${title} #` },
-          { field: 'customer_id', label: 'Customer #' },
+          ...(isSell || ['workorder', 'cash'].includes(model) ? [{ field: 'customer', label: 'Customer #' }] : []),
+          ...(['purchase', 'receipt'].includes(model) ? [{ field: 'vendor', label: 'Vendor #' }] : []),
         ],
       },
     ],

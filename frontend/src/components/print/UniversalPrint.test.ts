@@ -60,6 +60,35 @@ describe('every print form we ship prints with content', () => {
     const html = generatePrintHtml(doc({ lines: [line], rows: [doc()] }), us, form);
     expect(html).not.toContain('[object Object]');
   });
+  // Each party block as the server fills it: the street must reach the paper.
+  const party = (role: string) => ({ company: `${role} co`, attention: `${role} person`, full_address: `${role} street` });
+  const parties: Record<string, string[]> = { quote: ['bill_to', 'ship_to'], order: ['bill_to', 'ship_to'],
+    invoice: ['bill_to', 'ship_to'], workorder: ['bill_to', 'ship_to'], purchase: ['vendor', 'bill_to', 'ship_to'] };
+  const filled = (model: string) => ({ ...doc({ lines: [line] }),
+    addresses: Object.fromEntries((parties[model] || []).map((r) => [r, party(r)])),
+    ...(model === 'cash' ? { company: { name: 'Beacon', full_address: 'payer street' } } : {}) });
+  const withAddress = found.flatMap((f) => (f.form.sections as any[]).filter((s) => s.type === 'address_blocks')
+    .flatMap((s) => s.columns).filter((c: any) => (c.fields || []).some((x: any) => x.label === 'Address'))
+    .map((c: any) => [f.model, f.name, c.title, f.form, c] as const))
+    .filter(([model]) => parties[model] || model === 'cash');
+  it.each(withAddress)('%s: %s: %s has its address', (model, _name, _title, form, column) => {
+    const html = generatePrintHtml(filled(model), us, { ...form, sections: [{ type: 'address_blocks', columns: [column] }] });
+    expect(html).toMatch(/Address<\/span><span>\w+ street/);
+  });
+  it.each([...Object.keys(parties), 'cash'])('the default form of %s prints its addresses', async (model) => {
+    const html = generatePrintHtml(filled(model), us, await fetchPrintLayout(model));
+    for (const street of model === 'cash' ? ['payer street'] : [model === 'purchase' ? 'vendor street' : 'bill_to street', 'ship_to street']) {
+      expect(html).toContain(street);
+    }
+  });
+  it('cash prints its amount, method and reference, by the receipt and by default', async () => {
+    const cash = { ...filled('cash'), amount: 96.7, method: 'check', reference_number: '6060', customer: 5613 };
+    const receipt = found.find((f) => f.name === 'Cash Receipt')!.form;
+    for (const form of [receipt, await fetchPrintLayout('cash')]) {
+      const html = generatePrintHtml(cash, us, form);
+      for (const said of ['96.70', 'check', '6060', 'payer street', '5613']) expect(html).toContain(said);
+    }
+  });
   it('a weight prints its value and unit; a signature block with only a label is a line to sign', () => {
     const form: any = { model: 'order', sections: [
       { type: 'line_items', columns: [{ field: 'physical.weight', label: 'Weight', format: 'number' }] },
