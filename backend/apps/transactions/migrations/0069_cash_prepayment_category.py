@@ -17,8 +17,8 @@ def forward(apps, schema_editor):
     for setting in Setting.objects.filter(purpose='wc:model', parent_model='cash'):
         lists = (setting.config or {}).get('selectlists') or {}
         offered = lists.get('category') or []
-        if not offered or OPTION['value'] in map(_value, offered):
-            continue                                # an empty list takes any word
+        if not isinstance(offered, list) or not offered or OPTION['value'] in map(_value, offered):
+            continue                                # 0070 fills an empty list and the older {gl_map: ..}
         at = [_value(o) for o in offered].index('deposit') + 1 if 'deposit' in map(_value, offered) else len(offered)
         config = {**setting.config, 'selectlists': {**lists, 'category': [*offered[:at], OPTION, *offered[at:]]}}
         Setting.objects.filter(pk=setting.pk).update(config=config)
@@ -29,7 +29,7 @@ def back(apps, schema_editor):
     Setting = apps.get_model('core', 'Setting')
     for setting in Setting.objects.filter(purpose='wc:model', parent_model='cash'):
         lists = (setting.config or {}).get('selectlists') or {}
-        if lists.get('category'):
+        if isinstance(lists.get('category'), list):
             config = {**setting.config, 'selectlists': {
                 **lists, 'category': [o for o in lists['category'] if _value(o) != OPTION['value']]}}
             Setting.objects.filter(pk=setting.pk).update(config=config)

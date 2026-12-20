@@ -61,6 +61,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
 }) => {
   const dispatch = useDispatch();
   const [available, setAvailable] = useState<any[]>([]);
+  const [unread, setUnread] = useState('');       // why the payments already made could not be read
   // A write-off settles a receivable (AR); the AP side has no write-off yet (Fable: a receipt's
   // would post a disbursement that never happened).
   const canWriteOff = model === 'invoice' && balance >= 0;
@@ -79,8 +80,14 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
     // Cash paid out is stored negative, so what is left of a payment is too.
     const ask = model === 'invoice' && customerId ? { customer_id: customerId, ...(isCredit ? { available__lt: 0 } : { available__gt: 0 }) }
       : model === 'receipt' && vendorId ? { vendor_id: vendorId, available__lt: 0 } : null;
-    if (!ask) { setAvailable([]); return; }
-    setAvailable((await everyRecord('cash', ask)).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
+    setAvailable([]);
+    setUnread('');
+    if (!ask) return;
+    try {
+      setAvailable((await everyRecord('cash', ask)).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
+    } catch (e: any) {
+      setUnread(e?.message || 'the server did not answer');
+    }
   }, [model, customerId, vendorId, isCredit]);
 
   useEffect(() => { if (isOpen) loadAvailable(); }, [isOpen, loadAvailable]);
@@ -172,6 +179,11 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
               onCancel={() => setCharging(false)}
             />
           )}
+        </div>
+      )}
+      {unread && (
+        <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+          Could not read the payments already made, so none are listed: {unread}
         </div>
       )}
       {available.length > 0 && (

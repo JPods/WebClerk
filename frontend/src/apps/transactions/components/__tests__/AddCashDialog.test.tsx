@@ -144,4 +144,10 @@ describe('A credit memo (Bill, 2026-12-20)', () => {
     await waitFor(() => expect(screen.getAllByText('Apply')).toHaveLength(1002));
     expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ offset: 1000 }));
   }, 20000);
+
+  it('says so when the payments already made cannot be read', async () => {
+    vi.mocked(getRecords).mockRejectedValueOnce(new Error('Server error 500'));
+    render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={-50} customerId={9} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('none are listed: Server error 500');
+  });
 });

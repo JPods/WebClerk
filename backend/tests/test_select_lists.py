@@ -95,3 +95,22 @@ def test_a_stored_value_is_left_alone_and_empty_is_free(action_lists):
     save_record(Actor.system(), {'id': old.pk, 'status': 'open'}, model_key='action')
     assert 'legacy' not in select_lists.lists('action')['kanban_column']
     save_record(Actor.system(), {'action': {'en': 'no purpose'}, 'purpose': ''}, model_key='action')
+
+
+def test_an_edited_list_keeps_what_else_its_entries_say(action_lists, django_user_model):
+    """Renaming one cash category dropped every `expense: false` and `gl_account`: the next refund
+    posted as an expense (2026-12-20)."""
+    staff = Actor(user=_person(django_user_model, staff=True), kind='user')
+    Setting.objects.filter(purpose='wc:model', parent_model='cash').delete()
+    make_setting(purpose='wc:model', parent_model='cash', name='cash', config={'selectlists': {'category': [
+        {'value': 'standard', 'label': 'Standard', 'expense': False},
+        {'value': 'refund', 'label': 'Refund', 'expense': False},
+        {'value': 'travel', 'label': 'Travel', 'gl_account': '6100-travel'}, 'plain', {'value': 7, 'label': 'Seven', 'x': 1}]}})
+    after = select_lists.replace_list('cash', 'category', [          # what the screen sends: value and label
+        {'value': 'travel', 'label': 'Trips'}, {'value': 'refund', 'label': 'Refund'}, {'value': 'plain', 'label': 'Plain'},
+        {'value': '7', 'label': 'Seven'}, {'value': 'meals', 'label': 'Meals'}], actor=staff)
+    assert after == [{'value': 'travel', 'label': 'Trips', 'gl_account': '6100-travel'},
+                     {'value': 'refund', 'label': 'Refund', 'expense': False}, {'value': 'plain', 'label': 'Plain'},
+                     {'value': 7, 'label': 'Seven', 'x': 1}, {'value': 'meals', 'label': 'Meals'}]
+    stored = Setting.objects.get(purpose='wc:model', parent_model='cash').config['selectlists']['category']
+    assert stored == after

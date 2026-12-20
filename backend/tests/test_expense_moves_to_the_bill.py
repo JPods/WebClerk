@@ -254,6 +254,23 @@ def test_receipts_on_different_payable_accounts_each_get_their_amount(vendor, ap
     assert _owed(vendor, bill, sting) == {None: 0, ap: -50.0}.get(rest, 20.0)
 
 
+def test_a_prepayment_posted_first_then_applied_to_a_small_sting(vendor, ap):
+    """Its own payable account is credited by the receipt, so the amount moves there from accounts payable."""
+    small = role_account('small_stings_payable')
+    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-100.00'), method='check', status='complete',
+                               category='prepayment')
+    journalize_cash(cash.pk)
+    assert _gl(cash)[ap] == 100.0 and _owed(vendor) == -100.0
+    sting = _receipt(vendor, 20.0)
+    Receipt.objects.filter(pk=sting.pk).update(source_type='small-sting')
+    journalize_receipt(sting.pk)
+    pending = apply_cash_to_receipt(cash.pk, sting.pk, 20)['pending_id']
+    assert (_gl(cash)[ap], _gl(cash)[small], _owed(vendor, sting)) == (80.0, 20.0, -80.0)
+    assert small not in _gl(cash, sting)
+    unapply_cash_application(pending, 'not this one')
+    assert _gl(cash)[ap] == 100.0 and small not in _gl(cash) and _owed(vendor, sting) == -80.0
+
+
 def test_every_way_in(vendor, ap):
     client = make_authenticated_client()
     ways = [lambda c, r: client.post(f'/wcapi/receipt/{r.pk}/apply_balance/', {'cash_id': c.pk, 'amount': 100}, format='json'),

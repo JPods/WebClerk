@@ -253,15 +253,12 @@ def _get_org_gl_override(org_id: int, key: str) -> Optional[str]:
 def _category_entry(category: str) -> dict:
     """What the cash category list says of a category: its entry in the cash model definition Setting
     (selectlists.category), [{label, value}]. An entry may name its GL account, {.., gl_account}, and say it
-    is no expense, {.., expense: false}. The older {gl_map: {category: account}} shape is read too. (A list
-    here raised on .get, so any cash paid out with a category could not be journalized: found 2026-12-01.)"""
+    is no expense, {.., expense: false}. (transactions 0070 turned the older {gl_map: ..} into this list.)"""
     if not category:
         return {}
     Setting = dj_apps.get_model('core', 'Setting')
     setting = Setting.objects.filter(purpose='wc:model', parent_model='cash').first()
     listed = (setting.config or {}).get('selectlists', {}).get('category') if setting else None
-    if isinstance(listed, dict):
-        return {'gl_account': (listed.get('gl_map') or {}).get(category)}
     return next((e for e in listed or [] if isinstance(e, dict) and e.get('value') == category), {})
 
 

@@ -137,7 +137,8 @@ def add_value(name: str, field: str, value, *, actor=None, label: Optional[str] 
 
 
 def replace_list(name: str, field: str, options: list, *, actor) -> list:
-    """Rename, remove or reorder: the field's list becomes `options` ([{value, label}])."""
+    """Rename, remove or reorder: the field's list becomes `options` ([{value, label}]). What else a
+    stored entry says (a cash category's gl_account, expense: false) stays with its value."""
     from apps.core.services.door import Refused
     if owned_by_campaigns(name, field):
         raise Refused(400, 'list_is_campaigns',
@@ -145,5 +146,8 @@ def replace_list(name: str, field: str, options: list, *, actor) -> list:
                       'campaign on the campaign list.', {'model_name': _key(name), 'field': field})
     if not isinstance(options, list) or not all(isinstance(o, dict) and 'value' in o for o in options):
         raise Refused(400, 'list_invalid', 'A list is [{"value": …, "label": …}, …].', options)
-    return _write(name, field, lambda _old: [{'value': o['value'], 'label': o.get('label') or str(o['value'])}
-                                             for o in options], actor)
+    def replace(stored):
+        kept = {str(o.get('value')): o for o in stored if isinstance(o, dict)}
+        return [{'value': o['value'], **(old := kept.get(str(o['value']), {})),
+                 'label': o.get('label') or old.get('label') or str(o['value'])} for o in options]
+    return _write(name, field, replace, actor)

@@ -249,8 +249,6 @@ def test_money_back_on_an_invoice_reopens_it(customer, ar):
 
 def test_the_category_list_says_what_is_no_expense(customer, ar):
     """The mark is on the list in its Setting (transactions 0070); the company can put it on its own."""
-    import importlib
-    from django.apps import apps
     setting = Setting.objects.get(purpose='wc:model', parent_model='cash')
     before = setting.config
     marked = {e['value']: e.get('expense') for e in before['selectlists']['category']}
@@ -262,12 +260,66 @@ def test_the_category_list_says_what_is_no_expense(customer, ar):
     journalize_cash(travel.pk), journalize_cash(goodwill.pk)
     assert ar not in _gl(travel) and _gl(goodwill)[ar] == 50.0 and _owed(customer) == 50.0
 
-    step = importlib.import_module('apps.transactions.migrations.0070_cash_categories_that_are_no_expense')
-    step._set(apps, step._unmark)
-    Setting.objects.filter(pk=setting.pk).update(config={**before, 'selectlists': {**before['selectlists'], 'category': [
-        'standard', {'label': 'Refund', 'value': 'refund'}, {'label': 'Travel', 'value': 'Travel'}]}})
-    step._set(apps, step._mark)
+
+SIX = [{'label': label, 'value': value, 'expense': False} for label, value in (
+    ('Standard', 'standard'), ('Deposit', 'deposit'), ('Prepayment', 'prepayment'), ('Refund', 'refund'),
+    ('Credit Memo', 'credit-memo'), ('Write-off', 'write-off'))]
+
+
+def _migrated(category):
+    """The category list after 0069 and 0070, as an installed copy holds it before them."""
+    import importlib
+    from django.apps import apps
+    setting = Setting.objects.get(purpose='wc:model', parent_model='cash')
+    lists = {} if category is None else {'category': category}
+    Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'selectlists': lists})
+    for name in ('0069_cash_prepayment_category', '0070_cash_categories_that_are_no_expense'):
+        importlib.import_module(f'apps.transactions.migrations.{name}').forward(apps, None)
     setting.refresh_from_db()
-    assert setting.config['selectlists']['category'] == [
-        {'label': 'standard', 'value': 'standard', 'expense': False}, {'label': 'Refund', 'value': 'refund', 'expense': False},
-        {'label': 'Travel', 'value': 'Travel'}]
+    return setting.config['selectlists']['category']
+
+
+@pytest.mark.parametrize('before', [None, [], {}])
+def test_0070_fills_an_empty_category_list(customer, ar, before):
+    Cash.objects.create(customer_id=customer.pk, amount=Decimal('-5.00'), category='Travel')
+    assert _migrated(before) == [*SIX, {'label': 'Travel', 'value': 'Travel'}]
+    cash = _refund(customer, category='refund')
+    journalize_cash(cash.pk)
+    assert _gl(cash)[ar] == 50.0
+
+
+def test_0070_turns_the_older_account_map_into_the_list(customer, ar, bank):
+    assert _migrated({'gl_map': {'Travel': '6950-general_admin', 'refund': '4910-sales_returns', 'Meals': ''}}) == [
+        *SIX[:3], {**SIX[3], 'gl_account': '4910-sales_returns'}, *SIX[4:],
+        {'label': 'Meals', 'value': 'Meals'},           # jsonb keeps the shorter key first
+        {'label': 'Travel', 'value': 'Travel', 'gl_account': '6950-general_admin'}]
+    cash = _refund(customer, category='refund')
+    journalize_cash(cash.pk)
+    assert _gl(cash)[ar] == 50.0
+
+
+def test_0070_marks_a_list_and_adds_a_word_its_cash_uses(customer):
+    """A list that says already, or in plain words, is kept; what its cash uses and it lacks is added."""
+    Cash.objects.create(customer_id=customer.pk, amount=Decimal('-5.00'), category='deposit')
+    before = ['standard', {'label': 'Money back', 'value': 'refund'}, {'label': 'Travel', 'value': 'Travel'},
+              {'label': 'Write-off', 'value': 'write-off', 'expense': True}, SIX[2]]
+    after = [{'label': 'standard', 'value': 'standard', 'expense': False}, {'label': 'Money back', 'value': 'refund', 'expense': False},
+             *before[2:], SIX[1]]
+    assert _migrated(before) == after and _migrated(after) == after
+
+
+@pytest.mark.parametrize('before', ['refund', {'refund': '4910'}, {'gl_map': ['refund']}, [{'label': 'Refund'}], [7]])
+def test_0070_stops_on_a_shape_it_does_not_know(before):
+    with pytest.raises(ValueError, match='cash category list in Setting .* Nothing was changed'):
+        _migrated(before)
+
+
+def test_0070_stops_when_cash_has_no_definition(customer):
+    import importlib
+    from django.apps import apps
+    step = importlib.import_module('apps.transactions.migrations.0070_cash_categories_that_are_no_expense')
+    Setting.objects.filter(purpose='wc:model', parent_model='cash').delete()
+    step.forward(apps, None)                                          # a new installation has no cash yet
+    _refund(customer, category='refund')
+    with pytest.raises(ValueError, match='no model definition'):
+        step.forward(apps, None)
