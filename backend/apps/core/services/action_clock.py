@@ -147,16 +147,17 @@ def clock_in(ctx) -> Dict[str, Any]:
         names = ', '.join(f'"{r["action"]}"' for r in others)
         raise Refused(409, 'clock_running', f'You are timing {names}. Stop it, or keep both running?',
                       {'running': others})
-    now = now_ms()
+    now, stopped = now_ms(), []
     if choice == 'stop':
         for row in others:
             other = Action.objects.select_for_update().get(pk=row['action_id'])
             entries = entries_of(other)
             _close(other, next(s for s in entries if s.get('id') == row['id']), now)
-            _write(other, entries)
+            stopped.append({'action_id': other.pk, 'times': _write(other, entries)})
     span = {'id': uuid.uuid4().hex, 'who': me, 'dt_in': now, 'dt_out': None, 'elapsed_ms': None,
             'percent_active': 100, 'reason': str(data.get('reason') or ''), 'notes': '', 'tags': [], 'issue': None}
-    return _answer(ctx, entries_of(ctx.obj) + [span], me, 'action~clock_in', span_id=span['id'])
+    return _answer(ctx, entries_of(ctx.obj) + [span], me, 'action~clock_in', span_id=span['id'],
+                   stopped=stopped)
 
 
 def clock_out(ctx) -> Dict[str, Any]:

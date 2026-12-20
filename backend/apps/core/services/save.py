@@ -276,6 +276,11 @@ SERVER_KEPT_LEAVES = {
 }
 
 
+#: Kept leaves a form sends back as a matter of course, changed since by their own command while
+#: the form was open: dropped without a "Not saved" message, since nobody asked to change them.
+KEPT_QUIETLY = frozenset({('action', 'config.times')})
+
+
 def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
     """(data without the server-kept leaves, the ones the payload tried to change)."""
     paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
@@ -308,7 +313,8 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
                 changed.append(key)
         if found and sent != stored:
             changed.append(path)
-    return data, changed
+    key = _model_key(model_key) or model_key
+    return data, [c for c in changed if (key, c) not in KEPT_QUIETLY]
 
 
 def _leaf_value(branch, dotted: str):

@@ -38,6 +38,7 @@ import { getModelNames } from '@/api/wcapi';
 import { getLabelStyle, labelStyleForBehavior } from '@/apps/transactions/components/detail/FieldRow';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
 import { renderPanel, type PanelContext } from './panelRegistry';
+import { ActionTimeHeader } from '@/components/clock/ActionTime';
 
 // ── Field type registry ─────────────────────────────────────────────
 
@@ -926,44 +927,6 @@ function DynamicDetail({
 
       {/* ── TIME panel (action model only) — combined times + billing ── */}
       {modelName === 'action' && data && (() => {
-        const times = data?.config?.times ?? { entries: [] };
-        const timesEntries = Array.isArray(times.entries) ? times.entries : [];
-        const count = timesEntries.length;
-        const totalMs = times.total_elapsed_ms ?? 0;
-        const isOpen = timesEntries.some((e: any) => e.dt_in && !e.dt_out);
-        const b = data?.config?.billable;
-        const isBillable = b?.is_billable !== false;
-
-        const fmtMs = (ms: number) => {
-          if (ms <= 0) return '';
-          const h = Math.floor(ms / 3600000);
-          const m = Math.floor((ms % 3600000) / 60000);
-          return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
-        };
-
-        const clockToggle = () => {
-          const entries = [...timesEntries];
-          const now = Date.now();
-          const openIdx = entries.findIndex((e: any) => e.dt_in && !e.dt_out);
-          if (openIdx >= 0) {
-            const e = { ...entries[openIdx] };
-            e.dt_out = now;
-            e.elapsed_ms = now - (e.dt_in ?? now);
-            entries[openIdx] = e;
-          } else {
-            entries.push({
-              id: crypto.randomUUID?.() ?? `${now}-${Math.random().toString(36).slice(2, 9)}`,
-              dt_in: now, dt_out: null, elapsed_ms: null,
-              percent_active: 100, reason: '', notes: '', tags: [], issue: null,
-            });
-          }
-          let te = 0, ta = 0;
-          for (const e of entries) { const el = e.elapsed_ms ?? 0; te += el; ta += Math.round(el * ((e.percent_active ?? 100) / 100)); }
-          const updated = { entries, total_elapsed_ms: te, total_active_ms: ta };
-          ddFieldChange('config.times', updated);
-          saveRecord(modelName, { id: Number(recordId), config: { mode: 'update', value: { ...(data.config || {}), times: updated } } }).catch(() => { /* no-op */ });
-        };
-
         const panelCtx: PanelContext = {
           modelName, recordId: Number(recordId), data, isEditing: editing,
           onFieldChange: ddFieldChange, onRefresh: () => {}, ensureWindow: () => {},
@@ -974,30 +937,8 @@ function DynamicDetail({
             label="time"
             storageKey={`panel_${modelName}_billing`}
             defaultCollapsed={true}
-            badge={count > 0 ? count : undefined}
-            headerActions={
-              <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                {totalMs > 0 && <span className="db-font-xs" style={{ color: 'var(--db-text-muted)' }}>{fmtMs(totalMs)}</span>}
-                <button type="button" onClick={clockToggle}
-                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors"
-                  style={isOpen
-                    ? { background: 'color-mix(in srgb, var(--db-accent-red) 15%, transparent)', color: 'var(--db-accent-red)' }
-                    : { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' }}>
-                  {isOpen ? 'Stop' : <><svg className="h-3 w-3" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Clock In</>}
-                </button>
-                <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                  style={isBillable
-                    ? { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' }
-                    : { background: 'var(--db-surface-alt)', color: 'var(--db-text-dim)' }}>
-                  {isBillable ? 'billable' : 'non-billable'}
-                </span>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" checked={isBillable} className="rounded"
-                    onChange={(e) => ddFieldChange('config.billable', { ...(b || { rate_unit: 'hour', currency: 'USD' }), is_billable: e.target.checked })} />
-                  <span className="text-[11px]" style={{ color: 'var(--db-text-muted)' }}>billable</span>
-                </label>
-              </div>
-            }
+            headerActions={<ActionTimeHeader actionId={Number(recordId)} times={data?.config?.times} billable={data?.config?.billable}
+              onBillable={(next) => ddFieldChange('config.billable', next)} />}
           >
             {renderPanel('billing', panelCtx)}
           </CollapsiblePanel>

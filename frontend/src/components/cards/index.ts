@@ -11,5 +11,3 @@ export { getCardComponent, getFooterComponent, registerCardComponent, registerFo
 // Self-registering components — import triggers registration
 import './ActionSummaryFooter';
 import './FlightSimCard';
-import './TimeClockCard';
-import './BillableCard';

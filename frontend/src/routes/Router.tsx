@@ -5,6 +5,8 @@ import { WindowManagerNavigationSync } from "../context/WindowManagerContext";
 import { DataSetBadge } from '../components/DataSetBadge';
 import { AiHelpWidget } from '../components/AiHelpWidget';
 import { IssueReporter } from '../components/IssueReporter';
+import RunningClocks from '../components/clock/RunningClocks';
+import { PageRoutes } from './Routes';
 import PrivateRoute from "./PrivateRoute";
 import PortalRoute from "./PortalRoute";
 import { recordRoutes } from "./recordRoutes";
@@ -25,6 +27,7 @@ const InventoryDashboard = React.lazy(() => import("../pages/admin/InventoryDash
 const KanbanBoardPage = React.lazy(() => import("../apps/utils/kanban/KanbanBoardPage"));
 const UnifiedGanttPage = React.lazy(() => import("../apps/utils/gantt/UnifiedGanttPage"));
 const WeekSheetPage = React.lazy(() => import("../pages/timesheet/WeekSheetPage"));
+const ClockPage = React.lazy(() => import("../components/clock/ClockPage"));
 const JsonTreeApplet = React.lazy(() => import("../pages/tools/JsonTreeApplet"));
 const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaReference"));
 const InventoryAdjust = React.lazy(() => import("../apps/products/pages/InventoryAdjust"));
@@ -82,6 +85,7 @@ const FloatingWidgets: React.FC = () => {
     <DataSetBadge position="bottom-right" showDetails />
     <AiHelpWidget position="bottom-right" />
     <IssueReporter />
+    <RunningClocks showList={pathname !== PageRoutes.clock} />
   </>;
 };
 
@@ -134,6 +138,7 @@ const Router: React.FC = () => {
           <Route path="kanban" element={<S><KanbanBoardPage /></S>} />
           <Route path="gantt" element={<S><UnifiedGanttPage /></S>} />
           <Route path="timesheet" element={<S><WeekSheetPage /></S>} />
+          <Route path="clock" element={<S><ClockPage /></S>} />
           <Route path="flight-simulator" element={<S><FlightSimConsole /></S>} />
           <Route path="defaults" element={<S><DefaultsConsole /></S>} />
           <Route path="connection-console" element={<S><ConnectionConsole /></S>} />

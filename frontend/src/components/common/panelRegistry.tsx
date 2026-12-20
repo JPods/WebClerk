@@ -47,7 +47,7 @@ const CatalogLinesPanel = lazy(() => import('@/apps/products/components/CatalogL
 const CycleCountPanel = lazy(() => import('@/apps/products/components/CycleCountPanel'));
 const DataGrid = lazy(() => import('@/components/common/DataGrid'));
 const DbColumns = lazy(() => import('@/apps/common/components/panels/DbColumns').then(m => ({ default: m.DbColumns })));
-const LazyTimeClockWidget = lazy(() => import('@/components/widgets/TimeClockWidget').then(m => ({ default: m.TimeClockWidget })));
+const LazyActionTime = lazy(() => import('@/components/clock/ActionTime'));
 const LazyBillableWidget = lazy(() => import('@/components/widgets/BillableWidget').then(m => ({ default: m.BillableWidget })));
 const LazyFileUploadPanel = lazy(() => import('@/components/common/FileUploadPanel'));
 const SharePanel = lazy(() => import('@/components/common/SharePanel'));
@@ -249,19 +249,7 @@ const registry: Record<string, PanelRenderer> = {
 
   // === Combined billing panel (times entries + billable fields) ===
   billing: (ctx) => {
-    const timesEl = createElement(LazyTimeClockWidget, {
-      name: 'config.times',
-      value: ctx.data?.config?.times ?? { entries: [] },
-      onChange: (v: any) => {
-        ctx.onFieldChange('config.times', v);
-        import('@/api/wcapi').then(({ saveRecord }) => {
-          const config = { ...(ctx.data.config || {}), times: v };
-          saveRecord('action', { id: ctx.data.id, config: { mode: 'update', value: config } }).catch(() => {});
-        });
-      },
-      disabled: false,
-      record: ctx.data,
-    });
+    const timesEl = createElement(LazyActionTime, { actionId: Number(ctx.data?.id), times: ctx.data?.config?.times });
     const billableEl = createElement(LazyBillableWidget, {
       name: 'config.billable',
       value: ctx.data?.config?.billable ?? { is_billable: true, rate_unit: 'hour', currency: 'USD' },

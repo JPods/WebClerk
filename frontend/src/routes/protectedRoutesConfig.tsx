@@ -35,6 +35,7 @@ const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaRe
 const KanbanBoardPageLazy = React.lazy(() => import("../apps/utils/kanban/KanbanBoardPage"));
 const UnifiedGanttPageLazy = React.lazy(() => import("../apps/utils/gantt/UnifiedGanttPage"));
 const WeekSheetPageLazy = React.lazy(() => import("../pages/timesheet/WeekSheetPage"));
+const ClockPageLazy = React.lazy(() => import("../components/clock/ClockPage"));
 const WorkOrderWindowLazy = React.lazy(() => import("../apps/transactions/pages/WorkOrderWindow"));
 
 // Static imports — lightweight or always-needed
@@ -132,6 +133,7 @@ export const protectedRoutesConfig = [
   { path: PageRoutes.kanbanBoardData, element: <KanbanBoardDataPage /> },
   { path: PageRoutes.gantt, element: <S><UnifiedGanttPageLazy /></S> },
   { path: PageRoutes.timesheet, element: <S><WeekSheetPageLazy /></S> },
+  { path: PageRoutes.clock, element: <S><ClockPageLazy /></S> },
   { path: PageRoutes.kanbanGantt, element: <Navigate to="/gantt" replace /> },
   { path: PageRoutes.svarGantt, element: <Navigate to="/gantt" replace /> },
   { path: PageRoutes.multiProjectGantt, element: <Navigate to="/gantt" replace /> },

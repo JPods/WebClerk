@@ -61,6 +61,7 @@
   static readonly kanbanBoardData: string = "/kanban-board-data";
   static readonly gantt: string = "/gantt";
   static readonly timesheet: string = "/timesheet";
+  static readonly clock: string = "/clock";
   // Deprecated gantt routes - redirect to /gantt
   static readonly kanbanGantt: string = "/kanban-gantt";
   static readonly svarGantt: string = "/svar-gantt";
