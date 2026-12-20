@@ -25,7 +25,7 @@ export const ClockList: React.FC<{ running: RunningClock[]; big?: boolean }> = (
           {(r.order || r.reason) && <span className="wc-clock-muted"><br />{[r.order && `${r.order} ${r.company}`.trim(), r.reason].filter(Boolean).join(" · ")}</span>}
         </span>
         <span className="wc-clocks-elapsed"><Elapsed since={r.dt_in} /></span>
-        <button type="button" className={`wc-clock-btn is-on${big ? " is-big" : ""}`} onClick={() => clock("clock_out", r.action_id, { id: r.id })}>Stop</button>
+        <button type="button" className={`wc-clock-btn is-on${big ? " is-big" : ""}`} onClick={() => clock("clock_out", r.action_id, { span: r.id })}>Stop</button>
       </div>
     ))}
   </div>
@@ -50,7 +50,7 @@ const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
             <input className="wc-clock-field" type="datetime-local" value={stopped} onChange={(e) => setStopped(e.target.value)} /></label>
           <div className="wc-clock-row">
             <button type="button" className="wc-clock-btn" disabled={!stopped}
-              onClick={() => clock("clock_out", question.actionId, { id: question.id, dt_out: parseDatetimeInput(stopped) })}>Save the stop</button>
+              onClick={() => clock("clock_out", question.actionId, { span: question.id, dt_out: parseDatetimeInput(stopped) })}>Save the stop</button>
             <button type="button" className="wc-clock-plain" onClick={cancelQuestion}>Cancel</button>
           </div>
         </>}

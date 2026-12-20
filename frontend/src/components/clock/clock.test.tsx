@@ -47,7 +47,7 @@ describe('the clock', () => {
     expect(document.querySelector('[data-wc="clock-button"]')?.textContent).toContain('Stop');
     fireEvent.click(screen.getByText('Stop'));
     await waitFor(() => expect(document.querySelector('[data-wc="running-clocks"]')).toBeNull());
-    expect(sentTo('/wcapi/action/5/clock_out/')).toEqual([{ id: 's5' }]);
+    expect(sentTo('/wcapi/action/5/clock_out/')).toEqual([{ span: 's5' }]);
     expect(screen.getByText('Clock In')).toBeTruthy();
   });
 
@@ -77,7 +77,7 @@ describe('the clock', () => {
     fireEvent.click(await screen.findByText('Save the stop'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const sent = sentTo('/wcapi/action/5/clock_out/').slice(-1)[0];
-    expect(sent.id).toBe('s5');
+    expect(sent.span).toBe('s5');
     expect(Math.abs(sent.dt_out - (dtIn + HOUR))).toBeLessThan(60000);
   });
 

@@ -7,11 +7,12 @@ leaves ``config.times`` as stored (save.py SERVER_KEPT_LEAVES) and these command
   action~clock_in      {reason?, running?}   start. With another of the person's clocks running it
                                              is refused and named; ``running`` says what the person
                                              chose: ``stop`` it, or ``keep`` both
-  action~clock_out     {id?, dt_out?}        stop the person's clock; ``dt_out`` when it was left on
-  action~clock_change  {id?, dt_in, dt_out, reason, ...}   correct a span; with no id, add a past one
-  action~clock_remove  {id}                  take a span off
+  action~clock_out     {span?, dt_out?}      stop the person's clock; ``dt_out`` when it was left on
+  action~clock_change  {span?, dt_in, dt_out, reason, ...}  correct a span; with none named, add a past one
+  action~clock_remove  {span}                take a span off
   contact~clocks       the signed-in person's running clocks on every action; writes nothing
 
+``span`` is a span's id. A command's body cannot call it ``id``: the route keeps that for the record.
 A span that is on a week sheet keeps its times until it is taken back off the sheet: the sheet
 holds the hours it added.
 """
@@ -163,8 +164,8 @@ def clock_in(ctx) -> Dict[str, Any]:
 def clock_out(ctx) -> Dict[str, Any]:
     """Stop the person's clock on this action."""
     me, data = _person(ctx), ctx.data or {}
-    if data.get('id'):
-        span = _find(ctx, data['id'], me)
+    if data.get('span'):
+        span = _find(ctx, data['span'], me)
     else:
         span = next((s for s in entries_of(ctx.obj) if s.get('who') == me and _is_running(s)), None)
     if span is None or not _is_running(span):
@@ -178,8 +179,8 @@ def clock_change(ctx) -> Dict[str, Any]:
     """Correct a span, or add a past one when none is named."""
     me, data = _person(ctx), ctx.data or {}
     entries = entries_of(ctx.obj)
-    if data.get('id'):
-        span = _find(ctx, data['id'], me)
+    if data.get('span'):
+        span = _find(ctx, data['span'], me)
     else:
         if not (data.get('dt_in') and data.get('dt_out')):
             raise Refused(400, 'clock_needs_times', 'Say when the work started and stopped.', {})
@@ -212,7 +213,7 @@ def clock_change(ctx) -> Dict[str, Any]:
 def clock_remove(ctx) -> Dict[str, Any]:
     """Take a span off this action."""
     me = _person(ctx)
-    span = _find(ctx, (ctx.data or {}).get('id'), me)
+    span = _find(ctx, (ctx.data or {}).get('span'), me)
     _not_on_a_sheet(span)
     return _answer(ctx, [s for s in entries_of(ctx.obj) if s is not span], me,
                    f'action~clock_remove: {(span.get("elapsed_ms") or 0) / HOUR_MS:.2f} h')

@@ -116,7 +116,7 @@ def test_a_past_piece_of_time_is_added_corrected_and_removed(steve, at):
     added = _do(steve, 'clock_change', action, dt_in=now - 4 * HOUR, dt_out=now - 2 * HOUR, reason='Forgot the clock')
     span_id = added['span_id']
     assert added['times']['total_elapsed_ms'] == 2 * HOUR
-    changed = _do(steve, 'clock_change', action, id=span_id, dt_in=now - 5 * HOUR, percent_active=50, notes='Rain', tags=['site'])
+    changed = _do(steve, 'clock_change', action, span=span_id, dt_in=now - 5 * HOUR, percent_active=50, notes='Rain', tags=['site'])
     span = changed['times']['entries'][0]
     assert (span['elapsed_ms'], changed['times']['total_active_ms'], span['notes'], span['tags'], span['reason']) == (
         3 * HOUR, 1.5 * HOUR, 'Rain', ['site'], 'Forgot the clock')
@@ -125,10 +125,10 @@ def test_a_past_piece_of_time_is_added_corrected_and_removed(steve, at):
                        ('clock_future', {'dt_in': now - HOUR, 'dt_out': now + HOUR}),
                        ('clock_time', {'dt_in': 'Monday', 'dt_out': now}),
                        ('clock_too_long', {'dt_in': now - 30 * HOUR, 'dt_out': now}),
-                       ('clock_share', {'id': span_id, 'percent_active': 140}),
-                       ('clock_not_found', {'id': 'nothing', 'reason': 'x'})):
+                       ('clock_share', {'span': span_id, 'percent_active': 140}),
+                       ('clock_not_found', {'span': 'nothing', 'reason': 'x'})):
         _refused(code, steve, 'clock_change', action, **body)
-    assert _do(steve, 'clock_remove', action, id=span_id)['times'] == {
+    assert _do(steve, 'clock_remove', action, span=span_id)['times'] == {
         'entries': [], 'total_elapsed_ms': 0, 'total_active_ms': 0}
 
 
@@ -148,9 +148,9 @@ def test_time_on_a_week_sheet_is_taken_back_before_it_is_changed(steve, at):
     action.refresh_from_db()
     action.config['times']['entries'][0]['linked'] = {'time_sheet': 7, 'day': 0, 'hours': 2}
     action.save(update_fields=['config'])
-    _refused('clock_on_sheet', steve, 'clock_change', action, id=span_id, dt_in=now - HOUR)
-    _refused('clock_on_sheet', steve, 'clock_remove', action, id=span_id)
-    said = _do(steve, 'clock_change', action, id=span_id, reason='Bank survey')['times']['entries'][0]
+    _refused('clock_on_sheet', steve, 'clock_change', action, span=span_id, dt_in=now - HOUR)
+    _refused('clock_on_sheet', steve, 'clock_remove', action, span=span_id)
+    said = _do(steve, 'clock_change', action, span=span_id, reason='Bank survey')['times']['entries'][0]
     assert (said['reason'], said['linked']['time_sheet']) == ('Bank survey', 7)
 
 
@@ -158,3 +158,24 @@ def test_a_clock_needs_a_person(at, steve):
     with pytest.raises(Refused) as refusal:
         run_command(Actor.system(source='command'), 'clock_in', 'action', _action(steve).pk, {})
     assert refusal.value.code == 'clock_needs_person'
+
+
+def test_a_browser_names_the_span_it_changes_and_removes():
+    """Through the route the screen uses, which keeps ``id`` for the record (landing, 2026-12-19)."""
+    from rest_framework.test import APIClient
+    steve = _person('steve-http')
+    action = _action(steve)
+    now = action_clock.now_ms()
+    client = APIClient()
+    client.force_authenticate(user=steve)
+
+    def send(verb, **body):
+        answer = client.post(f'/wcapi/action/{action.pk}/{verb}/', body, format='json')
+        assert answer.status_code == 200, answer.content
+        return [(s['id'], s['reason']) for s in Action.objects.get(pk=action.pk).config['times']['entries']]
+
+    [(first, _)] = send('clock_change', dt_in=now - 3 * HOUR, dt_out=now - 2 * HOUR)
+    (_, (second, _)) = send('clock_change', dt_in=now - 2 * HOUR, dt_out=now - HOUR)
+    assert send('clock_change', span=first, reason='Survey') == [(first, 'Survey'), (second, '')]
+    assert send('clock_change', span=second, dt_out=now) == [(first, 'Survey'), (second, '')]
+    assert send('clock_remove', span=first) == [(second, '')]

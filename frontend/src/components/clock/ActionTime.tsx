@@ -52,7 +52,7 @@ const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; runni
   const change = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }));
   const save = async () => {
     const body: Record<string, unknown> = { reason: draft.reason };
-    if (draft.id) body.id = draft.id;
+    if (draft.id) body.span = draft.id;
     // only what was changed is sent: a field shows minutes, and the clock keeps seconds
     if (!draft.id || draft.dt_in !== start.dt_in) body.dt_in = parseDatetimeInput(draft.dt_in);
     if (draft.dt_out && (!draft.id || draft.dt_out !== start.dt_out)) body.dt_out = parseDatetimeInput(draft.dt_out);
@@ -114,7 +114,7 @@ const ActionTime: React.FC<{ actionId: number; times: any }> = ({ actionId, time
                   {s.linked.dismissed ? "dismissed" : "on the week sheet"}</span>}
                 <button type="button" className="wc-clock-plain" onClick={() => setEditing(s.id)}>Change</button>
                 {!s.linked && <button type="button" className="wc-clock-plain" title="Take this time off the action"
-                  onClick={() => { if (window.confirm("Take this time off the action?")) clock("clock_remove", actionId, { id: s.id }); }}>×</button>}
+                  onClick={() => { if (window.confirm("Take this time off the action?")) clock("clock_remove", actionId, { span: s.id }); }}>×</button>}
               </div>
             )}
           </div>
