@@ -212,7 +212,7 @@ def _create_audit_record(
                 for d in discrepancies
             },
             recommendations={
-                "source": "ai_audit",
+                "source": "ai-audit",
                 "severity": severity,
                 "check": "submitted quantity map vs the server's normalized one",
                 "fields": fields_affected,
@@ -232,7 +232,7 @@ def _create_audit_record(
                         {"id": context.get("item_id"), "code": context.get("item_code", "")}
                     ] if context.get("item_id") else [],
                 },
-                "keywords": ["ai_audit", purpose],
+                "keywords": ["ai-audit", purpose],
                 "tags": [purpose],
             },
         )

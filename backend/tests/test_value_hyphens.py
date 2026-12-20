@@ -25,8 +25,8 @@ NAMES = {
     ('ledger', 'model_name'), ('erosion', 'source_model'), ('erosion', 'parent_model'),
     ('', 'pay_action'), ('', 'profile3'),        # the card processor's codes
 }
-#: A kanban week and a shipping method a person typed.
-RECORD_NAME = re.compile(r'^kanban_\d{4}-\d{2}-\d{2}$|^test_4%$')
+#: A shipping method a person typed.
+RECORD_NAME = re.compile(r'^test_4%$')
 
 
 def _lists(node, model):
@@ -135,6 +135,30 @@ def test_keywords_are_rebuilt_from_the_record():
     assert out['refs']['keywords'] == ['needs-review', 'order_line', 'support-qa', 'support_qa', 'supportqa']
 
 
+def test_a_kanban_week_changes_as_a_category_and_stays_as_a_name():
+    assert M.record('project', {'category': 'kanban_2026-01-07', 'name': 'kanban_2026-01-07'}) == {
+        'category': 'kanban-2026-01-07', 'name': 'kanban_2026-01-07'}
+
+
+def test_a_source_name_is_a_campaign_except_on_a_cross_reference():
+    assert M.record('order', {'source_name': 'trade_show'}) == {'source_name': 'trade-show'}
+    assert M.record('item_xref', {'source_name': 'trade_show'}) == {'source_name': 'trade_show'}
+
+
+@pytest.mark.django_db
+def test_a_campaign_and_the_records_that_name_it_change_together():
+    Campaign = apps.get_model('support', 'Campaign')
+    Campaign.objects.filter(name__in=['trade_show', 'trade-show', 'cold_call', 'cold-call']).delete()
+    renamed = Campaign.objects.create(name='trade_show', status='active')
+    merged, kept = (Campaign.objects.create(name=n, status='active') for n in ('cold_call', 'cold-call'))
+
+    M._campaigns(apps, 'default')
+    for campaign in (renamed, merged, kept):
+        campaign.refresh_from_db()
+    assert (renamed.name, renamed.status) == ('trade-show', 'active')
+    assert (merged.name, merged.status, kept.status) == ('cold_call', 'closed', 'active')
+
+
 @pytest.mark.django_db
 def test_the_migration_converts_rows_once():
     action = Action.objects.create(purpose='x', status='open', action={'en': 'a'})
@@ -155,7 +179,7 @@ def test_the_migration_converts_rows_once():
     class Editor:
         class connection:
             alias = 'default'
-    migrated = MigrationLoader(None, ignore_no_initial=True).project_state().apps
+    migrated = MigrationLoader(None).project_state().apps
     for _ in range(2):
         M.forward(migrated, Editor)
         action.refresh_from_db(); cash.refresh_from_db(); moved.refresh_from_db()
@@ -164,7 +188,7 @@ def test_the_migration_converts_rows_once():
         assert action.config['serial'] == {'outcome': 'to-stock', 'status': 'to_stock'}
         assert action.refs['tags'] == ['ui-ux']
         assert (cash.type, cash.method, cash.metadata['type']) == ('cash-in', 'write-off', 'write-off')
-        assert cash.metadata['gl_accounts'] == {'event': 'cash_received', 'postings': [
+        assert cash.metadata['gl_accounts'] == {'event': 'cash-received', 'postings': [
             {'purpose': 'write-off'}, {'purpose': 'accounts_receivable'}]}
         assert moved.purpose == 'links-refresh' and moved.changes == {'kind': 'cash-application'}
         assert report.purpose == 'search-stored' and report.config['filter'] == {'status': 'on-hold'}

@@ -27,7 +27,7 @@ def test_invoice_gl_accounts_are_staged_as_ar_to_revenue(chart_of_accounts):
     staged = (invoice.metadata or {}).get("gl_accounts") or {}
     postings = staged.get("postings") or []
 
-    assert staged.get("event") == "invoice_created"
+    assert staged.get("event") == "invoice-created"
     assert len(postings) == 2
     assert postings[0]["side"] == "debit"
     assert postings[0]["purpose"] == "accounts_receivable"
@@ -63,7 +63,7 @@ def test_cash_gl_accounts_are_staged_as_cash_to_ar(chart_of_accounts):
     staged = (cash.metadata or {}).get("gl_accounts") or {}
     postings = staged.get("postings") or []
 
-    assert staged.get("event") == "cash_received"
+    assert staged.get("event") == "cash-received"
     assert len(postings) == 2
     assert postings[0]["side"] == "debit"
     assert postings[0]["purpose"] == "cash_receipt"

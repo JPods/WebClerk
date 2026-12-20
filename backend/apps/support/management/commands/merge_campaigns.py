@@ -1,6 +1,6 @@
 """Merge campaigns into one and close others (Bill, 2026-11-28: "merge and clean up").
 
-    manage.py merge_campaigns "trade show=trade_show" "web=website" --close fable-assessor
+    manage.py merge_campaigns "trade show=trade-show" "web=website" --close fable-assessor
     manage.py merge_campaigns ... --apply
 
 Without --apply it prints, per merge, how many records of each model hold the old name, and which

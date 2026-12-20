@@ -71,7 +71,7 @@ class TestGLPosting:
         )
         cash.metadata = cash.metadata or {}
         cash.metadata['gl_accounts'] = {
-            'event': 'cash_received',
+            'event': 'cash-received',
             'postings': [
                 {'side': 'debit', 'purpose': 'cash_receipt', 'account': '1000-cash', 'amount': 300.0},
                 {'side': 'credit', 'purpose': 'accounts_receivable', 'account': '1100-accounts_receivable', 'amount': 300.0},

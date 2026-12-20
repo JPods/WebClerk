@@ -11,9 +11,11 @@ and help, the dashboard cards, company profile and flight simulations, and the s
 Reports. The functions below also converted the shipped bundles, so a bundle and a converted
 database agree. No reverse: no code reads the old spellings.
 
-The `conversion` app is left alone: it keeps its own database.
+The conversion and webserving apps are left alone: each keeps its own database.
 """
-from django.db import migrations, models
+import datetime
+
+from django.db import migrations, models, router
 from django.db.models import CharField
 
 
@@ -36,6 +38,10 @@ REASONS = _w('cycle_count count_correction bom_build bom_consume write_off trans
              'invoice_save')
 RATE_SOURCE = _w('costs_not_taxed item_exempt header_rate line_override line_amount')
 SHIP_VIA = _w('will_call')
+#: A campaign's name is the value a record stores in source_name, so the two change together.
+CAMPAIGNS = _w('trade_show social_media cold_call mac_contacts email_campaign')
+#: The category of a kanban week; its project's name and slug are names and stay.
+KANBAN = _w(' '.join(f'kanban_{datetime.date(2025, 1, 1) + datetime.timedelta(weeks=n)}' for n in range(104)))
 KIND = {**METHODS, **_w('cash_application')}
 ACTION_PURPOSE = _w('episode_outcome security_check serial_service system_admin warranty_claim '
                     'connection_expired documents_waiting_review flagged_delete reports_reps '
@@ -59,7 +65,8 @@ MODELS = {
     'gl_account': ('accounts', 'GlAccount'),
     'connection': ('sync', 'Connection'), 'sync_bundle': ('sync', 'Bundle'),
     'contact': ('core', 'Contact'), 'document': ('docs', 'Document'),
-    'linkage': ('docs', 'LinkageEntry'),
+    'linkage': ('docs', 'LinkageEntry'), 'campaign': ('support', 'Campaign'),
+    'item_xref': ('products', 'ItemXRef'),
     'email': ('communications', 'Email'), 'touch': ('communications', 'Touch'),
     'item': ('products', 'Item'), 'catalog_line': ('products', 'CatalogLine'),
     'serial': ('products', 'Serial'), 'inventory_movement': ('products', 'InventoryMovement'),
@@ -109,7 +116,7 @@ COLUMNS = {
     'item': {'kind': _w('non_inventory'), 'velocity_category': _w('dead_capital volume_driver')},
     'catalog_line': {'adjustment_type': _w('percent_off fixed_price amount_off price_level')},
     'inventory_movement': {'reason': REASONS},
-    'project': {'category': _w('agent_ops agent_sprint episode_outcomes')},
+    'project': {'category': {**_w('agent_ops agent_sprint episode_outcomes'), **KANBAN}},
     'cash': {'type': _w('cash_in cash_out'), 'method': METHODS,
              'category': _w('credit_memo write_off')},
     'invoice': {'invoice_type': _w('credit_note')},
@@ -140,7 +147,7 @@ JSON = {
         'metadata.category': ISSUE, 'metadata.issue_type': ISSUE,
         'refs.tags[]': ISSUE,
         'refs.alice.source': {**ACTION_PURPOSE, **_w('bundle_import')}},
-    'audit': {'refs.tags[]': AUDIT_PURPOSE},
+    'audit': {'refs.tags[]': AUDIT_PURPOSE, 'recommendations.source': _w('ai_audit')},
     'cash': {'metadata.type': METHODS,
              'metadata.processing_fees[].type': _w('dual_pricing_surcharge'),
              # a posting named for its adjustment; one named for its GL role keeps the role's name
@@ -148,7 +155,7 @@ JSON = {
                  {**METHODS, **_w('dual_pricing_surcharge fx_rounding_absorption')}},
     'connection': {'config.conflict_resolution': _w('wc3_wins newest_wins')},
     'contact': {'metadata.health.lifecycle': _w('at_risk')},
-    'document': {'config.purpose': DOCUMENT_PURPOSE, 'metadata.purpose': DOCUMENT_PURPOSE,
+    'document': {'config.source': _w('readme_mining'), 'config.purpose': DOCUMENT_PURPOSE, 'metadata.purpose': DOCUMENT_PURPOSE,
                  'config.decision': _w('auto_cleared'), 'config.status': _w('auto_cleared'),
                  'config.quarantine.actions_taken[]': _w(
                      'sanitized_svg re_encoded_image checked_pdf virus_scanned checksum_updated')},
@@ -156,17 +163,21 @@ JSON = {
     'pending': {'changes.kind': KIND, 'changes.reason': REASONS, 'config.reason': REASONS,
                 'config.event.reason': REASONS,
                 'changes.layer.create.source_doc_type': _w('opening_balance')},
-    'project': {'refs.links.contact[].authority': _w('read_only read_write add_to_comment')},
+    'orgbase': {'config.defaults.fields.ship_via': SHIP_VIA},
+    'project': {'logistics.resources[]': _w('project_manager'),
+                'refs.links.contact[].authority': _w('read_only read_write add_to_comment')},
     'purchase': {'capital_asset.depreciation_method':
                  _w('straight_line declining_balance units_of_production')},
     'report': {'config.hooks.athena.state': _w('under_review')},
     'serial': {'config.actions[].status_before': STATUS, 'config.actions[].status_after': STATUS,
                'warranty.started_by': _w('shelf_life')},
     'sync_bundle': {'config.purpose': CLAUDE_PURPOSE},
-    'workorder_line': {'refs.bom.role': _w('subassembly_used')},
+    'workorder_line': {'refs.bom.role': _w('subassembly_used'), 'comments.process[].mgs': REASONS},
 }
 for _key in HEADERS + LINES + ('cash',):            # a model without one of these columns passes it by
     JSON.setdefault(_key, {}).update({
+        'metadata.gl_accounts.event': _w('invoice_created cash_received cash_disbursed'),
+        'comments.process[].source': _w('data_fix'),
         'events[].kind': KIND, 'events[].method': KIND, 'events[].reason': REASONS,
         'totals.rate_source': RATE_SOURCE, 'metadata.tax_decisions.lines[].source': RATE_SOURCE,
         'metadata.tax_decisions.lines[].rate_source': RATE_SOURCE})
@@ -268,6 +279,8 @@ def words_for(model_key, field):
     words.update(JSON.get(model_key, {}).get(path, {}))
     if path == 'status':
         words.update(STATUS)
+    if path == 'source_name' and model_key != 'item_xref':      # there it is the supplier's text
+        words.update(CAMPAIGNS)
     if path == 'purpose' and model_key != 'setting':
         words.update(ANY_PURPOSE)
     return words
@@ -287,6 +300,11 @@ def definition(node, model_key):
             out[key] = {f: ({**b, 'options': _convert(b['options'], words_for(model_key, f))}
                             if isinstance(b, dict) and isinstance(b.get('options'), list) else b)
                         for f, b in value.items()}
+        elif key == 'defaults' and isinstance(value, dict):
+            fields = value.get('fields')
+            out[key] = {f: _word(v, words_for(model_key, f)) for f, v in value.items()}
+            if isinstance(fields, dict):
+                out[key]['fields'] = {f: _word(v, words_for(model_key, f)) for f, v in fields.items()}
         elif key == 'locked_statuses':
             out[key] = _convert(value, STATUS)
         elif key == 'status_transitions' and isinstance(value, dict):
@@ -418,7 +436,8 @@ def _records(apps, db):
     keys = {pair: key for key, pair in MODELS.items()}
     for model in apps.get_models():
         meta = model._meta
-        if meta.app_label == 'conversion' or meta.proxy or not meta.managed:
+        # conversion and webserving keep databases of their own, which this migration does not reach
+        if meta.proxy or not meta.managed or not router.allow_migrate_model(db, model):
             continue
         key = keys.get((meta.app_label, meta.object_name), meta.model_name)
         fields = {f.name: f for f in meta.local_concrete_fields}
@@ -438,6 +457,16 @@ def _records(apps, db):
                 model.objects.using(db).filter(pk=pk).update(**changed)
 
 
+def _campaigns(apps, db):
+    Campaign = apps.get_model('support', 'Campaign')
+    for old, new in CAMPAIGNS.items():
+        campaign = Campaign.objects.using(db).filter(name=old)
+        if Campaign.objects.using(db).filter(name=new).exists():
+            campaign.update(status='closed')       # the name is unique: the records go to the one that has it
+        else:
+            campaign.update(name=new)
+
+
 def _settings(apps, db):
     Setting = apps.get_model('core', 'Setting')
     for row in Setting.objects.using(db).values('pk', 'config', 'purpose', 'name', 'parent_model').iterator():
@@ -450,6 +479,7 @@ def _settings(apps, db):
 def forward(apps, schema_editor):
     db = schema_editor.connection.alias
     _records(apps, db)
+    _campaigns(apps, db)
     _settings(apps, db)
 
 
@@ -462,6 +492,7 @@ class Migration(migrations.Migration):
         ('docs', '0011_share_link'),
         ('orgs', '0014_org_defaults_in_config'),
         ('products', '0030_serial_site_geo_access_leaves'),
+        ('support', '0001_campaign'),
         ('sync', '0011_connection_role_support'),
         ('transactions', '0065_time_entry_item'),
     ]

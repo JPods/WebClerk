@@ -156,7 +156,7 @@ class DocumentConfig(ConfigBase):
     copyright: Optional[DocumentCopyright] = None
 
     # -- support Q&A (ai_assistant/services/support_qa.py) --
-    source: Optional[str] = None            # user | readme_mining | ...
+    source: Optional[str] = None            # user | readme-mining | ...
     domain: Optional[str] = None
     asked_by: Optional[str] = None
     dt_asked: Optional[str] = None          # ISO UTC

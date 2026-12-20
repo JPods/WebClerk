@@ -34,7 +34,7 @@ def release(invoice) -> str:
                    f"Status '{old or 'blank'}' → 'released' by data fix: this invoice was posted to the GL "
                    f"before the release gate existed, and a posted record's status cannot move "
                    f"({FAULT}; Bill, 2026-11-07). The GL entries stand.",
-                   source='data_fix', key=f'release-journalized-{invoice.pk}')
+                   source='data-fix', key=f'release-journalized-{invoice.pk}')
     Invoice.objects.filter(pk=invoice.pk).update(
         status='released', comments=invoice.comments,
         version=F('version') + 1, dt_modified=int(time.time() * 1000))

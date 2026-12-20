@@ -240,7 +240,7 @@ def test_period_close_ages_payables_owed_to_a_contact(filer):
 
 def test_an_installed_chart_gets_the_sting_accounts_and_roles_from_the_migration():
     import importlib
-    from django.apps import apps
+    from django.db.migrations.loader import MigrationLoader
     from apps.accounts.models import GlAccount
     from apps.core.models import Setting
     migration = importlib.import_module('apps.accounts.migrations.0019_ledger_contact_small_sting_accounts')
@@ -251,7 +251,9 @@ def test_an_installed_chart_gets_the_sting_accounts_and_roles_from_the_migration
     gl['accounts_payable'] = '2000-accounts_payable'
     Setting.objects.filter(pk=company.pk).update(config={**company.config, 'gl_defaults': gl})
 
-    migration.add_sting_accounts_and_roles(apps, None)
+    # with the models as they were: core/0092 respells the account categories it writes
+    then = MigrationLoader(None).project_state([('accounts', '0019_ledger_contact_small_sting_accounts')]).apps
+    migration.add_sting_accounts_and_roles(then, None)
 
     assert GlAccount.objects.filter(ida__in=(STING_EXPENSE, STING_PAYABLE), is_active=True).count() == 2
     gl = Setting.objects.get(pk=company.pk).config['gl_defaults']

@@ -558,7 +558,7 @@ def _stage_invoice_gl_accounts(invoice) -> None:
         metadata = {}
 
     metadata['gl_accounts'] = {
-        'event': 'invoice_created',
+        'event': 'invoice-created',
         'postings': [
             {
                 'side': 'debit',
@@ -602,7 +602,7 @@ def _stage_cash_gl_accounts(cash) -> None:
         debit = ({'purpose': method, 'account': _role(ADJUSTMENT_ROLES[method])} if method in ADJUSTMENT_ROLES
                  else {'purpose': 'cash_receipt', 'account': defaults.get('cash_receipt', '')})
         metadata['gl_accounts'] = {
-            'event': 'cash_received',
+            'event': 'cash-received',
             'postings': [
                 {'side': 'debit', **debit, 'amount': float(abs_amount)},
                 {'side': 'credit', 'purpose': 'accounts_receivable',
@@ -611,7 +611,7 @@ def _stage_cash_gl_accounts(cash) -> None:
         }
     else:
         metadata['gl_accounts'] = {
-            'event': 'cash_disbursed',
+            'event': 'cash-disbursed',
             'postings': [
                 {'side': 'debit', 'purpose': 'accounts_payable',
                  'account': defaults.get('accounts_payable', defaults.get('accounts_receivable', '')),

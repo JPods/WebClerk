@@ -56828,44 +56828,44 @@
               "value": "jpods"
             },
             {
-              "label": "kanban_2025-12-24",
-              "value": "kanban_2025-12-24"
+              "label": "kanban-2025-12-24",
+              "value": "kanban-2025-12-24"
             },
             {
-              "label": "kanban_2025-12-31",
-              "value": "kanban_2025-12-31"
+              "label": "kanban-2025-12-31",
+              "value": "kanban-2025-12-31"
             },
             {
-              "label": "kanban_2026-01-07",
-              "value": "kanban_2026-01-07"
+              "label": "kanban-2026-01-07",
+              "value": "kanban-2026-01-07"
             },
             {
-              "label": "kanban_2026-01-14",
-              "value": "kanban_2026-01-14"
+              "label": "kanban-2026-01-14",
+              "value": "kanban-2026-01-14"
             },
             {
-              "label": "kanban_2026-01-21",
-              "value": "kanban_2026-01-21"
+              "label": "kanban-2026-01-21",
+              "value": "kanban-2026-01-21"
             },
             {
-              "label": "kanban_2026-01-28",
-              "value": "kanban_2026-01-28"
+              "label": "kanban-2026-01-28",
+              "value": "kanban-2026-01-28"
             },
             {
-              "label": "kanban_2026-02-04",
-              "value": "kanban_2026-02-04"
+              "label": "kanban-2026-02-04",
+              "value": "kanban-2026-02-04"
             },
             {
-              "label": "kanban_2026-02-11",
-              "value": "kanban_2026-02-11"
+              "label": "kanban-2026-02-11",
+              "value": "kanban-2026-02-11"
             },
             {
-              "label": "kanban_2026-02-18",
-              "value": "kanban_2026-02-18"
+              "label": "kanban-2026-02-18",
+              "value": "kanban-2026-02-18"
             },
             {
-              "label": "kanban_2026-02-25",
-              "value": "kanban_2026-02-25"
+              "label": "kanban-2026-02-25",
+              "value": "kanban-2026-02-25"
             },
             {
               "label": "moa",
@@ -97599,7 +97599,7 @@
         "vendor_id": null,
         "manufacturer_id": null,
         "rep_id": null,
-        "source_name": "mac_contacts",
+        "source_name": "mac-contacts",
         "role": "user",
         "is_active": true,
         "is_staff": false,
@@ -101890,7 +101890,7 @@
         "vendor_id": null,
         "manufacturer_id": null,
         "rep_id": null,
-        "source_name": "mac_contacts",
+        "source_name": "mac-contacts",
         "role": "user",
         "is_active": true,
         "is_staff": false,
@@ -102061,7 +102061,7 @@
         "vendor_id": null,
         "manufacturer_id": null,
         "rep_id": null,
-        "source_name": "mac_contacts",
+        "source_name": "mac-contacts",
         "role": "user",
         "is_active": true,
         "is_staff": false,
@@ -102219,7 +102219,7 @@
         "vendor_id": null,
         "manufacturer_id": null,
         "rep_id": null,
-        "source_name": "mac_contacts",
+        "source_name": "mac-contacts",
         "role": "user",
         "is_active": true,
         "is_staff": false,
@@ -273476,7 +273476,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "invoice_created",
+            "event": "invoice-created",
             "postings": [
               {
                 "side": "debit",
@@ -273741,7 +273741,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "invoice_created",
+            "event": "invoice-created",
             "postings": [
               {
                 "side": "debit",
@@ -274195,7 +274195,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "invoice_created",
+            "event": "invoice-created",
             "postings": [
               {
                 "side": "debit",
@@ -317981,7 +317981,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_disbursed",
+            "event": "cash-disbursed",
             "postings": [
               {
                 "side": "debit",
@@ -318165,7 +318165,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_disbursed",
+            "event": "cash-disbursed",
             "postings": [
               {
                 "side": "debit",
@@ -318336,7 +318336,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -318521,7 +318521,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -318692,7 +318692,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -318863,7 +318863,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -319034,7 +319034,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -319205,7 +319205,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -319376,7 +319376,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -319547,7 +319547,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -319718,7 +319718,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -319892,7 +319892,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -320060,7 +320060,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -320249,7 +320249,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -320447,7 +320447,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -320595,7 +320595,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -320743,7 +320743,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -320891,7 +320891,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321046,7 +321046,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321194,7 +321194,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321346,7 +321346,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321498,7 +321498,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321646,7 +321646,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321787,7 +321787,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -321939,7 +321939,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -322100,7 +322100,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -322253,7 +322253,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",
@@ -322407,7 +322407,7 @@
           "audit_trail": [],
           "explanation": "",
           "gl_accounts": {
-            "event": "cash_received",
+            "event": "cash-received",
             "postings": [
               {
                 "side": "debit",

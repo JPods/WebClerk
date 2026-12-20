@@ -270,7 +270,7 @@ class Command(BaseCommand):
                     'path': {'git_path': git_path, 'heading': section['heading']},
                     'config': {
                         'purpose': 'support-qa',
-                        'source': 'readme_mining',
+                        'source': 'readme-mining',
                         'domain': domain,
                         'doc_title': doc_title,
                         'score_count': 0,

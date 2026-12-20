@@ -165,7 +165,7 @@ def test_a_person_is_asked_before_a_role_not_on_the_list_is_saved(admin, roles, 
 def test_code_that_writes_an_unlisted_role_is_refused(admin, roles, store, holder):
     inv, (line,) = _invoice(store)
     with pytest.raises(Refused) as refused:
-        _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}], kind='system')
+        _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}], kind='system')
     assert refused.value.code == 'value_not_listed' and refused.value.details['may_add'] == {}
 
 

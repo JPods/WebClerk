@@ -220,7 +220,7 @@ class ImportProvenance(BaseModel):
     Without dt_delete_on, import artifacts accumulate forever.
     status tracks the record through review: imported → reviewed → cleared → expired.
     """
-    source: str = ''                      # mac_contacts, csv, sync, manual
+    source: str = ''                      # mac-contacts, csv, sync, manual
     dt_imported: int = 0                  # epoch ms — when the record was imported
     dt_delete_on: int = 0                 # epoch ms — auto-cleanup deadline; 0 = no expiry
     status: str = ''                      # imported, reviewed, cleared, expired
