@@ -5,6 +5,7 @@ import { useAppSelector } from '../../store/hooks';
 import type { DraftGetter } from '../../hooks/useFormDraft';
 import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
+import { printedList } from './printedList';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
 import JsonEnvelopePanel from '../../components/common/JsonEnvelopePanel';
@@ -559,8 +560,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     if (v) db.loadView(v);
   }, [db.savedViews, db.loadView]);
 
-  // The Reports dialog prints what is checked: one row its document, several the list of them.
-  const checkedRows = db.records.filter((r: any) => db.selectedRowIds.has(numId(r.id) ?? -1));
+  const printed = printedList(db);
 
   /** A report that acts on this list rather than printing it. */
   const runListAction = async (report: ReportRecord) => {
@@ -1230,13 +1230,13 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         open={showReportsDialog !== null}
         model={db.selectedModel}
         context={showReportsDialog || 'list'}
-        selectedId={showReportsDialog === 'detail' ? db.selectedId : checkedRows.length === 1 ? numId(checkedRows[0].id) : null}
+        selectedId={showReportsDialog === 'detail' ? db.selectedId : printed.oneId}
         theme={t}
         fontSize={baseFontSize}
         onClose={() => setShowReportsDialog(null)}
-        listRecords={checkedRows.length > 1 ? checkedRows : db.records}
-        listTotal={checkedRows.length > 1 ? checkedRows.length : db.totalRecords}
-        listWhole={checkedRows.length < 2 && db.subsetMode === 'all' && !db.searchTerm.trim() && !db.columnsFiltered && !extraFilters}
+        listRecords={printed.rows}
+        listTotal={printed.total}
+        listWhole={!printed.isCut && !db.searchTerm.trim() && !db.columnsFiltered && !extraFilters}
         companyInfo={companyInfo}
         onExecuteReport={(report) => {
           const config = report.config as any || {};
@@ -1270,7 +1270,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 {mdTemplateName || 'Markdown Template'}
                 <span className="db-md-subtitle" style={{ fontSize: baseFontSize - 1 }}>
                   {showMarkdownTemplate === 'list'
-                    ? `${db.records?.length || 0} records`
+                    ? `${printed.rows.length} records`
                     : db.selectedId ? `Record #${db.selectedId}` : ''}
                 </span>
               </span>
@@ -1283,7 +1283,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 record={showMarkdownTemplate === 'detail' && db.selectedId
                   ? db.records?.find((r: any) => numId(r) === db.selectedId)
                   : undefined}
-                listData={showMarkdownTemplate === 'list' ? db.records : undefined}
+                listData={showMarkdownTemplate === 'list' ? printed.rows : undefined}
                 modelName={db.selectedModel}
                 fieldPaths={db.allFields.map((f): FieldPath => ({ path: f, label: f }))}
                 templateName={mdTemplateName}
