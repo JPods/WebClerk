@@ -324,6 +324,28 @@ def test_a_credit_memo_is_called_one_and_an_overpaid_invoice_is_not():
     assert lines[overpaid.ida]['type'] == 'Invoice'
 
 
+@pytest.mark.parametrize('paid_out,days', [(None, 0), ('-500.00', 95)])
+def test_a_credit_memo_covers_the_oldest_invoice_unless_it_was_paid_back(paid_out, days):
+    """The architect's case: 500 late 95 days, a 500 credit memo, 400 not yet due. Nothing is late."""
+    buyer = _customer('Returned It')
+    _late(_invoice(buyer, 500.00), 95)
+    _invoice(buyer, -500.00)
+    _late(_invoice(buyer, 400.00), -10)
+    if paid_out:
+        Cash.objects.create(amount=Decimal(paid_out), customer_id=buyer.pk)
+    statement = customer_statement(buyer.pk)['statement']
+    assert (statement['balance_due'], statement['days_past_due']) == (900.0 if paid_out else 400.0, days)
+
+
+def test_what_an_overpaid_invoice_leaves_covers_the_oldest():
+    buyer = _customer('Overpaid')
+    _late(_invoice(buyer, 50.00), 95)
+    _late(_invoice(buyer, 40.00), 35)
+    Ledger.objects.filter(model_name='invoice', parent_id=_invoice(buyer, 100.00).pk).update(
+        value_available=Decimal('-60.00'))
+    assert customer_statement(buyer.pk)['statement']['days_past_due'] == 35
+
+
 def test_payments_that_cancel_are_listed_though_nothing_is_owed():
     buyer = _customer('Cancels')
     for amount in ('30.00', '-30.00'):
