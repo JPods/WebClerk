@@ -4,6 +4,7 @@ import { useDispatch } from 'react-redux';
 import { useAppSelector } from '@/store/hooks';
 import DataGrid from '@/components/common/DataGrid';
 import { useLineCard, lineItemId } from '@/hooks/useLineCard';
+import { lineFieldPath } from '@/apps/transactions/utils/lineFields';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { showToast } from '@/store/slices/toastSlice';
 import InventoryPanel from '../panels/InventoryPanel';
@@ -542,6 +543,8 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     </>
   );
 
+  const fieldPath = (rec: any, column: string) => lineFieldPath(lc.records.indexOf(rec), column);
+
   // ── Cards view ───────────────────────────────────────────────────
   const cardsView = (
     <div>
@@ -605,6 +608,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
           onColumnDrop={() => {}}
           onResizeStart={() => {}}
           onCellEdit={lc.canEdit ? lc.handleCellEdit : undefined}
+          fieldPath={fieldPath}
           numId={(v: unknown) => typeof v === 'number' ? v : null}
           theme={lc.theme}
           fontSize={undefined}
@@ -666,6 +670,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
       onColumnDrop={() => {}}
       onResizeStart={() => {}}
       onCellEdit={lc.canEdit ? lc.handleCellEdit : undefined}
+      fieldPath={fieldPath}
       numId={(v: unknown) => typeof v === 'number' ? v : null}
       theme={lc.theme}
       fontSize={undefined}

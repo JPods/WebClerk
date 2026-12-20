@@ -9,6 +9,8 @@
 export interface DataSetInfo {
   id: string;
   name: string;
+  /** From the server only: it and its database both say the data is demo. */
+  is_demo?: boolean;
 }
 
 export interface SystemInfo {

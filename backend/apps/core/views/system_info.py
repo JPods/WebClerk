@@ -16,6 +16,7 @@ from decouple import config
 import platform
 import django
 
+from apps.core.services import data_set
 from common.models import json_limits
 
 # 3 minutes in milliseconds — threshold for stale pending records
@@ -32,7 +33,8 @@ class SystemInfoView(APIView):
 
     def get(self, request):
         # Get data set identification from environment
-        data_set_kind = config('DATA_SET_KIND', default='live')
+        # What the server and the database agree on (core/services/data_set.py)
+        data_set_kind = data_set.data_set_kind()
         data_set_name = config('DATA_SET_NAME', default='Unknown Environment')
         instance_uuid = config('WC_INSTANCE_UUID', default='')
 
@@ -65,6 +67,7 @@ class SystemInfoView(APIView):
             'data_set': {
                 'id': data_set_kind,
                 'name': data_set_name,
+                'is_demo': data_set_kind == data_set.DEMO,
             },
             'database': {
                 'host': db_host_masked,

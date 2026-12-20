@@ -137,6 +137,10 @@ class SettingBehaviour(ModelBehaviour):
         # Setting.save() calls full_clean() and refuses an unauthorized write; reaching
         # here means the door has already applied the staff and superuser checks.
         ctx.obj._setting_create_authorized = True
+        from apps.core.services import exercise
+        config = ctx.obj.config if isinstance(ctx.obj.config, dict) else {}
+        if ctx.obj.purpose == exercise.PURPOSE and config.get('kind') == exercise.KIND:
+            exercise.check_script(config)
 
     def before_delete(self, ctx: HookContext) -> None:
         # Bill, 2026-10-28: Settings are the application's structure, protected from deletion

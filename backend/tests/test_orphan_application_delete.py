@@ -31,24 +31,22 @@ def _orphan(p):
     return p
 
 
-def test_a_live_data_set_never_deletes_an_application(monkeypatch):
-    monkeypatch.setenv('DATA_SET_KIND', 'live')          # beats .env, which may say demo
+def test_a_live_data_set_never_deletes_an_application(settings):
+    settings.DATA_SET_KIND = 'live'          # beats .env, which may say demo
     p = _orphan(_application())
     with pytest.raises(cash_door.CashDoorError, match='live'):
         cash_door.delete_orphan_application(p.pk, 'test')
     assert Pending.objects.filter(pk=p.pk).exists()
 
 
-def test_an_application_with_a_live_cash_or_invoice_is_refused(monkeypatch):
-    monkeypatch.setenv('DATA_SET_KIND', 'demo')
+def test_an_application_with_a_live_cash_or_invoice_is_refused(demo_data):
     p = _application()
     with pytest.raises(cash_door.CashDoorError, match='unapply'):
         cash_door.delete_orphan_application(p.pk, 'test')
     assert Pending.objects.filter(pk=p.pk).exists()
 
 
-def test_a_demo_orphan_is_deleted_and_the_door_still_holds_for_everything_else(monkeypatch):
-    monkeypatch.setenv('DATA_SET_KIND', 'demo')
+def test_a_demo_orphan_is_deleted_and_the_door_still_holds_for_everything_else(demo_data):
     p = _orphan(_application())
     assert cash_door.delete_orphan_application(p.pk, 'test')['deleted'] == p.pk
     assert not Pending.objects.filter(pk=p.pk).exists()

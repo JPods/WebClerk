@@ -860,3 +860,19 @@
 .fs-steps-why { margin-top: 6px; font-size: 11px; color: var(--db-text-muted, #94a3b8); }
 .fs-steps-why summary { cursor: pointer; }
 .fs-error { color: #fca5a5; font-size: 12px; margin: 8px 0; }
+
+/* The exercises (exercise/ExerciseRunner.tsx): the list, the form, and the dialog beside a field */
+.fs-exercises { margin: 16px 0 28px; }
+.fs-exercises .fs-select-grid { margin-top: 12px; }
+.fs-exercise-said { margin: 12px 0 0; color: var(--db-text, #ececec); }
+.fs-exercise-bar { display: flex; align-items: center; gap: 12px; color: var(--db-text, #ececec); }
+.fs-exercise-form { flex: 1; min-height: 0; overflow: auto; }
+.fs-exercise-dialog { width: 520px; padding: 10px 12px; color: var(--db-text, #e2e8f0); font-size: calc(var(--fsc-fs, 13px) + 1px); line-height: 1.5; }
+.fs-exercise-dialog p { margin: 6px 0; }
+.fs-exercise-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fs-exercise-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.fs-exercise-changes { width: 100%; border-collapse: collapse; }
+.fs-exercise-changes th, .fs-exercise-changes td { text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--db-border, #334155); }
+.fs-exercise-changes th:first-child, .fs-exercise-changes td:first-child { text-align: left; }
+.fs-exercise-changes tr[data-met="false"] td { color: var(--db-accent-red, #f14c4c); }
+[data-fs-point] { outline: 3px solid var(--db-accent, #9cdcfe) !important; outline-offset: 2px; }

@@ -163,6 +163,26 @@ describe('useRecordForm', () => {
     expect(editTierOf({ status: 'active' }, contactLayout)).toBe('open');
   });
 
+  // ── The host enters a value and saves (the flight simulator's exercises) ──
+  it('enters a line field by its path as the grid does, and tells the host why a save was refused', async () => {
+    const line = { id: 1, line_number: 1, quantity: { active: 1, staged: 1, remaining: 1 } };
+    api.getRecord.mockResolvedValue({ record: { id: 22, version: 1, status: 'planned', totals: {}, lines: [line] } });
+    let actions: any = {};
+    const register = (a: any) => { actions = a; };
+    const { result } = renderHook(() => useRecordForm({ modelName: 'order', recordId: 22, layout: orderLayout, onRegisterActions: register }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(actions.enter('lines[4].quantity.active', 3)).toBe('This order has no lines[4].quantity.active.');
+    expect(actions.enter('lines[0].totals.amount', 3)).toBe('This order has no lines[0].totals.amount.');
+    const before = actions.save;
+    act(() => { expect(actions.enter('lines[0].quantity.active', 3)).toBeNull(); });
+    expect(result.current.editData.lines[0].quantity).toEqual({ active: 3, staged: 3, remaining: 3 });
+    expect(actions.save).not.toBe(before);        // the save handed over now holds the new value
+    api.saveTransactionWithLines.mockRejectedValue({ response: { data: { message: 'Not enough stock.' } } });
+    let why = '';
+    await act(async () => { expect(await actions.save({ onRefused: (said: string) => { why = said; } })).toBe(false); });
+    expect(why).toBe('Not enough stock.');
+  });
+
   it('will not open a closed record for edit', async () => {
     const { result } = await load('order', { id: 21, version: 1, status: 'complete', totals: {} }, orderLayout);
     expect(result.current.canEdit).toBe(false);

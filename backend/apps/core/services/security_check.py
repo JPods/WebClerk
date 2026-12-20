@@ -191,8 +191,9 @@ def check_platform() -> list:
     from django.conf import settings
     from django.db import connection
     out = []
-    if settings.DEBUG and getattr(settings, 'DATA_SET_KIND', '') == 'production':
-        out.append(finding('debug_on', 'high', 'DEBUG is on for a production data set: errors show code and settings to whoever causes one.',
+    from apps.core.services.data_set import LIVE, data_set_kind
+    if settings.DEBUG and data_set_kind() == LIVE:
+        out.append(finding('debug_on', 'high', 'DEBUG is on for live data: errors show code and settings to whoever causes one.',
                            'Set DEBUG=False in .env and restart.'))
     if ('django.middleware.clickjacking.XFrameOptionsMiddleware' not in settings.MIDDLEWARE
             or getattr(settings, 'X_FRAME_OPTIONS', '') not in ('DENY', 'SAMEORIGIN')):

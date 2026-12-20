@@ -15,7 +15,8 @@
     "sass": "sass ./src:./src/",
     "sass-min": "sass ./src:./src --style compressed",
     "generate:types": "cd ../webClerk3 && python manage.py generate_ts_types --out ../React2025/src/generated/modelTypes.ts",
-    "sweep:panels": "playwright test"
+    "sweep:panels": "playwright test",
+    "test:exercises": "playwright test -c playwright.exercises.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.1.1",

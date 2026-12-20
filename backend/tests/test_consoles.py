@@ -3,7 +3,7 @@ and so is the defaults console (readme 106; kind 'defaults', beside the simulati
 import pytest
 from django.core.management import call_command
 
-from apps.core.consoles import CONSOLES, SCENARIOS, console_settings
+from apps.core.consoles import CONSOLES, EXERCISES, SCENARIOS, console_settings
 from apps.core.models import Setting
 
 pytestmark = pytest.mark.django_db
@@ -19,7 +19,7 @@ def test_every_console_seeds_once_with_its_steps(chart_of_accounts):
     _rates()
     call_command('seed_consoles', verbosity=0)
     rows = {s.ida: s for s in Setting.objects.filter(purpose='wc:console')}
-    assert sorted(rows) == sorted([c['id'] for c in CONSOLES] + ['defaults'])
+    assert sorted(rows) == sorted([c['id'] for c in CONSOLES] + [e['id'] for e in EXERCISES] + ['defaults'])
     assert [rows[c['id']].config['sequence'] for c in CONSOLES] == list(range(1, len(CONSOLES) + 1))
     assert rows['defaults'].config['kind'] == 'defaults' and 'steps' not in rows['defaults'].config
     assert all(rows[c['id']].config['kind'] == 'sim' for c in CONSOLES)
@@ -28,7 +28,7 @@ def test_every_console_seeds_once_with_its_steps(chart_of_accounts):
         assert steps and all({'step', 'title', 'instruction'} <= set(s) for s in steps), sim_id
     assert rows['gl-audit'].config['steps'] == []      # no scenario yet: the description only
     call_command('seed_consoles', verbosity=0)         # a second run keeps the company's edits
-    assert Setting.objects.filter(purpose='wc:console').count() == len(CONSOLES) + 1
+    assert Setting.objects.filter(purpose='wc:console').count() == len(CONSOLES) + len(EXERCISES) + 1
 
 
 def test_the_shipped_set_is_what_the_console_reads(chart_of_accounts):

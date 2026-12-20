@@ -1,0 +1,55 @@
+"""What this data is: live, demo, training or dev — asked in one place.
+
+The server's ``.env`` says it (``DATA_SET_KIND``) and so does the database (the company profile's
+``config.data_set.kind``). ``.env`` describes the server, not the data: pointed at a customer's
+database it would still say demo. So a kind other than live is believed only when both say the
+same one; missing or different means live, and what is refused on live data is refused.
+
+``manage.py mark_data_set`` writes the database's side. ``settings.py`` asks ``.env`` alone, for
+DEBUG, because it runs before there is a database to ask.
+"""
+from __future__ import annotations
+
+LIVE = 'live'
+DEMO = 'demo'
+KINDS = (LIVE, DEMO, 'training', 'dev')
+#: Kinds whose journal a repair may rewrite (Bill, 2026-09-26: demo, training and dev only; a
+#: live company's journal is never deleted).
+DISPOSABLE = (DEMO, 'training', 'dev')
+
+
+def database_kind() -> str:
+    """What the company profile says; '' when it says nothing. Read from the database, not the
+    cache: a copied or restored database answers for itself."""
+    from apps.core.models import Setting
+    config = (Setting.objects.filter(purpose='wc:company_profile', is_active=True)
+              .values_list('config', flat=True).first())
+    block = config.get('data_set') if isinstance(config, dict) else None
+    kind = block.get('kind') if isinstance(block, dict) else None
+    return kind.strip().lower() if isinstance(kind, str) else ''
+
+
+def server_kind() -> str:
+    """What ``.env`` says."""
+    from django.conf import settings
+    return str(settings.DATA_SET_KIND or LIVE).strip().lower()
+
+
+def data_set_kind() -> str:
+    """The kind both agree on; live when they do not."""
+    kind = server_kind()
+    return kind if kind in DISPOSABLE and database_kind() == kind else LIVE
+
+
+def is_demo() -> bool:
+    return data_set_kind() == DEMO
+
+
+def is_disposable() -> bool:
+    return data_set_kind() in DISPOSABLE
+
+
+def disagreement() -> str:
+    """Why the data is treated as live, for a refusal to say."""
+    return (f"The server's .env says {server_kind()!r} (DATA_SET_KIND) and the database says "
+            f"{database_kind() or 'nothing'!r} (company profile config.data_set.kind).")

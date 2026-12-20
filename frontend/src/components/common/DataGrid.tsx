@@ -92,6 +92,8 @@ export interface DataGridProps {
   onWidthClick?: (field: string, anchor: HTMLElement) => void;
   /** Save one cell. A promise lets the cell show the result: green when saved, red with the reason. */
   onCellEdit?: (recordId: number, field: string, value: unknown) => void | Promise<void>;
+  /** The stored field a cell shows, as `data-field-path` on the cell (a document's lines). */
+  fieldPath?: (record: any, column: string) => string | undefined;
   /** Edit-in-list (Bill, 2026-10-31): double-click edits a cell instead of opening the record;
    *  only plain values (text, numbers, choices) — not dates, links, or system-set fields. */
   editInList?: boolean;
@@ -741,6 +743,7 @@ export default function DataGrid(props: DataGridProps) {
     return {
       className: classes.join(' '),
       'aria-readonly': canEdit ? false : undefined,
+      ...({ 'data-field-path': props.fieldPath?.(rec, f) } as object),
       // A list whose double-click opens the record edits a cell only with edit-in-list on.
       onDoubleClick: props.onSelectRows && !props.editInList ? undefined : (e) => { if (rid !== null && !e.altKey) startEdit(rid, f, rec[f]); },
       // Cmd-click toggles the row; Cmd-Option-click is the cell's own (an ida's image, Bill 2026-10-31).

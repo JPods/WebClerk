@@ -65,15 +65,15 @@ const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; runni
   return (
     <div className="wc-clock-row" data-wc="span-form">
       {!fixed && <>
-        <label>start <input className="wc-clock-field" type="datetime-local" value={draft.dt_in} onChange={(e) => change({ dt_in: e.target.value })} /></label>
-        <label>stop <input className="wc-clock-field" type="datetime-local" value={draft.dt_out} onChange={(e) => change({ dt_out: e.target.value })} /></label>
+        <label>start <input className="wc-clock-field" type="datetime-local" data-field-path="dt_in" value={draft.dt_in} onChange={(e) => change({ dt_in: e.target.value })} /></label>
+        <label>stop <input className="wc-clock-field" type="datetime-local" data-field-path="dt_out" value={draft.dt_out} onChange={(e) => change({ dt_out: e.target.value })} /></label>
         <label title="The share of this time spent working">active{" "}
-          <input className="wc-clock-field" type="number" min={0} max={100} step={5} value={draft.percent_active}
+          <input className="wc-clock-field" type="number" min={0} max={100} step={5} data-field-path="percent_active" value={draft.percent_active}
             onChange={(e) => change({ percent_active: Number(e.target.value) })} />%</label>
       </>}
-      <input className="wc-clock-field wc-clock-grow" placeholder="What was this time for?" aria-label="Reason" value={draft.reason}
+      <input className="wc-clock-field wc-clock-grow" placeholder="What was this time for?" aria-label="Reason" data-field-path="reason" value={draft.reason}
         onChange={(e) => change({ reason: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
-      <button type="button" className="wc-clock-plain" disabled={busy || !draft.dt_in || (!draft.dt_out && !running)} onClick={save}>Save time</button>
+      <button type="button" className="wc-clock-plain" data-wc="span-save" disabled={busy || !draft.dt_in || (!draft.dt_out && !running)} onClick={save}>Save time</button>
       <button type="button" className="wc-clock-plain" onClick={() => { clearMessage(); onDone(); }}>Cancel</button>
     </div>
   );

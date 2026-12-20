@@ -6,7 +6,7 @@ support request).
     manage.py seed_demo_documents --apply    # add them
     manage.py seed_demo_documents --remove   # take out what it added (report; --apply to do it)
 
-Demo and training data sets only (DATA_SET_KIND); a live one is refused.
+Demo and training data sets only (core/services/data_set.py); a live one is refused.
 
 What it adds, all generated, no real company, person or logo:
 - for up to six customers with invoices: one invoice's own PDF, made by the report renderer
@@ -28,7 +28,6 @@ from __future__ import annotations
 import io
 from typing import List, Tuple
 
-from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 PURPOSE = 'demo-seed'
@@ -46,10 +45,11 @@ class Command(BaseCommand):
         parser.add_argument('--remove', action='store_true', help='Take out what this command added.')
 
     def handle(self, *args, **options):
-        kind = (getattr(settings, 'DATA_SET_KIND', 'live') or 'live').lower()
+        from apps.core.services import data_set
+        kind = data_set.data_set_kind()
         if kind not in KINDS:
             raise CommandError(f'seed_demo_documents runs on demo or training data only; this data set '
-                               f'is {kind!r} (DATA_SET_KIND).')
+                               f'is {kind!r}. {data_set.disagreement()}')
         from apps.core.services import system_admin
         admin_entry = system_admin.current()
         if admin_entry is None:

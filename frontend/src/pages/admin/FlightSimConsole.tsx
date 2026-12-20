@@ -23,6 +23,10 @@ const DbForm = React.lazy(() => import("../../components/common/DbForm"));
 import { getRecords } from "@/api/wcapi";
 import JournalEntriesPanel, { type JournalDoc } from "./JournalEntriesPanel";
 import FloatingSteps from "./FloatingSteps";
+import ExerciseRunner, { exerciseCommand } from "./exercise/ExerciseRunner";
+import { settingToExercise, type Exercise, type Finished, type Started } from "./exercise/exerciseScript";
+import { fetchBackendSystemInfo } from "@/utils/dataSetInfo";
+import { refusalMessage } from "@/hooks/useRecordForm";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -302,11 +306,35 @@ const FlightSimConsole: React.FC = () => {
   // The simulations and their steps: the wc:console Settings, in sequence.
   const [sims, setSims] = useState<SimulationDef[]>([]);
   const [simsError, setSimsError] = useState<string | null>(null);
+  // The short exercises, above the simulations. The server refuses one outside the demo data;
+  // here the same answer only hides the list.
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [isDemo, setIsDemo] = useState(false);
+  const [running, setRunning] = useState<{ exercise: Exercise; started: Started } | null>(null);
+  const [exerciseSaid, setExerciseSaid] = useState("");
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { fetchBackendSystemInfo().then((info) => setIsDemo(info?.data_set.is_demo === true)); }, []);
+  const startExercise = async (exercise: Exercise) => {
+    setStarting(true);
+    setExerciseSaid("");
+    try { setRunning({ exercise, started: await exerciseCommand(exercise.id, "start") }); }
+    catch (err) { setExerciseSaid(refusalMessage(err)); }
+    finally { setStarting(false); }
+  };
+  const exerciseClosed = ({ deleted, kept }: Finished) => {
+    setRunning(null);
+    setExerciseSaid([
+      deleted.length ? `Deleted ${deleted.map((r) => `${r.model} ${r.ida}`).join(", ")}.` : "",
+      ...kept.map((r) => `${r.model} ${r.ida} is still there: ${r.reason}`),
+    ].filter(Boolean).join(" "));
+  };
   useEffect(() => {
     getRecords('setting', { purpose: 'wc:console', is_active: true, limit: 100 }).then((res: any) => {
       // Only the simulations: the defaults console is a wc:console too (kind 'defaults').
       const list = (res?.results || []).filter((rec: any) => (rec.config?.kind || 'sim') === 'sim').map(consoleToSim).sort((a: SimulationDef, b: SimulationDef) => a.sequence - b.sequence);
       setSims(list);
+      setExercises((res?.results || []).filter((rec: any) => rec.config?.kind === 'exercise').map(settingToExercise)
+        .sort((a: Exercise, b: Exercise) => a.sequence - b.sequence));
       if (!list.length) setSimsError('No consoles in this installation — a staff member runs: manage.py seed_consoles');
     }).catch((e: any) => setSimsError(`Could not read the consoles: ${e?.message || e}`));
   }, []);
@@ -635,11 +663,27 @@ const FlightSimConsole: React.FC = () => {
     }
   };
 
+  if (running) return <ExerciseRunner exercise={running.exercise} started={running.started} onClosed={exerciseClosed} />;
+
   if (!activeSim) {
     return (
       <div className="fs-select-root">
         <div className="fs-select-header">
           <h2 className="fs-select-title">Flight Simulator</h2>
+          {isDemo && exercises.length > 0 && (
+            <section className="fs-exercises" data-wc="exercises" aria-label="Exercises">
+              <p className="fs-select-desc">Pick the one you have a question on. Each is short and stands alone: the program does it on a record it makes, and deletes the record when you close.</p>
+              <div className="fs-select-grid">
+                {exercises.map((e) => (
+                  <button key={e.ida} type="button" className="fs-sim-card" disabled={starting} data-wc={`exercise-${e.ida}`} onClick={() => startExercise(e)}>
+                    <span className="fs-sim-label">{e.label}</span>
+                    <span className="fs-sim-desc">{e.description}</span>
+                  </button>
+                ))}
+              </div>
+              {exerciseSaid && <p role="status" className="fs-exercise-said" data-wc="exercise-said">{exerciseSaid}</p>}
+            </section>
+          )}
           <p className="fs-select-desc">
             Choose a simulation to learn how transactions flow through WebClerk.
             Each simulation uses the item you choose and walks you through creating

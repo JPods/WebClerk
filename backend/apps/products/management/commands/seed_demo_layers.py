@@ -13,7 +13,7 @@ them would run short. Two passes:
   stocked item matching on_hand (53 layers, 5,093 units), so the split is the pass that matters.
 
 It moves no item quantity: layers only, so afterwards Σ layer remaining == on_hand
-(check_balances). It refuses unless DATA_SET_KIND is 'demo'. A real install's opening stock
+(check_balances). It refuses unless the data is demo (core/services/data_set.py). A real install's opening stock
 arrives as count workorders through the import door (§17.5); this command is the demo-only
 exception, named in the ratchet like fix #2's orphan delete.
 
@@ -22,7 +22,6 @@ exception, named in the ratchet like fix #2's orphan delete.
 """
 from decimal import Decimal
 
-from decouple import config
 from django.core.management.base import BaseCommand, CommandError
 
 # Every third item splits in three, the next in two; the rest get one layer at the base cost.
@@ -60,9 +59,10 @@ class Command(BaseCommand):
         parser.add_argument('--apply', action='store_true', help='Create the layers (default: report only)')
 
     def handle(self, *args, apply=False, **options):
-        if config('DATA_SET_KIND', default='live') != 'demo':
-            raise CommandError("seed_demo_layers runs on demo data only (DATA_SET_KIND=demo). "
-                               "A real install's opening stock arrives as a count workorder.")
+        from apps.core.services import data_set
+        if not data_set.is_demo():
+            raise CommandError("seed_demo_layers runs on demo data only. A real install's opening stock "
+                               f"arrives as a count workorder. {data_set.disagreement()}")
 
         from apps.products.models import Item
         from apps.products.models.inventory_layer import InventoryLayer

@@ -30,6 +30,7 @@ import { COMMUNICATION_FIELDS, communicationField, communicationValue, showsComm
 import { windowChannel } from '@/utils/windowChannel';
 import { partyOf } from '@/apps/transactions/components/detail/CustomerSearch';
 import { getActiveLines, getRemovedLines, isPersistedLine } from '@/apps/transactions/services/lineItemService';
+import { applyFieldUpdate, lineColumnFor } from '@/apps/transactions/utils/lineFields';
 import { computeTotals, settlementOf, type LineTotals } from '@/apps/transactions/services/totalsCompute';
 import { takeClosedDraft } from '@/hooks/closedDrafts';
 import type { TransactionLine } from '@/apps/transactions/types/transactionTypes';
@@ -57,8 +58,18 @@ export const ORGS_WITH_CONTACTS = ['customer', 'vendor', 'manufacturer', 'rep'];
 
 export type EditTier = 'open' | 'pend' | 'closed';
 
+export interface SaveOptions {
+  keepEditing?: boolean; message?: string; report?: boolean;
+  /** Told why, when the save is not taken. */
+  onRefused?: (why: string) => void;
+}
+
 export interface RecordFormActions {
-  save?: () => void;
+  /** True when the server took the edit. */
+  save?: (opts?: SaveOptions) => Promise<boolean>;
+  /** Put a value in a field, named by its path (`terms`, `lines[0].quantity.active`), as the
+   *  form itself does; the person sees it, unsaved. Returns why it could not, or null. */
+  enter?: (path: string, value: unknown) => string | null;
   cancel?: () => void;
   addNew?: () => void;
   delete?: () => void;
@@ -268,6 +279,19 @@ export function useRecordForm(opts: RecordFormOptions) {
     });
   }, []);
 
+  const enter = useCallback((path: string, value: unknown): string | null => {
+    if (!canEdit || !editData) return `This ${modelName} cannot be changed.`;
+    const named = /^lines\[(\d+)\]\.(.+)$/.exec(path);
+    if (!named) { setIsEditing(true); setField(path, value); return null; }
+    const index = Number(named[1]);
+    const lines: any[] = editData.lines || [];
+    const column = lineColumnFor(modelName, named[2]);
+    if (!column || !lines[index]) return `This ${modelName} has no ${path}.`;
+    setIsEditing(true);
+    setLines(lines.map((l, i) => (i === index ? applyFieldUpdate(l, column, value) : l)));
+    return null;
+  }, [canEdit, editData, modelName, setField, setLines]);
+
   // ── Totals while editing: the browser's engine on the unsaved values (readme 107) ──
   // Display only: the computed totals never enter editData, so the save never sends totals.
   // It sends `_totals_preview`, and the server says if what it saved differs. The engine is
@@ -315,8 +339,8 @@ export function useRecordForm(opts: RecordFormOptions) {
   }, [limitsReady, isEditing, editData, data, modelName]);
 
   /** Saves the edit; true when the server took it (a command that must follow a save asks). */
-  const save = useCallback(async (opts?: { keepEditing?: boolean; message?: string; report?: boolean }): Promise<boolean> => {
-    if (!editData || saveBlocked) return false;
+  const save = useCallback(async (opts?: SaveOptions): Promise<boolean> => {
+    if (!editData || saveBlocked) { opts?.onRefused?.(saveBlocked || 'The record is not loaded.'); return false; }
     setSaving(true);
     try {
       // A removed line that was never saved simply disappears. A removed line that exists
@@ -354,6 +378,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       return true;
     } catch (err: any) {
       dispatch(showToast({ message: `Save failed: ${refusalMessage(err)}`, type: 'error' }));
+      opts?.onRefused?.(refusalMessage(err));
       return false;
     } finally {
       setSaving(false);
@@ -447,9 +472,9 @@ export function useRecordForm(opts: RecordFormOptions) {
   // Registered while mounted, forgotten on unmount: an earlier record's save must not stay in
   // the host's ref after the pane moves on (the inventory of 2026-11-05 found it could).
   useEffect(() => {
-    onRegisterActions?.({ save, cancel, addNew });
+    onRegisterActions?.({ save, cancel, addNew, enter });
     return () => { onRegisterActions?.({}); };
-  }, [onRegisterActions, save, cancel, addNew]);
+  }, [onRegisterActions, save, cancel, addNew, enter]);
   useEffect(() => { onEditStateChange?.(isEditing); }, [isEditing, onEditStateChange]);
 
   return {

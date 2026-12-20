@@ -48,6 +48,8 @@ class CoreConfig(AppConfig):
         action_comment.register()
         from apps.core.services import action_clock
         action_clock.register()
+        from apps.core.services import exercise
+        exercise.register_exercise_commands()
         from apps.core.services import invitation
         invitation.register()
 

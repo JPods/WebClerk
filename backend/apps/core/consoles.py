@@ -1763,6 +1763,68 @@ def console_settings() -> List[Dict[str, Any]]:
                        'steps': scenario.get('steps', []), **extras},
         })
     out.append(defaults_console())
+    return out + exercise_settings()
+
+
+#: The exercises (core/services/exercise.py): one question each, short, on demo data only. The
+#: customer and the item are the demo data's, named by ida. The customer has owed more than the
+#: exercise adds: an org keeps the highest balance it ever reached (financial.customer.credit.high),
+#: which a delete does not lower.
+EXERCISES: List[Dict[str, Any]] = [
+    {'id': 'create-invoice', 'label': 'Create an invoice',
+     'description': 'What happens to stock, the customer\'s balance and the books when an invoice is saved',
+     'start': {'model': 'invoice', 'values': {
+         'customer_id': {'model': 'customer', 'ida': '5527'},
+         'lines': [{'item': {'item_id': {'model': 'item', 'ida': 'AF-2809'}}, 'quantity': {'active': 1}}]}},
+     'steps': [
+         {'title': 'A new invoice',
+          'instruction': 'The program made an invoice for one customer, with one item at quantity 1. '
+                         'It will sell 2 more and save, and show you what that changed.'},
+         {'title': 'The quantity sold', 'point': 'lines[0].quantity.active', 'enter': 3,
+          'instruction': 'This is the key field: how many the customer takes. '
+                         'On Understood the program enters 3 and saves the invoice.',
+          'expect': [{'of': 'invoice', 'field': 'totals.total', 'change': 'up'},
+                     {'of': 'item', 'field': 'quantity.on_hand', 'change': -2},
+                     {'of': 'customer', 'field': 'financial.customer.balances.due', 'change': 'up'}],
+          'show': 'journal_preview',
+          'explanation': 'An invoice takes its stock when it is saved, and the customer owes it from then on. '
+                         'The general ledger has not changed: the entry shown is the one the invoice will '
+                         'post when somebody journalizes it.'},
+         {'title': 'The printed invoice', 'print': 'MVP-INVOICE',
+          'instruction': 'Preview shows the invoice as the customer would get it. Nothing is emailed, and '
+                         'printing changes nothing on the invoice.'},
+     ]},
+    {'id': 'capture-time', 'label': 'Capture time',
+     'description': 'How to record an hour you worked without starting the clock',
+     'start': {'model': 'action', 'values': {'action': {'en': 'Count the parts shelf'}}},
+     'steps': [
+         {'title': 'A new action',
+          'instruction': 'The program made an action: a piece of work. It will record one hour already '
+                         'worked on it. Your own clock is not touched.'},
+         {'title': 'Add time', 'panel': 'time', 'button': 'span-add',
+          'instruction': 'Add time is for work done without the clock. On Understood the program presses it.'},
+         {'title': 'Start and stop', 'point': 'dt_in', 'enter': {'minutes_ago': 120},
+          'then': [{'point': 'dt_out', 'enter': {'minutes_ago': 60}}, {'button': 'span-save'}],
+          'instruction': 'These are the key fields: when the work began and when it ended. On Understood the '
+                         'program enters one past hour and presses Save time.',
+          'expect': [{'of': 'action', 'field': 'config.times.entries', 'change': 1},
+                     {'of': 'action', 'field': 'config.times.total_elapsed_ms', 'change': 3600000}],
+          'explanation': 'The time is on the action, one piece of 1h 00m. It reaches an invoice only when '
+                         'somebody puts it there.'},
+     ]},
+]
+
+
+def exercise_settings() -> List[Dict[str, Any]]:
+    """One Setting each. Level 1: the staff can read them; the simulations are the admins'."""
+    from apps.core.services.exercise import KIND, check_script
+    out = []
+    for sequence, e in enumerate(EXERCISES, start=1):
+        config = {'sequence': sequence, 'kind': KIND, 'description': e['description'],
+                  'start': e['start'], 'steps': e['steps']}
+        check_script(config)
+        out.append({'ida': e['id'], 'name': e['label'], 'purpose': PURPOSE, 'explanation': e['description'],
+                    'security_level': 1, 'config': config})
     return out
 
 

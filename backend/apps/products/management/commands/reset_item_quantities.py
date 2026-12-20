@@ -30,8 +30,8 @@ For each item:
 
 DEMO DATA ONLY. Bill: *"The key in demo data is establishing a balance. That is not true of
 real data where defects must be accounted for."* Real data keeps its defects on the record
-and is corrected by accounted entries, never by a reset. The command refuses any database
-whose name does not say demo (or a pytest test_ database).
+and is corrected by accounted entries, never by a reset. The command refuses any data
+that is not demo (core/services/data_set.py).
 
     manage.py reset_item_quantities                       # dry run
     manage.py reset_item_quantities --apply
@@ -70,6 +70,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         from django.conf import settings
         from apps.core.models import Pending
+        from apps.core.services import data_set
         from apps.products.models import Item, Warehouse
         from apps.products.models.inventory_layer import InventoryLayer, InventoryMovement
         from apps.transactions.models import ReceiptLine
@@ -78,9 +79,9 @@ class Command(BaseCommand):
             BUCKETS as COMMITMENTS, post_repair, wanted_by_item)
 
         db_name = str(settings.DATABASES['default'].get('NAME') or '')
-        if not ('demo' in db_name.lower() or db_name.startswith('test_')):
+        if not data_set.is_demo():
             raise CommandError(f"refusing to reset '{db_name}': demo data only — real data "
-                               "keeps its defects on the record (Bill, 2026-09-21)")
+                               "keeps its defects on the record (Bill, 2026-09-21). " + data_set.disagreement())
 
         items = Item.objects.all()
         if options['item_id']:

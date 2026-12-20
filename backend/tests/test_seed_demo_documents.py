@@ -15,9 +15,8 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def demo(tmp_path, settings):
+def demo(tmp_path, settings, demo_data):
     settings.DATA_DIR = tmp_path
-    settings.DATA_SET_KIND = 'demo'
     from apps.core.models import Action, Setting
     from apps.orgs.models import Customer
     from apps.transactions.models import Invoice

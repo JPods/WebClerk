@@ -311,16 +311,7 @@ def _on_record_deleted(sender, instance, **kwargs):
 
 # ── a cash Pending is permanent, and frozen once processed ────────────
 
-#: Data-set kinds whose journal a repair may rewrite (Bill, 2026-09-26: demo, training and
-#: dev only; a live company's journal is never deleted). ``DATA_SET_KIND`` defaults to live,
-#: and a new install writes live.
-DISPOSABLE_DATA_SETS = ('demo', 'training', 'dev')
 _orphan_delete_ok: set = set()
-
-
-def data_set_is_disposable() -> bool:
-    from decouple import config
-    return config('DATA_SET_KIND', default='live').strip().lower() in DISPOSABLE_DATA_SETS
 
 
 def delete_orphan_application(pending_id: int, reason: str) -> Dict[str, Any]:
@@ -329,9 +320,10 @@ def delete_orphan_application(pending_id: int, reason: str) -> Dict[str, Any]:
     2026-09-26: a raw purge left six on wc_demo; unapplying needs the cash and the document).
     Logged with what it said. Refused for anything else: the journal is permanent."""
     from apps.transactions.models import Cash, Invoice, Receipt
-    if not data_set_is_disposable():
+    from apps.core.services import data_set
+    if not data_set.is_disposable():
         raise CashDoorError('a cash application is deleted only on a demo, training or dev data '
-                            'set (DATA_SET_KIND); this one is live. Unapply it instead.')
+                            'set; this one is live. Unapply it instead. ' + data_set.disagreement())
     p = _pending_model().objects.get(pk=pending_id, purpose__in=CASH_PURPOSES)
     c = p.changes or {}
     doc_model, doc_key = (Receipt, 'receipt_id') if p.purpose == AP else (Invoice, 'invoice_id')

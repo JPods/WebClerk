@@ -167,6 +167,17 @@ def chart_of_accounts(db):
 
 
 @pytest.fixture
+def demo_data(db, settings):
+    """Demo data: the server and the company profile both say so (core/services/data_set.py)."""
+    from apps.core.models import Setting
+    settings.DATA_SET_KIND = 'demo'
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'data_set': {'kind': 'demo'}}
+    company.save()
+    return company
+
+
+@pytest.fixture
 def customer(db):
     """A single active customer org."""
     return CustomerFactory()

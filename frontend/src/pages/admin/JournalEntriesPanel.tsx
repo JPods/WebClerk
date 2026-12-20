@@ -15,13 +15,13 @@ import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbC
 
 export interface JournalDoc { model: 'invoice' | 'cash' | 'receipt' | 'workorder'; id: number; ida: string }
 
-interface Entry { account: string; name: string; debit: number; credit: number; purpose: string }
-interface Preview { posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
+export interface Entry { account: string; name: string; debit: number; credit: number; purpose: string }
+export interface Preview { posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
 
 const EXPLAIN_KEY = 'flightsim.journal.explain';
 
 /** The ledger table: the shared list (DbColumns), its balance line as the footer. */
-const LEDGER_COLUMNS: DbColumnDef<Entry>[] = [
+export const LEDGER_COLUMNS: DbColumnDef<Entry>[] = [
   { key: 'account', label: 'Account', render: (e) => <span style={{ fontFamily: 'ui-monospace, monospace' }}>{e.account}</span> },
   { key: 'name', label: 'Name', render: (e) => e.name },
   { key: 'debit', label: 'Debit', align: 'right', width: 90, render: (e) => (e.debit ? formatCurrency(e.debit) : '') },
@@ -73,7 +73,7 @@ function headline(doc: JournalDoc, p: Preview): string {
   return `Cash ${doc.ida}: the customer paid us ${formatCurrency(sum('cash', 'debit') + sum('undeposited_funds', 'debit'))}`;
 }
 
-async function command(doc: JournalDoc, verb: 'journal_preview' | 'journalize') {
+export async function command(doc: JournalDoc, verb: 'journal_preview' | 'journalize') {
   const res = await apiClient.post(`/wcapi/${doc.model}/${doc.id}/${verb}/`, {});
   return res.data?.data?.result;
 }
