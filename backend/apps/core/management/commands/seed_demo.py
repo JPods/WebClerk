@@ -22,6 +22,7 @@ from django.utils import timezone
 from apps.products.models import Item
 from apps.products.models.bill_of_material import BillOfMaterial
 from apps.core.models.contact import Contact
+from apps.core.services.access import NEW_RECORD_LEVEL
 from apps.orgs.models import OrgBase
 
 
@@ -266,7 +267,7 @@ class Command(BaseCommand):
                 gls=ITEM_GLS,
                 kind=it.get('kind', 'sale'),
                 is_active=True,
-                refs=_demo_refs(),
+                refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
             )
             created += 1
         self.stdout.write(f'  Items: {created} created, {len(ITEMS) - created} already exist')
@@ -293,7 +294,7 @@ class Command(BaseCommand):
                 quantity=Decimal(str(qty)),
                 sequence=created + 1,
                 is_active=True,
-                refs=_demo_refs(),
+                refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
             )
             created += 1
         self.stdout.write(f'  BOM: {created} entries created')
@@ -308,7 +309,7 @@ class Command(BaseCommand):
         for c in [VENDOR] + list(CUSTOMERS):
             if not OrgBase.objects.filter(ida=c['ida']).exists():
                 orgs_to_create.append(OrgBase(
-                    **c, is_active=True, refs=_demo_refs(),
+                    **c, is_active=True, refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
                     uuid=_uuid.uuid4(), dt_created=now_ms, dt_modified=now_ms,
                 ))
         if orgs_to_create:
@@ -323,7 +324,7 @@ class Command(BaseCommand):
         for c in CONTACTS:
             if not Contact.objects.filter(ida=c['ida']).exists():
                 contacts_to_create.append(Contact(
-                    **c, is_active=True, refs=_demo_refs(),
+                    **c, is_active=True, refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
                     uuid=_uuid.uuid4(), dt_created=now_ms, dt_modified=now_ms,
                 ))
         created = 0
@@ -387,7 +388,7 @@ class Command(BaseCommand):
                         'line_number': seq,
                     },
                     'quantity': {'staged': float(ld['qty']), 'active': float(ld['qty'])},
-                    'price': {'unit': float(ld['price']), 'amount': float(ld['amount'])},
+                    'price': {'unit': float(ld['price']), 'amount': float(ld['extended'])},
                     'cost': {'unit': 0, 'extended': 0},
                     'refs': _demo_refs(),
                 }
@@ -397,7 +398,7 @@ class Command(BaseCommand):
                 ida=f'{prefix}-PROP', status='complete',
                 customer=customer, contact=contact,
                 attention=contact.attention,
-                totals=totals, refs=_demo_refs(),
+                totals=totals, refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
                 dt_created=now_ms, dt_modified=now_ms,
             )
             for i, ld in enumerate(line_data):
@@ -416,7 +417,7 @@ class Command(BaseCommand):
                 ida=f'{prefix}-ORD', status='complete',
                 customer=customer, contact=contact,
                 attention=contact.attention,
-                totals=totals, refs=_demo_refs(),
+                totals=totals, refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
                 dt_created=now_ms, dt_modified=now_ms,
             )
             for i, ld in enumerate(line_data):
@@ -432,7 +433,7 @@ class Command(BaseCommand):
                 ida=f'{prefix}-INV', status=inv_status,
                 customer=customer, contact=contact,
                 attention=contact.attention,
-                refs=_demo_refs(),               # totals: computed from the lines, which
+                refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,               # totals: computed from the lines, which
                                                   # also builds the ledger (Fable, fix #2)
                 dt_created=now_ms, dt_modified=now_ms,
             )
@@ -461,7 +462,7 @@ class Command(BaseCommand):
                     customer=customer,
                     contact_id=contact.pk,
                     amount=paid,
-                    refs=_demo_refs(),
+                    refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
                     dt_created=now_ms, dt_modified=now_ms,
                 )
                 apply_cash_to_invoice(cash.pk, invoice.pk, paid, reason='demo cycle paid')

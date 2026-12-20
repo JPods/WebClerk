@@ -1,9 +1,10 @@
 from decimal import Decimal
 from django.db import models
 from .base_transaction_model import TransactionBaseModel
+from .document_level import LinesFollowLevel
 from common import models as common_models
 
-class Requisition(common_models.BaseModel):
+class Requisition(LinesFollowLevel, common_models.BaseModel):
     """Lightweight standardized requisition model (v2 pattern).
 
     Intent: simple BaseModel with a few searchable fields and full universal envelopes.

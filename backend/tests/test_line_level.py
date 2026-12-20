@@ -74,9 +74,11 @@ def test_a_new_line_takes_its_documents_level(model_key, level):
     assert line.security_level == level
 
 
-def test_the_documents_level_wins_over_one_the_maker_names():
+def test_a_stricter_level_named_for_a_new_line_is_kept():
     doc = get_model('order').objects.create(security_level=2)
-    assert _line('order', doc, security_level=0).security_level == 2
+    assert _line('order', doc, security_level=0).security_level == 2     # 0 is the column's default
+    assert _line('order', doc, security_level=1).security_level == 2
+    assert _line('order', doc, security_level=4).security_level == 4
 
 
 def test_a_line_added_through_the_door_takes_the_level(item):
@@ -120,15 +122,135 @@ def test_sales_sees_the_work_order_line_they_added(item):
     assert visible_queryset('workorder_line', actor=sales)[1].filter(pk=line.pk).exists()
 
 
-def test_a_change_to_the_documents_level_does_not_reach_its_lines():
-    """What happens today, recorded and not decided: nothing carries a later change to the lines.
-    Raising a document leaves its lines listed at the old level. Whether they follow is Bill's."""
+@pytest.mark.parametrize('was,now', [(1, 5), (5, 1), (1, 0), (0, 1)])
+@pytest.mark.parametrize('model_key', DOCUMENTS)
+def test_lines_follow_their_documents_level_up_and_down(model_key, was, now):
+    doc = get_model(model_key).objects.create(security_level=was)
+    _line(model_key, doc), _line(model_key, doc)
+    other = _line(model_key, get_model(model_key).objects.create(security_level=was))
+    doc = get_model(model_key).objects.get(pk=doc.pk)
+    doc.security_level = now
+    doc.save()
+    assert list(doc.lines.values_list('security_level', flat=True)) == [now, now]
+    assert _level(other) == was
+
+
+@pytest.mark.parametrize('own,now,then', [(4, 5, 5), (4, 3, 4), (4, 0, 0), (0, 3, 0), (2, 3, 3)])
+def test_a_line_with_its_own_level_keeps_the_stricter(own, now, then):
+    """Employees may set one line's level. 0, admin only, is the strictest; then the higher."""
+    order = get_model('order').objects.create(security_level=1)
+    line = _line('order', order)
+    type(line).objects.filter(pk=line.pk).update(security_level=own)
+    order.security_level = now
+    order.save()
+    assert _level(line) == then
+
+
+def test_a_save_that_does_not_write_the_level_moves_no_line():
     order = get_model('order').objects.create(security_level=1)
     line = _line('order', order)
     order.security_level = 5
+    order.save(update_fields=['status'])
+    assert _level(line) == 1
+    order = get_model('order').objects.get(pk=order.pk)
+    type(line).objects.filter(pk=line.pk).update(security_level=4)
     order.save()
-    line.refresh_from_db()
-    assert line.security_level == 1
+    assert _level(line) == 4
+
+
+def test_through_the_door_the_level_and_a_changed_line_go_together(item):
+    admin = Actor(user=Contact.objects.create(email='a@example.com', role='admin'))
+    order = save_record(admin, {'model_name': 'order', 'lines': [
+        {'item': {'item_id': item.pk}, 'quantity': {'active': 1}, '_dirty': True}]}).obj
+    line = order.lines.get()
+    save_record(admin, {'model_name': 'order', 'id': order.pk, 'security_level': 5, 'lines': [
+        {'id': line.pk, 'quantity': {'active': 3}, '_dirty': True},
+        {'item': {'item_id': item.pk}, 'quantity': {'active': 1}, '_dirty': True}]})
+    assert list(order.lines.values_list('security_level', flat=True)) == [5, 5]
+
+
+def test_a_document_that_cannot_be_saved_leaves_its_lines(monkeypatch):
+    from common.models import BaseModel
+    order = get_model('order').objects.create(security_level=1)
+    line = _line('order', order)
+    order.security_level = 5
+    monkeypatch.setattr(BaseModel, 'save', lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError('no')))
+    with pytest.raises(RuntimeError):
+        order.save()
+    assert _level(line) == 1
+
+
+# ── documents made outside the door ─────────────────────────────────────
+
+def test_a_work_order_made_from_an_order_starts_where_staff_see_it(item):
+    from apps.transactions.models import WorkOrder
+    from apps.transactions.services.production_fulfill import spawn_workorder
+    order = get_model('order').objects.create(security_level=1, status='released')
+    _line('order', order, item_fk=item, item={'id_num': item.pk})
+    made = WorkOrder.objects.get(pk=spawn_workorder(order.pk)['workorder_id'])
+    assert made.security_level == 1
+    assert list(made.lines.values_list('security_level', flat=True)) == [1]
+
+
+def test_the_opening_count_starts_where_staff_see_it(item, monkeypatch):
+    monkeypatch.setattr('apps.accounts.services.journalize.journalize_workorder', lambda pk: {})
+    from apps.accounts.management.commands.restate_gl_by_layer import Command
+    from apps.products.models.inventory_layer import InventoryLayer
+    from apps.transactions.models import WorkOrder
+    from apps.products.models.warehouse import Warehouse
+    wh = Warehouse.objects.create(name='W', code='W')
+    InventoryLayer.objects.create(item=item, warehouse=wh, parent_model='', quantity={'received': 1}, cost={'landed': 2})
+    Command()._openings(True)
+    assert WorkOrder.objects.get(config__opening=True).security_level == 1
+
+
+def _all_seen(*keys):
+    for key in keys:
+        levels = set(get_model(key).objects.values_list('security_level', flat=True))
+        assert levels == {1}, (key, levels)
+
+
+@pytest.fixture
+def chart():
+    from apps.accounts.models import GlAccount
+    for ida in ('1200-inventory', '1000-cash', '4000-sales_revenue', '5000-cost_of_goods_sold'):
+        GlAccount.objects.get_or_create(ida=ida, defaults={'name': ida})
+
+
+def test_the_demo_seed_is_seen_by_staff(chart):
+    call_command('seed_demo', stdout=io.StringIO())
+    _all_seen('item', 'bill_of_material', 'quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line')
+
+
+def test_the_demo_transactions_seeds_lines_take_the_level(item):
+    """Its lines alone: the command stops before them today (Quote.email has no setter, and its GL
+    names 1200-AR, which no chart may hold)."""
+    from apps.transactions.management.commands.seed_demo_transactions import CYCLES, Command
+    from apps.transactions.models import QuoteLine
+    quote = get_model('quote').objects.create(security_level=3)
+    Command()._create_lines(QuoteLine, 'quote', quote, [
+        {'item_obj': item, 'item_ida': 'W-1', 'qty': 2, 'unit_measure': 'each', 'unit_price': 5, 'unit_cost': 3}],
+        CYCLES[0])
+    assert quote.lines.get().security_level == 3
+
+
+@pytest.mark.parametrize('preserve', [False, True])
+def test_a_loaded_bundle_gives_lines_their_documents_level(tmp_path, preserve):
+    """A row that names no level starts at 1; a line the old save left at 0 takes its document's."""
+    import uuid
+    label = {'order': 'transactions.Order', 'order_line': 'transactions.OrderLine'} if preserve else \
+        {'order': 'order', 'order_line': 'order_line'}
+    ids = [str(uuid.uuid4()) for _ in range(4)]
+    data = {label['order']: [{'id': 9001, 'uuid': ids[0], 'security_level': 3}, {'id': 9002, 'uuid': ids[1]}],
+            label['order_line']: [{'id': 9101, 'uuid': ids[2], 'order_id': 9001, 'security_level': 0},
+                                  {'id': 9102, 'uuid': ids[3], 'order_id': 9002}]}
+    path = tmp_path / 'bundle.json'
+    path.write_text(json.dumps({'data': data, 'models': list(data)}))
+    call_command('load_demo_data', '--input', str(path), '--data-only',
+                 *(['--preserve-ids'] if preserve else []), stdout=io.StringIO())
+    line = get_model('order_line')
+    assert [line.objects.get(uuid=u).security_level for u in ids[2:]] == [3, 1]
+    assert get_model('order').objects.get(uuid=ids[1]).security_level == 1
 
 
 # ── nobody outside sees more ────────────────────────────────────────────
@@ -329,10 +451,27 @@ def test_the_update_writes_the_level_alone_with_apply(stale):
     assert 'Dry run: 0 lines' in _run()
 
 
-def test_the_update_names_lines_left_at_0_by_a_document_at_0():
-    """Such a document hides from everyone but an admin; the command says so and guesses nothing."""
+@pytest.fixture
+def hidden():
     doc = get_model('workorder').objects.create(security_level=0)
-    line = _line('workorder', doc)
-    out = _run('--apply')
-    assert f'workorder {doc.pk}' in out and 'document is at 0' in out
-    assert _level(line) == 0
+    return doc, _line('workorder', doc)
+
+
+def test_the_update_lists_a_document_at_0_and_leaves_it(hidden):
+    doc, line = hidden
+    for args in ([], ['--apply']):
+        out = _run(*args)
+        assert f'workorder {doc.pk}: document at 0 → 1 with --documents, its lines too (1)' in out
+        doc.refresh_from_db()
+        assert (doc.security_level, _level(line)) == (0, 0)
+
+
+def test_the_update_gives_a_document_at_0_a_new_records_level_when_told(hidden):
+    doc, line = hidden
+    version = doc.version
+    _run('--documents')
+    doc.refresh_from_db()
+    assert doc.security_level == 0
+    _run('--documents', '--apply')
+    doc.refresh_from_db()
+    assert (doc.security_level, _level(line), doc.version) == (1, 1, version)

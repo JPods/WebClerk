@@ -23,6 +23,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 
+from apps.core.services.access import NEW_RECORD_LEVEL
+
 
 # Import order matters — dependencies first
 MODEL_REGISTRY = [
@@ -74,6 +76,15 @@ FK_FIELDS = {
     ('bill_of_material', 'parent_item_id'): 'item',
     ('bill_of_material', 'child_item_id'): 'item',
 }
+
+
+def _settle_line_levels(Model, uuids):
+    """bulk_create skips the line's save, and a bundle packed before 2026-12-20 holds lines at 0: the
+    loaded lines take their document's level here. Other models: nothing to do."""
+    from apps.transactions.models.base_line_model import BaseLineCore
+    if issubclass(Model, BaseLineCore):
+        from apps.transactions.services.line_level import give_document_level
+        give_document_level(Model.objects.filter(uuid__in=uuids))
 
 
 class Command(BaseCommand):
@@ -175,6 +186,8 @@ class Command(BaseCommand):
                     if str(row.get('uuid')) in existing_uuids:
                         continue
                     values = {k: v for k, v in row.items() if k in columns}
+                    if 'security_level' in columns and label not in INFRASTRUCTURE_MODELS:
+                        values.setdefault('security_level', NEW_RECORD_LEVEL)
                     if 'refs' in columns and label not in INFRASTRUCTURE_MODELS:
                         refs = dict(values.get('refs') or {})
                         refs['demo_source'] = demo_source
@@ -182,6 +195,7 @@ class Command(BaseCommand):
                     objs.append(Model(**values))
                 if not dry_run and objs:
                     Model.objects.bulk_create(objs, batch_size=500)
+                    _settle_line_levels(Model, [obj.uuid for obj in objs])
                 loaded_models.append(Model)
                 total += len(objs)
                 self.stdout.write(f"  {label}: {len(objs)} {'would load' if dry_run else 'loaded'}, "
@@ -328,6 +342,8 @@ class Command(BaseCommand):
             fields['uuid'] = uuid_val
             fields.setdefault('dt_created', now_ms)
             fields.setdefault('dt_modified', now_ms)
+            if 'security_level' in model_field_names:
+                fields.setdefault('security_level', NEW_RECORD_LEVEL)
 
             # Tag with demo source for clean removal
             if 'refs' in model_field_names:
@@ -373,5 +389,6 @@ class Command(BaseCommand):
                 .values_list('uuid', 'pk')
             ):
                 pk_map[key][str(uuid_val)] = new_pk
+            _settle_line_levels(Model, uuid_list)
 
         return created, skipped

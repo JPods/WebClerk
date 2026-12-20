@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any, Callable, Dict
 from django.db import models
 from common.models import BaseModel, default_prefs, default_metadata, default_refs
+from apps.transactions.models.document_level import stricter
 from apps.transactions.models.hard_delete import HardDeleteOnly
 from apps.transactions.models.base_transaction_model import default_tax
 
@@ -679,10 +680,12 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
 
     def _take_document_level(self) -> None:
         """A new line is as visible as its document (Bill, 2026-09-23: a new record starts where
-        its creator can see it). The column default, 0, is admin only. Set once, here, for every
-        way a line is made; a later change to either level is its own act."""
-        if self.parent_id_value is not None:      # with no document the insert refuses it
-            self.security_level = self.parent.security_level
+        its creator can see it), or stricter when its maker named a level. The column default, 0,
+        names nothing. Every way a line is made comes here; document_level has the rest."""
+        if self.parent_id_value is None:      # with no document the insert refuses it
+            return
+        level = self.parent.security_level
+        self.security_level = stricter(self.security_level, level) if self.security_level else level
 
     def save(self, *args, **kwargs):
         """Save with JSON normalization and auto line_number assignment.

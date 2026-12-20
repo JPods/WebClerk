@@ -21,6 +21,7 @@ from django.db import transaction
 from apps.transactions.models import Order, OrderLine, Invoice, InvoiceLine, WorkOrder, WorkOrderLine
 from apps.core.models import Pending
 import time
+from apps.core.services.access import new_record_level
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
 
@@ -45,6 +46,7 @@ def spawn_workorder(order_id: int) -> Dict:
     with transaction.atomic():
         wo = WorkOrder.objects.create(
             status='planned',
+            security_level=new_record_level('workorder'),
             parent_id=order.pk,
             parent_model='order',
             customer=order.customer,

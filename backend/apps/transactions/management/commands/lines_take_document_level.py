@@ -6,23 +6,22 @@ kept the column default, 0, which only an admin sees, while its document started
 (Bill, 2026-09-23). This brings those lines to where they would have started.
 
 It lists by default and writes only with --apply. Only a line at 0 changes: a line at any other
-level was given it. A document that is itself at 0 is named and left, lines and all: what level
-it should have is not this command's to say. It writes with queryset.update, so nothing but
+level was given it. A document that is itself at 0 hides its lines with it; a few were made
+outside the door and never got a new record's level. They are listed, and change only with
+--documents as well, with their lines. It writes with queryset.update, so nothing but
 security_level changes: no totals, stock, version or ledger.
 
-    python manage.py lines_take_document_level            # list
-    python manage.py lines_take_document_level --apply
+    python manage.py lines_take_document_level                        # list
+    python manage.py lines_take_document_level --apply                # the lines
+    python manage.py lines_take_document_level --documents --apply    # and the documents at 0
 """
 from django.apps import apps
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.core.services.access import new_record_level
 from apps.transactions.models.base_line_model import BaseLineCore
-
-
-def _document_field(line_model) -> str:
-    """The line's foreign key to its document: the model is named for it (orderline → order)."""
-    return line_model._meta.model_name.removesuffix('line')
+from apps.transactions.services.line_level import document_field, give_document_level, lines_at_zero
 
 
 class Command(BaseCommand):
@@ -30,35 +29,44 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--apply', action='store_true', help='Write; without it, list only')
+        parser.add_argument('--documents', action='store_true',
+                            help="Also give each document at 0 a new record's level, and its lines with it")
 
     @transaction.atomic
     def handle(self, *args, **options):
-        total, held = 0, 0
+        line_total = document_total = 0
         for model in apps.get_models():
             if not issubclass(model, BaseLineCore) or model._meta.proxy or not model._meta.managed:
                 continue
-            doc = _document_field(model)
-            rows = list(model.objects.filter(security_level=0).order_by(f'{doc}_id', 'pk')
-                        .values_list(f'{doc}_id', 'pk', f'{doc}__security_level'))
-            by_level = {}
+            doc = document_field(model)
+            documents = model._meta.get_field(doc).related_model.objects.filter(security_level=0).order_by('pk')
+            held = list(documents.values_list('pk', flat=True))
+            rows = lines_at_zero(model.objects)
             for doc_id, pk, level in rows:
                 if level:
-                    by_level.setdefault(level, []).append(pk)
                     self.stdout.write(f'  {doc} {doc_id} line {pk}: 0 → {level}')
-                else:
-                    held += 1
-                    self.stdout.write(f'  {doc} {doc_id} line {pk}: left, its document is at 0')
-            count = sum(len(pks) for pks in by_level.values())
-            total += count
-            if count:
-                self.stdout.write(f'{model._meta.db_table}: {count}')
+            for pk in held:
+                count = sum(1 for doc_id, _pk, _level in rows if doc_id == pk)
+                self.stdout.write(f'  {doc} {pk}: document at 0 → {new_record_level(doc)} with --documents, '
+                                  f'its lines too ({count})')
+            changing = sum(1 for _doc_id, _pk, level in rows if level or options['documents'])
+            if changing:
+                self.stdout.write(f'{model._meta.db_table}: {changing}')
+            line_total += changing
+            document_total += len(held)
             if options['apply']:
-                for level, pks in by_level.items():
-                    model.objects.filter(pk__in=pks, security_level=0).update(security_level=level)
+                if options['documents']:
+                    documents.update(security_level=new_record_level(doc))
+                give_document_level(model.objects)
 
-        lines = f"{total} line{'' if total == 1 else 's'}"
-        left = f'; {held} left in documents at 0' if held else ''
-        if options['apply']:
-            self.stdout.write(self.style.SUCCESS(f"{lines} given their document's level{left}."))
+        lines = f"{line_total} line{'' if line_total == 1 else 's'}"
+        docs = f"{document_total} document{'' if document_total == 1 else 's'} at 0"
+        if options['documents']:
+            what = f'{lines} and {docs}'
         else:
-            self.stdout.write(f'Dry run: {lines} would change{left}. Add --apply to write.')
+            what = lines
+        left = f'; {docs} left' if document_total and not options['documents'] else ''
+        if options['apply']:
+            self.stdout.write(self.style.SUCCESS(f'{what} changed{left}.'))
+        else:
+            self.stdout.write(f'Dry run: {what} would change{left}. Add --apply to write.')

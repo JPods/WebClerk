@@ -56,8 +56,10 @@ class Command(BaseCommand):
         value = sum((Decimal(str((l.quantity or {}).get('received') or 0)) *
                      Decimal(str((l.cost or {}).get('landed') or 0)) for l in layers), Decimal('0'))
         count = layers.count()
+        from apps.core.services.access import new_record_level
         from apps.core.services.comment_stamp import append_comment
-        wo = WorkOrder.objects.create(kind='count', status='complete', config={'opening': True})
+        wo = WorkOrder.objects.create(kind='count', status='complete', config={'opening': True},
+                                      security_level=new_record_level('workorder'))
         append_comment(wo, 'process', f'Opening balances: {count} layers ({REASON})', source='restate')
         wo.save(update_fields=['comments'])
         ids = list(layers.values_list('pk', flat=True))

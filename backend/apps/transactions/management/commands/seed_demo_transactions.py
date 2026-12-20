@@ -26,6 +26,7 @@ from apps.transactions.models import (
 from apps.accounts.models import GlJournal
 from apps.products.models import Item
 from apps.core.models.contact import Contact
+from apps.core.services.access import NEW_RECORD_LEVEL
 from apps.orgs.models import OrgBase
 
 
@@ -334,7 +335,7 @@ class Command(BaseCommand):
                 balance=Decimal('0'),
                 totals=_empty_totals(subtotal, total, total_cost,
                                      received=0, balance=float(total)),
-                refs=_demo_refs(),
+                refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
             )
             result['quotes'] = 1
             result['lines'] += self._create_lines(
@@ -361,7 +362,7 @@ class Command(BaseCommand):
                 parent_model='quote',
                 totals=_empty_totals(subtotal, total, total_cost,
                                      received=0, balance=float(total)),
-                refs=_demo_refs(),
+                refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
             )
             result['orders'] = 1
             result['lines'] += self._create_lines(
@@ -389,7 +390,7 @@ class Command(BaseCommand):
                 invoice_type='invoice',
                 totals=_empty_totals(subtotal, total, total_cost,
                                      received=0, balance=float(total)),
-                refs=_demo_refs(),
+                refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
             )
             result['invoices'] = 1
             result['lines'] += self._create_lines(
@@ -418,7 +419,7 @@ class Command(BaseCommand):
                     comments={'process': [{'user': 'system', 'mgs': f'Demo cash for {cycle["invoice_ida"]}'}]},
                     status=pay_status,
                     is_active=True,
-                    refs=_demo_refs(),
+                    refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
                 )
                 result['cash_entries'] += 1
 
@@ -530,6 +531,7 @@ class Command(BaseCommand):
                 'status': 'released',
                 'is_active': True,
                 'refs': _demo_refs(),
+                'security_level': parent.security_level,     # bulk_create skips the line's save
                 'uuid': _uuid.uuid4(),
                 'dt_created': now_ms,
                 'dt_modified': now_ms,
@@ -566,6 +568,6 @@ class Command(BaseCommand):
             dt_journaled=dt_j,
             note=note,
             is_active=True,
-            refs=_demo_refs(),
+            refs=_demo_refs(), security_level=NEW_RECORD_LEVEL,
         )
         return 1
