@@ -671,10 +671,11 @@ def _athena_fault(failures):
     ts_str = ts.strftime('%Y-%m-%dT%H:%M:%SZ')
     ts_file = ts.strftime('%Y%m%dT%H%M%S')
 
-    # Try Allie inbox first, fall back to local
+    # Allie's inbox when this database may tell Allie (a copy may not), else this server's own
+    from common.allie_capture import may_tell_allie
     allie_inbox = Path.home() / 'Allie' / 'process' / 'inbox'
     local_inbox = Path('/var/log/athena/faults')
-    inbox = allie_inbox if allie_inbox.exists() else local_inbox
+    inbox = allie_inbox if allie_inbox.exists() and may_tell_allie() else local_inbox
     inbox.mkdir(parents=True, exist_ok=True)
 
     details = '\n'.join(

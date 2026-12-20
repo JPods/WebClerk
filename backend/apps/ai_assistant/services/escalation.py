@@ -422,14 +422,9 @@ def grade_response(
     episodes_updated = 0
     if episode_ids:
         try:
-            import psycopg2
-            import os
             import time
-            conn = psycopg2.connect(
-                dbname='allie',
-                user=os.environ.get('PGUSER', os.getlogin()),
-                host='localhost',
-            )
+            from apps.sync.services.connections import connect_agent_bus
+            conn = connect_agent_bus()
             with conn.cursor() as cur:
                 # quality_score is an exponential moving average:
                 # new = old * 0.8 + grade * 0.2

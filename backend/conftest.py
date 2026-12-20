@@ -83,10 +83,3 @@ def _company_profile_after_flush(request):
     request.getfixturevalue("transactional_db" if (marker and marker.kwargs.get("transaction")) else "db")
     _ensure_company_profile()
     _ensure_model_access()
-
-
-@pytest.fixture(autouse=True)
-def _no_observation_leaves_a_test(monkeypatch):
-    """SecurityAlertMiddleware tells Alice by running a script of this machine; a test never does."""
-    from common.middleware.security_checks import SecurityAlertMiddleware
-    monkeypatch.setattr(SecurityAlertMiddleware, '_alice_observe', staticmethod(lambda *a, **k: None))

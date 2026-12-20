@@ -124,6 +124,11 @@ def create_po_so_bundle(
         connection = Connection.objects.get(pk=connection_id, is_active=True)
     except Connection.DoesNotExist:
         raise ValueError(f"Connection #{connection_id} not found or inactive")
+    from apps.sync.services.connections import ConnectionNotOwned, require_own
+    try:
+        require_own(connection)
+    except ConnectionNotOwned as e:
+        raise ValueError(str(e))
 
     lines = list(PurchaseLine.objects.filter(purchase=purchase))
     if not lines:

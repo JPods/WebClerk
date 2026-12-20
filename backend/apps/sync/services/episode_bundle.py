@@ -30,6 +30,7 @@ import logging
 import time
 import uuid as uuid_lib
 from apps.sync.services.athena_auth import athena_token
+from apps.sync.services.connections import outbound_key
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +147,7 @@ def harvest_episodes(connection) -> dict:
 
     config = connection.config if isinstance(connection.config, dict) else {}
     endpoint = config.get('endpoint', '')
-    key = connection.sync_key
+    key = outbound_key(connection)
 
     if not endpoint or not key:
         raise ValueError(

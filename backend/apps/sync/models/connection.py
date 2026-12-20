@@ -82,10 +82,27 @@ class Connection(BaseModel):
     scope = models.JSONField(default=dict, blank=True,
                              help_text='Ids this Connection speaks for, e.g. {"vendor": [12]}')
 
+    # Which database uses this Connection (common/this_database.py). A restored copy holds the
+    # original's, so it uses none of them until a person says so. Written here at creation, by
+    # ConnectionBehaviour when a person makes one active, and by manage.py claim_connections; never by
+    # a migration, which would run on a copy too, and never from a payload (save.SERVER_KEPT_LEAVES).
+    owned_by = models.CharField(max_length=160, blank=True, default='', db_default='', editable=False,
+                                help_text='The database that uses this Connection: installation id / database name')
+
     class Meta:
         db_table = 'connections'
 
+    def own(self) -> None:
+        """This database uses the Connection from now on. The caller saves."""
+        from common import this_database
+        try:
+            self.owned_by = this_database.identity()
+        except this_database.NoIdentity:
+            self.owned_by = ''           # refused when used, and says what is missing (require_own)
+
     def save(self, *args, **kwargs):
+        if self._state.adding:
+            self.own()                   # made here, whoever makes it: a screen, a seed, Alice
         # Fail fast: a malformed grant is refused at the door, never stored and read loosely.
         from django.core.exceptions import ValidationError
         if self.role and self.role not in CONNECTION_ROLES:

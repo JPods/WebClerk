@@ -5,22 +5,14 @@ Usage:
     python manage.py seed_episodes           # upsert all 196 episodes
     python manage.py seed_episodes --dry-run # preview without writing
 """
-import os
 import uuid
 
-import psycopg2
 import psycopg2.extras
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.ai_assistant.models import Episode
 
-
-ALLIE_DB = {
-    'dbname': 'allie',
-    'user': os.getlogin(),
-    'host': 'localhost',
-}
 
 FIELD_MAP = [
     'episode_id', 'episode_type', 'domain', 'title', 'narrative',
@@ -53,7 +45,8 @@ class Command(BaseCommand):
         dry_run = options['dry_run']
 
         # --- read from allie database ---
-        conn = psycopg2.connect(**ALLIE_DB)
+        from apps.sync.services.connections import connect_agent_bus
+        conn = connect_agent_bus()
         conn.set_client_encoding('UTF8')
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute('SELECT * FROM episodes ORDER BY dt_created')

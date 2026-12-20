@@ -24,14 +24,13 @@ import logging
 import time
 from collections import Counter
 
-import psycopg2
-import psycopg2.extras
-
 logger = logging.getLogger('alice.qa')
 
 
 def _connect_allie():
-    return psycopg2.connect(dbname="allie", user="williamjames", host="localhost")
+    """The Allie agent bus — the active Connection with channel 'agent_bus'."""
+    from apps.sync.services.connections import connect_agent_bus
+    return connect_agent_bus()
 
 
 def _now_ms():
@@ -235,7 +234,7 @@ def _log_question(question: str, topic: str, norm_key: str,
             conn.close()
             return row[0] if row else None
     except Exception as e:
-        logger.debug("Failed to log question: %s", e)
+        logger.warning("Question not logged to alice_log: %s", e)
         return None
 
 

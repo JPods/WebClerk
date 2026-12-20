@@ -6,8 +6,18 @@ import sentry_sdk
 from sentry_sdk.integrations.django import DjangoIntegration
 
 import common.decimals  # noqa: F401  sets the one rounding rule (half-up) for the process — readme 111
+from common.this_database import redis_name, refuse_borrowed_folders
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Detected by pytest being loaded: PYTEST_CURRENT_TEST is set per test, after this file is read,
+# so it cannot tell here.
+TESTING = 'pytest' in sys.modules
+DATABASE_NAME = config('LOCAL_DATABASE_NAME', default='commerce_expert')
+# A copy run with the original's .env names its own folders or does not start. A test run has its
+# own database and work folder already (below).
+if not TESTING:
+    refuse_borrowed_folders(BASE_DIR / '.env', DATABASE_NAME, os.environ)
 
 # User data lives outside the repo — uploads, media, backups (logs, bundles: WORK_DIR).
 # Code is code, data is data. A git clean never touches user files.
@@ -23,9 +33,7 @@ WORK_DIR = Path(config('WORK_DIR', default=str(DATA_DIR.parent / 'work')))
 # A test run never writes the server's work folder (lead, 2026-11-26): pytest wrote the shared
 # logs/webclerk3.log, balance-events.jsonl, logs/hooks/ and bundles/, so a test run read as live
 # errors to anyone watching the server. It gets its own folder beside the server's, named for its
-# private test database. Detected by pytest being loaded: PYTEST_CURRENT_TEST is set per test,
-# after this file is read, so it cannot tell here.
-TESTING = 'pytest' in sys.modules
+# private test database.
 TEST_DB_NAME = os.environ.get('WC_TEST_DB_NAME', 'test_commerce_expert_new')
 if TESTING:
     WORK_DIR = WORK_DIR.parent / 'work-test' / TEST_DB_NAME
@@ -201,7 +209,7 @@ _running_pytest = bool(os.environ.get('PYTEST_CURRENT_TEST'))
 # resolves disputes by hand (readme 103).
 _local_db_cfg = {
     'ENGINE': 'django.db.backends.postgresql',
-    'NAME': config('LOCAL_DATABASE_NAME', default='commerce_expert'),
+    'NAME': DATABASE_NAME,
     'USER': config('LOCAL_DATABASE_USER', default='williamjames'),
     'PASSWORD': config('LOCAL_DATABASE_PASS', default=''),
     'HOST': config('LOCAL_DATABASE_HOST', default='localhost'),
@@ -275,6 +283,8 @@ DATABASE_ROUTERS = [
 DATA_SET_KIND = config('DATA_SET_KIND', default='live').strip().lower()
 IDA_PREFIX = config('IDA_PREFIX', default='')
 WC_INSTANCE_UUID = config('WC_INSTANCE_UUID', default='')
+if TESTING and not WC_INSTANCE_UUID:      # a checkout with no .env: a test database has an identity too
+    WC_INSTANCE_UUID = '00000000-0000-4000-8000-000000000000'
 # What the server needs before it can trust its own database (common/instance_env.py).
 # WC_HQ support link — works when the database is damaged.
 WCHQ_URL = config('WCHQ_URL', default='https://webclerk.com')
@@ -714,15 +724,25 @@ CASH_WEBHOOK_URL = config('CASH_WEBHOOK_URL', default='http://localhost:8000/api
 # =============================================================================
 # Celery Configuration  (Redis broker)
 # =============================================================================
-CELERY_BROKER_URL = config('CELERY_BROKER_URL', default='redis://localhost:6379/0')
+# One Redis may serve several databases and other programs, so every key in it carries this
+# database's name (common/this_database.py): the queue, a worker's control channel, results, the
+# cache and the request counter (core/services/load.py). A copy's tasks are never run by the live
+# worker, nor the live ones by a copy's. A test run uses no Redis at all.
+REDIS_NAME = redis_name(WC_INSTANCE_UUID, DATABASE_NAME)
+CELERY_BROKER_URL = 'memory://' if TESTING else config('CELERY_BROKER_URL', default='redis://localhost:6379/0')
+CELERY_TASK_DEFAULT_QUEUE = REDIS_NAME
+CELERY_BROKER_TRANSPORT_OPTIONS = {'global_keyprefix': f'{REDIS_NAME}:'}
+CELERY_RESULT_BACKEND_TRANSPORT_OPTIONS = {'global_keyprefix': f'{REDIS_NAME}:'}
 
 # Shared cache — counters that must hold across gunicorn workers and restarts (e.g. the
 # public inquiry limits). CACHE_URL=redis://127.0.0.1:6379/2 in .env; unset = per-process memory.
-_CACHE_URL = config('CACHE_URL', default='')
-CACHES = {'default': ({'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': _CACHE_URL}
+_CACHE_URL = '' if TESTING else config('CACHE_URL', default='')
+CACHES = {'default': ({'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': _CACHE_URL,
+                       'KEY_PREFIX': REDIS_NAME}
                       if _CACHE_URL.startswith('redis') else
                       {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'})}
-CELERY_RESULT_BACKEND = config('CELERY_RESULT_BACKEND', default='redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = ('cache+memory://' if TESTING
+                         else config('CELERY_RESULT_BACKEND', default='redis://localhost:6379/0'))
 
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'

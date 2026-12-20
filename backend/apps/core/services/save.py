@@ -260,6 +260,8 @@ SERVER_KEPT_LEAVES = {
     # Where a bundle's payload lies (bundle_storage writes it): an admin could otherwise aim it at
     # another JSON file under WORK_DIR and have it imported, or sent to a partner (2026-11-29).
     'sync_bundle': ('config.payload_path',),
+    # Which database uses a Connection (sync/behaviours.py): making it active says so, no payload does.
+    'connection': ('owned_by',),
     # A vendor's scorecard is vendor~score's measurement (2026-11-30): no save writes a score.
     'vendor': ('financial.vendor',),
     # The quarantine record the download gate reads (document_sanitizer: is_downloadable): only the

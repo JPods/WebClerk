@@ -10,6 +10,16 @@ cd "$WC3_DIR"
 PY="${WC3_DIR}/venv/bin/python"
 [ -x "$PY" ] || PY="$(which python3)"
 
+# ── Generate instance UUID if missing ──────────────────────────
+# Before the seeds: a Connection is stamped with the database that owns it as it is made.
+if [ -f "$WC3_DIR/.env" ] && ! grep -q "WC_INSTANCE_UUID" "$WC3_DIR/.env" 2>/dev/null; then
+    INSTANCE_UUID=$("$PY" -c "import uuid; print(uuid.uuid4())")
+    echo "" >> "$WC3_DIR/.env"
+    echo "# Unique identity for this WebClerk instance — generated once, never change" >> "$WC3_DIR/.env"
+    echo "WC_INSTANCE_UUID=$INSTANCE_UUID" >> "$WC3_DIR/.env"
+    echo "[webclerk] Generated instance UUID: $INSTANCE_UUID"
+fi
+
 echo "[webclerk] Checking database..."
 
 # ── First-run detection ─────────────────────────────────────────
@@ -51,15 +61,6 @@ else
     # Not first run — just apply any pending migrations
     echo "[webclerk] Applying pending migrations..."
     "$PY" manage.py migrate --no-input 2>/dev/null || true
-fi
-
-# ── Generate instance UUID if missing ──────────────────────────
-if [ -f "$WC3_DIR/.env" ] && ! grep -q "WC_INSTANCE_UUID" "$WC3_DIR/.env" 2>/dev/null; then
-    INSTANCE_UUID=$("$PY" -c "import uuid; print(uuid.uuid4())")
-    echo "" >> "$WC3_DIR/.env"
-    echo "# Unique identity for this WebClerk instance — generated once, never change" >> "$WC3_DIR/.env"
-    echo "WC_INSTANCE_UUID=$INSTANCE_UUID" >> "$WC3_DIR/.env"
-    echo "[webclerk] Generated instance UUID: $INSTANCE_UUID"
 fi
 
 # ── Generate secret key if missing ──────────────────────────────

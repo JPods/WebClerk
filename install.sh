@@ -92,6 +92,10 @@ else
   createdb commerce_expert 2>/dev/null || echo "  WARNING: Could not create database. Create it manually: createdb commerce_expert"
 fi
 
+# The installation's id and agent logins, before anything makes a Connection: each is stamped with
+# the database that owns it, and one made without the id is refused when used.
+venv/bin/python manage.py init_instance_env 2>&1 | tail -1
+
 # Run migrations
 echo "Running migrations..."
 venv/bin/python manage.py migrate --no-input 2>&1 | tail -1

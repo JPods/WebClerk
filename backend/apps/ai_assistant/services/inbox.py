@@ -11,7 +11,7 @@ Two speeds, same brain.
 
 Called by: alice_inbox_task (Celery, every 60s)
 Writes to: AliceObservation (commerce_expert), alice_log (allie)
-Reads from: agent_messages (allie)
+Reads from: agent_messages (allie): only those this database sent (context.database)
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ import time
 
 import psycopg2
 import psycopg2.extras
+
+from common import this_database
 
 logger = logging.getLogger('alice.inbox')
 
@@ -59,10 +61,10 @@ def process_inbox(batch_size: int = 50) -> dict:
                 SELECT id, dt_created, from_agent, subject, body,
                        category, context, priority
                 FROM agent_messages
-                WHERE to_agent = 'alice' AND NOT read
+                WHERE to_agent = 'alice' AND NOT read AND context->>'database' = %s
                 ORDER BY dt_created ASC
                 LIMIT %s
-            """, (batch_size,))
+            """, (this_database.identity(), batch_size))
             messages = [dict(row) for row in cur.fetchall()]
     except Exception as e:
         logger.error("Failed to read inbox: %s", e)
@@ -261,8 +263,8 @@ def get_inbox_stats() -> dict:
                     count(*) as total,
                     count(DISTINCT category) as categories
                 FROM agent_messages
-                WHERE to_agent = 'alice'
-            """)
+                WHERE to_agent = 'alice' AND context->>'database' = %s
+            """, (this_database.identity(),))
             row = cur.fetchone()
             conn.close()
             return {

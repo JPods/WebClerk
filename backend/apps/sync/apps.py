@@ -9,3 +9,6 @@ class SyncConfig(AppConfig):
         # Import on one route: preview, approve, import as commands on a bundle (plan §17.13).
         from .services import bundle_import
         bundle_import.register()
+        from .behaviours import register_sync
+        register_sync()
+        from . import checks  # noqa: F401  names the Connections another database owns, at start

@@ -148,6 +148,14 @@ def send_review_request(report, note: str = '') -> Dict[str, Any]:
         return {'ok': False, 'error': 'wchq_mute',
                 'message': f'Mute toward WC_HQ: {WCHQ_CONNECTION_IDA} is {connection.status or "not active"}.'}
 
+    from apps.sync.services.connections import ConnectionNotOwned, require_own
+    try:
+        require_own(connection)
+    except ConnectionNotOwned as e:
+        observe('alert', f'{report.ida}: hook review not sent', detail=str(e),
+                priority=PRIORITY_IMPORTANT, report=report)
+        return {'ok': False, 'error': 'connection_not_owned', 'message': str(e)}
+
     payload = {
         'content_type': 'hook_review',
         'endpoint': '/wcapi/hooks/submit/',

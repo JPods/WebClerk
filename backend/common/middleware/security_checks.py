@@ -230,24 +230,5 @@ class SecurityAlertMiddleware:
     @staticmethod
     def _alice_observe(event, message):
         """Fire-and-forget observation to Alice."""
-        try:
-            import subprocess
-            import os
-            script = "/opt/andi/scripts/alice-observe.py"
-            if not os.path.exists(script):
-                # Local dev — try Allie capture instead
-                script = os.path.expanduser("~/Allie/scripts/allie-capture.py")
-                if not os.path.exists(script):
-                    return
-                subprocess.Popen(
-                    ["python3", script, "--source", "WC3",
-                     "--event", event, "--message", message[:200]],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
-                return
-            subprocess.Popen(
-                ["python3", script, "--event", event, "--message", message[:200]],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        except OSError:
-            pass
+        from common.allie_capture import alice_observe
+        alice_observe(event, message)

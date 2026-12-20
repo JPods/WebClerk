@@ -21,23 +21,54 @@ class ConnectionUnavailable(Exception):
     """No single active Connection for a channel on this server."""
 
 
+class ConnectionNotOwned(ConnectionUnavailable):
+    """A Connection that belongs to another database: this one is a copy, or was moved."""
+
+
+def require_own(connection):
+    """The Connection, when this database owns it; raises ConnectionNotOwned otherwise.
+
+    A restored copy holds the original's Connections, addresses and logins included. Nothing is
+    sent over one, and no credential is read from one, until a person says it is this database's:
+    by making it active at the screen (sync/behaviours.py) or with manage.py claim_connections."""
+    from common import this_database
+    try:
+        here = this_database.identity()
+    except this_database.NoIdentity as e:
+        raise ConnectionNotOwned(f"Connection {connection.pk} ({connection.name}) is not used: {e}")
+    if connection.owned_by == here:
+        return connection
+    owner = f'belongs to database {connection.owned_by}' if connection.owned_by else 'names no owner'
+    raise ConnectionNotOwned(
+        f"Connection {connection.pk} ({connection.name}) is not used: it {owner}, and this database is "
+        f"{here}. If this database should use it, set its status to paused and save, then to active and save, "
+        f"or run manage.py claim_connections --database {this_database.name()} --id {connection.pk}")
+
+
 def active_connection(channel: str):
-    """The one active Connection whose config.channel is `channel`. Raises
-    ConnectionUnavailable when there is none or more than one — never guesses."""
+    """The one active Connection whose config.channel is `channel`. Raises ConnectionUnavailable
+    when there is none or more than one — never guesses — and when another database owns it."""
     from apps.sync.models import Connection
     rows = list(Connection.objects.filter(status='active', is_active=True,
                                           config__channel=channel)[:2])
     if len(rows) != 1:
         raise ConnectionUnavailable(
             f"expected one active Connection with channel {channel!r} on this server, found {len(rows)}")
-    return rows[0]
+    return require_own(rows[0])
 
 
 def credentials(connection) -> dict:
-    """encryption.credentials, validated (ConnectionCredentials)."""
+    """encryption.credentials, validated (ConnectionCredentials). Only this database's own: every
+    service that logs in somewhere reads its login here, however it found the Connection."""
+    require_own(connection)
     from apps.sync.models.connection_pydantic import ConnectionCredentials
     enc = connection.encryption if isinstance(connection.encryption, dict) else {}
     return ConnectionCredentials.model_validate(enc.get('credentials') or {}).model_dump()
+
+
+def outbound_key(connection) -> str:
+    """The shared bundle key, for sending to the partner; '' when none is set."""
+    return require_own(connection).sync_key
 
 
 def set_credentials(connection, values: dict) -> None:
@@ -86,15 +117,43 @@ class WchqMute(Exception):
 
 
 def wchq_relationship():
-    """The active Connection documenting this instance's relationship with WC_HQ, or None."""
+    """The active Connection documenting this instance's relationship with WC_HQ, or None.
+    Raises ConnectionNotOwned when the one here documents another database's."""
     from apps.sync.models import Connection
-    return Connection.objects.filter(ida=WCHQ_RELATIONSHIP_IDA, status='active', is_active=True).first()
+    conn = Connection.objects.filter(ida=WCHQ_RELATIONSHIP_IDA, status='active', is_active=True).first()
+    return require_own(conn) if conn else None
+
+
+def _wchq_relationship_is_anothers() -> bool:
+    """True when this database is known to be a copy of another installation's. A database that
+    cannot answer is not known to be one: an attack is still reported from a damaged database."""
+    from django.db import DatabaseError
+    from apps.sync.models import Connection
+    try:
+        conn = Connection.objects.filter(ida=WCHQ_RELATIONSHIP_IDA).exclude(owned_by='').first()
+        if conn:
+            require_own(conn)
+    except ConnectionNotOwned:
+        return True
+    except DatabaseError:
+        logger.exception('wchq: the Connection table could not be read')
+    return False
+
+
+def _relationship_or_mute():
+    try:
+        return wchq_relationship()
+    except ConnectionNotOwned as e:
+        raise WchqMute(f'mute: {e}')
 
 
 def wchq_speak(reason: str = '') -> tuple[str, str]:
     """(url, api_key) when this instance may speak to WC_HQ; raises WchqMute otherwise."""
     url, key = wchq_link()
-    if reason != 'attack' and wchq_relationship() is None:
+    if reason == 'attack':
+        if _wchq_relationship_is_anothers():
+            raise WchqMute(f"mute: '{WCHQ_RELATIONSHIP_IDA}' belongs to another database; this one is a copy")
+    elif _relationship_or_mute() is None:
         raise WchqMute(f"mute: no active '{WCHQ_RELATIONSHIP_IDA}' Connection documents a relationship with WC_HQ")
     if not url or not key:
         raise WchqMute('mute: WCHQ_URL / WCHQ_API_KEY not set in .env')

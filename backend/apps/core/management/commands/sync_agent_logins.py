@@ -48,5 +48,9 @@ class Command(BaseCommand):
                 state = 'created' if created else ('repaired: ' + ', '.join(changed) if changed else 'ok')
                 self.stdout.write(f'  {name:6} {email}  {state}')
         self.stdout.write(f'  LLM: {"none — the agents are passengers" if passenger else settings.OLLAMA_BASE_URL}')
-        from apps.sync.services.connections import wchq_relationship
-        self.stdout.write(f'  WC_HQ: {"relationship active" if wchq_relationship() else "mute (no active wchq-conn-upstream)"}')
+        from apps.sync.services.connections import ConnectionNotOwned, wchq_relationship
+        try:
+            state = 'relationship active' if wchq_relationship() else 'mute (no active wchq-conn-upstream)'
+        except ConnectionNotOwned as e:
+            state = f'mute: {e}'
+        self.stdout.write(f'  WC_HQ: {state}')

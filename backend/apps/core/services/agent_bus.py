@@ -13,11 +13,13 @@ Usage:
 """
 
 import json
-import os
+import logging
 import time
 
 import psycopg2
 import psycopg2.extras
+
+logger = logging.getLogger(__name__)
 
 
 def _connect():
@@ -33,14 +35,17 @@ def _now_ms():
 
 def send_to_bus(from_agent, to_agent, subject, body="", priority=0,
                 category=None, context=None):
-    """Send a message from Alice (or any WC3 agent) to the agent bus.
+    """Send a message from Alice (or any WC3 agent) to the agent bus. context.database names the
+    database it came from (common/this_database.py): each server reads only its own.
 
     Returns dict with message id on success, or error info on failure.
     """
+    from common import this_database
     from apps.sync.services.connections import ConnectionUnavailable
     try:
         conn = _connect()
     except ConnectionUnavailable as e:
+        logger.warning('agent bus: not sent to %s (%s): %s', to_agent, subject, e)
         return {"success": False, "error": f"agent bus not connected: {e}"}
     try:
         with conn.cursor() as cur:
@@ -52,7 +57,7 @@ def send_to_bus(from_agent, to_agent, subject, body="", priority=0,
                    RETURNING id""",
                 (_now_ms(), from_agent, to_agent, subject, body,
                  priority, category,
-                 json.dumps(context) if context else "{}"),
+                 json.dumps({**(context or {}), 'database': this_database.identity()})),
             )
             msg_id = cur.fetchone()[0]
             conn.commit()

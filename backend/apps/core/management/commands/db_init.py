@@ -112,8 +112,12 @@ class Command(BaseCommand):
             return None, 'wchq-conn-downstream Connection not found'
 
         # Mute toward WC_HQ unless the owner documented the relationship (status active).
-        from apps.sync.services.connections import wchq_relationship
-        if wchq_relationship() is None:
+        from apps.sync.services.connections import ConnectionNotOwned, wchq_relationship
+        try:
+            relationship = wchq_relationship()
+        except ConnectionNotOwned as e:
+            return None, f'mute: {e}'
+        if relationship is None:
             return None, ("mute: Connection wchq-conn-upstream is not active — set it active, "
                           "then run: manage.py db_init --register-only")
 

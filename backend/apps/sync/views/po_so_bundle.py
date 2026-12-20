@@ -27,6 +27,7 @@ from common.decorators import allow_write
 from apps.sync.models.bundle import Bundle
 from apps.sync.models.connection import Connection
 from apps.sync.services.bundle_crypto import encrypt_payload
+from apps.sync.services.connections import ConnectionNotOwned, outbound_key
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
 from apps.sync.services.bundle_to_order import ORDER_ROLES, approve_bundle_order
 from apps.transactions.models import Purchase, Order
@@ -145,7 +146,7 @@ class POToSOSendView(APIView):
         connection = Connection.objects.get(pk=connection_id)
         conn_config = connection.config if isinstance(connection.config, dict) else {}
         endpoint = conn_config.get("endpoint")
-        key = connection.sync_key
+        key = outbound_key(connection)
 
         if not endpoint or not key:
             # Bundle created but not sent — vendor can pull later
@@ -245,7 +246,7 @@ class BundleApproveView(APIView):
                 connection = Connection.objects.get(pk=connection_id)
                 conn_config = connection.config if isinstance(connection.config, dict) else {}
                 callback_url = conn_config.get("callback_endpoint")
-                key = connection.sync_key
+                key = outbound_key(connection)
 
                 if callback_url and key:
                     callback_body = {
@@ -269,6 +270,9 @@ class BundleApproveView(APIView):
                         result["callback_sent"] = False
             except Connection.DoesNotExist:
                 pass
+            except ConnectionNotOwned as e:
+                result["callback_sent"] = False
+                result["detail"] = str(e)
 
         return Response(result, status=status.HTTP_200_OK)
 
