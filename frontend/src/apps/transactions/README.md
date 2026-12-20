@@ -8,32 +8,20 @@
 
 ```
 transactions/
-├── components/           # Shared UI components for all transaction types
-├── hooks/                # Custom React hooks
-├── models/               # Transaction-specific implementations
-│   ├── base/             # Base utilities
-│   ├── common/           # Shared model utilities
-│   ├── invoice/          # Invoice header & detail
-│   ├── invoice_line/     # Invoice line items
-│   ├── order/            # Sales Order header & detail
-│   ├── order_line/       # Sales Order line items
-│   ├── quote/         # Quote/Quote management
-│   ├── quote_line/    # Quote line items
-│   ├── purchase/         # Purchase Order header
-│   ├── purchase_line/    # Purchase Order line items
-│   ├── workorder/        # Work Order header
-│   ├── workorder_line/   # Work Order line items
-│   ├── requisition/      # Internal requisitions
-│   ├── requisition_line/ # Requisition line items
-│   ├── receipt/          # Receiving documents
-│   ├── project/          # Project management
-│   ├── inventory_adjustment/ # Inventory adjustments
-│   └── linkage/          # Transaction linkages
-├── services/             # Business logic services
-├── types/                # TypeScript type definitions
-├── ContactsDemo.tsx      # Demo component
-└── DEMO.md               # Demo documentation
+├── components/           # AddCashDialog, ShoppingCart, SpreedlyCardForm, TransactionItemSearch
+│   ├── detail/           # The parts of a document's form (see its README)
+│   ├── panels/           # Line panels: inventory, margin, commission, landed cost, contacts, spec
+│   └── print/            # Print styles
+├── hooks/                # useCashApplication
+├── models/cash/          # Cash service and types
+├── pages/                # ApplyCash, WorkOrderWindow
+├── services/             # Line lists, line pricing, the preview of the totals
+├── types/                # transactionTypes.ts
+└── utils/                # Line identity, the document a conversion made
 ```
+
+Every document opens on one form, `src/components/common/DbForm.tsx`, at `/{model}/:id`. What it shows comes from
+the model's layout (`config.layout.form.default`), so there is no page file per document type.
 
 ---
 
@@ -51,11 +39,6 @@ transactions/
 │  • Sales Order           │  • Work Order                        │
 │  • Invoice               │  • Requisition                       │
 │                          │  • Receipt                           │
-├─────────────────────────────────────────────────────────────────┤
-│  SUPPORTING              │                                      │
-│  ───────────             │                                      │
-│  • Project               │                                      │
-│  • Inventory Adjustment  │                                      │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -69,101 +52,10 @@ transactions/
 
 ---
 
-## 🧩 Shared Components
-
-Located in `components/`:
-
-| Component                   | Purpose                                                           |
-| --------------------------- | ----------------------------------------------------------------- |
-| `TransactionDetailBase.tsx` | Base layout for all detail pages (tabs, toolbar, common sections) |
-| `TransactionToolbar.tsx`    | Action buttons (save, cancel, print, actions)                     |
-| `LinesCard.tsx`             | Editable line items grid                                          |
-| `SummaryCard.tsx`           | Header summary display                                            |
-| `FinancialsCard.tsx`        | Totals, tax, shipping breakdown                                   |
-| `CommentsPanel.tsx`         | Public/process comments & notes                                   |
-| `ContactPanel.tsx`          | Contacts, customers, vendors linked to transaction                |
-| `RefsLinksTable.tsx`        | Generic refs.links display                                        |
-| `ContactLinksTable.tsx`     | Contact-specific links table                                      |
-| `MetadataPanel.tsx`         | Admin metadata (created, modified, health)                        |
-| `JsonFieldEditor.tsx`       | Generic JSON field editor                                         |
-| `PartySelector.tsx`         | Customer/Vendor/Contact selector                                  |
-| `TransactionItemSearch.tsx` | Item search for adding lines                                      |
-| `LineDetailsModal.tsx`      | Modal for editing individual line details                         |
-| `SplitLineModal.tsx`        | Split line quantities                                             |
-| `ActionsModal.tsx`          | Transaction actions modal                                         |
-| `PrintPreviewModal.tsx`     | Print/PDF preview                                                 |
-| `AttachmentsTab.tsx`        | File attachments                                                  |
-| `DocumentsTab.tsx`          | Related documents                                                 |
-| `ActivityLogTab.tsx`        | Audit trail                                                       |
-| `QATab.tsx`                 | Quality assurance tab                                             |
-
----
-
 ## 📦 Types
 
-Defined in `types/transactionTypes.ts`:
-
-### Key Types
-
-```typescript
-// Transaction status values
-type TransactionStatus =
-  | ""
-  | "planned"
-  | "released"
-  | "in-progress"
-  | "on-hold"
-  | "complete"
-  | "canceled"
-  | string;
-
-// Parent transaction types
-type TransactionParentType =
-  | "order"
-  | "invoice"
-  | "quote"
-  | "purchase"
-  | "workorder"
-  | "requisition"
-  | "project";
-
-// Contact purposes in refs.links.contact
-type ContactPurpose =
-  | "billto"
-  | "shipto"
-  | "attention"
-  | "approver"
-  | "cc"
-  | "notify"
-  | "buyer"
-  | "seller";
-```
-
-### JSONB Field Structures
-
-Matches wc3 mixin-based schema:
-
-```typescript
-interface TransactionRefsLinks {
-  contact?: ContactDenorm[];
-  customer?: OrgDenorm[];
-  vendor?: OrgDenorm[];
-  item?: ItemDenorm[];
-  // ... other link types
-}
-
-interface Transaction {
-  refs: {
-    links: TransactionRefsLinks;
-    keywords?: string[];
-    tags?: string[];
-    depends_on?: Record<string, number[]>;
-  };
-  metadata: { history: {...}, health: {...} };
-  comments: { public: string, process: string, notes: [...] };
-  // ... other fields
-}
-```
+`types/transactionTypes.ts` holds the shapes the screens read: the document, its lines, totals, finance, links and
+comments. The backend's models decide what a document has; when the two disagree, the backend is right.
 
 ---
 
@@ -198,65 +90,7 @@ DELETE /wcapi/<model>/<id>/                        // Delete
 
 ---
 
-## 📐 Model Structure
-
-Each transaction model folder follows this pattern:
-
-```
-models/{transaction_type}/
-├── index.ts              # Exports
-├── {Transaction}.ts      # Type definitions
-├── components/           # Model-specific components
-├── hooks/                # Model-specific hooks
-├── pages/                # Detail & list pages
-│   ├── {Transaction}Detail.tsx
-│   └── {Transaction}List.tsx
-├── services/             # Model-specific business logic
-├── types/                # Model-specific types
-└── utils/                # Model-specific utilities
-```
-
----
-
-## 🚧 Development Status
-
-See [README-TRANSACTION-DETAIL-PLAN.md](./README-TRANSACTION-DETAIL-PLAN.md) for detailed progress.
-
-### Phase Summary
-
-| Phase | Description                               | Status         |
-| ----- | ----------------------------------------- | -------------- |
-| 1     | Shared Infrastructure (components, types) | ✅ Complete    |
-| 1.5   | Role-Based Access Control                 | 🚧 Next        |
-| 2     | Header Detail Pages                       | 🚧 In Progress |
-| 3     | Line Detail Pages                         | ❌ Pending     |
-
----
-
 ## 🎯 Usage Examples
-
-### Creating a New Transaction Detail Page
-
-```tsx
-import TransactionDetailBase from "../../../components/TransactionDetailBase";
-import type { Transaction } from "../../../types/transactionTypes";
-
-export default function InvoiceDetail() {
-  return (
-    <TransactionDetailBase
-      transactionType="invoice"
-      typeLabel="Invoice"
-      modelName="invoice"
-      renderHeader={(data, isEditing, onChange) => (
-        <InvoiceHeader data={data} isEditing={isEditing} onChange={onChange} />
-      )}
-      renderLines={(lines, isEditing, data, onLinesChange) => (
-        <InvoiceLinesContent lines={lines} isEditing={isEditing} data={data} onLinesChange={onLinesChange} />
-      )}
-    />
-  );
-}
-```
 
 ### Using Line Item Service
 
@@ -269,19 +103,10 @@ const removed = getRemovedLines(lines);   // deleted by the next save
 
 ---
 
-## 📚 Related Documentation
-
-- [Transaction Services](../../../readmes/topics/transaction-services.md) - Backend service architecture
-- [Transaction Calculations](../../../readmes/topics/transaction-calculations.md) - Frontend calculation logic
-- [WC3 ↔ R25 Alignment](../../../readmes/wc3_r25_alignment.md) - Model mapping between backend and frontend
-- [API Integration](../../../readmes/03-api-integration.md) - General API patterns
-
----
-
 ## 🔗 Backend Reference
 
 Corresponds to wc3 `apps/transactions/`:
 
 - `models/base_transaction_model.py` - TransactionBaseModel
-- `models/base_line_model.py` - TransactionLineBaseModel
+- `models/base_line_model.py` - BaseLineCore, which every line model extends
 - Common mixins in `common/models.py`

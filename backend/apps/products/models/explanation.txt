@@ -1,24 +1,21 @@
-products.models.item.py is our base table. It is a list of all products we are interested in.
+What each product model is for. The fields are in the code beside this file.
 
-products.models.varient.py modifies an item to account for specific features.
+item.py: the base table, a list of every product we are interested in. It holds product data, pricing, costs and GL accounts, and links to specifications, drawings and sources. A service is an item with kind "service".
 
-product.model.service.py is a service based item number. Perhaps we should remove this so service is just another item. We need to decide this.
+variant.py: ties a child item to its parent item, to account for specific features.
 
-It contains product data, pricing, costs, gl accounts, and links to specifications, drawings, sources, etc....
+item_xref.py: the other identifiers and sources for the same item (manufacturer, wholesaler, other).
 
-products.models.item_xref.py identifies multiple sources for the same item.id
+serial.py: one record for each physical unit that has a serial number, when an item needs them. It also records each significant event in that unit's life.
 
-products.models.serial.py the unique serial number if that is required of an item. It also has an object recording each significant event associated with that serial number.
+specification.py: drawings, videos and other details.
 
-productions.models.specification.py points to drawings, videos, and other details shared by 1 or more item numbers. 
+bill_of_material.py: combines items at specific quantities to build another item.
 
-productions.models.bill_of_material.py combines items at specific quantities to build another item.
+catalog.py: a set of item records, with their prices, for the benefit of one or more customers.
 
-productions.models.catalog.py created a set of item records for the benefit of one or more customer’s
+warehouse.py: the locations where quantities of an item are stored.
 
-productions.models.warehouse.py documents the various locations quanties of an item are stored.
+inventory_layer.py: stock by receipt layer, stock by site, and the movements between them.
 
-productions.models.usage.py is a history by period of time of the purchase and sales of items. Not all items are tracked. Some may be tracked by type such as consumables to keep the number of records managable.
-
-
-
+usage.py: purchases and sales of an item by period of time. Not every item is tracked; some may be tracked by type, such as consumables, to keep the number of records manageable.

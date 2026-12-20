@@ -10,80 +10,56 @@ Read them fully before generating or modifying any code.
 | Key | Value |
 |-----|-------|
 | Alias | **r25** |
-| Stack | React 19 · TypeScript · Vite · pnpm |
-| Backend | WebClerk3 (**wc3**) — Django 5 on `localhost:8000` |
-| Legacy | 4D Sources (**wc2**) + Vue 2020 — migration targets, not active dev |
+| Stack | React 19 · TypeScript · Vite · npm |
+| Backend | WebClerk3 (**wc3**) — Django 5.2 on `localhost:8000`; `backend/`, beside `frontend/` in this repository |
+| Legacy | 4D Sources (**wc2**) + Vue 2020 — where the business rules came from; their code is not in this repository |
 | Ports | r25 → `localhost:5173`, wc3 → `localhost:8000` |
 
 ---
 
 ## 2. Architecture at a Glance
 
-### Domain-Driven Folder Structure
+### Folder Structure
 
 ```
 src/
-├── api/               # Axios client, wcapi SDK, model name resolver, auth
-├── apps/              # Domain modules (mirrors wc3 app structure)
-│   ├── accounts/      # GL, ledgers, currencies, tax, terms, audits
-│   ├── communications/# email, phone, address, domain
-│   ├── core/          # contact, action, setting, template, notification, report
-│   ├── docs/          # document, linkage, tag, question_answer
-│   ├── orgs/          # customer, vendor, manufacturer, employee, rep, organization
-│   ├── products/      # item, catalog, inventory, warehouse, BOM, delivery
-│   ├── support/       # shared support utilities
-│   ├── sync/          # connections, bundles, external integrations
-│   └── transactions/  # proposal, order, invoice, purchase, requisition, workorder + lines
-├── components/        # Shared / reusable UI components
+├── api/               # Axios client, wcapi SDK, model name resolver
+├── apps/              # Domain modules (common, communications, core, docs, orgs, products, support, transactions, utils)
+├── components/        # Shared UI: common/ (DbForm and its parts), widgets/ (one per field type), cards/, form/, header/, print/, ui/
 ├── constants/         # App-wide constants
-├── context/           # React context providers
-├── generated/         # Auto-generated types (do not edit manually)
-├── hooks/             # Shared custom hooks
+├── context/           # React context providers (windows, formatting, permissions, theme)
+├── custom/            # A site's own pages and components; WebClerk updates never touch it
+├── hooks/             # Shared hooks (useRecordForm, useDetailLayout, useDataBrowser ...)
 ├── icons/             # Icon components
 ├── layout/            # App shell, navigation, sidebar
-├── lib/               # Utility libraries
-├── model/             # Shared TypeScript model interfaces
-├── pages/             # Top-level route pages
-├── routes/            # React Router configuration
-├── shared/            # Cross-cutting shared code
+├── pages/             # Route pages; admin/DataBrowser.tsx is every model's list
+├── routes/            # Router.tsx, protectedRoutesConfig.tsx, recordRoutes.tsx
+├── services/          # Shared services
 ├── store/             # Redux Toolkit store & slices
-├── test/              # Test setup and helpers
-├── tools/             # Dev tools (DevTools badge, dataset switching)
+├── test/              # Test setup
 ├── type/              # Shared TypeScript type definitions
 ├── utils/             # General utility functions
-└── validations/       # Shared Zod schemas
+└── validations/       # Zod schemas for the sign-in and contact forms
 ```
 
-### Per-Model File Organization
+### The screens are data-driven
 
-Each model lives under `src/apps/{app}/models/{model}/` with sub-folders:
-
-```
-src/apps/transactions/models/order/
-├── pages/
-│   ├── OrderDetailPage.tsx    # Edit/create form
-│   ├── OrderListPage.tsx      # Data table list
-│   └── OrderDisplayPage.tsx   # Read-only view (optional)
-├── services/
-│   └── orderApi.ts            # WCAPI SDK calls for this model
-├── types/
-│   └── Order.ts               # TypeScript interface
-└── utils/
-    └── orderHelpers.ts        # Model-specific helpers
-```
+There is **no page file per model**. One form (`src/components/common/DbForm.tsx`) draws every record and one
+browser (`src/pages/admin/DataBrowser.tsx`) draws every list. What they show comes from the model's definition: a
+Setting with purpose `wc:model`, whose `config` holds the layout, the select lists and the defaults. To change a
+screen, change the definition; do not add a Detail or List page.
 
 ### Key Libraries
 
 | Purpose | Library |
 |---------|---------|
-| Forms | `react-hook-form` + `@hookform/resolvers` |
-| Validation | `zod` |
+| Record forms | `DbForm` + `useRecordForm` (no form library) |
+| Sign-in and profile forms | `react-hook-form` + `@hookform/resolvers` + `zod` |
 | Global state | `@reduxjs/toolkit` |
-| Server state | `@tanstack/react-query` |
 | HTTP | `axios` (via `src/api/axios.ts`) |
-| Data tables | `react-data-table-component` |
-| Icons | `lucide-react` |
-| CSS | Tailwind utility classes via `clsx` |
+| Tables | `DataGrid` (`src/components/common/DataGrid.tsx`) and `DbColumns` |
+| Icons | `react-icons/fa`, `lucide-react` |
+| CSS | Tailwind utility classes |
 | Testing | `vitest` + `jsdom` |
 
 ---
@@ -133,30 +109,16 @@ import { getRecords, getRecord, createRecord, saveRecord, deleteRecord } from '@
 
 RESTful path patterns (e.g. `transactions/order`) also resolve automatically.
 
-### Service File Template
-
-New API service files follow this pattern:
+### Calling the SDK
 
 ```typescript
-import { getRecords, getRecord, createRecord, saveRecord, deleteRecord } from '@/api/wcapi';
+import { getRecords, saveRecord } from '@/api/wcapi';
 
-const MODEL = 'model_name';  // singular snake_case
-
-export const fetchModelNames = (params?: { limit?: number; offset?: number; search?: string }) =>
-  getRecords(MODEL, params);
-
-export const fetchModelName = (id: number) =>
-  getRecord(MODEL, id);
-
-export const createModelName = (data: CreateModelNameRequest) =>
-  createRecord(MODEL, data);
-
-export const updateModelName = (id: number, data: UpdateModelNameRequest) =>
-  saveRecord(MODEL, { id, ...data });
-
-export const deleteModelName = (id: number) =>
-  deleteRecord(MODEL, id);
+const orders = await getRecords('order', { limit: 50, offset: 0 });
+await saveRecord('order', { id: 42, status: 'released' });
 ```
+
+A file per model that only wraps these calls is not needed.
 
 ---
 
@@ -166,16 +128,16 @@ Every wc3 JSON response uses this envelope. Frontend code **must** expect it.
 
 ```typescript
 interface ApiEnvelope<T = any> {
-  status: 'success' | 'fail' | 'error';
+  status: string;      // 'success' | 'fail' | 'error'
+  code: number;        // mirrors the HTTP status
   message: string;
-  data: T | null;
-  error?: { code: string; details?: any } | null;
-  meta?: { total: number; page_size: number; next?: string; previous?: string | null };
+  data: T;
+  error?: any | null;  // { code, details }
 }
 ```
 
 Key rules:
-- HTTP 2xx → `status: "success"`, payload in `data`
+- HTTP 2xx → `status: "success"`, payload in `data`; a list's rows are `data.results`, with `data.total`
 - HTTP 4xx → `status: "fail"` (client/validation errors)
 - HTTP 5xx → `status: "error"`
 - Version conflicts → HTTP 412, `error.code: "version_conflict"`
@@ -192,11 +154,9 @@ Key rules:
 | API `model_name` param | **singular** snake_case | `invoice`, `order_line` |
 | Collections / related data keys | **plural** snake_case | `invoices`, `order_lines` |
 | TypeScript interface | PascalCase singular | `Invoice`, `OrderLine` |
-| React component | PascalCase | `OrderDetailPage`, `InvoiceListPage` |
-| Component file | PascalCase `.tsx` | `OrderDetailPage.tsx` |
-| Service file | camelCase `.ts` | `orderApi.ts` |
+| React component and its file | PascalCase `.tsx` | `DbForm.tsx`, `LinkedRecordsPanel.tsx` |
+| Service file | camelCase `.ts` | `cashApi.ts` |
 | API function | camelCase | `getRecords`, `saveRecord` |
-| Zod schema file | camelCase `.ts` | `orderSchema.ts` |
 | CSS classes | Tailwind utilities | `className="flex items-center gap-2"` |
 
 ### Canonical Renames (ENFORCED)
@@ -230,7 +190,7 @@ Legacy names are **banned** in all new code:
 > **Django FK naming (wc3 backend rule):** The Django Python field is named
 > **without** `_id` (e.g., `invoice = ForeignKey(...)`).
 > Django auto-appends `_id` for the DB column (`invoice_id`).
-> Naming a field `invoice_id = ForeignKey(...)` creates a `invoice_id_id` column — **this is banned**.
+> Naming a field with the `_id` would double it in the column — **this is banned**.
 > The frontend always sees `{model_name}_id` in API payloads (the column name).
 
 ### Label Rendering Policy (STRICT)
@@ -238,7 +198,7 @@ Legacy names are **banned** in all new code:
 - For admin, list, detail, and table labels: use the **exact schema field name and exact case**.
 - Never title-case, capitalize, prettify, humanize, or auto-transform schema labels.
 - Scalar fields must render as exact schema names (example: `dt_modified`, `invoice_id`).
-- Object/JSON-derived keys must render with a leading dot and exact key name (example: `.on_hand`, `.margin_pc`, `.exact_name`).
+- Object/JSON-derived keys must render with a leading dot and exact key name (example: `.on_hand`, `.margin_pc`).
 
 ---
 
@@ -265,7 +225,7 @@ Legacy names are **banned** in all new code:
 
 - All `/wcapi/*` calls pass `{ cache: false }` — the axios wrapper enforces this
 - Non-wcapi calls use session cache (`sessionStorage`, key prefix `wc_cache_v2:`)
-- If you need to cache wcapi data, store it in JavaScript state (Redux, React Query, context)
+- If you need to cache wcapi data, store it in JavaScript state (Redux, component state, context)
 - Cache is cleared on logout via `clearTokens()` → `clearResponseCache()`
 
 ---
@@ -279,116 +239,56 @@ All frontend env vars use `VITE_` prefix (Vite requirement).
 | `VITE_API_URL` | `http://localhost:8000` | **Must NOT include `/wcapi`** — SDK appends it |
 | `VITE_DATA_SET_KIND` | `live` | live, demo, training or dev (must match the backend's DATA_SET_KIND) |
 | `VITE_DATA_SET_NAME` | `Development Server` | Display name |
-| `VITE_NOTION_TOKEN` | (secret) | Notion API key |
-| `VITE_NOTION_DATABASE_ID` | (uuid) | Notion DB for notes |
-
-### Database Switching
-
-> `switch-dataset.sh` was removed from the repository; the commands below will not run.
-
-Use the DevTools badge (bottom-left) or CLI:
-
-```bash
-cd webClerk3/tools
-./switch-dataset.sh remote   # Team collaboration (green badge)
-./switch-dataset.sh local    # Local debugging (blue badge)
-```
+| `VITE_DEBUG_BADGES` | `true` | Shows component-name badges |
 
 ---
 
-## 8. Detail Page Pattern
+## 8. Record Page Pattern
 
-### Default Mode: Always Edit
+A record opens at `/{model}/:id`.
 
-**All detail pages open in edit mode by default.** There is no separate "display" vs "edit" experience — the form is always editable when a record loads. If a page must be read-only (e.g., audit logs, locked records), enforce that explicitly on a case-by-case basis; do **not** default to view mode.
+| Piece | File |
+|-------|------|
+| The list of record pages | `src/routes/recordRoutes.tsx` (`TRANSACTION_MODELS`, `DETAIL_MODELS`), read by the router and by the windows |
+| The form | `src/components/common/DbForm.tsx` |
+| The record, its edit copy and the save | `src/hooks/useRecordForm.ts` |
+| The layout | `src/hooks/useDetailLayout.ts`, from `config.layout.form.default` of the model's `wc:model` Setting |
+| The toolbar | `src/components/common/DetailToolbar.tsx` |
+| One field | `src/apps/transactions/components/detail/FieldRow.tsx`, with the widgets in `src/components/widgets/` |
+| The panels | `src/components/common/panelRegistry.tsx` |
 
-Implementation by pattern:
-- **Contact-style** (`initialUiMode`): return `"edit"` for existing records, not `"view"`
-- **TransactionDetailBase**: `effectiveMode` returns `"edit"` (not `null`) for existing records
-- **OrgDetail**: `editing` starts `true` when an `id` is present
-- **Simple-style**: already default to `"add"` (editable) — no change needed
-
-### Standard Layout
-
-```
-SimpleDetailHeader → SimpleDetailToolbar → Basic Info Panel → DetailTabs → Tab Content
-```
-
-### Key Components
-
-| Component | Purpose |
-|-----------|---------|
-| `SimpleDetailHeader` | Entity name, ID, mode (Add/Edit/View), back nav |
-| `SimpleDetailToolbar` | Edit/Save/Cancel/Delete with loading states |
-| `HorizontalField` | Label-left field layout (responsive) |
-| `useColumnCount` | 2/3 column selector with localStorage persistence |
-| `DetailTabs` | Tab navigation with badges, admin-only tabs |
-
-### Standard Tabs
-
-Every detail page includes: **Overview**, **Comments**, **Actions**, **Documents**, **History** (admin), **Raw** (admin).
-
-Model-specific tabs: Communications, Contacts, Financials, Lines, Q&A, Linkages.
-
-### Page Patterns by Complexity
-
-| Pattern | Used By |
-|---------|---------|
-| `TransactionDetailBase` | Order, Invoice, Proposal, Purchase, Receipt, Workorder |
-| `DetailTabs` (standalone) | Project, Requisition |
-| Accordion + Panels | ItemDetail |
-| `SimpleDetailHeader` + Toolbar | 40+ simple entity forms |
+- A record opens for reading; Edit starts the edit. A person whose preference `prefs.layout.detail.auto_edit` is true starts in edit.
+- Whether a record may be edited comes from the layout's `edit_rules` and the journal, not from the page.
+- To give a model a record page: add it to `recordRoutes.tsx` and give its definition a layout.
+- To add a panel: register it in `panelRegistry.tsx` and name it in the layout.
 
 ---
 
-## 9. Forms & Validation
+## 9. Field Options, Defaults and Formats
 
-### react-hook-form + Zod
+The server's `wc:model` Setting is the source of truth. The frontend keeps no copy of its own.
 
-All forms use `react-hook-form` with Zod schemas for validation:
+| What | Where in the Setting | Read by | Edited in |
+|------|----------------------|---------|-----------|
+| Select lists | `config.selectlists.<field>` | `src/utils/fieldBehaviorsOf.ts`, `src/hooks/useModelBehaviors.ts` | `src/pages/admin/SelectListEditor.tsx` |
+| Defaults | `config.defaults` | the server, on create | `src/pages/admin/DefaultsConsole.tsx` |
+| Number and date formats | `config.defaults.formatting` | `src/utils/formatting.ts`, `src/utils/fieldFormatters.ts` | `src/pages/admin/DefaultsConsole.tsx` |
 
-```typescript
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { orderSchema, type OrderFormData } from './orderSchema';
-
-const form = useForm<OrderFormData>({
-  resolver: zodResolver(orderSchema),
-  defaultValues: { ... },
-});
-```
-
-### Zod Schema Conventions
-
-- Schema files: `{model}Schema.ts` in the model's `types/` or `validations/` folder
-- Export both the schema and the inferred type: `z.infer<typeof schema>`
-- Validate at form boundaries, not deep in business logic
+Never hard-code a list of options, a default or a format in a component. An empty date is shown empty, never as now.
 
 ---
 
 ## 10. State Management
 
-### Redux Toolkit — Global / Cross-Cutting State
+| Data | Tool |
+|------|------|
+| Sign-in, company, config, loading, toasts | Redux Toolkit slices in `src/store/slices/` |
+| A record being edited | `useRecordForm` |
+| A list | `src/hooks/useDataBrowser.ts` |
+| Sign-in and profile forms | `react-hook-form` + `zod`, schemas in `src/validations/` |
+| Component-local state | `useState` |
 
-- Store in `src/store/`
-- Slices for auth, UI preferences, global notifications
-- Use `createSlice` and `createAsyncThunk` patterns
-- Access via typed `useAppSelector` / `useAppDispatch` hooks
-
-### React Query — Server State
-
-- Use `@tanstack/react-query` for data fetching, caching, and cache invalidation
-- Wrap wcapi SDK calls in query functions
-- Stale times tuned per data type (static lookups longer, transactional data shorter)
-
-### When to Use Which
-
-| Data Type | Tool |
-|-----------|------|
-| Auth state, UI prefs, sidebar state | Redux Toolkit |
-| Server data (records, lists) | React Query |
-| Form state | react-hook-form |
-| Component-local state | `useState` / `useReducer` |
+Use the typed `useAppSelector` / `useAppDispatch` hooks from `src/store/hooks.ts`.
 
 ---
 
@@ -403,13 +303,13 @@ const form = useForm<OrderFormData>({
 | Invoice | Sell | `InvoiceLine` | terminal |
 | Purchase | Buy | `PurchaseLine` | purchase → receipt |
 | Work Order | Exec | `WorkOrderLine` | standalone |
-| Requisition | Internal | `RequisitionLine` | requisition → purchase |
+| Requisition | Internal | `RequisitionLine` | requisition → purchase (its lines are refused for now; the server says so) |
 
 ### Calculation Rules
 
 - **Backend is authoritative** for all saved totals
 - Frontend shows **optimistic estimates** for real-time UX; syncs on save
-- Rounding: `Math.round(value * 10^decimals) / 10^decimals` (2-decimal for currency)
+- Rounding: use `dec()` in `src/apps/transactions/services/dec.ts` (2-decimal for currency); a float `Math.round` does not match the server
 - Sales documents: `price` fields are primary
 - Purchase documents: `cost` fields are primary
 
@@ -433,12 +333,11 @@ The server refuses a line key it does not know, and a stale line `version` (412)
 
 | Helper | Returns | Purpose |
 |--------|---------|--------|
-| `lineKey(line, idx)` | `line.line_number ?? line.id ?? idx` | Stable identity for delete / update / duplicate handlers |
-| `getNextLineNumber(lines)` | `max(line_numbers) + 10` | Assign `line_number` to client-side new/duplicated lines |
+| `lineKey(line, idx)` | `line.id ?? line.line_number ?? idx` | Stable identity for delete / update / duplicate handlers |
+| `getNextLineNumber(lines)` | the highest `line_number` + 10 | Assign `line_number` to client-side new/duplicated lines |
 
 **Rules:**
-- All `handleDeleteLine`, `handleLineChange`, `handleDuplicateLine`, and `handleAddItem` handlers **must** use `lineKey(l, i)` for identity.
-- Never use bare `line.id ?? idx` — it breaks for unsaved lines whose `id` is `undefined`.
+- Every handler that changes, deletes or duplicates a line **must** use `lineKey(l, i)` for identity: an id is unique, and two lines can share a line number.
 - New lines added client-side get `line_number: getNextLineNumber(lines)` immediately.
 - Transfer pre-population assigns sequential `line_number` values (10, 20, 30…).
 - The backend persists `line_number` and returns it in the save response.
@@ -466,7 +365,7 @@ The order is not deactivated.
 
 ## 12. JSONB Fields & refs.links
 
-Backend models carry JSONB columns: `metadata`, `refs`, `prefs`, `comments`.
+Backend models carry JSONB columns: `metadata`, `refs`, `prefs`, `comments`, `config`, `actions`.
 
 ### `refs.links` — Related Record Source of Truth
 
@@ -486,45 +385,20 @@ Backend models carry JSONB columns: `metadata`, `refs`, `prefs`, `comments`.
 }
 ```
 
-### Golden Rule: Tabs Read from `refs.links`, Not Separate Queries
+### Golden Rule: Panels Read from `refs.links`
 
-| Correct | Wrong |
-|---------|-------|
-| `data.refs?.links?.contact` | `getRecords("contact", { parent_id })` |
-| `data.refs?.links?.action`  | `getRecords("action", { parent_model, parent_id })` |
-| `data.refs?.links?.email`   | `getRecords("email", { contact_id })` |
+Use `LinkedRecordsPanel` (`src/apps/common/components/panels/LinkedRecordsPanel.tsx`). It reads the ids in
+`refs.links.<model>`, fetches those records, and adds or removes links. Do not write a second version of it, and do
+not fill a panel by querying a foreign key.
 
-Blanket FK queries return **all** records matching the FK — not just those scoped to this parent. `refs.links` is curated and correct.
-
-### Tab Data Binding
-
-```ts
-// Extract IDs from refs.links, then fetch full records by those IDs
-const actionIds = (data.refs?.links?.action ?? [])
-  .map((a: any) => typeof a === "number" ? a : a?.id)
-  .filter((id: any): id is number => typeof id === "number");
-```
-
-### Writing Back
-
-When adding a related record, update `refs.links` on the parent:
-
-```ts
-await saveRecord("order", {
-  id: orderId,
-  refs: { mode: "merge", value: { links: { action: updatedSnapshots } } },
-});
-```
-
-- **Always** use `mode: "merge"` — never overwrite the entire `refs` object
-- Preserve existing snapshot dicts; add `{ id }` stubs for new entries
-- Backend hydrates stubs to full snapshots on next save
+The exception is a record whose own field names the parent, such as a serial's `item_id`: there the field is the
+link, the parent stores nothing, and the panel is given `byField`.
 
 ### Communication Records
 
 On Contact/Org pages, emails, phones, addresses, domains come from `refs.links` — **never query communication models separately**. Only fetch a full record when the user clicks Edit.
 
-> **Deep dive:** `readmes/topics/refs-links.md` · Backend: `webClerk3/readmes/denorm-fields.md`
+> **Deep dive:** `architecture/refs-pattern.md` in the published readmes · Backend field lists: `backend/common/denorm_registry.py`
 
 ---
 
@@ -533,9 +407,10 @@ On Contact/Org pages, emails, phones, addresses, domains come from `refs.links` 
 ### Running Tests
 
 ```bash
-pnpm test              # Run vitest (watch mode)
-pnpm test -- --run     # Single run
-pnpm test -- --run --coverage  # With coverage
+npm test               # Run vitest (watch mode)
+npm run test:run       # Single run
+npm run test:coverage  # With coverage
+npm run typecheck      # TypeScript
 ```
 
 ### Configuration
@@ -546,7 +421,7 @@ pnpm test -- --run --coverage  # With coverage
 
 ### Conventions
 
-- Place test files adjacent to source: `Component.test.tsx` or under `__tests__/`
+- Place test files adjacent to source: `<Component>.test.tsx` or under `__tests__/`
 - Use React Testing Library for component tests
 - Mock wcapi SDK calls, not axios directly
 - Assert that components handle the API envelope correctly
@@ -561,14 +436,12 @@ pnpm test -- --run --coverage  # With coverage
 - Import all data operations from `@/api/wcapi` — never call axios directly for CRUD
 - Use `model_name` (singular snake_case) in all API calls
 - Use `resolveModelName()` for any user-facing or URL-sourced model name
-- Follow the per-model folder structure: `apps/{app}/models/{model}/{pages,services,types,utils}/`
-- Use `react-hook-form` + `zod` for all forms
-- Use Tailwind utilities via `clsx` for styling — no inline style objects
-- Use `lucide-react` for icons
+- Change a screen by changing the model's definition, not by adding a page
+- Use Tailwind utilities for styling
 - Type all props and state — no `any` except when wrapping untyped third-party code
 - Use path aliases (`@/api/...`, `@/components/...`) — never relative `../../..` beyond two levels
 - Handle loading, error, and empty states in every data-fetching component
-- Use `refs.links` as the source of truth for related records on detail page tabs — never query by FK alone
+- Use `refs.links` as the source of truth for related records in panels — never query by FK alone, except through `byField`
 - Paginate all list endpoints with `limit`/`offset`
 - Include version in save payloads (optimistic concurrency)
 
@@ -580,7 +453,7 @@ pnpm test -- --run --coverage  # With coverage
 - Don't store access tokens in localStorage or sessionStorage
 - Don't bypass the `ApiEnvelope` type — always unwrap `res.data.data`
 - Don't query communication models separately on Contact/Org pages — use `refs.links`
-- Don't populate detail page tabs (Actions, Contacts, Documents) via blanket FK queries — read IDs from `refs.links` first
+- Don't fill panels (Actions, Contacts, Documents) with blanket FK queries — read IDs from `refs.links` first
 - Don't create per-model REST endpoints — all CRUD goes through wcapi
 - Don't use `class` components — functional components with hooks only
 - Don't use deprecated field names (`dt_end`, `dt_updated`, `duration`)
@@ -597,40 +470,38 @@ Every `.tsx` and `.ts` file has **one correct home**. Duplicates, re-export shim
 
 | Scope | Path | What lives here |
 |-------|------|----------------|
-| Shared UI (no domain logic) | `src/components/` | Buttons, modals, tables, form inputs, layout, auth, header |
-| Cross-app domain components | `src/apps/common/components/` | TransactionToolbar, JsonFieldEditor, OrgSearchDialog |
-| Cross-app panels | `src/apps/common/components/panels/` | ContactPanel, CommentsPanel, FinancialsPanel, etc. |
-| Transaction-only components | `src/apps/transactions/components/` | TransactionDetailBase, SummaryCard, LinesCard, MetadataPanel |
-| Org-level shared | `src/apps/orgs/components/` | OrgDetail, OrgEntityList, OrgFinancialsPanel |
-| Model pages, services, types | `src/apps/{app}/models/{model}/` | Detail, List, Display, api, types, schema, utils |
+| Shared UI | `src/components/` | The record form and its parts, widgets, dialogs, form inputs, header |
+| Cross-app components | `src/apps/common/components/` | CollapsiblePanel, JsonFieldEditor, dialogs |
+| Cross-app panels | `src/apps/common/components/panels/` | LinkedRecordsPanel, ContactPanel, CommentsPanel, FinancialsPanel |
+| Transaction-only components | `src/apps/transactions/components/` | The form's parts in `detail/`, line panels in `panels/` |
+| Org-only components | `src/apps/orgs/components/` | OrgFinancialsPanel |
+| A model's own services and types | `src/apps/{app}/models/{model}/` | Only what no shared file covers |
 
 ### Where-Does-It-Live Decision Test
 
 1. **Used by more than one app?** → `common/components/panels/` (panel) or `common/components/` (non-panel)
 2. **Transaction-only?** → `transactions/components/`
-3. **Model-specific?** → `models/{model}/pages/`
+3. **One model only?** → first ask whether its definition can say it; if not, `models/{model}/`
 4. **Pure UI primitive?** → `src/components/ui/` or `src/components/form/`
 
 ### Rules
 
 1. **No re-export shims.** Never create a file that only re-exports from another location. Import from the canonical path directly.
-2. **No dated backup files.** Don't save `MyComponent_03-13-2026.tsx` — use git history instead.
-3. **No duplicate names across directories.** If two files export the same component name, one is wrong. Exception: `MetadataPanel` exists in both `common/panels/` (generic) and `transactions/components/` (transaction-specific) — these are genuinely different components.
+2. **No dated backup files.** Don't save a copy with a date in its name — use git history instead.
+3. **No duplicate names across directories.** If two files export the same component name, one is wrong.
 4. **No orphaned components.** Every component must be imported by at least one active file. A component consumed only by other orphans is itself orphaned.
-5. **`qqq_` prefix for dead code.** Unused files are renamed with a `qqq_` prefix to flag for review. Never import a `qqq_`-prefixed file. This is a holding pattern — they should eventually be deleted.
+5. **Dead code is deleted.** Git keeps it.
 6. **No barrel indirection for shims.** Barrel files (`index.ts`) re-export real, co-located source files. Never create a barrel entry that proxies to another directory.
 
 ### Audit Checklist (Alice)
 
 When reviewing PRs or auditing the codebase:
 - **Search for duplicate component names** across `src/components/`, `src/apps/common/components/`, and `src/apps/*/components/`
-- **Check that every non-qqq .tsx/.ts exports something that is imported** by at least one active file
+- **Check that every .tsx/.ts exports something that is imported** by at least one active file
 - **Flag files stored outside their canonical scope** (e.g., a panel living in `src/components/` instead of `common/components/panels/`)
 - **Flag re-export shims** — any file whose only purpose is `export { default } from "somewhere/else"`
 - **Flag dated backup files** (pattern: `*_MM-DD-YYYY.*` or `* copy.*`)
 - **Report findings** categorized as: DUPLICATE, ORPHAN, MISPLACED, SHIM, BACKUP
-
-> **Deep dive:** `readmes/topics/components.md` — full file-by-file inventory with qqq catalog.
 
 ---
 
@@ -638,39 +509,8 @@ When reviewing PRs or auditing the codebase:
 
 During active development, every layout that displays or edits a record **must show the record's primary key (ID)** so developers can immediately tell whether a record has been persisted.
 
-### Requirements
-
-| Where | What to show | When no ID exists |
-|-------|-------------|-------------------|
-| **Detail page header** | `#{id}` next to the entity name | Show `(no ID — unsaved)` in amber |
-| **Panel headers** (CommLinkPanel, OrgLinkPanel, etc.) | `c#{contactId}` (or the owning entity ID) | Omit the badge |
-| **CommLinkPanel header** | Additionally show `→ {type}_id:{primaryId}` when a primary FK is set | — |
-| **Email gate / pre-save screens** | `(no ID yet)` after the title | — |
-
-### Implementation Pattern
-
-```tsx
-{/* DEV: record ID badge */}
-{activeContactId ? (
-  <span className="ml-2 text-sm font-normal text-slate-500">#{activeContactId}</span>
-) : (
-  <span className="ml-2 text-xs font-mono text-amber-500">(no ID — unsaved)</span>
-)}
-```
-
-For panel headers use a smaller mono badge:
-
-```tsx
-{contactId && (
-  <span className="text-[10px] font-mono text-slate-400 bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">
-    c#{contactId}
-  </span>
-)}
-```
-
-### Cleanup
-
-All dev-mode ID badges are marked with a `/* DEV: */` comment. When the project moves to production, search for `DEV:` and remove or gate behind `import.meta.env.DEV`.
+A new panel is wrapped in `withDevIdentifier`
+(`src/components/common/DevIdentifier.tsx`), which adds the component-name badge shown when `VITE_DEBUG_BADGES` is on.
 
 ---
 
@@ -692,8 +532,9 @@ All dev-mode ID badges are marked with a `/* DEV: */` comment. When the project 
 | Vitest config | `vitest.config.ts` |
 | Vite config | `vite.config.ts` |
 | TypeScript config | `tsconfig.app.json` |
-| Readmes | `readmes/` (numbered 00–03 for onboarding, topics/ for deep-dives) |
-| refs.links frontend guide | `readmes/topics/refs-links.md` |
+| Record pages | `src/routes/recordRoutes.tsx`, `src/components/common/DbForm.tsx` |
+| Lists | `src/pages/admin/DataBrowser.tsx` |
+| Readmes | the webclerk-site repository's `docs/`, published at webclerk.com/readmes |
 
 ---
 
@@ -758,219 +599,59 @@ Multiple floating windows are central to the enterprise UX. Power users open sev
 ### Rules
 
 1. **Never use `window.open()`** for SPA routes — it spawns a new browser window with the full app shell (sidebar + chrome), wasting resources and breaking UX.
-2. **Always register detail routes in `protectedRoutesConfig.tsx`** — the WindowManager calls `resolveWindowElement(path)` to render content. If the route isn't registered there, it shows `<NotFoundPage />`.
-3. **Keep `getModelDetailPath.ts` in sync with `Routes.ts`** — when a route pattern changes (e.g. `/item/dashboard` → `/item/detail`), update both files.
+2. **A record page is listed once, in `recordRoutes.tsx`** — the router and the windows both read it. Any other page needs both `Router.tsx` and `protectedRoutesConfig.tsx`; the WindowManager finds its content with `resolveWindowElement(path)`.
+3. **Every record path is `/{model}/{id}`** — `getModelDetailPath` builds it; never write it by hand.
 4. **Use numeric IDs in paths** — detail routes use `:id` (numeric), not item codes or slugs.
 5. **Pass `ida` for better window titles** — `getModelWindowTitle("item", 42, "ABC-123")` → `"Item ABC-123"` instead of `"Item #42"`.
 
 ### Checklist for Adding a New "Open Related" Button
 
-- [ ] Route exists in `Routes.ts` (e.g. `productsItemDetail = "/products/item/detail/:id"`)
-- [ ] Route registered in `Router.tsx` with the correct element
-- [ ] Route registered in `protectedRoutesConfig.tsx` (for WindowManager resolution)
-- [ ] Path registered in `getModelDetailPath.ts` `MODEL_DETAIL_BASES`
+- [ ] The model is in `src/routes/recordRoutes.tsx`
+- [ ] The path and title come from `getModelWindowArgs` or `getModelDetailPath`
 - [ ] Component uses `useWindowManager()` + `ensureWindow()` — not `window.open()`
 
-> **Deep dive:** `readmes/display-related.md`
+> **Deep dive:** `display-related.md` in the published readmes
 
 ---
 
 ## 18. Documentation Practice
 
-- **Readmes are essential** — update `readmes/` when architecture decisions change
-- Files `00-` through `03-` are the core onboarding sequence
-- Topic deep-dives go in `readmes/topics/{category}/`
-- Migration tracking in `readmes/api-migration-rest-to-wcapi.md`
-- Legacy reference: `vue2020/src/components/` for feature parity checks
-- Legacy knowledge extraction: `readmes/legacy/` — see below
+- The readmes are in the webclerk-site repository's `docs/`, published at webclerk.com/readmes; update them there when an architecture decision changes
 
 ---
 
-## 18a. Legacy Reference Strategy
+## 19. Legacy Reference Strategy
 
-The workspace includes two legacy codebases used as **reference only** during conversion:
+Two older systems are where many business rules came from: **wc2** (4D) and **vue2020** (Vue 2). Their code is not
+in this repository. When a feature needs parity:
 
-| Alias | Path | Use For |
-|-------|------|---------|
-| **wc2** | `00WebClerk19/Project/Sources/` | Business rules, 4D triggers, calculations, table structures |
-| **vue2020** | `vue2020/` | UI patterns, component behaviors, API call shapes |
-
-**Rules of engagement:**
-
-1. Consult legacy code **on-demand** when building a feature that needs parity or domain clarification
-2. **Ask the user** before investing time in ambiguous or complex legacy areas — there is signal and noise
-3. Extract the *business intent*, not the implementation — don't port 4D patterns into Python/React
-4. **Record valuable findings** in `readmes/legacy/` so they survive after wc2/vue2020 are removed
-5. Mark uncertain items with `⚠️ UNVERIFIED` so the user can confirm
-
-The `readmes/legacy/` directory in both R25 and wc3 captures extracted knowledge:
-- UI patterns and component behaviors (R25)
-- Business rules, field mappings, and calculation logic (wc3)
-
-> **Post-development:** Once conversion is complete, wc2 and vue2020 will be removed from the workspace. The `readmes/legacy/` files become the permanent record.
+1. **Ask the user** before investing time in ambiguous or complex legacy areas — there is signal and noise
+2. Extract the *business intent*, not the implementation — don't port 4D patterns into Python/React
+3. **Record valuable findings** in `legacy/` of the published readmes; its `00-legacy-reference-strategy.md` has the ground rules
+4. Mark uncertain items with `⚠️ UNVERIFIED` so the user can confirm
 
 ---
 
-## 19. Instruction File Sync (MANDATORY)
+## 20. Instruction Files
 
-Copilot instructions exist in **two locations** in both repos:
-
-| File | Role |
-|------|------|
-| `git_bypass/copilot.instructions.md` | **Source of truth** — committed to git, shared with the team |
-| `.github/instructions/copilot.instructions.md` | **Active copy** — read by VS Code / Copilot |
-
-In R25, both are committed (`.github/` is NOT gitignored here).  
-In wc3, `.github/` is gitignored, so only `git_bypass/` is committed.
-
-### Rules
-
-1. **Always edit `git_bypass/copilot.instructions.md` first** — it's the canonical version.
-2. **Immediately copy to the active location:**
-   ```bash
-   cp git_bypass/copilot.instructions.md .github/instructions/copilot.instructions.md
-   ```
-3. **Both repos must stay aligned** — when instructions change, update both:
-   - `webClerk3/git_bypass/copilot.instructions.md`
-   - `React2025/git_bypass/copilot.instructions.md`
-   - Then copy each to its `.github/instructions/` counterpart.
-4. **wc3 has a Django startup check** (`common/checks.py`) that warns if the files are out of sync.
+These instructions have one copy, this file. Edit it here and commit it. The backend's is
+`backend/.github/instructions/copilot.instructions.md`; a rule both sides follow is changed in both.
 
 ---
 
-## 20. AI Inventory Observer (Backend Integration)
-
-> **Not in the code now.** The observer and `InventoryEvent` were removed from the backend. This section describes the earlier design.
-
-The wc3 backend includes an **LLM-powered inventory observational learning system**. While the implementation lives in wc3, the frontend may eventually expose query interfaces.
-
-### Backend Capabilities
-
-| Feature | Backend Endpoint (Future) | Purpose |
-|---------|--------------------------|---------|
-| Event stream | `/api/inventory-events/` | Real-time event feed |
-| Item narrative | `/api/item/{id}/narrative/` | LLM-generated item history |
-| Pattern insights | `/api/inventory/patterns/` | Trend analysis dashboard |
-| Q&A interface | `/api/inventory/ask/` | Natural language queries |
-
-### Event Types
-
-All transaction line operations automatically emit `InventoryEvent` records in wc3:
-- `{type}_line_add`, `{type}_line_update`, `{type}_line_delete`, `{type}_line_item_change`
-- Alerts: `below_reorder`, `below_safety`, `overstock`
-
-### AGT Patent Alignment
-
-The inventory observer architecture supports future integration with **U.S. Patent Application 19/356,062** (*3-Tiered Cargo Shipments*):
-- Sensor data capture via `InventoryEvent.payload`
-- LLM-defined scheduling windows via pattern detection
-- Chain-of-custody audit trail via immutable event log
-
-### Frontend Considerations (Future)
-
-When building inventory observer UI:
-- Use `react-query` for event stream subscription
-- Display LLM summaries in activity feeds
-- Pattern insights → dashboard charts
-- Q&A → chat-style interface component
-
-### Documentation
-
-- wc3 implementation: `webClerk3/readmes/llm-inventory-observer.md`
-- Patent reference: `webClerk3/readmes/topics/ai/patent.md`
-
----
-
-## 21. Coding Journal (Backend)
-
-> **Not in the code now.** The commands below were removed and will not run.
-
-The wc3 backend captures **coding sessions** for LLM learning from our development efforts.
-
-### CLI Commands (in wc3)
-
-```bash
-# Log a session after completing work
-python manage.py log_session --type feature \
-  --problem "What I worked on" \
-  --solution "How I solved it" \
-  --apps transactions orgs \
-  --tags "tag1,tag2"
-
-# Ask about coding history
-python manage.py journal ask "How did we handle X?"
-
-# Find similar sessions
-python manage.py journal find "signal totals"
-
-# View recent sessions
-python manage.py journal recent
-```
-
-### When to Log
-
-Log a session after significant work:
-- Implementing a new feature
-- Fixing a non-trivial bug
-- Learning something important about the codebase
-- Refactoring that required deep understanding
-
-This builds institutional knowledge that helps the LLM assist with similar problems later.
-
----
-
-## 22. Git Observer (Backend)
-
-> **Not in the code now.** The commands below were removed and will not run.
-
-The wc3 backend includes a **Git Observer** that watches commits for schema drift and outdated code. This catches when team members push code using deprecated field names or banned patterns.
-
-### CLI Commands (in wc3)
-
-```bash
-# Scan recent commits for drift issues
-python manage.py analyze_commits
-
-# Analyze a specific commit
-python manage.py analyze_commits --commit abc123
-
-# Check staged files before commit
-python manage.py analyze_commits --check-staged
-
-# Show only commits with drift issues
-python manage.py analyze_commits --drift-only
-```
-
-### What It Catches
-
-| Issue | Example |
-|-------|---------|
-| Deprecated fields | `quantity.placed` (should be `quantity.staged`) |
-| Banned patterns | `print()` instead of logging |
-| Stale imports | Importing from moved modules |
-
-### Frontend Impact
-
-When the backend detects drift, coordinate with the team to:
-1. Update TypeScript types if field names changed
-2. Update API calls if shapes changed
-3. Run `pnpm generate:types` to regenerate types
-
----
-
-## 23. Session Context
+## 21. Session Context
 
 When starting a coding session, establish:
 
 1. **Which app/model?** (e.g., `transactions/order`, `products/item`)
 2. **What task?** (new feature, bug fix, refactor, test)
-3. **Which layer?** (page component, service, type, schema, test)
+3. **Which layer?** (the model's definition, shared component, hook, service, test)
 
 This helps scope changes correctly within the domain-driven folder structure.
 
 ---
 
-## 23a. AI Agent Roles
+## 22. AI Agent Roles
 
 | Agent | Identity | Role |
 |-------|----------|------|
@@ -983,129 +664,3 @@ or multi-step research. She returns a single report. Use her when:
 - Auditing naming conventions, FK usage, or field consistency
 - Investigating bugs that span multiple services
 - Gathering context before a complex refactor
-
----
-
-## 24. Configuration System — r25 as Source of Truth
-
-### Architecture
-
-React2025 owns defaults, select lists, and field behavior rules. wc3 is
-persistence + backup — never the gatekeeper.
-
-```
-src/config/
-├── index.ts              # Barrel export
-├── fieldDefaults.ts      # Field-level behavior rules (dt null/0 → now, etc.)
-├── selectLists.ts        # Typed select/picklist definitions
-└── modelDefaults.ts      # Per-model create-time defaults (terms, priority, etc.)
-
-src/store/slices/
-└── configSlice.ts        # Runtime state: merged static + wc3 overrides
-
-src/hooks/
-└── useAppConfig.ts       # Hydrate on startup, push changes back to wc3
-
-src/utils/
-└── dateUtils.ts          # Single canonical datetime formatter
-```
-
-### Data Flow
-
-```
-┌─────────────────────────────────────────────────────┐
-│  Static defaults (ship with build)                  │
-│  config/fieldDefaults.ts · selectLists.ts           │
-│  modelDefaults.ts                                   │
-└───────────────┬─────────────────────────────────────┘
-                │ merged via configSlice
-                ▼
-┌─────────────────────────────────────────────────────┐
-│  configSlice (Redux)                                │
-│  - modelDefaults: { order: { terms: "On Order" } }  │
-│  - selectListOverrides: { terms: [...] }            │
-└───────────────┬─────────────────────────────────────┘
-                │ useAppConfig()
-          ┌─────┴──────┐
-          ▼            ▼
-   on startup      syncToBackend()
-   fetch wc3  ←──→  push to wc3
-   Setting          Setting
-   (app_config)     (app_config)
-```
-
-### Key Rules
-
-1. **Static defaults always work offline** — forms render instantly, no API wait
-2. **wc3 overrides win** when present (fetched on startup via `useAppConfig`)
-3. **r25 pushes to wc3** — never the reverse. `syncToBackend()` writes the
-   merged state to a wc3 `Setting` record (`name="app_config"`,
-   `purpose="React_settings"`)
-4. **`ensureBackendMatch()`** detects drift between r25 and wc3 and auto-fixes
-
-### Datetime Null/0 → Now Rule
-
-Any `dt_*` field that is `null`, `undefined`, or `0` is substituted with
-`Date.now()` at display time. The raw value is preserved in the record.
-
-```typescript
-import { applyDtFallback } from '@/config/fieldDefaults';
-import { formatEpochMs } from '@/utils/dateUtils';
-
-// Display: shows "now" if dt_start is null/0
-<span>{formatEpochMs(applyDtFallback(record.dt_start))}</span>
-
-// Or use formatEpochMs directly (it applies the fallback internally)
-<span>{formatEpochMs(record.dt_start)}</span>
-```
-
-For new record creation, use `applyDtDefaults(record)` to stamp all empty
-`dt_*` fields with `Date.now()` before saving.
-
-### Using Select Lists
-
-```typescript
-import { useMergedSelectList } from '@/hooks/useAppConfig';
-
-function MyForm() {
-  const termsOptions = useMergedSelectList('terms');
-  return (
-    <select>
-      {termsOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
-  );
-}
-```
-
-### Using Model Defaults
-
-```typescript
-import { useMergedModelDefaults } from '@/hooks/useAppConfig';
-
-function CreateOrderForm() {
-  const defaults = useMergedModelDefaults('order');
-  // defaults = { terms: "On Order", due_date_period: 1, price_level: "retail", ... }
-}
-```
-
-### Ensuring wc3 Matches r25
-
-```typescript
-import { useAppConfig } from '@/hooks/useAppConfig';
-
-function AdminSettingsPage() {
-  const { ensureBackendMatch, syncToBackend } = useAppConfig();
-
-  // Check + fix drift
-  const result = await ensureBackendMatch();
-  // result = { drifts: ["model_default:order.terms"], fixed: true }
-
-  // Or force push current state
-  await syncToBackend();
-}
-```
-
-### Legacy Compatibility
-
-`useTransactionDefaults()` still works but now delegates to the config system.
-New code should use `useMergedModelDefaults(modelKey)` directly.

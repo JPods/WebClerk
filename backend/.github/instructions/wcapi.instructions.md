@@ -69,15 +69,13 @@ quote→invoice, order→invoice and purchase→receipt consume the source; any 
 
 In the door's line engine (`apps/core/services/save_line_processing.py`):
 
-1. Before the line loop, read `current_line_increment` from the header
-2. For each **new line** where `line_number == 0`:
-   - Assign `line_number = current_line_increment`
-   - Bump `current_line_increment += 10`
-3. After all lines, persist the bumped value back: `header.line_increment = current_line_increment`
+1. Before the line loop, read the header's `line_increment`
+2. Give each **new line** with no `line_number` the next value, and add 10
+3. After all lines, save the next value back to the header's `line_increment`
 
 The backend `BaseLineCore.save()` also auto-assigns `line_number` from `parent.line_increment` when `line_number == 0` (fallback for non-transaction-save paths).
 
-R25 uses `lineKey(line, idx)` → `line.line_number ?? line.id ?? idx` for stable line identity in state handlers.
+R25 uses `lineKey(line, idx)` → `line.id ?? line.line_number ?? idx` for stable line identity in state handlers.
 
 ### Pending Data Structure
 
@@ -148,7 +146,7 @@ The processor is `process_line_item_pending()` in `apps/transactions/services/in
 For debugging consistency in all generated/admin UI outputs:
 
 - Use exact schema names and exact case for all scalar labels.
-- For object/JSON-derived labels, use `.exact_name` format with leading dot.
+- For object/JSON-derived labels, use the exact key name with a leading dot (`.on_hand`).
 - Do not capitalize, title-case, prettify, or humanize labels.
 - Apply this rule everywhere (list headers, detail labels, exports, and generated config).
 

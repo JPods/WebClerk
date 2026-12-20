@@ -10,12 +10,10 @@ Read them fully before generating or modifying any code.
 | Key | Value |
 |-----|-------|
 | Alias | **wc3** |
-| Stack | Django 5 · Python 3.13 · PostgreSQL · Redis · Celery |
-| Frontend | React2025 (**r25**) — separate repo in the same workspace |
-| Legacy | 4D Sources (**wc2**) + Vue 2020 — migration targets, not active dev |
+| Stack | Django 5.2 · Python 3.13 · PostgreSQL · Redis · Celery |
+| Frontend | React2025 (**r25**) — `frontend/`, beside `backend/` in this repository |
+| Legacy | 4D Sources (**wc2**) + Vue 2020 — where the business rules came from; their code is not in this repository |
 | Ports | wc3 → `localhost:8000`, r25 → `localhost:5173` |
-
-**Legacy schema** — The full 4D/wc2 field catalog is at `readmes/topics/wc2/wc2_schema.json` (157 tables). Attach it when working on field migrations or metadata mapping.
 
 ---
 
@@ -26,21 +24,25 @@ Read them fully before generating or modifying any code.
 All models inherit from a layered mixin system in `common/models.py`:
 
 ```
-CoreModel (identity + timestamps + version)
+BaseModel
+├── CoreModel          (identity, timestamps, version, comments, config, status)
+├── ActionsMixin       (next-step tracking)
 ├── MetadataMixin      (historized metadata, flags)
 ├── RefsMixin          (keywords, tags, links — refs.links for denorm snapshots)
-├── PrefsMixin         (user preferences)
-├── CommentsMixin      (threaded notes)
-├── ActionsMixin       (next-step tracking)
-├── HealthMixin        (data quality scores)
 ├── KeywordsMixin      (async keyword extraction)
-├── LifecycleMixin     (soft delete / archive — never hard-delete)
+├── PrefsMixin         (user preferences)
+├── HealthMixin        (data quality scores)
+├── LifecycleMixin     (archive flag — reversible; there is no soft delete)
 ├── UniversalDictMixin (stable serialization)
 └── AtomicJSONMixin    (partial JSON updates)
-    └── BaseModel (full composition)
 ```
 
 Transaction models extend `TransactionBaseModel` → `BaseModel` with totals, status, and flow fields.
+
+### Delete
+
+A record is deleted outright, through one door: `apps/core/services/delete.py`. The delete issues the Pendings
+that account for the inventory and cash it held. A guard refuses a journalized or reconciled document.
 
 ### Unified API Gateway (wcapi)
 
@@ -63,14 +65,18 @@ Models must be registered in `apps/core/constants/model_registry.py` to be acces
 ```
 apps/
 ├── accounts/        # GL, ledgers, currencies, tax, terms, audits
+├── ai_assistant/    # Alice: notes, search feedback, the document index
 ├── communications/  # email, phone, address, domain + verification
-├── core/            # contact, action, setting, template, notification, report
-├── docs/            # document, linkage, tag, question_answer
-├── orgs/            # OrgBase (customer/vendor/manufacturer roles)
-├── products/        # item, catalog, inventory, warehouse, BOM, delivery
-├── support/         # shared support utilities
+├── conversion/      # bringing data in from other systems
+├── core/            # contact, action, setting, report, pending; the wcapi channel and the save and delete doors
+├── docs/            # documents, tags, questions and answers
+├── jpods/           # JPods trip prices, stations and invoices
+├── orgs/            # OrgBase (customer, vendor, manufacturer, rep, employee)
+├── products/        # item, catalog, inventory, warehouse, bill of material
+├── support/         # campaigns
 ├── sync/            # connections, bundles, external integrations
-└── transactions/    # quote, order, invoice, purchase, requisition, work_order + lines
+├── transactions/    # quote, order, invoice, purchase, receipt, requisition, workorder, cash + lines
+└── webserving/      # a local business directory with its own database; no WC3 base models
 ```
 
 Business logic lives in each app's `services/` package. Shared logic goes in `common/`.
@@ -90,7 +96,7 @@ Business logic lives in each app's `services/` package. Shared logic goes in `co
 
 ### Canonical Renames (ENFORCED)
 
-Legacy names are **banned** in new code — the rename guard script checks for violations:
+Legacy names are **banned** in new code. `backend/tools/check_renamed_models.sh` looks for them; run it by hand:
 
 | Banned Legacy Name | Canonical Name |
 |-------------------|---------------|
@@ -106,7 +112,7 @@ Legitimate uses of "location" (warehouse position, DRF param, display fields) ar
 
 - Python: `snake_case` for variables, functions, fields; `PascalCase` for classes
 - TypeScript / React: `camelCase` for variables / functions; `PascalCase` for components / types
-- File naming: `{Model}Detail.tsx`, `{Model}List.tsx`, `{model}Api.ts`
+- Values join words with a hyphen (`in-progress`); names join them with an underscore (`order_line`)
 - Date/time fields: prefix `dt_` (e.g., `dt_created`, `dt_modified`)
 - FK columns: `{model_name}_id` format in database/API (e.g., `invoice_id`, `org_id`)
 
@@ -115,7 +121,7 @@ Legitimate uses of "location" (warehouse position, DRF param, display fields) ar
 - For admin, list, detail, and table labels: use the **exact schema field name and exact case**.
 - Never title-case, capitalize, prettify, humanize, or auto-transform schema labels.
 - Scalar fields must render as exact schema names (example: `dt_modified`, `invoice_id`).
-- Object/JSON-derived keys must render with a leading dot and exact key name (example: `.on_hand`, `.margin_pc`, `.exact_name`).
+- Object/JSON-derived keys must render with a leading dot and exact key name (example: `.on_hand`, `.margin_pc`).
 
 ### ForeignKey Naming — `_id_id` Prevention (CRITICAL)
 
@@ -143,24 +149,20 @@ Every JSON response **must** use this envelope. Never return bare data.
 
 ```jsonc
 {
-  "status": "success" | "error",      // REQUIRED
-  "message": "",                        // optional human-readable
-  "data": { ... } | null,              // payload on success
-  "error": {                            // present when status == "error"
-    "code": "machine_code",            // stable snake_case identifier
+  "status": "success" | "fail" | "error",  // from the HTTP code
+  "code": 200,                             // mirrors the HTTP status
+  "message": "",                           // human-readable, may be empty
+  "data": { ... } | [ ... ] | null,        // payload; a list's rows are data.results, with data.total
+  "error": null | {
+    "code": "machine_code",                // stable snake_case identifier
     "details": { ... } | null
-  },
-  "meta": {                             // pagination & diagnostics
-    "total": 123,
-    "page_size": 50,
-    "next": "?page=3",
-    "previous": null
   }
 }
 ```
 
 Key rules:
 - HTTP 2xx → `status: "success"`, `error: null`
+- Paging lives under `data` (`results`, `total`, `limit`, `offset`); there is no `meta`
 - HTTP 4xx → `status: "fail"` for client/validation errors (never "error")
 - HTTP 5xx → `status: "error"`
 - Version conflicts → HTTP 412, `error.code: "version_conflict"`
@@ -172,13 +174,12 @@ Use `common/api_responses.api_response()` to construct responses.
 
 ## 5. JSONB Fields & Deep Merge
 
-Models have JSONB columns for schema-less extension: `metadata`, `refs`, `prefs`, `comments`.
+Models have JSONB columns for schema-less extension: `metadata`, `refs`, `prefs`, `comments`, `config`, `actions`.
 
 - **Deep merge on save** — do not overwrite entire JSONB; use `AtomicJSONMixin` helpers (`atomic_json_set`, `atomic_list_append`)
-- **Size limit** — `MAX_METADATA_SIZE = 32000` (enforced in `common/models.py`)
-- **Relationships** → store in `refs.links` as `{"related_model": [id1, id2, ...]}`
-- **Denormalization** — `refs.links` entries are hydrated to dicts on save via `common/denorm_registry.py`; never hard-code field lists elsewhere
-- **Display metadata** → persist computed labels under `metadata.display.*`
+- **Size limits** (bytes, in `common/models.py`) — metadata 128000, prefs 96000, refs 64000, config 64000, actions 32000; one save may send 15000 for one field, so send the change, not the record
+- **Relationships** → store in `refs.links`, by model: `{"related_model": [{"id": 1, ...}, ...]}`
+- **Denormalization** — `refs.links` entries are hydrated to dicts on save. The fields copied are the linked model's `DENORM_FIELDS`, or `common/denorm_registry.py` for a model that has none; never hard-code field lists elsewhere
 
 ---
 
@@ -193,7 +194,7 @@ Models have JSONB columns for schema-less extension: `metadata`, `refs`, `prefs`
 | Invoice | Sell | `InvoiceLine` | terminal |
 | Purchase | Buy | `PurchaseLine` | purchase → receipt |
 | Work Order | Exec | `WorkOrderLine` | standalone |
-| Requisition | Internal | `RequisitionLine` | requisition → purchase |
+| Requisition | Internal | `RequisitionLine` | requisition → purchase (its lines are refused for now; the server says so) |
 
 ### Calculation Authority
 
@@ -216,7 +217,7 @@ Auto-assignment (two paths):
 1. **`apps/core/services/save_line_processing.py`** — reads `header.line_increment` before the line loop; assigns to new lines with `line_number == 0`; persists the bumped counter after the loop.
 2. **`BaseLineCore.save()`** fallback — if `line_number == 0` on save, reads `parent.line_increment`, assigns, bumps, and saves the parent.
 
-R25 uses `lineKey(line, idx)` → `line.line_number ?? line.id ?? idx` for stable React state identity. Never use bare `line.id ?? idx`.
+R25 uses `lineKey(line, idx)` → `line.id ?? line.line_number ?? idx` for stable React state identity: an id is unique, and two lines can share a line number.
 
 ---
 
@@ -225,17 +226,16 @@ R25 uses `lineKey(line, idx)` → `line.line_number ?? line.id ?? idx` for stabl
 ### Running Tests
 
 ```bash
-pytest -q                        # full suite (SQLite fast path)
+pytest -q                        # full suite
 pytest -q -m fast                # fast subset
 pytest -x                        # stop on first failure
 pytest -k "test_name"            # single test by name
-pytest -q -m "integration"       # integration tests (needs Postgres)
+pytest -q -m "integration"       # integration tests
 ```
 
 ### Environment
 
-- Tests auto-switch to in-memory SQLite via `PYTEST_CURRENT_TEST`
-- Force Postgres: `PYTEST_FORCE_DB=1`
+- Tests run on Postgres, in their own test database (`WC_TEST_DB_NAME`); `USE_SQLITE_TEST=1` runs them on SQLite
 - Settings module: `DJANGO_SETTINGS_MODULE=webclerk3_api.settings`
 
 ### Test Conventions
@@ -244,8 +244,8 @@ pytest -q -m "integration"       # integration tests (needs Postgres)
 - Favor focused unit tests; integration tests only when necessary
 - Always assert the response envelope contract
 - Use optimistic concurrency pattern: fetch → note version → update with `If-Match` → expect 412 if stale
-- Markers: `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.fast`
-- Coverage threshold: ≥20% (`--cov-fail-under=20`)
+- Markers are declared in `pytest.ini` (`smoke`, `envelope`, `schema`, `wcapi`, `domain`, `integration`, `slow`, `hooks`, `fast`, `unit`, `bill_of_material`); an undeclared one is an error
+- Coverage threshold: ≥40% (`--cov-fail-under=40`)
 - **Always add/adjust tests alongside code changes** before pushing
 
 ---
@@ -261,29 +261,11 @@ When generating or modifying code, follow these rules:
 - Check `model_registry.py` before referencing a model — it must be registered
 - Use the composable mixin system — inherit from `BaseModel` or `TransactionBaseModel`
 - Place business logic in `apps/{app}/services/`; shared logic in `common/`
-
-## 9. Readme Action Header Policy (Copilot + Alice)
-
-For any new or substantially updated readme/playbook/runbook, place this block at the very top of the document (immediately under the title):
-
-```text
-Action:
-Function:
-Frequency:
-Process:
-```
-
-Rules:
-- Keep values concise and operational (what to do, why it exists, how often, and how to run it).
-- `Function:` should name the concrete function, command, service, management command, task, or entry point when one exists.
-- If there is no single callable, `Function:` should name the owning subsystem/service responsibility.
-- This applies to docs authored by Copilot and to Alice-generated or Alice-maintained operational docs.
-- If a readme lacks this header during an update, add it as part of the same change.
 - Use Celery for async side-effects (keyword refresh, email sends, sync)
 - Use `refs.links` for cross-model relationships
-- Import denorm field lists from `common.denorm_registry` — never hard-code
-- Use `LifecycleMixin` soft deletes — never hard-delete records
-- Store all times in UTC; use ISO 8601 in JSON; prefix date fields with `dt_`
+- Get denorm field lists from `get_denorm_fields()` in `common/denorm_registry.py` — never hard-code
+- Delete through the delete door (`apps/core/services/delete.py`); `is_archived` is how a record is set aside
+- Store all times in UTC, as epoch milliseconds in `dt_*` fields
 - Return all API responses through the standard envelope
 - Use `select_related` / `prefetch_related` for query optimization
 - Always paginate list endpoints with `limit`/`offset`
@@ -412,7 +394,7 @@ Invoice ledger rebuild
 | Base models & mixins | `common/models.py` |
 | Denorm field registry | `common/denorm_registry.py` |
 | API response helper | `common/api_responses.py` |
-| Envelope middleware | `common/middleware/` |
+| Envelope middleware | `common/middleware/envelope.py` |
 | Exception handlers | `common/exception_handlers.py` |
 | Model registry | `apps/core/constants/model_registry.py` |
 | WCAPI views | `apps/core/views/channel_view.py`, `apps/core/views/wcapi.py` |
@@ -431,18 +413,31 @@ Invoice ledger rebuild
 | Tests | `tests/` (root) and `apps/*/tests/` |
 | Readmes | `settings.DOCS_DIR` — the webclerk-site repository's `docs/` (published at webclerk.com/readmes) |
 | AI document index | `DocChunk` rows in the database (rebuild with `index_docs --reset`) |
-| Instruction sync check | `common/checks.py` (Django system check: copilot.W001/W002) |
 
 ---
 
 ## 11. Documentation Practice
 
-- **Readmes are essential** — update `readmes/` when architecture decisions change
-- Files `00-` through `09-` are the core onboarding sequence
-- Topic deep-dives go in `readmes/topics/{category}/`
-- Machine-readable model data: `readmes/model-registry.json`, `readmes/model-fields.json`
-- Regenerate docs with scripts in `Scripts/` (e.g., `gen_model_registry_readme.py`, `gen_readmes_toc.py`)
-- Run pre-commit hooks to enforce docs layout and TOC consistency
+- The readmes are not in this repository. They are in the webclerk-site repository's `docs/` (`settings.DOCS_DIR`), published at webclerk.com/readmes; update them there when an architecture decision changes
+- Machine-readable model data: `architecture/model-registry.json` and `architecture/model-fields.json` in that folder
+
+### Readme Action Header Policy (Copilot + Alice)
+
+For any new or substantially updated readme/playbook/runbook, place this block at the very top of the document (immediately under the title):
+
+```text
+Action:
+Function:
+Frequency:
+Process:
+```
+
+Rules:
+- Keep values concise and operational (what to do, why it exists, how often, and how to run it).
+- `Function:` should name the concrete function, command, service, management command, task, or entry point when one exists.
+- If there is no single callable, `Function:` should name the owning subsystem/service responsibility.
+- This applies to docs authored by Copilot and to Alice-generated or Alice-maintained operational docs.
+- If a readme lacks this header during an update, add it as part of the same change.
 
 ---
 
@@ -450,253 +445,14 @@ Invoice ledger rebuild
 
 Folders outside the backend are named once, in `settings.py`: `FRONTEND_DIR` (the React app, `../frontend`) and `DOCS_DIR` (the published readmes, the webclerk-site repository's `docs/`). Code reads those names; it never spells a path to another folder (`tests/test_locations.py`).
 
-## 13. Instruction File Sync (MANDATORY)
+## 13. Instruction Files
 
-Copilot instructions exist in **two locations** in wc3 because `.github/` is gitignored:
-
-| File | Role |
-|------|------|
-| `git_bypass/copilot.instructions.md` | **Source of truth** — committed to git, shared with the team |
-| `.github/instructions/copilot.instructions.md` | **Active copy** — read by VS Code / Copilot (local only, not committed) |
-
-### Rules
-
-1. **Always edit `git_bypass/copilot.instructions.md` first** — it's the canonical version.
-2. **Immediately copy to the active location:**
-   ```bash
-   cp git_bypass/copilot.instructions.md .github/instructions/copilot.instructions.md
-   ```
-3. **After pulling**, if `git_bypass/` was updated, copy to `.github/instructions/`.
-4. **Django startup check** (`common/checks.py`) will warn you if the files are out of sync.
-5. **Both repos must stay aligned** — when instructions change, update both:
-   - `webClerk3/git_bypass/copilot.instructions.md` (wc3 source of truth)
-   - `React2025/git_bypass/copilot.instructions.md` (r25 source of truth)
-   - Then copy each to its `.github/instructions/` counterpart.
-
-### System Check
-
-Django runs `copilot.W001` / `copilot.W002` on every `runserver` / `manage.py check`:
-- **W001**: Active file missing entirely — copy from `git_bypass/`.
-- **W002**: Files differ — `git_bypass/` has been updated, copy it over.
+These instructions have one copy, this file. Edit it here and commit it. The frontend's is
+`frontend/.github/instructions/copilot.instructions.md`; a rule both sides follow is changed in both.
 
 ---
 
-## 14. AI Inventory Observer & AGT Integration
-
-> **Not in the code now.** `InventoryEvent`, the event emitter and the LLM observer were removed. Line events go to `Log` (purpose `inventory`). The rest of this section describes the earlier design.
-
-The wc3 backend includes an **LLM-powered inventory observational learning system** that captures user actions, generates natural language summaries, detects patterns, and answers questions about inventory history.
-
-### Core Components
-
-| File | Purpose |
-|------|---------|
-| `apps/ai_assistant/models.py` | `InventoryEvent` model — 30+ fields capturing events |
-| `apps/ai_assistant/services/event_emitter.py` | `InventoryEventEmitter` — emits events from signals |
-| `apps/ai_assistant/services/llm_observer.py` | `LLMInventoryObserver` — summarization, patterns, Q&A |
-| `apps/transactions/signals.py` | Signal hooks via `_emit_line_event()` |
-
-### Event Logging
-
-All 5 transaction line types automatically emit `InventoryEvent` records:
-
-```python
-# Event types per transaction type:
-# order_line_add, order_line_update, order_line_delete, order_line_item_change
-# invoice_line_add, invoice_line_update, invoice_line_delete, ...
-# quote_line_add, purchase_line_add, workorder_line_add, ...
-```
-
-### Observer Capabilities (4 Phases)
-
-| Phase | Method | Purpose |
-|-------|--------|---------|
-| 1 | Silent logging | Events stored in `InventoryEvent` table |
-| 2 | `summarize_event()` | LLM generates human-readable summary |
-| 2 | `get_item_narrative()` | Multi-paragraph item history |
-| 3 | `detect_patterns()` | Trend analysis, anomaly detection |
-| 4 | `answer_question()` | Natural language Q&A about inventory |
-
-### AGT Patent Integration (Future)
-
-The system architecture aligns with **U.S. Patent Application 19/356,062** — *Automated Guideways Facilitating 3-Tiered Cargo Shipments*:
-
-| Patent Concept | Implementation |
-|----------------|----------------|
-| LLM-defined load/unload windows (Claim 4) | `detect_patterns()` learns optimal scheduling |
-| Sensor suite event logging (Claims 6-7) | `InventoryEvent.payload` captures sensor data |
-| Blockchain chain-of-custody (Claim 3) | Events form audit trail; hashable to blockchain |
-| Predictive shipment forecasts (Claim 9) | Pattern detection feeds LLM scheduling |
-| Routing-control modules (Claim 8) | Alerts (`below_reorder`) trigger AGT routing |
-
-Future AGT event types (not yet implemented):
-- `shipment_arrived`, `container_scanned`, `temp_excursion`, `tamper_detected`
-- `subcontainer_loaded`, `subcontainer_unloaded`, `tier_transfer`
-
-### Configuration
-
-```python
-# settings.py
-INVENTORY_EVENTS_ENABLED = True  # Set to False to disable event logging
-OLLAMA_BASE_URL = "http://localhost:11434"
-OLLAMA_MODEL = "deepseek-r1:8b"
-```
-
-### Documentation
-
-- Architecture & usage: `readmes/llm-inventory-observer.md`
-- Patent reference: `readmes/topics/ai/patent.md`
-
----
-
-## 15. Coding Journal — Developer Learning
-
-> **Not in the code now.** The `log_session` and `journal` commands below were removed and will not run.
-
-The wc3 backend captures **coding sessions** for LLM learning from our development efforts. This builds institutional knowledge over time.
-
-### Core Components
-
-| File | Purpose |
-|------|---------|
-| `apps/ai_assistant/models.py` | `CodingSession`, `ErrorPattern` models |
-| `apps/ai_assistant/services/coding_journal.py` | `CodingJournal` service |
-| `apps/ai_assistant/management/commands/log_session.py` | `log_session` CLI |
-| `apps/ai_assistant/management/commands/journal.py` | `journal` CLI (Q&A, search, stats) |
-
-### Logging Sessions
-
-After completing work, log a session:
-
-```bash
-# Interactive mode
-python manage.py log_session
-
-# Quick log
-python manage.py log_session --type bugfix \
-  --problem "Order totals not updating" \
-  --solution "Added post_delete signal" \
-  --learnings "Always wire both post_save and post_delete" \
-  --apps transactions \
-  --tags "signals,totals"
-```
-
-### Querying the Journal
-
-```bash
-# Ask a question about coding history
-python manage.py journal ask "How did we fix the order totals issue?"
-
-# Find similar sessions
-python manage.py journal find "signal post_delete"
-
-# Show recent sessions
-python manage.py journal recent --days 7
-
-# Show session statistics
-python manage.py journal stats
-
-# Log an error pattern
-python manage.py journal error "TypeError: cannot unpack" \
-  --cause "Function returning None" \
-  --fix "Added default return value"
-```
-
-### Session Types
-
-| Type | Use For |
-|------|---------|
-| `feature` | New functionality |
-| `bugfix` | Bug fixes |
-| `refactor` | Code restructuring |
-| `test` | Test additions |
-| `docs` | Documentation |
-| `devops` | Infrastructure |
-| `debug` | Debugging sessions |
-| `exploration` | Code exploration |
-| `review` | Code reviews |
-
-### Best Practice
-
-**End each significant work session with a log entry** — this captures learnings while they're fresh and builds the knowledge base.
-
----
-
-## 16. Git Observer — Schema Drift Detection
-
-> **Not in the code now.** The `analyze_commits` command and its service were removed and will not run.
-
-The wc3 backend includes a **Git Observer** that watches commits for schema drift and outdated code patterns. This catches when team members push code using deprecated field names or banned patterns.
-
-### Core Components
-
-| File | Purpose |
-|------|---------|
-| `apps/ai_assistant/models.py` | `GitEvent`, `SchemaDrift` models |
-| `apps/ai_assistant/services/git_observer.py` | `GitObserver` service |
-| `apps/ai_assistant/management/commands/analyze_commits.py` | `analyze_commits` CLI |
-| `tools/git-hooks/post-commit` | Auto-analysis hook |
-
-### Analyzing Commits
-
-```bash
-# Scan recent commits (last 7 days)
-python manage.py analyze_commits
-
-# Analyze a specific commit
-python manage.py analyze_commits --commit abc123
-
-# Scan last 30 days
-python manage.py analyze_commits --days 30
-
-# Check staged files before commit
-python manage.py analyze_commits --check-staged
-
-# Show only commits with drift issues
-python manage.py analyze_commits --drift-only
-```
-
-### Detected Drift Types
-
-| Type | Severity | Example |
-|------|----------|---------|
-| `deprecated_field` | error | Using `quantity.placed` instead of `quantity.staged` |
-| `banned_pattern` | warning | Using `print()` instead of logging |
-| `old_api_shape` | error | Using outdated API response structure |
-| `stale_import` | warning | Importing from moved/deleted module |
-
-### Deprecated Field Mappings
-
-The observer automatically flags these patterns:
-
-| Old (Flagged) | Current (Expected) |
-|---------------|-------------------|
-| `quantity.placed` | `quantity.staged` |
-| `qty_placed` | `qty_staged` |
-| `placed_qty` | `staged_qty` |
-
-### Installing Post-Commit Hook
-
-```bash
-# Link the hook to your local .git/hooks
-ln -sf ../../tools/git-hooks/post-commit .git/hooks/post-commit
-```
-
-### Co-Change Patterns
-
-The observer tracks which files frequently change together:
-
-```python
-from apps.ai_assistant.services.git_observer import GitObserver
-
-observer = GitObserver()
-patterns = observer.get_cochange_patterns('apps/inventory/models.py')
-# Returns: [{'file': 'apps/inventory/serializers.py', 'count': 15, 'pct': 75.0}, ...]
-```
-
----
-
-## 17. Session Context
+## 14. Session Context
 
 When starting a coding session, establish:
 
@@ -708,7 +464,7 @@ This helps scope changes correctly and avoid unintended side-effects across the 
 
 ---
 
-## 18. AI Agent Roles
+## 15. AI Agent Roles
 
 | Agent | Identity | Role |
 |-------|----------|------|
@@ -724,29 +480,12 @@ or multi-step research. She returns a single report. Use her when:
 
 ---
 
-## 19. Legacy Reference Strategy
+## 16. Legacy Reference Strategy
 
-The workspace includes two legacy codebases used as **reference only** during conversion:
+Two older systems are where many business rules came from: **wc2** (4D) and **vue2020** (Vue 2). Their code is not
+in this repository. When a feature needs parity:
 
-| Alias | Path | Use For |
-|-------|------|---------|
-| **wc2** | `00WebClerk19/Project/Sources/` | Business rules, 4D triggers, calculations, table structures |
-| **vue2020** | `vue2020/` | UI patterns, API call shapes, data expectations |
-
-**Rules of engagement:**
-
-1. Consult legacy code **on-demand** when building a feature that needs parity or domain clarification
-2. **Ask the user** before investing time in ambiguous or complex legacy areas — there is signal and noise
-3. Extract the *business intent*, not the implementation — don't port 4D patterns into Python/Django
-4. **Record valuable findings** in `readmes/legacy/` so they survive after wc2/vue2020 are removed
-5. Mark uncertain items with `⚠️ UNVERIFIED` so the user can confirm
-
-Existing wc2 reference: `readmes/topics/wc2/wc2_schema.json` (157 tables — full 4D field catalog).
-
-The `readmes/legacy/` directory captures extracted knowledge:
-- Business rules from 4D triggers and methods
-- Field mappings (wc2 → wc3)
-- Calculation formulas (pricing, tax, inventory)
-- Workflow logic that isn't obvious from the wc3 schema
-
-> **Post-development:** Once conversion is complete, wc2 and vue2020 will be removed from the workspace. The `readmes/legacy/` files become the permanent record.
+1. **Ask the user** before investing time in ambiguous or complex legacy areas — there is signal and noise
+2. Extract the *business intent*, not the implementation — don't port 4D patterns into Python/Django
+3. **Record valuable findings** in `legacy/` of the published readmes; its `00-legacy-reference-strategy.md` has the ground rules
+4. Mark uncertain items with `⚠️ UNVERIFIED` so the user can confirm
