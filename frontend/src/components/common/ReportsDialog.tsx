@@ -64,7 +64,7 @@ interface Props {
   onExecuteReport?: (report: ReportRecord) => boolean;
   /** How many records the list holds; listRecords is the page of them on screen. */
   listTotal?: number;
-  /** Nothing is picked, searched or filtered: the list is every record. */
+  /** The list is every record: not searched, filtered or cut to a subset. One row clicked picks no list. */
   listWhole?: boolean;
   /** Company info for print headers/footers */
   companyInfo?: any;
