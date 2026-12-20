@@ -770,7 +770,7 @@ CELERY_BEAT_SCHEDULE = {
     'refresh-keywords-every-15-min': {
         'task': 'apps.support.scheduler.tasks.task_refresh_keywords',
         'schedule': crontab(minute='*/15'),
-        'kwargs': {'limit': 500, 'batch_size': 200},
+        'kwargs': {'limit': 500},
     },
 
     # ── Relationship counts ─────────────────────────────────────────

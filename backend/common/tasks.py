@@ -1,4 +1,5 @@
 from django.apps import apps
+from django.db import transaction
 from django.utils import timezone
 from pathlib import Path
 import logging
@@ -11,27 +12,56 @@ from .models import BaseModel
 from .stats_mixin import StatsMixin
 from .relationship_stats_mixin import RelationshipStatsMixin
 
-def refresh_keywords_task(limit: int = 500, batch_size: int = 200):
-    """Periodic task to refresh pending keywords across BaseModel subclasses.
+def refresh_keywords_task(limit: int = 500):
+    """Rebuild the search keywords of records whose keywords are marked pending, ``limit`` a run.
 
-    Processes up to 'limit' objects per invocation to avoid long-running tasks.
+    One record at a time, its row locked while it is read and written: a save made meanwhile is
+    neither lost nor overwritten, and a row someone else holds waits for the next run. Only
+    refs.keywords and the pending mark change. A model or record that fails does not stop the
+    others; the run then ends in an error that names them.
     """
-    processed = 0
     started = timezone.now()
+    processed, failed = 0, []
     for model in apps.get_models():
-        if not issubclass(model, BaseModel) or model is BaseModel:
+        if not issubclass(model, BaseModel) or model._meta.proxy:    # a proxy's rows are its base's
             continue
-        qs = getattr(model.objects, 'keyword_pending', lambda: None)()
-        if qs is None:
-            continue
-        qs = qs.only('id', 'metadata', 'refs')
-        for obj in qs.iterator(chunk_size=batch_size):
-            obj.update_keywords()
-            model.objects.filter(pk=obj.pk).update(refs=obj.refs, metadata=obj.metadata)
-            processed += 1
-            if processed >= limit:
-                return {'processed': processed, 'duration': (timezone.now() - started).total_seconds()}
+        pending = model._default_manager.filter(metadata__flags__keywords_pending=True).order_by('pk')
+        try:
+            with transaction.atomic():      # a table that cannot be read spoils no other's
+                pks = list(pending.values_list('pk', flat=True))
+            for pk in pks:
+                if processed >= limit:
+                    break
+                try:
+                    processed += _refresh_keywords_of(model, pk)
+                except Exception as exc:  # noqa: BLE001 - raised below, with the rest
+                    failed.append(f'{model._meta.label} {pk}: {exc}')
+        except Exception as exc:  # noqa: BLE001 - raised below, with the rest
+            failed.append(f'{model._meta.label}: {exc}')
+    if failed:
+        raise RuntimeError(f'keywords refreshed on {processed} records; {len(failed)} failed: '
+                           + '; '.join(failed[:10]))
     return {'processed': processed, 'duration': (timezone.now() - started).total_seconds()}
+
+
+def _refresh_keywords_of(model, pk) -> int:
+    """1 when the record was refreshed, 0 when its row is locked or gone."""
+    from apps.core.services.record_keywords import build_keywords_for_record
+    with transaction.atomic():
+        row = (model._default_manager.select_for_update(skip_locked=True, of=('self',))
+               .filter(pk=pk).values('refs', 'metadata').first())
+        if row is None:
+            return 0
+        keywords = build_keywords_for_record(model.__name__.lower(), pk)
+        if not keywords:      # every record has at least its uuid: the builder failed and logged why
+            raise ValueError('no keywords could be built')
+        metadata = row['metadata']
+        metadata.setdefault('flags', {})['keywords_pending'] = False
+        metadata.setdefault('versioning', {})['keywords_dt_refreshed'] = int(timezone.now().timestamp() * 1000)
+        model._default_manager.filter(pk=pk).update(
+            refs={**(row['refs'] or {}), 'keywords': keywords}, metadata=metadata)
+    return 1
+
 
 def recompute_relationship_counts(limit: int = 5000, batch_size: int = 500):
     """Recompute denormalized relationship counts for models using RelationshipStatsMixin.

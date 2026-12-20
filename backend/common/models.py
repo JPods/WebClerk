@@ -1334,9 +1334,6 @@ class BaseModel(
         def archived(self):
             return self.filter(is_archived=True)
 
-        def keyword_pending(self):
-            return self.filter(models.Q(metadata__flags__keywords_pending=True))
-
     class FullManager(models.Manager):
         def get_queryset(self):  # type: ignore[override]
             return BaseModel.FullQuerySet(self.model, using=self._db)
@@ -1349,9 +1346,6 @@ class BaseModel(
 
         def archived(self):
             return self.get_queryset().archived()
-
-        def keyword_pending(self):
-            return self.get_queryset().keyword_pending()
 
     objects = FullManager()
 

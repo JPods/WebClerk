@@ -93,7 +93,6 @@ IMPLEMENTATION WITH CELERY + REDIS
 ============================================================================
 """
 
-import traceback
 from celery import shared_task
 from celery.utils.log import get_task_logger
 from django.apps import apps
@@ -106,37 +105,6 @@ from .registry import (
 )
 
 logger = get_task_logger(__name__)
-
-
-def _get_task_config(task_name: str) -> dict:
-    """Load TaskConfig kwargs if available."""
-    try:
-        from .models import ScheduledTask
-        task = ScheduledTask.objects.filter(name=task_name).select_related('config').first()
-        if task and hasattr(task, 'config'):
-            return task.config.as_kwargs()
-    except Exception:
-        pass
-    return {}
-
-
-def _create_task_run(task_name: str, celery_task_id: str, kwargs: dict):
-    """Create TaskRun record for tracking."""
-    try:
-        from .models import ScheduledTask, TaskRun
-        task = ScheduledTask.objects.filter(name=task_name).first()
-        if task:
-            run = TaskRun.objects.create(
-                task=task,
-                celery_task_id=celery_task_id,
-                kwargs=kwargs,
-                status=TaskRun.Status.RUNNING,
-                started_at=timezone.now(),
-            )
-            return run
-    except Exception as e:
-        logger.warning(f"Could not create TaskRun: {e}")
-    return None
 
 
 # -----------------------------------------------------------------------------
@@ -152,34 +120,24 @@ def task_drain_queued_cash(self, limit=200):
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
-def task_refresh_keywords(self, limit=500, batch_size=200):
+def task_refresh_keywords(self, limit=500):
     """
     Refresh search keywords for records with pending updates.
     
     Run frequently (every 15 min) to keep search index current.
     """
     task_name = 'refresh_keywords'
-    config = _get_task_config(task_name)
-    limit = config.get('limit', limit)
-    batch_size = config.get('batch_size', batch_size)
-    
-    run = _create_task_run(task_name, self.request.id or '', {'limit': limit, 'batch_size': batch_size})
-    
+
     try:
         logger.info(f"Starting keyword refresh (limit={limit})")
         result = run_maintenance_function(
             task_name=task_name,
             limit=limit,
-            batch_size=batch_size,
         )
         logger.info(f"Keyword refresh complete: {result}")
-        if run:
-            run.complete(result)
         return result
     except Exception as exc:
         logger.error(f"Keyword refresh failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -195,12 +153,7 @@ def task_recompute_relationship_counts(self, limit=5000, batch_size=500):
     Run hourly to keep counts in sync.
     """
     task_name = 'recompute_relationship_counts'
-    config = _get_task_config(task_name)
-    limit = config.get('limit', limit)
-    batch_size = config.get('batch_size', batch_size)
-    
-    run = _create_task_run(task_name, self.request.id or '', {'limit': limit, 'batch_size': batch_size})
-    
+
     try:
         logger.info(f"Starting relationship count recompute (limit={limit})")
         result = run_maintenance_function(
@@ -209,13 +162,9 @@ def task_recompute_relationship_counts(self, limit=5000, batch_size=500):
             batch_size=batch_size,
         )
         logger.info(f"Relationship recompute complete: {result}")
-        if run:
-            run.complete(result)
         return result
     except Exception as exc:
         logger.error(f"Relationship recompute failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -227,12 +176,7 @@ def task_recompute_basic_stats(self, limit=5000, batch_size=500):
     Run weekly to ensure container structure integrity.
     """
     task_name = 'recompute_basic_stats'
-    config = _get_task_config(task_name)
-    limit = config.get('limit', limit)
-    batch_size = config.get('batch_size', batch_size)
-    
-    run = _create_task_run(task_name, self.request.id or '', {'limit': limit, 'batch_size': batch_size})
-    
+
     try:
         logger.info(f"Starting stats normalization (limit={limit})")
         result = run_maintenance_function(
@@ -241,13 +185,9 @@ def task_recompute_basic_stats(self, limit=5000, batch_size=500):
             batch_size=batch_size,
         )
         logger.info(f"Stats normalization complete: {result}")
-        if run:
-            run.complete(result)
         return result
     except Exception as exc:
         logger.error(f"Stats normalization failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -263,13 +203,6 @@ def task_ensure_model_defaults(self, app=None, model=None):
     Run daily to catch any drift. Safe to run multiple times.
     Uses deep merge - never overwrites existing data.
     """
-    task_name = 'ensure_model_defaults'
-    config = _get_task_config(task_name)
-    app = config.get('app', app)
-    model = config.get('model', model)
-    
-    run = _create_task_run(task_name, self.request.id or '', {'app': app, 'model': model})
-    
     try:
         logger.info(f"Starting ensure_model_defaults (app={app}, model={model})")
         out = StringIO()
@@ -282,13 +215,9 @@ def task_ensure_model_defaults(self, app=None, model=None):
         output = out.getvalue()
         logger.info(f"ensure_model_defaults complete:\n{output}")
         result = {'success': True, 'output': output}
-        if run:
-            run.complete(result)
         return result
     except Exception as exc:
         logger.error(f"ensure_model_defaults failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -299,9 +228,6 @@ def task_cleanup_metadata_temp(self, limit_per_model: int = 1000):
     A temp entry must have clear_dt (epoch ms). Entries with clear_dt <= now are removed.
     Invalid temp entries are also removed to prevent unbounded metadata growth.
     """
-    task_name = 'cleanup_metadata_temp'
-    run = _create_task_run(task_name, self.request.id or '', {'limit_per_model': limit_per_model})
-
     now_ms = int(timezone.now().timestamp() * 1000)
     scanned_models = 0
     changed_records = 0
@@ -361,8 +287,6 @@ def task_cleanup_metadata_temp(self, limit_per_model: int = 1000):
             'removed_entries': removed_entries,
             'model_stats': model_stats,
         }
-        if run:
-            run.complete(result)
         logger.info(
             "metadata.temp cleanup complete: models=%s changed_records=%s removed_entries=%s",
             scanned_models,
@@ -372,8 +296,6 @@ def task_cleanup_metadata_temp(self, limit_per_model: int = 1000):
         return result
     except Exception as exc:
         logger.error(f"metadata.temp cleanup failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -389,9 +311,6 @@ def task_export_data(self):
     Daily rolling backup to DATA_DIR/exports/YYYY-MM-DD/.
     One JSON per model. Disk space is cheap; losing data is not.
     """
-    task_name = 'export_data'
-    run = _create_task_run(task_name, self.request.id or '', {})
-
     try:
         logger.info("Starting data export")
         out = StringIO()
@@ -399,13 +318,9 @@ def task_export_data(self):
         output = out.getvalue()
         logger.info(f"Data export complete:\n{output}")
         result = {'success': True, 'output': output}
-        if run:
-            run.complete(result)
         return result
     except Exception as exc:
         logger.error(f"Data export failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -417,19 +332,14 @@ def task_refresh_model_registry_docs(self):
     Run daily to keep documentation in sync with schema.
     """
     task_name = 'refresh_model_registry_docs'
-    run = _create_task_run(task_name, self.request.id or '', {})
     
     try:
         logger.info("Starting model registry docs refresh")
         result = run_maintenance_function(task_name=task_name)
         logger.info(f"Model registry docs refresh complete: {result}")
-        if run:
-            run.complete(result)
         return result
     except Exception as exc:
         logger.error(f"Model registry docs refresh failed: {exc}")
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -706,8 +616,6 @@ def task_pending_patterns(self):
     Weekly task. Runs pattern analysis across all archived product classes.
     Results feed ItemUsage metrics and Alice's coaching signals.
     """
-    task_name = 'pending_patterns'
-    run = _create_task_run(task_name, self.request.id or '', {})
     try:
         from apps.support.services.pending_analysis import (
             list_archived_categories,
@@ -757,13 +665,9 @@ def task_pending_patterns(self):
             "Pending patterns complete: %d categories, %d coaching flags",
             len(results), len(coaching_flags),
         )
-        if run:
-            run.complete(summary)
         return summary
     except Exception as exc:
         logger.error("Pending patterns failed: %s", exc)
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
@@ -774,8 +678,6 @@ def task_cash_flow_patterns(self):
     Weekly task. Runs cash flow analysis across all archived cash categories.
     Reveals revenue concentration, cash timing, and collection effectiveness.
     """
-    task_name = 'cash_flow_patterns'
-    run = _create_task_run(task_name, self.request.id or '', {})
     try:
         from apps.support.services.pending_analysis import (
             list_archived_categories,
@@ -809,13 +711,9 @@ def task_cash_flow_patterns(self):
         }
 
         logger.info("Cash flow patterns complete: %d categories", len(results))
-        if run:
-            run.complete(summary)
         return summary
     except Exception as exc:
         logger.error("Cash flow patterns failed: %s", exc)
-        if run:
-            run.fail(str(exc), traceback.format_exc())
         self.retry(exc=exc)
 
 
