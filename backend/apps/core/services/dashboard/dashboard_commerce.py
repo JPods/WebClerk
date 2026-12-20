@@ -277,7 +277,7 @@ def get_velocity_report(params):
         'star': categories.get('star', 0),
         'volume_driver': categories.get('volume-driver', 0),
         'normal': categories.get('normal', 0),
-        'dead_capital': categories.get('dead_capital', 0),
+        'dead_capital': categories.get('dead-capital', 0),
         'uncategorized': categories.get('', 0),
         'total_items': sum(categories.values()),
     }
