@@ -1,55 +1,19 @@
-"""The flight simulator's exercises: demo data only, made by start, gone at finish (2026-12-20)."""
+"""The flight simulator's exercises: demo data only, a fresh record each time, and it is kept (2026-12-20, Q435)."""
 import copy
-import json
+import importlib
 from decimal import Decimal
 
 import pytest
+from django.apps import apps as django_apps
 from django.core.management import call_command
-from django.db import connection
 from rest_framework.test import APIClient
 
 from apps.core.consoles import EXERCISES, exercise_settings
 from apps.core.models import Contact, Setting
-from apps.core.services import exercise
+from apps.core.services import access, exercise
 from apps.core.services.door import Refused
 
 pytestmark = pytest.mark.django_db
-
-#: Written on a record whenever it is saved or recomputed, and not a figure: they do move on.
-BOOKKEEPING = {'version', 'dt_modified', 'dt_computed', 'metadata'}
-#: History that stays: it says what happened, and the stock rows cancel.
-HISTORY = {'pending', 'products_inventorymovement', 'logs'}
-
-
-def _rows():
-    """Every row of every table."""
-    out = {}
-    with connection.cursor() as c:
-        c.execute("select table_name from information_schema.tables "
-                  "where table_schema='public' and table_type='BASE TABLE'")
-        for (table,) in c.fetchall():
-            c.execute(f'select to_jsonb(x) from "{table}" x')
-            rows = [r[0] if isinstance(r[0], dict) else json.loads(r[0]) for r in c.fetchall()]
-            out[table] = {str(r.get('id', json.dumps(r, sort_keys=True))): r for r in rows}
-    return out
-
-
-def _moved(before, after, path=''):
-    if isinstance(before, dict) and isinstance(after, dict):
-        for key in sorted(set(before) | set(after)):
-            if key not in BOOKKEEPING:
-                yield from _moved(before.get(key), after.get(key), f'{path}.{key}' if path else key)
-    elif before != after:
-        yield path, before, after
-
-
-def _changes(a, b):
-    """(tables with rows added, with rows gone, {(table, path): (was, is)} of every figure that moved) between two readings."""
-    added = {t for t in b for k in b[t] if k not in a[t]}
-    gone = {t for t in a for k in a[t] if k not in b[t]}
-    moved = {(t, p): (u, v) for t in a for k in a[t] if k in b[t] for p, u, v in _moved(a[t][k], b[t][k])}
-    return added, gone, moved
-
 
 @pytest.fixture
 def world(demo_data, chart_of_accounts):
@@ -72,6 +36,10 @@ def world(demo_data, chart_of_accounts):
     call_command('seed_shipping_service', verbosity=0)
     call_command('seed_tax_jurisdictions', verbosity=0)
     call_command('seed_consoles', verbosity=0)
+    # What the employee roles may do, as a company's data has it (core 0080; the shipped bundles).
+    importlib.import_module('apps.core.migrations.0080_employee_roles_do_their_job').forward(django_apps, None)
+    access.clear_cache()
+    item.refresh_from_db()
     return customer, item
 
 
@@ -100,29 +68,14 @@ def _put(client, record, body):
     assert r.status_code == 200, r.content
 
 
-# ── create an invoice ─────────────────────────────────────────────────
+# ── create an invoice, capture time ───────────────────────────────────
 
-def test_deleting_the_unposted_invoice_puts_stock_balance_and_ledger_back(world):
-    """The whole database, read before the invoice exists and after finish deletes it."""
-    from apps.accounts.services.ledger_balance import update_org_balances
-    from apps.transactions.models import Invoice, InvoiceLine
-    from apps.transactions.services.pricing.totals_compute import recalculate_totals
-    customer, item = world
-    client, person = _client()
-    # A customer in use, as the shipped one is: an earlier sale, and more once owed than this
-    # exercise adds. (With no other sale, sales.last_sale_amount keeps the deleted invoice's:
-    # ledger_balance.update_org_balances writes it only when there is a last sale.)
-    earlier = Invoice.objects.create(customer_id=customer.pk, finance={'sales_tax_rate': 0})
-    InvoiceLine.objects.create(invoice=earlier, quantity={'active': 1}, price={'unit': 20, 'precision': 2}, cost={'unit': 0})
-    recalculate_totals(earlier.pk, 'invoice')
-    customer.refresh_from_db()
-    customer.financial = {**(customer.financial or {}),
-                          'customer': {**((customer.financial or {}).get('customer') or {}), 'credit': {'high': 5000}}}
-    customer.save()
-    update_org_balances(customer)            # its figures computed once, as any customer in use has them
-    _note_once(client)                       # the first finish leaves its empty list on the contact
-    before = _rows()
-
+@pytest.mark.parametrize('role', ['admin', 'sales', 'warehouse'])
+def test_an_invoice_is_made_changed_and_kept(world, role):
+    from apps.accounts.models import GlJournal
+    from apps.transactions.models import Invoice
+    client, person = _client(role)
+    prefs = copy.deepcopy(person.prefs)
     started = _command(client, 'create-invoice', 'start')
     made = started['made']
     invoice = _read(client, made)
@@ -140,39 +93,49 @@ def test_deleting_the_unposted_invoice_puts_stock_balance_and_ledger_back(world)
     preview = client.post(f'/wcapi/invoice/{made["id"]}/journal_preview/', {}, format='json').json()['data']['result']
     assert preview['balanced'] and not preview['posted'] and preview['entries']
 
-    done = _command(client, 'create-invoice', 'finish')
-    assert [(r['model'], r['id']) for r in done['deleted']] == [('invoice', made['id'])] and done['kept'] == []
-    added, gone, moved = _changes(before, _rows())
-    assert gone == set() and added <= HISTORY
-    sequence = {m for m in moved if m[0] == 'settings' and m[1].startswith('config.sequences.invoice')}
-    assert {m: v for m, v in moved.items() if m not in sequence} == {}, 'a figure did not go back'
-    assert sequence, 'the invoice number is spent'
-    assert 'gl_journals' not in added
+    kept = Invoice.objects.get()
+    assert kept.pk == made['id'] and not kept.dt_journaled and not GlJournal.objects.exists()
+    person.refresh_from_db()
+    assert person.prefs == prefs, 'nothing is noted on the person'
 
 
-def _note_once(client):
-    _command(client, 'capture-time', 'start')
-    _command(client, 'capture-time', 'finish')
-
-
-def test_an_action_and_its_time_are_gone_at_finish(world):
-    client, person = _client()
-    _note_once(client)
-    before = _rows()
-    made = _command(client, 'capture-time', 'start')['made']
+@pytest.mark.parametrize('role', ['admin', 'sales', 'warehouse'])
+def test_time_goes_on_a_fresh_action_every_time_even_for_the_same_hour(world, role):
+    from apps.core.models import Action
+    client, _ = _client(role)
     out = 1797000000000
-    r = client.post(f'/wcapi/action/{made["id"]}/clock_change/',
-                    {'dt_in': out - 3600000, 'dt_out': out, 'percent_active': 100, 'reason': ''}, format='json')
-    assert r.status_code == 200, r.content
-    times = _read(client, made)['config']['times']
-    assert len(times['entries']) == 1 and times['total_elapsed_ms'] == 3600000
-    _command(client, 'capture-time', 'finish')
-    added, gone, moved = _changes(before, _rows())
-    assert gone == set() and added <= HISTORY
-    assert {m for m in moved if not m[1].startswith('config.sequences')} == set()
+    for run in (1, 2):
+        made = _command(client, 'capture-time', 'start')['made']
+        r = client.post(f'/wcapi/action/{made["id"]}/clock_change/',
+                        {'dt_in': out - 3600000, 'dt_out': out, 'percent_active': 100, 'reason': ''}, format='json')
+        assert r.status_code == 200, r.content
+        times = _read(client, made)['config']['times']
+        assert len(times['entries']) == 1 and times['total_elapsed_ms'] == 3600000
+        assert Action.objects.count() == run
 
 
-# ── start and finish ──────────────────────────────────────────────────
+def test_many_runs_each_make_their_own_invoice_until_the_stock_is_too_low(world):
+    """50 on hand, 3 sold by a run: 16 runs. The next is refused by name, and makes nothing."""
+    from apps.core.models import Pending
+    from apps.transactions.models import Invoice
+    _, item = world
+    client, _ = _client()
+    seen = set()
+    for _ in range(16):
+        made = _command(client, 'create-invoice', 'start')['made']
+        line = _read(client, made)['lines'][0]
+        assert float(line['quantity']['active']) == 1 and float(line['price']['unit']) == 4.95
+        _put(client, made, {'lines': [{'id': line['id'], 'quantity': {'active': 3}, '_dirty': True}]})
+        seen.add((made['id'], made['ida']))
+    item.refresh_from_db()
+    assert len(seen) == len({ida for _, ida in seen}) == 16 and float(item.quantity['on_hand']) == 2
+    said = _command(client, 'create-invoice', 'start', status=409)
+    assert said['error']['code'] == 'exercise_stock'
+    assert 'sells 3 of item AF-2809, and 2 are on hand' in said['message']
+    assert Invoice.objects.count() == 16 and not Pending.objects.filter(purpose='inventory-deficit').exists()
+
+
+# ── who may start, and where ──────────────────────────────────────────
 
 @pytest.mark.parametrize('server, database', [('live', 'demo'), ('demo', 'live'), ('training', 'training')])
 def test_the_server_refuses_outside_demo_data(world, demo_data, settings, server, database):
@@ -182,49 +145,23 @@ def test_the_server_refuses_outside_demo_data(world, demo_data, settings, server
     demo_data.refresh_from_db()
     demo_data.config = {**demo_data.config, 'data_set': {'kind': database}}
     demo_data.save()
-    for verb in ('start', 'finish'):
-        assert _command(client, 'create-invoice', verb, status=403)['error']['code'] == 'demo_only'
+    assert _command(client, 'create-invoice', 'start', status=403)['error']['code'] == 'demo_only'
     assert not Invoice.objects.exists()
 
 
-def test_a_closed_browser_is_cleaned_up_by_the_next_start(world):
+@pytest.mark.parametrize('ida, model', [('create-invoice', 'invoice'), ('capture-time', 'action')])
+def test_a_role_that_may_not_create_is_told_so_and_nothing_is_made(world, ida, model):
+    from apps.core.models import Action
     from apps.transactions.models import Invoice
-    client, person = _client()
-    first = _command(client, 'create-invoice', 'start')['made']
-    second = _command(client, 'create-invoice', 'start')
-    assert second['kept'] == [] and list(Invoice.objects.values_list('pk', flat=True)) == [second['made']['id']]
-    person.refresh_from_db()
-    assert [r['id'] for r in person.prefs['exercise']['records']] == [second['made']['id']] != [first['id']]
-
-
-def test_another_persons_exercise_is_left_alone(world):
-    from apps.transactions.models import Invoice
-    (one, _), (two, _) = _client(n=1), _client(n=2)
-    theirs = _command(one, 'create-invoice', 'start')['made']
-    _command(two, 'create-invoice', 'start')
-    _command(two, 'create-invoice', 'finish')
-    assert list(Invoice.objects.values_list('pk', flat=True)) == [theirs['id']]
-
-
-def test_a_record_the_door_will_not_delete_is_named_and_kept_on_the_list(world, monkeypatch):
-    from apps.core.services import delete
-    client, person = _client()
-    made = _command(client, 'create-invoice', 'start')['made']
-    real = delete.delete_record
-    posted = lambda *a, **k: (_ for _ in ()).throw(Refused(409, 'delete_refused', 'It is posted.'))  # noqa: E731
-    monkeypatch.setattr(delete, 'delete_record', posted)
-    assert _command(client, 'create-invoice', 'finish')['kept'] == [{**made, 'reason': 'It is posted.'}]
-    again = _command(client, 'create-invoice', 'start')
-    assert again['kept'] == [{**made, 'reason': 'It is posted.'}]
-    monkeypatch.setattr(delete, 'delete_record', real)
-    assert len(_command(client, 'create-invoice', 'finish')['deleted']) == 2
-
-
-def test_a_role_that_may_not_delete_is_refused_before_anything_is_made(world):
-    from apps.transactions.models import Invoice
+    definition = Setting.objects.get(purpose='wc:model', parent_model=model)
+    definition.config['access']['roles']['sales']['create'] = False
+    definition.save()
+    access.clear_cache()
     client, _ = _client(role='sales')
-    said = _command(client, 'create-invoice', 'start', status=403)
-    assert said['error']['code'] == 'exercise_needs_delete' and not Invoice.objects.exists()
+    said = _command(client, ida, 'start', status=403)
+    assert said['error']['code'] == 'exercise_needs_create'
+    assert 'your role may not create them' in said['message'] and model in said['message']
+    assert not Invoice.objects.exists() and not Action.objects.exists()
 
 
 def test_a_missing_record_is_named_and_nothing_is_made(world):

@@ -4,7 +4,7 @@
  * The server made the record (setting~start); this shows it in the form everybody uses. A step
  * says what it is about beside the key field. On "Understood" the program enters the value the
  * way the form does, saves, reads the records again and shows was, is and what is normal. The
- * person closes it; the server then deletes the record (setting~finish).
+ * record is kept (Q435): the last dialog names it and opens it in its own window, or just closes.
  *
  * It stops, and says why, when a field is missing or found twice or a save is refused.
  */
@@ -21,12 +21,12 @@ import { selectCompanyInfo } from '@/store/slices/companySlice';
 import { command as journalCommand, LEDGER_COLUMNS, type Preview } from '../JournalEntriesPanel';
 import ExerciseDialog from './ExerciseDialog';
 import { figureAt, findTarget, isMet, saysChange, typeInto, valueOf,
-         type Exercise, type ExerciseAct, type ExerciseStep, type Finished, type Reading, type Started } from './exerciseScript';
+         type Exercise, type ExerciseAct, type ExerciseStep, type NamedRecord, type Reading, type Started } from './exerciseScript';
 
 const DbForm = React.lazy(() => import('@/components/common/DbForm'));
 
-export const exerciseCommand = async (id: number, verb: 'start' | 'finish'): Promise<any> =>
-  (await apiClient.post(`/wcapi/setting/${id}/${verb}/`, {})).data.data.result;
+export const startExercise = async (id: number): Promise<Started> =>
+  (await apiClient.post(`/wcapi/setting/${id}/start/`, {})).data.data.result;
 
 /** How long a form, a field or a figure may take to come before the exercise stops. */
 const WAIT_MS = 10000;
@@ -43,7 +43,7 @@ async function until<T>(ask: () => T | Promise<T>): Promise<T> {
 
 const show = (field: string) => (n: number): string => (field.endsWith('_ms') ? showElapsed(n) : String(Math.round(n * 100) / 100));
 
-const ExerciseRunner: React.FC<{ exercise: Exercise; started: Started; onClosed: (done: Finished) => void }> = ({ exercise, started, onClosed }) => {
+const ExerciseRunner: React.FC<{ exercise: Exercise; started: Started; onClosed: (made: NamedRecord, open: boolean) => void }> = ({ exercise, started, onClosed }) => {
   const { made, named } = started;
   const companyInfo = useSelector(selectCompanyInfo);
   const formRef = useRef<HTMLDivElement>(null);
@@ -150,13 +150,8 @@ const ExerciseRunner: React.FC<{ exercise: Exercise; started: Started; onClosed:
     } catch (err) { stop(err); }
   };
 
-  const [closing, setClosing] = useState(false);
-  const close = async () => {
-    setClosing(true);
-    try { onClosed(await exerciseCommand(exercise.id, 'finish')); }
-    catch (err) { onClosed({ deleted: [], kept: [{ ...made, reason: refusalMessage(err) }] }); }
-  };
-  const closeButton = <button type="button" className="fs-btn" disabled={closing} onClick={close} data-wc="exercise-close">Close</button>;
+  const closeButton = <button type="button" className="fs-btn" onClick={() => onClosed(made, false)} data-wc="exercise-close">Close</button>;
+  const openButton = <button type="button" className="fs-btn" onClick={() => onClosed(made, true)} data-wc="exercise-open">Open {made.model} {made.ida}</button>;
 
   const amiss = readings.some((r) => !isMet(r));
   const alert = stopped || amiss ? formRef.current?.querySelector('[role="alert"]')?.textContent : '';
@@ -164,26 +159,23 @@ const ExerciseRunner: React.FC<{ exercise: Exercise; started: Started; onClosed:
     <div className="fs-root db-root fs-exercise" data-theme="dark" data-wc="exercise" data-phase={stopped ? 'stopped' : phase}>
       <div className="fs-sim-bar fs-exercise-bar">
         <strong>{exercise.label}</strong>
-        <span className="fs-sim-desc">Demo data. {made.model} {made.ida} is deleted when you close.</span>
+        <span className="fs-sim-desc">Demo data. {made.model} {made.ida} is kept.</span>
         <span className="fs-steps-spacer" />
         {closeButton}
       </div>
       <div className="fs-exercise-form" ref={formRef}>
-        {/* Closed first: the form lets go of its edit hold before the record is deleted. */}
-        {!closing && (
-          <Suspense fallback={<div className="fs-empty">Loading {made.model}...</div>}>
-            <DbForm modelName={made.model} recordId={made.id} onRegisterActions={register} />
-          </Suspense>
-        )}
+        <Suspense fallback={<div className="fs-empty">Loading {made.model}...</div>}>
+          <DbForm modelName={made.model} recordId={made.id} onRegisterActions={register} />
+        </Suspense>
       </div>
       {phase !== 'finding' && (
         <ExerciseDialog title={stopped ? 'The exercise stopped' : step.title} count={`${index + 1} of ${exercise.steps.length}`} target={target}
-          buttons={stopped ? closeButton : phase === 'ask' && acts
+          buttons={stopped ? <>{openButton}{closeButton}</> : phase === 'ask' && acts
             ? <button type="button" className="fs-btn" onClick={understood} data-wc="exercise-understood">Understood</button>
             : phase === 'busy' ? <span className="fs-sim-desc">Working…</span>
               : <>
                   {step.print && <button type="button" className="fs-btn" onClick={preview} data-wc="exercise-preview">Preview</button>}
-                  {last ? closeButton : <button type="button" className="fs-btn" onClick={next} data-wc="exercise-next">Next</button>}
+                  {last ? <>{openButton}{closeButton}</> : <button type="button" className="fs-btn" onClick={next} data-wc="exercise-next">Next</button>}
                 </>}>
           {stopped ? <p role="alert" className="fs-error">{stopped}{alert ? ` ${alert}` : ''}</p> : phase !== 'done' ? <p>{step.instruction}</p> : (
             <>
@@ -207,6 +199,9 @@ const ExerciseRunner: React.FC<{ exercise: Exercise; started: Started; onClosed:
               )}
               {step.explanation && <p><strong>What is normal.</strong> {step.explanation}</p>}
             </>
+          )}
+          {(stopped || (last && (phase === 'done' || !acts))) && (
+            <p data-wc="exercise-made">{made.model} {made.ida} stays in the demo data. Open it to see where it leads.</p>
           )}
         </ExerciseDialog>
       )}

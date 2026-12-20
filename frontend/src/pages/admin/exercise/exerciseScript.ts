@@ -28,9 +28,7 @@ export interface ExerciseStep extends ExerciseAct {
 export interface Exercise { id: number; ida: string; label: string; description: string; sequence: number; steps: ExerciseStep[] }
 
 export interface NamedRecord { model: string; id: number; ida: string }
-export interface Started { made: NamedRecord; named: Record<string, NamedRecord>; kept: KeptRecord[] }
-export interface KeptRecord extends NamedRecord { reason: string }
-export interface Finished { deleted: NamedRecord[]; kept: KeptRecord[] }
+export interface Started { made: NamedRecord; named: Record<string, NamedRecord> }
 
 export const settingToExercise = (rec: any): Exercise => ({
   id: rec.id, ida: rec.ida, label: rec.name, description: rec.config?.description || '',

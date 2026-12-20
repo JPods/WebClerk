@@ -2,7 +2,7 @@
 
 Started by playwright.exercises.config.ts. Copies the demo data this backend's .env names (read
 only) into test_wc_exercises_browser, cuts the copy off from everything outside, lands what the
-exercises need on it (mark_data_set, seed_consoles), makes a login, and serves it until told to
+exercises need on it (mark_data_set, seed_consoles), makes a login for each role, and serves it until told to
 stop; then it drops the copy. It never writes to the database it copied.
 
 A copy carries the live Connections (the agent bus, the mail server, WC_HQ). They are switched off
@@ -35,10 +35,11 @@ if env_file('LOCAL_DATABASE_PASS', default=''):
 LOGIN = """
 import os
 from apps.core.models import Contact
-c = Contact(email=os.environ['WC_EXERCISE_EMAIL'], role='admin', name_first='Browser', name_last='Test',
-            is_staff=True, is_active=True, security_level=1)
-c.set_password(os.environ['WC_EXERCISE_PASSWORD'])
-c.save()
+for role in os.environ['WC_EXERCISE_ROLES'].split():
+    c = Contact(email=f'exercises-{role}@test.internal', role=role, name_first='Browser', name_last=role,
+                is_staff=True, is_active=True, security_level=1)
+    c.set_password(os.environ['WC_EXERCISE_PASSWORD'])
+    c.save()
 """
 
 

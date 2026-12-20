@@ -1,20 +1,21 @@
 /**
- * Every active exercise in the database, clicked through as a person does it: each `expect` must
- * come true on the screen, nothing may post, release or send, and after Close the stock, the
- * customer's figures, the ledger and the journal are what they were. A field that is renamed, or
- * an item the demo data lost, fails here before it lands.
+ * Every active exercise in the database, clicked through as a person does it, by an admin and by
+ * ordinary roles, one after another on the same data: each `expect` must come true on the screen,
+ * nothing may post, release or send, each run leaves one new record, and the last dialog opens it.
+ * A role that may not make that record is told so and nothing is made. A field that is renamed,
+ * or an item the demo data lost, fails here before it lands.
  */
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 interface Step { title: string; point?: string; button?: string; print?: string; show?: string; expect?: unknown[] }
-interface Script { id: number; ida: string; config: { start: { model: string; values: unknown }; steps: Step[] } }
+interface Script { id: number; ida: string; config: { start: { model: string }; steps: Step[] } }
 
 /** Signs the page in (its cookie), and keeps the access token for the test's own reads. */
 let access = '';
-const signIn = async (page: Page) => {
+const signIn = async (page: Page, role: string) => {
   const res = await page.request.post('/wcapi/login/', {
-    data: { email: process.env.WC_EXERCISE_EMAIL, password: process.env.WC_EXERCISE_PASSWORD } });
-  expect(res.status(), 'sign in').toBe(200);
+    data: { email: `exercises-${role}@test.internal`, password: process.env.WC_EXERCISE_PASSWORD } });
+  expect(res.status(), `sign in as ${role}`).toBe(200);
   access = (await res.json()).data.access;
 };
 
@@ -28,87 +29,94 @@ const scripts = async (request: APIRequestContext): Promise<Script[]> =>
   ((await get(request, 'setting/?purpose=wc:console&is_active=true&limit=100')).results as Script[])
     .filter((s: any) => s.config?.kind === 'exercise');
 
-/** The records a script names: {model, ida} anywhere in its values. */
-function named(values: unknown): { model: string; ida: string }[] {
-  if (Array.isArray(values)) return values.flatMap(named);
-  if (!values || typeof values !== 'object') return [];
-  const keys = Object.keys(values).sort().join();
-  return keys === 'ida,model' ? [values as { model: string; ida: string }] : Object.values(values).flatMap(named);
-}
-
-/** What must be put back: the figures of every named record, and how much the ledgers hold. */
-async function books(request: APIRequestContext, script: Script): Promise<Record<string, unknown>> {
-  const out: Record<string, unknown> = {};
-  for (const { model, ida } of named(script.config.start.values)) {
-    const found = (await get(request, `${model}/?ida=${encodeURIComponent(ida)}&limit=2`)).results;
-    expect(found.length, `${model} ${ida} in the demo data`).toBe(1);
-    const { record } = await get(request, `${model}/${found[0].id}/`);
-    // dt_computed says when the figures were last worked out, not what they are.
-    out[`${model} ${ida}`] = JSON.parse(JSON.stringify({ quantity: record.quantity, financial: record.financial },
-      (key, value) => (key === 'dt_computed' ? undefined : value)));
-  }
-  for (const model of ['gl_journal', 'ledger', script.config.start.model]) {
-    const listed = await get(request, `${model}/?limit=1`);
-    expect(typeof listed.count, `the count of ${model}`).toBe('number');
-    out[model] = listed.count;
-  }
-  return out;
-}
+/** How many records of the model there are. */
+const count = async (request: APIRequestContext, model: string): Promise<number> => {
+  const { total: n } = await get(request, `${model}/?limit=1`);   // its `count` is this page's rows
+  expect(typeof n, `the count of ${model}`).toBe('number');
+  return n;
+};
 
 const phase = (page: Page, ...of: string[]) =>
   expect(page.locator('[data-wc="exercise"]')).toHaveAttribute('data-phase', new RegExp(`^(${of.join('|')})$`), { timeout: 30_000 });
 
-test('every exercise does what it says and puts the books back', async ({ page }) => {
-  await signIn(page);
-  const all = await scripts(page.request);
-  expect(all.length).toBeGreaterThan(0);
-  test.setTimeout(all.length * 90_000);
-  const forbidden: string[] = [];
-  page.on('request', (r) => {
-    // An edit hold is let go with /<model>/<id>/release/ too, with no body; releasing a document has no such command.
-    if (/\/(journalize|unjournalize|pay|refund|ship|complete|to_\w+|email|send)\/$/.test(new URL(r.url()).pathname)) forbidden.push(r.url());
-  });
-
-  for (const script of all) {
-    await test.step(script.ida, async () => {
-      const before = await books(page.request, script);
-      await page.goto('/flight-simulator');
-      await page.locator(`[data-wc="exercise-${script.ida}"]`).click();
-      for (const [n, step] of script.config.steps.entries()) {
-        await phase(page, 'ask');
-        const dialog = page.locator('[data-wc="exercise-dialog"]');
-        await expect(dialog).toContainText(step.title);
-        if (step.point || step.button) {
-          const point = page.locator('[data-fs-point]');
-          await expect(point).toHaveCount(1);
-          await expect(point).toBeInViewport();
-          await dialog.locator('[data-wc="exercise-understood"]').click();
-          if (step.expect) {
-            await phase(page, 'done', 'stopped');
-            await expect(dialog.locator('[role="alert"]')).toHaveCount(0);
-            await expect(dialog.locator('[data-wc="exercise-reading"][data-met="true"]')).toHaveCount(step.expect.length);
-            if (step.show === 'journal_preview') await expect(dialog.locator('[data-wc="exercise-entry"]')).toContainText('Not posted');
-          } else continue;                       // it goes to the next step by itself
-        }
-        if (step.print) {
-          const [printed] = await Promise.all([page.waitForEvent('popup'), dialog.locator('[data-wc="exercise-preview"]').click()]);
-          const name = /(\S+) is deleted when you close/.exec(await page.locator('[data-wc="exercise"]').innerText())![1];
-          await expect(printed.locator('body')).toContainText(name);
-          await printed.close();
-        }
-        if (n < script.config.steps.length - 1) await dialog.locator('[data-wc="exercise-next"]').click();
-      }
-      await page.locator('[data-wc="exercise-dialog"] [data-wc="exercise-close"]').click();
-      await expect(page.locator('[data-wc="exercise-said"]')).toContainText(`Deleted ${script.config.start.model}`);
-      await expect(page.locator('[data-wc="exercise-said"]')).not.toContainText('still there');
-      expect(await books(page.request, script)).toEqual(before);
-    });
+/** May this role make the record? As the model's definition in this data says. */
+let mayCreate: Record<string, Record<string, boolean>> = {};
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  await signIn(page, 'admin');
+  mayCreate = {};
+  for (const { config } of await scripts(page.request)) {
+    const [definition] = (await get(page.request, `setting/?purpose=wc:model&parent_model=${config.start.model}&limit=1`)).results;
+    mayCreate[config.start.model] = Object.fromEntries(Object.entries<any>(definition.config.access.roles).map(([role, block]) => [role, !!block.create]));
   }
-  expect(forbidden, 'nothing posts, pays, ships or sends').toEqual([]);
+  await page.close();
 });
 
+for (const role of process.env.WC_EXERCISE_ROLES!.split(' ')) {
+  test(`every exercise, as ${role}`, async ({ page }) => {
+    await signIn(page, role);
+    const all = await scripts(page.request);
+    expect(all.length).toBeGreaterThan(0);
+    test.setTimeout(all.length * 90_000);
+    const forbidden: string[] = [];
+    page.on('request', (r) => {
+      // An edit hold is let go with /<model>/<id>/release/ too, with no body; releasing a document has no such command.
+      if (/\/(journalize|unjournalize|pay|refund|ship|complete|to_\w+|email|send)\/$/.test(new URL(r.url()).pathname)) forbidden.push(r.url());
+    });
+    for (const script of all) {
+      await test.step(script.ida, () => run(page, script, mayCreate[script.config.start.model][role] === true));
+    }
+    expect(forbidden, 'nothing posts, pays, ships or sends').toEqual([]);
+  });
+}
+
+async function run(page: Page, script: Script, allowed: boolean) {
+  const { model } = script.config.start;
+  const said = page.locator('[data-wc="exercise-said"]');
+  await page.goto('/flight-simulator');
+  if (!allowed) {
+    await page.locator(`[data-wc="exercise-${script.ida}"]`).click();
+    await expect(said).toContainText(`makes ${model} records, and your role may not create them. Nothing was made.`);
+    await expect(page.locator('[data-wc="exercise"]')).toHaveCount(0);
+    return;
+  }
+  const records = await count(page.request, model), journal = await count(page.request, 'gl_journal');
+  await page.locator(`[data-wc="exercise-${script.ida}"]`).click();
+  const dialog = page.locator('[data-wc="exercise-dialog"]');
+  let ida = '';
+  for (const [n, step] of script.config.steps.entries()) {
+    await phase(page, 'ask');
+    ida = /(\S+) is kept\./.exec(await page.locator('[data-wc="exercise"]').innerText())![1];
+    await expect(dialog).toContainText(step.title);
+    if (step.point || step.button) {
+      const point = page.locator('[data-fs-point]');
+      await expect(point).toHaveCount(1);
+      await expect(point).toBeInViewport();
+      await dialog.locator('[data-wc="exercise-understood"]').click();
+      if (!step.expect) continue;                // it goes to the next step by itself
+      await phase(page, 'done', 'stopped');
+      await expect(dialog.locator('[role="alert"]')).toHaveCount(0);
+      await expect(dialog.locator('[data-wc="exercise-reading"][data-met="true"]')).toHaveCount(step.expect.length);
+      if (step.show === 'journal_preview') await expect(dialog.locator('[data-wc="exercise-entry"]')).toContainText('Not posted');
+    }
+    if (step.print) {
+      const [printed] = await Promise.all([page.waitForEvent('popup'), dialog.locator('[data-wc="exercise-preview"]').click()]);
+      await expect(printed.locator('body')).toContainText(ida);
+      await printed.close();
+    }
+    if (n < script.config.steps.length - 1) await dialog.locator('[data-wc="exercise-next"]').click();
+  }
+  await expect(dialog.locator('[data-wc="exercise-made"]')).toContainText(`${model} ${ida} stays in the demo data`);
+  expect(await count(page.request, model), 'one new record').toBe(records + 1);
+  expect(await count(page.request, 'gl_journal'), 'nothing is posted').toBe(journal);
+  await dialog.locator('[data-wc="exercise-open"]').click();
+  await expect(page).toHaveURL(new RegExp(`/${model}/\\d+$`));
+  await expect(page.locator(`[data-wc="${model}-detail"]`)).toContainText(ida);
+  await expect(page.locator('[data-wc="exercise"]')).toHaveCount(0);
+}
+
 test('a field that is not on the form stops the exercise and is named', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, 'admin');
   await page.route(/\/wcapi\/setting\/\?.*purpose=wc/, async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, body: (await res.text()).replaceAll('lines[0].quantity.active', 'lines[0].quantity.renamed') });
@@ -120,5 +128,5 @@ test('a field that is not on the form stops the exercise and is named', async ({
   await phase(page, 'stopped');
   await expect(page.locator('[data-wc="exercise-dialog"] [role="alert"]')).toContainText('lines[0].quantity.renamed is not on this form');
   await page.locator('[data-wc="exercise-dialog"] [data-wc="exercise-close"]').click();
-  await expect(page.locator('[data-wc="exercise-said"]')).toContainText('Deleted invoice');
+  await expect(page.locator('[data-wc="exercise-said"]')).toContainText('Made invoice');
 });

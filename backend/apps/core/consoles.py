@@ -1767,9 +1767,7 @@ def console_settings() -> List[Dict[str, Any]]:
 
 
 #: The exercises (core/services/exercise.py): one question each, short, on demo data only. The
-#: customer and the item are the demo data's, named by ida. The customer has owed more than the
-#: exercise adds: an org keeps the highest balance it ever reached (financial.customer.credit.high),
-#: which a delete does not lower.
+#: customer and the item are the demo data's, named by ida.
 EXERCISES: List[Dict[str, Any]] = [
     {'id': 'create-invoice', 'label': 'Create an invoice',
      'description': 'What happens to stock, the customer\'s balance and the books when an invoice is saved',

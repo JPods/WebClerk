@@ -137,8 +137,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
     'from_contact': _command('from_contact'),
     # A flight-simulator exercise, on demo data only (services/exercise.py)
-    'start': _command('start'),                 # setting~start: make the exercise's record for this person
-    'finish': _command('finish'),               # setting~finish: delete what it made
+    'start': _command('start'),                 # setting~start: make the exercise's record
     # The clock on an action: the one writer of config.times (services/action_clock.py)
     'clock_in': _command('clock_in'),
     'time_waiting': _command('time_waiting'),
@@ -231,7 +230,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start', 'finish',
+NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

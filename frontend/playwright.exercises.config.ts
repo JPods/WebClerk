@@ -14,8 +14,8 @@ const API_PORT = '8019';
 const WEB_PORT = '5177';
 const python = process.env.WC_PYTHON || path.resolve(HERE, '../backend/venv/bin/python');
 
-// A login for this run only; the workers read this file again and keep the same one.
-process.env.WC_EXERCISE_EMAIL ||= 'exercises-browser@test.internal';
+// Logins for this run only, one for each role; the workers read this file again and keep the same one.
+process.env.WC_EXERCISE_ROLES ||= 'admin sales agent';
 process.env.WC_EXERCISE_PASSWORD ||= randomBytes(16).toString('hex');
 
 export default defineConfig({

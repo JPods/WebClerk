@@ -1,4 +1,4 @@
-"""Flight-simulator exercises: ``setting~start`` and ``setting~finish`` (work/exercises/DESIGN.md).
+"""Flight-simulator exercises: ``setting~start`` (work/exercises/DESIGN.md).
 
 Bill, 2026-12-20: a short exercise for one question. The program makes the record and shows it,
 enters the value on "Understood", shows the change and says what is normal. It works only in the
@@ -18,13 +18,12 @@ An exercise is a ``wc:console`` Setting whose ``config.kind`` is ``exercise``:
             print            the ida of the Report to preview
             explanation      what is normal
 
-Nothing marks the record (Bill). What ``start`` made is noted on the person's own contact
-(``prefs.exercise.records``); ``finish`` deletes it through the delete door, as that person, and
-the next ``start`` cleans up after a closed browser. One exercise at a time for a person.
+The record is kept (Bill, 2026-12-20, Q435: "it is a demo database. They add to the users
+understanding of the paths"). Nothing marks it, and every start makes a fresh one.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from apps.core.services import data_set
 from apps.core.services.door import Actor, Refused
@@ -120,40 +119,6 @@ def check_script(config: dict) -> None:
             _wrong(f'{where} shows {step["show"]!r}; it may show {", ".join(SHOWS)}.')
 
 
-# ── what a person has open ────────────────────────────────────────────
-
-def _noted(person) -> List[dict]:
-    block = (person.prefs or {}).get(KIND) if isinstance(person.prefs, dict) else None
-    records = block.get('records') if isinstance(block, dict) else None
-    return [r for r in records if isinstance(r, dict) and r.get('model') and r.get('id')] if isinstance(records, list) else []
-
-
-def _note(person, records: List[dict]) -> None:
-    from apps.core.services.save import save_record
-    save_record(Actor.system(source=KIND), {'id': person.pk, 'prefs': {KIND: {'records': records}}},
-                model_key='contact')
-
-
-def _clear(actor: Actor, person) -> Dict[str, list]:
-    """Delete what this person's exercises made, as this person. A record the door will not
-    delete (someone posted or paid it meanwhile) is named and stays on the list."""
-    from apps.core.services.delete import delete_record
-    deleted, kept = [], []
-    noted = _noted(person)
-    for r in noted:
-        one = {'model': r['model'], 'id': r['id'], 'ida': r.get('ida') or ''}
-        try:
-            gone = delete_record(actor, r['model'], r['id'])
-        except Refused as refused:
-            kept.append({**one, 'reason': refused.message})
-            continue
-        if gone.deleted:                    # else it was deleted already: nothing to keep
-            deleted.append(one)
-    if noted:
-        _note(person, [{k: r[k] for k in ('model', 'id', 'ida')} for r in kept])
-    return {'deleted': deleted, 'kept': kept}
-
-
 # ── start ─────────────────────────────────────────────────────────────
 
 def _exercise(ctx) -> dict:
@@ -201,44 +166,51 @@ def _price(values: dict) -> None:
         line['cost'] = {'unit': priced['cost']['unit'], **(line.get('cost') or {})}
 
 
+def _in_stock(values: dict, steps: list) -> None:
+    """An invoice takes its stock when it is saved, and WebClerk lets it go short. Every run sells
+    for good, so one the stock cannot cover is refused by name, before anything is made."""
+    from apps.products.models import Item
+    acts = [a for step in steps for a in (step, *(step.get('then') or []))]
+    sells: Dict[int, float] = {}
+    for n, line in enumerate(values.get('lines') or []):
+        most = max(float(q) for q in [(line.get('quantity') or {}).get('active') or 0]
+                   + [a['enter'] for a in acts if a.get('point') == f'lines[{n}].quantity.active'])
+        sells[line['item']['item_id']] = sells.get(line['item']['item_id'], 0) + most
+    for item in Item.objects.filter(pk__in=sells):
+        held = float((item.quantity or {}).get('on_hand') or 0)
+        if held < sells[item.pk]:
+            raise Refused(409, 'exercise_stock',
+                          f'This exercise sells {sells[item.pk]:g} of item {item.ida}, and {held:g} are on hand. '
+                          f'Receive more of it, then start again. Nothing was made.',
+                          {'item': item.ida, 'on_hand': held, 'sells': sells[item.pk]})
+
+
 def start(ctx) -> Dict[str, Any]:
-    """Make the exercise's record for this person: {made, named, kept}."""
-    from apps.core.models import Contact
+    """Make the exercise's record, as the person doing it: {made, named}."""
     from apps.core.services.new import new_record
-    from apps.core.services.role_filter import can_delete
+    from apps.core.services.role_filter import can_create
     from apps.core.services.save import save_record
     config, actor = _exercise(ctx), ctx.actor
     check_script(config)
     model = config['start']['model']
-    if not can_delete(actor, model):
-        raise Refused(403, 'exercise_needs_delete',
-                      f'This exercise deletes the {model} it makes, and your role may not delete '
-                      f'{model} records. Nothing was made.', {'model': model})
-    person = Contact.objects.select_for_update().get(pk=actor.user_id)
-    left = _clear(actor, person)['kept']
+    if not can_create(actor, model):
+        raise Refused(403, 'exercise_needs_create',
+                      f'This exercise makes {model} records, and your role may not create them. '
+                      f'Nothing was made.', {'model': model})
     named: Dict[str, dict] = {}
     values = _resolve(actor, config['start']['values'], named)
+    if model == 'invoice':
+        _in_stock(values, config['steps'])
     if model in SELL_SIDE:
         _price(values)
     born = new_record(actor, model, {})
     saved = save_record(actor, {**values, 'id': born.obj.pk}, model_key=model)
     made = {'model': model, 'id': saved.obj.pk, 'ida': getattr(saved.obj, 'ida', '') or ''}
-    person.refresh_from_db()
-    _note(person, [{k: r[k] for k in ('model', 'id', 'ida')} for r in left] + [made])
-    return {'made': made, 'named': {**named, model: made}, 'kept': left}
-
-
-def finish(ctx) -> Dict[str, Any]:
-    """Delete what this person's exercise made: {deleted, kept}."""
-    from apps.core.models import Contact
-    _exercise(ctx)
-    return _clear(ctx.actor, Contact.objects.select_for_update().get(pk=ctx.actor.user_id))
+    return {'made': made, 'named': {**named, model: made}}
 
 
 def register_exercise_commands() -> None:
     from apps.core.services.verbs import register_command
     # Not an edit of the Setting: any signed-in person of the company may do an exercise, and what
-    # they may make and delete is their role's, checked by the doors start and finish go through.
-    signed_in = lambda actor: actor.kind == 'user'  # noqa: E731
-    register_command('setting', 'start', start, admit=signed_in)
-    register_command('setting', 'finish', finish, admit=signed_in)
+    # they may make is their role's, checked by start and by the doors it goes through.
+    register_command('setting', 'start', start, admit=lambda actor: actor.kind == 'user')

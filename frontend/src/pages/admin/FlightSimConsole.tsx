@@ -23,10 +23,12 @@ const DbForm = React.lazy(() => import("../../components/common/DbForm"));
 import { getRecords } from "@/api/wcapi";
 import JournalEntriesPanel, { type JournalDoc } from "./JournalEntriesPanel";
 import FloatingSteps from "./FloatingSteps";
-import ExerciseRunner, { exerciseCommand } from "./exercise/ExerciseRunner";
-import { settingToExercise, type Exercise, type Finished, type Started } from "./exercise/exerciseScript";
+import ExerciseRunner, { startExercise } from "./exercise/ExerciseRunner";
+import { settingToExercise, type Exercise, type NamedRecord, type Started } from "./exercise/exerciseScript";
 import { fetchBackendSystemInfo } from "@/utils/dataSetInfo";
 import { refusalMessage } from "@/hooks/useRecordForm";
+import { useWindowManager } from "@/context/WindowManagerContext";
+import { getModelDetailPath, getModelWindowTitle } from "@/apps/common/components/panels/getModelDetailPath";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -308,25 +310,24 @@ const FlightSimConsole: React.FC = () => {
   const [simsError, setSimsError] = useState<string | null>(null);
   // The short exercises, above the simulations. The server refuses one outside the demo data;
   // here the same answer only hides the list.
+  const windowManager = useWindowManager();
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [isDemo, setIsDemo] = useState(false);
   const [running, setRunning] = useState<{ exercise: Exercise; started: Started } | null>(null);
   const [exerciseSaid, setExerciseSaid] = useState("");
   const [starting, setStarting] = useState(false);
   useEffect(() => { fetchBackendSystemInfo().then((info) => setIsDemo(info?.data_set.is_demo === true)); }, []);
-  const startExercise = async (exercise: Exercise) => {
+  const runExercise = async (exercise: Exercise) => {
     setStarting(true);
     setExerciseSaid("");
-    try { setRunning({ exercise, started: await exerciseCommand(exercise.id, "start") }); }
+    try { setRunning({ exercise, started: await startExercise(exercise.id) }); }
     catch (err) { setExerciseSaid(refusalMessage(err)); }
     finally { setStarting(false); }
   };
-  const exerciseClosed = ({ deleted, kept }: Finished) => {
+  const exerciseClosed = (made: NamedRecord, open: boolean) => {
     setRunning(null);
-    setExerciseSaid([
-      deleted.length ? `Deleted ${deleted.map((r) => `${r.model} ${r.ida}`).join(", ")}.` : "",
-      ...kept.map((r) => `${r.model} ${r.ida} is still there: ${r.reason}`),
-    ].filter(Boolean).join(" "));
+    setExerciseSaid(`Made ${made.model} ${made.ida}.`);
+    if (open) windowManager.ensureWindow(getModelDetailPath(made.model, made.id), getModelWindowTitle(made.model, made.id, made.ida));
   };
   useEffect(() => {
     getRecords('setting', { purpose: 'wc:console', is_active: true, limit: 100 }).then((res: any) => {
@@ -672,10 +673,10 @@ const FlightSimConsole: React.FC = () => {
           <h2 className="fs-select-title">Flight Simulator</h2>
           {isDemo && exercises.length > 0 && (
             <section className="fs-exercises" data-wc="exercises" aria-label="Exercises">
-              <p className="fs-select-desc">Pick the one you have a question on. Each is short and stands alone: the program does it on a record it makes, and deletes the record when you close.</p>
+              <p className="fs-select-desc">Pick the one you have a question on. Each is short and stands alone: the program does it on a new record, which you can open at the end to see where it leads.</p>
               <div className="fs-select-grid">
                 {exercises.map((e) => (
-                  <button key={e.ida} type="button" className="fs-sim-card" disabled={starting} data-wc={`exercise-${e.ida}`} onClick={() => startExercise(e)}>
+                  <button key={e.ida} type="button" className="fs-sim-card" disabled={starting} data-wc={`exercise-${e.ida}`} onClick={() => runExercise(e)}>
                     <span className="fs-sim-label">{e.label}</span>
                     <span className="fs-sim-desc">{e.description}</span>
                   </button>
