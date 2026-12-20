@@ -17,7 +17,7 @@ import LandedCostPanel, { withLanded, type LandedComponent } from '../panels/Lan
 import { TransactionItemSearch, resolveItemCode, resolveItemDescription, resolveQtyAvailable } from '../TransactionItemSearch';
 import { priceLines } from '../../services/linePricing';
 import type { ItemSearchResult } from '../TransactionItemSearch';
-import { getNextLineNumber } from '../../utils/lineHelpers';
+import { newLine } from '../../utils/lineHelpers';
 import type { LineCardSection } from '@/hooks/useDetailLayout';
 import type { TransactionLine } from '../../types/transactionTypes';
 import { formatCurrency } from '@/utils/stringUtils';
@@ -211,12 +211,9 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     }
 
     const lineComment = (item as any).li_comment || (item as any).liComment || '';
-    const newLine: any = {
-      id: -Date.now(),
-      line_number: getNextLineNumber(lines),
-      price_level: priceLevel,
-      status: '',
-      is_active: true,
+    onLinesChange([...lines, newLine({
+      sellSide: isSellSide,
+      lines,
       item: {
         item_id: itemId,
         // The Item's own ida, or blank for the server to fill: a line's item ida must match
@@ -225,15 +222,12 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         description,
         unit_measure: item.unit_of_measure || item.unitOfMeasure || item.unit_measure || 'EA',
       },
-      quantity: { active: lineQty, remaining: lineQty, staged: lineQty },
-      price: { unit: unitPrice, discount_percent: 0 },
-      cost: { unit: unitCost },
-      // The item's standing line comment: comments.<channel> is a list of messages.
-      ...(lineComment ? { comments: { process: [{ mgs: lineComment }] } } : {}),
-      _dirty: true,
-    };
-
-    onLinesChange([...lines, newLine]);
+      quantity: lineQty,
+      unitPrice,
+      unitCost,
+      priceLevel,
+      comment: lineComment,
+    })]);
   }, [lines, data?.price_level, pricingContext, isSellSide, onLinesChange, dispatch, serialDoc, noteSerialized]);
 
   const lc = useLineCard({

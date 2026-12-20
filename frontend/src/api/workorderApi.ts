@@ -13,7 +13,7 @@ import apiClient from './axios';
 export type CorrectionLine = {
   item_id: number;
   /** The item's code and name, kept on the line so it reads without a lookup. */
-  ida?: string;
+  ida_item?: string;
   description?: string;
   /** 'count': quantity is what was counted. 'adjust': quantity is the signed change. */
   line_type: 'count' | 'adjust';
@@ -28,7 +28,7 @@ export type CorrectionLine = {
 
 export type BuildLine = {
   item_id: number;
-  ida?: string;
+  ida_item?: string;
   description?: string;
   line_type: 'build' | 'consume' | 'scrap';
   /** Signed: + for build, − for consume and scrap. */
@@ -42,7 +42,7 @@ export function lineBody(line: CorrectionLine | BuildLine, i: number): Record<st
     line_type: line.line_type,
     item: {
       item_id: line.item_id,
-      ...(line.ida ? { ida: line.ida } : {}),
+      ...(line.ida_item ? { ida_item: line.ida_item } : {}),
       ...(line.description ? { description: line.description } : {}),
     },
     quantity: { active: line.quantity },

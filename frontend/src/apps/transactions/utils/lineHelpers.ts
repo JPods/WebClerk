@@ -34,3 +34,37 @@ export function getNextLineNumber(lines: TransactionLine[]): number {
   const max = Math.max(0, ...lines.map((l) => l.line_number ?? 0));
   return max + LINE_INCREMENT;
 }
+
+export interface NewLineOptions {
+  /** Quote, order and invoice lines carry a price and a cost; every other line a cost alone. */
+  sellSide: boolean;
+  lines: TransactionLine[];
+  item: { item_id: number; ida_item: string; description: string; unit_measure: string };
+  quantity: number;
+  unitPrice: number;
+  unitCost: number;
+  priceLevel: string;
+  /** The item's standing line comment. */
+  comment?: string;
+}
+
+/**
+ * A line added on screen, unsaved. It holds only fields its document's lines have: a field they
+ * lack is refused, and the whole save with it (2026-12-19).
+ */
+export function newLine({ sellSide, lines, item, quantity, unitPrice, unitCost, priceLevel, comment }: NewLineOptions): any {
+  return {
+    id: -Date.now(),
+    line_number: getNextLineNumber(lines),
+    price_level: priceLevel,
+    status: '',
+    is_active: true,
+    item,
+    quantity: { active: quantity, remaining: quantity, staged: quantity },
+    ...(sellSide ? { price: { unit: unitPrice, discount_percent: 0 } } : {}),
+    cost: { unit: unitCost },
+    // comments.<channel> is a list of messages.
+    ...(comment ? { comments: { process: [{ mgs: comment }] } } : {}),
+    _dirty: true,
+  };
+}

@@ -170,7 +170,7 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
     const missing = rows.find((r) => r.line_type === 'adjust' && !r.reason.trim());
     if (missing) { say(`An adjustment needs its reason (${missing.label}).`, 'error'); return; }
     const body: Record<string, unknown>[] = rows.map((r, i) => lineBody({
-      item_id: r.item_id, ida: r.ida, description: r.name, line_type: r.line_type as any, quantity: signed(r),
+      item_id: r.item_id, ida_item: r.ida, description: r.name, line_type: r.line_type as any, quantity: signed(r),
       unit_cost: r.unit_cost === '' ? undefined : Number(r.unit_cost),
       reason: r.reason || undefined,
     } as any, i));
