@@ -19,9 +19,9 @@ from apps.products.models import Item
 TIME_BILLING_ITEMS = [
     # Professional services
     ("SVC-CONSULT-SR", "Senior Consulting", "Senior consultant — on-site or remote",
-     175.00, "HR", "senior_consultant", "consultation", "4100-consulting"),
+     175.00, "HR", "senior-consultant", "consultation", "4100-consulting"),
     ("SVC-CONSULT-JR", "Junior Consulting", "Junior consultant — on-site or remote",
-     95.00, "HR", "junior_consultant", "consultation", "4100-consulting"),
+     95.00, "HR", "junior-consultant", "consultation", "4100-consulting"),
 
     # Skilled trades
     ("SVC-ELEC", "Electrician", "Licensed electrician — service or installation",
@@ -29,46 +29,47 @@ TIME_BILLING_ITEMS = [
     ("SVC-PLUMB", "Plumber", "Licensed plumber — service or installation",
      120.00, "HR", "plumber", "service", "4110-trades"),
     ("SVC-HVAC", "HVAC Technician", "HVAC service or installation",
-     130.00, "HR", "hvac_technician", "service", "4110-trades"),
+     130.00, "HR", "hvac-technician", "service", "4110-trades"),
     ("SVC-CARP", "Carpenter", "Finish or rough carpentry",
      100.00, "HR", "carpenter", "installation", "4110-trades"),
 
     # General labor
     ("SVC-LABOR", "General Labor", "General labor — hourly",
-     55.00, "HR", "general_labor", "labor", "4120-labor"),
+     55.00, "HR", "general-labor", "labor", "4120-labor"),
     ("SVC-LABOR-OT", "Overtime Labor", "General labor — overtime rate",
-     82.50, "HR", "general_labor", "labor_overtime", "4120-labor"),
+     82.50, "HR", "general-labor", "labor-overtime", "4120-labor"),
 
     # Project management
     ("SVC-PM", "Project Management", "Project manager — planning and oversight",
-     150.00, "HR", "project_manager", "management", "4100-consulting"),
+     150.00, "HR", "project-manager", "management", "4100-consulting"),
 
     # Travel and expenses (Approach 1 — itemized)
     ("SVC-TRAVEL-MILE", "Travel — Mileage", "Vehicle mileage reimbursement",
      0.70, "MI", "travel", "mileage", "4130-travel"),
     ("SVC-TRAVEL-DIEM", "Travel — Per Diem", "Daily travel per diem",
-     175.00, "DAY", "travel", "per_diem", "4130-travel"),
+     175.00, "DAY", "travel", "per-diem", "4130-travel"),
 
     # Flat-rate services
     ("SVC-INSPECT", "Inspection", "Standard inspection — flat rate",
      350.00, "EA", "inspector", "inspection", "4100-consulting"),
     ("SVC-EMERGENCY", "Emergency Call-Out", "Emergency response — flat rate call-out",
-     250.00, "EA", "emergency", "call_out", "4140-emergency"),
+     250.00, "EA", "emergency", "call-out", "4140-emergency"),
 ]
 
-# ── Administrative time: recorded and costed, never billed (Bill, 2026-12-14) ──
-# Same purpose and tuple as the billing items; the rate is 0, which is what makes them administrative.
+# ── Time that is generally not billed ───────────────────────────────────────
+# The same purpose and tuple (Bill, 2026-12-19: "Paid or unpaid should make no difference"). These say
+# config.service.billing.is_billable false, which is the guess for a new row; the person decides.
 
-TIME_CAPTURE_ITEMS = [
-    ("SVC-HOLIDAY", "Holiday", "Company holiday", 0, "HR", "time_capture", "holiday", ""),
-    ("SVC-PTO", "PTO", "Paid time off: vacation, sick, personal", 0, "HR", "time_capture", "pto", ""),
-    ("SVC-TRAINING", "Training", "Training and study", 0, "HR", "time_capture", "training", ""),
-    ("SVC-PROMO", "Promo", "Promotion, proposals and business development", 0, "HR", "time_capture", "promo", ""),
-    ("SVC-ADMIN", "Admin", "Administration and internal meetings", 0, "HR", "time_capture", "admin", ""),
+UNBILLED_ITEMS = [
+    ("SVC-HOLIDAY", "Holiday", "Company holiday", 0, "HR", "", "holiday", ""),
+    ("SVC-PTO", "PTO", "Paid time off: vacation, sick, personal", 0, "HR", "", "pto", ""),
+    ("SVC-TRAINING", "Training", "Training and study", 0, "HR", "", "training", ""),
+    ("SVC-PROMO", "Promo", "Promotion, proposals and business development", 0, "HR", "", "promo", ""),
+    ("SVC-ADMIN", "Admin", "Administration and internal meetings", 0, "HR", "", "admin", ""),
 ]
 
 PURPOSE = "time-tracking"
-PURPOSE_LABEL = "Time tracking — hours on the time sheet; price 0 is administrative"
+PURPOSE_LABEL = "Time tracking — hours on the time sheet"
 
 
 class Command(BaseCommand):
@@ -77,8 +78,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--force', action='store_true',
                             help='Overwrite existing time_billing items')
-        parser.add_argument('--capture-only', action='store_true',
-                            help='Only the administrative items (Holiday, PTO, Training, Promo, Admin). '
+        parser.add_argument('--unbilled-only', action='store_true',
+                            help='Only the items generally not billed (Holiday, PTO, Training, Promo, Admin). '
                                  'The billing items name revenue accounts the chart must already hold.')
 
     def handle(self, *args, **options):
@@ -89,8 +90,8 @@ class Command(BaseCommand):
         from apps.core.services import select_lists
         select_lists.add_value('item', 'purpose', PURPOSE, label=PURPOSE_LABEL)
 
-        rows = list(TIME_CAPTURE_ITEMS)
-        if not options['capture_only']:
+        rows = list(UNBILLED_ITEMS)
+        if not options['unbilled_only']:
             rows = TIME_BILLING_ITEMS + rows
         with transaction.atomic():
             for sku, name, desc, rate, uom, skill, activity, gl_rev in rows:
@@ -123,11 +124,12 @@ class Command(BaseCommand):
                     },
                     "config": {
                         "service": {
-                            "skill_category": skill,
+                            **({"skill_category": skill} if skill else {}),
                             "activity": activity,
                             "billing": {
                                 "currency": "USD",
                                 "rate": float(rate),
+                                "is_billable": bool(rate),
                                 "rate_unit": "hour" if uom == "HR" else (
                                     "day" if uom == "DAY" else (
                                         "unit" if uom in ("EA", "MI") else "hour"

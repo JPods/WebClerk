@@ -6,6 +6,13 @@ hours no invoice holds yet, oldest first, up to what the order has left. When th
 saved ``mark`` names its line on those entries, which locks them (status billed). Deleting the
 invoice line opens them again (``reopen``, from signals.py).
 
+Hours on no order go straight on an invoice (Bill, 2026-12-19, Q395: "Some business will not
+need to track partial shipments. They will invoice directly without an order"):
+``invoice~time_waiting`` lists them and ``invoice~add_time`` adds the chosen ones as lines.
+
+On either path hours are billed only while the sheet that holds them is approved: a sheet changed
+since is open again, and its entries may not match it.
+
 A line of hours is a service sold by the hour. One nobody has put on a time sheet is sold
 without tracking and goes whole, as any other line does. The person may change the quantity on
 the saved invoice: that is what the customer is charged, and the hours stay billed by it.
@@ -13,7 +20,7 @@ the saved invoice: that is what the customer is charged, and the hours stay bill
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 HOURS = ('HR', 'HRS', 'HOUR', 'HOURS')
 TIME_TRACKING = 'time-tracking'
@@ -29,11 +36,17 @@ def is_time(item) -> bool:
     return sells_hours(item) or (item is not None and item.purpose == TIME_TRACKING)
 
 
-def _unbilled(order_line_id: int):
+def _ready():
+    """Entries an invoice may bill: billable, on no invoice, and on no sheet that is open again."""
+    from django.db.models import Q
     from apps.transactions.models import TimeEntry
-    return (TimeEntry.objects.select_for_update().filter(
-        order_line_id=order_line_id, is_billable=True, invoice_line__isnull=True, hours__gt=0)
-        .order_by('dt_begin', 'id'))
+    from apps.transactions.models.time_sheet import APPROVED
+    return (TimeEntry.objects.filter(is_billable=True, invoice_line__isnull=True, hours__gt=0)
+            .filter(Q(time_sheet__isnull=True) | Q(time_sheet__status=APPROVED)).order_by('dt_begin', 'id'))
+
+
+def _unbilled(order_line_id: int):
+    return _ready().filter(order_line_id=order_line_id).select_for_update(of=('self',))
 
 
 def _that_fit(order_line_id: int, most) -> Tuple[list, Decimal, Decimal]:
@@ -107,6 +120,102 @@ def mark(invoice) -> int:
                         server_set={'invoice_line_id': line.pk})
             count += 1
     return count
+
+
+def time_waiting(ctx) -> Dict[str, Any]:
+    """Approved, billable hours that are on no order and no invoice, for this invoice to take.
+    A read: writes nothing."""
+    from apps.core.models import Action
+    from apps.transactions.models import Project
+    entries = list(_ready().filter(order_line__isnull=True).select_related('contact', 'item'))
+    projects = dict(Project.objects.filter(pk__in={e.project_id for e in entries if e.project_id}).values_list('pk', 'name'))
+    from apps.core.services.action_clock import action_name
+    actions = {a.pk: action_name(a) for a in Action.objects.filter(pk__in={e.action_id for e in entries if e.action_id})}
+    return {'id': ctx.obj.pk, 'entries': [
+        {'id': e.pk, 'dt_begin': e.dt_begin, 'hours': float(e.hours), 'rate': float(e.rate), 'amount': float(e.amount),
+         'notes': e.notes, 'contact_id': e.contact_id, 'person': e.contact.attention or e.contact.email,
+         'project_id': e.project_id, 'project': projects.get(e.project_id, ''),
+         'action_id': e.action_id, 'action': actions.get(e.action_id, ''),
+         'item_id': e.item_id, 'item': (e.item.name or e.item.ida) if e.item else ''} for e in entries]}
+
+
+def add_time(ctx) -> Dict[str, Any]:
+    """Put approved hours that are on no order straight on this invoice, and lock them.
+
+    {entries: [time_entry ids], item?: id}. One line for each time item, at this customer's price
+    for it; ``item`` says what hours recorded with no item are sold as.
+    """
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.save import save_record
+    from apps.products.models import Item
+    from apps.products.services.price_resolver import flag_below_margin, resolve_price
+    from apps.transactions.models import TimeEntry
+    from apps.transactions.models.time_sheet import APPROVED
+    invoice, data = ctx.obj, ctx.data or {}
+    try:
+        ids = sorted({int(i) for i in data.get('entries') or []})
+        other = int(data['item']) if data.get('item') else None
+    except (TypeError, ValueError):
+        raise Refused(400, 'time_entries_needed', 'Name the hours by their ids: entries, and item.', {})
+    if not ids:
+        raise Refused(400, 'time_entries_needed', 'Choose the hours to put on this invoice.', {})
+    entries = list(TimeEntry.objects.select_for_update(of=('self',)).select_related('time_sheet')
+                   .filter(pk__in=ids).order_by('dt_begin', 'id'))
+    if len(entries) != len(ids):
+        raise Refused(404, 'time_entry_not_found', 'Some of those hours are no longer there. Read the list again.',
+                      {'entries': sorted(set(ids) - {e.pk for e in entries})})
+
+    def refuse(which, status, code, message):
+        if which:
+            raise Refused(status, code, message, {'entries': [e.pk for e in which]})
+    refuse([e for e in entries if e.invoice_line_id], 409, 'time_already_billed',
+           'Some of those hours are already on an invoice. Read the list again.')
+    refuse([e for e in entries if e.order_line_id], 409, 'time_on_an_order',
+           'Some of those hours are on an order. Invoice them from the order, so that what is left on it stays right.')
+    refuse([e for e in entries if e.time_sheet_id and e.time_sheet.status != APPROVED], 409, 'time_not_approved',
+           'Some of those hours are on a week sheet that is open. Approve it on My Week first.')
+    refuse([e for e in entries if not e.is_billable or e.hours <= 0], 409, 'time_not_billable',
+           'Some of those hours are marked not billable. Mark their row billable on My Week, and approve it.')
+    refuse([e for e in entries if not (e.item_id or other)], 400, 'time_needs_item',
+           'Some of those hours name no time item. Say what they are sold as: item.')
+
+    by_item: Dict[int, list] = {}
+    for entry in entries:
+        by_item.setdefault(entry.item_id or other, []).append(entry)
+    items = {i.pk: i for i in Item.objects.filter(pk__in=by_item)}
+    if set(by_item) - set(items):
+        raise Refused(400, 'time_item_not_found', f'There is no item {sorted(set(by_item) - set(items))[0]}.', {})
+    lines, quotes = [], []
+    for item_id, group in by_item.items():
+        item, hours = items[item_id], sum((e.hours for e in group), Decimal('0'))
+        if not sells_hours(item):
+            raise Refused(400, 'time_item_not_hours', f'{item.name or item.ida} is not sold by the hour. '
+                          'Choose an item whose unit is HR.', {'item': item_id})
+        quote = resolve_price(item, customer_id=invoice.customer_id, qty=hours, level=invoice.price_level)
+        quotes.append((item_id, quote))
+        lines.append({'_dirty': True, 'item_fk_id': item_id,
+                      'item': {'id': item_id, 'item_id': item_id, 'ida_item': item.ida, 'description': item.name or item.ida},
+                      'quantity': {'active': float(hours)}, 'price': {'unit': float(quote.price)},
+                      'cost': {'unit': float(quote.unit_cost or 0)}})
+    before = set(invoice.lines.values_list('pk', flat=True))
+    result = save_record(ctx.actor, {'model_name': 'invoice', 'id': invoice.pk, 'lines': lines})
+    made = {line.item_fk_id: line.pk for line in result.obj.lines.exclude(pk__in=before)}
+    for item_id, group in by_item.items():
+        for entry in group:
+            save_record(Actor.system(source='command'), {'model_name': 'time_entry', 'id': entry.pk},
+                        server_set={'invoice_line_id': made[item_id]})
+    for item_id, quote in quotes:
+        flag_below_margin(item_id, quote, invoice.customer_id)
+    hours = float(sum((e.hours for e in entries), Decimal('0')))
+    return {'id': invoice.pk, 'lines': sorted(made.values()), 'entries': len(entries), 'hours': hours,
+            'messages': list(result.messages or []),
+            'process_note': f'invoice~add_time: {hours:g} approved hours on {len(made)} line(s)'}
+
+
+def register_time_billing() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('invoice', 'time_waiting', time_waiting)
+    register_command('invoice', 'add_time', add_time)
 
 
 def reopen(invoice_line_id: int) -> None:

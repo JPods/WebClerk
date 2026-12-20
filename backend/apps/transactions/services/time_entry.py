@@ -53,6 +53,8 @@ class TimeEntryBehaviour(ModelBehaviour):
         _take_from_line(obj)
         _take_from_action(obj)
         _take_from_item(obj)
+        if not ctx.is_update and 'is_billable' not in ctx.data:
+            obj.is_billable = _usually_billed(obj)       # a guess; what a person or a sheet says stands
         if not (obj.order_line_id or obj.project_id or obj.action_id or obj.item_id):
             raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
                           'project, an action or a time item.', {})
@@ -95,25 +97,29 @@ def _take_from_action(obj) -> None:
     if not obj.project_id and action.project_id:
         obj.project_id = action.project_id
     billable = (action.config or {}).get('billable') if isinstance(action.config, dict) else None
-    # billable time needs an order: an action that names none is tracked, not billed
-    if not (isinstance(billable, dict) and billable.get('record_id') and billable.get('is_billable', True)):
-        obj.is_billable = False
     if not obj.rate and isinstance(billable, dict) and billable.get('rate'):
         obj.rate = Decimal(str(billable['rate'])).quantize(Decimal('0.01'))
 
 
 def _take_from_item(obj) -> None:
-    """An entry on a time item: one with no price is administrative time (holiday, PTO,
-    training) and is never billed; a priced one gives its rate when neither the entry nor its
-    order line names one."""
+    """An entry on a time item takes its list price as the rate when neither the entry nor its
+    order line names one. The invoice prices the customer's own rate; this one is the estimate."""
     item = obj.item
-    if item is None:
+    if item is None or obj.rate:
         return
-    from apps.transactions.services.time_sheet import unpriced
-    if unpriced(item):
-        obj.is_billable = False
-    elif not obj.rate:
-        obj.rate = Decimal(str(item.price['base'])).quantize(Decimal('0.01'))
+    price = item.price if isinstance(item.price, dict) else {}
+    obj.rate = Decimal(str(price.get('base') or 0)).quantize(Decimal('0.01'))
+
+
+def _usually_billed(obj) -> bool:
+    from apps.transactions.services.time_sheet import billable_guess
+    if obj.action_id and not obj.order_line_id:
+        from apps.core.models import Action
+        config = Action.objects.filter(pk=obj.action_id).values_list('config', flat=True).first()
+        bill = config.get('billable') if isinstance(config, dict) else None
+        if isinstance(bill, dict) and bill.get('is_billable') is False:
+            return False
+    return billable_guess(obj.item)
 
 
 def _one_per_cell(obj) -> None:

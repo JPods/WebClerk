@@ -44774,7 +44774,7 @@
           ],
           "purpose": [
             {
-              "label": "Time tracking — hours on the time sheet; price 0 is administrative",
+              "label": "Time tracking — hours on the time sheet",
               "value": "time-tracking"
             }
           ]

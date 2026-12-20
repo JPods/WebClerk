@@ -21,8 +21,9 @@ from apps.core.services.door import Refused
 
 DAYS = 7
 WORK = ('order_line', 'project_id', 'action_id', 'item_id')
-#: The purpose of every time item. One with no price is administrative time (holiday, PTO,
-#: training): recorded, costed, never billed.
+#: The purpose of every time item, paid or unpaid (Bill, 2026-12-19: "Paid or unpaid should make no
+#: difference ... users will have decision authority"). Whether its time is usually billed is
+#: item.config.service.billing.is_billable: a guess for a new row, which the person may change.
 TIME_TRACKING = 'time-tracking'
 
 
@@ -100,33 +101,34 @@ def tidy_lines(lines) -> List[dict]:
             raise Refused(409, 'sheet_line_twice', f'Line {n} is the same work as a line above it. '
                           f'Put the hours on that line.', {'line': n})
         seen.add(key)
-        out.append({**work, 'is_billable': bool(line.get('is_billable', True)),
+        out.append({**work, 'is_billable': line.get('is_billable'),
                     'hours': [_hours(v, f'Line {n}') for v in _week(line.get('hours'), f'Line {n}', None)],
                     'planned': [_hours(v, f'Line {n}') for v in _week(line.get('planned'), f'Line {n}', None)],
                     'notes': [str(v or '') for v in _week(line.get('notes'), f'Line {n}', '')]})
-    unpriced = _unpriced_items(line['item_id'] for line in out)
+    items = _items(line['item_id'] for line in out)
     for line in out:
-        if line['item_id'] in unpriced:
-            line['is_billable'] = False            # holiday, PTO, training: never billed
+        said = line['is_billable']
+        line['is_billable'] = billable_guess(items.get(line['item_id'])) if said is None else bool(said)
     return out
 
 
-def unpriced(item) -> bool:
-    """True for a time item with no price: administrative time."""
-    price = item.price if isinstance(item.price, dict) else {}
-    return not float(price.get('base') or 0)
+def billable_guess(item) -> bool:
+    """Whether time on an item is usually billed: what the item says, and yes when it says nothing."""
+    service = (item.config or {}).get('service') if item is not None and isinstance(item.config, dict) else None
+    billing = service.get('billing') if isinstance(service, dict) else None
+    return not (isinstance(billing, dict) and billing.get('is_billable') is False)
 
 
-def _unpriced_items(ids) -> set:
+def _items(ids) -> dict:
     ids = {i for i in ids if i}
     if not ids:
-        return set()
+        return {}
     from apps.products.models import Item
     found = {item.pk: item for item in Item.objects.filter(pk__in=ids)}
     missing = ids - set(found)
     if missing:
         raise Refused(400, 'sheet_item_not_found', f'There is no item {sorted(missing)[0]}.', {'items': sorted(missing)})
-    return {pk for pk, item in found.items() if unpriced(item)}
+    return found
 
 
 class TimeSheetBehaviour(ModelBehaviour):
@@ -163,10 +165,40 @@ class TimeSheetBehaviour(ModelBehaviour):
 
 
 def _carried_lines(obj) -> List[dict]:
+    """The rows a new week starts with: the ones the person keeps every week
+    (contact.config.ui.timesheet.rows; Bill, 2026-12-19, Q397), or with none kept, last week's. A
+    row last week had keeps the person's choice of billable. Work since deleted is left out."""
     last = (type(obj).objects.filter(contact_id=obj.contact_id, dt_begin__lt=obj.dt_begin)
             .order_by('-dt_begin').first())
-    return [{k: line.get(k) for k in WORK + ('is_billable',)}
-            for line in ((last.config or {}).get('lines') or [])] if last else []
+    before = [{k: line.get(k) for k in WORK + ('is_billable',)}
+              for line in ((last.config or {}).get('lines') or [])] if last else []
+    kept = _kept_rows(obj.contact)
+    if not kept:
+        return _still_there(before)
+    chose = {line_key(line): line['is_billable'] for line in before}
+    return _still_there([{**row, 'is_billable': chose.get(line_key(row))} for row in kept])
+
+
+def _kept_rows(contact) -> List[dict]:
+    ui = (contact.config or {}).get('ui') if isinstance(contact.config, dict) else None
+    sheet = ui.get('timesheet') if isinstance(ui, dict) else None
+    rows = sheet.get('rows') if isinstance(sheet, dict) else None
+    out, seen = [], set()
+    for row in rows if isinstance(rows, list) else []:
+        work = {k: row.get(k) for k in WORK} if isinstance(row, dict) else {}
+        if any(work.values()) and line_key(work) not in seen:
+            seen.add(line_key(work))
+            out.append(work)
+    return out
+
+
+def _still_there(rows: List[dict]) -> List[dict]:
+    from apps.products.models import Item
+    from apps.transactions.models import OrderLine
+    held = {'item_id': set(Item.objects.filter(pk__in=[r['item_id'] for r in rows if r['item_id']]).values_list('pk', flat=True)),
+            'order_line': set(OrderLine.objects.filter(pk__in=[r['order_line'] for r in rows if r['order_line']])
+                              .values_list('pk', flat=True))}
+    return [r for r in rows if all(not r[k] or int(r[k]) in ids for k, ids in held.items())]
 
 
 def approve(ctx) -> Dict[str, Any]:

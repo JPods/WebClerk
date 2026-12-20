@@ -42522,7 +42522,7 @@
           ],
           "purpose": [
             {
-              "label": "Time tracking — hours on the time sheet; price 0 is administrative",
+              "label": "Time tracking — hours on the time sheet",
               "value": "time-tracking"
             }
           ]
@@ -164156,7 +164156,7 @@
               "rate_unit": "hour"
             },
             "activity": "consultation",
-            "skill_category": "senior_consultant"
+            "skill_category": "senior-consultant"
           }
         },
         "is_deleted": false,
@@ -164399,7 +164399,7 @@
               "rate_unit": "hour"
             },
             "activity": "consultation",
-            "skill_category": "junior_consultant"
+            "skill_category": "junior-consultant"
           }
         },
         "is_deleted": false,
@@ -165122,7 +165122,7 @@
               "rate_unit": "hour"
             },
             "activity": "service",
-            "skill_category": "hvac_technician"
+            "skill_category": "hvac-technician"
           }
         },
         "is_deleted": false,
@@ -165603,7 +165603,7 @@
               "rate_unit": "hour"
             },
             "activity": "labor",
-            "skill_category": "general_labor"
+            "skill_category": "general-labor"
           }
         },
         "is_deleted": false,
@@ -165845,8 +165845,8 @@
               "currency": "USD",
               "rate_unit": "hour"
             },
-            "activity": "labor_overtime",
-            "skill_category": "general_labor"
+            "activity": "labor-overtime",
+            "skill_category": "general-labor"
           }
         },
         "is_deleted": false,
@@ -166087,7 +166087,7 @@
               "rate_unit": "hour"
             },
             "activity": "management",
-            "skill_category": "project_manager"
+            "skill_category": "project-manager"
           }
         },
         "is_deleted": false,
@@ -166569,7 +166569,7 @@
               "currency": "USD",
               "rate_unit": "day"
             },
-            "activity": "per_diem",
+            "activity": "per-diem",
             "skill_category": "travel"
           }
         },
@@ -167052,7 +167052,7 @@
               "currency": "USD",
               "rate_unit": "unit"
             },
-            "activity": "call_out",
+            "activity": "call-out",
             "skill_category": "emergency"
           }
         },

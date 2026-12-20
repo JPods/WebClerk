@@ -75,8 +75,8 @@ class ActionTimes(BaseModel):
 
 class ActionBillable(BaseModel):
     """action.billable — the money side of an action."""
-    # -- what is billed: a document, named by its model and ida. Billable time needs one;
-    #    an action with none is tracked and not billed (Bill, 2026-12-16). The customer
+    # -- what is billed: a document, named by its model and ida. Time on an action with none
+    #    may go straight on an invoice (Bill, 2026-12-19, Q395). The customer
     #    below is the document's, set by the server and shown so the right order is chosen.
     model_name: str = ""                      # "order"
     ida: str = ""                             # the order's ida

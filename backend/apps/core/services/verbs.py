@@ -137,6 +137,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'from_contact': _command('from_contact'),
     # The clock on an action: the one writer of config.times (services/action_clock.py)
     'clock_in': _command('clock_in'),
+    'time_waiting': _command('time_waiting'),
+    'add_time': _command('add_time'),
     'clock_out': _command('clock_out'),
     'clock_change': _command('clock_change'),   # correct a span, or add a past one
     'clock_remove': _command('clock_remove'),
@@ -225,7 +227,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
+NO_PROCESS_NOTE = frozenset({'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'parade_feedback',
                              'journalize', 'unjournalize'})
 
 

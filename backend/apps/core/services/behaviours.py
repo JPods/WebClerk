@@ -233,16 +233,15 @@ def _bill_to_document(obj) -> None:
     """An action bills to a document, named by its model and ida (action.config.billable).
     The customer, company and attention are the order's, copied here so the person can see
     they chose the right order. A line of the order is offered, not required: one gives the
-    rate and the item. With no order the time is tracked and not billed (Bill, 2026-12-16:
-    "not allowing to track to a customer without an order is helpful when working on other
-    actions to a customer that are not directly billable"; "We can offer but not force")."""
+    rate and the item ("We can offer but not force", 2026-12-16). With no order, billable is the
+    person's choice, and the time may go straight on an invoice (Bill, 2026-12-19, Q395)."""
     bill = obj.config.get('billable') if isinstance(obj.config, dict) else None
     if not isinstance(bill, dict):
         return
     from apps.core.services.door import Refused
     ida = str(bill.get('ida') or '').strip()
     if not ida:
-        bill.update(ida='', record_id=None, order_line=None, is_billable=False)
+        bill.update(ida='', record_id=None, order_line=None)
         return
     model = str(bill.get('model_name') or 'order').strip().lower()
     if model not in BILL_MODELS:

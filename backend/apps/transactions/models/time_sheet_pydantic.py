@@ -17,7 +17,7 @@ class SheetLine(BaseModel):
     project_id: Optional[int] = None          # a project with no order (PTO, training)
     action_id: Optional[int] = None           # the action, when the hours belong to one
     item_id: Optional[int] = None             # the time item: PTO, training, a billing rate
-    is_billable: bool = True
+    is_billable: Optional[bool] = None        # the person's choice; null only until the server fills the item's guess
     hours: list[Optional[float]] = Field(default_factory=lambda: [None] * 7)      # worked
     planned: list[Optional[float]] = Field(default_factory=lambda: [None] * 7)    # forecast
     notes: list[str] = Field(default_factory=lambda: [''] * 7)

@@ -266,13 +266,15 @@ def test_an_action_bills_to_an_order_and_shows_that_orders_customer(steve, task)
         assert refusal.value.code == code
 
 
-def test_time_on_an_action_with_no_order_is_tracked_and_not_billed(steve, task):
-    action = _action(steve, task['project'], [(MONDAY, 9, 2, 100)], billable={'is_billable': True, 'rate': 80,
-                                                                              'customer_id': 5, 'company': 'Typed In'})
-    assert action.config['billable']['is_billable'] is False
-    _approve(steve, _sheet(steve, [{'action_id': action.pk, 'hours': [2.5]}]))
-    entry = TimeEntry.objects.get(action_id=action.pk)
-    assert (entry.hours, entry.is_billable, entry.amount) == (Decimal('2.50'), False, Decimal('0'))
+def test_time_on_an_action_with_no_order_is_billable_as_the_person_says(steve, task):
+    """Bill, 2026-12-19: time may go straight on an invoice, and billable is the person's decision."""
+    for n, said in enumerate((True, False)):
+        action = _action(steve, task['project'], [], billable={'is_billable': said, 'rate': 80})
+        assert action.config['billable']['is_billable'] is said
+        made = save_record(Actor(user=steve), {'model_name': 'time_entry', 'action_id': action.pk, 'hours': 2.5,
+                                               'dt_begin': _ms(MONDAY + dt.timedelta(days=n))})
+        entry = TimeEntry.objects.get(pk=made.obj_id)
+        assert (entry.is_billable, entry.amount) == (said, Decimal('200.00') if said else Decimal('0'))
 
 
 # ── clock time put on the week sheet ──────────────────────────────────────────
@@ -326,7 +328,7 @@ def test_clock_time_is_pending_until_it_is_put_on_a_row_and_can_be_taken_back(st
     # a row that is not on the sheet yet is made; time in another week is sent to that week
     run_command(me, 'link', 'time_sheet', sheet.pk, {'spans': chosen[:1], 'line': {'project_id': task['pto'].pk}})
     sheet.refresh_from_db()
-    assert [(l['project_id'], l['is_billable'], l['hours'][0]) for l in sheet.config['lines'][1:]] == [(task['pto'].pk, False, 2.0)]
+    assert [(l['project_id'], l['is_billable'], l['hours'][0]) for l in sheet.config['lines'][1:]] == [(task['pto'].pk, True, 2.0)]
     old = next(s for s in Action.objects.get(pk=action.pk).config['times']['entries']
                if s.get('dt_out') and s['dt_in'] < sheet.dt_begin)
     with pytest.raises(Refused) as refusal:
@@ -494,35 +496,188 @@ def _item(name, purpose, rate=0):
                                purpose=purpose, uom='HR', price={'base': rate})
 
 
-def test_time_on_an_item_with_no_price_is_recorded_and_never_billed(steve, task):
-    pto, senior = _item('PTO', 'time-tracking'), _item('Senior', 'time-tracking', 175)
-    sheet = _sheet(steve, [{'item_id': pto.pk, 'is_billable': True, 'hours': [8]},
-                           {'item_id': senior.pk, 'project_id': task['project'].pk, 'hours': [None, 2]}])
-    assert [l['is_billable'] for l in sheet.config['lines']] == [False, True]
-    assert _approve(steve, sheet)['made'] == 2
-    off, billed = TimeEntry.objects.order_by('dt_begin')
-    assert (off.item_id, off.is_billable, off.amount) == (pto.pk, False, Decimal('0'))
+def _unbilled_item(name):
+    item = _item(name, 'time-tracking')
+    item.config = {**(item.config or {}), 'service': {'billing': {'is_billable': False}}}
+    item.save(update_fields=['config'])
+    return item
+
+
+def test_the_item_guesses_whether_time_is_billed_and_the_person_decides(steve, task):
+    """Bill, 2026-12-19: "generally not billable" is the item's; "users will have decision authority"."""
+    pto, senior, bare = _unbilled_item('PTO'), _item('Senior', 'time-tracking', 175), _item('Bare', 'time-tracking')
+    bare.price = {}
+    bare.save(update_fields=['price'])
+    sheet = _sheet(steve, [{'item_id': pto.pk, 'hours': [8]},
+                           {'item_id': senior.pk, 'project_id': task['project'].pk, 'hours': [None, 2]},
+                           {'item_id': bare.pk, 'hours': [None, None, 1]}])
+    assert [l['is_billable'] for l in sheet.config['lines']] == [False, True, True]
+    assert _approve(steve, sheet)['made'] == 3
+    off, billed, free = TimeEntry.objects.order_by('dt_begin')
+    assert (off.is_billable, off.amount, free.rate) == (False, Decimal('0'), Decimal('0'))
     assert (billed.item_id, billed.project_id, billed.rate, billed.amount) == \
         (senior.pk, task['project'].pk, Decimal('175.00'), Decimal('350.00'))
     assert _approve(steve, _sheet_again(sheet))['made'] == 0
+    # the person says otherwise: it stands through the save, the approval and the next week
+    lines = TimeSheet.objects.get(pk=sheet.pk).config['lines']
+    lines[0]['is_billable'], lines[1]['is_billable'] = True, False
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': lines}})
+    _approve(steve, sheet)
+    assert list(TimeEntry.objects.order_by('dt_begin').values_list('is_billable', flat=True)) == [True, False, True]
+    following = _sheet(steve, [], _ms(dt.date(2026, 12, 21), 12))
+    assert [l['is_billable'] for l in following.config['lines']] == [True, False, True]
     # the same item twice is one row; an item that does not exist is refused
     with pytest.raises(Refused) as twice:
-        _sheet(steve, [{'item_id': pto.pk}, {'item_id': pto.pk}], _ms(dt.date(2026, 12, 21), 12))
+        _sheet(steve, [{'item_id': pto.pk}, {'item_id': pto.pk}], _ms(dt.date(2026, 12, 28), 12))
     assert twice.value.code == 'sheet_line_twice'
     with pytest.raises(Refused) as gone:
-        _sheet(steve, [{'item_id': 987654321}], _ms(dt.date(2026, 12, 21), 12))
+        _sheet(steve, [{'item_id': 987654321}], _ms(dt.date(2026, 12, 28), 12))
     assert gone.value.code == 'sheet_item_not_found'
 
 
-def test_the_seed_makes_the_five_administrative_items_and_lists_the_purpose():
+def test_a_new_week_starts_with_the_rows_the_person_keeps(steve, task):
+    """Bill, 2026-12-19 (Q397): lines marked to be seen each week, saved in contact.config."""
+    pto, senior = _unbilled_item('PTO'), _item('Senior', 'time-tracking', 175)
+    _sheet(steve, [{'item_id': pto.pk, 'is_billable': True, 'hours': [1]}, {'order_line': task['line'].pk, 'hours': [2]}])
+    steve.config = {**(steve.config or {}), 'ui': {'timesheet': {'rows': [
+        {'item_id': pto.pk}, {'item_id': senior.pk, 'project_id': task['project'].pk}, {'item_id': pto.pk},
+        {'item_id': 987654321}, {'order_line': 987654321}, 'noise']}}}
+    steve.save(update_fields=['config'])
+    sheet = _sheet(steve, [], _ms(dt.date(2026, 12, 21), 12))
+    assert [(l['item_id'], l['project_id'], l['is_billable'], l['hours'][0]) for l in sheet.config['lines']] == [
+        (pto.pk, None, True, None), (senior.pk, task['project'].pk, True, None)]
+
+
+# ── hours straight on an invoice ──────────────────────────────────────────────
+
+@pytest.fixture
+def direct(steve, task):
+    """An approved week of hours with no order: two people's work on one item, one on a project alone."""
+    from apps.transactions.models import Invoice
+    senior = _item('Senior', 'time-tracking', 175)
+    senior.price = {'base': 175, 'wholesale': 140}
+    senior.cost = {'standard': 60}
+    senior.save(update_fields=['price', 'cost'])
+    sheet = _sheet(steve, [{'item_id': senior.pk, 'project_id': task['project'].pk, 'hours': [2, 3]},
+                           {'project_id': task['pto'].pk, 'hours': [None, None, 1.5]}])
+    _approve(steve, sheet)
+    buyer = task['order'].customer
+    made = save_record(Actor(user=steve), {'model_name': 'invoice', 'customer_id': buyer.pk, 'terms': 'N30', 'attention': 'Pat'})
+    ids = {e.dt_begin: e.pk for e in TimeEntry.objects.all()}
+    return {'senior': senior, 'sheet': sheet, 'invoice': Invoice.objects.get(pk=made.obj_id), 'ids': [ids[k] for k in sorted(ids)]}
+
+
+def _add(person, invoice, entries, **body):
+    return run_command(Actor(user=person), 'add_time', 'invoice', invoice.pk, {'entries': entries, **body})
+
+
+def _why_not(*args, **body):
+    with pytest.raises(Refused) as refusal:
+        _add(*args, **body)
+    return refusal.value.code
+
+
+def test_approved_hours_with_no_order_go_straight_on_an_invoice_once(steve, task, direct, chart_of_accounts):
+    from apps.accounts.models import GlJournal
+    invoice, ids, senior = direct['invoice'], direct['ids'], direct['senior']
+    waiting = run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries']
+    assert [(w['id'], w['hours'], w['project'], w['person']) for w in waiting] == [
+        (ids[0], 2.0, 'Creek work', 'Steve'), (ids[1], 3.0, 'Creek work', 'Steve'), (ids[2], 1.5, 'PTO', 'Steve')]
+    assert _why_not(steve, invoice, ids) == 'time_needs_item'
+    done = _add(steve, invoice, ids, item=senior.pk)
+    line = invoice.lines.get()
+    assert (done['hours'], done['entries'], done['lines']) == (6.5, 3, [line.pk])
+    assert (line.quantity['active'], line.totals['amount'], line.totals['cost']) == (6.5, 1137.5, 390.0)
+    assert set(TimeEntry.objects.values_list('status', 'invoice_line_id')) == {('billed', line.pk)}
+    assert run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries'] == []
+    # another invoice cannot take them; taking the line off opens them again
+    assert _why_not(steve, invoice, ids[:1]) == 'time_already_billed'
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [{'id': line.pk, '_delete': True}]})
+    assert set(TimeEntry.objects.values_list('status', 'invoice_line_id')) == {('open', None)}
+    _add(steve, invoice, ids[:2])
+    run_command(Actor(user=steve), 'journalize', 'invoice', invoice.pk, {})
+    posted = {(j.account, j.debit or 0, j.credit or 0)
+              for j in GlJournal.objects.filter(source_model='invoice', source_id=invoice.pk)}
+    assert {('5000-cost_of_goods_sold', 300.0, 0), ('2160-labor_applied', 0, 300.0)} <= posted
+    with pytest.raises(Refused):                                # journalized: it takes no more
+        _add(steve, invoice, ids[2:], item=senior.pk)
+    assert TimeEntry.objects.get(pk=ids[2]).invoice_line_id is None
+
+
+def test_hours_on_an_invoice_are_at_the_customers_price(steve, direct):
+    from apps.transactions.models import Invoice
+    Invoice.objects.filter(pk=direct['invoice'].pk).update(price_level='wholesale')
+    _add(steve, direct['invoice'], direct['ids'][:2])
+    assert direct['invoice'].lines.get().price['unit'] == 140.0
+
+
+def test_hours_an_invoice_may_not_take_are_refused_with_the_reason(steve, task, direct):
+    invoice, ids, sheet = direct['invoice'], direct['ids'], direct['sheet']
+    assert _why_not(steve, invoice, []) == 'time_entries_needed'
+    assert _why_not(steve, invoice, [987654321]) == 'time_entry_not_found'
+    on_order = save_record(Actor(user=steve), {'model_name': 'time_entry', 'order_line': task['line'].pk, 'hours': 1,
+                                               'dt_begin': _ms(MONDAY)}).obj_id
+    assert _why_not(steve, invoice, [on_order]) == 'time_on_an_order'
+    # a sheet changed after approval is open again, and its hours wait for approval
+    sheet.refresh_from_db()
+    lines = sheet.config['lines']
+    lines[0]['hours'][0] = 4
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': lines}})
+    assert _why_not(steve, invoice, ids[:1]) == 'time_not_approved'
+    assert run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries'] == []
+    lines[0]['is_billable'] = False
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': lines}})
+    _approve(steve, sheet)
+    assert _why_not(steve, invoice, ids[:1]) == 'time_not_billable'
+    assert not invoice.lines.exists()
+
+
+def test_an_order_waits_for_a_sheet_that_was_opened_again(steve, hours_order):
+    line = hours_order.lines.get()
+    sheet = _sheet(steve, [{'order_line': line.pk, 'hours': [6]}])
+    _approve(steve, sheet)
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk,
+                                    'config': {'lines': [{'order_line': line.pk, 'hours': [5]}]}})
+    with pytest.raises(Refused) as refused:
+        _invoice(steve, hours_order)
+    assert refused.value.code == 'nothing_approved'
+
+
+def test_the_stored_values_are_converted():
+    """transactions/0067, on data as it stood on 2026-12-19."""
+    import importlib
+    from apps.core.models import Action
+    from apps.products.models import Item
+    change = importlib.import_module('apps.transactions.migrations.0067_time_tracking_values')
+    pto, hvac = _item('PTO', 'time-tracking'), _item('HVAC', 'time-tracking', 130)
+    Item.objects.filter(pk=pto.pk).update(config={'service': {'skill_category': 'time_capture', 'activity': 'pto', 'billing': {'rate': 0}}})
+    Item.objects.filter(pk=hvac.pk).update(config={'service': {'skill_category': 'hvac_technician', 'activity': 'call_out', 'billing': {'rate': 130}}})
+    ann, bob = _person('Ann'), _person('Bob')
+    action = Action.objects.create(action={'en': 'Old clock'}, assigned_to=[{'id': ann.pk}, {'id': bob.pk}], config={
+        'billable': {'skill_category': 'general_labor'}, 'times': {'entries': [{'id': 'a', 'dt_in': 1}, {'id': 'b', 'who': bob.pk, 'dt_in': 2}]}})
+    Contact.objects.filter(pk=ann.pk).update(config={'ui': {'timesheet': {'items': [pto.pk]}, 'theme': {'active': 'dark'}}})
+    from django.apps import apps as live
+    for _twice in range(2):
+        change.forward(live, None)
+    pto.refresh_from_db(); hvac.refresh_from_db(); action.refresh_from_db(); ann.refresh_from_db()
+    assert pto.config['service'] == {'activity': 'pto', 'billing': {'rate': 0, 'is_billable': False}}
+    assert hvac.config['service'] == {'skill_category': 'hvac-technician', 'activity': 'call-out', 'billing': {'rate': 130, 'is_billable': True}}
+    assert action.config['billable']['skill_category'] == 'general-labor'
+    assert [s['who'] for s in action.config['times']['entries']] == [ann.pk, bob.pk]
+    assert ann.config['ui'] == {'timesheet': {'rows': [{'item_id': pto.pk}]}, 'theme': {'active': 'dark'}}
+
+
+def test_the_seed_makes_the_five_items_generally_not_billed_and_lists_the_purpose():
     from django.core.management import call_command
     from apps.core.services import select_lists
     from apps.products.models import Item
     call_command('seed_model_definitions', model='item', verbosity=0)
-    call_command('seed_time_billing_items', capture_only=True, verbosity=0)
+    call_command('seed_time_billing_items', unbilled_only=True, verbosity=0)
     assert set(Item.objects.filter(purpose='time-tracking').values_list('ida', flat=True)) == \
         {'SVC-HOLIDAY', 'SVC-PTO', 'SVC-TRAINING', 'SVC-PROMO', 'SVC-ADMIN'}
     assert select_lists.unlisted('item', {'purpose': 'time-tracking'}) == {}
+    assert {i.config['service']['billing']['is_billable'] for i in Item.objects.filter(purpose='time-tracking')} == {False}
+    assert not any('skill_category' in i.config['service'] for i in Item.objects.filter(purpose='time-tracking'))
 
 
 def test_a_time_tracking_item_never_holds_stock():

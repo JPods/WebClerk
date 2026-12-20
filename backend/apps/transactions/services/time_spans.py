@@ -182,7 +182,8 @@ class _Sheet:
         key = sheets.work_key(work['order_line'], work['project_id'], None, work['item_id'])
         line = next((l for l in self.lines if sheets.line_key(l) == key), None)
         if line is None:
-            line = {**work, 'action_id': None, 'is_billable': bool(work['order_line'] or work['item_id']),
+            items = sheets._items([work['item_id']])
+            line = {**work, 'action_id': None, 'is_billable': sheets.billable_guess(items.get(work['item_id'])),
                     'hours': [None] * sheets.DAYS, 'planned': [None] * sheets.DAYS, 'notes': [''] * sheets.DAYS}
             self.lines.append(line)
         line['hours'][day] = round((line['hours'][day] or 0) + hours, 2)
