@@ -7,6 +7,7 @@
  * and suggests the date. Warnings never stop a close ("We coach, not police"): the button reads "Close
  * anyway". A GL out of balance is an error, shown as one. Who may close is the server's answer too.
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { manageAction, refusedFrom } from '@/api/wcapi';
@@ -64,7 +65,7 @@ const money = (n: number | null | undefined) => (n == null ? '' : formatCurrency
 const CASH_COLUMNS: DbColumnDef<UnappliedRow>[] = [
   { key: 'ida', label: 'ida', render: (r) => record('cash', r.id, r.ida) },
   { key: 'dt_created', label: 'dt_created', render: (r) => formatDt(r.dt_created, 'date', 'dt_created') },
-  { key: 'method', label: 'method', render: (r) => r.method },
+  { key: 'method', label: 'method', render: (r) => <ValueLabel model="cash" field="method" value={r.method} /> },
   { key: 'amount', label: 'amount', align: 'right', render: (r) => money(r.amount) },
   { key: 'available', label: 'available', align: 'right', render: (r) => money(r.available) },
 ];
@@ -72,7 +73,7 @@ const UNPOSTED_COLUMNS: DbColumnDef<Unposted>[] = [
   { key: 'ida', label: 'ida', render: (r) => record(r.model, r.id, r.ida) },
   { key: 'party', label: 'company', render: (r) => r.party },
   { key: 'dt_created', label: 'dt_created', render: (r) => formatDt(r.dt_created, 'date', 'dt_created') },
-  { key: 'status', label: 'status', render: (r) => r.status },
+  { key: 'status', label: 'status', render: (r) => <ValueLabel model={r.model} field="status" value={r.status} /> },
   { key: 'total', label: 'total', align: 'right', render: (r) => money(r.total) },
 ];
 const refunds = (r: Refunds | undefined) => (r ? `${r.count} (${money(r.amount)})` : '');

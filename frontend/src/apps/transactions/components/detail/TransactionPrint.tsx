@@ -2,6 +2,8 @@
 import { getRecord } from '@/api/wcapi';
 import type { DetailLayout } from '@/hooks/useDetailLayout';
 import { formatDt } from '@/utils/fieldFormatters';
+import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
+import { loadModelBehaviors } from '@/hooks/useModelBehaviors';
 import { formatCurrency } from '@/utils/stringUtils';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
@@ -40,7 +42,8 @@ export async function openPrintWindow(
         conditionsText = parts[0];
       }
     }
-    const html = renderPrintHtml(data, companyInfo, documentText, modelName, layout, conditionsText, fmt);
+    const html = renderPrintHtml(data, companyInfo, documentText, modelName, layout, conditionsText, fmt,
+      await loadModelBehaviors(modelName));
     logReportPrint({ name: `${modelName} print` }, modelName, data);
     return html;
   });
@@ -56,6 +59,7 @@ export function renderPrintHtml(
   layout: DetailLayout | null | undefined,
   conditionsText: string,
   fmt: Formatting = SHIPPED_FORMATTING,
+  behaviors: Record<string, any> = {},
 ): string {
   const d = data;
   const co = companyInfo;
@@ -86,6 +90,9 @@ export function renderPrintHtml(
     }
     const val = d?.[field];
     if (val == null) return '';
+    // A select prints its label, as the form shows it (Bill, 2026-12-20, Q437).
+    const options = selectOptionsOf(behaviors[field]);
+    if (options && typeof val !== 'object') return labelOfValue(options, val);
     if (typeof val === 'number' && (field.startsWith('dt_') || field.includes('date'))) {
       return formatDt(val, 'date', field, fmt);
     }
@@ -153,7 +160,7 @@ export function renderPrintHtml(
     <div class="co-addr">${esc(co?.address?.street1)}${co?.address?.street2 ? ', ' + esc(co.address.street2) : ''}</div>
     <div class="co-addr">${esc([co?.address?.city, co?.address?.state, co?.address?.zip].filter(Boolean).join(', '))}</div>
     <div class="co-addr">${esc([co?.phone, co?.email, co?.website].filter(Boolean).join(' · '))}</div></div>
-    <div><div class="doc-type">${esc(modelName.toUpperCase())}</div><div class="doc-id">${esc(d.ida)}</div><div style="font-size:11px;color:#64748b">${esc(d.status)}</div></div></div>
+    <div><div class="doc-type">${esc(modelName.toUpperCase())}</div><div class="doc-id">${esc(d.ida)}</div><div style="font-size:11px;color:#64748b">${esc(labelOfValue(selectOptionsOf(behaviors.status), d.status))}</div></div></div>
     <div class="hdr">${headerHtml}</div>
     <table><thead><tr><th>item</th><th style="text-align:right">qty</th><th style="text-align:right;font-style:italic">remain</th><th>description</th><th style="text-align:right">${esc(priceLabel)}</th><th style="text-align:right;font-style:italic">extended</th></tr></thead>
     <tbody>${lineRows}</tbody>

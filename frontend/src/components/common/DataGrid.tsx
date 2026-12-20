@@ -20,6 +20,7 @@ import { EDIT_IN_LIST_HELP, LIST_HELP, useListGestures } from '@/hooks/useListGe
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseFragments, matchesFragments } from '@/utils/searchFragments';
 import { DbColumnsTable, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
+import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { cellAlign, cellTitle, fieldLabel, footerKind, formatCell, headerStyle, valueAt, type FooterKind } from '@/apps/common/components/panels/cellFormat';
 
 // ---------------------------------------------------------------------------
@@ -599,7 +600,7 @@ export default function DataGrid(props: DataGridProps) {
   }, [colorRules]);
 
   // --- A cell being edited: its editor. Every other cell is its column's render. ---
-  const cellType = (f: string) => ({ type: fieldBehaviors[f]?.type, format: fieldSpecs[f]?.format, precision: fieldBehaviors[f]?.precision, quantity: fieldBehaviors[f]?.quantity });
+  const cellType = (f: string) => ({ type: fieldBehaviors[f]?.type, format: fieldSpecs[f]?.format, precision: fieldBehaviors[f]?.precision, quantity: fieldBehaviors[f]?.quantity, options: selectOptionsOf(fieldBehaviors[f]) });
   const editorFor = (rid: number | null, field: string): React.ReactNode | undefined => {
     if (!(editCell?.rid === rid && editCell?.field === field)) return undefined;
     const beh = fieldBehaviors[field];
@@ -609,7 +610,8 @@ export default function DataGrid(props: DataGridProps) {
           onBlur={() => commitEdit()} onKeyDown={(e) => { if (e.key === 'Escape') cancelEdit(); if (e.key === 'Enter') commitEdit(); }}
           ref={editRef as any} autoFocus className="dg-cell-edit">
           <option value="">--</option>
-          {beh.options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {selectOptionsOf(beh)?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {editValue && !selectOptionsOf(beh)?.some((o) => o.value === editValue) && <option value={editValue}>{editValue}</option>}
         </select>
       );
     }
@@ -949,7 +951,7 @@ export default function DataGrid(props: DataGridProps) {
                         <select value={filters[f] || ''} onChange={(e) => setFiltersAndNotify((p) => ({ ...p, [f]: e.target.value }))}
                           className="dg-filter-select">
                           <option value="">All</option>
-                          {beh.options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          {selectOptionsOf(beh)?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                         </select>
                       </th>
                     );
@@ -986,7 +988,7 @@ export default function DataGrid(props: DataGridProps) {
           cellProps={cellProps}
           renderCell={(rec, col) => editorFor(numId(rec.id), col.key)}
           groupBy={groupByField ? (rec) => String(rec[groupByField] ?? '(empty)') : undefined}
-          groupLabel={(g, recs) => `${groupByField}: ${g} (${recs.length})`}
+          groupLabel={(g, recs) => `${groupByField}: ${labelOfValue(selectOptionsOf(fieldBehaviors[groupByField!]), g)} (${recs.length})`}
           collapsibleGroups
           empty={<div className="dg-empty">{Object.values(filters).some((v) => v.trim()) ? 'No records match filters.' : 'No records.'}</div>}
           scroll

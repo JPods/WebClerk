@@ -20,13 +20,28 @@ export function fieldBehaviorsOf(config: any): Record<string, any> {
   return behaviors;
 }
 
-/** The values a select field offers, from its behavior (the model's list folded in above);
+/** One entry of a list: the value stored, and the label a person reads (Bill, 2026-12-20, Q437). */
+export interface SelectOption { value: string; label: string }
+
+const optionOf = (o: any): SelectOption => {
+  const value = String(typeof o === 'object' && o !== null ? o.value : o);
+  return { value, label: (typeof o === 'object' && o?.label) || value };
+};
+
+/** The entries a select field offers, from its behavior (the model's list folded in above);
  *  undefined when the field is not a select. A layout field names no options of its own
- *  for status (readme 105: the list is the model's, not the layout's). */
-export function selectOptionsOf(behavior: any): string[] | undefined {
-  return behavior?.type === 'select' && Array.isArray(behavior.options)
-    // Always strings: a list whose values are numbers (an Action's priority, difficulty,
-    // percent_complete) crashed the form, which splits each option (found 2026-11-30).
-    ? behavior.options.map((o: any) => String(typeof o === 'object' && o !== null ? o.value : o))
-    : undefined;
+ *  for status (readme 105: the list is the model's, not the layout's). An entry with no label
+ *  shows its value. Values are always strings: some lists hold numbers (an Action's priority). */
+export function selectOptionsOf(behavior: any): SelectOption[] | undefined {
+  return behavior?.type === 'select' && Array.isArray(behavior.options) ? behavior.options.map(optionOf) : undefined;
+}
+
+/** What a stored value reads as: its entry's label. A value the list does not have shows as stored, so
+ *  nothing is hidden. Several values (a comma list, as SelectWidget keeps them) each show theirs. */
+export function labelOfValue(options: readonly unknown[] | undefined, value: unknown): string {
+  if (value == null) return '';
+  const stored = String(value);
+  const entries = (options ?? []).map(optionOf);
+  const find = (v: string) => entries.find((o) => o.value === v)?.label;
+  return find(stored) ?? stored.split(',').map((v) => find(v.trim()) ?? v.trim()).join(', ');
 }

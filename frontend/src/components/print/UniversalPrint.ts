@@ -11,6 +11,8 @@ import { formatDt } from '@/utils/fieldFormatters';
 import apiClient from '@/api/axios';
 import { manageAction, recordPath } from '@/api/wcapi';
 import { SHIPPED_FORMATTING, documentFormatting, money, number, type Formatting } from '@/utils/formatting';
+import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
+import { loadModelBehaviors } from '@/hooks/useModelBehaviors';
 import type {
   PrintLayout, PrintField,
   CompanyHeaderSection, AddressBlocksSection, MetaRowSection,
@@ -27,6 +29,9 @@ import type {
 /** The formatting of the document being rendered (generatePrintHtml sets it for its pass):
  *  the model's definition overlaid by the customer's or vendor's (utils/formatting). */
 let current: Formatting = SHIPPED_FORMATTING;
+/** The printed model's field behaviors, set the same way: a select prints its label, as the form
+ *  shows it (Bill, 2026-12-20, Q437). A line and a nested row are other models: theirs print as stored. */
+let behaviors: Record<string, any> = {};
 
 function fmtCurrency(v: unknown): string {
   if (v == null || v === '') return '';
@@ -89,8 +94,10 @@ function isMeasure(v: unknown): v is { value: unknown; unit?: string } {
   return !!v && typeof v === 'object' && 'value' in v && 'unit' in v;
 }
 
-function resolveField(data: any, field: PrintField): string {
+function resolveField(data: any, field: PrintField, lists: Record<string, any> = behaviors): string {
   const raw = resolve(data, field.field);
+  const options = selectOptionsOf(lists[field.field]);
+  if (options && typeof raw !== 'object') return labelOfValue(options, raw);
   if (isMeasure(raw)) return [formatValue(raw.value, field.format), raw.unit].filter(Boolean).join(' ');
   return formatValue(raw, field.format);
 }
@@ -195,7 +202,7 @@ function renderLineItems(section: LineItemsSection, data: any): string {
 
   const tbody = lines.map((line: any) => {
     const cells = cols.map(c => {
-      const val = resolveField(line, c);
+      const val = resolveField(line, c, {});
       return `<td${styleAttr(c)}>${esc(val)}</td>`;
     }).join('');
     return `<tr>${cells}</tr>`;
@@ -320,7 +327,7 @@ function renderDataTable(section: DataTableSection, data: any): string {
       tbody += `<tr>${cells}</tr>`;
       for (const item of (section.detail && resolve(row, section.detail.source) as any[]) || []) {
         const said = section.detail!.fields.map((f) =>
-          `<span>${f.label ? `${esc(f.label)} ` : ''}${esc(resolveField(item, f))}</span>`).join('');
+          `<span>${f.label ? `${esc(f.label)} ` : ''}${esc(resolveField(item, f, {}))}</span>`).join('');
         tbody += `<tr class="up-detail-row"><td colspan="${cols.length}"><span>${esc(section.detail!.label)}</span>${said}</td></tr>`;
       }
     }
@@ -473,8 +480,10 @@ export function generatePrintHtml(
   layout: PrintLayout,
   reportConfig?: Record<string, unknown>,
   fmt: Formatting = SHIPPED_FORMATTING,
+  modelBehaviors: Record<string, any> = {},
 ): string {
   current = fmt;
+  behaviors = modelBehaviors;
   const title = layout.title || layout.model || 'Document';
   const isList = layout.sections.some(s => s.type === 'data_table') && !isOneRecordTable(layout);
   const ida = isList ? '' : (data?.ida || data?.id || '');
@@ -484,7 +493,7 @@ export function generatePrintHtml(
     : `${title.toUpperCase()}_${ida}_${companyText(data?.company).replace(/\s+/g, '_')}`;
 
   const idLine = isList ? [`${recordCount} records`, data?.scope].filter(Boolean).join(' · ') : String(ida);
-  const docInfo = `<div class="up-doc-info"><div class="up-doc-title">${esc(title.toUpperCase())}</div><div class="up-doc-id">${esc(idLine)}</div><div style="font-size:11px;color:#64748b">${esc(data?.status || '')}</div></div>`;
+  const docInfo = `<div class="up-doc-info"><div class="up-doc-title">${esc(title.toUpperCase())}</div><div class="up-doc-id">${esc(idLine)}</div><div style="font-size:11px;color:#64748b">${esc(labelOfValue(selectOptionsOf(behaviors.status), data?.status))}</div></div>`;
 
   const renderData = { ...data, _layout: layout, _reportConfig: reportConfig || {} };
 
@@ -610,7 +619,8 @@ export async function openUniversalPrint(
     // The form hands its formatting along; a dialog with only the record resolves it here.
     const fmt = options?.formatting ?? (layout.model && !Array.isArray(data?.rows)
       ? await documentFormatting(layout.model, shown) : SHIPPED_FORMATTING);
-    const html = generatePrintHtml(shown, companyInfo, layout, options?.reportConfig, fmt);
+    const html = generatePrintHtml(shown, companyInfo, layout, options?.reportConfig, fmt,
+      layout.model ? await loadModelBehaviors(layout.model) : {});
     logReportPrint(options?.report ?? { name: layout.title || `${layout.model} print` }, layout.model,
       isAgingReport(layout) ? shown : data);
     return html;

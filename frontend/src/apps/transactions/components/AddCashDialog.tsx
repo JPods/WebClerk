@@ -13,6 +13,7 @@
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
  * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import AddRelatedDialog, { RelatedField, RelatedValues } from '@/apps/common/components/dialogs/AddRelatedDialog';
@@ -193,7 +194,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
           </div>
           {available.map((c) => (
             <div key={c.id} className="flex items-center justify-between py-1 text-sm db-text">
-              <span>{c.ida || c.id} · {c.method || 'cash'}{model === 'receipt' && c.category ? ` · ${c.category}` : ''} · {formatCurrency(Math.abs(c.available))} available</span>
+              <span>{c.ida || c.id} · {c.method ? <ValueLabel model="cash" field="method" value={c.method} /> : 'cash'}{model === 'receipt' && c.category ? <> · <ValueLabel model="cash" field="category" value={c.category} /></> : ''} · {formatCurrency(Math.abs(c.available))} available</span>
               <button onClick={() => applyExisting(c)} className="px-2 py-0.5 text-xs rounded"
                       style={{ background: 'var(--db-btn-primary)', color: 'var(--db-btn-primary-text)' }}>
                 Apply

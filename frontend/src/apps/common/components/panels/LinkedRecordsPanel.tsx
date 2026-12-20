@@ -26,6 +26,8 @@
  *   6. Hamburger for column order/visibility
  *   7. Collapsed by default
  */
+import ValueLabel from '@/components/common/ValueLabel';
+import { fieldBehaviorsOf } from '@/utils/fieldBehaviorsOf';
 import { windowChannel } from '@/utils/windowChannel';
 import { showsCommunication } from '@/utils/communicationFields';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -181,7 +183,7 @@ export const RecordSearchInline: React.FC<{
                 {r.name || r.attention || r.display_name || r.subject || r.title || r.description || ""}
               </span>
               {r.status && (
-                <span style={{ fontSize: 10, color: 'var(--db-text-muted)' }}>{r.status}</span>
+                <span style={{ fontSize: 10, color: 'var(--db-text-muted)' }}><ValueLabel model={linkedModel} field="status" value={r.status} /></span>
               )}
             </button>
           ))}
@@ -248,7 +250,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
         const setting = res?.results?.[0] ?? res?.records?.[0];
         const panelSpecs = setting?.config?.layout?.panel;
         if (Array.isArray(panelSpecs) && panelSpecs.length > 0) {
-          setSettingPanelCols(buildColumnsFromSpecs(panelSpecs) as DbColumnDef<Rec>[]);
+          setSettingPanelCols(buildColumnsFromSpecs(panelSpecs, fieldBehaviorsOf(setting.config)) as DbColumnDef<Rec>[]);
         }
       } catch { /* no setting */ }
       setSettingLoaded(true);

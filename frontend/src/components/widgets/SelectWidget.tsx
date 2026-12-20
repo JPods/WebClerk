@@ -1,10 +1,12 @@
 import React from "react";
 import type { WidgetProps } from "./types";
+import { labelOfValue } from "@/utils/fieldBehaviorsOf";
 
 const s = "w-full px-1.5 py-0.5 text-[inherit] border border-gray-300 rounded bg-white dark:bg-gray-800 dark:border-gray-600 dark:text-white disabled:opacity-60";
 
 /** One select for every form. Options come from the model's selectlists (one source). A blank
  *  row clears. Cmd/Ctrl+click toggles a value into a comma list. allowCustom adds a typed value.
+ *  A value the list does not have is shown as stored, never as blank.
  *  An object value (assigned_to: {"en": "Bill"}) is compared and returned as its JSON. */
 export const SelectWidget: React.FC<WidgetProps> = ({
   name, value, onChange, disabled, options = [], allowCustom, className, mode,
@@ -19,8 +21,7 @@ export const SelectWidget: React.FC<WidgetProps> = ({
   };
 
   if (mode === "print") {
-    const match = options.find(o => String(o.value) === currentVal);
-    return <span className="text-[inherit]">{match?.label || currentVal || "—"}</span>;
+    return <span className="text-[inherit]">{labelOfValue(options, currentVal) || "—"}</span>;
   }
   const cls = className || s;
 
@@ -32,7 +33,7 @@ export const SelectWidget: React.FC<WidgetProps> = ({
           onChange={e => { if (e.target.value !== "__custom__") emit(e.target.value); }}
           disabled={disabled}>
           <option value="">--</option>
-          {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {options.map(o => <option key={o.value} value={o.value}>{o.label || o.value}</option>)}
           {!inList && currentVal && <option value="__custom__">{currentVal}</option>}
           <option value="__custom__">other...</option>
         </select>
@@ -68,8 +69,9 @@ export const SelectWidget: React.FC<WidgetProps> = ({
       <option value="">--</option>
       {options.map(o => {
         const picked = selectedValues.length > 1 && selectedValues.includes(String(o.value));
-        return <option key={o.value} value={o.value} style={picked ? { fontWeight: "bold" } : undefined}>{picked ? "✓ " : ""}{o.label}</option>;
+        return <option key={o.value} value={o.value} style={picked ? { fontWeight: "bold" } : undefined}>{picked ? "✓ " : ""}{o.label || o.value}</option>;
       })}
+      {!inList && currentVal && <option value={currentVal}>{labelOfValue(options, currentVal)}</option>}
     </select>
   );
 };

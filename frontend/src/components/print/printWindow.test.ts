@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const post = vi.fn();
 vi.mock('@/api/axios', () => ({ default: { post: (...a: any[]) => post(...a) } }));
-vi.mock('@/api/wcapi', () => ({ manageAction: vi.fn(async () => ({})), recordPath: () => '/x/' }));
+vi.mock('@/api/wcapi', () => ({ getRecords: async () => ({ results: [] }), manageAction: vi.fn(async () => ({})), recordPath: () => '/x/' }));
 import { SHIPPED_FORMATTING } from '@/utils/formatting';
 import { openUniversalPrint } from './UniversalPrint';
 

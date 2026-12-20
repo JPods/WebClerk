@@ -4,6 +4,7 @@
  * The backend's inject_role_filters ensures each role only receives their own data.
  * This component renders a dashboard tailored to the user's portal role.
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useEffect, useState } from 'react';
 import { useAppSelector } from '../../store/hooks';
 import { getRecords } from '../../api/wcapi';
@@ -179,7 +180,7 @@ const VendorDashboard: React.FC = () => {
         records={purchases.slice(0, 10)}
         columns={[
           { key: 'ida', label: 'PO #' },
-          { key: 'status', label: 'status', render: r => <span style={{ color: statusColor(r.status) }}>{r.status}</span> },
+          { key: 'status', label: 'status', render: r => <span style={{ color: statusColor(r.status) }}><ValueLabel model="purchase" field="status" value={r.status} /></span> },
           { key: 'total', label: 'total', num: true, render: r => fmt(r.totals?.total) },
           { key: 'dt_created', label: 'date', render: r => r.dt_created ? new Date(r.dt_created).toLocaleDateString() : '' },
         ]}
@@ -231,7 +232,7 @@ const RepDashboard: React.FC = () => {
         records={orders.slice(0, 10)}
         columns={[
           { key: 'ida', label: 'Order #' },
-          { key: 'status', label: 'status', render: r => <span style={{ color: statusColor(r.status) }}>{r.status}</span> },
+          { key: 'status', label: 'status', render: r => <span style={{ color: statusColor(r.status) }}><ValueLabel model="order" field="status" value={r.status} /></span> },
           { key: 'total', label: 'total', num: true, render: r => fmt(r.totals?.total) },
           { key: 'dt_created', label: 'date', render: r => r.dt_created ? new Date(r.dt_created).toLocaleDateString() : '' },
         ]}

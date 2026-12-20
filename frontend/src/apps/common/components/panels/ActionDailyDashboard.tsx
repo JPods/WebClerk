@@ -13,6 +13,7 @@
  *
  * All styling via --db-* CSS variables.
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { getRecords } from '@/api/wcapi';
 import { getModelDetailPath } from './getModelDetailPath';
@@ -170,7 +171,7 @@ const CARD_COLUMNS: DbColumnDef<any>[] = [
   { key: 'ida', label: 'ida', width: 90, render: (r) => <strong>{r.ida || `#${r.id}`}</strong> },
   { key: 'name', label: 'name', render: (r) => r.company || r.name || '' },
   { key: 'total', label: 'total', align: 'right', width: 90, render: (r) => (r.totals?.total != null ? formatCurrency(r.totals.total) : '') },
-  { key: 'status', label: 'status', width: 80, render: (r) => r.status || '' },
+  { key: 'status', label: 'status', width: 80, render: (r) => <ValueLabel model={r.model} field="status" value={r.status} /> },
 ];
 
 const STATUS_COLOR: Record<string, string> = {
@@ -270,7 +271,7 @@ const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({
       ) },
     { key: 'action', label: 'Action', render: (a) => formatCell(a.action, 'action') },
     { key: 'status', label: 'Status', width: 100, render: (a) => (
-        <span style={{ fontWeight: 600, textTransform: 'uppercase', color: STATUS_COLOR[a.status as string] ?? 'var(--db-text-dim)' }}>{a.status}</span>
+        <span style={{ fontWeight: 600, textTransform: 'uppercase', color: STATUS_COLOR[a.status as string] ?? 'var(--db-text-dim)' }}><ValueLabel model="action" field="status" value={a.status} /></span>
       ) },
     { key: 'links', label: 'Links', render: (a) => {
         const links = Object.entries(a.refs?.links || {})

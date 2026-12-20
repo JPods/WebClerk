@@ -8,6 +8,7 @@
  *
  * Dismisses on click-outside, Escape, or scroll (same pattern as ItemImagePopup).
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { FaExternalLinkAlt } from 'react-icons/fa';
@@ -227,11 +228,11 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
                 {item.name || '—'}
               </div>
               <Row label="sku" value={item.sku} />
-              <Row label="kind" value={item.kind} />
+              <Row label="kind" value={<ValueLabel model="item" field="kind" value={item.kind} />} />
               <Row label="uom" value={item.uom} />
               <Row label="vendor" value={item.vendor} />
               <Row label="manufacturer" value={item.manufacturer} />
-              <Row label="status" value={item.status} />
+              <Row label="status" value={<ValueLabel model="item" field="status" value={item.status} />} />
               {item.description && (
                 <div style={{
                   marginTop: 6, padding: '4px 0', fontSize: 11,
@@ -300,7 +301,7 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
 // Row helper
 // ---------------------------------------------------------------------------
 
-const Row: React.FC<{ label: string; value?: string | number | null; mono?: boolean }> = ({ label, value, mono }) => (
+const Row: React.FC<{ label: string; value?: React.ReactNode; mono?: boolean }> = ({ label, value, mono }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1px 0' }}>
     <span style={{ color: 'var(--wc-text-muted, #6c757d)' }}>{label}</span>
     <span style={{ fontFamily: mono ? 'monospace' : 'inherit', fontWeight: mono ? 500 : 400, textAlign: 'right' }}>

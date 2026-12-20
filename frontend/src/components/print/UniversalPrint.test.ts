@@ -89,6 +89,13 @@ describe('every print form we ship prints with content', () => {
       for (const said of ['96.70', 'check', '6060', 'payer street', '5613']) expect(html).toContain(said);
     }
   });
+  it('a select prints its label, and a value its list does not have as stored', async () => {
+    const lists = { status: { type: 'select', options: [{ value: 'open', label: 'Open for work' }] },
+      method: { type: 'select', options: [{ value: 'check', label: 'Paper check' }] } };
+    const form: any = { model: 'cash', sections: [{ type: 'company_header' }, { type: 'detail_fields', fields: [{ field: 'method', label: 'method' }] }] };
+    expect(generatePrintHtml(doc({ method: 'check' }), us, form, undefined, undefined, lists)).toMatch(/Open for work[^]*Paper check/);
+    expect(generatePrintHtml(doc({ method: 'barter' }), us, form, undefined, undefined, lists)).toContain('barter');
+  });
   it('a weight prints its value and unit; a signature block with only a label is a line to sign', () => {
     const form: any = { model: 'order', sections: [
       { type: 'line_items', columns: [{ field: 'physical.weight', label: 'Weight', format: 'number' }] },

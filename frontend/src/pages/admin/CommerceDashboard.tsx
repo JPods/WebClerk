@@ -13,6 +13,7 @@
  *   POST /wcapi/_manage/ { action: "get_velocity_report", params: {...} }
  *   POST /wcapi/_manage/ { action: "get_accounting_dashboard", params: {...} }
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import { useCallback, useEffect, useState } from 'react';
 import { getUI, setUI } from '@/utils/contactUI';
 import { Link } from 'react-router-dom';
@@ -447,7 +448,7 @@ function PurchasingTab({ data, filters, themeKey }: { data: any; filters: Filter
             <thead><tr><th>IDA</th><th>Days Open</th><th>Status</th></tr></thead>
             <tbody>
               {data.stale_pos.map((po: any) => (
-                <tr key={po.po_id}><td>{po.ida}</td><td>{po.days_open}</td><td>{po.status}</td></tr>
+                <tr key={po.po_id}><td>{po.ida}</td><td>{po.days_open}</td><td><ValueLabel model="purchase" field="status" value={po.status} /></td></tr>
               ))}
             </tbody>
           </table>

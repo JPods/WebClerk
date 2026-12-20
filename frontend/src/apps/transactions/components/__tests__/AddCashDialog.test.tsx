@@ -111,7 +111,7 @@ describe("A vendor's payment already made (Bill, 2026-12-20, Q417, Q422)", () =>
     render(<AddCashDialog isOpen onClose={() => {}} model="receipt" id={2} balance={60} vendorId={5} />);
     expect(await screen.findByText('Or use a payment already made')).toBeTruthy();
     expect(screen.getByText(/\$100\.00 available/)).toBeTruthy();
-    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ vendor_id: 5, available__lt: 0 }));
+    expect(vi.mocked(getRecords)).toHaveBeenCalledWith('cash', expect.objectContaining({ vendor_id: 5, available__lt: 0 }));
     fireEvent.click(screen.getByText('Apply'));
     await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('receipt', 2, { cash_id: 12, amount: 60 }));
   });

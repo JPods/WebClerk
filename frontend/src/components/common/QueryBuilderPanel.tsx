@@ -7,6 +7,7 @@
  *
  * Emits Django ORM-compatible filter params via onExecute callback.
  */
+import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import React, { useState, useEffect, useCallback } from 'react';
 import { OPERATORS_BY_TYPE, type FilterOperator } from '@/constants/filterOperators';
 import { useDispatch } from 'react-redux';
@@ -338,6 +339,7 @@ const QueryBuilderPanel: React.FC<QueryBuilderPanelProps> = ({
       {rules.map((rule, i) => {
         const activeType = rule.valueType || (rule.field ? getFieldType(rule.field, fieldBehaviors) as ValueType : 'text');
         const ops = rule.field ? getOperatorsForType(activeType) : [];
+        const listed = rule.field && activeType === getFieldType(rule.field, fieldBehaviors) ? selectOptionsOf(fieldBehaviors[rule.field]) : undefined;
         const needsValue = rule.operatorKey !== 'empty' && rule.operatorKey !== 'notempty';
 
         return (
@@ -406,6 +408,16 @@ const QueryBuilderPanel: React.FC<QueryBuilderPanelProps> = ({
                 >
                   <option value="true">True</option>
                   <option value="false">False</option>
+                </select>
+              ) : listed ? (
+                <select
+                  className="db-query-value"
+                  value={rule.value}
+                  onChange={(e) => updateRule(i, { value: e.target.value })}
+                >
+                  <option value="">Value...</option>
+                  {listed.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {rule.value && !listed.some((o) => o.value === rule.value) && <option value={rule.value}>{rule.value}</option>}
                 </select>
               ) : activeType === 'date' ? (
                 <input

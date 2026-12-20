@@ -5,6 +5,7 @@
  * Walks up via parent_id/parent_model, down via flow.children.
  * Current document highlighted. Clickable nodes open in WindowManager.
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import { useEffect, useState, useCallback } from 'react';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { getRecord } from '@/api/wcapi';
@@ -199,7 +200,7 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
               {label} {display}
               {node.status && (
                 <span className={`ml-1 text-[9px] opacity-70`}>
-                  ({node.status})
+                  (<ValueLabel model={node.model} field="status" value={node.status} />)
                 </span>
               )}
             </button>

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const get = vi.fn();
 const manageAction = vi.fn().mockResolvedValue({});
 vi.mock('@/api/axios', () => ({ default: { get: (...a: any[]) => get(...a) } }));
-vi.mock('@/api/wcapi', () => ({ manageAction: (...a: any[]) => manageAction(...a), recordPath: vi.fn() }));
+vi.mock('@/api/wcapi', () => ({ getRecords: async () => ({ results: [] }), manageAction: (...a: any[]) => manageAction(...a), recordPath: vi.fn() }));
 import { generatePrintHtml, openUniversalPrint, withStatement } from './UniversalPrint';
 import { SHIPPED_FORMATTING } from '@/utils/formatting';
 import reply from './__fixtures__/customerStatement.json';

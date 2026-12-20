@@ -18,6 +18,7 @@ import type { PrintLayout, PrintLayoutSection, PrintField } from './printLayoutT
 import { generatePrintHtml } from './UniversalPrint';
 import { generateFormSvg, downloadSvg } from './SvgFormGenerator';
 import type { ReportRecord } from '../common/ReportsDialog';
+import { useModelBehaviors } from '@/hooks/useModelBehaviors';
 import { getModelNames } from '@/api/wcapi';
 import './PrintLayoutDesigner.css';
 
@@ -396,20 +397,21 @@ const PrintLayoutDesigner: React.FC<PrintLayoutDesignerProps> = ({
   }), [model, title, paper, linesPage1, linesFollowing, maxDescLines, showPageNumbers, showDomain, textFormat, sections]);
 
   // --- Debounced preview ---
+  const behaviors = useModelBehaviors(model);
   useEffect(() => {
     if (previewTimer.current) clearTimeout(previewTimer.current);
     previewTimer.current = setTimeout(() => {
       try {
         const layout = buildLayout();
         const data = sampleData || { ida: 'SAMPLE-001', status: 'draft', company: 'Sample Co.' };
-        const html = generatePrintHtml(data, companyInfo, layout);
+        const html = generatePrintHtml(data, companyInfo, layout, undefined, undefined, behaviors);
         setPreviewHtml(html);
       } catch (e) {
         console.error('[PrintLayoutDesigner] Preview failed:', e);
       }
     }, 300);
     return () => { if (previewTimer.current) clearTimeout(previewTimer.current); };
-  }, [sections, title, paper, model, sampleData, companyInfo, buildLayout]);
+  }, [sections, title, paper, model, sampleData, companyInfo, buildLayout, behaviors]);
 
   // --- Save ---
   const handleSave = useCallback(async () => {

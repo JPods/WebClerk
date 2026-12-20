@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const post = vi.fn();
 vi.mock('@/api/axios', () => ({ default: { post: (...a: any[]) => post(...a) } }));
-vi.mock('@/api/wcapi', () => ({ manageAction: vi.fn(), recordPath: (m: string, id: number) => `/wcapi/${m}/${id}/` }));
+vi.mock('@/api/wcapi', () => ({ getRecords: async () => ({ results: [] }), manageAction: vi.fn(), recordPath: (m: string, id: number) => `/wcapi/${m}/${id}/` }));
 import { generatePrintHtml, withPacked } from './UniversalPrint';
 import packedReply from './__fixtures__/orderPacked.json';
 

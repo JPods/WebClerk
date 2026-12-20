@@ -22,7 +22,7 @@
  * Field configs can come from: Report config.fields (data-driven, preferred),
  * hardcoded FIELD_REGISTRIES (legacy), or auto-inferred from record data.
  */
-import { fieldBehaviorsOf, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
+import { fieldBehaviorsOf, labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { getRecord, saveRecord } from "../../api/wcapi";
 import { getWidget, WIDGETS } from "../widgets";
@@ -355,7 +355,7 @@ function DynamicDetail({
                 const listed = selectOptionsOf(behaviors[baseName]);   // the definition's list, the one source
                 if (listed) {
                   cfg.type = 'select';
-                  cfg.options = listed.map((opt: any) => ({ value: opt, label: String(opt) }));
+                  cfg.options = listed;
                 } else if (behaviors[baseName]?.type === 'lookup' && behaviors[baseName]?.model) {
                   // A link to another record is found by search (the action's project).
                   cfg.type = 'lookup';
@@ -865,8 +865,7 @@ function DynamicDetail({
 
               // Select fields: colored label left, select control right
               if (isSelect) {
-                const currentOpt = selectOptions.find((o: any) => String(o.value) === String(values[fieldName]));
-                const displayText = currentOpt?.label || values[fieldName] || '—';
+                const displayText = labelOfValue(selectOptions, values[fieldName]) || '—';
                 return (
                   <div key={fieldName}>
                     <div className="font-mono text-[0.85em] mb-0.5 font-semibold" style={labelSty}>{label}</div>

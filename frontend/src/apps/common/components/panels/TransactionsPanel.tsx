@@ -14,6 +14,7 @@
  *
  * @see readmes/tab-navigation.md — Tier 2 Org Tabs
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FaFilter,
@@ -154,8 +155,8 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
   const tables = useMemo(() => SUB_TABLES[orgType] ?? [], [orgType]);
 
   // Column definitions for transaction rows
-  const txnColumns = useMemo<DbColumnDef<TransactionRecord>[]>(
-    () => [
+  const txnColumns = useMemo<(model: string) => DbColumnDef<TransactionRecord>[]>(
+    () => (model) => [
       {
         key: "ida",
         label: "ida",
@@ -176,7 +177,7 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
         render: (r) =>
           r.status ? (
             <span className="px-1.5 py-0.5 rounded" style={{ background: 'var(--db-surface-alt)', color: 'var(--db-text)' }}>
-              {r.status}
+              <ValueLabel model={model} field="status" value={r.status} />
             </span>
           ) : (
             "\u2014"
@@ -340,7 +341,7 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
                     <div className="border rounded-md overflow-hidden" style={{ borderColor: 'var(--db-border)' }}>
                       <DbColumns<TransactionRecord>
                         storageKey={`panel:transactions:${t.model}`}
-                        columns={txnColumns}
+                        columns={txnColumns(t.model)}
                         data={records}
                         rowKey={(r) => r.id}
                         onRowAction={(r) => handleRowClick(t.model, r)}

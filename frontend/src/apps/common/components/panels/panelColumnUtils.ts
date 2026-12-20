@@ -7,6 +7,7 @@
  *
  * Cells format through cellFormat, as in every list.
  */
+import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import React from 'react';
 import type { DbColumnDef } from './DbColumns';
 import { cellAlign, fieldLabel, formatCell, valueAt } from './cellFormat';
@@ -63,7 +64,7 @@ const SKIP_FIELDS = new Set([
 
 type Rec = Record<string, unknown>;
 
-export function buildColumnsFromSpecs(specs: DbFieldSpec[]): DbColumnDef<Rec>[] {
+export function buildColumnsFromSpecs(specs: DbFieldSpec[], behaviors: Record<string, any> = {}): DbColumnDef<Rec>[] {
   return specs
     .filter((s) => s.visible !== false)
     .map((s) => {
@@ -76,7 +77,7 @@ export function buildColumnsFromSpecs(specs: DbFieldSpec[]): DbColumnDef<Rec>[] 
         // An image column: the field supplies the identity, the format the picture.
         render: image
           ? (r: Rec) => { const v = valueAt(r, s.field); return v == null || v === '' ? null : thumbnail(String(v)); }
-          : (r: Rec) => formatCell(valueAt(r, s.field), s.field, { format: s.format }),
+          : (r: Rec) => formatCell(valueAt(r, s.field), s.field, { format: s.format, options: selectOptionsOf(behaviors[s.field]) }),
       } satisfies DbColumnDef<Rec>;
     });
 }

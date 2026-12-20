@@ -5,6 +5,8 @@
  * Print templates come from Report records (target_model + output_type='print').
  * Report.config.layout holds a PrintLayout JSON that UniversalPrint renders.
  */
+import { useModelBehaviors } from '@/hooks/useModelBehaviors';
+import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { useFormatting } from '@/context/FormattingContext';
 import React, { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
@@ -76,6 +78,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
 }) => {
   const dispatch = useDispatch();
   const formatting = useFormatting();
+  const behaviors = useModelBehaviors(modelName);
   const isEditing = modeProp ? modeProp !== 'view' : (isEditingProp ?? false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   // Holding ⌘ (Ctrl on Windows) turns Cancel into Delete (Bill, 2026-12-11: "My expectation
@@ -237,7 +240,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
           style={data.status === 'open' || data.status === 'active'
             ? { background: 'color-mix(in srgb, var(--db-accent) 15%, transparent)', color: 'var(--db-accent)' }
             : { background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' }
-          }>{data.status}</span>
+          }>{labelOfValue(selectOptionsOf(behaviors.status), data.status)}</span>
       )}
       {/* Totals follow the edit: currentData carries the server's totals_preview while editing. */}
       {(currentData || data)?.totals?.total != null && (

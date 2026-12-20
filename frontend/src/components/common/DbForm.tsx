@@ -12,6 +12,8 @@
  * registered with the host), the flight simulator and a window. A workflow that converts
  * this document opens what it made, with the lines for review, here — every host, one path.
  */
+import { useModelBehaviors } from '@/hooks/useModelBehaviors';
+import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { FormattingProvider } from '@/context/FormattingContext';
 import { resolveFormatting } from '@/utils/formatting';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -134,6 +136,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     draft, onRegisterDraft, onRegisterActions, onEditStateChange, onAfterSave: afterSave,
   });
   const { data, currentData, isEditing } = form;
+  const modelBehaviors = useModelBehaviors(modelName);
   const custSearch = useCustomerSearch(form.setField, partyOf(modelName));
 
   // ── An org's primary contact ──
@@ -310,7 +313,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
       <div className="flex items-center gap-2 px-4 py-1 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shrink-0 no-print">
         <span className="text-sm font-bold text-slate-900 dark:text-white capitalize">{modelName}</span>
         <span className="text-sm font-mono text-slate-600 dark:text-slate-400">{data.ida || `#${data.id}`}</span>
-        {data.status && badge('slate', data.status)}
+        {data.status && badge('slate', labelOfValue(selectOptionsOf(modelBehaviors.status), data.status), data.status)}
         {form.isPendMode && badge('amber', 'journalized — changes pend')}
         {isEditing && form.previewError && badge('amber', `totals not computed — ${form.previewError}`, form.previewError)}
         {form.editTier === 'closed' && badge('red', 'closed')}

@@ -1,5 +1,6 @@
 /* LastChecked: 2026-09-09 | WhereUsed: DbForm | WhoCreated: Claude */
 import React, { useState, useRef } from 'react';
+import { labelOfValue, type SelectOption } from '@/utils/fieldBehaviorsOf';
 import { formatDt, formatField, type FieldType } from '@/utils/fieldFormatters';
 import { WIDGETS } from '@/components/widgets';
 import { useFormatting } from '@/context/FormattingContext';
@@ -197,7 +198,7 @@ export interface FieldRowProps {
   label: string;
   data: any;
   isEditing: boolean;
-  options?: string[];
+  options?: SelectOption[];   // a select's entries (selectOptionsOf): the label is shown, the value stored
   fieldType?: string;  // select | action | search | readonly | editable
   /** A lookup field: the model searched and which field of the found record is stored. */
   lookup?: { model: string; valueField?: 'id' | 'ida'; display?: string; pick?: 'list' | 'search' };
@@ -293,6 +294,7 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, opti
   const widgetType = isRoster ? 'contact-select' : fieldType || (isDate ? 'timestamp' : undefined);
   const fmtType = detectFormatType(field, label);
   const displayVal = val == null ? '—'
+    : options && typeof val !== 'object' ? labelOfValue(options, val) || '—'
     : isDate ? formatDate(val, fmt)
     : fmtType ? formatField(val, fmtType, field) || '—'
     : typeof val === 'object' ? (val as any)?.name || (val as any)?.display_name || (val as any)?.ida || _firstScalar(val)
@@ -486,11 +488,6 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, opti
       /* The registry's widget for the type; a dt_ with no declared type is a plan date (DtWidget) */
       (widgetType && WIDGETS[widgetType] ? (() => {
         const Widget = WIDGETS[widgetType];
-        // Convert string[] options to WidgetOption[] for SelectWidget
-        const widgetOptions = options?.map((o: string) => {
-          const [v, lbl] = o.split('|');
-          return { value: v, label: lbl || v };
-        });
         // For readonly widgets, pass formatted display value (dates, phones, etc.)
         const widgetValue = widgetType === 'readonly' ? displayVal : val;
         return (
@@ -501,7 +498,7 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, opti
               onChange={(v: unknown) => onChange(field, v)}
               disabled={!isEditing || isLocked}
               record={data}
-              options={widgetOptions}
+              options={options}
               model={lookup?.model}
               valueField={lookup?.valueField}
               displayField={lookup?.display}
@@ -519,7 +516,7 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, opti
           data-source={pathDisplay}
         >
           <option value="">—</option>
-          {options.map(o => <option key={o} value={o}>{o.split('|')[0]}</option>)}
+          {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : isEditing && !isLocked ? (
         <input

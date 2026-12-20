@@ -6,6 +6,7 @@
  * A list shows what the server sent (Bill: the screen shows what the server calculates) — this
  * only formats it.
  */
+import { labelOfValue } from '@/utils/fieldBehaviorsOf';
 import { SHIPPED_FORMATTING, type Formatting } from '@/utils/formatting';
 import type React from 'react';
 import { formatDt, formatEmail, formatPhone, formatZip, formatAddress } from '@/utils/fieldFormatters';
@@ -20,6 +21,8 @@ export interface CellType {
   precision?: number;
   /** A count of something: precision is the fewest decimals shown, and its own are never hidden. */
   quantity?: boolean;
+  /** A select field's entries: the cell shows the value's label (Bill, 2026-12-20, Q437). */
+  options?: readonly unknown[];
 }
 
 /** A field's display type when nothing says it: its name. */
@@ -80,6 +83,7 @@ export function formatCell(value: unknown, field: string, t: CellType = {}, fmt:
   // A record's action links: the next action, from the summaries the server keeps in refs.
   if (field === NEXT_ACTION_PATH) return nextActionText(firstEntry(value), fmt);
   if (value == null || value === '') return '';
+  if (t.options && typeof value !== 'object') return labelOfValue(t.options, value);
   // A column saved as currency is money however the behavior typed it (cash.available was a
   // 'number' and 115.50 showed as 116). Bill, 2026-11-03: money entered or applied shows .00.
   const type = t.format === 'currency' ? 'currency' : (t.type || t.format || guessType(field));

@@ -1,5 +1,7 @@
 /* LastChecked: 2026-08-14 | WhereUsed: DataBrowser route | WhoCreated: Bill+Claude */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { getUI, setUI } from '@/utils/contactUI';
 import { useAppSelector } from '../../store/hooks';
 import type { DraftGetter } from '../../hooks/useFormDraft';
@@ -765,7 +767,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 }
 
                 const ids = Array.from(db.selectedRowIds);
-                if (!confirm(`Set ${field} = "${newValue}" on ${ids.length} selected records?`)) return;
+                if (!confirm(`Set ${field} = "${labelOfValue(selectOptionsOf(db.fieldBehaviors[field]), newValue)}" on ${ids.length} selected records?`)) return;
                 const { saveRecord: sr } = await import('@/api/wcapi');
                 let updated = 0;
                 for (const rid of ids) {
@@ -780,7 +782,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 .filter(([, beh]) => beh.type === 'select' && beh.options?.length)
                 .map(([field, beh]) => (
                   <optgroup key={field} label={field}>
-                    {beh.options.map((o: any) => (
+                    {selectOptionsOf(beh)?.map((o) => (
                       <option key={o.value} value={`${field}:${o.value}`}>{o.label}</option>
                     ))}
                   </optgroup>
@@ -1461,7 +1463,7 @@ function ReassignProjectDialog({
                       {r.ida || `#${r.id}`}
                     </span>
                     <span className="truncate" style={{ flex: 1 }}>{r.name || r.intent || ''}</span>
-                    <span style={{ fontSize: 10, color: 'var(--db-text-muted)' }}>{r.status}</span>
+                    <span style={{ fontSize: 10, color: 'var(--db-text-muted)' }}><ValueLabel model="project" field="status" value={r.status} /></span>
                   </button>
                 ))}
               </div>

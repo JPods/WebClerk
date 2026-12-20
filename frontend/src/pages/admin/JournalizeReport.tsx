@@ -15,6 +15,7 @@
  * its own "post unallocated" tick, never ticked by default, sent for that row only. A row that
  * posts no GL entry (a zero cash, a workorder whose work carried no value) is ready and noted.
  */
+import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { manageAction } from '@/api/wcapi';
@@ -194,7 +195,7 @@ const JournalizeReport: React.FC = () => {
                       : <input type="checkbox" checked={ticked.has(r.id)} onChange={() => toggle(r.id)} />}
                   </td>
                   <td style={td}><RecordLink model={model} id={r.id} label={r.ida || String(r.id)} /></td>
-                  <td style={td}>{r.status}</td>
+                  <td style={td}><ValueLabel model={model} field="status" value={r.status} /></td>
                   <td style={td}>{r.party}</td>
                   <td style={{ ...td, textAlign: 'right' }}>{r.total == null ? '' : formatCurrency(r.total)}</td>
                   <td style={td}>{formatDt(r.dt_created, 'date', 'dt_created')}</td>

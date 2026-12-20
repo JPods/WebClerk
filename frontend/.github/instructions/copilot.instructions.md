@@ -270,7 +270,7 @@ The server's `wc:model` Setting is the source of truth. The frontend keeps no co
 
 | What | Where in the Setting | Read by | Edited in |
 |------|----------------------|---------|-----------|
-| Select lists | `config.selectlists.<field>` | `src/utils/fieldBehaviorsOf.ts`, `src/hooks/useModelBehaviors.ts` | `src/pages/admin/SelectListEditor.tsx` |
+| Select lists (the label is shown, the value stored: `labelOfValue`, `ValueLabel`) | `config.selectlists.<field>` | `src/utils/fieldBehaviorsOf.ts`, `src/hooks/useModelBehaviors.ts` | `src/pages/admin/SelectListEditor.tsx` |
 | Defaults | `config.defaults` | the server, on create | `src/pages/admin/DefaultsConsole.tsx` |
 | Number and date formats | `config.defaults.formatting` | `src/utils/formatting.ts`, `src/utils/fieldFormatters.ts` | `src/pages/admin/DefaultsConsole.tsx` |
 
