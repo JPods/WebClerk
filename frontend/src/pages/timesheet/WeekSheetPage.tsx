@@ -22,6 +22,7 @@ import { useAppSelector } from "@/store/hooks";
 import { getUI, setUI } from "@/utils/contactUI";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import ActionTimePanel from "./ActionTimePanel";
+import WaitingToBill from "./WaitingToBill";
 import {
   addDays, billedCells, cellFor, fromDay, isEmptyRow, linesOf, rowKey, showHours, toDay, toggleKept, totals, typedInto,
   weekDays, weekQuery, weekStart, withBillable, withNote, withRow, withStanding, withoutRow,
@@ -200,7 +201,7 @@ const WeekSheetPage: React.FC = () => {
   const billable = (row: SheetLine) => row.is_billable ?? (timeItems.find((i) => i.id === row.item_id)?.billable ?? true);
 
   const commit = (row: number, index: number, cell: Cell, typed: string) => {
-    setDraft((d) => { const { [`${row}|${index}`]: _gone, ...rest } = d; return rest; });
+    setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== `${row}|${index}`)));
     const locked = billed.has(`${rowKey(lines[row])}|${index}`);
     if (!typedInto(lines, row, index, cell, typed, locked)) return;
     changeRow(lines[row], (all, at) => typedInto(all, at, index, cellFor(all[at], index, days[index], today), typed, locked));
@@ -426,6 +427,7 @@ const WeekSheetPage: React.FC = () => {
 
         <ActionTimePanel sheet={sheet} stamp={sheet} onChanged={load} onWeek={setMonday} onStart={startWeek}
           rows={lines.map((row) => { const name = rowName(row); return { work: row, label: name.label, sub: name.sub }; })} />
+        <WaitingToBill stamp={sheet} />
       </div>
     </div>
   );
