@@ -17,7 +17,8 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { getRecords, getRecord, saveRecord, createRecord, getFormLibrary, checkoutForm, submitFormToLibrary, restoreFormFromLibrary } from '@/api/wcapi';
 import type { FormLibraryEntry } from '@/api/wcapi';
-import { isAgingReport, openUniversalPrint } from '@/components/print/UniversalPrint';
+import type { PrintedList } from '@/pages/admin/printedList';
+import { openUniversalPrint } from '@/components/print/UniversalPrint';
 import { fetchPrintLayout } from '@/hooks/usePrintLayout'; // fallback for reports without config.form
 import PrintLayoutDesigner from '@/components/print/PrintLayoutDesigner';
 import type { PrintLayout } from '@/components/print/printLayoutTypes';
@@ -48,7 +49,7 @@ interface Props {
   context: 'list' | 'detail';
   /** Selected record ID for detail-context reports */
   selectedId: number | null;
-  /** Current list records (for list-context reports) */
+  /** The records on screen: a sample for the layout designer */
   listRecords?: any[];
   theme: {
     bg: string; surface: string; surfaceAlt: string;
@@ -62,10 +63,8 @@ interface Props {
   /** Called when user double-clicks a report row — executes the report.
    *  Returns true when the page ran it; any other report runs here. */
   onExecuteReport?: (report: ReportRecord) => boolean;
-  /** How many records the list holds; listRecords is the page of them on screen. */
-  listTotal?: number;
-  /** The list is every record: not searched, filtered or cut to a subset. One row clicked picks no list. */
-  listWhole?: boolean;
+  /** Reads what a list report prints: every record the list covers, not the page in listRecords. */
+  readList?: () => Promise<PrintedList>;
   /** Company info for print headers/footers */
   companyInfo?: any;
   /** Whether user has edit authority on reports (default true) */
@@ -121,7 +120,7 @@ function categoryColor(cat?: string): string {
 // ---------------------------------------------------------------------------
 
 const ReportsDialog: React.FC<Props> = ({
-  open, model, context, selectedId, listRecords, listTotal, listWhole,
+  open, model, context, selectedId, listRecords, readList,
   fontSize, onClose,
   onExecuteReport,
   companyInfo,
@@ -301,15 +300,8 @@ const ReportsDialog: React.FC<Props> = ({
         const printOpts = { reportConfig: report.config || {}, report: { id: report.id, name: report.name } };
 
         if (has('data_table') && !has('address_blocks')) {       // a list: one row a record
-          if (listWhole && isAgingReport(layout)) {                // the server ages every customer, not this page
-            await openUniversalPrint({ whole: true }, companyInfo, layout, printOpts);
-            return;
-          }
-          if (!listRecords?.length) { say(`${report.name}: the list has no records to print`, 'info'); return; }
-          await openUniversalPrint({ rows: listRecords }, companyInfo, layout, printOpts);
-          if (listTotal && listTotal > listRecords.length) {
-            say(`${report.name} printed the ${listRecords.length} records on this page, of ${listTotal}`, 'info');
-          }
+          if (!readList) { say(`${report.name} prints a list: run it from one`, 'info'); return; }
+          await openUniversalPrint(readList, companyInfo, layout, printOpts);
         } else if (selectedId) {                                 // one record's document
           const recordRes = await getRecord(model, selectedId);
           await openUniversalPrint((recordRes as any)?.record || recordRes, companyInfo, layout, printOpts);
@@ -349,7 +341,7 @@ const ReportsDialog: React.FC<Props> = ({
     }
     window.open(url, '_blank');
     onClose();
-  }, [onExecuteReport, model, selectedId, listRecords, listTotal, listWhole, companyInfo, dispatch, onClose]);
+  }, [onExecuteReport, model, selectedId, readList, companyInfo, dispatch, onClose]);
 
   // ---- Keyboard: Escape, Enter, Arrow keys ----
   useEffect(() => {

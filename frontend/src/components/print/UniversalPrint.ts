@@ -483,7 +483,7 @@ export function generatePrintHtml(
     ? `${title.toUpperCase()}_${recordCount}_records`
     : `${title.toUpperCase()}_${ida}_${companyText(data?.company).replace(/\s+/g, '_')}`;
 
-  const idLine = isList ? `${recordCount} records` : String(ida);
+  const idLine = isList ? [`${recordCount} records`, data?.scope].filter(Boolean).join(' · ') : String(ida);
   const docInfo = `<div class="up-doc-info"><div class="up-doc-title">${esc(title.toUpperCase())}</div><div class="up-doc-id">${esc(idLine)}</div><div style="font-size:11px;color:#64748b">${esc(data?.status || '')}</div></div>`;
 
   const renderData = { ...data, _layout: layout, _reportConfig: reportConfig || {} };
@@ -561,15 +561,16 @@ export const isAgingReport = (layout: PrintLayout): boolean =>
 
 /** The Aging Report's rows: the aged receivables report's own customers, each with the payments it has
  *  not applied (Bill, 2026-12-20: "a flag to apply the payment or correct the payment data"). `whole`
- *  asks for everyone, with the payments that name no customer; otherwise only the customers handed in. */
+ *  asks for everyone, with the payments that name no customer, less the ids in `omit`; otherwise only the
+ *  customers handed in. */
 export async function withAging(data: any, layout: PrintLayout): Promise<any> {
   if (!isAgingReport(layout)) return data;
   const res = await apiClient.get('/wcapi/reports/aged_receivables/');
   const { customers, as_of_date } = res.data.data;
-  const picked = new Set((data?.rows ?? [data]).map((r: any) => Number(r?.id)));
-  const rows = customers.filter((c: any) => data?.whole || (c.id !== null && picked.has(c.id)))
+  const ids = new Set(data.whole ? data.omit : (data.rows ?? [data]).map((r: any) => Number(r?.id)));
+  const rows = customers.filter((c: any) => (data.whole ? !ids.has(c.id) : ids.has(c.id)))
     .map((c: any) => ({ ...c, payments: c.lines.filter((l: any) => l.credits !== 0) }));
-  return { rows, as_of_date };
+  return { rows, as_of_date, scope: data.scope };
 }
 
 /** Opens a print window and writes what `build` makes into it. A build that fails is written there
@@ -591,14 +592,16 @@ export async function intoPrintWindow(features: string, build: () => Promise<str
   if (autoprint) setTimeout(() => w.print(), 300);
 }
 
+/** `asked` is the data, or a function that reads it: a window opened after a long read is blocked. */
 export async function openUniversalPrint(
-  data: any,
+  asked: any,
   companyInfo: any,
   layout: PrintLayout,
   options?: { autoprint?: boolean; reportConfig?: Record<string, unknown>; formatting?: Formatting;
               report?: { id?: number; name?: string } },
 ): Promise<void> {
   await intoPrintWindow('width=850,height=1000', async () => {
+    const data = typeof asked === 'function' ? await asked() : asked;
     // A slip with no quantities, or a statement with no invoices, would look like there were none.
     const shown = await withAging(await withStatement(await withPacked(data, layout), layout), layout);
     // The form hands its formatting along; a dialog with only the record resolves it here.

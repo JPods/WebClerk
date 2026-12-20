@@ -68,10 +68,18 @@ describe('the Aging Report shows unapplied payments (Bill, 2026-12-20)', () => {
     expect(cells(doc.querySelector('tfoot tr'))[8]).toBe('$30.00');
   });
 
+  it('with customers omitted prints all the others and the payments of no customer, and its heading says so', async () => {
+    const doc = await page({ whole: true, omit: [9], scope: '1 omitted' });
+    expect(rowOf(doc, 'Acme Inc')).toBeUndefined();
+    expect(cells(rowOf(doc, '(no customer)'))[8]).toBe('-$17.00');
+    expect(cells(doc.querySelector('tfoot tr'))[8]).toBe('-$7.00');
+    expect(doc.querySelector('.up-doc-id')?.textContent).toBe('3 records · 1 omitted');
+  });
+
   it('is logged for the customers it printed', async () => {
     const w = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, print: vi.fn() };
     vi.stubGlobal('window', Object.assign(window, { open: () => w }));
-    await openUniversalPrint({ whole: true }, {}, config.form, { formatting: SHIPPED_FORMATTING, autoprint: false });
+    await openUniversalPrint(async () => ({ whole: true }), {}, config.form, { formatting: SHIPPED_FORMATTING, autoprint: false });
     expect(manageAction).toHaveBeenCalledWith('log_report_print', expect.objectContaining({ ids: [9, 12, 14], count: 4 }));
   });
 

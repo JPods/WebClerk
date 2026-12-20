@@ -5,7 +5,7 @@ import { useAppSelector } from '../../store/hooks';
 import type { DraftGetter } from '../../hooks/useFormDraft';
 import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
-import { printedList } from './printedList';
+import { pickedOne, readPrintedList } from './printedList';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
 import JsonEnvelopePanel from '../../components/common/JsonEnvelopePanel';
@@ -259,6 +259,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [showReassignDialog, setShowReassignDialog] = useState(false);
   const [mdTemplateContent, setMdTemplateContent] = useState('');
   const [mdTemplateName, setMdTemplateName] = useState('');
+  const [mdTemplateRows, setMdTemplateRows] = useState<any[]>([]);
   const modelInputRef = useRef<HTMLInputElement>(null);
   const modelSelectRef = useRef<HTMLSelectElement>(null);
 
@@ -560,8 +561,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     if (v) db.loadView(v);
   }, [db.savedViews, db.loadView]);
 
-  const printed = printedList(db);
-
   /** A report that acts on this list rather than printing it. */
   const runListAction = async (report: ReportRecord) => {
     const config = report.config as any || {};
@@ -599,6 +598,14 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       setShowReportsDialog(null);
       setMdTemplateContent(config.template || config.template_content || `# ${report.name}\n\n`);
       setMdTemplateName(report.name || '');
+      if (showReportsDialog === 'list') {
+        try {
+          setMdTemplateRows((await readPrintedList(db)).rows);
+        } catch (e: any) {
+          dispatch(showToast({ message: `${report.name} did not open: ${e?.response?.data?.message || e?.message || e}`, type: 'error' }));
+          return;
+        }
+      }
       setShowMarkdownTemplate(showReportsDialog);
     }
   };
@@ -1230,13 +1237,12 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         open={showReportsDialog !== null}
         model={db.selectedModel}
         context={showReportsDialog || 'list'}
-        selectedId={showReportsDialog === 'detail' ? db.selectedId : printed.oneId}
+        selectedId={showReportsDialog === 'detail' ? db.selectedId : pickedOne(db)}
         theme={t}
         fontSize={baseFontSize}
         onClose={() => setShowReportsDialog(null)}
-        listRecords={printed.rows}
-        listTotal={printed.total}
-        listWhole={!printed.isCut && !db.searchTerm.trim() && !db.columnsFiltered && !extraFilters}
+        listRecords={db.displayRecords}
+        readList={() => readPrintedList(db)}
         companyInfo={companyInfo}
         onExecuteReport={(report) => {
           const config = report.config as any || {};
@@ -1270,7 +1276,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 {mdTemplateName || 'Markdown Template'}
                 <span className="db-md-subtitle" style={{ fontSize: baseFontSize - 1 }}>
                   {showMarkdownTemplate === 'list'
-                    ? `${printed.rows.length} records`
+                    ? `${mdTemplateRows.length} records`
                     : db.selectedId ? `Record #${db.selectedId}` : ''}
                 </span>
               </span>
@@ -1283,7 +1289,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 record={showMarkdownTemplate === 'detail' && db.selectedId
                   ? db.records?.find((r: any) => numId(r) === db.selectedId)
                   : undefined}
-                listData={showMarkdownTemplate === 'list' ? printed.rows : undefined}
+                listData={showMarkdownTemplate === 'list' ? mdTemplateRows : undefined}
                 modelName={db.selectedModel}
                 fieldPaths={db.allFields.map((f): FieldPath => ({ path: f, label: f }))}
                 templateName={mdTemplateName}

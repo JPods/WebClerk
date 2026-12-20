@@ -285,6 +285,29 @@ export const errMsg = (e: unknown, fb: string): string => {
 
 export const PAGE_SIZE = 50;
 
+export interface ListQuery { model: string; isView: boolean; params: Record<string, unknown> }
+
+/** The most rows the server gives at once. */
+const READ_SIZE = 1000;
+
+/** Every record a list's query matches, not the page of them on screen. A short read is an error: a
+ *  report must not leave records out unsaid. */
+export async function allListed({ model, isView, params }: ListQuery): Promise<any[]> {
+  const found = new Map<unknown, any>();
+  let total = 0;
+  for (let offset = 0; offset === 0 || offset < total; offset += READ_SIZE) {
+    const part = { ...params, limit: READ_SIZE, offset };
+    const reply = await (isView
+      ? getViewRows(Object.fromEntries(Object.entries(part).map(([k, v]) => [k, String(v)])))
+      : getRecords(model, part)) as { results?: any[]; total?: number };
+    const rows = reply?.results ?? [];
+    total = reply?.total ?? rows.length;
+    rows.forEach((r) => found.set(r.id ?? found.size, r));
+  }
+  if (found.size !== total) throw new Error(`read ${found.size} of the list's ${total} records; try again`);
+  return [...found.values()];
+}
+
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
@@ -378,6 +401,8 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [recordsError, setRecordsError] = useState<string | null>(null);
   const [totalRecords, setTotalRecords] = useState(0);
+  /** What the rows on screen were asked for, without the page: a report asks it again for every page. */
+  const listQueryRef = useRef<ListQuery | null>(null);
   const [page, setPage] = useState(0);
   // The list's column filters, with the model they were typed for: another model's list ignores them.
   const [columnFilters, setColumnFilters] = useState<{ model: string; params: Record<string, string> } | null>(null);
@@ -677,6 +702,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
 
         if (columnFilters?.model === selectedModel) Object.assign(params, columnFilters.params);
 
+        listQueryRef.current = { model: selectedModel, isView, params };
         const payload = await getViewRows(params);
         if (modelChangeRef.current !== fetchId) { dbLog('fetchRecords:stale (model changed)'); return; }
 
@@ -715,6 +741,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         }
         if (columnFilters?.model === selectedModel) Object.assign(params, columnFilters.params);
 
+        listQueryRef.current = { model: selectedModel, isView, params };
         const list = await getRecords(selectedModel, params) as { results?: unknown; total?: number };
         if (modelChangeRef.current !== fetchId) { dbLog('fetchRecords:stale (model changed)'); return; }
 
@@ -1314,7 +1341,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     handleSelectModel,
     // Records
     records, setRecords, recordsLoading, recordsError, totalRecords, setTotalRecords, page, setPage, totalPages,
-    displayRecords, fetchRecords, filterColumns, columnsFiltered,
+    displayRecords, listQuery: listQueryRef, fetchRecords, filterColumns, columnsFiltered,
     // Search
     searchTerm, setSearchTerm,
     // Sort
