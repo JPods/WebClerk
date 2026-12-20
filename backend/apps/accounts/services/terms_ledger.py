@@ -674,8 +674,11 @@ def cash_date(cash) -> Optional[datetime]:
 def cash_account_of(cash, invoice=None) -> Optional[tuple]:
     """Whose account a cash's ledger row is on: (source, org_id, contact_id), or None when it is on
     nobody's. Cash paid out against a payable — a prepayment, or a receipt's payment — is the
-    payee's credit (AP). Any other cash is the customer's (AR). Cash paid out for an expense is owed
-    by nobody and to nobody, so it has no row (Bill, 2026-12-20, Q417; it read as money owed to us).
+    payee's credit (AP), whatever customer it names. Any other cash is the customer's (AR): its own,
+    else its invoice's. Cash received that names only a vendor, a refund, is that vendor's, and AR too:
+    journalize_cash credits accounts_receivable for all cash received. Cash received that names no one
+    is AR with org_id None. Cash paid out for an expense is owed by nobody and to nobody, so it has no
+    row (Bill, 2026-12-20, Q417; it read as money owed to us).
     Cash that holds no money — empty, declined, a card not yet charged — credits no one."""
     from .journalize import settles_payable
     if not cash.holds_money:
@@ -685,17 +688,20 @@ def cash_account_of(cash, invoice=None) -> Optional[tuple]:
             contact_id = None if cash.vendor_id else cash.contact_id
             return ('AP', cash.vendor_id, contact_id) if cash.vendor_id or contact_id else None
     org_id = cash.customer_id or getattr(invoice, 'customer_id', None)
-    return None if cash.amount and cash.amount < 0 and not org_id else ('AR', org_id, None)
+    if cash.amount and cash.amount < 0:
+        return ('AR', org_id, None) if org_id else None
+    return 'AR', org_id or cash.vendor_id, None
 
 
 def customers_cash(org_id) -> list:
-    """The cash on a customer's account: received from them, and paid out to them (a refund). Its
-    ledger rows, the customer's unapplied total and their summary all read this one answer."""
+    """The cash on an org's receivables account: received from them, and paid out to them (a refund).
+    The filter only narrows the search; cash_account_of decides. Its ledger rows, the customer's
+    unapplied total and their summary all read this one answer."""
     from django.apps import apps as dj_apps
     from django.db.models import Q
     Cash = dj_apps.get_model('transactions', 'Cash')
-    named = (Cash.objects.filter(Q(customer_id=org_id) | Q(customer_id__isnull=True, invoice__customer_id=org_id))
-             .select_related('invoice').order_by('pk'))
+    named = (Cash.objects.filter(Q(customer_id=org_id) | Q(customer_id__isnull=True, invoice__customer_id=org_id)
+                                 | Q(vendor_id=org_id)).select_related('invoice').order_by('pk'))
     return [cash for cash in named if cash_account_of(cash, cash.invoice) == ('AR', org_id, None)]
 
 

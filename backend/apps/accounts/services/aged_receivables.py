@@ -51,16 +51,18 @@ def unapplied_payments(customer_ids: Optional[list] = None) -> list:
     """Each payment with money still available, shaped as a ledger row: one received is negative, for it
     lowers what is owed; one we paid the customer is positive, for it raises it.
 
-    A payment is its own customer's, else its invoice's. One that names neither has org_id None: money we
-    hold and cannot say whose, to be corrected (Bill, 2026-12-20). Money paid out to no customer, or to a
-    vendor, is no receivable.
+    Whose it is, and whether it is a receivable at all, is cash_account_of's answer, as for its ledger
+    row. One that names no one has org_id None: money we hold and cannot say whose, to be corrected
+    (Bill, 2026-12-20).
     """
+    from apps.accounts.services.terms_ledger import cash_account_of
     Cash = dj_apps.get_model('transactions', 'Cash')
     rows = []
     for cash in Cash.objects.exclude(available=0).select_related('invoice').order_by('pk'):
-        org_id = cash.customer_id or (cash.invoice.customer_id if cash.invoice_id else None)
-        if not cash.holds_money or (org_id is None and (cash.vendor_id or cash.available < 0)):
+        account = cash_account_of(cash, cash.invoice)
+        if account is None or account[0] != 'AR':
             continue
+        org_id = account[1]
         if customer_ids and org_id not in customer_ids:
             continue
         rows.append({'org_id': org_id, 'model_name': 'cash', 'parent_id': cash.pk, 'dt_due': None,
