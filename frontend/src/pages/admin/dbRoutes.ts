@@ -30,6 +30,7 @@ export const APP_DETAIL_COMPONENTS: Record<string, React.LazyExoticComponent<Rea
   action: React.lazy(() => import('@/components/common/DbForm')),
   touch: React.lazy(() => import('@/components/common/DbForm')),
   report: React.lazy(() => import('@/apps/core/models/report/pages/ReportDisplay')),
+  alice_observation: React.lazy(() => import('@/components/common/DbForm')),
   // Orgs
   customer: React.lazy(() => import('@/components/common/DbForm')),
   vendor: React.lazy(() => import('@/components/common/DbForm')),
