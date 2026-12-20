@@ -3,8 +3,9 @@
  * ApplyCash — Full cash application workflow.
  *
  * Two-pane layout:
- *   Left:  Unapplied cash (balance > 0). Click one to select.
- *   Right: Open invoices for that cash's customer. Per-invoice apply amount.
+ *   Left:  Unapplied cash: received, or paid out to a customer. Click one to select.
+ *   Right: Open invoices for that cash's customer; for cash paid out, their credit memos, whose
+ *          amounts are negative (Bill, 2026-12-20). Per-invoice apply amount.
  *
  * Workflow: Select cash -> see invoices -> enter amounts (or Auto Apply) ->
  *           review summary -> Submit -> backend creates a Pending application record
@@ -120,8 +121,8 @@ const ApplyCash: React.FC = () => {
           ? (result.items as CashRecord[])
           : [];
 
-      // Money in (and its adjustments: a discount, a write-off) with some left to apply
-      const unapplied = records.filter((p) => p.type === 'cash-in' && p.available > 0.005);
+      // Money in (and its adjustments: a discount, a write-off), or out to a customer, with some left
+      const unapplied = records.filter((p) => p.type === 'cash-in' ? p.available > 0.005 : !!p.customer && p.available < -0.005);
       setCashEntries(unapplied);
       // Opened from a cash record (?cash=<id>): that cash, selected
       const asked = Number(askedCash.current);
@@ -170,7 +171,7 @@ const ApplyCash: React.FC = () => {
       }
       setLoadingInvoices(true);
       try {
-        const inv = await getUnpaidInvoices(String(orgId));
+        const inv = await getUnpaidInvoices(String(orgId), cash.available < 0);
         setInvoices(inv);
       } finally {
         setLoadingInvoices(false);
@@ -196,7 +197,7 @@ const ApplyCash: React.FC = () => {
   const setApplyAmount = useCallback((invoiceId: number, amount: number) => {
     setApplications((prev) => {
       const next = new Map(prev);
-      if (amount <= 0) {
+      if (!amount) {
         next.delete(invoiceId);
       } else {
         next.set(invoiceId, amount);
@@ -218,6 +219,9 @@ const ApplyCash: React.FC = () => {
     : 0;
 
   const remaining = cashAvailable - totalApplied;
+  /** Cash paid out clears credit memos: every amount is negative. */
+  const sign = cashAvailable < 0 ? -1 : 1;
+  const overApplied = remaining * sign < -0.005;
 
   /* ---------------------------------------------------------------- */
   /*  Auto Apply — FIFO oldest first                                   */
@@ -232,21 +236,21 @@ const ApplyCash: React.FC = () => {
         new Date(b.dt || b.dt_created || 0).getTime(),
     );
 
-    let budget = cashAvailable;
+    let budget = cashAvailable * sign;
     const next = new Map<number, number>();
 
     for (const inv of sorted) {
       if (budget <= 0.005) break;
-      const balance = getInvoiceBalance(inv);
+      const balance = getInvoiceBalance(inv) * sign;
       const toApply = Math.min(budget, balance);
       if (toApply > 0.005) {
-        next.set(inv.id, parseFloat(toApply.toFixed(2)));
+        next.set(inv.id, parseFloat((toApply * sign).toFixed(2)));
         budget -= toApply;
       }
     }
 
     setApplications(next);
-  }, [selectedCash, invoices, cashAvailable, getInvoiceBalance]);
+  }, [selectedCash, invoices, cashAvailable, sign, getInvoiceBalance]);
 
   const handleClearAmounts = useCallback(() => {
     setApplications(new Map());
@@ -260,7 +264,7 @@ const ApplyCash: React.FC = () => {
     if (!selectedCash || applications.size === 0) return;
 
     // Validate total does not exceed available
-    if (totalApplied > cashAvailable + 0.005) {
+    if (overApplied) {
       dispatch(
         showToast({
           message: `Applied total (${formatCurrency(totalApplied)}) exceeds available (${formatCurrency(cashAvailable)})`,
@@ -277,7 +281,7 @@ const ApplyCash: React.FC = () => {
     try {
       // Apply each invoice sequentially (backend locks rows)
       for (const [invoiceId, amount] of applications.entries()) {
-        if (amount <= 0) continue;
+        if (!amount) continue;
         const result = await applyCashToInvoice(invoiceId, selectedCash.id, amount);
         if (result.success) {
           successCount++;
@@ -314,6 +318,7 @@ const ApplyCash: React.FC = () => {
     selectedCash,
     applications,
     totalApplied,
+    overApplied,
     cashAvailable,
     applyCashToInvoice,
     dispatch,
@@ -361,13 +366,13 @@ const ApplyCash: React.FC = () => {
         const balance = getInvoiceBalance(inv);
         const current = applications.get(inv.id) ?? 0;
         return (
-          <input data-wc="apply-cash-amount" type="number" step="0.01" min="0" max={balance}
-            value={current > 0 ? current : ''} placeholder="0.00" className="db-input font-mono"
+          <input data-wc="apply-cash-amount" type="number" step="0.01" min={Math.min(0, balance)} max={Math.max(0, balance)}
+            value={current || ''} placeholder="0.00" className="db-input font-mono"
             style={{ width: 84, textAlign: 'right' }} onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               const val = parseFloat(e.target.value);
-              // Capped at the invoice's balance
-              setApplyAmount(inv.id, isNaN(val) || val <= 0 ? 0 : parseFloat(Math.min(val, balance).toFixed(2)));
+              // Capped at the invoice's balance, and in its sign however it was typed
+              setApplyAmount(inv.id, isNaN(val) ? 0 : parseFloat((sign * Math.min(Math.abs(val), Math.abs(balance))).toFixed(2)));
             }} />
         );
       } },
@@ -399,7 +404,7 @@ const ApplyCash: React.FC = () => {
             <span className="text-slate-500 dark:text-slate-400">Remaining:</span>{' '}
             <span
               className={`font-mono font-medium ${
-                remaining < -0.005
+                overApplied
                   ? 'text-red-600 dark:text-red-400'
                   : 'text-slate-900 dark:text-white'
               }`}
@@ -535,7 +540,7 @@ const ApplyCash: React.FC = () => {
                       disabled={
                         submitting ||
                         applications.size === 0 ||
-                        remaining < -0.005
+                        overApplied
                       }
                       className="px-3 py-1.5 text-xs font-medium text-white bg-green-600 hover:bg-green-700 disabled:bg-slate-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1"
                     >
@@ -567,7 +572,7 @@ const ApplyCash: React.FC = () => {
                       data={invoices}
                       rowKey={(inv) => inv.id}
                       compact
-                      rowClassName={(inv) => ((applications.get(inv.id) ?? 0) > 0 ? 'dg-row--up' : undefined)}
+                      rowClassName={(inv) => (applications.get(inv.id) ? 'dg-row--up' : undefined)}
                       footer={
                         <tr className="dg-tfoot-row">
                           <td />

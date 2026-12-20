@@ -10,6 +10,8 @@ Rules
   balance. What it does not cover stays open.
 - ``cash`` (``{"cash_id": n, "amount": x}``): that payment's stated amount to this invoice. The one
   rule a receipt has: a vendor's prepayment used on its bill (Bill, 2026-12-20, Q417).
+Both carry the document's sign: a credit memo (a negative invoice) is cleared by cash paid out, so its
+amounts are negative (Bill, 2026-12-20).
 
 Every application goes through ``apply_cash_to_invoice`` — the one checked path (the cash row
 lock, the customer match, the journal's available). received is never written here; it is
@@ -59,23 +61,26 @@ def _rule_oldest(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
         raise Refused(400, 'customer_required',
                       f'Invoice {invoice.pk} names no customer, so it has no balance to draw on.')
     from django.db import transaction
+    from apps.accounts.services.terms_ledger import cash_account_of
     from apps.transactions.services.cash.cash_pending import _queued_net, refresh_cash_available
     remaining = _balance(invoice)
+    sign = -1 if remaining < 0 else 1           # a credit memo takes cash paid out
     applied = []
-    ids = list(Cash.objects.filter(customer_id=invoice.customer_id, available__gt=0)
+    ids = list(Cash.objects.filter(customer_id=invoice.customer_id, **{f"available__{'lt' if sign < 0 else 'gt'}": 0})
                .values_list('pk', flat=True))
     # Locked in pk order (one order for every caller), then used oldest first.
     funds = list(Cash.objects.select_for_update().filter(pk__in=ids).order_by('pk'))
     funds.sort(key=lambda c: (c.dt_created or 0, c.pk))
     reason = ctx.data.get('reason') or 'apply_balance: oldest first'
     for cash in funds:
-        if remaining <= 0:
+        if remaining * sign <= 0:
             break
-        if not cash.holds_money:
-            continue
+        if cash_account_of(cash, cash.invoice) != ('AR', invoice.customer_id, None):
+            continue                            # no money, an expense, or a vendor's payment
         # What the journal says it has now, less what is already queued (not the pre-read number).
-        take = min(refresh_cash_available(cash, before_use=True) - _queued_net(cash), remaining)
-        if take <= 0:
+        take = sign * min(sign * (refresh_cash_available(cash, before_use=True) - _queued_net(cash)),
+                          sign * remaining)
+        if take * sign <= 0:
             continue
         try:
             with transaction.atomic():          # a refused application undoes only itself;
@@ -95,11 +100,11 @@ def _rule_cash(ctx, doc, acted_by) -> List[Dict[str, Any]]:
     amount = _d(ctx.data.get('amount'))
     if not cash_id:
         raise Refused(400, 'cash_id_required', 'Name the payment: {"cash_id": n, "amount": x}.')
-    if amount <= 0:
-        raise Refused(400, 'amount_required', 'Say how much of the payment to apply: "amount" > 0.')
+    if not amount:
+        raise Refused(400, 'amount_required', 'Say how much of the payment to apply: "amount".')
     _may_use_cash(ctx.actor, int(cash_id))
     balance = _balance(doc)
-    if amount > balance:
+    if abs(amount) > abs(balance) and (amount > 0 or balance < 0):      # the rest is the cash door's check
         raise Refused(400, 'amount_exceeds_balance',
                       f'{name} {doc.pk} has {balance} open; {amount} was asked. Nothing was '
                       f'applied.', {'balance': float(balance), 'amount': float(amount)})

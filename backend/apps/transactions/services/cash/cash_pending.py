@@ -484,6 +484,8 @@ def apply_cash_to_invoice(
     amount = _d(amount)
 
     _check_application(cash, invoice, amount)
+    from apps.accounts.services.cash_out_moves import check_move
+    check_move(cash, invoice, amount)           # cash out posted elsewhere moves to receivables with it
 
     # A Cash whose method is an adjustment (a write-off, a discount, FX) settles the invoice
     # against a loss or gain account, not as money received (Bill, 2026-09-26: the $5 write-off
@@ -576,9 +578,16 @@ def apply_cash_pending(pending) -> bool:
             pending.dt_processed = int(timezone.now().timestamp() * 1000)
             pending.save(update_fields=['changes', 'dt_processed', 'dt_modified', 'version'])
 
+            from apps.accounts.services.cash_out_moves import move_for_application
+            move_for_application(pending, cash, invoice)
+
             record_application_event(invoice, pending, changes, cash)
             refresh_invoice_cash(invoice)
-            available = refresh_cash_available(cash)
+            available = refresh_cash_available(cash)        # and, saved, its own customer's figures
+            from apps.accounts.services.journalize import customer_of
+            if invoice.customer_id and invoice.customer_id != customer_of(cash):
+                from apps.accounts.services.ledger_balance import update_org_balances
+                update_org_balances(invoice.customer)       # the cash names nobody, or another
             note_application(pending, 'reversed' if changes.get('reverses') else 'applied',
                              cash, invoice)
 

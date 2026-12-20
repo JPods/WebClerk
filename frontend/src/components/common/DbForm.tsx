@@ -351,8 +351,9 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onWorkflowComplete={onWorkflowComplete}
           onWorkflowSaveFirst={isEditing && form.hasChanges ? () => form.save({ keepEditing: true }) : undefined}
           onWorkflowRefresh={form.fetchData}
-          // Money in with some left: apply it across the customer's open invoices (one check, many)
-          onApplyCash={modelName === 'cash' && data?.type === 'cash-in' && Number(data?.available) > 0
+          // Money with some left: apply it across the customer's open invoices (one check, many), or
+          // cash paid out to them across their credit memos
+          onApplyCash={modelName === 'cash' && (data?.type === 'cash-in' ? Number(data?.available) > 0 : data?.customer && Number(data?.available) < 0)
             ? () => windowManager.ensureWindow(`/transactions/apply-cash?cash=${data.id}`, 'Apply Cash') : undefined}
         />
       )}

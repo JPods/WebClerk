@@ -678,13 +678,17 @@ def cash_account_of(cash, invoice=None) -> Optional[tuple]:
     else its invoice's. Cash received that names only a vendor, a refund, is that vendor's, and AR too:
     journalize_cash credits accounts_receivable for all cash received. Cash received that names no one
     is AR with org_id None. Cash paid out for an expense is owed by nobody and to nobody, so it has no
-    row (Bill, 2026-12-20, Q417; it read as money owed to us).
+    row (Bill, 2026-12-20, Q417; it read as money owed to us), also when it names a customer: the ledger
+    says what the GL says (journalize.cash_out_side).
     Cash that holds no money — empty, declined, a card not yet charged — credits no one."""
-    from .journalize import settles_payable
+    from .journalize import cash_out_side
     if not cash.holds_money:
         return None
     if cash.amount and cash.amount < 0:
-        if settles_payable(cash):
+        side = cash_out_side(cash)
+        if side == 'expense':
+            return None
+        if side == 'payable':
             contact_id = None if cash.vendor_id else cash.contact_id
             return ('AP', cash.vendor_id, contact_id) if cash.vendor_id or contact_id else None
     org_id = cash.customer_id or getattr(invoice, 'customer_id', None)

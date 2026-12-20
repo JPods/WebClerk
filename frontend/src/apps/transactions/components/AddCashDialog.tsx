@@ -7,7 +7,8 @@
  * what is left — a company record against a loss account, never refused (Bill). On an invoice,
  * the customer's available cash is listed and applied through apply_balance; on a receipt, the
  * vendor's payments with money left are: prepayments, and ones already posted as an expense
- * (Bill, 2026-12-20, Q417 and Q422).
+ * (Bill, 2026-12-20, Q417 and Q422). On a credit memo (a negative balance) the money goes out: the
+ * customer's cash paid out is listed, and every amount is negative (Bill, 2026-12-20).
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
  * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
@@ -62,7 +63,8 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   const [available, setAvailable] = useState<any[]>([]);
   // A write-off settles a receivable (AR); the AP side has no write-off yet (Fable: a receipt's
   // would post a disbursement that never happened).
-  const canWriteOff = model === 'invoice';
+  const canWriteOff = model === 'invoice' && balance >= 0;
+  const isCredit = model === 'invoice' && balance < 0;
   // Reps do not take card payments at this time (Bill, 2026-09-26).
   const role = useAppSelector((state) => state.auth.user?.role);
   const isRep = role === 'rep';
@@ -75,17 +77,17 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   const loadAvailable = useCallback(async () => {
     // Only cash with money left, asked of the server (Fable: 50 then a client filter could miss them).
     // Cash paid out is stored negative, so what is left of a payment is too.
-    const ask = model === 'invoice' && customerId ? { customer_id: customerId, available__gt: 0 }
+    const ask = model === 'invoice' && customerId ? { customer_id: customerId, ...(isCredit ? { available__lt: 0 } : { available__gt: 0 }) }
       : model === 'receipt' && vendorId ? { vendor_id: vendorId, available__lt: 0 } : null;
     if (!ask) { setAvailable([]); return; }
     const res = await getRecords('cash', { ...ask, limit: 50 });
     setAvailable((res?.results || []).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
-  }, [model, customerId, vendorId]);
+  }, [model, customerId, vendorId, isCredit]);
 
   useEffect(() => { if (isOpen) loadAvailable(); }, [isOpen, loadAvailable]);
 
   const fields: RelatedField[] = [
-    { name: 'amount', label: model === 'receipt' ? 'Amount paid' : 'Amount received', kind: 'number', required: true },
+    { name: 'amount', label: model === 'receipt' ? 'Amount paid' : isCredit ? 'Amount refunded (negative)' : 'Amount received', kind: 'number', required: true },
     { name: 'method', label: 'Method', kind: 'select', options: canWriteOff ? [...METHODS, ...ADJUSTMENTS] : METHODS },
     { name: 'date', label: 'Date', kind: 'date' },
     { name: 'reference', label: 'Reference / check #', kind: 'text', placeholder: 'Check #, trans ID…' },
@@ -125,7 +127,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   };
 
   const applyExisting = async (cash: any) => {
-    const amount = Math.min(Math.abs(Number(cash.available)) || 0, balance);
+    const amount = (isCredit ? -1 : 1) * Math.min(Math.abs(Number(cash.available)) || 0, Math.abs(balance));
     try {
       await applyBalance(model as 'invoice' | 'receipt', id, { cash_id: cash.id, amount });
       dispatch(showToast({ message: `${formatCurrency(amount)} applied from cash ${cash.ida || cash.id}`, type: 'success' }));
@@ -139,10 +141,10 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   return (
     <AddRelatedDialog
       isOpen={isOpen}
-      title={model === 'order' ? 'Add a deposit' : model === 'receipt' ? 'Pay this bill' : 'Add cash'}
+      title={model === 'order' ? 'Add a deposit' : model === 'receipt' ? 'Pay this bill' : isCredit ? 'Refund this credit memo' : 'Add cash'}
       subtitle={<>{partyName ? `${partyName} · ` : ''}{formatCurrency(balance)} open</>}
       fields={fields}
-      initial={{ amount: balance > 0 ? String(balance) : '', method: 'check', date: today() }}
+      initial={{ amount: balance > 0 || isCredit ? String(balance) : '', method: 'check', date: today() }}
       saveLabel={model === 'order' ? 'Record deposit' : 'Add and apply'}
       onSave={save}
       onClose={onClose}
@@ -176,7 +178,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
       {available.length > 0 && (
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider db-text-muted mb-1">
-            {model === 'receipt' ? 'Or use a payment already made' : 'Or apply cash already received'}
+            {model === 'receipt' || isCredit ? 'Or use a payment already made' : 'Or apply cash already received'}
           </div>
           {available.map((c) => (
             <div key={c.id} className="flex items-center justify-between py-1 text-sm db-text">

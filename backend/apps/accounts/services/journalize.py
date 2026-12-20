@@ -250,13 +250,9 @@ def _get_org_gl_override(org_id: int, key: str) -> Optional[str]:
         return None
 
 
-def _get_category_gl(category: str) -> str:
-    """GL account for an expense category bucket.
-
-    Reads gl_map from the cash model definition Setting (selectlists.category).
-    A category with no mapping posts to the company default_expense account.
-    """
-    from apps.accounts.services.chart import role_account
+def _category_account(category: str) -> Optional[str]:
+    """The GL account a category's entry names in the cash model definition Setting
+    (selectlists.category), if it names one."""
     gl = None
     if category:
         Setting = dj_apps.get_model('core', 'Setting')
@@ -269,7 +265,13 @@ def _get_category_gl(category: str) -> str:
             gl = next((e.get('gl_account') for e in sl if isinstance(e, dict) and e.get('value') == category), None)
         elif isinstance(sl, dict):
             gl = (sl.get('gl_map') or {}).get(category)
-    return gl or role_account('default_expense', used_by=f'expense category "{category or "(none)"}"')
+    return gl
+
+
+def _get_category_gl(category: str) -> str:
+    """GL account for an expense category bucket; one that names none posts to default_expense."""
+    from apps.accounts.services.chart import role_account
+    return _category_account(category) or role_account('default_expense', used_by=f'expense category "{category or "(none)"}"')
 
 
 def _exchange_difference(cash) -> Optional[dict]:
@@ -646,18 +648,49 @@ def journalize_invoice(invoice_id: int) -> dict:
     return result
 
 
-def settles_payable(cash) -> bool:
-    """Cash paid out against what we owe, not for an expense: a prepayment, or a payment of one or
-    more receipts. It decides what the cash debits and whether it has a ledger row."""
-    if cash.is_prepayment:
-        return True
-    from apps.accounts.services.expense_to_payable import posted_expense
-    if posted_expense(cash)[1] > 0:                     # what its bills have not taken is an expense still
+#: Cash categories that say what the money is and name no expense.
+NOT_AN_EXPENSE = ('standard', 'deposit', 'refund', 'credit-memo', 'write-off')
+
+
+def _is_expense_category(category: str) -> bool:
+    """A person said which expense it is: a category of the company's own, or one whose list entry names
+    its GL account."""
+    if not category:
         return False
+    return category not in NOT_AN_EXPENSE or bool(_category_account(category))
+
+
+def customer_of(cash):
+    """The id of the customer a cash is for: its own, else its invoice's."""
+    return cash.customer_id or (cash.invoice.customer_id if cash.invoice_id else None)
+
+
+def cash_out_side(cash) -> str:
+    """What cash paid out is in the books: 'payable' (it pays what we owe), 'receivable' (a customer's
+    refund, which waits for its credit memo) or 'expense' (nobody's). Once posted the journal says it, and
+    the ledger follows; before, what it will post as."""
+    from apps.accounts.services.cash_out_moves import posted_to
+    _, posted, left = posted_to(cash)
+    if left > 0:
+        return posted
+    if cash.is_prepayment:
+        return 'payable'
     try:
-        return _paid_receipt(cash) is not None
+        if _paid_receipt(cash) is not None:
+            return 'payable'
     except ValueError:                                  # it pays several receipts
-        return True
+        return 'payable'
+    return 'receivable' if customer_of(cash) and not _is_expense_category(cash.category) else 'expense'
+
+
+def settles_payable(cash) -> bool:
+    """Cash paid out against what we owe: a prepayment, or a payment of one or more receipts."""
+    return cash_out_side(cash) == 'payable'
+
+
+def _receivable_account(customer_id) -> str:
+    """The customer's own receivables account, else the company's: what their invoices post to."""
+    return (customer_id and _get_org_gl_override(customer_id, 'ar')) or _role('accounts_receivable')
 
 
 def cash_out_accounts(cash) -> tuple:
@@ -668,33 +701,64 @@ def cash_out_accounts(cash) -> tuple:
     small_stings_payable for a Small-Sting (Bill, 2026-10-22 — it debited an expense, so every paid
     bill was expensed twice: once by the receipt's journal through AP, once here). A prepayment
     debits accounts_payable before there is a bill (Bill, 2026-12-20, Q417), so the receipt that uses
-    it brings the cost and the payment does not. Cash that is neither is a direct expense: its
-    category's account."""
+    it brings the cost and the payment does not.
+
+    Cash paid to a customer is a refund: it debits receivables, applied or not, for the credit memo
+    credits them (Bill, 2026-12-20: "I have always paid them as a credit memo (negative invoice) cleared
+    by a negative cash"). Cash that is none of these, or that a person gave an expense category, is a
+    direct expense: its category's account.
+
+    A negative adjustment (a write-off of what a credit memo leaves) moves no money: its own account is
+    credited, not cash."""
+    Purchase = dj_apps.get_model('transactions', 'Purchase')
+    side = 'payable' if cash.is_prepayment else cash_out_side(cash)
+    payee_id = Purchase.objects.filter(pk=cash.purchase_id).values_list('vendor_id', flat=True).first()
     if cash.is_prepayment:
         debit = _role('accounts_payable', f'prepayment {cash.ida}'), 'accounts_payable'
+    elif side == 'payable':
+        debit = _payable_account(_paid_receipt(cash), f'cash {cash.ida}')
+    elif side == 'receivable':
+        payee_id = customer_of(cash)
+        debit = _receivable_account(payee_id), 'accounts_receivable'
     else:
-        receipt = _paid_receipt(cash)
-        debit = (_payable_account(receipt, f'cash {cash.ida}') if receipt is not None
-                 else (_get_category_gl(getattr(cash, 'category', '')), 'expense'))
-    Purchase = dj_apps.get_model('transactions', 'Purchase')
-    vendor_id = Purchase.objects.filter(pk=cash.purchase_id).values_list('vendor_id', flat=True).first()
-    return (*debit, (vendor_id and _get_org_gl_override(vendor_id, 'cash')) or _role('undeposited_funds'))
+        debit = _get_category_gl(cash.category), 'expense'
+    method = (cash.method or '').lower()
+    if side == 'receivable' and method in ADJUSTMENT_ROLES:
+        return (*debit, _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}'))
+    return (*debit, (payee_id and _get_org_gl_override(payee_id, 'cash')) or _role('undeposited_funds'))
+
+
+def account_side(account: str, cash) -> str:
+    """Which of cash_out_side's three an account posted to is."""
+    from apps.accounts.services.chart import role_account
+    if account in [role_account(role, required=False) for role in PAYABLE_ROLES]:
+        return 'payable'
+    GlAccount = dj_apps.get_model('accounts', 'GlAccount')
+    if (account == _receivable_account(customer_of(cash))
+            or GlAccount.objects.filter(ida=account, category='receivables').exists()):
+        return 'receivable'
+    return 'expense'
+
+
+PAYABLE_ROLES = ('accounts_payable', 'small_stings_payable')
 
 
 def expense_postings(cash_ids=None):
     """The standing journal rows (not reversed) by which cash paid out first debited an expense: any account
-    but the two a payment of a payable debits (cash_out_accounts). The journal is what was posted;
-    marking the cash afterwards changes nothing there."""
+    but payables and receivables (cash_out_accounts). The journal is what was posted; marking the cash
+    afterwards changes nothing there."""
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
     Cash = dj_apps.get_model('transactions', 'Cash')
     from apps.accounts.services.chart import role_account
-    payable = [role_account(role, required=False) for role in ('accounts_payable', 'small_stings_payable')]
+    GlAccount = dj_apps.get_model('accounts', 'GlAccount')
+    owed = [role_account(role, required=False) for role in (*PAYABLE_ROLES, 'accounts_receivable')]
     paid_out = Cash.objects.filter(amount__lt=0)
     if cash_ids is not None:
         paid_out = paid_out.filter(pk__in=cash_ids)
     reversals = GlJournal.objects.filter(source_model='cash_reversal', reversal_of__isnull=False)
     return (GlJournal.objects.filter(source_model='cash', event_id='', debit__gt=0, source_id__in=paid_out.values('pk'))
-            .exclude(account__in=[a for a in payable if a])
+            .exclude(account__in=[a for a in owed if a])
+            .exclude(account__in=GlAccount.objects.filter(category='receivables').values('ida'))
             .exclude(pk__in=reversals.values('reversal_of')))
 
 
@@ -887,6 +951,13 @@ def journalize_cash(cash_id: int) -> dict:
             kept = {k: v for k, v in before.items() if k != 'fx'}
             Cash.objects.filter(pk=cash_id).update(metadata={**kept, **({'fx': fx} if fx else {})})
         _record_exchange_loss(cash, fx)
+
+        if not is_received:                             # applied already, to what this entry did not debit
+            from apps.accounts.services.cash_out_moves import move_for_applied
+            for row in move_for_applied(cash):
+                created += 1
+                posting_list.append({'account': row.account, 'debit': row.debit or 0, 'credit': row.credit or 0,
+                                     'purpose': f'applied ({row.note})'})
 
         # Mark cash as journalized — dt_journaled non-zero = locked
         now = _now_ms()

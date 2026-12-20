@@ -116,3 +116,23 @@ describe("A vendor's payment already made (Bill, 2026-12-20, Q417, Q422)", () =>
     await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('receipt', 2, { cash_id: 12, amount: 60 }));
   });
 });
+
+describe('A credit memo (Bill, 2026-12-20)', () => {
+  it('is cleared by cash paid out: listed, and applied as a negative amount', async () => {
+    vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 14, ida: '14', method: 'check', available: -80 }] } as any);
+    applyBalance.mockResolvedValue({});
+    render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={-50} customerId={9} />);
+    expect(await screen.findByText('Or use a payment already made')).toBeTruthy();
+    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ customer_id: 9, available__lt: 0 }));
+    fireEvent.click(screen.getByText('Apply'));
+    await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('invoice', 3, { cash_id: 14, amount: -50 }));
+  });
+
+  it('offers the refund for what is open, as money out', async () => {
+    addCash.mockResolvedValue({ applied: { state: 'applied' } });
+    render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={-50} />);
+    fireEvent.click(screen.getByText('Add and apply'));
+    await waitFor(() => expect(addCash).toHaveBeenCalledWith('invoice', 3, expect.objectContaining({ amount: -50 })));
+    expect(screen.queryByText('Charge a card')).toBeNull();
+  });
+});

@@ -181,7 +181,7 @@ def check_expense_for_a_bill() -> dict:
     open bill (fuel) is not asked about; an expense that names no vendor cannot be matched, and is counted.
     """
     from apps.accounts.services.journalize import expense_postings
-    from apps.accounts.services.expense_to_payable import posted_expense
+    from apps.accounts.services.cash_out_moves import posted_expense
     from apps.transactions.models import Cash
 
     expenses = (Cash.objects.filter(pk__in=expense_postings().values('source_id'))

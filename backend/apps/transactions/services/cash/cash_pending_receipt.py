@@ -122,7 +122,7 @@ def _check_receipt_application(cash, receipt, amount: Decimal) -> None:
         party_attr=party_attr, party_label=party_label)
 
     # Posted as an expense already: its cost moves to accounts payable with the application (Q422).
-    from apps.accounts.services.expense_to_payable import check_move
+    from apps.accounts.services.cash_out_moves import check_move
     check_move(cash, receipt, amount)
 
 
@@ -236,7 +236,7 @@ def apply_receipt_cash_pending(pending) -> bool:
             pending.dt_processed = int(timezone.now().timestamp() * 1000)
             pending.save(update_fields=['changes', 'dt_processed', 'dt_modified', 'version'])
 
-            from apps.accounts.services.expense_to_payable import move_for_application
+            from apps.accounts.services.cash_out_moves import move_for_application
             move_for_application(pending, cash, receipt)
 
             from apps.transactions.services.cash.cash_pending import record_application_event

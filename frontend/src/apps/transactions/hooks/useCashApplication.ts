@@ -41,6 +41,8 @@ export interface CashRecord {
 
 /** Invoices that can still take cash (totals.cash_state, derived server-side). */
 const UNPAID_CASH_STATES = ['open', 'partial'] as const;
+/** Credit memos that can still take cash paid out; one partly refunded is 'partial'. */
+const UNREFUNDED_CASH_STATES = ['credit', 'partial'] as const;
 
 export interface InvoiceRecord {
   id: number;
@@ -117,9 +119,9 @@ export function useCashApplication() {
   }, [dispatch]);
 
   /**
-   * Get unpaid invoices for a customer (org)
+   * Get unpaid invoices for a customer (org), or their credit memos not yet cleared
    */
-  const getUnpaidInvoices = useCallback(async (orgId: string): Promise<InvoiceRecord[]> => {
+  const getUnpaidInvoices = useCallback(async (orgId: string, creditMemos = false): Promise<InvoiceRecord[]> => {
     try {
       setLoading(true);
       setError(null);
@@ -128,12 +130,12 @@ export function useCashApplication() {
       // Money state is totals.cash_state, never status (status is workflow only).
       const result = await getRecords('invoice', {
         customer_id: orgId,
-        totals__cash_state__in: [...UNPAID_CASH_STATES].join(','),
+        totals__cash_state__in: [...(creditMemos ? UNREFUNDED_CASH_STATES : UNPAID_CASH_STATES)].join(','),
         limit: 100,
         ordering: 'dt_created'
       });
 
-      return result.results || [];
+      return (result.results || []).filter((inv: InvoiceRecord) => ((inv.totals?.balance ?? 0) < 0) === creditMemos);
     } catch (err: any) {
       const msg = err?.message || 'Failed to fetch invoices';
       setError(msg);
