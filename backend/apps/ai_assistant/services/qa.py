@@ -298,7 +298,7 @@ def _escalate_to_bill(question: str, topic: str, norm_key: str,
             return
 
         AliceObservation.objects.create(
-            category='bill_question',
+            category='bill-question',
             source='alice',
             priority=0,
             message=f"[{topic}] {question[:200]}",
@@ -356,14 +356,14 @@ def get_question_distribution() -> dict:
     try:
         from apps.ai_assistant.models.alice import AliceObservation
         escalated = AliceObservation.objects.filter(
-            category='bill_question'
+            category='bill-question'
         ).count()
         total = result["total_questions"]
         if total > 0:
             result["escalation_rate"] = round(escalated / total * 100, 1)
         result["escalations_total"] = escalated
         result["escalations_unresolved"] = AliceObservation.objects.filter(
-            category='bill_question', resolved=False
+            category='bill-question', resolved=False
         ).count()
     except Exception:
         pass

@@ -38,7 +38,7 @@ def test_the_get_carries_what_the_browser_engine_reads(client, admin):
     client.force_login(admin)
     buyer = OrgBase.objects.create(company='zz Exempt Co', org_type='customer', is_active=True,
                                    financial={'common': {'settings': {'tax_exempt': True}}})
-    services = [{'name': 'UPS Ground', 'carrier_code': 'UPSG', 'rate_method': 'percent_of_goods',
+    services = [{'name': 'UPS Ground', 'carrier_code': 'UPSG', 'rate_method': 'percent-of-goods',
                  'rate_percent': 4, 'comment': 'not served', 'connection_id': 1}]
     setting = Setting.objects.filter(purpose='wc:shipping_service').first()
     if setting is None:
@@ -54,7 +54,7 @@ def test_the_get_carries_what_the_browser_engine_reads(client, admin):
     assert ctx['customer_exempt'] is True
     assert set(ctx['tax_policy']) == {'tax_on_shipping', 'tax_on_costs'}
     assert ctx['shipping_services'] == [{'name': 'UPS Ground', 'carrier_code': 'UPSG',
-                                         'rate_method': 'percent_of_goods', 'rate_percent': 4}]
+                                         'rate_method': 'percent-of-goods', 'rate_percent': 4}]
     # Served, never stored: the key is not a field.
     assert not hasattr(Order, 'calc_context')
 

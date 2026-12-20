@@ -77,7 +77,7 @@ class TestAuditWritesTheLog:
         contact.save()
         contact.refresh_from_db()
         assert contact.name_last == 'Kept'
-        queued = Pending.objects.filter(purpose='log_write', record_id=str(contact.pk)).latest('id')
+        queued = Pending.objects.filter(purpose='log-write', record_id=str(contact.pk)).latest('id')
         assert queued.dt_processed == 0
         assert queued.changes['changes']['name_last']['new'] == 'Kept'
 
@@ -282,11 +282,11 @@ class TestInventoryLogCheck:
     def test_pairs_and_differences(self):
         from apps.products.services.inventory.log_check import reconcile_inventory_log
         self._log('order_line_add', 501, quantity_after=3.0)
-        Pending.objects.create(model_name='item', record_id='1', purpose='inventory_line_add',
+        Pending.objects.create(model_name='item', record_id='1', purpose='inventory-line-add',
                                name='orderline 501: line added', changes={}, dt_processed=1)
         self._log('order_line_add', 502, quantity_after=2.0)          # moved, no Pending
         self._log('order_line_update', 503, quantity_delta=0.0)       # moved nothing
-        Pending.objects.create(model_name='item', record_id='1', purpose='inventory_line_add',
+        Pending.objects.create(model_name='item', record_id='1', purpose='inventory-line-add',
                                name='orderline 504: line changed', changes={}, dt_processed=1)
         result = reconcile_inventory_log(days=1)
         assert result['matched'] == 1

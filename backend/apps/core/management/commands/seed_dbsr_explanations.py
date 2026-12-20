@@ -188,7 +188,7 @@ DEFAULT_EXPLANATION = (
 # ═══════════════════════════════════════════════════════════════════════
 
 REPORT_CATEGORY_EXPLANATIONS = {
-    'customer_facing': (
+    'customer-facing': (
         'Customer-facing document template. Generates output that customers '
         'see — invoices, statements, order confirmations, quotes. '
         'The template defines layout, fields, and formatting. Data is '
@@ -209,7 +209,7 @@ REPORT_CATEGORY_EXPLANATIONS = {
         'orders, work orders, receiving forms, inspection checklists. '
         'Includes data fields plus blank areas for handwritten notes.'
     ),
-    'vendor_facing': (
+    'vendor-facing': (
         'Vendor-facing document template. Purchase orders, RFQs, and '
         'receiving documents sent to suppliers. Includes your company '
         'information, vendor terms, and line item details.'

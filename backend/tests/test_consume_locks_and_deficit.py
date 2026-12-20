@@ -4,7 +4,7 @@ Defect B-6 (2026-09-23): _consume took select_for_update() without nowait, so a 
 waited behind another save's transaction; and a shortfall made a synthetic layer
 (received = issued = the shortfall) that hid the shortage inside the layers. Now a
 locked item or layer is a 409 layer_locked, and a shortfall is an open
-inventory_deficit Pending — the record check_balances already reads.
+inventory-deficit Pending — the record check_balances already reads.
 """
 from decimal import Decimal
 

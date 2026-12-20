@@ -7,7 +7,7 @@ paid like any payable, never credited against an invoice.
 Filing writes, in one transaction or not at all:
 
 1. the **Action** — the complaint, as the person filing it (their rights, through the door);
-2. the **payable** — a Receipt with source_type 'small_sting': contact = the filer, no vendor,
+2. the **payable** — a Receipt with source_type 'small-sting': contact = the filer, no vendor,
    parent = the Action, one line with no item (the sting's ida and complaint) at its amount.
    Received, so its total is Σ lines, and its Ledger row names the filer as payee;
 3. the **journal** — Dr 6550-small_sting_expense / Cr 2230-small_stings_payable, by the one
@@ -30,7 +30,7 @@ Bill's rulings, 2026-10-22 (classes, review, due date):
   against it until staff approve. Approve releases it for payment. Reject reverses its journal
   (mirror rows, nothing erased), writes the payable off (totals.adjusted = total, so its ledger
   row stays with nothing available) and closes it. The review state lives on the Action:
-  metadata.review.state is the one source of truth (not_required | pending | approved | rejected).
+  metadata.review.state is the one source of truth (not-required | pending | approved | rejected).
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ DEFAULT_STING_AMOUNT = Decimal('1.72')
 DEFAULT_STING_TERM = 'N10'
 
 #: metadata.review.state on the sting's Action — the one place the review lives.
-REVIEW_NOT_REQUIRED, REVIEW_PENDING = 'not_required', 'pending'
+REVIEW_NOT_REQUIRED, REVIEW_PENDING = 'not-required', 'pending'
 REVIEW_APPROVED, REVIEW_REJECTED = 'approved', 'rejected'
 
 
@@ -205,9 +205,9 @@ def file_small_sting(actor: Actor, *, complaint: str, severity=3, model_name: st
             'action': f'Small-Sting: {complaint[:100]}', 'description': complaint,
             'contact_id': payee_id,
         }, server_set={'ida': ida, 'metadata': {
-            'type': 'small_sting', 'severity': severity, 'model_name': model_name or '',
+            'type': 'small-sting', 'severity': severity, 'model_name': model_name or '',
             'record_id': str(record_id) if record_id else '', 'amount': str(amount),
-            'dt_filed': int(now.timestamp() * 1000), 'source': {'type': 'user_complaint'},
+            'dt_filed': int(now.timestamp() * 1000), 'source': {'type': 'user-complaint'},
             'class': klass['key'] if klass else '', 'term': term,
             'review': {'state': review}, 'filed_by': actor.user_id,
         }})
@@ -284,7 +284,7 @@ def _sting_action(action_id=None, receipt_id=None):
                       '"receipt_id" (its payable).')
     # Locked: an approve and a reject that race see one review, not both (callers are atomic).
     action = Action.objects.select_for_update().filter(pk=action_id).first()
-    if action is None or (action.metadata or {}).get('type') != 'small_sting':
+    if action is None or (action.metadata or {}).get('type') != 'small-sting':
         raise Refused(404, 'sting_not_found', f'Action {action_id} is not a Small-Sting.')
     return action
 
@@ -305,7 +305,7 @@ def review_state(action) -> str:
 def sting_payment_refusal(receipt) -> Optional[str]:
     """Why cash may not be applied to this sting payable yet, or None when it may.
     Read from the sting's Action, where the review lives."""
-    if getattr(receipt, 'source_type', None) != 'small_sting' or receipt.parent_model != 'action':
+    if getattr(receipt, 'source_type', None) != 'small-sting' or receipt.parent_model != 'action':
         return None
     from apps.core.models import Action
     action = Action.objects.filter(pk=receipt.parent_id).first()
@@ -344,7 +344,7 @@ def _pending_review(action) -> None:
     state = review_state(action)
     if state != REVIEW_PENDING:
         raise Refused(409, 'sting_not_under_review',
-                      f'Sting {action.ida} is not under review (it is {state.replace("_", " ")}).',
+                      f'Sting {action.ida} is not under review (it is {state.replace("-", " ")}).',
                       {'action_id': action.pk, 'state': state})
 
 

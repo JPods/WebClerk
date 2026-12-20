@@ -60,7 +60,7 @@ def test_a_claim_is_an_action_linking_serial_customer_and_invoice(unit):
     assert response.status_code == 200, response.content
     result = response.json()['data']['result']
     claim = Action.objects.get(pk=result['claim_id'])
-    assert claim.purpose == 'warranty_claim' and claim.status == 'open'
+    assert claim.purpose == 'warranty-claim' and claim.status == 'open'
     assert _linked(claim, 'serial') == [serial.pk] and _linked(claim, 'customer') == [customer.pk]
     assert _linked(claim, 'invoice') == [invoice.pk]
     assert claim.config['serial']['in_warranty'] is True and claim.config['serial']['chargeable'] is False
@@ -101,7 +101,7 @@ def test_one_action_carries_the_units_problem(unit):
     assert [c['mgs'] for c in action.comments['process'] if c.get('source') == 'serial~service'] == [
         'Unit in service. replace seal', 'Unit in service. test run']
     serial.refresh_from_db()
-    assert serial.status == 'in_service' and _linked(serial, 'action') == [claim_id]
+    assert serial.status == 'in-service' and _linked(serial, 'action') == [claim_id]
     again = _run(client, serial, 'claim')
     assert again.status_code == 409 and 'action_open' in str(again.content)
 
@@ -110,7 +110,7 @@ def test_service_with_no_claim_opens_the_one_action(unit):
     serial = unit[0]
     result = _run(_client(), serial, 'service', notes='out of warranty repair').json()['data']['result']
     action = Action.objects.get(pk=result['action_id'])
-    assert result['opened'] is True and action.purpose == 'serial_service' and _linked(action, 'serial') == [serial.pk]
+    assert result['opened'] is True and action.purpose == 'serial-service' and _linked(action, 'serial') == [serial.pk]
 
 
 def test_the_action_is_assigned_to_the_employee_and_the_customers_contact_and_links_the_units_contact(unit):
@@ -130,7 +130,7 @@ def test_the_action_is_assigned_to_the_employee_and_the_customers_contact_and_li
     assert action.assigned_to[0]['email'].startswith('warehouse-')
 
 
-@pytest.mark.parametrize('outcome,status', [('to_customer', 'issued'), ('to_stock', 'available'), ('scrapped', 'scrapped')])
+@pytest.mark.parametrize('outcome,status', [('to-customer', 'issued'), ('to-stock', 'available'), ('scrapped', 'scrapped')])
 def test_resolve_states_the_outcome_and_completes_the_actions(unit, outcome, status):
     serial = unit[0]
     client = _client()
@@ -142,13 +142,13 @@ def test_resolve_states_the_outcome_and_completes_the_actions(unit, outcome, sta
     for pk in (claim_id,):
         a = Action.objects.get(pk=pk)
         assert a.status == 'complete' and a.config['serial']['outcome'] == outcome
-    if outcome == 'to_stock':
+    if outcome == 'to-stock':
         assert not _linked(serial, 'customer')
 
 
 def test_resolve_needs_an_outcome(unit):
     response = _run(_client(), unit[0], 'resolve')
-    assert response.status_code == 400 and 'to_customer' in str(response.content), response.content
+    assert response.status_code == 400 and 'to-customer' in str(response.content), response.content
 
 
 def test_a_portal_customer_does_not_run_them(unit):
@@ -169,13 +169,13 @@ def test_every_new_status_is_on_the_shipped_list():
         [d] = [s for s in bundle['settings'] if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'serial']
         listed = {o['value'] for o in d['config']['selectlists']['status']}
         assert {v for v, _l in SERIAL_STATUS_CHOICES} <= listed, (name, listed)
-        assert not listed & {'sold', 'in_repair'}, name                 # one word per state
+        assert not listed & {'sold', 'in-repair'}, name                 # one word per state
         options = {o['value'] for o in (d['config'].get('behaviors', {}).get('status') or {}).get('options', [])}
         assert not options or options == listed, name                  # the behaviour's copy agrees
 
 
 
-@pytest.mark.parametrize('verb,body', [('claim', {}), ('service', {}), ('resolve', {'outcome': 'to_stock'})])
+@pytest.mark.parametrize('verb,body', [('claim', {}), ('service', {}), ('resolve', {'outcome': 'to-stock'})])
 def test_each_verb_fires_its_hooks_and_writes_the_serials_change_report(unit, verb, body):
     from unittest import mock
     from apps.core.services.behaviours import behaviour_for

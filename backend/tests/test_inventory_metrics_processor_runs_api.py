@@ -27,7 +27,7 @@ def test_pending_applies_on_create():
     item, stack = make_item_and_stack(5)
     p = Pending.objects.create(
         model_name='item', record_id=str(item.pk),
-        purpose='inventory_line_add', name='Test',
+        purpose='inventory-line-add', name='Test',
         changes={'on_qt': 3, 'item_id': item.pk},
     )
     assert p.is_processed()
@@ -39,7 +39,7 @@ def test_celery_fallback_processes():
     item, stack = make_item_and_stack(5)
     p = Pending.objects.create(
         model_name='item', record_id=str(item.pk),
-        purpose='inventory_line_add', name='Test',
+        purpose='inventory-line-add', name='Test',
         changes={'on_so': 2, 'item_id': item.pk},
     )
     # Force unprocessed

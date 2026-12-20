@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class LineContact(BaseModel):
     """A person associated with what a line sold, who is neither the document's counterparty
     nor one of its address blocks (readme 109 P6; Bill, 2026-11-12: a furniture store buys a
-    warranty for one of its customers — that customer is the line's warranty_holder).
+    warranty for one of its customers — that customer is the line's warranty-holder).
 
     ``role`` is on the list each installation edits (the contact definition's
     ``selectlists.transaction_role``). ``contact_id`` is the pointer; the rest is what the
@@ -191,7 +191,7 @@ class TransactionTotals(BaseModel):
     finance_charge: float = Field(
         0.0,
         title="Finance Charge",
-        description="Sum of finance_charge lines: interest on past-due balances (config.receivables)",
+        description="Sum of finance-charge lines: interest on past-due balances (config.receivables)",
         json_schema_extra={'widget': 'currency', 'precision': 2},
     )
     total: float = Field(
@@ -842,12 +842,12 @@ class LineTotals(BaseModel):
     taxable: float = _money("Taxable", "The amount the tax was computed on (0 when the rate is 0)")
     tax_rate: float = Field(0.0, title="Tax Rate", description="The rate used: typed on the line, else 0 if exempt or non-taxable, else the header's",
         json_schema_extra={'widget': 'number', 'precision': 6, 'readonly': True})
-    rate_source: str = Field('', title="Rate Source", description="line, header, exempt or item_exempt",
+    rate_source: str = Field('', title="Rate Source", description="line, header, exempt or item-exempt",
         json_schema_extra={'widget': 'text', 'readonly': True})
     tax: float = _money("Tax", "r2(amount × tax_rate) + tax on this line's shipping")
     shipping: float = _money("Shipping", "The line's own shipping and handling + its share of the document's shipping")
     other: float = _money("Other", "Its share of the document's other charges (landed costs)")
-    finance_charge: float = _money("Finance Charge", "A finance_charge line's amount")
+    finance_charge: float = _money("Finance Charge", "A finance-charge line's amount")
     cost: float = _money("Cost", "qty × discounted unit cost")
     margin: float = _money("Margin", "amount − cost")
     total: float = _money("Total", "amount + tax + shipping + other + finance_charge")

@@ -42,7 +42,7 @@ def _run(client, report, record_id, **extra):
 
 
 def _logs():
-    return list(Log.objects.filter(purpose='report_use').order_by('pk'))
+    return list(Log.objects.filter(purpose='report-use').order_by('pk'))
 
 
 def test_a_run_leaves_one_log_entry_with_who_when_and_what():

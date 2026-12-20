@@ -156,7 +156,7 @@ def test_journalize_refuses_an_incomplete_document(admin, terms, chart_of_accoun
 
 # ── journalize: an invoice posts released; a planned one is released by the post (RELEASES_ON_POST) ──
 
-@pytest.mark.parametrize('status', ['planned', 'signoff_request'])
+@pytest.mark.parametrize('status', ['planned', 'signoff-request'])
 def test_journalize_releases_a_planned_invoice_in_the_same_act(admin, terms, chart_of_accounts, status):
     """Bill, 2026-11-08: a coached post, not a barrier. Once posted no status moves, so the post
     releases first; the GL never holds an entry for a document still marked planned, and the
@@ -170,12 +170,12 @@ def test_journalize_releases_a_planned_invoice_in_the_same_act(admin, terms, cha
 
 def test_journalize_still_refuses_an_invoice_on_hold(admin, terms, chart_of_accounts):
     """A hold is the person's own stop; posting does not lift it for them."""
-    doc = _document('invoice', status='on_hold')
+    doc = _document('invoice', status='on-hold')
     refused = _refused(lambda: run_command(admin, 'journalize', 'invoice', doc.pk, {}))
     assert refused.status == 409 and refused.code == 'not_released'
-    assert 'on_hold' in refused.message and 'hold' in refused.message
+    assert 'on-hold' in refused.message and 'hold' in refused.message
     doc.refresh_from_db()
-    assert not doc.dt_journaled and doc.status == 'on_hold'
+    assert not doc.dt_journaled and doc.status == 'on-hold'
 
 
 def test_an_incomplete_planned_invoice_is_still_refused_not_released(admin, terms, chart_of_accounts):
@@ -198,7 +198,7 @@ def test_the_invoice_report_shows_a_planned_invoice_postable_with_a_note_and_a_h
     """The batch that took every unposted invoice is gone (Bill, 2026-11-07: never automatic); the
     report shows what may post, what the post will also do, and why the rest waits."""
     from apps.accounts.services.journalize_report import unposted
-    planned, held = _document('invoice', status='planned'), _document('invoice', status='on_hold')
+    planned, held = _document('invoice', status='planned'), _document('invoice', status='on-hold')
     released = _document('invoice', status='released')
     rows = {r['id']: r for r in unposted('invoice')['rows']}
     assert rows[planned.pk]['waiting'] == '' and rows[planned.pk]['preview']['entries']

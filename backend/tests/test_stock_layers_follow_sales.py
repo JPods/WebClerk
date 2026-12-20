@@ -28,7 +28,7 @@ def _stocked(method=None, layers=((5, '1.00'), (5, '2.00'), (5, '3.00'))):
         total += Decimal(qty)
     # The item's on_hand arrives the only way it moves: an applied Pending. The layers were
     # made above, so this increase names none (fixture state).
-    Pending.objects.create(model_name='item', record_id=str(item.pk), purpose='inventory_opening',
+    Pending.objects.create(model_name='item', record_id=str(item.pk), purpose='inventory-opening',
                            changes={'on_hand': float(total)})
     item.refresh_from_db()
     return item, warehouse
@@ -176,7 +176,7 @@ def test_a_sale_is_consumed_once_however_often_its_pending_is_tried():
     from apps.core.models.pending import Pending
     item, _ = _stocked()
     line = _line(_invoice(), item, 7)
-    p = Pending.objects.get(purpose='inventory_line_add', config__line_id=line.pk,
+    p = Pending.objects.get(purpose='inventory-line-add', config__line_id=line.pk,
                             config__line_model='invoiceline')
     assert p.changes['consumed']['cost'] == 9.0          # saved with the Pending
     p.try_apply()

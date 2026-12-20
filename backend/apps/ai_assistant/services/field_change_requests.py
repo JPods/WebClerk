@@ -5,7 +5,7 @@ action records, administrators approve.
 Flow:
   1. User pastes element in GetHelpDialog → clicks "Request Change"
   2. This service creates:
-     - AliceObservation (category='field_change_request')
+     - AliceObservation (category='field-change-request')
      - Action record (project='Field Change Requests', status='open')
   3. Alice adds to her vector store for pattern detection
   4. Administrator reviews the action record → approves or rejects
@@ -104,8 +104,8 @@ def request_field_change(
     try:
         AliceObservation = dj_apps.get_model('ai_assistant', 'AliceObservation')
         obs = AliceObservation.objects.create(
-            category='field_change_request',
-            source='power_user',
+            category='field-change-request',
+            source='power-user',
             priority=1,
             message=desc,
             detail=json.dumps(request_detail),
@@ -154,7 +154,7 @@ def request_field_change(
             f'Field change request: {model}.{field}',
             body=desc,
             priority=1,
-            category='field_change_request',
+            category='field-change-request',
             context=request_detail,
         )
     except Exception:

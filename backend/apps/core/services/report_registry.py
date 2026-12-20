@@ -30,8 +30,8 @@ from apps.core.services.report_executors import (
 
 
 # Why a report record exists (BaseModel.purpose).
-REPORT_PURPOSE_EXECUTABLE = "report_executable"
-REPORT_PURPOSE_SEARCH = "search_stored"
+REPORT_PURPOSE_EXECUTABLE = "report-executable"
+REPORT_PURPOSE_SEARCH = "search-stored"
 
 RegistryEntry = Dict[str, Any]
 ReportExecutor = Callable[[Dict[str, Any]], Dict[str, Any]]

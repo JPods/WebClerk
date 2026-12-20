@@ -15,7 +15,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = 'reports_reps'
+PURPOSE = 'reports-reps'
 CLOSED_BY_ALICE = 'alice'
 
 

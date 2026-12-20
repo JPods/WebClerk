@@ -27,7 +27,7 @@ def unit():
                                    security_level=1,
                                    warranty={'days': 365, 'dt_start': by.isoformat(),
                                              'dt_end': (by + timedelta(days=365)).isoformat(),
-                                             'started_by': 'shelf_life',
+                                             'started_by': 'shelf-life',
                                              'shelf_life': {'days': 90, 'dt_start': sold.isoformat(),
                                                             'dt_end': by.isoformat()}})
     serial.set_sale_links(customer=customer.pk)
@@ -166,6 +166,6 @@ def test_issue_writes_the_shelf_life_and_twelve_months_is_a_year():
     w = serial.warranty
     shelf = w['shelf_life']
     sold, start, end = (datetime.fromisoformat(x) for x in (shelf['dt_start'], w['dt_start'], w['dt_end']))
-    assert w['days'] == 365 and shelf['days'] == 90 and w['started_by'] == 'shelf_life'
+    assert w['days'] == 365 and shelf['days'] == 90 and w['started_by'] == 'shelf-life'
     assert start - sold == timedelta(days=90) and end - start == timedelta(days=365) and shelf['dt_end'] == w['dt_start']
     assert set(shelf) == {'days', 'dt_start', 'dt_end'}

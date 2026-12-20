@@ -39,13 +39,13 @@ class WcapiFilterRejectsUnknownTests(TestCase):
         resp = wcapi_get(self.client, {'model_name': 'action',
                                        'filters[metadata__quality_type]': 'sprint',
                                        'filters[status__in][0]': 'open',
-                                       'filters[status__in][1]': 'in_progress',
+                                       'filters[status__in][1]': 'in-progress',
                                        'fields[]': 'project_name'})
         self.assertEqual(resp.status_code, 400)
         message = resp.json().get('message', '')
         self.assertNotIn('<invalid>', message)
         self.assertIn("'filters[…]'", message)
-        self.assertIn('?status__in=open,in_progress', message)
+        self.assertIn('?status__in=open,in-progress', message)
         self.assertEqual(message.count('Send filters flat'), 1)
 
     def test_a_list_read_with_id_is_refused_and_coached_to_the_record_path(self):

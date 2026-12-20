@@ -470,7 +470,7 @@ class TestParadeFeedbackView(APIView):
         if not test_id:
             return Response({'error': 'test_id required'}, status=400)
 
-        valid_choices = ('understood', 'investigate', 'needs_fix', 'wont_fix')
+        valid_choices = ('understood', 'investigate', 'needs-fix', 'wont-fix')
         if choice not in valid_choices:
             return Response({
                 'error': f'feedback must be one of: {", ".join(valid_choices)}',

@@ -23,11 +23,11 @@ from apps.products.models.item import Item
 
 STATUS_AVAILABLE = 'available'
 STATUS_ISSUED = 'issued'
-STATUS_PENDING_SALE = 'pending_sale'
+STATUS_PENDING_SALE = 'pending-sale'
 STATUS_REFERENCED = 'referenced'
 STATUS_RETURNED = 'returned'
 STATUS_SCRAPPED = 'scrapped'
-STATUS_IN_SERVICE = 'in_service'
+STATUS_IN_SERVICE = 'in-service'
 
 
 # ---------------------------------------------------------------------------

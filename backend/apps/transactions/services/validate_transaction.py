@@ -113,9 +113,9 @@ def validate_order_for_invoicing(order: Order) -> ValidationResult:
         return ValidationResult(False, ["Order not found"])
 
     # Status check
-    if order.status not in ['released', 'in_progress', 'fulfilled']:
+    if order.status not in ['released', 'in-progress', 'fulfilled']:
         errors.append(f"Order status '{order.status}' does not allow invoicing")
-    elif order.status in ['released', 'in_progress']:
+    elif order.status in ['released', 'in-progress']:
         warnings.append("Order is not fully fulfilled - partial invoicing possible")
 
     # Check for lines

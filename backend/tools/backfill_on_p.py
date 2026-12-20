@@ -16,7 +16,7 @@ print()
 # Get all active quotes with their lines
 active_quotes = Quote.objects.filter(
     is_active=True,
-    status__in=['planned', 'released', 'in_progress']
+    status__in=['planned', 'released', 'in-progress']
 ).prefetch_related('lines')
 
 print(f"Found {active_quotes.count()} active quotes")

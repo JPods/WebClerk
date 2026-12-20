@@ -210,10 +210,10 @@ def _hold_for_record(payload: dict, findings: list, simulation: dict, elapsed_ms
         from apps.docs.models.document import Document
         doc = Document.objects.create(
             name=f"Hook review {payload.get('report_ida', '?')}",
-            purpose='hook_review',
-            status='needs_review' if held else 'archived',
+            purpose='hook-review',
+            status='needs-review' if held else 'archived',
             config={
-                **({} if held else {'decision': 'auto_cleared'}),
+                **({} if held else {'decision': 'auto-cleared'}),
                 'instance_uuid': payload.get('instance_uuid', ''),
                 'report_ida': payload.get('report_ida', ''),
                 'hook_hash': payload.get('hook_hash', ''),
@@ -240,9 +240,9 @@ def sign_off(review_id: str, approved: bool, by: str, reason: str = '') -> Dict[
         return {'status': 'error', 'problems': [f'review {review_id} not found']}
 
     config = doc.config or {}
-    if doc.purpose != 'hook_review':
+    if doc.purpose != 'hook-review':
         return {'status': 'error', 'problems': ['not a hook review record']}
-    if doc.status != 'needs_review':
+    if doc.status != 'needs-review':
         return {'status': 'error', 'problems': [f"review is {config.get('decision') or doc.status}"]}
 
     if not approved:
@@ -266,4 +266,4 @@ def sign_off(review_id: str, approved: bool, by: str, reason: str = '') -> Dict[
 def awaiting_signoff():
     """Reviews holding for a person at WCHQ."""
     from apps.docs.models.document import Document
-    return Document.objects.filter(purpose='hook_review', status='needs_review')
+    return Document.objects.filter(purpose='hook-review', status='needs-review')

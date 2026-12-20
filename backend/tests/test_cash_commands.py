@@ -208,7 +208,7 @@ def test_a_partial_refund_is_a_credit_not_a_void(
     with django_capture_on_commit_callbacks(execute=True):
         verbs.run(Actor.system(), 'refund', 'cash', {'id': cash.pk, 'amount_cents': 2500})
     cash.refresh_from_db()
-    assert cash.status == 'partially_refunded'
+    assert cash.status == 'partially-refunded'
     assert gateway.refunds == [('txn-1', 2500, False)], 'a void would cancel the whole charge'
     assert _balance(invoice) == Decimal('25')
 

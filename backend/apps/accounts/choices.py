@@ -16,16 +16,16 @@ GL_ACCOUNT_TYPE_CHOICES: Final[ChoiceList] = (
     # reduces and carries the opposite balance.
     ("", "Unspecified"),
     ("asset", "Asset"),
-    ("contra_asset", "Contra Asset"),
+    ("contra-asset", "Contra Asset"),
     ("liability", "Liability"),
     ("equity", "Equity"),
-    ("contra_equity", "Contra Equity"),
+    ("contra-equity", "Contra Equity"),
     ("revenue", "Revenue"),
-    ("contra_revenue", "Contra Revenue"),
-    ("cost_of_sales", "Cost of Sales"),
+    ("contra-revenue", "Contra Revenue"),
+    ("cost-of-sales", "Cost of Sales"),
     ("expense", "Expense"),
-    ("other_income", "Other Income"),
-    ("other_expense", "Other Expense"),
+    ("other-income", "Other Income"),
+    ("other-expense", "Other Expense"),
 )
 
 # The category is the statement section an account is reported under, in statement
@@ -34,14 +34,14 @@ GL_ACCOUNT_CATEGORY_CHOICES: Final[ChoiceList] = (
     ("cash", "Cash & Bank"),
     ("receivables", "Receivables"),
     ("inventory", "Inventory"),
-    ("other_current_assets", "Prepaid & Other Current Assets"),
-    ("fixed_assets", "Property & Equipment"),
-    ("current_liabilities", "Current Liabilities"),
-    ("long_term_liabilities", "Long-Term Liabilities"),
+    ("other-current-assets", "Prepaid & Other Current Assets"),
+    ("fixed-assets", "Property & Equipment"),
+    ("current-liabilities", "Current Liabilities"),
+    ("long-term-liabilities", "Long-Term Liabilities"),
     ("equity", "Equity"),
     ("revenue", "Revenue"),
-    ("cost_of_sales", "Cost of Sales"),
-    ("operating_expenses", "Operating Expenses"),
+    ("cost-of-sales", "Cost of Sales"),
+    ("operating-expenses", "Operating Expenses"),
     ("other", "Other Income & Expense"),
 )
 
@@ -85,13 +85,13 @@ GL_JOURNAL_TYPE_CHOICES: Final[ChoiceList] = (
 EROSION_CATEGORY_CHOICES: Final[ChoiceList] = (
     ("margin", "Margin Erosion"),
     ("discount", "Discount Given"),
-    ("fx_loss", "Currency / FX Loss"),
-    ("late_payment", "Late Payment Carrying Cost"),
-    ("return_credit", "Return / Credit"),
+    ("fx-loss", "Currency / FX Loss"),
+    ("late-payment", "Late Payment Carrying Cost"),
+    ("return-credit", "Return / Credit"),
     ("rework", "Rework / Warranty"),
     ("shipping", "Shipping / Freight"),
-    ("bad_debt", "Bad Debt Write-Off"),
-    ("price_override", "Price Override"),
+    ("bad-debt", "Bad Debt Write-Off"),
+    ("price-override", "Price Override"),
     ("other", "Other"),
 )
 

@@ -1,6 +1,6 @@
 """Incident signaling helpers.
 
-Creates Bundles using the seeded safety alert Connection (name='alert', type='safety_alert')
+Creates Bundles using the seeded safety alert Connection (name='alert', type='safety-alert')
 to notify webclerk.com (or equivalent) of local assaults/incidents. Review/ack flow applies.
 """
 
@@ -22,7 +22,7 @@ def trigger_safety_alert(event_type: str, details: Dict[str, Any] | None = None,
     Connection = apps.get_model("sync", "Connection")
     Bundle = apps.get_model("sync", "Bundle")
 
-    conn = Connection.objects.filter(name="alert", type="safety_alert").first()
+    conn = Connection.objects.filter(name="alert", type="safety-alert").first()
     if not conn:
         return {"ok": False, "error": "no_alert_connection"}
 
@@ -39,7 +39,7 @@ def trigger_safety_alert(event_type: str, details: Dict[str, Any] | None = None,
     cfg = getattr(conn, "config", {}) or {}
     masked_cfg = _mask_config(cfg)
     resp = {
-        "provider": "safety_alert",
+        "provider": "safety-alert",
         "status": "raised",
         "review": {"status": "pending"},
     }

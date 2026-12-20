@@ -172,14 +172,14 @@ class CatalogLine(ItemLinkedBase):
 
     # Rule-based scope (what items does this line apply to)
     ADJUSTMENT_TYPES = [
-        ('percent_off', 'Percent Off'),
-        ('fixed_price', 'Fixed Price'),
-        ('amount_off', 'Amount Off'),
-        ('price_level', 'Price Level'),
+        ('percent-off', 'Percent Off'),
+        ('fixed-price', 'Fixed Price'),
+        ('amount-off', 'Amount Off'),
+        ('price-level', 'Price Level'),
     ]
     scope = models.JSONField(default=dict, blank=True,
         help_text="What a line without an item covers: {all_items: false, categories: [], vendors: [vendor ids]}")
-    adjustment_type = models.CharField(max_length=20, choices=ADJUSTMENT_TYPES, default='percent_off', blank=True)
+    adjustment_type = models.CharField(max_length=20, choices=ADJUSTMENT_TYPES, default='percent-off', blank=True)
     adjustment_value = models.DecimalField(max_digits=14, decimal_places=4, default=0, blank=True,
         help_text="Value depends on type: 15.0 = 15% off, or $15 fixed, or price level code")
     min_qty = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True,

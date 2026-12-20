@@ -189,8 +189,8 @@ def test_a_record_is_born_with_its_models_status(admin, company, model_key, stat
 
 def test_the_user_changes_the_status_a_record_was_born_with(admin, company):
     made = new_record(_as(admin), 'customer', {})
-    save_record(_as(admin), {'id': made.obj_id, 'status': 'on_hold'}, model_key='customer')
-    assert Customer.objects.get(pk=made.obj_id).status == 'on_hold'
+    save_record(_as(admin), {'id': made.obj_id, 'status': 'on-hold'}, model_key='customer')
+    assert Customer.objects.get(pk=made.obj_id).status == 'on-hold'
 
 
 @pytest.mark.parametrize('model_key', ['quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'cash'])

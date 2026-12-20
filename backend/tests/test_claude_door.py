@@ -65,7 +65,7 @@ MESSAGES = [{'role': 'user', 'content': 'Map these columns.'}]
 @pytest.mark.django_db
 def test_a_call_uses_the_connection_key_and_leaves_a_bundle(sdk):
     conn = _connection()
-    reply = claude_api.ask(purpose='conversion_column_map', messages=MESSAGES, system='Be brief.',
+    reply = claude_api.ask(purpose='conversion-column-map', messages=MESSAGES, system='Be brief.',
                            max_tokens=500)
     assert (reply.text, reply.usage, reply.model) == (
         'mapped', {'input_tokens': 11, 'output_tokens': 7}, 'claude-sonnet-5-5')
@@ -77,7 +77,7 @@ def test_a_call_uses_the_connection_key_and_leaves_a_bundle(sdk):
 
     bundle = Bundle.objects.get(pk=reply.bundle_id)
     assert (bundle.connection_id, bundle.direction, bundle.status) == (conn.pk, 'push', 'success')
-    assert bundle.config['purpose'] == 'conversion_column_map'
+    assert bundle.config['purpose'] == 'conversion-column-map'
     assert bundle.response == {'text': 'mapped', 'stop_reason': 'end_turn',
                                'usage': {'input_tokens': 11, 'output_tokens': 7},
                                'model': 'claude-sonnet-5-5', 'attempts': 1}
@@ -90,7 +90,7 @@ def test_a_call_uses_the_connection_key_and_leaves_a_bundle(sdk):
 @pytest.mark.django_db
 def test_the_bundle_exists_before_anything_is_sent(sdk):
     _connection()
-    claude_api.ask(purpose='alice_escalation', messages=MESSAGES)
+    claude_api.ask(purpose='alice-escalation', messages=MESSAGES)
     assert sdk['bundles_when_sent'] == ['running']
 
 
@@ -99,7 +99,7 @@ def test_no_bundle_no_call(sdk):
     _connection()
     with mock.patch.object(Bundle.objects, 'create', side_effect=RuntimeError('disk full')):
         with pytest.raises(RuntimeError, match='disk full'):
-            claude_api.ask(purpose='alice_escalation', messages=MESSAGES)
+            claude_api.ask(purpose='alice-escalation', messages=MESSAGES)
     assert 'request' not in sdk
 
 
@@ -200,7 +200,7 @@ def test_escalation_goes_through_the_door(sdk):
     sdk['answers'] = [_http(body=_reply(text='Use price level 3.'))]
     answer, usage, model = ask_claude('Which tier?', 'not sure', '', 'ctx', 'general')
     assert (answer, usage['output_tokens'], model) == ('Use price level 3.', 7, 'claude-sonnet-5-5')
-    assert Bundle.objects.get().config['purpose'] == 'alice_escalation'
+    assert Bundle.objects.get().config['purpose'] == 'alice-escalation'
     assert 'Question: Which tier?' in sdk['request']['messages'][0]['content']
 
 
@@ -226,7 +226,7 @@ def test_the_converter_scrubs_its_sample_and_goes_through_the_door(sdk):
     assert 'AB-100' in prompt and 'pat@example.com' not in prompt
     assert (log.llm_calls, log.llm_input_tokens, log.llm_model) == (1, 11, 'claude-sonnet-5-5')
     bundle = Bundle.objects.get()
-    assert bundle.config['purpose'] == 'conversion_column_map'
+    assert bundle.config['purpose'] == 'conversion-column-map'
     assert 'pat@example.com' not in str(bundle.get_payload())
 
 

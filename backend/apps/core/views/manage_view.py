@@ -592,7 +592,7 @@ def _get_orphan_detail(params: dict) -> dict:
 def _file_small_sting(params: dict) -> dict:
     """File a Small-Sting: a fine a customer assesses on us for an unresolved problem.
 
-    The complaint (an Action, as the person filing), its payable (a small_sting Receipt owed
+    The complaint (an Action, as the person filing), its payable (a small-sting Receipt owed
     to the filer, $1.72 unless ``amount`` is given) and its journal (Dr 6550 / Cr 2230), in
     one transaction — apps/accounts/services/small_sting.py (Bill, 2026-10-22).
 

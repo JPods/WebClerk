@@ -547,7 +547,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         ('tax', 'Tax'),
         ('shipping', 'Shipping'),
         ('discount', 'Discount'),
-        ('finance_charge', 'Finance Charge'),  # interest on past-due balance → totals.finance_charge
+        ('finance-charge', 'Finance Charge'),  # interest on past-due balance → totals.finance_charge
         # A count workorder's lines (plan §16b/§16c): 'count' carries what was counted,
         # 'adjust' a change with its reason in comments.process.
         ('count', 'Count'),

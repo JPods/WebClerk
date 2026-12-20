@@ -15,9 +15,9 @@ from apps.accounts.services.chart import (NORMAL_BALANCE, SECTIONS, chart_defect
 STANDARD = standard_chart()
 
 # The thousands digit says what family an account belongs to.
-FAMILY = {'1': {'asset', 'contra_asset'}, '2': {'liability'}, '3': {'equity', 'contra_equity'},
-          '4': {'revenue', 'contra_revenue'}, '5': {'cost_of_sales'}, '6': {'expense'},
-          '7': {'other_income', 'other_expense'}}
+FAMILY = {'1': {'asset', 'contra-asset'}, '2': {'liability'}, '3': {'equity', 'contra-equity'},
+          '4': {'revenue', 'contra-revenue'}, '5': {'cost-of-sales'}, '6': {'expense'},
+          '7': {'other-income', 'other-expense'}}
 
 
 @pytest.mark.parametrize('acct', STANDARD['accounts'], ids=[a['ida'] for a in STANDARD['accounts']])

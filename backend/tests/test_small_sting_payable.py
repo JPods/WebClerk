@@ -96,11 +96,11 @@ def test_a_sting_with_no_value_is_a_payable_of_1_72_owed_to_the_filer(filer):
     from apps.transactions.models import Receipt, ReceiptLine
     out = _file(filer)
     action = Action.objects.get(pk=out['action_id'])
-    assert action.ida.startswith('STING-') and action.metadata['type'] == 'small_sting'
+    assert action.ida.startswith('STING-') and action.metadata['type'] == 'small-sting'
     assert action.contact_id == filer.pk
 
     receipt = Receipt.objects.get(pk=out['receipt_id'])
-    assert receipt.source_type == 'small_sting'
+    assert receipt.source_type == 'small-sting'
     assert (receipt.contact_id, receipt.vendor_id) == (filer.pk, None), 'the filer, not their org'
     assert (receipt.parent_model, receipt.parent_id) == ('action', action.pk)
     assert Decimal(str(receipt.totals['total'])) == Decimal('1.72')
@@ -112,7 +112,7 @@ def test_a_sting_with_no_value_is_a_payable_of_1_72_owed_to_the_filer(filer):
     ledger = Ledger.objects.get(parent_id=receipt.pk, model_name='receipt')
     assert (ledger.source, ledger.contact_id, ledger.org_id) == ('AP', filer.pk, None)
     assert ledger.value_available == Decimal('1.72')
-    assert not Pending.objects.filter(purpose='small_sting').exists(), 'no writer without a reader'
+    assert not Pending.objects.filter(purpose='small-sting').exists(), 'no writer without a reader'
 
 
 def test_a_sting_with_no_class_is_1_72_and_names_no_other_value(filer):
@@ -349,7 +349,7 @@ def test_a_sting_term_that_is_not_a_term_is_refused_before_anything_is_written(f
     assert not Action.objects.exists()
 
 
-@pytest.mark.parametrize('key,amount,review', [('inconvenience', '25.00', 'not_required'),
+@pytest.mark.parametrize('key,amount,review', [('inconvenience', '25.00', 'not-required'),
                                                ('safety_breach', '100.00', 'pending')])
 def test_a_class_sets_the_amount_and_the_review(filer, classes, key, amount, review):
     from apps.core.models import Action

@@ -28,7 +28,7 @@ PATH = '/wcapi/_shared/'
 DEFAULT_DAYS = 14
 MAX_DAYS = 90
 MAX_OPENINGS = 1000
-SHARE_LOG = 'document_share'
+SHARE_LOG = 'document-share'
 
 
 def _now_ms() -> int:

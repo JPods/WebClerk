@@ -7,10 +7,10 @@ Detects and records events where value is lost between transaction stages.
 Auto-calculated categories:
   - margin:       Invoice margin < linked quote/order margin
   - discount:     Discount applied at order or invoice stage
-  - late_payment: Cash received past due date (carrying cost)
+  - late-payment: Cash received past due date (carrying cost)
 
 Manual/future categories:
-  - fx_loss, return_credit, rework, shipping, bad_debt, price_override, other
+  - fx-loss, return-credit, rework, shipping, bad-debt, price-override, other
 
 Usage:
     from apps.accounts.services.value_erosion import detect_margin_erosion, detect_late_payment
@@ -186,12 +186,12 @@ def detect_late_payment(cash, daily_rate: D = D('0.0005')) -> Optional['Erosion'
     Erosion.objects.filter(
         source_model='cash',
         source_id=cash.id,
-        category='late_payment',
+        category='late-payment',
         is_auto=True,
     ).delete()
 
     erosion = Erosion.objects.create(
-        category='late_payment',
+        category='late-payment',
         amount=carrying_cost.quantize(D('0.01')),
         org_id=getattr(invoice, 'customer_id', None),
         contact_id=getattr(invoice, 'contact_id', None),
@@ -265,7 +265,7 @@ def get_org_erosion_summary(org_id: int, days: int = 90) -> dict:
     Returns:
         {
             'total': Decimal,
-            'by_category': {'margin': Decimal, 'late_payment': Decimal, ...},
+            'by_category': {'margin': Decimal, 'late-payment': Decimal, ...},
             'count': int,
             'period_days': int,
         }

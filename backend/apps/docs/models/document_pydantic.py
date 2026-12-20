@@ -202,7 +202,7 @@ class DocumentConfig(ConfigBase):
     findings: list = Field(default_factory=list)
     simulation: Optional[dict] = None
     elapsed_ms: Optional[int] = None
-    decision: Optional[Literal['cleared', 'denied', 'auto_cleared']] = None  # lifecycle is Document.status
+    decision: Optional[Literal['cleared', 'denied', 'auto-cleared']] = None  # lifecycle is Document.status
     signed_off_by: Optional[str] = None
     reason: Optional[str] = None
 

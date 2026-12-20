@@ -345,7 +345,7 @@ def apply_tax_to_finance(
 
 
 def get_tax_connection() -> Optional[Any]:
-    """Get the active tax_service Connection record (if configured).
+    """Get the active tax-service Connection record (if configured).
 
     Connection config expected:
         {
@@ -356,6 +356,6 @@ def get_tax_connection() -> Optional[Any]:
     """
     Connection = apps.get_model("sync", "Connection")
     return Connection.objects.filter(
-        type="tax_service",
+        type="tax-service",
         is_active=True,
     ).first()

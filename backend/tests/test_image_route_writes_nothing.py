@@ -24,7 +24,7 @@ def item(tmp_path, settings):
 
 def _library():
     from apps.sync.models import Connection
-    return Connection.objects.create(name='Lib', type='api', status='active', purpose='image_library',
+    return Connection.objects.create(name='Lib', type='api', status='active', purpose='image-library',
                                      config={'base_url': 'https://lib.example/images'})
 
 

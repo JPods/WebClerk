@@ -47,7 +47,7 @@ def test_money_is_cents_half_up():
 def test_percent_of_goods_shipping_rounds_half_up(monkeypatch):
     from apps.transactions.services.fulfillment import fulfillment_freight
     monkeypatch.setattr(fulfillment_freight, 'shipping_service_for',
-                        lambda ship_via: {'rate_method': 'percent_of_goods', 'rate_percent': 2.5})
+                        lambda ship_via: {'rate_method': 'percent-of-goods', 'rate_percent': 2.5})
     assert fulfillment_freight.percent_of_goods_shipping('ups', Decimal('1.00')) == Decimal('0.03')
 
 
@@ -60,7 +60,7 @@ def test_balance_is_total_less_settled_less_adjusted():
 
 
 def test_a_payable_written_off_in_part_is_paid():
-    """cash_door left `adjusted` out, so 60 paid and 40 written off read 'partially_paid'. A
+    """cash_door left `adjusted` out, so 60 paid and 40 written off read 'partially-paid'. A
     payable's paid state is its totals.cash_state, as an invoice's is; paid in full sets the
     status 'paid' when the system set the one it holds (Bill, 2026-11-27)."""
     from apps.transactions.services.pricing.totals_compute import update_paid

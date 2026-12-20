@@ -386,7 +386,7 @@ def _customize_for_report(base_data: dict, report_name: str, model_name: str) ->
     elif model_name in ("workorder",):
         data = {
             "ida": "WO-2026-0389",
-            "status": "in_progress",
+            "status": "in-progress",
             "dt_created": 1785542400000,
             "attention": "Tony Reyes",
             "company": "Pacific Coast Building Materials",

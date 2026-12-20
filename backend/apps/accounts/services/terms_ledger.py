@@ -439,7 +439,7 @@ def settlement_days(org_id, model_name: str = 'invoice') -> List[int]:
         pk__in=list(due_by_doc), **{org_field: org_id},
     ):
         events = [e for e in (getattr(doc, 'events', None) or [])
-                  if isinstance(e, dict) and e.get('kind') == 'cash_application' and e.get('dt')]
+                  if isinstance(e, dict) and e.get('kind') == 'cash-application' and e.get('dt')]
         if not events:
             continue
         if Decimal(str((doc.totals or {}).get('balance') or 0)) > Decimal('0.005'):
@@ -521,7 +521,7 @@ def apply_terms_for_payable(receipt, total=None, replace: bool = True):
 
     A receipt is the vendor's bill. Its vendor and terms come from the purchase it
     belongs to. Rows carry model_name 'receipt', source 'AP', and a positive value:
-    what we owe. Payments (cash_out) reduce value_available through allocate_paid.
+    what we owe. Payments (cash-out) reduce value_available through allocate_paid.
 
     A receipt with no lines is a draft: no payable, no ledger row. The money always
     comes from the lines, so every payable dollar is traceable.
@@ -545,7 +545,7 @@ def apply_terms_for_payable(receipt, total=None, replace: bool = True):
     # The payee: the vendor org, else the receipt's contact (Bill, 2026-10-22: a Small-Sting is
     # owed to the person who filed it, not their org). An inventory adjustment is never owed.
     contact_id = None
-    if not vendor_id and getattr(receipt, 'source_type', None) != 'inventory_adjustment':
+    if not vendor_id and getattr(receipt, 'source_type', None) != 'inventory-adjustment':
         contact_id = getattr(receipt, 'contact_id', None)
     if not vendor_id and not contact_id:
         # Nothing is owed to nobody. A receipt with no payee is an internal movement

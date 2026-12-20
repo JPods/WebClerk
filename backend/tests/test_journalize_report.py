@@ -66,7 +66,7 @@ def test_the_report_lists_ready_and_waiting_rows(terms, chart_of_accounts):
 def test_a_waiting_cash_carries_the_posters_own_words(chart_of_accounts):
     from apps.accounts.services.journalize_report import unposted
     from apps.transactions.models import Cash
-    held = Cash.objects.create(amount=25, status='on_hold')
+    held = Cash.objects.create(amount=25, status='on-hold')
     row = next(r for r in unposted('cash')['rows'] if r['id'] == held.pk)
     assert 'on hold' in row['waiting'].lower()
 

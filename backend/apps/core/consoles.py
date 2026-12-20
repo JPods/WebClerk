@@ -1396,7 +1396,7 @@ def get_cash_flight_scenario() -> Dict[str, Any]:
                 '• Cash.available drops from $80 → $30\n'
                 f"• Invoice balance drops from {m(b['total'])} → {m(balance)}\n"
                 '• Ledger value_available updates to -$30 (tracks unapplied)\n'
-                '• Pending application record created (purpose cash_application)'
+                '• Pending application record created (purpose cash-application)'
             ),
             'action': 'apply_cash_to_invoice',
             'amount': 50.00,

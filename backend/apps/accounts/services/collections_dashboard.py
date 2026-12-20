@@ -115,7 +115,7 @@ def _get_top_past_due() -> list:
         # Last cash for this customer
         last_pmt = (
             Cash.objects.filter(
-                customer_id=cust.pk, type='cash_in',
+                customer_id=cust.pk, type='cash-in',
                 is_active=True,
             )
             .order_by('-dt_cash')
@@ -195,7 +195,7 @@ def _get_cash_this_week() -> Dict[str, Any]:
     week_ago = now - timedelta(days=7)
 
     received = Cash.objects.filter(
-        type='cash_in',
+        type='cash-in',
         is_active=True,
         dt_cash__gte=week_ago,
     )
@@ -304,7 +304,7 @@ def _get_cash_velocity(customer_id: int) -> Dict[str, Any]:
     cash_entries = (
         Cash.objects.filter(
             customer_id=customer_id,
-            type='cash_in',
+            type='cash-in',
             is_active=True,
             invoice__isnull=False,
         )
@@ -355,7 +355,7 @@ def _get_last_cash(customer_id: int) -> Optional[Dict[str, Any]]:
     pmt = (
         Cash.objects.filter(
             customer_id=customer_id,
-            type='cash_in',
+            type='cash-in',
             is_active=True,
         )
         .order_by('-dt_cash')

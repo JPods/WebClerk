@@ -1,7 +1,7 @@
 """Cash pending service — one-path cash application via Pending model.
 
 Every cash application flows through a Pending record with
-purpose='cash_application'. Same model as inventory pending,
+purpose='cash-application'. Same model as inventory pending,
 different purpose. One Pending model, many purposes.
 
 If the invoice is unlocked, Pending.try_apply() fires immediately.
@@ -89,7 +89,7 @@ def _create_adjustment_cash(
 
 
 # ── Balances: one rule ───────────────────────────────────────────────
-# invoice received  = Σ applied cash_application amounts for the invoice
+# invoice received  = Σ applied cash-application amounts for the invoice
 # invoice balance   = total − received
 # cash available    = amount − Σ applied amounts from that cash
 # Nothing increments; everything is recomputed from the application records.
@@ -159,17 +159,17 @@ def _check_policy(invoice, kind: str, value: Decimal) -> None:
     total = _d((invoice.totals or {}).get('total'))
     limit = policy.get(f'{kind}_limit')
     if limit not in (None, '') and value > _d(limit):
-        raise ValueError(f"Company policy: a {kind.replace('_', ' ')} may not exceed {_d(limit)} (asked {value})")
+        raise ValueError(f"Company policy: a {kind.replace('-', ' ')} may not exceed {_d(limit)} (asked {value})")
     pct = policy.get(f'{kind}_limit_pct')
     if pct not in (None, '') and total and value > (total * _d(pct) / 100).quantize(Decimal('0.01')):
-        raise ValueError(f"Company policy: a {kind.replace('_', ' ')} may not exceed {pct}% of the invoice (asked {value} of {total})")
+        raise ValueError(f"Company policy: a {kind.replace('-', ' ')} may not exceed {pct}% of the invoice (asked {value} of {total})")
 
 
 # A settlement adjustment settles the balance without money: it is a cash-side event,
 # and the invoice total keeps meaning what was sold. 'discount' joined them 2026-09-22
 # (Bill): it used to write a negative invoice line, which changed the total — impossible
 # on a journalized invoice, which is exactly when a settlement discount is taken.
-ADJUSTMENT_METHODS = ('write_off', 'small_balance', 'fx_gain', 'fx_loss', 'discount')
+ADJUSTMENT_METHODS = ('write-off', 'small-balance', 'fx-gain', 'fx-loss', 'discount')
 
 
 def _applied_split(**match):
@@ -203,10 +203,10 @@ def record_application_event(document, pending, changes, cash=None) -> None:
     if any(isinstance(e, dict) and e.get('id') == event_id for e in events):
         return
 
-    kind = (changes or {}).get('kind') or 'cash_application'
+    kind = (changes or {}).get('kind') or 'cash-application'
     events.append({
         'id': event_id,
-        'kind': 'adjustment' if kind in ADJUSTMENT_METHODS else 'cash_application',
+        'kind': 'adjustment' if kind in ADJUSTMENT_METHODS else 'cash-application',
         'method': kind,
         'dt': int(datetime.now(_tz.utc).timestamp() * 1000),
         'by': (changes or {}).get('acted_by') or '',
@@ -232,7 +232,7 @@ def note_application(pending, step: str, cash=None, target=None) -> None:
     from apps.transactions.models import Cash, Invoice, Receipt
 
     changes = pending.changes if isinstance(pending.changes, dict) else {}
-    is_ap = pending.purpose == 'cash_application_receipt'
+    is_ap = pending.purpose == 'cash-application-receipt'
     kind, key = ('receipt', 'receipt_id') if is_ap else ('invoice', 'invoice_id')
     cash_id, target_id = changes.get('cash_id'), changes.get(key)
     if cash is None and cash_id:
@@ -490,7 +490,7 @@ def apply_cash_to_invoice(
     kind = cash.method if cash.method in ADJUSTMENT_METHODS else None
     if kind:
         if not acted_by:
-            raise ValueError(f"A {kind.replace('_', ' ')} is a person's decision: name who made it.")
+            raise ValueError(f"A {kind.replace('-', ' ')} is a person's decision: name who made it.")
         if kind == 'discount':
             _check_policy(invoice, kind, _d(amount))
 
@@ -652,7 +652,7 @@ def unapply_cash_application(pending_id: int, reason: str = '', acted_by=None) -
 def transfer_credit(credit_invoice_id: int, invoice_id: int, amount, reason: str = '') -> Dict[str, Any]:
     """Use a credit memo's credit on another invoice of the same customer.
 
-    A non-bank cash record (method credit_transfer, amount 0) carries two
+    A non-bank cash record (method credit-transfer, amount 0) carries two
     applications: −amount to the credit memo, +amount to the invoice.
     """
     from apps.transactions.models import Invoice, Cash
@@ -665,9 +665,9 @@ def transfer_credit(credit_invoice_id: int, invoice_id: int, amount, reason: str
 
     transfer = Cash.objects.create(
         amount=Decimal('0'), available=Decimal('0'), status='complete',
-        method='credit_transfer', customer_id=memo.customer_id,
+        method='credit-transfer', customer_id=memo.customer_id,
         reference_number=f'CREDIT-{memo.pk}-{invoice.pk}',
-        metadata={'type': 'credit_transfer', 'reason': reason,
+        metadata={'type': 'credit-transfer', 'reason': reason,
                   'credit_invoice_id': memo.pk, 'invoice_id': invoice.pk},
     )
     out = _apply_now(transfer, memo, -amount, reason)
@@ -694,7 +694,7 @@ def _apply_now(cash, invoice, amount: Decimal, reason: str) -> int:
         model_name='cash', record_id=str(cash.pk), purpose=CASH_PURPOSE,
         name=f'Cash #{cash.pk} → Invoice #{invoice.pk} ${amount}',
         changes={'cash_id': cash.pk, 'invoice_id': invoice.pk, 'amount': float(amount),
-                 'reason': reason, 'kind': 'credit_transfer',
+                 'reason': reason, 'kind': 'credit-transfer',
                  'state': 'pending', 'dt_applied': None},
     )
     pending.refresh_from_db()
@@ -722,7 +722,7 @@ def drain_queued_cash(limit: int = 200) -> Dict[str, int]:
     from apps.core.models.pending import Pending
     from apps.transactions.models import Cash, Invoice, Receipt
     applied = queued = failed = orphans = 0
-    ids = list(Pending.objects.filter(purpose__in=('cash_application', 'cash_application_receipt'),
+    ids = list(Pending.objects.filter(purpose__in=('cash-application', 'cash-application-receipt'),
                                       dt_processed=0, changes__state='pending')
                .order_by('pk').values_list('pk', flat=True)[:limit])
     for pk in ids:
@@ -733,7 +733,7 @@ def drain_queued_cash(limit: int = 200) -> Dict[str, int]:
                 if p is None:
                     continue                      # applied meanwhile, or held by another worker
                 c = p.changes or {}
-                doc_model, doc_key = ((Receipt, 'receipt_id') if p.purpose == 'cash_application_receipt'
+                doc_model, doc_key = ((Receipt, 'receipt_id') if p.purpose == 'cash-application-receipt'
                                       else (Invoice, 'invoice_id'))
                 if not (Cash.objects.filter(pk=c.get('cash_id')).exists()
                         and doc_model.objects.filter(pk=c.get(doc_key)).exists()):

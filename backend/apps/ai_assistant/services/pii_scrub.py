@@ -217,7 +217,7 @@ def _build_contact_vocab() -> dict[str, Any]:
     try:
         from apps.ai_assistant.models.alice import AliceObservation
         corrections = AliceObservation.objects.filter(
-            category='pii_correction',
+            category='pii-correction',
             resolved=False,
         ).values_list('config', flat=True).iterator()
 
@@ -254,7 +254,7 @@ def _is_known_false_positive(text: str, pii_type: str) -> bool:
     try:
         from apps.ai_assistant.models.alice import AliceObservation
         return AliceObservation.objects.filter(
-            category='pii_correction',
+            category='pii-correction',
             resolved=False,
             config__action='rejected',
             config__text__iexact=text,
@@ -496,7 +496,7 @@ def record_pii_correction(
         pii_type = corrected_type or candidate.get('type', 'unknown')
 
         obs = AliceObservation(
-            category='pii_correction',
+            category='pii-correction',
             source='alice',
             priority=0,
             message=f'PII {action}: "{candidate.get("text", "")}" as {pii_type}',

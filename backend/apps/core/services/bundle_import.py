@@ -3,7 +3,7 @@
 Every bundle loaded into this installation — the init set, a settings bundle, from WC_HQ, the
 shipped copy or a file someone uploads — becomes:
 
-    a Bundle row     sync_bundle, purpose bundle_import: status pending → completed | defects,
+    a Bundle row     sync_bundle, purpose bundle-import: status pending → completed | defects,
                      response = {source, counts, defects}
     its file         WORK_DIR/bundles/general/incoming/<status>/<bundle id>.json, moved with
                      the status, so the folder a bundle sits in says where it stands
@@ -24,8 +24,8 @@ from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = 'bundle_import'
-DEFECTS_PURPOSE = 'bundle_defects'
+PURPOSE = 'bundle-import'
+DEFECTS_PURPOSE = 'bundle-defects'
 SHOWN = 20                       # defects written into the Action; the Bundle row has them all
 
 

@@ -49,7 +49,7 @@ class ReceiptLine(BaseExecLineModel):
     adjustment_reason = models.CharField(
         max_length=50,
         blank=True,
-        help_text="Reason for adjustment (cycle_count, damage, shrinkage, found, etc.)"
+        help_text="Reason for adjustment (cycle-count, damage, shrinkage, found, etc.)"
     )
 
     def save(self, *args, **kwargs):

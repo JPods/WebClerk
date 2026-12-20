@@ -112,7 +112,7 @@ class Log(CoreModel, RefsMixin):
     def write_or_queue(cls, purpose: str, action: str = '', **kwargs) -> None:
         """For a writer inside a business save (an audit, a line's inventory change): the save
         stands whatever happens here (Bill, 2026-10-28). A failed write is reported and queued
-        as a Pending (log_write) applied to the log later; who was responsible is captured now."""
+        as a Pending (log-write) applied to the log later; who was responsible is captured now."""
         user_id, refs = cls.responsible(kwargs.pop('user', None), kwargs.pop('refs', None))
         entry = {'purpose': purpose, 'action': action, 'user': user_id, 'refs': refs, **kwargs}
         try:

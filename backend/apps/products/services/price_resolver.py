@@ -258,15 +258,15 @@ def _catalog_line_price(line, level_price: Decimal, qty: Decimal) -> tuple[Decim
     if tier is not None:
         return _dec(tier['price']), Decimal('0'), {'min_qty': tier.get('min_qty', 0), 'catalog_tier': True}
 
-    adj_type = line.adjustment_type or 'percent_off'
+    adj_type = line.adjustment_type or 'percent-off'
     adj_value = _dec(line.adjustment_value) or Decimal('0')
     start = _dec(line.price_unit) or level_price
-    if adj_type == 'fixed_price':
+    if adj_type == 'fixed-price':
         return (_dec(line.price_unit) or adj_value), Decimal('0'), None
-    if adj_type == 'amount_off':
+    if adj_type == 'amount-off':
         amount = _dec(line.discount_amount) or adj_value
         return max(Decimal('0'), start - amount), Decimal('0'), None
-    if adj_type == 'percent_off':
+    if adj_type == 'percent-off':
         pct = _dec(line.discount_percent) or adj_value
         return start * (Decimal('100') - pct) / Decimal('100'), pct, None
     return start, Decimal('0'), None

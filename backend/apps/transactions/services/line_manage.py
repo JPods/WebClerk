@@ -228,9 +228,9 @@ class LineItemService:
     - Quantity changes create Pending records for deferred inventory updates
     
     Pending Record Flow:
-    1. Line added → Pending record with purpose='inventory_line_add'
-    2. Quantity changed → Pending record with purpose='inventory_qty_change' (delta)
-    3. Line deleted → Pending record with purpose='inventory_line_delete' (negative)
+    1. Line added → Pending record with purpose='inventory-line-add'
+    2. Quantity changed → Pending record with purpose='inventory-qty-change' (delta)
+    3. Line deleted → Pending record with purpose='inventory-line-delete' (negative)
     4. Background processor applies changes to Item when not locked
     """
     

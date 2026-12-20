@@ -267,7 +267,7 @@ class Command(BaseCommand):
                 # Check if an open Action already exists
                 existing = Action.objects.filter(
                     ida__startswith=f'ALICE-REPORT-AUDIT-{model}',
-                    status__in=['planned', 'in_progress'],
+                    status__in=['planned', 'in-progress'],
                     is_active=True,
                     ).first()
 

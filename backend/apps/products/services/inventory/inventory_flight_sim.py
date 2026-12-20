@@ -77,7 +77,7 @@ def sim_rates() -> Dict[str, Any]:
     TaxJurisdiction = dj_apps.get_model('accounts', 'TaxJurisdiction')
     tj = TaxJurisdiction.objects.filter(tax_jurisdiction=SIM_TAX_JURISDICTION).first()
     svc = shipping_service_for(SIM_SHIP_VIA) or {}
-    if tj is None or svc.get('rate_method') != 'percent_of_goods':
+    if tj is None or svc.get('rate_method') != 'percent-of-goods':
         raise ValueError(
             f"Flight simulator needs tax jurisdiction {SIM_TAX_JURISDICTION} and carrier {SIM_SHIP_VIA}: "
             "run seed_tax_jurisdictions and seed_shipping_service.")
@@ -463,14 +463,14 @@ def _get_cash_rows(tx_lines: list) -> List[Dict[str, Any]]:
 
         # This cash's applications: the Pendings that name it.
         pay_pending = Pending.objects.filter(
-            purpose='cash_application', changes__cash_id=pay.pk).order_by('dt_created')
+            purpose='cash-application', changes__cash_id=pay.pk).order_by('dt_created')
 
         for pp in pay_pending:
             changes = pp.changes if isinstance(pp.changes, dict) else {}
             app_amount = float(changes.get('amount', 0) or 0)
             state = changes.get('state', 'pending')
             rows.append({
-                'type': 'cash_application',
+                'type': 'cash-application',
                 # Named by the document number people know (1054-inv), not its record id: an
                 # invoice showing $0 open seemed to have no payments, because they read
                 # "→ Invoice #160" (Bill, 2026-10-27).

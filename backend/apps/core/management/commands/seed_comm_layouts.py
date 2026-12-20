@@ -51,7 +51,7 @@ class Command(BaseCommand):
                     {'field': 'name', 'label': 'Name'},
                     {'field': 'attention', 'label': 'Attn'},
                     {'field': 'type', 'label': 'Type', 'type': 'select', 'options': ['work', 'personal', 'billing', 'support', 'other']},
-                    {'field': 'opt_out', 'label': 'Opt Out', 'type': 'select', 'options': ['', 'opted_out', 'bounced', 'unsubscribed']},
+                    {'field': 'opt_out', 'label': 'Opt Out', 'type': 'select', 'options': ['', 'opted-out', 'bounced', 'unsubscribed']},
                     {'field': 'is_primary', 'label': 'Primary', 'type': 'readonly'},
                     {'field': 'is_verified', 'label': 'Verified', 'type': 'readonly'},
                 ]}],
@@ -130,7 +130,7 @@ class Command(BaseCommand):
                     {'title': 'Action', 'fields': [
                         {'field': 'action.en', 'label': 'Action', 'type': 'search', 'help': 'Action title'},
                         {'field': 'description.en', 'label': 'Description'},
-                        {'field': 'status', 'label': 'Status', 'type': 'select', 'options': ['open', 'in_progress', 'review', 'complete', 'canceled']},
+                        {'field': 'status', 'label': 'Status', 'type': 'select', 'options': ['open', 'in-progress', 'review', 'complete', 'canceled']},
                         {'field': 'kanban_column', 'label': 'Column', 'type': 'select', 'options': ['Backlog', 'Planning', 'InProcess', 'Review', 'Complete']},
                         {'field': 'priority', 'label': 'Priority', 'type': 'select', 'options': ['1', '2', '3', '4']},
                         {'field': 'difficulty', 'label': 'Difficulty'},
@@ -255,7 +255,7 @@ class Command(BaseCommand):
                         {'field': 'description', 'label': 'Description'},
                         {'field': 'target_model', 'label': 'Model', 'type': 'select', 'help': 'Which model this report applies to'},
                         {'field': 'output_type', 'label': 'Output', 'type': 'select', 'options': ['print', 'email', 'label', 'export', 'json', 'api', 'merge', 'script', 'action']},
-                        {'field': 'category', 'label': 'Category', 'type': 'select', 'options': ['report', 'statement', 'list', 'summary', 'letter', 'label', 'export', 'utility', 'customer_facing', 'vendor_facing', 'operations', 'warehouse', 'accounting', 'sales_analysis', 'tool']},
+                        {'field': 'category', 'label': 'Category', 'type': 'select', 'options': ['report', 'statement', 'list', 'summary', 'letter', 'label', 'export', 'utility', 'customer-facing', 'vendor-facing', 'operations', 'warehouse', 'accounting', 'sales-analysis', 'tool']},
                     ]},
                     {'title': 'Settings', 'fields': [
                         {'field': 'role_required', 'label': 'Role', 'help': 'Blank = all users'},

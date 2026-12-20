@@ -154,7 +154,7 @@ class Command(BaseCommand):
                 for rl, qty in p['receipts']:
                     cost = rl.cost if isinstance(rl.cost, dict) else {}
                     Pending.objects.create(
-                        model_name='item', record_id=str(pk), purpose='inventory_line_add',
+                        model_name='item', record_id=str(pk), purpose='inventory-line-add',
                         name=f"reset replay: receipt {rl.receipt.ida} line {rl.pk}"[:120],
                         changes={
                             'type_id': 'RC', 'item_id': pk, 'line_id': rl.pk,

@@ -153,7 +153,7 @@ def test_tax_is_applied_to_the_discounted_price():
     assert [a.totals["amount"], b.totals["amount"], c.totals["amount"]] == \
         [pytest.approx(143.10), pytest.approx(50.04), pytest.approx(13.04)]
     assert a.totals["tax"] == pytest.approx(7.16) and b.totals["tax"] == pytest.approx(2.50)
-    assert c.totals["tax"] == 0 and c.totals["rate_source"] == "item_exempt"
+    assert c.totals["tax"] == 0 and c.totals["rate_source"] == "item-exempt"
     assert q.totals["amount"] == pytest.approx(206.18)
     assert q.totals["discount"] == pytest.approx(224.63 - 206.18)   # gross 150 + 59.97 + 14.66 − amount
     assert q.totals["tax"] == pytest.approx(9.66)
@@ -209,7 +209,7 @@ def test_a_cash_discount_line_reduces_the_invoice_whatever_its_sign():
     inv = Invoice.objects.create(finance={"sales_tax_rate": 0.05})
     InvoiceLine.objects.create(invoice=inv, quantity={"active": 1},
                                price={"unit": 20.0, "precision": 2}, cost={"unit": 0})
-    InvoiceLine.objects.create(invoice=inv, line_type='discount', purpose='cash_discount',
+    InvoiceLine.objects.create(invoice=inv, line_type='discount', purpose='cash-discount',
                                quantity={"active": 1}, price={"unit": -2.0}, cost={})
     inv.refresh_from_db()
     assert inv.totals["amount"] == pytest.approx(18.00)

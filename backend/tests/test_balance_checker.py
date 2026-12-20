@@ -87,7 +87,7 @@ def test_a_pending_that_never_applied_is_stuck():
     from apps.core.services.balance_checker import check_balances
     item = _received()
     p = Pending.objects.create(model_name='item', record_id=str(item.pk),
-                               purpose='inventory_qty_change', dt_processed=1,
+                               purpose='inventory-qty-change', dt_processed=1,
                                changes={'on_so': 1})
     Pending.objects.filter(pk=p.pk).update(dt_processed=0, dt_created=1)
     result = check_balances(scope=('pending',), item_id=item.pk)
@@ -111,7 +111,7 @@ def test_every_event_is_logged_with_whether_it_still_balances(settings, tmp_path
     Item.objects.filter(pk=item.pk).update(quantity={**q, 'on_hand': 50, 'available': 50})
     with django_capture_on_commit_callbacks(execute=True):
         Pending.objects.create(model_name='item', record_id=str(item.pk),
-                               purpose='inventory_qty_change', changes={'on_so': 1})
+                               purpose='inventory-qty-change', changes={'on_so': 1})
     last = json.loads(settings.BALANCE_EVENT_LOG_PATH.read_text().splitlines()[-1])
     assert last['applied'] and not last['balanced']
     assert {f['check'] for f in last['findings']} >= {'inventory.pending_journal', 'inventory.layers'}

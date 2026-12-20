@@ -1,8 +1,8 @@
 """
 refs_mismatch_view.py — the front end reports a FK ↔ refs.links mismatch it saw.
 
-Written to the one Log, purpose refs_mismatch (apps/core/services/refs_mismatch.py). Read them
-through the read channel: /wcapi/log/?purpose=refs_mismatch.
+Written to the one Log, purpose refs-mismatch (apps/core/services/refs_mismatch.py). Read them
+through the read channel: /wcapi/log/?purpose=refs-mismatch.
 """
 
 import logging

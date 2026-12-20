@@ -46,7 +46,7 @@ SETTLEMENT_KEYS = ('received', 'adjusted', 'paid')
 def _settlement(header, model_name: str):
     """(received, adjusted, settled) for a header, from the journal.
 
-    The applications (cash_application / cash_application_receipt Pendings) are the record:
+    The applications (cash-application / cash-application-receipt Pendings) are the record:
     received, adjusted and paid are read from them, never carried forward from the stored
     totals — a stored number that went wrong once stayed wrong through every recalculation
     (wc_demo invoices 75, 96–101: 734.00 applied, received 0.00; Fable fix #2). AP settles
@@ -556,9 +556,9 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
         elif source == 'line':
             rate, source = (typed / 100 if typed > 1 else typed), 'line'
         elif not is_sell and not policy['tax_on_costs']:
-            rate, source = Decimal(0), 'costs_not_taxed'
+            rate, source = Decimal(0), 'costs-not-taxed'
         elif tax_code in ('EXEMPT', 'NONTAXABLE', 'NON-TAXABLE'):
-            rate, source = Decimal(0), 'item_exempt'
+            rate, source = Decimal(0), 'item-exempt'
         else:
             rate, source = header_tax_rate, 'header'
 
@@ -627,7 +627,7 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
             t['tax'] = value
         elif lt_type == 'shipping':
             t['shipping'] = value
-        elif lt_type == 'finance_charge':
+        elif lt_type == 'finance-charge':
             t['finance_charge'] = value
         elif lt_type == 'discount' and is_sell:
             # Only a settlement (cash) discount reaches here; a document discount lives in
@@ -701,8 +701,8 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
 #: on post), open (what cash_door wrote on receipts until 2026-11-26). Planned is here by Bill's
 #: ruling of 2026-11-27 ("paid"): full payment moves a planned invoice straight to paid. A part
 #: payment leaves it planned, and the add-cash coaching of 2026-11-08 still says so.
-#: partially_paid is not here: the system never writes it, so a document holding it was set so by
-#: a person, like approved, on_hold, sent and complete.
+#: partially-paid is not here: the system never writes it, so a document holding it was set so by
+#: a person, like approved, on-hold, sent and complete.
 PAID_FROM = ('', 'planned', 'released', 'open')
 
 
@@ -712,7 +712,7 @@ def settle_paid_status(header, was_state: Optional[str], now_state: str) -> bool
     the status to whatever makes sense to them"). One rule for an invoice and a receipt, moved
     only when the figure crosses paid, so a status the person set is never overwritten: becoming
     paid moves a PAID_FROM status to 'paid'; no longer paid moves 'paid' back to 'released'. The
-    system never writes partially_paid or open: the partial state is totals.cash_state. No message.
+    system never writes partially-paid or open: the partial state is totals.cash_state. No message.
     Returns whether the status changed (the caller saves it with the totals)."""
     status = getattr(header, 'status', '') or ''
     if now_state == 'paid' and was_state != 'paid' and status in PAID_FROM:
@@ -799,7 +799,7 @@ def update_paid(
     """Update the paid amount and recompute balance on a Receipt header.
 
     AP mirror of update_received(). Called by cash_pending_receipt after
-    a cash_out cash is applied or unapplied. This is the ONLY function
+    a cash-out cash is applied or unapplied. This is the ONLY function
     that should modify totals.paid and totals.balance on a Receipt.
 
     Does NOT re-sum lines — only updates the cash side of the envelope.
@@ -812,7 +812,7 @@ def update_paid(
 
     from apps.transactions.services.cash.cash_pending import cash_state
     # A payable's paid state is this figure, as an invoice's is; paying it in full sets 'paid'
-    # (settle_paid_status, Bill 2026-11-27). The system never writes open or partially_paid.
+    # (settle_paid_status, Bill 2026-11-27). The system never writes open or partially-paid.
     was_state = _was_cash_state(totals, 'receipt')
     totals['paid'] = float(new_paid)
     totals['balance'] = float(new_balance)

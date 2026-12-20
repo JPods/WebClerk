@@ -299,7 +299,7 @@ class InquiryView(_Public):
             'market_use': fields['market_use'],
             'answers': [{'q': q, 'a': a} for q, a in zip(questions, answers)],
         }}
-        metadata = {'source': {'type': 'web_inquiry'}}
+        metadata = {'source': {'type': 'web-inquiry'}}
         classes = schema_classes('action')
         classes['config'].model_validate(config)
         classes['metadata'].model_validate(metadata)

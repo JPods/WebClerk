@@ -86,7 +86,7 @@ flowchart TD
    scope (`all_items`, `categories`, `vendors`), within its `min_qty`/`max_qty`. A line
    names an item or a non-empty scope, never neither (see *Catalog lines*). Its price
    comes from `items.pricing.tiers` by quantity if present, else its adjustment:
-   `fixed_price`, or `percent_off`/`amount_off` taken off the line's `price_unit` or the
+   `fixed-price`, or `percent-off`/`amount-off` taken off the line's `price_unit` or the
    level price.
 3. **Price level** — the level is the line's, else the header's, else the customer's.
    `item.price[level]`. A level with no price sells at list.

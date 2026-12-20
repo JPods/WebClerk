@@ -124,7 +124,7 @@ def pay(ctx) -> Dict[str, Any]:
     meta = cash.metadata if isinstance(cash.metadata, dict) else {}
     if fee > 0:
         meta.setdefault('processing_fees', []).append({
-            'type': 'dual_pricing_surcharge', 'rate': pricing['card_rate'],
+            'type': 'dual-pricing-surcharge', 'rate': pricing['card_rate'],
             'amount': float(fee), 'base_total': float(amount)})
     # The payment values wait in metadata.payservice until the gateway says yes (Bill,
     # 2026-09-26): a crash or a decline leaves amount/fee empty, so nothing reads as money.
@@ -283,7 +283,7 @@ def refund(ctx) -> Dict[str, Any]:
     for owed in [r for r in _refunds(cash) if not r.get('reversed')]:
         reverse_refund(cash.pk, owed['event_id'], acted_by=ctx.user_id)   # finish what failed
     cash.refresh_from_db()
-    if cash.status not in ('complete', 'partially_refunded') or not cash.gateway_transaction_id:
+    if cash.status not in ('complete', 'partially-refunded') or not cash.gateway_transaction_id:
         raise Refused(409, 'cash_not_refundable',
                       f'Cash {cash.pk} is {cash.status or "not charged"}; only a completed card '
                       f'payment can be refunded.', {'id': cash.pk, 'status': cash.status})
@@ -342,7 +342,7 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
                     'dt': timezone.now().isoformat(), 'by': acted_by})
     total = sum(int(r['amount_cents']) for r in refunds)
     cash.metadata = {**(cash.metadata or {}), 'refunds': refunds}
-    cash.status = 'refunded' if total >= _cents(cash.amount) else 'partially_refunded'
+    cash.status = 'refunded' if total >= _cents(cash.amount) else 'partially-refunded'
     cash.add_audit_entry('gateway_refund', {'token': event_id, 'amount_cents': cents})
     cash.save()
     refresh_cash_available(cash)

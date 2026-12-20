@@ -2,7 +2,7 @@
 Ledger Sync Processor
 =====================
 
-Processes unprocessed Pending records with ``purpose='ledger_sync'`` to
+Processes unprocessed Pending records with ``purpose='ledger-sync'`` to
 ensure every invoice's ledger records and org balance are in sync.
 
 DESIGN RATIONALE
@@ -67,7 +67,7 @@ def process_ledger_sync_pending(
     invoice_id: Optional[int] = None,
 ) -> SyncSummary:
     """
-    Process unprocessed ``ledger_sync`` Pending records.
+    Process unprocessed ``ledger-sync`` Pending records.
 
     Args:
         limit: Max number of Pending records to process in this batch.

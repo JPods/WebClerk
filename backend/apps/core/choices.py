@@ -40,7 +40,7 @@ ACTION_TYPE_CHOICES: Final[ChoiceList] = (
     ("referral", "Referral"),
     ("social", "Social Media"),
     ("event", "Event"),
-    ("follow_up", "Follow-up"),
+    ("follow-up", "Follow-up"),
     ("inquiry", "Inquiry"),
     ("other", "Other"),
 )

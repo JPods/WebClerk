@@ -57,11 +57,11 @@ def shipping_service_for(ship_via: str) -> dict | None:
 def percent_of_goods_shipping(ship_via: str, goods: Decimal) -> Decimal | None:
     """Customer shipping charge for a service priced as a percent of goods.
 
-    Service entry: {"rate_method": "percent_of_goods", "rate_percent": 4}.
+    Service entry: {"rate_method": "percent-of-goods", "rate_percent": 4}.
     Returns None when the service is not priced that way.
     """
     svc = shipping_service_for(ship_via)
-    if not svc or svc.get('rate_method') != 'percent_of_goods':
+    if not svc or svc.get('rate_method') != 'percent-of-goods':
         return None
     pct = Decimal(str(svc.get('rate_percent') or 0))
     from common.decimals import money

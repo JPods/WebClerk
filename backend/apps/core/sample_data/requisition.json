@@ -5,7 +5,7 @@
     "version": 1
   },
   "ida": "REQ-2026-0088",
-  "status": "pending_approval",
+  "status": "pending-approval",
   "dt_created": 1785542400000,
   "attention": "Tom Kowalski",
   "company": "Maintenance Department",

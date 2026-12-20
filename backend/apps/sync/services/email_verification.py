@@ -5,7 +5,7 @@ the verification (stubbed by default; no external I/O), and records an
 Bundle containing request/response metadata.
 
 Connection expectations:
-- Connection.type == 'email_verification'
+- Connection.type == 'email-verification'
 - Connection.name (optional) selects a specific provider config. If not
   provided, the first active/available connection is used.
 - Connection.config example:
@@ -51,10 +51,10 @@ def get_verification_connection(name: str | None = None):
     """Resolve a Connection for email verification.
 
     Strategy: prefer exact name if provided, else first Connection with
-    type == 'email_verification'.
+    type == 'email-verification'.
     """
     Connection = apps.get_model("sync", "Connection")
-    qs = Connection.objects.filter(type="email_verification")
+    qs = Connection.objects.filter(type="email-verification")
     if name:
         return qs.filter(name=name).first() or qs.first()
     return qs.first()

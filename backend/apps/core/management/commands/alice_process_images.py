@@ -206,7 +206,7 @@ class Command(BaseCommand):
             name=name,
             defaults={
                 "type": "internal",
-                "purpose": "catalog_source",
+                "purpose": "catalog-source",
                 "config": {"catalog_config": catalog_config},
                 "is_active": True,
             },

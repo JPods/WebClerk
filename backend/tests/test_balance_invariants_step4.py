@@ -1,7 +1,7 @@
 """Step 4 invariants — written as checks before the code that must pass them (Fable).
 
 Bill, 2026-09-21/22: parts released to a workorder sit in quantity.in_process, pointed at by
-item.metadata.on_assembly; a shortage is an open inventory_deficit Pending, so the shelf is
+item.metadata.on_assembly; a shortage is an open inventory-deficit Pending, so the shelf is
 short by exactly the open deficit; a not-tracked item (labor, freight estimates) holds nothing.
 ~/Allie/readmes/assessments/2026-09-20/step3-workorders-plan.md §4, §1b.6, §8 step 4
 """
@@ -21,7 +21,7 @@ def _move(item, **changes):
     """Move buckets the only way they move: an applied inventory Pending."""
     from apps.core.models.pending import Pending
     p = Pending.objects.create(model_name='item', record_id=str(item.pk),
-                               purpose='inventory_qty_change', changes=changes)
+                               purpose='inventory-qty-change', changes=changes)
     assert p.is_processed()
     item.refresh_from_db()
     return p

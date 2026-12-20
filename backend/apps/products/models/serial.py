@@ -14,7 +14,7 @@ SERIAL_STATUS_CHOICES = [
     ('returned', 'Returned'),
     ('referenced', 'Referenced'),
     ('warranty', 'Warranty'),
-    ('in_service', 'In service'),
+    ('in-service', 'In service'),
     ('damaged', 'Damaged'),
     ('scrapped', 'Scrapped'),
 ]
@@ -243,7 +243,7 @@ class Serial(BaseModel):
             warranty.update(shelf_life={'days': shelf_days, 'dt_start': now.isoformat(), 'dt_end': start.isoformat()},
                             dt_start=start.isoformat(),
                             dt_end=(start + timedelta(days=warranty_days)).isoformat(),
-                            started_by='shelf_life' if shelf_days else 'sale')
+                            started_by='shelf-life' if shelf_days else 'sale')
             self.warranty = warranty
         self.save()
         self.log_action('Issued in invoice', doc_type='invoice', doc_id=invoice_id)

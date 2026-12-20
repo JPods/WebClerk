@@ -35,66 +35,66 @@ TERMINAL = {'complete', 'canceled', 'paid', 'voided'}
 #: 2026-12-10): it leaves for 'planned' or for anything 'planned' may.
 TRANSITIONS = {
     'quote': {
-        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
-        'planned':          ['signoff_request', 'released', 'canceled'],
-        'signoff_request':  ['released', 'planned', 'canceled'],
-        'released':         ['sent', 'in_progress', 'on_hold', 'canceled'],
-        'sent':             ['accepted', 'rejected', 'on_hold', 'canceled'],
-        'accepted':         ['converted', 'on_hold', 'canceled'],
+        'new':              ['planned', 'signoff-request', 'released', 'canceled'],
+        'planned':          ['signoff-request', 'released', 'canceled'],
+        'signoff-request':  ['released', 'planned', 'canceled'],
+        'released':         ['sent', 'in-progress', 'on-hold', 'canceled'],
+        'sent':             ['accepted', 'rejected', 'on-hold', 'canceled'],
+        'accepted':         ['converted', 'on-hold', 'canceled'],
         'rejected':         [],
         'converted':        [],
-        'in_progress':      ['complete', 'on_hold', 'canceled'],
-        'on_hold':             ['released', 'sent', 'in_progress', 'canceled'],
+        'in-progress':      ['complete', 'on-hold', 'canceled'],
+        'on-hold':             ['released', 'sent', 'in-progress', 'canceled'],
         'complete':         [],
         'canceled':         [],
     },
     'order': {
-        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
-        'planned':          ['signoff_request', 'released', 'canceled'],
-        'signoff_request':  ['released', 'planned', 'canceled'],
-        'released':         ['in_progress', 'on_hold', 'canceled'],
-        'in_progress':      ['complete', 'on_hold', 'canceled'],
-        'on_hold':             ['released', 'in_progress', 'canceled'],
+        'new':              ['planned', 'signoff-request', 'released', 'canceled'],
+        'planned':          ['signoff-request', 'released', 'canceled'],
+        'signoff-request':  ['released', 'planned', 'canceled'],
+        'released':         ['in-progress', 'on-hold', 'canceled'],
+        'in-progress':      ['complete', 'on-hold', 'canceled'],
+        'on-hold':             ['released', 'in-progress', 'canceled'],
         'complete':         [],
         'canceled':         [],
     },
     'invoice': {
-        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
-        'planned':          ['signoff_request', 'released', 'canceled'],
-        'signoff_request':  ['released', 'planned', 'canceled'],
-        'released':         ['in_progress', 'on_hold', 'canceled'],
-        'in_progress':      ['complete', 'on_hold', 'canceled'],
-        'on_hold':             ['released', 'in_progress', 'canceled'],
+        'new':              ['planned', 'signoff-request', 'released', 'canceled'],
+        'planned':          ['signoff-request', 'released', 'canceled'],
+        'signoff-request':  ['released', 'planned', 'canceled'],
+        'released':         ['in-progress', 'on-hold', 'canceled'],
+        'in-progress':      ['complete', 'on-hold', 'canceled'],
+        'on-hold':             ['released', 'in-progress', 'canceled'],
         'complete':         [],
         'canceled':         [],
     },
     'purchase': {
-        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
-        'planned':          ['signoff_request', 'released', 'canceled'],
-        'signoff_request':  ['released', 'planned', 'canceled'],
-        'released':         ['in_progress', 'on_hold', 'canceled'],
-        'in_progress':      ['complete', 'on_hold', 'canceled'],
-        'on_hold':             ['released', 'in_progress', 'canceled'],
+        'new':              ['planned', 'signoff-request', 'released', 'canceled'],
+        'planned':          ['signoff-request', 'released', 'canceled'],
+        'signoff-request':  ['released', 'planned', 'canceled'],
+        'released':         ['in-progress', 'on-hold', 'canceled'],
+        'in-progress':      ['complete', 'on-hold', 'canceled'],
+        'on-hold':             ['released', 'in-progress', 'canceled'],
         'complete':         [],
         'canceled':         [],
     },
     'workorder': {
-        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
-        'planned':          ['signoff_request', 'released', 'canceled'],
-        'signoff_request':  ['released', 'planned', 'canceled'],
-        'released':         ['in_progress', 'on_hold', 'canceled'],
-        'in_progress':      ['complete', 'on_hold', 'canceled'],
-        'on_hold':             ['released', 'in_progress', 'canceled'],
+        'new':              ['planned', 'signoff-request', 'released', 'canceled'],
+        'planned':          ['signoff-request', 'released', 'canceled'],
+        'signoff-request':  ['released', 'planned', 'canceled'],
+        'released':         ['in-progress', 'on-hold', 'canceled'],
+        'in-progress':      ['complete', 'on-hold', 'canceled'],
+        'on-hold':             ['released', 'in-progress', 'canceled'],
         'complete':         [],
         'canceled':         [],
     },
     'requisition': {
-        'new':              ['planned', 'signoff_request', 'released', 'canceled'],
-        'planned':          ['signoff_request', 'released', 'canceled'],
-        'signoff_request':  ['released', 'planned', 'canceled'],
-        'released':         ['in_progress', 'on_hold', 'canceled'],
-        'in_progress':      ['complete', 'on_hold', 'canceled'],
-        'on_hold':             ['released', 'in_progress', 'canceled'],
+        'new':              ['planned', 'signoff-request', 'released', 'canceled'],
+        'planned':          ['signoff-request', 'released', 'canceled'],
+        'signoff-request':  ['released', 'planned', 'canceled'],
+        'released':         ['in-progress', 'on-hold', 'canceled'],
+        'in-progress':      ['complete', 'on-hold', 'canceled'],
+        'on-hold':             ['released', 'in-progress', 'canceled'],
         'complete':         [],
         'canceled':         [],
     },
@@ -216,16 +216,16 @@ CONVERT_REQUIRES = {'invoice': ('customer', 'terms', 'lines'), 'receipt': ('vend
 #: Posting is the last money step. An invoice posts to the GL released (the goods left, the bill
 #: went out) or further along. Once posted no status moves (validate_transition), so a planned
 #: invoice posted as it is would freeze at planned — wc_demo held eleven such rows on 2026-11-07.
-#: Bill, 2026-11-08 ("we can guide but not create barriers"): posting a planned or signoff_request
+#: Bill, 2026-11-08 ("we can guide but not create barriers"): posting a planned or signoff-request
 #: invoice releases it in the same act and says so (RELEASES_ON_POST); the GL never holds an entry
 #: for a document still marked planned, and the person meets no refusal. An invoice on hold is the
 #: person's own stop and is still refused: take the hold off, then post. Cash completes itself when
 #: it posts, a receipt's gate is receiving, a workorder posts events: none needs a row here.
-JOURNALIZE_FROM = {'invoice': ('released', 'in_progress', 'complete', 'partially_paid', 'paid')}
+JOURNALIZE_FROM = {'invoice': ('released', 'in-progress', 'complete', 'partially-paid', 'paid')}
 #: A receipt releases when it receives (behaviours.release_when_received); one posted before any
 #: line received releases in the same act, so the GL never holds a planned receipt (Bill,
 #: 2026-11-26). It has no JOURNALIZE_FROM row: a receipt the person put on hold still posts.
-RELEASES_ON_POST = {'invoice': ('planned', 'signoff_request'), 'receipt': ('planned', 'signoff_request', '')}
+RELEASES_ON_POST = {'invoice': ('planned', 'signoff-request'), 'receipt': ('planned', 'signoff-request', '')}
 _LINE_MODELS = {'quote': 'QuoteLine', 'order': 'OrderLine', 'invoice': 'InvoiceLine', 'purchase': 'PurchaseLine',
                 'receipt': 'ReceiptLine', 'workorder': 'WorkOrderLine', 'requisition': 'RequisitionLine'}
 
@@ -375,20 +375,20 @@ def validate_transition(
 
     # ── Approval gate — check if transition requires signoff ──
     approval_result = check_approval_required(instance, model_type, from_status, to_status)
-    if approval_result.get('required') and from_status != 'signoff_request':
-        # Redirect to signoff_request instead of target status
+    if approval_result.get('required') and from_status != 'signoff-request':
+        # Redirect to signoff-request instead of target status
         warnings.append(
             f"Approval required: {approval_result.get('rule_name', 'approval rule')}. "
-            f"Status set to signoff_request pending approval."
+            f"Status set to signoff-request pending approval."
         )
         return ValidationResult(
             True, errors, warnings,
-            redirect_status='signoff_request',
+            redirect_status='signoff-request',
             approval=approval_result,
         )
 
     # ── Signoff_request → released: verify all approvals complete ──
-    if from_status == 'signoff_request' and to_status not in ('planned', 'canceled'):
+    if from_status == 'signoff-request' and to_status not in ('planned', 'canceled'):
         config = getattr(instance, 'config', None) or {}
         signoff = config.get('signoff', {})
         if signoff.get('required') and signoff.get('status') != 'approved':
@@ -569,7 +569,7 @@ def create_signoff_action(instance, model_type: str, approval: dict) -> Optional
                      f'Rule: {rule_name}'},
         assigned_to=assigned_to,
         kanban_column='Backlog',
-        action_type='follow_up',
+        action_type='follow-up',
         priority=2,
         status='open',
     ), model_key='action').obj

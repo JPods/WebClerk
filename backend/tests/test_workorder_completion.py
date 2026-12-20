@@ -105,7 +105,7 @@ def test_an_event_is_recorded_once_however_often_the_pending_applies():
 
     line.refresh_from_db()
     assert len(line.events) == 1
-    pending = Pending.objects.filter(purpose='inventory_line_add', config__line_id=line.pk,
+    pending = Pending.objects.filter(purpose='inventory-line-add', config__line_id=line.pk,
                                      config__event__kind='build').latest('id')
     pending.dt_processed = 0                 # make it apply again
     pending.try_apply()

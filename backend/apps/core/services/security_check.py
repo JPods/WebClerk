@@ -30,7 +30,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = 'security_check'
+PURPOSE = 'security-check'
 #: Severities, worst first. 'high' and 'critical' fail the check; 'note' never does.
 SEVERITIES = ('critical', 'high', 'medium', 'note')
 FAILING = ('critical', 'high')

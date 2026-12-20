@@ -83,7 +83,7 @@ def test_cash_added_to_an_order_is_a_deposit_that_follows_the_order(admin_client
     cash = Cash.objects.get(pk=_data(r)['cash_id'])
     assert (cash.parent_model, cash.parent_id, cash.invoice_id) == ('order', order.pk, None)
     assert cash.available == Decimal('25.00'), 'unapplied: it waits for the invoice'
-    assert not Pending.objects.filter(purpose='cash_application', changes__cash_id=cash.pk).exists()
+    assert not Pending.objects.filter(purpose='cash-application', changes__cash_id=cash.pk).exists()
     inv = Invoice.objects.create(customer_id=buyer.pk)
     assert relink_deposits(order, inv) == 1
 
@@ -120,14 +120,14 @@ def test_a_write_off_is_its_own_payment_and_counts_as_adjusted(admin_client):
     off' payment against a loss account balance the receivable."""
     inv = _invoice(100.0)
     assert _post(admin_client, 'invoice', inv.pk, {'amount': '95.00', 'method': 'check'}).status_code == 200
-    r = _post(admin_client, 'invoice', inv.pk, {'amount': '5.00', 'method': 'write_off',
+    r = _post(admin_client, 'invoice', inv.pk, {'amount': '5.00', 'method': 'write-off',
                                                 'reason': 'too small to chase'})
     assert r.status_code == 200 and _data(r)['applied']['state'] == 'applied', r.content
     inv.refresh_from_db()
     t = inv.totals
     assert (t['total'], t['received'], t['adjusted'], t['balance'], t['cash_state']) == (100.0, 95.0, 5.0, 0.0, 'paid')
-    off = Pending.objects.get(purpose='cash_application', changes__invoice_id=inv.pk,
-                              changes__kind='write_off')
+    off = Pending.objects.get(purpose='cash-application', changes__invoice_id=inv.pk,
+                              changes__kind='write-off')
     assert off.changes['acted_by'] is not None, 'a write-off names who decided'
 
 
@@ -139,7 +139,7 @@ def test_a_write_off_that_cannot_apply_leaves_nothing_behind(admin_client, monke
     before = Cash.objects.count()
     monkeypatch.setattr(cash_pending, 'apply_cash_to_invoice',
                         lambda *a, **k: (_ for _ in ()).throw(ValueError('a fault for the test')))
-    r = _post(admin_client, 'invoice', inv.pk, {'amount': '5.00', 'method': 'write_off'})
+    r = _post(admin_client, 'invoice', inv.pk, {'amount': '5.00', 'method': 'write-off'})
     assert r.status_code == 409 and r.json()['error']['code'] == 'adjustment_failed', r.content
     assert Cash.objects.count() == before
 
@@ -154,7 +154,7 @@ def test_a_short_payment_and_its_write_off_are_one_command(admin_client):
     body = _data(r)
     assert body['applied']['state'] == 'applied'
     assert body['written_off']['amount'] == 1.17
-    assert Cash.objects.get(pk=body['written_off']['cash_id']).method == 'write_off'
+    assert Cash.objects.get(pk=body['written_off']['cash_id']).method == 'write-off'
     inv.refresh_from_db()
     t = inv.totals
     assert (t['received'], t['adjusted'], t['balance'], t['cash_state']) == (115.0, 1.17, 0.0, 'paid')
@@ -168,7 +168,7 @@ def test_a_write_off_failure_takes_the_payment_back_too(admin_client, monkeypatc
     real = cash_pending.apply_cash_to_invoice
 
     def fail_the_write_off(cash_id, *a, **k):
-        if Cash.objects.get(pk=cash_id).method == 'write_off':
+        if Cash.objects.get(pk=cash_id).method == 'write-off':
             raise ValueError('a fault for the test')
         return real(cash_id, *a, **k)
     monkeypatch.setattr(cash_pending, 'apply_cash_to_invoice', fail_the_write_off)
@@ -185,7 +185,7 @@ def test_the_write_off_posts_to_the_loss_account_with_the_payment_sides_flipped(
     from apps.accounts.services.chart import role_account
     from apps.accounts.services.journalize import journalize_cash
     inv = _invoice(100.0)
-    r = _post(admin_client, 'invoice', inv.pk, {'amount': '5.00', 'method': 'write_off'})
+    r = _post(admin_client, 'invoice', inv.pk, {'amount': '5.00', 'method': 'write-off'})
     cash = Cash.objects.get(pk=_data(r)['cash_id'])
     assert cash.amount == Decimal('5.00')
     accounts = {p['account'] for p in journalize_cash(cash.pk)['postings']}

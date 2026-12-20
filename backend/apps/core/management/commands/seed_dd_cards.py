@@ -70,9 +70,9 @@ DD_CARD_CONFIG = {
                 # Money only: a discount, write-off, small-balance or FX Cash is an adjustment, never
                 # money received (plan 102; cash_pending.ADJUSTMENT_METHODS).
                 {"field": "amount", "agg": "sum", "label": "Received", "format": "currency", "filters": {"amount__gt": 0},
-                 "exclude": {"method__in": ["write_off", "small_balance", "fx_gain", "fx_loss", "discount"]}},
+                 "exclude": {"method__in": ["write-off", "small-balance", "fx-gain", "fx-loss", "discount"]}},
                 {"field": "amount", "agg": "sum", "label": "Disbursed", "format": "currency", "filters": {"amount__lt": 0},
-                 "exclude": {"method__in": ["write_off", "small_balance", "fx_gain", "fx_loss", "discount"]}},
+                 "exclude": {"method__in": ["write-off", "small-balance", "fx-gain", "fx-loss", "discount"]}},
             ],
         },
         "receipt": {
@@ -92,7 +92,7 @@ DD_CARD_CONFIG = {
             "distribution": {
                 "field": "status",
                 "type": "category",
-                "labels": ["open", "in_progress", "complete"],
+                "labels": ["open", "in-progress", "complete"],
             },
         },
         "requisition": {

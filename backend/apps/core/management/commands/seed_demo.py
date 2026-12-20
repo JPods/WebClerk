@@ -454,7 +454,7 @@ class Command(BaseCommand):
                 cash = Cash.objects.create(
                     ida=f'{prefix}-PAY',
                     status='complete',
-                    type='cash_in',
+                    type='cash-in',
                     parent_id=invoice.pk,
                     parent_model='invoice',
                     invoice=invoice,

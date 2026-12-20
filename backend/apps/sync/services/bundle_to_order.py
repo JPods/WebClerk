@@ -75,7 +75,7 @@ def import_order(actor, bundle: Bundle, payload: Dict[str, Any]) -> Dict[str, An
             "sender_purchase_id": sender.get("purchase_id"),
             "sender_purchase_ida": sender.get("purchase_ida", ""),
             **{f"sender_{f}": header[f] for f in _FOR_REVIEW if header.get(f)},
-            "status": "pending_approval",
+            "status": "pending-approval",
         }]},
     }
     flow = {"source": [{"type": "bundle", "id": bundle.pk, "bundle_uuid": bundle_uuid}], "children": []}

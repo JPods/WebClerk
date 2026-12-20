@@ -14,14 +14,14 @@ from common.schemas.transaction_envelopes import TransactionSignoff
 
 # -- .capital_asset ---------------------------------------------------------
 
-DEPRECIATION_METHOD_CHOICES = ('straight_line', 'declining_balance', 'units_of_production')
+DEPRECIATION_METHOD_CHOICES = ('straight-line', 'declining-balance', 'units-of-production')
 
 class CapitalAsset(BaseModel):
     """Schema for Purchase.capital_asset JSON field."""
     asset_name: str = ''
     useful_life_months: Optional[int] = None
     salvage_value: Optional[float] = None
-    depreciation_method: str = 'straight_line'
+    depreciation_method: str = 'straight-line'
     placed_in_service: Optional[str] = None       # ISO date string YYYY-MM-DD
     location: str = ''
     serial_number: str = ''

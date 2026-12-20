@@ -108,7 +108,7 @@ def test_an_application_pointing_at_a_deleted_invoice_is_an_orphan():
     buyer = _customer('Orphan Buyer')
     inv = _invoice(buyer, 50.00)
     _pay(inv, buyer, '50.00')
-    pending = Pending.objects.get(purpose='cash_application', changes__invoice_id=inv.pk)
+    pending = Pending.objects.get(purpose='cash-application', changes__invoice_id=inv.pk)
     # The door refuses to delete an invoice with money applied (as it should); the wc_demo
     # orphans came from a raw purge. Point the application at an invoice that does not exist.
     gone = Invoice.objects.order_by('-pk').values_list('pk', flat=True).first() + 1000
@@ -132,13 +132,13 @@ def test_month_end_reports_real_sales_purchases_and_cash():
     buyer = _customer('Month Buyer')
     a, b = _invoice(buyer, 30.00), _invoice(buyer, 70.00)
     Cash.objects.create(amount=Decimal('12.50'), customer_id=buyer.pk)
-    Cash.objects.create(amount=Decimal('3.00'), customer_id=buyer.pk, method='write_off')   # not cash in
+    Cash.objects.create(amount=Decimal('3.00'), customer_id=buyer.pk, method='write-off')   # not cash in
     now = datetime.now(timezone.utc)
     summary = _generate_period_summary(now.year, now.month)
     assert summary['invoice_count'] >= 2
     assert Decimal(str(summary['total_sales'])) >= Decimal('100.00')
     assert summary['cash_count'] >= 2
-    assert summary['adjustments'].get('write_off') == 3.0, 'a write-off is reported on its own line'
+    assert summary['adjustments'].get('write-off') == 3.0, 'a write-off is reported on its own line'
     assert Decimal(str(summary['total_cash_entries'])) >= Decimal('9.50'), 'and counts as negative cash received'
 
 
@@ -167,7 +167,7 @@ def test_a_jpods_trip_is_paid_from_the_riders_prepaid_balance():
     assert 'error' not in result, result
     inv = Invoice.objects.get(pk=result['invoice_id'])
     assert inv.totals['received'] == 3.25 and inv.totals['balance'] == 0.0
-    assert Pending.objects.filter(purpose='cash_application', changes__invoice_id=inv.pk,
+    assert Pending.objects.filter(purpose='cash-application', changes__invoice_id=inv.pk,
                                   changes__state='applied').count() == 1
     assert not _checks(inv)
 
@@ -201,8 +201,8 @@ def test_a_shelter_ride_is_invoiced_and_written_off_by_the_attendant():
     inv = Invoice.objects.get(pk=result['invoice_id'])
     assert (inv.totals['total'], inv.totals['received'], inv.totals['adjusted'],
             inv.totals['balance']) == (4.0, 0.0, 4.0, 0.0)
-    off = Pending.objects.get(purpose='cash_application', changes__invoice_id=inv.pk)
-    assert off.changes['kind'] == 'write_off'
+    off = Pending.objects.get(purpose='cash-application', changes__invoice_id=inv.pk)
+    assert off.changes['kind'] == 'write-off'
     assert not _checks(inv)
 
 

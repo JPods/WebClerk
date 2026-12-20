@@ -1,6 +1,6 @@
 """Save Search — a stored search is a Report record, shared by everyone who reads its model.
 
-    purpose = 'search_stored'      what makes it a search and not a print form
+    purpose = 'search-stored'      what makes it a search and not a print form
     target_model                    what it searches
     config                          the search spec (keyword, filters, ordering, rules...)
     role_required                   empty = everyone who reads the model; a role = that role

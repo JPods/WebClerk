@@ -16,7 +16,7 @@ Serial
   ├── item FK              → which product this unit is
   ├── serial_ida           → the serial number
   ├── model_ida            → model number
-  ├── status               → available | issued | pending_sale | referenced | returned | scrapped | in_service
+  ├── status               → available | issued | pending-sale | referenced | returned | scrapped | in-service
   ├── warranty             → JSON: {days, dt_start, dt_end, date_start, date_end}
   ├── config               → JSON: {cost, dt_received, dt_issued, price, discount}
   ├── site                 → JSON: location/warehouse info
@@ -56,7 +56,7 @@ serial~issue│  reference_existing()
                │
                ▼
      ┌─────────────────┐
-     │ scrapped/in_service │
+     │ scrapped/in-service │
      └─────────────────┘
 ```
 

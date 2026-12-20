@@ -35,7 +35,7 @@ LINE_DOCUMENTS = {'quoteline': 'quote', 'orderline': 'order', 'invoiceline': 'in
 ROLE_LIST_MODEL, ROLE_LIST_FIELD = 'contact', 'transaction_role'
 
 #: The first role every installation starts with (Bill's example).
-SEED_ROLES = [('warranty_holder', 'Warranty Holder')]
+SEED_ROLES = [('warranty-holder', 'Warranty Holder')]
 
 #: What an entry copies from the contact, named as the contact names it.
 SNAPSHOT_FIELDS = ('display_name', 'company', 'email', 'phone')
@@ -116,7 +116,7 @@ def settle(line, before_refs=None) -> None:
         return
     if not isinstance(raw, list):
         raise Refused(400, 'line_contacts_not_a_list',
-                      'refs.contacts is a list: [{"role": "warranty_holder", "contact_id": 12}].',
+                      'refs.contacts is a list: [{"role": "warranty-holder", "contact_id": 12}].',
                       {'line_id': line.pk})
     from apps.core.models import Contact
     stored = {(r.get('role'), r.get('contact_id')): r for r in entries(before_refs)}
@@ -133,7 +133,7 @@ def settle(line, before_refs=None) -> None:
         if not role or contact_id is None:
             raise Refused(400, 'line_contact_incomplete',
                           'Each contact on a line names its role and the contact: '
-                          '{"role": "warranty_holder", "contact_id": 12}.',
+                          '{"role": "warranty-holder", "contact_id": 12}.',
                           {'line_id': line.pk, 'entry': row})
         if (role, contact_id) in seen:
             continue

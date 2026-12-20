@@ -169,7 +169,7 @@ class SerialWarranty(BaseModel):
     #: ISO-8601 UTC text, as the code writes them. Typed int until 2026-12-01, which no writer matched.
     dt_start: Optional[str] = None
     dt_end: Optional[str] = None
-    #: What started it: 'assign' (placed in time), 'shelf_life' (the shelf life ran out), 'sale'.
+    #: What started it: 'assign' (placed in time), 'shelf-life' (the shelf life ran out), 'sale'.
     started_by: str = ''
     shelf_life: Optional[SerialShelfLife] = None
 

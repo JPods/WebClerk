@@ -406,7 +406,7 @@ class Command(BaseCommand):
             if not Cash.objects.filter(ida=pay_ida).exists():
                 Cash.objects.create(
                     ida=pay_ida,
-                    type='cash_in',
+                    type='cash-in',
                     invoice_id=invoice.id,
                     contact_id=contact.id,
                     customer_id=customer.id,

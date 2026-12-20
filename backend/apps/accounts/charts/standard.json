@@ -55,7 +55,7 @@
       "ida": "1300-prepaid_expenses",
       "name": "Prepaid Expenses",
       "type": "asset",
-      "category": "other_current_assets",
+      "category": "other-current-assets",
       "used_for": "posting",
       "summary": "Expenses paid before the months they cover: insurance, rent, annual subscriptions. Each month, credit it and debit the expense for the part used."
     },
@@ -63,15 +63,15 @@
       "ida": "1500-equipment",
       "name": "Equipment",
       "type": "asset",
-      "category": "fixed_assets",
+      "category": "fixed-assets",
       "used_for": "posting",
       "summary": "Equipment, vehicles and furniture that last more than a year, at what they cost. A capital purchase posts here instead of to an expense."
     },
     {
       "ida": "1510-accumulated_depreciation",
       "name": "Accumulated Depreciation",
-      "type": "contra_asset",
-      "category": "fixed_assets",
+      "type": "contra-asset",
+      "category": "fixed-assets",
       "used_for": "posting",
       "summary": "Wear on equipment, taken a little each period. Reduces 1500-equipment on the balance sheet (a contra asset: credit balance). Credited with each debit to 6400-depreciation."
     },
@@ -79,7 +79,7 @@
       "ida": "2000-accounts_payable",
       "name": "Accounts Payable",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "payables",
       "summary": "What we owe vendors. A vendor bill credits it; paying the vendor debits it. Role: accounts_payable."
     },
@@ -87,7 +87,7 @@
       "ida": "2050-received_not_billed",
       "name": "Received Not Billed",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "posting",
       "summary": "Goods received before the vendor has billed us. Credited at receipt (with the debit to 1200-inventory); debited when the bill arrives and moves the amount to 2000-accounts_payable. A balance left over is a receipt and a bill that do not match — investigate it. Role: received_not_billed."
     },
@@ -95,7 +95,7 @@
       "ida": "2100-sales_tax_payable",
       "name": "Sales Tax Payable",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "tax",
       "summary": "Sales tax collected from customers — it belongs to the taxing authority, not to us. Each invoice credits it; paying the tax debits it. Report by jurisdiction. Role: sales_tax_payable."
     },
@@ -103,7 +103,7 @@
       "ida": "2150-payroll_liabilities",
       "name": "Payroll Liabilities",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "posting",
       "summary": "Taxes and deductions withheld from paychecks and the employer taxes owed, until they are paid over. Payroll credits it; each payment to the tax agency or benefit provider debits it."
     },
@@ -111,7 +111,7 @@
       "ida": "2160-labor_applied",
       "name": "Labor Applied",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "posting",
       "summary": "Clearing account for labor put into builds and invoices. A BOM labor line (hours × factor × rate) credits it at release; an invoice of hours credits it at the line's cost, against cost of goods sold. Accounting debits actual payroll against it and moves what is left to 5320-labor_variance. Role: labor_applied."
     },
@@ -119,7 +119,7 @@
       "ida": "2200-accrued_liabilities",
       "name": "Accrued Liabilities",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "posting",
       "summary": "Costs already incurred but not yet billed: wages earned since the last payday, utilities used. Credited at period end; cleared when the bill is paid."
     },
@@ -127,7 +127,7 @@
       "ida": "2210-commissions_payable",
       "name": "Commissions Payable",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "payables",
       "summary": "Commissions reps have earned and we have not yet paid. Credited when an invoice posts its commission (with 6100-commission_expense); debited when the rep is paid. Role: commission_payable."
     },
@@ -135,7 +135,7 @@
       "ida": "2220-freight_payable",
       "name": "Freight Payable",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "payables",
       "summary": "What we owe carriers for shipments already made. A carrier bill credits it; paying the carrier debits it."
     },
@@ -143,7 +143,7 @@
       "ida": "2230-small_stings_payable",
       "name": "Small-Stings Payable",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "payables",
       "summary": "What we owe customers for Small-Stings they assessed on us. Filing a sting credits it (debit 6550-small_sting_expense); paying the filing contact in cash debits it. Its own account so the open stings report on their own. Role: small_stings_payable."
     },
@@ -151,7 +151,7 @@
       "ida": "2300-deferred_revenue",
       "name": "Deferred Revenue",
       "type": "liability",
-      "category": "current_liabilities",
+      "category": "current-liabilities",
       "used_for": "posting",
       "summary": "Money received for goods or services not yet delivered: deposits and prepayments. It is owed to the customer until earned, then moves to revenue."
     },
@@ -159,7 +159,7 @@
       "ida": "2500-notes_payable",
       "name": "Notes Payable",
       "type": "liability",
-      "category": "long_term_liabilities",
+      "category": "long-term-liabilities",
       "used_for": "posting",
       "summary": "Loans due after more than a year. Borrowing credits it; the principal part of each loan payment debits it (the interest part goes to 7200-interest_expense)."
     },
@@ -190,7 +190,7 @@
     {
       "ida": "3200-owner_draws",
       "name": "Owner Draws",
-      "type": "contra_equity",
+      "type": "contra-equity",
       "category": "equity",
       "used_for": "posting",
       "summary": "Money the owners take out of the business for themselves — not a business expense. Debited on each draw (a contra equity account: debit balance); closed into 3000-retained_earnings at year end."
@@ -246,7 +246,7 @@
     {
       "ida": "4910-sales_returns",
       "name": "Sales Returns & Allowances",
-      "type": "contra_revenue",
+      "type": "contra-revenue",
       "category": "revenue",
       "used_for": "posting",
       "summary": "Goods customers return and price allowances we give. Credit memos debit it, so 4000-sales_revenue keeps the gross figure (a contra revenue account: debit balance)."
@@ -254,7 +254,7 @@
     {
       "ida": "4920-sales_discounts",
       "name": "Sales Discounts",
-      "type": "contra_revenue",
+      "type": "contra-revenue",
       "category": "revenue",
       "used_for": "discounts",
       "summary": "Early-payment discounts customers take. Debited when a payment is applied with a discount so the invoice closes. Line discounts are not here; lines post net. Role: discount_given."
@@ -262,7 +262,7 @@
     {
       "ida": "4930-small_balance_writeoff",
       "name": "Small Balance Write-Off",
-      "type": "contra_revenue",
+      "type": "contra-revenue",
       "category": "revenue",
       "used_for": "posting",
       "summary": "Leftover balances too small to chase, dismissed when a payment is applied. Debited here, credited to 1100-accounts_receivable. A rounding decision, not a credit loss (that is 6500-bad_debt). Role: small_balance_writeoff."
@@ -270,40 +270,40 @@
     {
       "ida": "5000-cost_of_goods_sold",
       "name": "Cost of Goods Sold",
-      "type": "cost_of_sales",
-      "category": "cost_of_sales",
+      "type": "cost-of-sales",
+      "category": "cost-of-sales",
       "used_for": "cogs",
       "summary": "What the goods on an invoice cost us, at the company costing method. Debited when the invoice posts, with a credit to 1200-inventory. Sales minus this is gross profit. Role: cost_of_goods_sold."
     },
     {
       "ida": "5100-freight_in",
       "name": "Freight In",
-      "type": "cost_of_sales",
-      "category": "cost_of_sales",
+      "type": "cost-of-sales",
+      "category": "cost-of-sales",
       "used_for": "cogs",
       "summary": "Freight and landed costs to bring goods in. Carrier bills on purchases debit it, unless landed costing adds them to inventory cost."
     },
     {
       "ida": "5300-scrap_shrinkage",
       "name": "Scrap & Shrinkage",
-      "type": "cost_of_sales",
-      "category": "cost_of_sales",
+      "type": "cost-of-sales",
+      "category": "cost-of-sales",
       "used_for": "posting",
       "summary": "Inventory lost to damage, theft or count differences. Debited by scrap and negative adjustments, credited to 1200-inventory — its own account so loss is visible, not buried in cost of goods. Role: scrap."
     },
     {
       "ida": "5310-inventory_cost_variance",
       "name": "Inventory Cost Variance",
-      "type": "cost_of_sales",
-      "category": "cost_of_sales",
+      "type": "cost-of-sales",
+      "category": "cost-of-sales",
       "used_for": "posting",
       "summary": "The difference between the provisional cost used when stock ran short and the actual cost of the stock that filled the shortage. Role: inventory_cost_variance."
     },
     {
       "ida": "5320-labor_variance",
       "name": "Labor Variance",
-      "type": "cost_of_sales",
-      "category": "cost_of_sales",
+      "type": "cost-of-sales",
+      "category": "cost-of-sales",
       "used_for": "posting",
       "summary": "Actual payroll minus the labor estimated into builds, posted when 2160-labor_applied is reconciled. Role: labor_variance."
     },
@@ -311,7 +311,7 @@
       "ida": "6000-wages",
       "name": "Wages & Salaries",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Gross pay before withholding. Payroll debits it; the net pay credits 1000-cash and the withholding credits 2150-payroll_liabilities."
     },
@@ -319,7 +319,7 @@
       "ida": "6010-payroll_tax",
       "name": "Payroll Taxes",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "The employer's share of payroll taxes: Social Security and Medicare match, unemployment. Debited by payroll, credited to 2150-payroll_liabilities."
     },
@@ -327,7 +327,7 @@
       "ida": "6100-commission_expense",
       "name": "Commissions",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Commissions reps earn on invoiced sales, debited when an invoice posts its commission, with 2210-commissions_payable. Role: commission_expense."
     },
@@ -335,7 +335,7 @@
       "ida": "6150-professional_fees",
       "name": "Professional Fees",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Accountants, lawyers, consultants and other outside professionals."
     },
@@ -343,7 +343,7 @@
       "ida": "6200-rent",
       "name": "Rent",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Rent for offices, warehouses and stations."
     },
@@ -351,7 +351,7 @@
       "ida": "6250-repairs_maintenance",
       "name": "Repairs & Maintenance",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Repairs and upkeep of equipment, vehicles and premises that keep them working. An improvement that adds years of life is equipment (1500), not a repair."
     },
@@ -359,7 +359,7 @@
       "ida": "6300-utilities",
       "name": "Utilities",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Electricity, gas, water, internet and phones for the business premises."
     },
@@ -367,7 +367,7 @@
       "ida": "6350-office_software",
       "name": "Office Supplies & Software",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Office supplies, postage, and software subscriptions."
     },
@@ -375,7 +375,7 @@
       "ida": "6400-depreciation",
       "name": "Depreciation",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "This period's share of the cost of equipment. Debited here, credited to 1510-accumulated_depreciation."
     },
@@ -383,7 +383,7 @@
       "ida": "6450-taxes_licenses",
       "name": "Taxes & Licenses",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Business licenses, permits, and property and franchise taxes. Not sales tax (that is owed to the state, 2100) and not payroll taxes (6010) or income tax."
     },
@@ -391,7 +391,7 @@
       "ida": "6500-bad_debt",
       "name": "Bad Debt",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Customer balances we will not collect. Writing one off debits it and credits 1100-accounts_receivable (the direct write-off method small businesses use). Role: bad_debt_writeoff."
     },
@@ -399,7 +399,7 @@
       "ida": "6550-small_sting_expense",
       "name": "Small-Sting Expense",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Fines customers assess on us for unresolved problems (Small-Stings): $1.72 unless the sting names its value. Each filing debits it and credits 2230-small_stings_payable. The cost of our errors, in plain sight. Role: small_sting_expense."
     },
@@ -407,7 +407,7 @@
       "ida": "6560-unallocated_receipt",
       "name": "Unallocated Receipt Charges",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Freight, duty, handling or VAT on a receipt that no line carried when the receipt was journalized. The person confirmed the posting; each row names its receipt and the kind of charge. Review it weekly: move an amount into inventory by revaluing the layer, or leave it as the period's expense. Role: unallocated_receipt."
     },
@@ -415,7 +415,7 @@
       "ida": "6600-marketing",
       "name": "Marketing & Advertising",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Advertising, promotion, trade shows and marketing services."
     },
@@ -423,7 +423,7 @@
       "ida": "6700-travel_meals",
       "name": "Travel & Meals",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Business travel, lodging and meals. Entertainment is kept apart from meals because the tax rules treat them differently."
     },
@@ -431,7 +431,7 @@
       "ida": "6800-insurance",
       "name": "Insurance",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Insurance for the current period. Premiums paid ahead sit in 1300-prepaid_expenses until used."
     },
@@ -439,7 +439,7 @@
       "ida": "6900-bank_fees",
       "name": "Bank & Card Fees",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Bank charges and card processing fees, debited when a payment settles net of fees."
     },
@@ -447,14 +447,14 @@
       "ida": "6950-general_admin",
       "name": "General & Administrative",
       "type": "expense",
-      "category": "operating_expenses",
+      "category": "operating-expenses",
       "used_for": "expense",
       "summary": "Running costs with no more specific account. Role: default_expense. If it grows, open a specific account for what is in it."
     },
     {
       "ida": "7000-interest_income",
       "name": "Interest Income",
-      "type": "other_income",
+      "type": "other-income",
       "category": "other",
       "used_for": "posting",
       "summary": "Interest earned on bank balances and loans we have made."
@@ -462,7 +462,7 @@
     {
       "ida": "7100-fx_gain_loss",
       "name": "Foreign Exchange Gain/Loss",
-      "type": "other_expense",
+      "type": "other-expense",
       "category": "other",
       "used_for": "posting",
       "summary": "Gains and losses when a foreign-currency invoice is paid at a different exchange rate. A debit is a loss, a credit is a gain; a credit balance is a net gain. Role: fx_gain_loss."
@@ -470,7 +470,7 @@
     {
       "ida": "7200-interest_expense",
       "name": "Interest Expense",
-      "type": "other_expense",
+      "type": "other-expense",
       "category": "other",
       "used_for": "posting",
       "summary": "Interest paid on loans and credit lines — the interest part of each loan payment on 2500-notes_payable."

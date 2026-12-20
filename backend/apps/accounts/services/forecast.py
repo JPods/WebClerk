@@ -162,7 +162,7 @@ def cash_flow_forecast(
 
     # ── Pipeline inflow: quotes × probability ──
     pipeline_quotes = Quote.objects.filter(
-        status__in=['planned', 'signoff_request', 'released', 'in_progress'],
+        status__in=['planned', 'signoff-request', 'released', 'in-progress'],
         probability__gt=0,
     ).values('id', 'probability', 'totals')
 
@@ -178,7 +178,7 @@ def cash_flow_forecast(
 
     # ── Committed inflow: orders expected to collect ──
     open_orders = Order.objects.filter(
-        status__in=['planned', 'released', 'in_progress'],
+        status__in=['planned', 'released', 'in-progress'],
     )
 
     committed_by_month: dict[str, Decimal] = {}
@@ -193,7 +193,7 @@ def cash_flow_forecast(
 
     # ── Purchase outflow: POs expected to pay ──
     open_purchases = Purchase.objects.filter(
-        status__in=['planned', 'released', 'in_progress'],
+        status__in=['planned', 'released', 'in-progress'],
     )
 
     purchases_by_month: dict[str, Decimal] = {}

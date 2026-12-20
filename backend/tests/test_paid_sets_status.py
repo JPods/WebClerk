@@ -4,7 +4,7 @@
 able to set the status to whatever makes sense to them." One rule for invoice and receipt
 (totals_compute.settle_paid_status): it moves only when the figure crosses paid, and only a status
 the system set. The partial state is a figure (totals.cash_state); the system never writes
-partially_paid or open. No prompt, no message.
+partially-paid or open. No prompt, no message.
 """
 from decimal import Decimal
 
@@ -58,7 +58,7 @@ def test_a_status_the_system_set_becomes_paid(buyer, start):
     assert _status(invoice) == ('paid', 'paid')
 
 
-@pytest.mark.parametrize('theirs', ['approved', 'on_hold', 'complete', 'partially_paid', 'sent'])
+@pytest.mark.parametrize('theirs', ['approved', 'on-hold', 'complete', 'partially-paid', 'sent'])
 def test_a_status_the_person_set_stays_when_paid_and_when_reversed(buyer, theirs):
     invoice = _invoice(buyer.pk, status=theirs)
     paid = apply_cash_to_invoice(_cash(buyer.pk).pk, invoice.pk, Decimal('100.00'))

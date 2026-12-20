@@ -1,7 +1,7 @@
 """Action summary metrics for dashboard cards — status + deadline buckets.
 
 Graph notes:
-  - Status distribution (donut — open, in_progress, complete, review)
+  - Status distribution (donut — open, in-progress, complete, review)
   - Overdue trend (line — count of overdue actions per week, trailing 12 weeks)
   - Actions by assignee (horizontal bar — who has the most open)
   - Completion rate (line — completed per week vs created per week)
@@ -11,7 +11,7 @@ from django.utils import timezone
 from apps.core.models import Action
 
 
-ACTIVE_STATUSES = ['open', 'in_progress', 'created', 'Not started', 'In progress', 'active']
+ACTIVE_STATUSES = ['open', 'in-progress', 'created', 'Not started', 'In progress', 'active']
 
 
 def _ms(dt):

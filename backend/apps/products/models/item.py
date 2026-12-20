@@ -341,7 +341,7 @@ class Item(StatsMixin, BaseModel):
     annual_turns = models.DecimalField(max_digits=10, decimal_places=2, default=0,
         help_text="Units issued / avg on-hand, annualized")
     velocity_category = models.CharField(max_length=20, blank=True, default='',
-        db_index=True, help_text="dead_capital | volume_driver | star | normal")
+        db_index=True, help_text="dead-capital | volume-driver | star | normal")
 
     # Properties for admin list_display
     @property

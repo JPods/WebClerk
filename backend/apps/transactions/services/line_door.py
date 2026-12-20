@@ -216,7 +216,7 @@ def _write(line, item_id: int, deltas: Dict[str, float], *, reason: str, layer=N
     return Pending.objects.create(
         model_name='item',
         record_id=str(item_id),
-        purpose='inventory_line_add',
+        purpose='inventory-line-add',
         name=f"{line._meta.model_name} {line.pk}: {reason}"[:120],
         changes=changes,
         config=config,

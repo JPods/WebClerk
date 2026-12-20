@@ -21,10 +21,10 @@ EMAIL_TYPE_CHOICES: Final[ChoiceList] = (
 
 EMAIL_OPT_OUT_CHOICES: Final[ChoiceList] = (
     ("", "Active"),
-    ("opted_out", "Opted Out"),
+    ("opted-out", "Opted Out"),
     ("bounced", "Bounced"),
     ("invalid", "Invalid"),
-    ("spam_complaint", "Spam Complaint"),
+    ("spam-complaint", "Spam Complaint"),
 )
 
 DOMAIN_TYPE_CHOICES: Final[ChoiceList] = (

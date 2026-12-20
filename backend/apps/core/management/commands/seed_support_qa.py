@@ -37,7 +37,7 @@ class Command(BaseCommand):
                         'config__purpose': {
                             'field': 'config__purpose',
                             'lookup': 'exact',
-                            'value': 'support_qa',
+                            'value': 'support-qa',
                         },
                         'status': {
                             'field': 'status',
@@ -66,15 +66,15 @@ class Command(BaseCommand):
                 'parent_model': 'Document',
                 'is_active': True,
                 'config': {
-                    'purpose_value': 'support_qa',
+                    'purpose_value': 'support-qa',
                     'fields': {
                         'name': 'The question (as the user phrased it)',
                         'description': 'Short summary of the answer',
                         'body': 'Full answer in markdown',
-                        'status': 'draft | published | needs_review',
+                        'status': 'draft | published | needs-review',
                     },
                     'config_schema': {
-                        'purpose': 'support_qa',
+                        'purpose': 'support-qa',
                         'source': 'alice | claude | bill | user',
                         'asked_by': 'contact_id or agent name',
                         'answered_by': 'contact_id or agent name',
@@ -95,7 +95,7 @@ class Command(BaseCommand):
                     'lifecycle': (
                         'draft: question asked, no answer yet. '
                         'published: answered and scored > 0. '
-                        'needs_review: score_avg < 2.0 or flagged.'
+                        'needs-review: score_avg < 2.0 or flagged.'
                     ),
                 },
             },
@@ -115,7 +115,7 @@ class Command(BaseCommand):
                         'config__purpose': {
                             'field': 'config__purpose',
                             'lookup': 'exact',
-                            'value': 'support_qa',
+                            'value': 'support-qa',
                         },
                         'status': {
                             'field': 'status',
@@ -147,12 +147,12 @@ class Command(BaseCommand):
                         'config__purpose': {
                             'field': 'config__purpose',
                             'lookup': 'exact',
-                            'value': 'support_qa',
+                            'value': 'support-qa',
                         },
                         'status': {
                             'field': 'status',
                             'lookup': 'exact',
-                            'value': 'needs_review',
+                            'value': 'needs-review',
                         },
                     },
                     'ordering': 'config__score_avg',
@@ -172,7 +172,7 @@ class Command(BaseCommand):
             '  POST /wcapi/document/\n'
             '  { name: "How do I...?",\n'
             '    status: "draft",\n'
-            '    config: { purpose: "support_qa", source: "user",\n'
+            '    config: { purpose: "support-qa", source: "user",\n'
             '              asked_by: "...", score_count: 0, score_sum: 0 } }\n'
             '\nTo score an answer:\n'
             '  POST /wcapi/manage/ action=score_support_qa\n'
@@ -180,5 +180,5 @@ class Command(BaseCommand):
             '\nSaved searches:\n'
             '  /db/document → "Support Q&A" (answered, by score)\n'
             '  /db/document → "Unanswered Questions" (draft, oldest first)\n'
-            '  /db/document → "Low-Scored Answers" (needs_review)\n'
+            '  /db/document → "Low-Scored Answers" (needs-review)\n'
         ))

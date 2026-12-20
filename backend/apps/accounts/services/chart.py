@@ -31,12 +31,12 @@ ACCOUNT_CODE_PATTERN = re.compile(r'^\d{4}-[a-z0-9]+(?:_[a-z0-9]+)*$')
 # expenses grow with debits; liabilities, equity and revenue grow with credits. A contra
 # account reduces the accounts it sits with, so it carries the opposite balance.
 NORMAL_BALANCE = {
-    'asset': 'debit', 'contra_asset': 'credit',
+    'asset': 'debit', 'contra-asset': 'credit',
     'liability': 'credit',
-    'equity': 'credit', 'contra_equity': 'debit',
-    'revenue': 'credit', 'contra_revenue': 'debit',
-    'cost_of_sales': 'debit', 'expense': 'debit',
-    'other_income': 'credit', 'other_expense': 'debit',
+    'equity': 'credit', 'contra-equity': 'debit',
+    'revenue': 'credit', 'contra-revenue': 'debit',
+    'cost-of-sales': 'debit', 'expense': 'debit',
+    'other-income': 'credit', 'other-expense': 'debit',
 }
 
 # Each category is a section of a statement, in the order the statement shows them.
@@ -47,14 +47,14 @@ SECTIONS = {
     'cash': ('balance_sheet', 10),
     'receivables': ('balance_sheet', 20),
     'inventory': ('balance_sheet', 30),
-    'other_current_assets': ('balance_sheet', 40),
-    'fixed_assets': ('balance_sheet', 50),
-    'current_liabilities': ('balance_sheet', 60),
-    'long_term_liabilities': ('balance_sheet', 70),
+    'other-current-assets': ('balance_sheet', 40),
+    'fixed-assets': ('balance_sheet', 50),
+    'current-liabilities': ('balance_sheet', 60),
+    'long-term-liabilities': ('balance_sheet', 70),
     'equity': ('balance_sheet', 80),
     'revenue': ('income_statement', 10),
-    'cost_of_sales': ('income_statement', 20),
-    'operating_expenses': ('income_statement', 30),
+    'cost-of-sales': ('income_statement', 20),
+    'operating-expenses': ('income_statement', 30),
     'other': ('income_statement', 40),
 }
 

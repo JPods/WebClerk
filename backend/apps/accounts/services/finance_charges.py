@@ -1,7 +1,7 @@
 """Finance charges — interest on past-due customer balances, as records.
 
 Each monthly assessment creates, per customer with a qualifying past-due
-balance, one finance-charge invoice: a single finance_charge line, due on
+balance, one finance-charge invoice: a single finance-charge line, due on
 receipt, journalized (AR / finance_charge_income) with its own AR ledger so it
 ages and appears on the statement like any other invoice. The charge is a
 record someone can see, question, and reverse; totals only summarize it.
@@ -116,7 +116,7 @@ def assess_finance_charges(as_of: date | None = None, dry_run: bool = False) -> 
                                          'past_due': float(base), 'ledger_ids': [l.pk for l in ledgers]}},
             )
             InvoiceLine.objects.create(
-                invoice=invoice, line_type='finance_charge',
+                invoice=invoice, line_type='finance-charge',
                 item={'description': f'Finance charge {rate}% on {base} past due more than {grace} days, as of {as_of.isoformat()} '
                                      f'({", ".join(entry["invoices"])})'},
                 quantity={'active': 1, 'staged': 1, 'remaining': 1},

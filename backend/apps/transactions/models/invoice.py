@@ -9,7 +9,7 @@ class Invoice(TransactionBaseModel):
     INVOICE_TYPE_CHOICES = [
         ('invoice', 'Invoice'),
         ('proforma', 'Pro Forma'),
-        ('credit_note', 'Credit Note'),
+        ('credit-note', 'Credit Note'),
         ('deposit', 'Deposit'),
     ]
 

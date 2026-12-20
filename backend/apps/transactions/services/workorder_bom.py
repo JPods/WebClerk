@@ -121,7 +121,7 @@ def expand(ctx) -> Dict[str, Any]:
             ref = {'bom_id': b.pk, 'parent_line_id': parent_line_id, 'depth': level}
             if has_children:
                 plus = write('build', child, qty, {**ref, 'role': 'subassembly'})
-                write('consume', child, -qty, {**ref, 'role': 'subassembly_used', 'of_line_id': plus.pk})
+                write('consume', child, -qty, {**ref, 'role': 'subassembly-used', 'of_line_id': plus.pk})
                 walk(child, qty, plus.pk, level + 1, seen | {child.pk})
             else:
                 # Labor and other untracked items carry cost only: stated hours × the item's

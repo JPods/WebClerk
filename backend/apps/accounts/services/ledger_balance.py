@@ -426,7 +426,7 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         from common.json_lookups import totals_total
         cust.balances.open_orders = float(Order.objects.filter(
             customer_id=org_id,
-            status__in=['planned', 'released', 'in_progress'],
+            status__in=['planned', 'released', 'in-progress'],
         ).annotate(_total=totals_total()).aggregate(total=models.Sum('_total'))['total'] or Decimal('0'))
         cust.balances.total_exposure = total + cust.balances.open_orders - cust.deposits.unapplied
 
@@ -721,7 +721,7 @@ def _create_ledger_sync_pending(invoice, ledger_records, reason: str = '') -> 'P
             float(getattr(lr, 'value_original', 0) or 0)
             for lr in (ledger_records or [])
         ),
-        'reason': reason or 'invoice_save',
+        'reason': reason or 'invoice-save',
     }
 
     pending = Pending.objects.create(
@@ -755,7 +755,7 @@ def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
     PIPELINE:
     1. Create/replace Ledger records based on cash terms
     2. Stamp ``invoice.metadata.ledger`` with entries + ``dt_sync=0``
-    3. Create a Pending record (``purpose='ledger_sync'``)
+    3. Create a Pending record (``purpose='ledger-sync'``)
     4. Attempt org balance update (``update_org_balances``)
     5. On success → stamp ``dt_sync = now``, mark Pending processed
        On failure → ``dt_sync`` stays 0, Pending stays unprocessed for Celery
@@ -791,7 +791,7 @@ def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
 
     # ── Step 3: Create Pending command for this sync ─────────────────
     pending = _create_ledger_sync_pending(
-        invoice, ledger_records, reason='invoice_save',
+        invoice, ledger_records, reason='invoice-save',
     )
 
     # ── Step 4: Attempt org balance update ────────────────────────────

@@ -23,8 +23,8 @@ class GCAL_StartAuthView(APIView):
             return Response({'detail': 'Forbidden'}, status=403)
         conn_id = int(request.GET.get('connection_id') or 0)
         conn = get_object_or_404(Connection, pk=conn_id)
-        if conn.type != 'google_calendar':
-            return Response({'detail': 'Connection.type must be google_calendar'}, status=400)
+        if conn.type != 'google-calendar':
+            return Response({'detail': 'Connection.type must be google-calendar'}, status=400)
         try:
             url = get_authorization_url(conn)
             return Response({'authorization_url': url})
@@ -74,8 +74,8 @@ class GCAL_ListEventsView(APIView):
         cal_id = request.GET.get('calendar_id') or 'primary'
         max_results = int(request.GET.get('max_results') or 10)
         conn = get_object_or_404(Connection, pk=conn_id)
-        if conn.type != 'google_calendar':
-            return Response({'detail': 'Connection.type must be google_calendar'}, status=400)
+        if conn.type != 'google-calendar':
+            return Response({'detail': 'Connection.type must be google-calendar'}, status=400)
         try:
             data = list_events(conn, calendar_id=cal_id, max_results=max_results)
             return Response(data)

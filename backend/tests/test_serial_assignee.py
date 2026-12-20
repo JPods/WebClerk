@@ -38,7 +38,7 @@ def _unit(customer, ida):
     by = sold + timedelta(days=90)
     serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida=ida, status='issued', security_level=1,
                                    warranty={'days': 365, 'dt_start': by.isoformat(),
-                                             'dt_end': (by + timedelta(days=365)).isoformat(), 'started_by': 'shelf_life',
+                                             'dt_end': (by + timedelta(days=365)).isoformat(), 'started_by': 'shelf-life',
                                              'shelf_life': {'days': 90, 'dt_start': sold.isoformat(), 'dt_end': by.isoformat()}})
     serial.set_sale_links(customer=customer.pk)
     serial.save()
@@ -212,7 +212,7 @@ def test_resolve_writes_the_outcome_in_public(placed):
     serial, _customer, olive, _ = placed
     action_id = _result(_as(olive).post(f'/wcapi/serial/{serial.pk}/claim/', {}, format='json'))['claim_id']
     _result(_as(_login(role='warehouse', is_employee=True)).post(
-        f'/wcapi/serial/{serial.pk}/resolve/', {'outcome': 'to_customer', 'notes': 'internal'}, format='json'))
+        f'/wcapi/serial/{serial.pk}/resolve/', {'outcome': 'to-customer', 'notes': 'internal'}, format='json'))
     action = Action.objects.get(pk=action_id)
     assert action.status == 'complete' and action.comments['public'][-1]['mgs'] == 'Resolved. The unit is back with the customer.'
     assert 'internal' not in str(action.comments['public'])

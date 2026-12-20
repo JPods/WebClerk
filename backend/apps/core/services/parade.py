@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 PARADES = ('list', 'form')
-DECISIONS = ('keep', 'modify', 'dont_need')
+DECISIONS = ('keep', 'modify', 'dont-need')
 
 
 def parade_feedback(ctx) -> dict:

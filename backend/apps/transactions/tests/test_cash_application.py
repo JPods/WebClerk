@@ -1,7 +1,7 @@
 """
 Cash applied to invoices — the numbers must balance; the user chooses how.
 
-  invoice received = Σ applied cash_application amounts
+  invoice received = Σ applied cash-application amounts
   invoice balance  = total − received          (cash_state derived)
   cash available   = amount − Σ applied from that cash
   Σ org ledgers    = Σ invoice balances − Σ unapplied cash
@@ -169,7 +169,7 @@ class TestCreditMemo:
         assert memo.totals['cash_state'] == 'paid'
         assert inv.totals['balance'] == 60.0
         assert inv.totals['cash_state'] == 'partial'
-        assert transfer.method == 'credit_transfer'
+        assert transfer.method == 'credit-transfer'
         assert transfer.available == Decimal('0.00')
         assert _ledger_sum(customer) == Decimal('60')
 

@@ -55,7 +55,7 @@ def _make_assignee(contact, serial, holder, sender_id=None) -> dict:
 
 
 #: A unit a customer holds.
-HELD = ('issued', 'referenced', 'warranty', 'in_service')
+HELD = ('issued', 'referenced', 'warranty', 'in-service')
 
 
 def _holder_id(serial):
@@ -127,7 +127,7 @@ def assign(ctx) -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     by = (warranty.get('shelf_life') or {}).get('dt_end') if isinstance(warranty.get('shelf_life'), dict) else None
     in_time = bool(by) and now <= datetime.fromisoformat(by)
-    if first_time and warranty.get('days') and warranty.get('started_by') == 'shelf_life' and in_time:
+    if first_time and warranty.get('days') and warranty.get('started_by') == 'shelf-life' and in_time:
         warranty.update(dt_start=now.isoformat(), dt_end=(now + timedelta(days=int(warranty['days']))).isoformat(),
                         started_by='assign')
         serial.warranty = warranty

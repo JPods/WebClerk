@@ -198,7 +198,7 @@ def get_purchasing_dashboard(params):
 
     wos = WorkOrder.objects.filter(Q(dt_created__gte=cutoff))
     wo_open = wos.filter(status='open').count()
-    wo_in_progress = wos.filter(status__in=['in_progress', 'active']).count()
+    wo_in_progress = wos.filter(status__in=['in-progress', 'active']).count()
     wo_completed = wos.filter(status__in=['complete', 'released']).count()
 
     # Stale POs (open > 30 days)
@@ -269,13 +269,13 @@ def get_velocity_report(params):
     from apps.products.models import Item
 
     items = Item.objects.filter(is_active=True)
-    categories = {'star': 0, 'volume_driver': 0, 'normal': 0, 'dead_capital': 0, '': 0}
+    categories = {'star': 0, 'volume-driver': 0, 'normal': 0, 'dead-capital': 0, '': 0}
     for cat, count in items.values_list('velocity_category').annotate(c=Count('id')):
         categories[cat or ''] = count
 
     return {
         'star': categories.get('star', 0),
-        'volume_driver': categories.get('volume_driver', 0),
+        'volume_driver': categories.get('volume-driver', 0),
         'normal': categories.get('normal', 0),
         'dead_capital': categories.get('dead_capital', 0),
         'uncategorized': categories.get('', 0),
@@ -316,7 +316,7 @@ def get_accounting_dashboard(params):
     from apps.transactions.models import Purchase
     from common.json_lookups import totals_total
     ap_base = Purchase.objects.filter(
-        status__in=['open', 'released', 'in_progress'],
+        status__in=['open', 'released', 'in-progress'],
     ).annotate(_tot=totals_total()).filter(_tot__gt=0)
     ap_open = ap_base.aggregate(count=Count('id'), total=Sum('_tot'))
     ap_current = ap_base.filter(dt_created__gte=day_30).aggregate(t=Sum('_tot'))['t'] or 0

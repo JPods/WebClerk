@@ -2,7 +2,7 @@
 
 Two outputs from the same source material:
 
-1. Support Q&A (config.purpose='support_qa') — Alice answering user questions.
+1. Support Q&A (config.purpose='support-qa') — Alice answering user questions.
    Each ## heading becomes a question, the section content becomes the answer.
    Users search these when stuck. Alice serves them via the help system.
 
@@ -269,7 +269,7 @@ class Command(BaseCommand):
                     'size_bytes': len(section['body'].encode('utf-8')),
                     'path': {'git_path': git_path, 'heading': section['heading']},
                     'config': {
-                        'purpose': 'support_qa',
+                        'purpose': 'support-qa',
                         'source': 'readme_mining',
                         'domain': domain,
                         'doc_title': doc_title,

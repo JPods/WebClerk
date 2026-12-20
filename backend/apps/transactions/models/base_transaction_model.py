@@ -210,10 +210,10 @@ class TransactionBaseModel(HardDeleteOnly, BaseModel):
         return result
 
     STATUS_PLANNED = "planned"
-    STATUS_SIGNOFF_REQUEST = "signoff_request"
+    STATUS_SIGNOFF_REQUEST = "signoff-request"
     STATUS_RELEASED = "released"
-    STATUS_IN_PROGRESS = "in_progress"
-    STATUS_HOLD = "on_hold"
+    STATUS_IN_PROGRESS = "in-progress"
+    STATUS_HOLD = "on-hold"
     STATUS_COMPLETE = "complete"
     STATUS_CANCELED = "canceled"
     STATUS_CHOICES = TRANSACTION_STATUS_CHOICES

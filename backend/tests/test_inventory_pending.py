@@ -20,7 +20,7 @@ class PendingInventoryTests(TestCase):
         """Pending.save() calls try_apply() — item unlocked → applied."""
         p = Pending.objects.create(
             model_name='item', record_id=str(self.item.pk),
-            purpose='inventory_line_add', name='Test',
+            purpose='inventory-line-add', name='Test',
             changes={'on_qt': 15, 'item_id': self.item.pk},
         )
         self.assertTrue(p.is_processed())
@@ -33,7 +33,7 @@ class PendingInventoryTests(TestCase):
         # We simulate by checking that the pending is not processed when item can't be locked
         p = Pending.objects.create(
             model_name='item', record_id=str(self.item.pk),
-            purpose='inventory_line_add', name='Test',
+            purpose='inventory-line-add', name='Test',
             changes={'on_so': 9, 'item_id': self.item.pk},
         )
         # Since item is unlocked, this should apply immediately
@@ -44,7 +44,7 @@ class PendingInventoryTests(TestCase):
         # Create a pending record and manually set it to unprocessed
         p = Pending.objects.create(
             model_name='item', record_id=str(self.item.pk),
-            purpose='inventory_line_add', name='Test',
+            purpose='inventory-line-add', name='Test',
             changes={'on_po': 6, 'item_id': self.item.pk},
         )
         # Force it back to unprocessed for testing celery path
@@ -72,7 +72,7 @@ class PendingInventoryTests(TestCase):
             quantity={'received': 100, 'issued': 0, 'scrapped': 0}, cost={'landed': 2.0},
         )
         pending = Pending.objects.create(
-            model_name='item', record_id=str(self.item.pk), purpose='inventory_line_add',
+            model_name='item', record_id=str(self.item.pk), purpose='inventory-line-add',
             changes={'on_hand': -5, 'item_id': self.item.pk, 'reason': 'pick'})
         self.assertTrue(pending.is_processed())
         stack.refresh_from_db()
@@ -84,7 +84,7 @@ class PendingInventoryTests(TestCase):
         must not apply it again — buckets and layers are running totals."""
         p = Pending.objects.create(
             model_name='item', record_id=str(self.item.pk),
-            purpose='inventory_line_add', name='Test',
+            purpose='inventory-line-add', name='Test',
             changes={'on_qt': 15, 'item_id': self.item.pk},
         )
         applied_at = p.dt_processed

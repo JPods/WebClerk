@@ -117,7 +117,7 @@ class RegisterInstallationView(View):
                 name_first=contact_data.get('name_first', ''),
                 name_last=contact_data.get('name_last', ''),
                 status='active',
-                purpose='wchq_registration',
+                purpose='wchq-registration',
                 config={
                     'installation_id': installation_id,
                     'onboarding': onboarding,
@@ -183,7 +183,7 @@ class RegisterInstallationView(View):
                 uuid=uuid.uuid4(),
                 ida=f'wchq-conn-{installation_id[:8]}',
                 name=f"WCHQ: {company_name}",
-                type='wchq_installation',
+                type='wchq-installation',
                 status='active',
                 config={
                     'installation_id': installation_id,
@@ -245,7 +245,7 @@ class SubscriptionView(View):
             from apps.orgs.models import OrgBase
 
             conn = Connection.objects.filter(
-                type='wchq_installation',
+                type='wchq-installation',
                 config__athena_token=athena_token,
                 is_active=True,
             ).first()

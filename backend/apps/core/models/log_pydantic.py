@@ -19,7 +19,7 @@ class LogConfig(ConfigBase):
 
     audit           changes {field: {old, new}}; details: ip_address, user_agent, session_id
     alice           name (the readable line); details: what Alice observed
-    refs_mismatch   details: related_model, fk_field, fk_ids, refs_ids, only_in_fk, only_in_refs, caller
+    refs-mismatch   details: related_model, fk_field, fk_ids, refs_ids, only_in_fk, only_in_refs, caller
     coaching        details: drill_id, drill_name, category, score, duration_seconds,
                     dt_started, dt_completed, document_id, contact_id
     inventory       name: the readable line; details: item_code, document {model, id, ida},

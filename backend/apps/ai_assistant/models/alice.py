@@ -34,13 +34,13 @@ class AliceObservation(BaseModel):
         ('schema', 'Pydantic Schema Question'),
         ('console', 'Console Capture'),
         ('escalation', 'Escalation to Claude'),
-        ('pii_correction', 'PII Correction'),
-        ('bill_question', 'Question for Bill'),
+        ('pii-correction', 'PII Correction'),
+        ('bill-question', 'Question for Bill'),
     ]
     SOURCE_CHOICES = [
         ('alice', 'Alice (local)'),
         ('wchq', 'WCHQ (synced)'),
-        ('power_user', 'Power User'),
+        ('power-user', 'Power User'),
     ]
     PRIORITY_CHOICES = [
         (0, 'Normal'),
@@ -104,7 +104,7 @@ class AlicePreset(BaseModel):
     SOURCE_CHOICES = [
         ('alice', 'Alice (pattern detection)'),
         ('wchq', 'WCHQ (synced)'),
-        ('power_user', 'Power User'),
+        ('power-user', 'Power User'),
     ]
 
     preset_type = models.CharField(max_length=20, choices=TYPE_CHOICES, db_index=True)

@@ -88,7 +88,7 @@ def test_a_saved_receipt_takes_everything_left_and_receives_it(admin_client):
     assert layer.quantity['received'] == 10
     for item in (a, b):
         line = next(l for l in lines.values() if l.item_fk_id == item.pk)
-        assert Pending.objects.filter(record_id=str(item.pk), purpose='inventory_line_add',
+        assert Pending.objects.filter(record_id=str(item.pk), purpose='inventory-line-add',
                                       changes__layer__line_id=line.pk).count() == 1
     assert _remaining(pa) == 0 and _remaining(pb) == 0
 
@@ -250,7 +250,7 @@ def test_an_over_shipment_is_accepted_and_flagged_to_alice_once(admin_client):
     assert r.status_code == 200, r.content
     receipt_id = _data(r)['receipt_id']
     from apps.ai_assistant.services.notes import open_alice_actions
-    notes = open_alice_actions('action_required', kind='over_receipt', purchase_line_id=pa.pk)
+    notes = open_alice_actions('action_required', kind='over-receipt', purchase_line_id=pa.pk)
     assert _stock(a)[0] == 12
     assert notes.count() == 1, 'received at the save, so flagged at the save'
     details = notes[0].config['alice']['details']
@@ -266,7 +266,7 @@ def test_a_receipt_within_the_order_raises_no_flag(admin_client):
     po, (pa,) = _po((a, 10, PO_COST))
     assert _convert(admin_client, po.pk).status_code == 200
     from apps.ai_assistant.services.notes import open_alice_actions
-    assert not open_alice_actions('action_required', kind='over_receipt').exists()
+    assert not open_alice_actions('action_required', kind='over-receipt').exists()
 
 
 @pytest.mark.parametrize('lines, code', [

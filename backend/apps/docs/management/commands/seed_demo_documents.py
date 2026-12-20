@@ -20,7 +20,7 @@ Every file goes in the way an upload does: DocumentUploadView (quarantine, check
 system administrator; then the door publishes it (save_record: confidential public, level 1), and
 the Document behaviour stamps the customer from the parent. Nothing is inserted by hand.
 
-Its own documents carry purpose 'demo_seed'. A parent that already has one is skipped, so a
+Its own documents carry purpose 'demo-seed'. A parent that already has one is skipped, so a
 second run adds nothing.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ from typing import List, Tuple
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-PURPOSE = 'demo_seed'
+PURPOSE = 'demo-seed'
 KINDS = ('demo', 'training')
 INVOICE_CUSTOMERS = 6
 AGREEMENTS = 2

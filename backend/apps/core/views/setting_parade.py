@@ -290,7 +290,7 @@ class SettingParadeFeedbackView(APIView):
         if not setting_id:
             return Response({'error': 'setting_id required'}, status=400)
 
-        valid_choices = ('understood', 'needs_work', 'dont_understand')
+        valid_choices = ('understood', 'needs-work', 'dont-understand')
         if choice not in valid_choices:
             return Response({
                 'error': f'feedback must be one of: {", ".join(valid_choices)}',

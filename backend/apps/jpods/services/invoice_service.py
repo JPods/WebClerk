@@ -161,7 +161,7 @@ def create_trip_invoice(data: dict[str, Any]) -> dict[str, Any]:
                 logger.warning("JPods trip %s: balance not applied: %s", trip_id, e)
         if shelter:
             _create_adjustment_cash(
-                invoice, "write_off", price, reason=f"Shelter ride, JPods trip {trip_id}",
+                invoice, "write-off", price, reason=f"Shelter ride, JPods trip {trip_id}",
                 decision={"decided_by_user_id": authorized_by, "dt_decided": _utc_now_iso(),
                           "policy": "jpods_shelter_ride"})
         invoice.refresh_from_db()

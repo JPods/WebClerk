@@ -3,7 +3,7 @@ records. That action record many trigger purchases, workorder, cash, return (neg
 But the primary serial management is an action. ... Anyone can work on an action and serial item.
 It is mostly an operation task."
 
-    serial~claim    {notes?}                 open a warranty claim: an Action, purpose warranty_claim,
+    serial~claim    {notes?}                 open a warranty claim: an Action, purpose warranty-claim,
                                              linked to the serial, its customer and its invoice. The
                                              serial goes to 'warranty'. Out of warranty the claim still
                                              opens, marked chargeable.
@@ -11,9 +11,9 @@ It is mostly an operation task."
                                              problem (Bill, 2026-12-01: "should be only one at this
                                              time"): with an Action open on the unit the service is
                                              recorded on it; with none, one is opened, purpose
-                                             serial_service. The serial goes to 'in_service'.
-    serial~resolve  {outcome, notes?}        the unit's outcome: to_customer (issued again),
-                                             to_stock (available), scrapped. Each open claim and
+                                             serial_service. The serial goes to 'in-service'.
+    serial~resolve  {outcome, notes?}        the unit's outcome: to-customer (issued again),
+                                             to-stock (available), scrapped. Each open claim and
                                              service Action on it is completed with the outcome.
 
 The Action is the hub: a purchase, work order, cash or return made while servicing the unit is
@@ -39,15 +39,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-CLAIM = 'warranty_claim'
-SERVICE = 'serial_service'
+CLAIM = 'warranty-claim'
+SERVICE = 'serial-service'
 PURPOSE_LABELS = {CLAIM: 'Warranty claim on a serialized unit', SERVICE: 'Service of a serialized unit'}
 #: A claim is opened on a unit a customer holds.
 CLAIMABLE = ('issued', 'referenced')
-OUTCOMES = {'to_customer': 'issued', 'to_stock': 'available', 'scrapped': 'scrapped'}
+OUTCOMES = {'to-customer': 'issued', 'to-stock': 'available', 'scrapped': 'scrapped'}
 #: What the customer and the assignee read when the unit's outcome is stated.
-PUBLIC_OUTCOME = {'to_customer': 'Resolved. The unit is back with the customer.',
-                  'to_stock': 'Resolved. The unit was taken back.',
+PUBLIC_OUTCOME = {'to-customer': 'Resolved. The unit is back with the customer.',
+                  'to-stock': 'Resolved. The unit was taken back.',
                   'scrapped': 'Resolved. The unit was taken out of use.'}
 CLOSED = ('complete', 'canceled')
 
@@ -204,7 +204,7 @@ def service(ctx) -> Dict[str, Any]:
     """The unit goes into service, on the one Action that carries its problem.
 
     {notes?, customer_contact_id?}. With an Action open on the unit (its claim), the service is
-    recorded on that Action. With none, one is opened. The serial goes to 'in_service'.
+    recorded on that Action. With none, one is opened. The serial goes to 'in-service'.
     """
     from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Refused
@@ -231,7 +231,7 @@ def service(ctx) -> Dict[str, Any]:
     _public(action, 'The unit is in service.', ctx.actor)
     # On the board the unit's Action is in work.
     Action.objects.filter(pk=action.pk).update(kanban_column='InProcess')
-    serial.status = 'in_service'
+    serial.status = 'in-service'
     serial.save()
     serial.log_action('In service', doc_type='action', doc_id=action.pk, notes=notes, status_before=before)
     return {'serial_id': serial.pk, 'status': serial.status, 'action_id': action.pk, 'opened': opened}
@@ -240,8 +240,8 @@ def service(ctx) -> Dict[str, Any]:
 def resolve(ctx) -> Dict[str, Any]:
     """State the unit's outcome and complete its open claim and service Actions.
 
-    {outcome: to_customer | to_stock | scrapped, notes?}. to_customer: back with its customer
-    (issued); to_stock: available, its customer and invoice links cleared; scrapped: written off.
+    {outcome: to-customer | to-stock | scrapped, notes?}. to-customer: back with its customer
+    (issued); to-stock: available, its customer and invoice links cleared; scrapped: written off.
     """
     from apps.core.services.door import Refused
     from apps.core.services.save import save_record
@@ -253,7 +253,7 @@ def resolve(ctx) -> Dict[str, Any]:
                       + ', '.join(OUTCOMES) + '.', {'outcomes': list(OUTCOMES)})
     notes = data.get('notes', '')
     before = serial.status
-    if outcome == 'to_stock':
+    if outcome == 'to-stock':
         serial.make_available()
     elif outcome == 'scrapped':
         serial.scrap(notes)

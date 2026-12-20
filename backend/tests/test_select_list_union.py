@@ -19,4 +19,4 @@ def test_a_fresh_install_gets_the_bundles_document_purposes():
     call_command('unpack_init_bundle', verbosity=0)
     from apps.core.services import select_lists
     purposes = select_lists.lists('document')['purpose']
-    assert {'attachment', 'support_qa', 'alice-help'} <= set(purposes)
+    assert {'attachment', 'support-qa', 'alice-help'} <= set(purposes)

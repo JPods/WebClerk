@@ -334,7 +334,7 @@ def make_setting(**kwargs):
 def make_saved_search(*, name, model_name, role="", config=None, is_active=True, **kwargs):
     """Create a stored search in a test.
 
-    A stored search is a Report record marked `purpose='search_stored'`
+    A stored search is a Report record marked `purpose='search-stored'`
     (Bill, 2026-09-20). It used to be a Setting with `purpose='wc:search'`, or an
     entry in UserProfile.prefs.search[]; migration core.0011 brought both into
     Report and the read path now filters on the marker, so a fixture that creates

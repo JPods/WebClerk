@@ -21,7 +21,7 @@ def _application():
     recalculate_totals(inv.pk, 'invoice')
     cash = Cash.objects.create(amount=Decimal('20.00'), customer_id=buyer.pk)
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal('20.00'), acted_by=1)
-    return Pending.objects.get(purpose='cash_application', changes__invoice_id=inv.pk)
+    return Pending.objects.get(purpose='cash-application', changes__invoice_id=inv.pk)
 
 
 def _orphan(p):

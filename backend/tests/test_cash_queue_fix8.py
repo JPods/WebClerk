@@ -31,7 +31,7 @@ def test_a_real_failure_raises_and_leaves_nothing_counted_against_the_cash(monke
     monkeypatch.setattr(cash_pending, 'apply_cash_pending', boom)
     with pytest.raises(RuntimeError, match='a bug'):
         cash_pending.apply_cash_to_invoice(cash.pk, inv.pk, Decimal('25.00'), acted_by=1)
-    assert not Pending.objects.filter(purpose='cash_application', changes__invoice_id=inv.pk).exists(), \
+    assert not Pending.objects.filter(purpose='cash-application', changes__invoice_id=inv.pk).exists(), \
         'no application sits queued, spending cash that never moved'
 
 
@@ -42,7 +42,7 @@ def test_a_locked_row_queues_counts_the_attempt_and_the_drain_lands_it(monkeypat
                         lambda p: (_ for _ in ()).throw(OperationalError('could not obtain lock')))
     result = cash_pending.apply_cash_to_invoice(cash.pk, inv.pk, Decimal('25.00'), acted_by=1)
     assert result['applied'] is False
-    p = Pending.objects.get(purpose='cash_application', changes__invoice_id=inv.pk)
+    p = Pending.objects.get(purpose='cash-application', changes__invoice_id=inv.pk)
     assert p.dt_processed == 0 and p.attempts == 1
 
     monkeypatch.setattr(cash_pending, 'apply_cash_pending', real)
@@ -78,7 +78,7 @@ def test_one_bad_row_does_not_stop_the_drain_and_orphans_are_skipped(monkeypatch
     for _ in range(3):
         cash_pending.apply_cash_to_invoice(cash.pk, inv.pk, Decimal('20.00'), acted_by=1)
     first, second, third = Pending.objects.filter(
-        purpose='cash_application', changes__invoice_id=inv.pk).order_by('pk')
+        purpose='cash-application', changes__invoice_id=inv.pk).order_by('pk')
     Pending.objects.filter(pk=third.pk).update(changes={**third.changes, 'invoice_id': 10 ** 9})
 
     def fail_first(p):

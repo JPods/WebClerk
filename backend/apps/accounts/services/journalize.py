@@ -299,10 +299,10 @@ def _role(role: str, used_by: str = '') -> str:
 
 # Adjustment cash settles AR without money; each posts to its own account.
 ADJUSTMENT_ROLES = {
-    'write_off': 'bad_debt_writeoff',
-    'small_balance': 'small_balance_writeoff',
-    'fx_gain': 'fx_gain_loss',
-    'fx_loss': 'fx_gain_loss',
+    'write-off': 'bad_debt_writeoff',
+    'small-balance': 'small_balance_writeoff',
+    'fx-gain': 'fx_gain_loss',
+    'fx-loss': 'fx_gain_loss',
     'discount': 'discount_given',      # settlement discount, taken at payment time
 }
 
@@ -328,7 +328,7 @@ def _paid_receipt(cash):
 def _payable_account(receipt, used_by: str) -> tuple:
     """(account, purpose) a payable credits when it posts and its payment debits when it is
     paid: small_stings_payable for a Small-Sting, else accounts_payable."""
-    if getattr(receipt, 'source_type', None) == 'small_sting':
+    if getattr(receipt, 'source_type', None) == 'small-sting':
         return _role('small_stings_payable', used_by), 'small_stings_payable'
     return _role('accounts_payable', used_by), 'accounts_payable'
 
@@ -448,7 +448,7 @@ def journalize_invoice(invoice_id: int) -> dict:
         # Lines the totals engine routes to a header total (tax, shipping,
         # finance charge) post through that total below, not as line revenue.
         line_type = getattr(line, 'line_type', 'product') or 'product'
-        if line_type in ('tax', 'shipping', 'finance_charge'):
+        if line_type in ('tax', 'shipping', 'finance-charge'):
             continue
         extended = Decimal(str((line.totals or {}).get('amount', 0) or 0))
         if extended == 0:
@@ -637,7 +637,7 @@ def journalize_cash(cash_id: int) -> dict:
 
     # H11: Cash on Hold skip GL (WC2 GL_JrnlCash rule)
     pay_status = (getattr(cash, 'status', '') or '').lower()
-    if pay_status == 'on_hold':
+    if pay_status == 'on-hold':
         return {'created': 0, 'status': 'skipped_hold', 'error': f'Cash on hold (status={cash.status})'}
 
     # A card payment in flight (connection-payservice) holds its amount in metadata.payservice
@@ -757,7 +757,7 @@ def journalize_cash(cash_id: int) -> dict:
         if is_received and fee_amount > 0:
             meta = cash.metadata if isinstance(getattr(cash, 'metadata', None), dict) else {}
             fees = meta.get('processing_fees', [])
-            is_dual_pricing = any(f.get('type') == 'dual_pricing_surcharge' for f in fees)
+            is_dual_pricing = any(f.get('type') == 'dual-pricing-surcharge' for f in fees)
             if is_dual_pricing:
                 from apps.transactions.services.pricing.dual_pricing import get_dual_pricing_config
                 dp_config = get_dual_pricing_config()
@@ -884,7 +884,7 @@ def journalize_cash(cash_id: int) -> dict:
                                     from apps.accounts.services.value_erosion import _safe_decimal
                                     Erosion = dj_apps.get_model('accounts', 'Erosion')
                                     Erosion.objects.create(
-                                        category='fx_loss',
+                                        category='fx-loss',
                                         amount=abs(fx_amount),
                                         org_id=getattr(invoice, 'customer_id', None),
                                         contact_id=getattr(invoice, 'contact_id', None),
@@ -1017,7 +1017,7 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
 
     payable = sum((Decimal(str((l.totals or {}).get('amount', 0) or 0)) for l in received), Decimal('0'))
     payable = payable.quantize(Decimal('0.01'))
-    if payable and receipt.source_type == 'small_sting':
+    if payable and receipt.source_type == 'small-sting':
         # A Small-Sting received nothing: it is a fine we owe the person who filed it (Bill,
         # 2026-10-22). A P&L event — Dr small_sting_expense / Cr small_stings_payable.
         used_by = f'small-sting receipt {receipt.ida}'

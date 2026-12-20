@@ -1,7 +1,7 @@
 """Cash pending service for Receipts — AP mirror of cash_pending.py.
 
 Every AP cash application flows through a Pending record with
-purpose='cash_application_receipt'. Same Pending model, different purpose.
+purpose='cash-application-receipt'. Same Pending model, different purpose.
 
 If the receipt is not locked (dt_journaled == 0), applies immediately.
 If locked, stays queued for celery.
@@ -135,7 +135,7 @@ def apply_cash_to_receipt(
     positive — no bound against the receipt, none against the cash, and no party check.
 
     The amount is in the receipt's convention: a +100.00 payable takes +60.00 even though
-    the cash_out that settles it is -60.00, and ``paid``/``balance`` are derived from those
+    the cash-out that settles it is -60.00, and ``paid``/``balance`` are derived from those
     applications. A *negative* amount unwinds part of an earlier one — which the old
     "amount must be positive" made impossible to record.
 

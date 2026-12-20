@@ -39,7 +39,7 @@ LIFECYCLE_STAGES = {
     'new':      {'label': 'New',      'desc': 'First 90 days — make first experience excellent'},
     'growing':  {'label': 'Growing',  'desc': 'Increasing order frequency or value — expand relationship'},
     'stable':   {'label': 'Stable',   'desc': 'Consistent pattern — maintain, don\'t over-contact'},
-    'at_risk':  {'label': 'At Risk',  'desc': 'Pattern breaking, health declining — intervene'},
+    'at-risk':  {'label': 'At Risk',  'desc': 'Pattern breaking, health declining — intervene'},
     'dormant':  {'label': 'Dormant',  'desc': 'No activity 2x normal cycle — re-engagement needed'},
     'lost':     {'label': 'Lost',     'desc': 'No response to re-engagement — archive'},
 }
@@ -301,7 +301,7 @@ class RelationshipIntelligence:
 
         # No orders at all
         if order_count == 0:
-            return 'dormant' if days_ago > 180 else 'at_risk'
+            return 'dormant' if days_ago > 180 else 'at-risk'
 
         # Has orders — check recency
         if last_order is None:
@@ -315,7 +315,7 @@ class RelationshipIntelligence:
 
         # At risk: past their typical cycle by 50%+
         if avg_interval and last_order > avg_interval * 1.5:
-            return 'at_risk'
+            return 'at-risk'
 
         # Dormant: no order in 2x their cycle, or 365 days
         dormant_threshold = (avg_interval * 2) if avg_interval else 365

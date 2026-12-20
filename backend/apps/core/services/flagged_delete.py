@@ -15,7 +15,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 FLAG = 'delete'
-PURPOSE = 'flagged_delete'
+PURPOSE = 'flagged-delete'
 
 
 def counts() -> dict:

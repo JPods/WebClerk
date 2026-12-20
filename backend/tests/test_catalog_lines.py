@@ -56,7 +56,7 @@ class TestScopeLinesPrice:
     def test_an_all_items_line_prices_every_item(self, admin):
         customer = _customer()
         line = _add(admin, _catalog(customer), scope={'all_items': True},
-                    adjustment_type='percent_off', adjustment_value=20).obj
+                    adjustment_type='percent-off', adjustment_value=20).obj
         assert line.item_id is None
         result = resolve_price(_item(), customer_id=customer.pk)
         assert (result.price, result.resolved_by, result.catalog_line_id) == (
@@ -65,15 +65,15 @@ class TestScopeLinesPrice:
     def test_a_category_line_prices_only_its_category(self, admin):
         customer = _customer()
         _add(admin, _catalog(customer), scope={'categories': ['tools']},
-             adjustment_type='fixed_price', price_unit=50)
+             adjustment_type='fixed-price', price_unit=50)
         assert resolve_price(_item(categories=['tools']), customer_id=customer.pk).price == Decimal('50')
         assert resolve_price(_item(categories=['paint']), customer_id=customer.pk).resolved_by == 'price_level'
 
     def test_an_item_line_wins_over_a_scope_line(self, admin):
         customer, item = _customer(), _item()
         catalog = _catalog(customer)
-        _add(admin, catalog, scope={'all_items': True}, adjustment_type='percent_off', adjustment_value=20)
-        item_line = _add(admin, catalog, item_id=item.pk, adjustment_type='fixed_price', price_unit=70).obj
+        _add(admin, catalog, scope={'all_items': True}, adjustment_type='percent-off', adjustment_value=20)
+        item_line = _add(admin, catalog, item_id=item.pk, adjustment_type='fixed-price', price_unit=70).obj
         result = resolve_price(item, customer_id=customer.pk)
         assert (result.price, result.catalog_line_id) == (Decimal('70'), item_line.pk)
 
@@ -102,7 +102,7 @@ class TestTheDoor:
     def test_save_then_delete(self, admin):
         item = _item()
         line = _add(admin, _catalog(_customer()), item_id=item.pk,
-                    adjustment_type='percent_off', adjustment_value=5).obj
+                    adjustment_type='percent-off', adjustment_value=5).obj
         assert line.item_ida == item.ida and 'is_new' not in (line.config or {})
 
         saved = verbs.run(admin, 'save', 'catalog_line',

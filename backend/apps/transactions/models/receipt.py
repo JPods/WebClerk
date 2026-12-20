@@ -17,7 +17,7 @@ def default_receipt_totals() -> dict:
     """Default totals for a Receipt — the transaction totals plus the AP leaves.
 
     total = Σ line totals (what we owe); vendor_invoice_amount is the vendor's claim.
-    paid  = cash_out applied (the AP mirror of AR 'received').
+    paid  = cash-out applied (the AP mirror of AR 'received').
     balance = total − paid − adjusted.
     """
     return {**default_totals(), "freight": 0, "duty": 0, "handling": 0, "vat": 0, "paid": 0}
@@ -45,17 +45,17 @@ class Receipt(TransactionBaseModel):
     What is left here is what only a receipt has — where it came from, its landed
     costs and the vendor's claim.
 
-    AP cash flow: Cash (cash_out) applies to Receipt the same way
-    Cash (cash_in) applies to Invoice. totals.paid / totals.balance
+    AP cash flow: Cash (cash-out) applies to Receipt the same way
+    Cash (cash-in) applies to Invoice. totals.paid / totals.balance
     mirror Invoice's totals.received / totals.balance.
     """
     # Source type for this receipt
-    SOURCE_PURCHASE = 'purchase_receipt'
-    SOURCE_ADJUSTMENT = 'inventory_adjustment'
+    SOURCE_PURCHASE = 'purchase-receipt'
+    SOURCE_ADJUSTMENT = 'inventory-adjustment'
     # A Small-Sting is a fine a customer assesses on us; it is owed to the person who filed it
     # (contact, no vendor) and paid in cash like any payable (Bill, 2026-10-22). One line, no
     # item: the sting's ida and complaint, at its amount. Its parent is the Action (the complaint).
-    SOURCE_SMALL_STING = 'small_sting'
+    SOURCE_SMALL_STING = 'small-sting'
     SOURCE_CHOICES = [
         (SOURCE_PURCHASE, 'Purchase Receipt'),
         (SOURCE_ADJUSTMENT, 'Inventory Adjustment'),

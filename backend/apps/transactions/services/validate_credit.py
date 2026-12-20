@@ -173,7 +173,7 @@ def acknowledge_credit_override(
 def check_bad_check_history(customer_id: int) -> Dict:
     """Check customer for bounced check / bad cash history.
 
-    Looks at financial.customer.complaints for bad_check entries
+    Looks at financial.customer.complaints for bad-check entries
     and at Cash records with status 'bounced' or 'returned'.
 
     Returns: {warning, bad_check_count, last_bad_check_dt, message}
@@ -197,7 +197,7 @@ def check_bad_check_history(customer_id: int) -> Dict:
     complaints = _get_nested(financial, 'customer', 'complaints', default=[])
     if isinstance(complaints, list):
         for c in complaints:
-            if isinstance(c, dict) and c.get('type') in ('bad_check', 'bounced', 'returned'):
+            if isinstance(c, dict) and c.get('type') in ('bad-check', 'bounced', 'returned'):
                 bad_check_count += 1
                 c_dt = c.get('dt')
                 if c_dt and (last_bad_check_dt is None or c_dt > last_bad_check_dt):

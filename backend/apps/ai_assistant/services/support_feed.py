@@ -264,7 +264,7 @@ def get_support_summary(period_days: int = 7) -> dict:
 
     # Q&A counts
     qa_base = Document.objects.filter(
-        purpose='support_qa', is_active=True,
+        purpose='support-qa', is_active=True,
     )
     qa_total = qa_base.count()
     qa_published = qa_base.filter(status='published').count()

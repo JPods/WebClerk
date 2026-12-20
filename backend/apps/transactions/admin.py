@@ -190,12 +190,12 @@ class WorkOrderLineAdmin(SchemaLabelsAdminMixin, LineDisplayMixin, TransactionTo
     ]
 
     def action_start(self, request, queryset):
-        """Transition planned -> in_progress for selected lines."""
+        """Transition planned -> in-progress for selected lines."""
         updated = 0
         for ln in queryset:
             prev = ln.status or 'planned'
             try:
-                ln.status = 'in_progress'
+                ln.status = 'in-progress'
                 ln.save()
                 updated += 1
             except Exception as e:

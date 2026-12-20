@@ -179,7 +179,7 @@ def _stage_invoice_to_cash(start_ms, end_ms) -> Dict[str, Any]:
     pay_qs = Cash.objects.filter(
         is_active=True,
         invoice_id__isnull=False,
-        type='cash_in',
+        type='cash-in',
     ).values('invoice_id', 'dt_created').order_by('invoice_id', 'dt_created')
 
     for pay in pay_qs:
@@ -243,7 +243,7 @@ def _stage_cash_to_gl(start_ms, end_ms) -> Dict[str, Any]:
 
     pay_qs = Cash.objects.filter(
         is_active=True,
-        type='cash_in',
+        type='cash-in',
     ).exclude(amount=0)
     if start_ms and end_ms:
         pay_qs = pay_qs.filter(dt_created__gte=start_ms, dt_created__lt=end_ms)
@@ -280,7 +280,7 @@ def _stage_cash_to_gl(start_ms, end_ms) -> Dict[str, Any]:
             count_completed += 1
         else:
             # No GL entry yet — skip holds (they are intentionally deferred)
-            if status != 'on_hold':
+            if status != 'on-hold':
                 stalled_ids.append(pid)
                 age_ms = now_ms - p_created
                 if age_ms > STALL_THRESHOLD_DAYS * MS_PER_DAY:

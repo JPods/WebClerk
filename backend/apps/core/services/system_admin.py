@@ -22,7 +22,7 @@ from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
-ACTION_PURPOSE = 'system_admin'
+ACTION_PURPOSE = 'system-admin'
 DEFAULT_DELAY = 3                # days; config.system_admin.action_delay
 
 

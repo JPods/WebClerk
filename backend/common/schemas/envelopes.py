@@ -333,7 +333,7 @@ class MetadataBase(BaseModel):
 class SavedSearch(BaseModel):
     """A user's personal saved search definition.
 
-    Stored in a Report record marked purpose='search_stored'.
+    Stored in a Report record marked purpose='search-stored'.
     """
     name: str = ""
     model_name: str = ""

@@ -1,6 +1,6 @@
 """
 Quantity audit — records when a line's submitted quantity map differs from the server's
-normalized one (accounts.Audit, purpose "ai_quantity_audit"). Called from BaseLineCore.
+normalized one (accounts.Audit, purpose "ai-quantity-audit"). Called from BaseLineCore.
 ensure_json_defaults. Money is not compared here: the browser's totals preview is checked
 against the saved figures in one place, transactions/services/browser_totals.check_preview.
 """
@@ -94,7 +94,7 @@ def check_quantity(
 
     if discrepancies:
         _log_and_persist(
-            purpose="ai_quantity_audit",
+            purpose="ai-quantity-audit",
             line=line,
             discrepancies=discrepancies,
             severity=1,

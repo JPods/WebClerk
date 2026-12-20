@@ -1,6 +1,6 @@
 """Provider-agnostic Domain Verification service (stub).
 
-Resolves a Connection of type 'domain_verification' and records an Bundle
+Resolves a Connection of type 'domain-verification' and records an Bundle
 with a normalized response. No network I/O in stub mode.
 """
 
@@ -25,7 +25,7 @@ def _normalize_result(provider: str, raw: dict | None = None) -> Dict[str, Any]:
 
 def get_verification_connection(name: str | None = None):
     Connection = apps.get_model("sync", "Connection")
-    qs = Connection.objects.filter(type="domain_verification")
+    qs = Connection.objects.filter(type="domain-verification")
     if name:
         return qs.filter(name=name).first() or qs.first()
     return qs.first()

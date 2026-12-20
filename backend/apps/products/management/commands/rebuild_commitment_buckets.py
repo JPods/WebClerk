@@ -105,7 +105,7 @@ def post_repair(item, deltas: dict) -> None:
     Pending.objects.create(
         model_name='item',
         record_id=str(item.pk),
-        purpose='inventory_qty_change',
+        purpose='inventory-qty-change',
         name=f"rebuild commitments: {item.ida or item.name}"[:120],
         changes={b: round(t - h, 4) for b, (h, t) in deltas.items()},
         config={'source_type': 'rebuild_commitment_buckets',

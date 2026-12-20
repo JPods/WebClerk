@@ -543,9 +543,9 @@ def compute_margin_velocity(
 
         # Categorize
         if margin_pct > 50 and annual_turns < 2:
-            category = 'dead_capital'
+            category = 'dead-capital'
         elif margin_pct < 10 and annual_turns > 50:
-            category = 'volume_driver'
+            category = 'volume-driver'
         elif margin_pct > 20 and annual_turns > 20:
             category = 'star'
         else:

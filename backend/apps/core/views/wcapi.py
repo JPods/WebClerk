@@ -70,7 +70,7 @@ class UnknownFilterError(ValueError):
         # is a shape, not a field: say so once, and how to send it (2026-10-25).
         nested = sorted({m.group(1) for k in keys if (m := self.NESTED.match(str(k)))})
         lead_hints = ([f"Send filters flat in the query string — ?status=open&amount__gte=100, a "
-                       f"list comma-separated as ?status__in=open,in_progress — not nested as "
+                       f"list comma-separated as ?status__in=open,in-progress — not nested as "
                        f"{' or '.join(f'{n}[…]' for n in nested)}."] if nested else [])
         hints = self._coach([k for k in self.keys if not k.endswith('[…]')],
                             set(field_names or ()), set(allowed_lookups or ()),
@@ -760,7 +760,7 @@ class WCAPIGetView(APIView):
         return normalized
 
     def _resolve_saved_search(self, request, model_key: str) -> Optional[Dict[str, Any]]:
-        """A stored search is a Report record with purpose 'search_stored'.
+        """A stored search is a Report record with purpose 'search-stored'.
 
         Without that filter this matched any report on the model, so asking for
         a saved search could return a print form.
@@ -1456,7 +1456,7 @@ class ModelNameListView(APIView):
 
 
 class SearchPresetListView(APIView):
-    """List the role-visible saved searches (Report purpose search_stored) for a model."""
+    """List the role-visible saved searches (Report purpose search-stored) for a model."""
 
     http_method_names = ["get", "options", "head"]
 

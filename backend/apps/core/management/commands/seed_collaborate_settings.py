@@ -184,7 +184,7 @@ COLLABORATE_CONFIG = {
         "require_approval": True,      # user confirms each submission before it sends
         "notification_on_feedback": True,  # notify when WCHQ responds with review
         # Status tracking per submission (stored in the Document/Pending record):
-        #   submitted → under_review → feedback_ready → accepted_to_library | declined
+        #   submitted → under-review → feedback_ready → accepted_to_library | declined
         # Credit system:
         #   accepted_to_library → submitter earns credit (tracked in contact.config)
         "categories_submittable": [

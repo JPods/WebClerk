@@ -435,7 +435,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
 
     if target_type == "receipt":
         # Vendor, contact and terms inherit from the purchase on save.
-        header_extra = {"source_type": "purchase_receipt"}
+        header_extra = {"source_type": "purchase-receipt"}
     else:
         header_extra = {}
     if target_type == "purchase" and vendor_id is None:

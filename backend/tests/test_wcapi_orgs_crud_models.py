@@ -257,7 +257,7 @@ def test_staff_who_read_the_model_keep_a_shared_search(client):
     resp = client.post("/wcapi/_save_search/", body, content_type="application/json")
     assert resp.status_code == 200, resp.content
     report = Report.objects.get(pk=resp.json()["data"]["id"])
-    assert report.purpose == "search_stored" and "owner_user_id" not in report.config
+    assert report.purpose == "search-stored" and "owner_user_id" not in report.config
     assert report.config["rules"][0]["field"] == "status"
 
     again = client.post("/wcapi/_save_search/", {**body, "filters": {"status": "inactive"}},

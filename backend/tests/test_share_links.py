@@ -85,7 +85,7 @@ def _is_gone(response):
 
 
 def _downloads():
-    return list(Log.objects.filter(purpose='document_download').order_by('pk'))
+    return list(Log.objects.filter(purpose='document-download').order_by('pk'))
 
 
 # ── the good path ────────────────────────────────────────────────────────
@@ -303,7 +303,7 @@ def test_the_token_is_in_no_log_no_record_and_not_in_the_table(admin, doc, caplo
     assert all(token not in text for text in kept)
     doc.refresh_from_db()
     assert 'ana@city.example' in str(doc.comments['process'])
-    assert [r.action for r in Log.objects.filter(purpose='document_share').order_by('pk')] == ['made', 'cancelled']
+    assert [r.action for r in Log.objects.filter(purpose='document-share').order_by('pk')] == ['made', 'cancelled']
 
 
 def test_a_crash_report_hides_the_token():

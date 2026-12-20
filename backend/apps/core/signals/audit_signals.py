@@ -3,7 +3,7 @@
 Registers post_save signals for key models. On every update, diffs old vs new
 field values and writes Log(purpose='audit', action='updated', config.changes={field: {old, new}}).
 A failed write never fails the save (Bill, 2026-10-28): the entry becomes a Pending
-(purpose log_write) that applies it to the log later, and the failure is logged as an error.
+(purpose log-write) that applies it to the log later, and the failure is logged as an error.
 
 Excludes: computed/cached fields, JSON blobs (too noisy), timestamps.
 Skips creates (no old values to diff) — only logs updates.

@@ -441,7 +441,7 @@ def task_audit_refs_fk(self, batch_size=200):
     """Nightly audit: detect FK ↔ refs.links mismatches and log them.
 
     Walks key models, compares FK-based related record sets against
-    refs.links arrays, and writes a Log (purpose refs_mismatch) for any drift.
+    refs.links arrays, and writes a Log (purpose refs-mismatch) for any drift.
     Runs at 3:40 AM UTC via Celery beat.
     """
     from apps.core.services.refs_mismatch import log_refs_mismatch

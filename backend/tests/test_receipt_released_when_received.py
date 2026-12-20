@@ -2,7 +2,7 @@
 2026-11-26: "Released when received", then "Let's land these items" on option (a)).
 
 Saving a receipt receives its goods (readme 108, R1), yet convert left every receipt 'planned' and a
-payment rewrote the status to open/partially_paid/paid (cash_door._refresh_receipt_status, now
+payment rewrote the status to open/partially-paid/paid (cash_door._refresh_receipt_status, now
 gone). So a received receipt read 'planned', a paid one lost that it was received, and the first
 journalize froze 'planned' for good. Now: status is the document's, paid is a figure, as on an
 invoice.
@@ -129,10 +129,10 @@ def test_journalizing_a_planned_receipt_releases_it_in_the_same_act():
 def test_a_receipt_on_hold_still_posts_and_stays_on_hold():
     from apps.transactions.models import Receipt
     receipt, _ = _received()
-    Receipt.objects.filter(pk=receipt.pk).update(status='on_hold', terms='N30')
+    Receipt.objects.filter(pk=receipt.pk).update(status='on-hold', terms='N30')
     run_command(Actor.system(), 'journalize', 'receipt', receipt.pk, {})
     receipt.refresh_from_db()
-    assert receipt.status == 'on_hold' and receipt.dt_journaled
+    assert receipt.status == 'on-hold' and receipt.dt_journaled
 
 
 # ── the one-off move of older receipts, through the door ─────────────────

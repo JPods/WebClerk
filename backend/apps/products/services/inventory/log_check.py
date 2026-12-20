@@ -7,7 +7,7 @@ reasonably easy access service to check the logs against pending."
 
 Two independent records of the same event:
 - the Log (purpose inventory): every save of a document line, written by the line signal;
-- the Pending (inventory_line_add): the stock movement, written by the line door only when a
+- the Pending (inventory-line-add): the stock movement, written by the line door only when a
   quantity bucket moves; its name is "<line model> <line id>: <reason>".
 
 They are paired by line (document model + "line", line id) and time. What each side holds that
@@ -47,7 +47,7 @@ def reconcile_inventory_log(days: int = 30, samples: int = 5) -> dict[str, Any]:
 
     since = int(time.time() * 1000) - days * 86_400_000
     pendings: dict[tuple, list] = defaultdict(list)
-    for p in Pending.objects.filter(model_name='item', purpose='inventory_line_add',
+    for p in Pending.objects.filter(model_name='item', purpose='inventory-line-add',
                                     dt_created__gte=since).values('id', 'name', 'dt_created', 'record_id'):
         m = _PENDING_NAME.match(p['name'] or '')
         if m:

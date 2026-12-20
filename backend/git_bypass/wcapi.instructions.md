@@ -190,7 +190,7 @@ For debugging consistency in all generated/admin UI outputs:
 
 The inventory pending pattern above is one instance of a broader architectural
 pattern: **Pending as compensating transactions**. The same `Pending` model is
-used for ledger sync (`purpose='ledger_sync'`) and will be adopted for other
+used for ledger sync (`purpose='ledger-sync'`) and will be adopted for other
 domains where record contention or transient failures can cause data drift.
 
 Key rules for all Pending domains:

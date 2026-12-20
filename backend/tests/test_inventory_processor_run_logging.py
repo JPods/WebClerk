@@ -26,7 +26,7 @@ def test_pending_applies_on_save():
     item, stack = make_item_and_stack(qty=100)
     p = Pending.objects.create(
         model_name='item', record_id=str(item.pk),
-        purpose='inventory_line_add', name='Test apply',
+        purpose='inventory-line-add', name='Test apply',
         changes={'on_qt': 15, 'item_id': item.pk},
     )
     assert p.is_processed()
@@ -40,7 +40,7 @@ def test_celery_processor_picks_up_unprocessed():
     # Create pending and force it to unprocessed
     p = Pending.objects.create(
         model_name='item', record_id=str(item.pk),
-        purpose='inventory_line_add', name='Test celery',
+        purpose='inventory-line-add', name='Test celery',
         changes={'on_so': 9, 'item_id': item.pk},
     )
     # Reset: force unprocessed and revert item

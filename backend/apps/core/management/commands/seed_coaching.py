@@ -244,13 +244,13 @@ COACHING = {
     'ledger': {  # cash coaching stored under ledger (cash not in registry)
 
         'tips': [
-            {'id': 'pay-01', 'title': 'Two types of cash_entries', 'body': "cash_in = money in (customer pays us, applied to Invoice). cash_out = money out (we pay vendor, applied to Receipt). Same model, different type.", 'type': 'concept', 'level': 'beginner'},
+            {'id': 'pay-01', 'title': 'Two types of cash_entries', 'body': "cash-in = money in (customer pays us, applied to Invoice). cash-out = money out (we pay vendor, applied to Receipt). Same model, different type.", 'type': 'concept', 'level': 'beginner'},
             {'id': 'pay-02', 'title': 'Cash reduces balance', 'body': 'Applying cash to an invoice reduces its balance. When balance = 0, invoice is paid.', 'type': 'concept', 'level': 'beginner'},
             {'id': 'pay-03', 'title': 'Paying a Small-Sting', 'body': "A sting is paid in cash to the person who filed it, like any payable — never credited against their invoices; we want it seen. Open the small_sting receipt and add cash: POST /wcapi/receipt/<id>/add_cash/ {amount, method: 'cash'}. It posts Dr 2230 Small-Stings Payable / Cr cash. Open stings age in Aged Payables under the filer's name.", 'type': 'workflow', 'level': 'beginner'},
             {'id': 'pay-04', 'title': 'A sting under review is not paid', 'body': "A sting whose class is reviewed (Valid safety breach, in the demo) has its payable at once, but add_cash refuses it until staff approve it. Rejected stings owe nothing. Each sting is due Net 10 unless the company profile names another term (config.small_stings.term).", 'type': 'warning', 'level': 'beginner'},
         ],
         'field_help': {
-            'type': 'cash_in = AR (customer pays us → Invoice). cash_out = AP (we pay vendor → Receipt).',
+            'type': 'cash-in = AR (customer pays us → Invoice). cash-out = AP (we pay vendor → Receipt).',
             'amount': 'Cash amount. Must be positive.',
             'status': 'pending = entered. completed = processed. failed = rejected.',
             'reference_number': 'Check number, transaction ID, or other external reference.',
@@ -262,11 +262,11 @@ COACHING = {
         },
         'warnings': ['Cash-out cash should link to a receipt via the receipt field.'],
         'code_examples': [
-            {'title': 'Record cash-in cash', 'language': 'javascript', 'code': "await saveRecord('cash', {\n  type: 'cash_in', amount: 500,\n  invoice_id: X, contact_id: Y,\n  gateway: 'manual', status: 'complete'\n});"},
+            {'title': 'Record cash-in cash', 'language': 'javascript', 'code': "await saveRecord('cash', {\n  type: 'cash-in', amount: 500,\n  invoice_id: X, contact_id: Y,\n  gateway: 'manual', status: 'complete'\n});"},
         ],
         'api_reference': {
-            'list': "GET /wcapi/get/?model_name=cash&type=cash_in&ordering=-dt_cash",
-            'save': "POST /wcapi/cash/ {type: 'cash_in', amount: 500}",
+            'list': "GET /wcapi/get/?model_name=cash&type=cash-in&ordering=-dt_cash",
+            'save': "POST /wcapi/cash/ {type: 'cash-in', amount: 500}",
         },
     },
 
@@ -347,7 +347,7 @@ COACHING = {
     'action': {
         'tips': [
             {'id': 'act-01', 'title': 'Actions are tasks', 'body': 'Track to-dos, assign work, manage projects. Actions have kanban columns, priorities, and deadlines.', 'type': 'concept', 'level': 'beginner'},
-            {'id': 'act-02', 'title': 'Filing a Small-Sting', 'body': 'A customer fines us for a problem we left unresolved: POST /wcapi/_manage/ {action: "file_small_sting", params: {complaint, severity, amount?}}. It is $1.72 unless you name its value, owed to you (the person filing, not your company). The complaint is an Action (STING-...); the fine is a payable — a small_sting Receipt — posted Dr 6550 Small-Sting Expense / Cr 2230 Small-Stings Payable.', 'type': 'workflow', 'level': 'beginner'},
+            {'id': 'act-02', 'title': 'Filing a Small-Sting', 'body': 'A customer fines us for a problem we left unresolved: POST /wcapi/_manage/ {action: "file_small_sting", params: {complaint, severity, amount?}}. It is $1.72 unless you name its value, owed to you (the person filing, not your company). The complaint is an Action (STING-...); the fine is a payable — a small-sting Receipt — posted Dr 6550 Small-Sting Expense / Cr 2230 Small-Stings Payable.', 'type': 'workflow', 'level': 'beginner'},
             {'id': 'act-03', 'title': 'Filing a sting with a class', 'body': 'Name a class and the company sets the amount: params: {complaint, class: "inconvenience"} is $25; {class: "safety_breach"} is $100 and waits for review. Leave amount out — an amount that differs from the class is refused. The classes live in the company profile (config.small_stings.classes: key, label, amount, review); an unknown class is refused with the list.', 'type': 'workflow', 'level': 'beginner'},
             {'id': 'act-04', 'title': 'Reviewing a sting', 'body': 'Staff, not portal users, review stings whose class says review. Approve releases the payable for payment: POST /wcapi/_manage/ {action: "approve_small_sting", params: {action_id or receipt_id, note?}}. Reject needs a reason: {action: "reject_small_sting", params: {action_id or receipt_id, reason}}. It reverses the journal and closes the payable; both the posting and its reversal stay, and the review is kept on the Action (metadata.review).', 'type': 'workflow', 'level': 'intermediate'},
         ],
@@ -355,7 +355,7 @@ COACHING = {
             'ida': 'Action identifier — unique across all actions.',
             'action': 'What needs to be done. The task description.',
             'description': 'Detailed description — context, requirements, acceptance criteria.',
-            'kanban_column': 'backlog → todo → in_progress → review → done. Drag in Kanban view.',
+            'kanban_column': 'backlog → todo → in-progress → review → done. Drag in Kanban view.',
             'priority': 'Higher number = higher priority. 1 = low, 5 = urgent.',
             'difficulty': 'Estimated complexity. 1 = simple, 5 = very complex.',
             'status': 'open = active. complete = done. cancelled = abandoned.',
@@ -378,7 +378,7 @@ COACHING = {
         },
         'warnings': [],
         'code_examples': [
-            {'title': 'List open tasks', 'language': 'javascript', 'code': "await getRecords('action', { kanban_column: 'in_progress', ordering: '-priority' });"},
+            {'title': 'List open tasks', 'language': 'javascript', 'code': "await getRecords('action', { kanban_column: 'in-progress', ordering: '-priority' });"},
         ],
         'api_reference': {
             'list': "GET /wcapi/get/?model_name=action&kanban_column=Backlog&ordering=-priority",
@@ -432,7 +432,7 @@ COACHING = {
             'ida': 'Project identifier — unique across all projects.',
             'name': 'Project name. Shows in Kanban board headers and action dropdowns.',
             'purpose': 'What this project is for — sprint, initiative, client project, etc.',
-            'status': 'active = in progress. complete = finished. on_hold = paused.',
+            'status': 'active = in progress. complete = finished. on-hold = paused.',
             'priority': 'Higher number = more important. Affects action sorting.',
             'dt_start': 'When this project begins or began.',
             'dt_end': 'Target completion date.',
@@ -513,10 +513,10 @@ COACHING = {
         'tips': [
             {'id': 'msg-01', 'title': 'Messages are interactions', 'body': 'Every user-AI and AI-AI interaction is an AiMessage. Feedback, help lookups, agent observations, forwarded messages — all the same model.', 'type': 'concept', 'level': 'beginner'},
             {'id': 'msg-02', 'title': 'Data never leaves without clearance', 'body': 'Commercial and personal data are auto-blocked. Only technical data with Athena clearance and PII scrubbing can be forwarded to WCHQ.', 'type': 'warning', 'level': 'beginner'},
-            {'id': 'msg-03', 'title': 'Help frequency = confusion', 'body': 'help_lookup messages are counted per field. High frequency means users are confused — Alice flags these for admin attention.', 'type': 'concept', 'level': 'intermediate'},
+            {'id': 'msg-03', 'title': 'Help frequency = confusion', 'body': 'help-lookup messages are counted per field. High frequency means users are confused — Alice flags these for admin attention.', 'type': 'concept', 'level': 'intermediate'},
         ],
         'field_help': {
-            'kind': 'Message type: feedback, help_lookup, chat, question, answer, observation, directive, forward.',
+            'kind': 'Message type: feedback, help-lookup, chat, question, answer, observation, directive, forward.',
             'status': 'pending = unprocessed. read = seen. reviewed = classified. actioned = task created. forwarded = sent on. resolved = done.',
             'sender': 'Who sent it — user login name or agent name (alice, allie, noelle, etc.).',
             'sender_contact_id': 'Contact record ID when sender is a user. Null for agents.',
@@ -546,7 +546,7 @@ COACHING = {
         'code_examples': [],
         'api_reference': {
             'list': "GET /wcapi/get/?model_name=ai_message&kind=feedback&status=pending",
-            'frequency': "GET /wcapi/get/?model_name=ai_message&kind=help_lookup&ordering=-dt_created",
+            'frequency': "GET /wcapi/get/?model_name=ai_message&kind=help-lookup&ordering=-dt_created",
         },
     },
 }

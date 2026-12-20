@@ -26,7 +26,7 @@ def test_add_item_creates_pending_for_order():
     )
 
     from apps.core.models import Pending
-    # Pending records are created by the signal with purpose='inventory_line_add'
-    pending_records = Pending.objects.filter(purpose='inventory_line_add', record_id=str(item.pk))
+    # Pending records are created by the signal with purpose='inventory-line-add'
+    pending_records = Pending.objects.filter(purpose='inventory-line-add', record_id=str(item.pk))
     assert pending_records.count() >= 1
 

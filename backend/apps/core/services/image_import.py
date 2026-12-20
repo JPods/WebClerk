@@ -35,7 +35,7 @@ Connection.config.catalog_config structure:
     "file_types": ["image", "document"]
   }
 
-Connection with purpose='catalog_library':
+Connection with purpose='catalog-library':
   config.base_url → hosted site serving files by uuid
   URL pattern: {base_url}/{uuid}/images/{size}.jpg
                {base_url}/{uuid}/documents/{filename}
@@ -214,7 +214,7 @@ def download_from_library(
     alternative path for catalog files.
 
     Args:
-        connection_id: Connection with purpose='catalog_library'
+        connection_id: Connection with purpose='catalog-library'
         item_ids: Optional list of item PKs to limit scope (None = all items)
         file_type: 'image' or 'document'
         dry_run: If True, check availability without downloading

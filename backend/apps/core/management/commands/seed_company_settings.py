@@ -122,7 +122,7 @@ COMPANY_PROFILE_CONFIG = {
         },
     },
     "alice_coaching": {
-        "wchq_level": "receive_only",  # none, receive_only, send_only, full
+        "wchq_level": "receive-only",  # none, receive-only, send-only, full
         "manufacturer_reporting": "none",  # none, aggregate_only, full
     },
     # ── Onboarding profile — sent to WCHQ at registration ──────────

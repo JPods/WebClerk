@@ -17,7 +17,7 @@ REPORTS = [
     {
         'name': 'Invoice',
         'description': 'Customer invoice with line items, totals, and terms',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'invoice',
         'config': {
             'data_source': 'invoice_detail',
@@ -30,7 +30,7 @@ REPORTS = [
     {
         'name': 'Quote / Quote',
         'description': 'Customer quote with line items — no AR impact',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'quote',
         'config': {
             'data_source': 'quote_detail',
@@ -43,7 +43,7 @@ REPORTS = [
     {
         'name': 'Order Confirmation',
         'description': 'Customer order confirmation with expected ship date',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'order',
         'config': {
             'data_source': 'order_detail',
@@ -55,7 +55,7 @@ REPORTS = [
     {
         'name': 'Statement',
         'description': 'Customer statement — open invoices, cash, aging, balance',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'contact',
         'config': {
             'data_source': 'customer_statement',
@@ -68,11 +68,11 @@ REPORTS = [
     {
         'name': 'Credit Memo',
         'description': 'Credit note / reversal document with reason',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'invoice',
         'config': {
             'data_source': 'invoice_detail',
-            'filter': {'invoice_type': 'credit_note'},
+            'filter': {'invoice_type': 'credit-note'},
             'fields': ['ida', 'dt_created', 'customer.company', 'reason',
                         'lines[].item_ida', 'lines[].description', 'lines[].qty', 'lines[].unit_price',
                         'totals.total'],
@@ -81,7 +81,7 @@ REPORTS = [
     {
         'name': 'Packing Slip',
         'description': 'Shipment packing list — items and quantities, no prices',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'invoice',
         'config': {
             'data_source': 'invoice_detail',
@@ -94,7 +94,7 @@ REPORTS = [
     {
         'name': 'Return Receipt',
         'description': 'RMA / return receipt — what was received back',
-        'category': 'customer_facing',
+        'category': 'customer-facing',
         'target_model': 'receipt',
         'config': {
             'data_source': 'receipt_detail',
@@ -298,7 +298,7 @@ REPORTS = [
     {
         'name': 'Sales by Customer',
         'description': 'Revenue, margin, and order count by customer for a period',
-        'category': 'sales_analysis',
+        'category': 'sales-analysis',
         'target_model': 'contact',
         'config': {
             'data_source': 'sales_by_customer',
@@ -310,7 +310,7 @@ REPORTS = [
     {
         'name': 'Sales by Item',
         'description': 'Qty sold, revenue, margin, and velocity by item',
-        'category': 'sales_analysis',
+        'category': 'sales-analysis',
         'target_model': 'item',
         'config': {
             'data_source': 'sales_by_item',
@@ -322,7 +322,7 @@ REPORTS = [
     {
         'name': 'Sales by Salesperson',
         'description': 'Revenue, margin, and commission by salesperson/rep',
-        'category': 'sales_analysis',
+        'category': 'sales-analysis',
         'target_model': 'contact',
         'config': {
             'data_source': 'sales_by_salesperson',
@@ -333,7 +333,7 @@ REPORTS = [
     {
         'name': 'Margin Velocity',
         'description': 'Stars, dead capital, and volume drivers — the velocity report',
-        'category': 'sales_analysis',
+        'category': 'sales-analysis',
         'target_model': 'item',
         'config': {
             'data_source': 'velocity_report',
@@ -345,7 +345,7 @@ REPORTS = [
     {
         'name': 'Customer Profitability',
         'description': 'Revenue, COGS, margin, and days-to-pay by customer',
-        'category': 'sales_analysis',
+        'category': 'sales-analysis',
         'target_model': 'contact',
         'config': {
             'data_source': 'customer_profitability',

@@ -123,7 +123,7 @@ def aged_payables_report(
     # Open purchase totals per vendor
     open_po_qs = Purchase.objects.filter(
         vendor_id__in=org_ids,
-        status__in=['planned', 'released', 'in_progress'],
+        status__in=['planned', 'released', 'in-progress'],
     ).values('vendor_id').annotate(
         _total=Cast(KeyTextTransform('total', 'totals'), output_field=models.DecimalField(max_digits=18, decimal_places=6)),
     ).annotate(total=models.Sum('_total'))

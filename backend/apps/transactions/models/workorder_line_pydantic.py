@@ -32,7 +32,7 @@ class BomRef(BaseModel):
     root_line_id: Optional[int] = None
     parent_line_id: Optional[int] = None
     depth: Optional[int] = None
-    role: str = ''                 # component | subassembly | subassembly_used | scrap
+    role: str = ''                 # component | subassembly | subassembly-used | scrap
     of_line_id: Optional[int] = None
 
 

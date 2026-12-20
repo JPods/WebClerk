@@ -1,6 +1,6 @@
 """Document statuses the code writes are on the shipped list (Bill, 2026-11-29; E).
 
-Support Q&A writes draft (asked), published (answered) and needs_review (scored low); help and
+Support Q&A writes draft (asked), published (answered) and needs-review (scored low); help and
 training pages are published. The shipped bundles listed only active, inactive, archived and
 delete, so on a new installation those records carried values the door's list check refuses and
 the status select could not show.
@@ -12,7 +12,7 @@ import pytest
 from django.core.management import call_command
 
 BACKEND = Path(__file__).resolve().parents[1]
-WRITTEN = ('draft', 'published', 'needs_review')
+WRITTEN = ('draft', 'published', 'needs-review')
 
 
 @pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'])
@@ -39,7 +39,7 @@ def test_ask_answer_score_and_search_on_a_database_built_from_the_shipped_bundle
     for _ in range(3):
         last = support_qa.score_qa({'document_id': asked['id'], 'score': 1})
     seen.append(last['status'])
-    assert seen == ['draft', 'published', 'needs_review']
+    assert seen == ['draft', 'published', 'needs-review']
     for status in seen:
         assert select_lists.unlisted('document', {'status': status}) == {}, status
 
@@ -52,5 +52,5 @@ def test_a_held_hook_review_is_needs_review_and_on_the_list():
     listed = {o['value'] for o in definition['config']['selectlists']['status']}
     for rel in ('apps/ai_assistant/services/hook_review_hq.py', 'apps/core/management/commands/conform_envelopes.py'):
         text = (BACKEND / rel).read_text()
-        assert 'in_review' not in text and "'needs_review'" in text, rel
-    assert {'needs_review', 'archived'} <= listed
+        assert 'in_review' not in text and "'needs-review'" in text, rel
+    assert {'needs-review', 'archived'} <= listed

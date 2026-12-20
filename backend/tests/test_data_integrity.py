@@ -2,7 +2,7 @@
 
 Validates:
   - Export/import roundtrip preserves record counts and FK integrity
-  - Refs↔FK consistency via log_refs_mismatch (Log purpose refs_mismatch)
+  - Refs↔FK consistency via log_refs_mismatch (Log purpose refs-mismatch)
   - Soft delete exclusion from default queries
   - Version conflict detection
 """
@@ -124,7 +124,7 @@ class TestRefsFKConsistency:
         )
 
         assert entry is not None
-        assert (entry.purpose, entry.action) == ('refs_mismatch', 'fk_only')
+        assert (entry.purpose, entry.action) == ('refs-mismatch', 'fk_only')
         assert (entry.model_name, entry.record_id) == ('customer', 999)
         assert entry.config['details']['only_in_fk'] == [3]
         assert entry.config['details']['only_in_refs'] == []

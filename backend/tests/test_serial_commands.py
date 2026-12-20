@@ -124,7 +124,7 @@ def test_issue_takes_the_warranty_terms_from_the_item(world):
     assert response.status_code == 200, response.content
     serial.refresh_from_db()
     assert serial.warranty['days'] == 365 and serial.warranty['shelf_life']['days'] == 182
-    assert serial.warranty['started_by'] == 'shelf_life'
+    assert serial.warranty['started_by'] == 'shelf-life'
 
 
 def test_issue_terms_named_by_the_caller_win_and_an_item_with_none_gets_the_defaults(world):

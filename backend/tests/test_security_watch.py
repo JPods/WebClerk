@@ -28,9 +28,9 @@ def test_an_expired_connection_is_switched_off_and_the_owner_is_told_once():
     gone.refresh_from_db()
     assert not gone.is_active and Connection.by_sync_key('') is None
     assert all(Connection.objects.get(pk=c.pk).is_active for c in kept)
-    told = Action.objects.get(purpose='connection_expired')
+    told = Action.objects.get(purpose='connection-expired')
     assert told.assigned_to[0]['id'] == admin.pk and 'Old partner' in told.description['en']
-    assert _run()['switched_off'] == [] and Action.objects.filter(purpose='connection_expired').count() == 1
+    assert _run()['switched_off'] == [] and Action.objects.filter(purpose='connection-expired').count() == 1
 
 
 def test_with_nobody_to_tell_nothing_is_switched_off():

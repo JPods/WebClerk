@@ -90,7 +90,7 @@ def test_a_rep_prints_one_order_confirmation_for_their_own_customer(reports, org
     response = _run(client, confirmation, 'order', _order(orgs[0]).pk)
     assert response.status_code == 200, response.content
     from apps.core.models.log import Log
-    assert Log.objects.filter(purpose='report_use', action='printed', user_id=user.pk).exists()
+    assert Log.objects.filter(purpose='report-use', action='printed', user_id=user.pk).exists()
 
 
 def test_a_rep_runs_no_list(reports, orgs):

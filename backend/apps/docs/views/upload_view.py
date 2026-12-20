@@ -304,7 +304,7 @@ def _door_shows(request, document_id: int) -> bool:
     return rows.filter(pk=document_id).exists()
 
 
-DOWNLOAD_LOG = 'document_download'
+DOWNLOAD_LOG = 'document-download'
 
 
 def log_download(request, doc, ok: bool, code: str = '', reason: str = '', link_id=None) -> None:

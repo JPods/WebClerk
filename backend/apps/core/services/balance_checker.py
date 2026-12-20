@@ -306,8 +306,8 @@ def check_document_settlement(org_id=None) -> list:
     Receipt = dj_apps.get_model('transactions', 'Receipt')
     findings = []
     sides = (
-        (Invoice, 'invoice', 'customer_id', 'cash_application', 'invoice_id', 'received', ADJUSTMENT_METHODS),
-        (Receipt, 'receipt', 'vendor_id', 'cash_application_receipt', 'receipt_id', 'paid', ()),
+        (Invoice, 'invoice', 'customer_id', 'cash-application', 'invoice_id', 'received', ADJUSTMENT_METHODS),
+        (Receipt, 'receipt', 'vendor_id', 'cash-application-receipt', 'receipt_id', 'paid', ()),
     )
     for Model, label, org_field, purpose, key, settle_key, adj_kinds in sides:
         money, adjusted = _applied_by(purpose, key, adj_kinds)
@@ -542,7 +542,7 @@ def _event_scope(pending) -> tuple[str, dict]:
     cash = Cash.objects.filter(pk=changes.get('cash_id')).first()
     if cash is None:
         return 'cash', {}
-    side = 'vendor' if pending.purpose == 'cash_application_receipt' else 'customer'
+    side = 'vendor' if pending.purpose == 'cash-application-receipt' else 'customer'
     org_id = getattr(cash, f'{side}_id', None)
     return 'cash', {'org_id': org_id} if org_id else {}
 

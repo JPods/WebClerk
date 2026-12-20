@@ -16,7 +16,7 @@ from django.db import transaction
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = 'connection_expired'
+PURPOSE = 'connection-expired'
 
 
 def ends(connection) -> Optional[datetime]:

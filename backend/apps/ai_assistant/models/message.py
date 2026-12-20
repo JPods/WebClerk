@@ -5,7 +5,7 @@ Every interaction between any two actors (user, Alice, Allie, Noelle,
 Natalie, Nora, Sally, WCHQ, Athena) is a message. Messages can be:
 
   feedback    — user tip, correction, change request
-  help_lookup — shift-for-help query (logged for frequency analysis)
+  help-lookup — shift-for-help query (logged for frequency analysis)
   chat        — conversational exchange
   question    — explicit question expecting an answer
   answer      — response to a question
@@ -41,7 +41,7 @@ class AiMessage(BaseModel):
 
     KIND_CHOICES = [
         ('feedback', 'User feedback — tip, correction, change request'),
-        ('help_lookup', 'Help lookup — shift-for-help query'),
+        ('help-lookup', 'Help lookup — shift-for-help query'),
         ('chat', 'Conversational exchange'),
         ('question', 'Question expecting an answer'),
         ('answer', 'Answer to a question'),

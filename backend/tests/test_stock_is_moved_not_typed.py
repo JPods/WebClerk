@@ -76,7 +76,7 @@ def _applied():
 
 
 @pytest.mark.parametrize('payload', [
-    {'changes': {'on_hand': -1}}, {'dt_processed': 0}, {'purpose': 'log_write'}, {'record_id': '999999'},
+    {'changes': {'on_hand': -1}}, {'dt_processed': 0}, {'purpose': 'log-write'}, {'record_id': '999999'},
 ])
 def test_a_stock_pending_is_not_rewritten(actor, payload):
     _item, pending = _applied()
@@ -91,7 +91,7 @@ def test_a_stock_pending_is_not_rewritten(actor, payload):
 def test_a_stock_pending_is_not_made_by_hand(actor):
     item, _ = _stocked()
     with pytest.raises(Refused) as refused:
-        save_record(actor, {'purpose': 'inventory_qty_change', 'record_id': str(item.pk),
+        save_record(actor, {'purpose': 'inventory-qty-change', 'record_id': str(item.pk),
                             'changes': {'on_hand': 100}}, model_key='pending')
     assert refused.value.code == 'stock_pending_is_the_record'
     assert _on_hand(item) == 15

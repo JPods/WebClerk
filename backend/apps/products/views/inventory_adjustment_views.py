@@ -17,8 +17,8 @@ from apps.products.models.inventory_layer import InventoryLayer
 logger = logging.getLogger(__name__)
 
 REASON_CODES = [
-    'cycle_count', 'damage', 'return', 'shrinkage',
-    'correction', 'receipt', 'bom_build', 'bom_consume', 'other',
+    'cycle-count', 'damage', 'return', 'shrinkage',
+    'correction', 'receipt', 'bom-build', 'bom-consume', 'other',
 ]
 
 

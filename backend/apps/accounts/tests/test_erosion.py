@@ -232,7 +232,7 @@ class TestLatePaymentErosion:
         erosion = detect_late_payment(cash)
 
         assert erosion is not None
-        assert erosion.category == 'late_payment'
+        assert erosion.category == 'late-payment'
         assert erosion.amount > 0
         assert erosion.org_id == org.id
         # 500 * 0.0005 * 15 = $3.75
@@ -326,7 +326,7 @@ class TestMetadataErosionSync:
 
         org.metadata.setdefault('small_stings', [])
         org.metadata['small_stings'].append({
-            'category': 'price_override',
+            'category': 'price-override',
             'amount': 12.50,
             'dt': 1709913600000,
             'note': 'Manual override on widget',
@@ -340,7 +340,7 @@ class TestMetadataErosionSync:
         entry = org.metadata['small_stings'][0]
         assert entry['erosion_id'] is not None
         erosion = Erosion.objects.get(pk=entry['erosion_id'])
-        assert erosion.category == 'price_override'
+        assert erosion.category == 'price-override'
         assert erosion.amount == Decimal('12.50')
         assert erosion.source_model == 'orgbase'
         assert erosion.source_id == org.id
@@ -412,7 +412,7 @@ class TestMetadataErosionSync:
 
         org.metadata.setdefault('erosions', [])
         org.metadata['erosions'].append({
-            'category': 'bad_debt',
+            'category': 'bad-debt',
             'amount': 500.00,
             'dt': 1709913600000,
             'note': 'Write-off',
@@ -426,7 +426,7 @@ class TestMetadataErosionSync:
         assert Erosion.objects.filter(
             source_model='orgbase',
             source_id=org.id,
-            category='bad_debt',
+            category='bad-debt',
         ).exists()
 
         # Verify erosion_id was written back

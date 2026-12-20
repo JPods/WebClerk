@@ -99,7 +99,7 @@ class Shipment:
 @dataclass
 class TrackingEvent:
     timestamp: str = ''          # ISO datetime UTC
-    status: str = ''             # 'in_transit', 'delivered', 'exception', etc.
+    status: str = ''             # 'in-transit', 'delivered', 'exception', etc.
     description: str = ''
     location: str = ''
     city: str = ''

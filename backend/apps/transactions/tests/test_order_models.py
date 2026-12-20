@@ -62,10 +62,10 @@ class OrderModelTest(TestCase):
         expected_choices = (
             ('', '---------'),
             ('planned', 'Planned'),
-            ('signoff_request', 'SignOff Request'),
+            ('signoff-request', 'SignOff Request'),
             ('released', 'Released'),
-            ('in_progress', 'In Progress'),
-            ('on_hold', 'On-hold'),
+            ('in-progress', 'In Progress'),
+            ('on-hold', 'On-hold'),
             ('consigned', 'Consigned'),
             ('deferred', 'Deferred'),
             ('complete', 'Complete'),

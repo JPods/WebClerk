@@ -30,11 +30,11 @@ def _settle(inv, amount, method, acted_by=1):
 
 @pytest.mark.django_db
 def test_cash_takes_its_type_from_the_sign():
-    """#10: a receipt saved without a type is cash_in."""
+    """#10: a receipt saved without a type is cash-in."""
     c = Cash.objects.create(amount=Decimal("10.00"))
-    assert c.type == 'cash_in'
+    assert c.type == 'cash-in'
     d = Cash.objects.create(amount=Decimal("-5.00"))
-    assert d.type == 'cash_out'
+    assert d.type == 'cash-out'
 
 
 @pytest.mark.django_db
@@ -80,12 +80,12 @@ def test_a_small_balance_dismissal_is_adjusted_not_received_and_posts_to_writeof
     inv = _invoice(20.00)                                   # 21.00
     cash = Cash.objects.create(amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
-    _settle(inv, "0.50", 'small_balance')
+    _settle(inv, "0.50", 'small-balance')
     inv.refresh_from_db()
     assert inv.totals["received"] == pytest.approx(20.50)   # money only
     assert inv.totals["adjusted"] == pytest.approx(0.50)
     assert inv.totals["balance"] == pytest.approx(0.00)
-    adj = Cash.objects.filter(invoice=inv, method='small_balance').get()
+    adj = Cash.objects.filter(invoice=inv, method='small-balance').get()
     posted = journalize_cash(adj.pk)
     accounts = {p["account"]: p for p in posted["postings"]}
     assert role_account('small_balance_writeoff') in accounts
@@ -150,7 +150,7 @@ def test_no_adjustment_without_a_user():
     cash = Cash.objects.create(amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     with pytest.raises(ValueError, match="person's decision"):
-        _settle(inv, "0.50", 'small_balance', acted_by=None)
+        _settle(inv, "0.50", 'small-balance', acted_by=None)
 
 
 @pytest.mark.django_db
@@ -159,7 +159,7 @@ def test_the_write_off_records_who_decided(chart_of_accounts):
     inv = _invoice(20.00)
     cash = Cash.objects.create(amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
-    _, applied = _settle(inv, "0.50", 'small_balance', acted_by=7)
+    _, applied = _settle(inv, "0.50", 'small-balance', acted_by=7)
     from apps.core.models.pending import Pending
     assert Pending.objects.get(pk=applied["pending_id"]).changes["acted_by"] == 7
 
@@ -177,7 +177,7 @@ def test_a_write_off_is_never_limited(chart_of_accounts):
     inv = _invoice(20.00)                                   # 21.00
     cash = Cash.objects.create(amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
-    _settle(inv, "0.50", 'small_balance')
+    _settle(inv, "0.50", 'small-balance')
     inv.refresh_from_db()
     assert inv.totals["balance"] == pytest.approx(0.00) and inv.totals["adjusted"] == pytest.approx(0.50)
 
@@ -406,7 +406,7 @@ def test_a_cash_application_records_itself_on_the_invoice():
     cash.refresh_from_db()
     assert float(invoice.totals['received']) == 40.0
     event = invoice.events[0]
-    assert event['kind'] == 'cash_application'
+    assert event['kind'] == 'cash-application'
     assert event['amount'] == 40.0
     assert event['cash_id'] == cash.pk
     assert event['reason'] == 'check 1021'

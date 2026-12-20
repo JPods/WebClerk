@@ -6,7 +6,7 @@ from apps.core.models.report import Report
 from apps.core.services.report_registry import REPORT_PURPOSE_SEARCH
 
 
-# Saved searches live as Report records with purpose 'search_stored' — that
+# Saved searches live as Report records with purpose 'search-stored' — that
 # is what marks a report as a search rather than a form or a print template.
 # Date-range presets are handled by the built-in date_between function.
 
@@ -65,7 +65,7 @@ SEARCH_PRESETS = [
             'pagination': {'limit': 50, 'offset': 0},
             'request_filters': {
                 'status': {'field': 'status', 'value': 'pending', 'lookup': 'exact'},
-                'metadata__source': {'field': 'metadata__source', 'value': 'question_for_bill', 'lookup': 'exact'},
+                'metadata__source': {'field': 'metadata__source', 'value': 'question-for-bill', 'lookup': 'exact'},
             },
         },
     },
@@ -80,7 +80,7 @@ SEARCH_PRESETS = [
             'search_fields': ['name', 'body', 'description'],
             'request_filters': {
                 'status': {'field': 'status', 'value': 'published', 'lookup': 'exact'},
-                'config__purpose': {'field': 'config__purpose', 'value': 'support_qa', 'lookup': 'exact'},
+                'config__purpose': {'field': 'config__purpose', 'value': 'support-qa', 'lookup': 'exact'},
             },
         },
     },
@@ -93,8 +93,8 @@ SEARCH_PRESETS = [
             'ordering': 'config__score_avg',
             'pagination': {'limit': 50, 'offset': 0},
             'request_filters': {
-                'status': {'field': 'status', 'value': 'needs_review', 'lookup': 'exact'},
-                'config__purpose': {'field': 'config__purpose', 'value': 'support_qa', 'lookup': 'exact'},
+                'status': {'field': 'status', 'value': 'needs-review', 'lookup': 'exact'},
+                'config__purpose': {'field': 'config__purpose', 'value': 'support-qa', 'lookup': 'exact'},
             },
         },
     },
@@ -108,7 +108,7 @@ SEARCH_PRESETS = [
             'pagination': {'limit': 50, 'offset': 0},
             'request_filters': {
                 'status': {'field': 'status', 'value': 'draft', 'lookup': 'exact'},
-                'config__purpose': {'field': 'config__purpose', 'value': 'support_qa', 'lookup': 'exact'},
+                'config__purpose': {'field': 'config__purpose', 'value': 'support-qa', 'lookup': 'exact'},
             },
         },
     },

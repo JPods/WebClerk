@@ -49,7 +49,7 @@ class Command(BaseCommand):
         # 2. Spread every discount line that still carries an amount.
         spread = []
         for Line in (QuoteLine, OrderLine, InvoiceLine):
-            for line in Line.objects.filter(line_type='discount').exclude(purpose='cash_discount').order_by('pk'):
+            for line in Line.objects.filter(line_type='discount').exclude(purpose='cash-discount').order_by('pk'):
                 q = Decimal(str((line.quantity or {}).get('active') or 1))
                 amount = abs(q * Decimal(str((line.price or {}).get('unit') or 0)))
                 if amount == 0:

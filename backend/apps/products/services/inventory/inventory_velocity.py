@@ -273,10 +273,10 @@ def _on_hand_analysis(category: Optional[str]) -> Dict[str, Any]:
 
         total_value += item_value
 
-        # Velocity category (dead_capital / star come from compute_margin_velocity)
+        # Velocity category (dead-capital / star come from compute_margin_velocity)
         v_data = velocity_map.get(item.id, {})
         vel_cat = v_data.get("category", "")
-        if vel_cat == "dead_capital":
+        if vel_cat == "dead-capital":
             dead_capital_value += item_value
         elif vel_cat == "star":
             star_value += item_value

@@ -243,7 +243,7 @@ If a column doesn't map to any WC3 field, set target_model and target_field to e
 strings and explain in reasoning. Respond with ONLY the JSON array, no other text."""
 
     t0 = time.time()
-    reply = claude_api.ask(purpose='conversion_column_map', max_tokens=4096,
+    reply = claude_api.ask(purpose='conversion-column-map', max_tokens=4096,
                            messages=[{"role": "user", "content": prompt}])
     elapsed = time.time() - t0
 

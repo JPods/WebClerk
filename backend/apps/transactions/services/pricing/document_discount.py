@@ -15,7 +15,7 @@ Entry points:
     apply_document_discount(header, amount=…, percent=…) — the action
     spread_discount_line(line) — a discount line saved on a sell document is moved
         into allocations.discount_amount and kept at zero as the record.
-Settlement (cash) discounts, purpose='cash_discount', stay lines.
+Settlement (cash) discounts, purpose='cash-discount', stay lines.
 """
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def remove_discount_line(line) -> Optional[Dict[str, Any]]:
 
 def spread_discount_line(line) -> Optional[Dict[str, Any]]:
     """Move a document discount line into allocations.discount_amount; keep it at zero."""
-    if (line.line_type or '') != 'discount' or getattr(line, 'purpose', '') == 'cash_discount':
+    if (line.line_type or '') != 'discount' or getattr(line, 'purpose', '') == 'cash-discount':
         return None
     header = line.parent
     if header is None or header._meta.model_name not in SELL_HEADERS:

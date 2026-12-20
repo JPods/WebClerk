@@ -13,24 +13,24 @@ logger = logging.getLogger(__name__)
 # name. Every module takes its purpose from here, and the pending definition's list
 # (config.selectlists.purpose) is written from PURPOSES (core 0041).
 
-LINE_ADD = 'inventory_line_add'
-QTY_CHANGE = 'inventory_qty_change'
-LINE_DELETE = 'inventory_line_delete'
-OPENING_PURPOSE = 'inventory_opening'
-ALLOCATION_PURPOSE = 'inventory_allocation'
+LINE_ADD = 'inventory-line-add'
+QTY_CHANGE = 'inventory-qty-change'
+LINE_DELETE = 'inventory-line-delete'
+OPENING_PURPOSE = 'inventory-opening'
+ALLOCATION_PURPOSE = 'inventory-allocation'
 # A shortage recorded when an issue took on_hand below 0 (Bill, 2026-09-21). NOT applied as
 # inventory: it stays open (dt_processed=0) as the note of the defect until receipts fill it —
 # partly, in metadata.incremental_apply — and never drains to celery.
-DEFICIT_PURPOSE = 'inventory_deficit'
-CASH_PURPOSE = 'cash_application'
-RECEIPT_CASH_PURPOSE = 'cash_application_receipt'
-LEDGER_SYNC_PURPOSE = 'ledger_sync'
-BUNDLE_OUT_PURPOSE = 'sync_bundle_out'
+DEFICIT_PURPOSE = 'inventory-deficit'
+CASH_PURPOSE = 'cash-application'
+RECEIPT_CASH_PURPOSE = 'cash-application-receipt'
+LEDGER_SYNC_PURPOSE = 'ledger-sync'
+BUNDLE_OUT_PURPOSE = 'sync-bundle-out'
 # A Log entry whose write failed inside a business save (audit_signals): applied to the log later.
-LOG_WRITE_PURPOSE = 'log_write'
+LOG_WRITE_PURPOSE = 'log-write'
 # A record whose fields other records copy into refs.links changed: Alice's sweep rewrites the
 # copies when load is low (apps/core/services/links_sync.py). One open entry per record.
-LINKS_REFRESH_PURPOSE = 'links_refresh'
+LINKS_REFRESH_PURPOSE = 'links-refresh'
 
 PURPOSES = {
     LINE_ADD: 'Inventory — a line added moves its item',
@@ -124,7 +124,7 @@ class Pending(CoreModel):
                 condition=models.Q(changes__has_key='gateway_event_id'),
                 name='uniq_pending_gateway_event',
             ),
-            # One open links_refresh entry per record: a second change merges into it
+            # One open links-refresh entry per record: a second change merges into it
             # (links_sync.enqueue), so two saves at once cannot stack two.
             models.UniqueConstraint(
                 fields=['model_name', 'record_id'],
@@ -190,7 +190,7 @@ class Pending(CoreModel):
                 log_balance_event(self, applied)
             return applied
 
-        # ledger_sync and sync_bundle_out are applied by their celery processors.
+        # ledger-sync and sync-bundle-out are applied by their celery processors.
         return False
 
     def _apply_inventory(self):

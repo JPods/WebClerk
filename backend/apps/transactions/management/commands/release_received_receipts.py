@@ -1,10 +1,10 @@
 """Release the receipts that received goods before receiving released them (Bill, 2026-11-26).
 
 Since readme 108 (2026-11-11) saving a receipt receives its goods, but convert left every receipt
-'planned' and a payment rewrote the status to open/partially_paid/paid. Bill ruled "Released when
+'planned' and a payment rewrote the status to open/partially-paid/paid. Bill ruled "Released when
 received": a receipt that has received reads 'released', its paid state is its totals. Receipts
 made before that ruling are moved here, once, through the save door as our own code (its hooks
-and history run, as for any save). A status a person set (approved, on_hold, ...) stays.
+and history run, as for any save). A status a person set (approved, on-hold, ...) stays.
 
     manage.py release_received_receipts            # lists what it would move
     manage.py release_received_receipts --apply    # moves them

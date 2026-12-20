@@ -14,7 +14,7 @@ The exchange is four messages, all carried as Bundles on ``wchq-conn-upstream``:
 
 State lives on the report at ``config.hooks.athena.state``:
 
-    draft → submitted → under_review → cleared | denied
+    draft → submitted → under-review → cleared | denied
     cleared → revoked  (WCHQ may withdraw trust at any time)
 
 Only ``cleared`` runs, and only while the stored token still verifies against the
@@ -41,7 +41,7 @@ KIND_REVOKE = 'hook.review.revoke'
 
 STATE_DRAFT = 'draft'
 STATE_SUBMITTED = 'submitted'
-STATE_UNDER_REVIEW = 'under_review'
+STATE_UNDER_REVIEW = 'under-review'
 STATE_CLEARED = 'cleared'
 STATE_DENIED = 'denied'
 STATE_REVOKED = 'revoked'
@@ -192,7 +192,7 @@ def _write_for_carrying(connection, report, payload) -> dict:
     written where a person can carry it."""
     from apps.sync.models.bundle import Bundle
     bundle = Bundle.objects.create(
-        connection=connection, direction='push', purpose='hook_review',
+        connection=connection, direction='push', purpose='hook-review',
         status='success', model_name='report',
         config={'report_ida': report.ida, 'hook_hash': payload['hook_hash']},
     )

@@ -35,21 +35,21 @@ def default_metadata() -> dict:
 class Cash(HardDeleteOnly, BaseModel):
     """Cash — cash in (AR) and cash out (AP).
 
-    cash_in: customer pays us → applied to Invoice via a Pending application record.
-    cash_out: we pay vendor → applied to Receipt via the same pending path.
+    cash-in: customer pays us → applied to Invoice via a Pending application record.
+    cash-out: we pay vendor → applied to Receipt via the same pending path.
     """
 
     CASH_TYPE_CHOICES = [
-        ('cash_in', 'Cash In'),        # money in (+) — AR
-        ('cash_out', 'Cash Out'),      # money out (-) — AP
+        ('cash-in', 'Cash In'),        # money in (+) — AR
+        ('cash-out', 'Cash Out'),      # money out (-) — AP
     ]
 
     type = models.CharField(
         max_length=20,
         choices=CASH_TYPE_CHOICES,
-        default='cash_out',
+        default='cash-out',
         db_index=True,
-        help_text="Required. cash_in=money in (AR), cash_out=money out (AP). Category tells the rest."
+        help_text="Required. cash-in=money in (AR), cash-out=money out (AP). Category tells the rest."
     )
 
     # Where this cash was created — polymorphic parent
@@ -92,7 +92,7 @@ class Cash(HardDeleteOnly, BaseModel):
         blank=True,
         related_name='cash_entries',
         db_column='receipt_id',
-        help_text="Receipt this cash applies to (AP — cash_out). SET_NULL, as invoice."
+        help_text="Receipt this cash applies to (AP — cash-out). SET_NULL, as invoice."
     )
     contact_id = models.BigIntegerField(
         null=True, blank=True, db_index=True,
@@ -361,10 +361,10 @@ class Cash(HardDeleteOnly, BaseModel):
 
     def save(self, *args, **kwargs):
         self._populate_company_snapshot()
-        # Checkbook convention: the sign is the truth. Money in is cash_in, money out
-        # cash_out (Bite 2 #10: receipts saved without a type were stored as cash_out).
+        # Checkbook convention: the sign is the truth. Money in is cash-in, money out
+        # cash-out (Bite 2 #10: receipts saved without a type were stored as cash-out).
         if self.amount:
-            self.type = 'cash_in' if self.amount > 0 else 'cash_out'
+            self.type = 'cash-in' if self.amount > 0 else 'cash-out'
             update_fields = kwargs.get('update_fields')
             if update_fields is not None and 'type' not in update_fields:
                 kwargs['update_fields'] = list(update_fields) + ['type']

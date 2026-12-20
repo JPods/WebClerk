@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from common.refs.links import ensure_bidirectional
 
-OPEN_STATUSES: set[str] = {"open", "pending", "active", "assigned", "todo", "in_progress"}
+OPEN_STATUSES: set[str] = {"open", "pending", "active", "assigned", "todo", "in-progress"}
 
 def _iter_open_actions_for(obj) -> Iterator[object]:
     # 1) Try reverse relation: obj.actions

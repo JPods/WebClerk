@@ -350,7 +350,7 @@ CONNECTIONS = [
     {
         'ida': 'conn-tax-service',
         'name': 'Tax Service',
-        'type': 'tax_service',
+        'type': 'tax-service',
         'purpose': 'sync',
         'status': 'draft',
         'comment': (
@@ -482,7 +482,7 @@ CONNECTIONS = [
         'rules': {
             'sync': {
                 'wc3_is_source_of_truth': True,
-                'conflict_resolution': 'wc3_wins',
+                'conflict_resolution': 'wc3-wins',
                 'delete_sync': False,
             },
         },
@@ -519,7 +519,7 @@ CONNECTIONS = [
         'rules': {
             'sync': {
                 'wc3_is_source_of_truth': True,
-                'conflict_resolution': 'wc3_wins',
+                'conflict_resolution': 'wc3-wins',
                 'delete_sync': False,
             },
         },

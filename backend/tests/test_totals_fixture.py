@@ -38,7 +38,7 @@ LINE_KEYS = ('line_type', 'line_number', 'quantity', 'price', 'cost', 'tax', 'ph
 NO_SETTLEMENT = {'received': 0, 'adjusted': 0, 'settled': 0}
 TAX10 = {'sales_tax_rate': 10}
 UPS = [{'name': 'UPS Ground', 'carrier_code': 'UPSG', 'aliases': ['ups'],
-        'rate_method': 'percent_of_goods', 'rate_percent': 4},
+        'rate_method': 'percent-of-goods', 'rate_percent': 4},
        {'name': 'Pickup', 'rate_method': 'flat', 'rate_percent': 0}]
 
 
@@ -116,7 +116,7 @@ CASES = [
     case('ship_via_not_percent', 'invoice', [line(1, 3, 12.71)], finance=TAX10, ship_via='Pickup', services=UPS),
     # 2.5% of 1.00 is 0.025: half-up is 0.03; Python's default half-even gave 0.02 (readme 111).
     case('ship_via_percent_rounds_half_up', 'invoice', [line(1, 1, 1.00)], ship_via='ups',
-         services=[{'name': 'UPS Ground', 'aliases': ['ups'], 'rate_method': 'percent_of_goods', 'rate_percent': 2.5}]),
+         services=[{'name': 'UPS Ground', 'aliases': ['ups'], 'rate_method': 'percent-of-goods', 'rate_percent': 2.5}]),
     case('line_shipping_and_handling_envelope', 'order',
          [line(1, 2, 10, ship=3.5, handling=1.25)], finance=TAX10),
 
@@ -147,7 +147,7 @@ CASES = [
     # ── Non-product lines ──
     case('non_product_lines', 'invoice',
          [line(1, 1, 100, cost=40), line(2, 1, 7.5, line_type='tax'), line(3, 1, 12, line_type='shipping'),
-          line(4, 1, 2.5, line_type='finance_charge'), line(5, 1, 3, line_type='discount')],
+          line(4, 1, 2.5, line_type='finance-charge'), line(5, 1, 3, line_type='discount')],
          finance=TAX10),
     case('discount_line_on_buy_side_is_nothing', 'purchase',
          [line(1, 1, 100, side='buy'), line(2, 1, 3, line_type='discount', side='buy')]),

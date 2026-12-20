@@ -159,7 +159,7 @@ def test_a_served_download_is_counted_and_logged_with_who(held):
     assert client.get(f'/wcapi/document/{held.pk}/download/').status_code == 200
     held.refresh_from_db()
     assert held.count_accessed == 1 and held.metadata['history']['accessed']['contact_id'] == admin.pk
-    entry = Log.objects.get(purpose='document_download', record_id=held.pk)
+    entry = Log.objects.get(purpose='document-download', record_id=held.pk)
     assert entry.action == 'downloaded' and entry.config['details']['who'] == admin.pk
 
 
@@ -168,7 +168,7 @@ def test_a_refused_download_is_logged_with_the_reason_and_not_counted(held):
     assert _download(held).status_code == 403
     held.refresh_from_db()
     assert held.count_accessed == 0
-    entry = Log.objects.get(purpose='document_download', record_id=held.pk)
+    entry = Log.objects.get(purpose='document-download', record_id=held.pk)
     assert entry.action == 'refused' and entry.config['details']['code'] == 'document_held' and entry.config['details']['reason']
 
 

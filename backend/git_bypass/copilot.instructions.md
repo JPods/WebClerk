@@ -368,10 +368,10 @@ The `Pending` model is used as a **compensating transaction mechanism** across t
 
 | Purpose | Domain | Processor |
 |---------|--------|-----------|
-| `inventory_line_add` | Item quantity | `pending_inventory_processor.py` |
-| `inventory_qty_change` | Item quantity | `pending_inventory_processor.py` |
-| `inventory_line_delete` | Item quantity | `pending_inventory_processor.py` |
-| `ledger_sync` | Invoice ↔ Ledger ↔ Org balance | `ledger_sync_processor.py` |
+| `inventory-line-add` | Item quantity | `pending_inventory_processor.py` |
+| `inventory-qty-change` | Item quantity | `pending_inventory_processor.py` |
+| `inventory-line-delete` | Item quantity | `pending_inventory_processor.py` |
+| `ledger-sync` | Invoice ↔ Ledger ↔ Org balance | `ledger_sync_processor.py` |
 
 **Long-tail risk detection**: Unprocessed Pendings older than a threshold are signals. Query `Pending.objects.filter(dt_processed=0, dt_created__lt=threshold)` to surface stuck operations, contention hotspots, and systemic issues.
 
@@ -379,14 +379,14 @@ The `Pending` model is used as a **compensating transaction mechanism** across t
 
 ### Ledger Sync Pipeline (Phase 5)
 
-Every invoice save creates a `ledger_sync` Pending and stamps `invoice.metadata.ledger`:
+Every invoice save creates a `ledger-sync` Pending and stamps `invoice.metadata.ledger`:
 
 ```
 Invoice Save (Phase 5)
     │
     ├── Create/replace Ledger records from payment terms
     ├── Stamp invoice.metadata.ledger (entries + dt_sync=0)
-    ├── Create Pending (purpose='ledger_sync')
+    ├── Create Pending (purpose='ledger-sync')
     ├── Attempt update_org_balances(org)
     │       │
     │       ├── Success → stamp dt_sync=now, mark Pending processed

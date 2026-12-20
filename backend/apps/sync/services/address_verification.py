@@ -285,7 +285,7 @@ def _normalize_result(
 def get_verification_connection(name: str | None = None):
     """Get a Connection record for address verification."""
     Connection = apps.get_model("sync", "Connection")
-    qs = Connection.objects.filter(type="address_verification")
+    qs = Connection.objects.filter(type="address-verification")
     if name:
         return qs.filter(name=name).first() or qs.first()
     return qs.first()

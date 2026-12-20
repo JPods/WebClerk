@@ -119,7 +119,7 @@ class Touch(BaseModel):
     OUTCOME_CHOICES = [
         ('connected', 'Connected'),
         ('voicemail', 'Voicemail'),
-        ('no_answer', 'No Answer'),
+        ('no-answer', 'No Answer'),
         ('bounced', 'Bounced'),
         ('rescheduled', 'Rescheduled'),
     ]
@@ -129,7 +129,7 @@ class Touch(BaseModel):
         choices=OUTCOME_CHOICES,
         blank=True,
         db_index=True,
-        help_text="What happened: connected, voicemail, no_answer, bounced, rescheduled"
+        help_text="What happened: connected, voicemail, no-answer, bounced, rescheduled"
     )
 
     impact = models.PositiveSmallIntegerField(

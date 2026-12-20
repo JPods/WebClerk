@@ -566,7 +566,7 @@ def get_leaf_declarations(model_key, field_map=None):
 #: The purpose lists a new model definition starts with (seed_model_definitions). After that
 #: the definition's own list (config.selectlists.purpose) is the source, kept by an admin;
 #: a model with no list here starts with USER_DEFINED_PURPOSE for an admin to replace.
-USER_DEFINED_PURPOSE = {'value': 'user_defined', 'label': 'User defined'}
+USER_DEFINED_PURPOSE = {'value': 'user-defined', 'label': 'User defined'}
 #: Statuses a model's records move through, where the model has no choices of its own.
 SEED_STATUSES = {
     'time_sheet': [
@@ -589,7 +589,7 @@ SEED_PURPOSES = {
     'log': [
         {'value': 'audit', 'label': 'Audit — a change to an audited record'},
         {'value': 'alice', 'label': 'Alice — what Alice observed'},
-        {'value': 'refs_mismatch', 'label': "Refs mismatch — a record's FK and refs.links disagree"},
+        {'value': 'refs-mismatch', 'label': "Refs mismatch — a record's FK and refs.links disagree"},
         {'value': 'coaching', 'label': 'Coaching — a drill a person ran'},
         {'value': 'inventory', 'label': "Inventory — a document line changed an item's quantity"},
         {'value': 'quiz', 'label': "Quiz — a person's answer to a training question"},

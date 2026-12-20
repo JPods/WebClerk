@@ -51,7 +51,7 @@ def test_receiving_moves_stock_and_creates_the_layer_in_one_pending():
     assert _stock(item) == (7, 7, 3)
     assert line.inventory_layer.quantity['received'] == 7
     assert line.inventory_layer.serial_batch == line.serial_batch
-    add = Pending.objects.get(record_id=str(item.pk), purpose='inventory_line_add',
+    add = Pending.objects.get(record_id=str(item.pk), purpose='inventory-line-add',
                               changes__layer__line_id=line.pk)
     assert add.is_processed() and add.changes['layer']['line_id'] == line.pk
 

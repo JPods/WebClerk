@@ -12,7 +12,7 @@ class JournalBatch(BaseModel):
 
     STATUS_PROCESSING = 'processing'
     STATUS_COMPLETE = 'complete'
-    STATUS_HAS_EXCEPTIONS = 'has_exceptions'
+    STATUS_HAS_EXCEPTIONS = 'has-exceptions'
     STATUS_CHOICES = [
         (STATUS_PROCESSING, 'Processing'),
         (STATUS_COMPLETE, 'Complete'),

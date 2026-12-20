@@ -130,7 +130,7 @@ def compute_purchasing_dashboard(
             c = row.get('count', 0)
             if s in ('open', 'pending', 'draft'):
                 dashboard.po_open += c
-            elif s in ('partial', 'partially_received'):
+            elif s in ('partial', 'partially-received'):
                 dashboard.po_partial += c
             elif s in ('received', 'complete'):
                 dashboard.po_received += c
@@ -156,7 +156,7 @@ def compute_purchasing_dashboard(
             c = row.get('count', 0)
             if s in ('open', 'pending', 'draft'):
                 dashboard.wo_open += c
-            elif s in ('in_progress', 'active'):
+            elif s in ('in-progress', 'active'):
                 dashboard.wo_in_progress += c
             elif s in ('complete', 'closed'):
                 dashboard.wo_completed += c
@@ -211,7 +211,7 @@ def compute_purchasing_dashboard(
     try:
         open_pos = Purchase.objects.filter(
             active_filter,
-            status__in=['open', 'pending', 'draft', 'partial', 'partially_received'],
+            status__in=['open', 'pending', 'draft', 'partial', 'partially-received'],
         )
         if vendor_id:
             open_pos = open_pos.filter(refs__links__vendor_id=vendor_id)

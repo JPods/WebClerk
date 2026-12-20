@@ -103,8 +103,8 @@ def lifecycle_record(params: dict) -> dict:
 def _state_to_status(state: str) -> str:
     """Map lifecycle state to Action status."""
     return {
-        "built": "in_progress",
-        "tested": "in_progress",
-        "reworked": "in_progress",
+        "built": "in-progress",
+        "tested": "in-progress",
+        "reworked": "in-progress",
         "approved": "complete",
-    }.get(state, "in_progress")
+    }.get(state, "in-progress")

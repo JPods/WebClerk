@@ -1,7 +1,7 @@
 """Serial trend consolidation service.
 
 Queries all serials for an item, aggregates config.actions[] data,
-and writes/updates a Document(purpose='serial_trends') record.
+and writes/updates a Document(purpose='serial-trends') record.
 
 The serial_trends document gives item-level visibility into defect rates,
 warranty patterns, inspection results, and lifecycle metrics across all
@@ -220,7 +220,7 @@ def consolidate_serial_trends(item_id: int) -> Optional[Document]:
     # -- Write to Document --
     with transaction.atomic():
         doc, created = Document.objects.update_or_create(
-            purpose='serial_trends',
+            purpose='serial-trends',
             config__item_id=item_id,
             sequence=0,
             defaults={
@@ -250,7 +250,7 @@ def ensure_serial_trends_document(item_id: int) -> Document:
         return None
 
     doc, created = Document.objects.get_or_create(
-        purpose='serial_trends',
+        purpose='serial-trends',
         config__item_id=item_id,
         sequence=0,
         defaults={

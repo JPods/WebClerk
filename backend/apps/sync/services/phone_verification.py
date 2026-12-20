@@ -4,7 +4,7 @@ Similar to email verification, this resolves a Connection configured for
 phone verification and records a Bundle with a normalized response.
 
 Connection expectations:
-- Connection.type == 'phone_verification'
+- Connection.type == 'phone-verification'
 
 Bundle payload example:
   { "phone": "+15551234567" }
@@ -32,7 +32,7 @@ def _normalize_result(provider: str, raw: dict | None = None) -> Dict[str, Any]:
 
 def get_verification_connection(name: str | None = None):
     Connection = apps.get_model("sync", "Connection")
-    qs = Connection.objects.filter(type="phone_verification")
+    qs = Connection.objects.filter(type="phone-verification")
     if name:
         return qs.filter(name=name).first() or qs.first()
     return qs.first()

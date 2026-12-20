@@ -3,7 +3,7 @@ Image Library Service — Alice's image resolution pipeline.
 
 Three sources, checked in order:
   1. Local library (MEDIA_ROOT/images/{model}/{ida}/{size}.jpg)
-  2. Remote library (Connection with purpose='image_library' → supplier/WC_HQ)
+  2. Remote library (Connection with purpose='image-library' → supplier/WC_HQ)
   3. Placeholder (generated SVG with initials)
 
 Standard sizes:
@@ -122,7 +122,7 @@ def _check_remote_library(model_name: str, ida: str, filename: str) -> dict | No
 
     # Find connections with catalog library purpose
     connections = Connection.objects.filter(
-        purpose__in=('catalog_library', 'image_library'),
+        purpose__in=('catalog-library', 'image-library'),
         is_active=True,
     ).order_by('pk')
 

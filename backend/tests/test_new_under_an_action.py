@@ -14,8 +14,8 @@ pytestmark = pytest.mark.django_db
 def service():
     from apps.products.models import Serial
     from common.denorm_registry import link_entry
-    serial = Serial.objects.create(serial_ida='SN-HUB', status='in_service', security_level=1)
-    action = Action.objects.create(purpose='serial_service', status='open', security_level=1,
+    serial = Serial.objects.create(serial_ida='SN-HUB', status='in-service', security_level=1)
+    action = Action.objects.create(purpose='serial-service', status='open', security_level=1,
                                    refs={'links': {'serial': [link_entry(serial, 'serial')]}})
     return action, serial
 

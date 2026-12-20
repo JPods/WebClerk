@@ -59,7 +59,7 @@ def test_live_data_is_refused(settings):
 
 def test_the_report_adds_nothing(demo):
     out = _run()
-    assert 'Would add' in out and not Document.objects.filter(purpose='demo_seed').exists()
+    assert 'Would add' in out and not Document.objects.filter(purpose='demo-seed').exists()
 
 
 def test_a_customer_lists_and_downloads_its_own_invoice_pdf_and_not_anothers(demo):
@@ -71,8 +71,8 @@ def test_a_customer_lists_and_downloads_its_own_invoice_pdf_and_not_anothers(dem
     settings.ATHENA_WC_EMAIL = 'athena@seed-test.internal'
     Contact.objects.create(email='athena@seed-test.internal', role='agent')
     athena_pass.run()
-    mine = Document.objects.get(purpose='demo_seed', target_model='invoice', record_id=inv_ours.pk)
-    other = Document.objects.get(purpose='demo_seed', target_model='invoice', record_id=inv_theirs.pk)
+    mine = Document.objects.get(purpose='demo-seed', target_model='invoice', record_id=inv_ours.pk)
+    other = Document.objects.get(purpose='demo-seed', target_model='invoice', record_id=inv_theirs.pk)
     assert mine.config['quarantine']['status'] == 'cleared' and (mine.confidential, mine.security_level) == ('public', 1)
     client = _customer_client(ours)
     body = client.get('/wcapi/document/', {'target_model': 'invoice', 'record_id': inv_ours.pk}).json()
@@ -89,17 +89,17 @@ def test_a_customer_lists_and_downloads_its_own_invoice_pdf_and_not_anothers(dem
 def test_agreement_and_photo_and_a_second_run_adds_nothing(demo):
     ours = demo[0]
     _run('--apply')
-    assert Document.objects.filter(purpose='demo_seed', target_model='customer', record_id=ours.pk).exists()
-    photo = Document.objects.get(purpose='demo_seed', target_model='action')
+    assert Document.objects.filter(purpose='demo-seed', target_model='customer', record_id=ours.pk).exists()
+    photo = Document.objects.get(purpose='demo-seed', target_model='action')
     assert photo.mime_type == 'image/png'
-    count = Document.objects.filter(purpose='demo_seed').count()
+    count = Document.objects.filter(purpose='demo-seed').count()
     out = _run('--apply')
-    assert Document.objects.filter(purpose='demo_seed').count() == count and 'Nothing to add' in out
+    assert Document.objects.filter(purpose='demo-seed').count() == count and 'Nothing to add' in out
 
 
 def test_remove_takes_out_only_its_own(demo):
     _run('--apply')
     keep = Document.objects.create(name='not seeded', purpose='attachment')
     _run('--remove', '--apply')
-    assert not Document.objects.filter(purpose='demo_seed').exists()
+    assert not Document.objects.filter(purpose='demo-seed').exists()
     assert Document.objects.filter(pk=keep.pk).exists()

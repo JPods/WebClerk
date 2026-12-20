@@ -20,7 +20,7 @@ domain or touch (communications attention.py), and a contact's own links to its 
 records (CommunicationBehaviour). Stored orgs.refs.links.contact is a dead copy (the org's GET serves
 its own, contact_linking.served_contact_links): left, and counted by the audit (DEAD_COPIES).
 
-The stack: a Pending, purpose links_refresh, naming the ORIGINAL (model_name, record_id) and the
+The stack: a Pending, purpose links-refresh, naming the ORIGINAL (model_name, record_id) and the
 declared fields that changed (changes.fields). One open entry per record (core 0082); a second change
 merges into it. The save door puts it there (enqueue). Pending.save never applies it inline.
 

@@ -317,7 +317,7 @@ class ReceiptBehaviour(ModelBehaviour):
 
 
 #: The statuses a receipt leaves on its own when goods arrive: the one convert writes and none.
-#: A status the person set (approved, on_hold, ...) is theirs and stays.
+#: A status the person set (approved, on-hold, ...) is theirs and stays.
 RELEASED_WHEN_RECEIVED_FROM = ('planned', 'new', '')
 
 
@@ -366,7 +366,7 @@ def _flag_over_receipt(receipt, pol, ordered: float, received: float) -> None:
     create_note('pending', role='action_required', parent_model='receipt',
                 name=f'Over-received: purchase {pol.purchase_id} line {pol.pk} ordered {ordered:g}, '
                      f'received {received:g}',
-                details={'kind': 'over_receipt', 'receipt_id': receipt.pk,
+                details={'kind': 'over-receipt', 'receipt_id': receipt.pk,
                          'purchase_id': pol.purchase_id, 'purchase_line_id': pol.pk,
                          'ordered': ordered, 'received': received,
                          'over': round(received - ordered, 6)})

@@ -6,7 +6,7 @@ Perhaps we allow the users to set a report.config.log.count".
 
 Two records, written together by record():
 
-- The Log (Log.write, the one writer), one entry per run: purpose 'report_use', action 'printed'
+- The Log (Log.write, the one writer), one entry per run: purpose 'report-use', action 'printed'
   or 'failed', who (the login's own id and name, never a name the client sends), when, the
   report's id and ida, the model, how many records, the output kind, and what was asked for (the
   filters, and the record ids capped at IDS_KEPT). No record contents. A failed run says why.
@@ -38,7 +38,7 @@ from typing import Any, Dict, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = 'report_use'
+PURPOSE = 'report-use'
 DEFAULT_KEPT = 20
 MAX_KEPT = 200
 IDS_KEPT = 50

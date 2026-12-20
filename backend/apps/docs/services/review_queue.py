@@ -26,7 +26,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = 'documents_waiting_review'
+PURPOSE = 'documents-waiting-review'
 
 #: The attack rules' thresholds, in one place (Bill approved R1 to R7 and these, 2026-11-29).
 ATTACK_THRESHOLDS = {

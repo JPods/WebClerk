@@ -39,7 +39,7 @@ def _switch(model_key, on):
 
 @pytest.fixture
 def roles(model_defaults):
-    select_lists.add_value('contact', 'transaction_role', 'warranty_holder', label='Warranty Holder')
+    select_lists.add_value('contact', 'transaction_role', 'warranty-holder', label='Warranty Holder')
     for model_key in ('quote', 'order', 'invoice'):
         _switch(model_key, True)
 
@@ -93,9 +93,9 @@ def _links(contact, key):
 def test_a_line_names_its_warranty_holder_and_the_holder_lists_the_line_and_the_invoice(
         admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     assert line.refs['contacts'] == [{
-        'role': 'warranty_holder', 'contact_id': holder.pk, 'display_name': 'Pat Holder',
+        'role': 'warranty-holder', 'contact_id': holder.pk, 'display_name': 'Pat Holder',
         'company': 'Holder Household', 'email': 'pat.holder@example.com', 'phone': ''}]
     assert _links(holder, 'invoice_line') == [line.pk]
     assert _links(holder, 'invoice') == [inv.pk]
@@ -104,20 +104,20 @@ def test_a_line_names_its_warranty_holder_and_the_holder_lists_the_line_and_the_
 def test_the_form_reads_the_holder_on_the_wire(admin, roles, store, holder):
     """The wire, not the row (TFTS 2026-11-12): a leaf no access set names is projected out."""
     inv, (line,) = _invoice(store)
-    _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     staff = Contact.objects.create_superuser(email='wire@example.com', password=secrets.token_urlsafe(16))
     client = APIClient()
     client.force_authenticate(staff)
     r = client.get(f'/wcapi/invoice/{inv.pk}/', HTTP_HOST='localhost')
     assert r.status_code == 200, r.content
     sent = r.json()['data']['record']['lines'][0]['refs']['contacts']
-    assert sent[0]['role'] == 'warranty_holder' and sent[0]['contact_id'] == holder.pk
+    assert sent[0]['role'] == 'warranty-holder' and sent[0]['contact_id'] == holder.pk
     assert sent[0]['display_name'] == 'Pat Holder'
 
 
 def test_an_entry_keeps_what_it_copied_when_the_contact_changes(admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     Contact.objects.filter(pk=holder.pk).update(name_last='Moved')
     line = _name(admin, inv, line, line.refs['contacts'])
     assert line.refs['contacts'][0]['display_name'] == 'Pat Holder'
@@ -125,7 +125,7 @@ def test_an_entry_keeps_what_it_copied_when_the_contact_changes(admin, roles, st
 
 def test_taking_the_holder_off_the_line_takes_the_line_off_the_holder(admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     line = _name(admin, inv, line, [])
     assert line.refs['contacts'] == []
     assert _links(holder, 'invoice_line') == [] and _links(holder, 'invoice') == []
@@ -133,7 +133,7 @@ def test_taking_the_holder_off_the_line_takes_the_line_off_the_holder(admin, rol
 
 def test_the_holder_lists_the_invoice_while_any_of_its_lines_names_them(admin, roles, store, holder):
     inv, (a, b) = _invoice(store, lines=2)
-    entry = [{'role': 'warranty_holder', 'contact_id': holder.pk}]
+    entry = [{'role': 'warranty-holder', 'contact_id': holder.pk}]
     _name(admin, inv, a, entry)
     _name(admin, inv, b, entry)
     assert _links(holder, 'invoice_line') == sorted([a.pk, b.pk])
@@ -143,7 +143,7 @@ def test_the_holder_lists_the_invoice_while_any_of_its_lines_names_them(admin, r
 
 def test_deleting_the_line_takes_it_off_the_holder(admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     from tests.utils import save_document
     save_document('invoice', {'id': inv.pk}, [{'id': line.pk, '_delete': True}])
     assert not InvoiceLine.objects.filter(pk=line.pk).exists()
@@ -170,9 +170,9 @@ def test_code_that_writes_an_unlisted_role_is_refused(admin, roles, store, holde
 
 
 @pytest.mark.parametrize('entry, code', [
-    ({'role': 'warranty_holder'}, 'line_contact_incomplete'),
+    ({'role': 'warranty-holder'}, 'line_contact_incomplete'),
     ({'contact_id': 1}, 'line_contact_incomplete'),
-    ({'role': 'warranty_holder', 'contact_id': 10 ** 9}, 'line_contact_not_found'),
+    ({'role': 'warranty-holder', 'contact_id': 10 ** 9}, 'line_contact_not_found'),
 ])
 def test_an_entry_that_is_not_whole_is_refused_with_what_it_needs(admin, roles, store, entry, code):
     inv, (line,) = _invoice(store)
@@ -184,7 +184,7 @@ def test_an_entry_that_is_not_whole_is_refused_with_what_it_needs(admin, roles, 
 def test_the_serial_the_line_issues_takes_the_holder_and_the_holder_lists_the_serial(
         admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     serial = Serial.objects.create(serial_ida='SN-P6-1', status='available')
     serial.issue_on_invoice(store.pk, inv.pk, sales_line_ref=line.pk)
     serial.refresh_from_db()
@@ -196,7 +196,7 @@ def test_a_holder_named_after_the_serial_was_issued_reaches_the_serial(admin, ro
     inv, (line,) = _invoice(store)
     serial = Serial.objects.create(serial_ida='SN-P6-2', status='available')
     serial.issue_on_invoice(store.pk, inv.pk, sales_line_ref=line.pk)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     serial.refresh_from_db()
     assert serial.refs['contacts'] == line.refs['contacts']
     assert _links(holder, 'serial') == [serial.pk]
@@ -204,7 +204,7 @@ def test_a_holder_named_after_the_serial_was_issued_reaches_the_serial(admin, ro
 
 def test_a_serial_back_in_stock_is_held_by_nobody(admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     serial = Serial.objects.create(serial_ida='SN-P6-3', status='available')
     serial.issue_on_invoice(store.pk, inv.pk, sales_line_ref=line.pk)
     serial.make_available()
@@ -217,7 +217,7 @@ def test_the_holder_goes_with_the_line_from_quote_to_order_to_invoice(roles, sto
     QuoteLine.objects.create(quote=quote, item={'description': 'Sofa warranty'},
                              price={'unit': 100.0, 'precision': 2}, cost={'unit': 60.0},
                              quantity={'active': 1, 'precision': 2},
-                             refs={'contacts': [{'role': 'warranty_holder', 'contact_id': holder.pk}]})
+                             refs={'contacts': [{'role': 'warranty-holder', 'contact_id': holder.pk}]})
     assert _links(holder, 'quote') == [quote.pk]
 
     order = Order.objects.get(pk=convert_quote_to_order(quote.pk)['order_id'])
@@ -228,7 +228,7 @@ def test_the_holder_goes_with_the_line_from_quote_to_order_to_invoice(roles, sto
 
     invoice = Invoice.objects.get(pk=convert_order_to_invoice(order.pk)['invoice_id'])
     invoice_line = InvoiceLine.objects.get(invoice=invoice)
-    assert invoice_line.refs['contacts'][0]['role'] == 'warranty_holder'
+    assert invoice_line.refs['contacts'][0]['role'] == 'warranty-holder'
     assert _links(holder, 'invoice') == [invoice.pk]
 
 
@@ -241,11 +241,11 @@ def test_a_fresh_installation_has_line_contacts_turned_off(model_defaults):
 
 def test_turned_off_nobody_new_is_named_and_who_is_named_stays(admin, roles, store, holder):
     inv, (line,) = _invoice(store)
-    line = _name(admin, inv, line, [{'role': 'warranty_holder', 'contact_id': holder.pk}])
+    line = _name(admin, inv, line, [{'role': 'warranty-holder', 'contact_id': holder.pk}])
     _switch('invoice', False)
     other = Contact.objects.create(email='lee.other@example.com', name_first='Lee', name_last='Other')
     with pytest.raises(Refused) as refused:
-        _name(admin, inv, line, line.refs['contacts'] + [{'role': 'warranty_holder', 'contact_id': other.pk}])
+        _name(admin, inv, line, line.refs['contacts'] + [{'role': 'warranty-holder', 'contact_id': other.pk}])
     assert refused.value.code == 'line_contacts_off'
     assert 'Defaults' in str(refused.value)
     line = _name(admin, inv, line, line.refs['contacts'])            # an echo of who is named saves
@@ -259,7 +259,7 @@ def test_convert_carries_nobody_to_a_document_whose_switch_is_off(roles, store, 
     QuoteLine.objects.create(quote=quote, item={'description': 'Sofa warranty'},
                              price={'unit': 100.0, 'precision': 2}, cost={'unit': 60.0},
                              quantity={'active': 1, 'precision': 2},
-                             refs={'contacts': [{'role': 'warranty_holder', 'contact_id': holder.pk}]})
+                             refs={'contacts': [{'role': 'warranty-holder', 'contact_id': holder.pk}]})
     _switch('order', False)
     order = Order.objects.get(pk=convert_quote_to_order(quote.pk)['order_id'])
     assert not (OrderLine.objects.get(order=order).refs or {}).get('contacts')

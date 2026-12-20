@@ -126,7 +126,7 @@ class WorkOrderPhase1Tests(TestCase):
     def test_status_transitions_basic(self):
         """Validate allowed transitions via status_guard.validate_transition."""
         wo = self.wo
-        for st in ['released', 'in_progress', 'on_hold', 'released', 'in_progress']:
+        for st in ['released', 'in-progress', 'on-hold', 'released', 'in-progress']:
             result = validate_transition(wo, 'workorder', st)
             self.assertTrue(result.can_proceed, f"Transition to {st} should be allowed: {result.errors}")
             wo.status = st
@@ -134,7 +134,7 @@ class WorkOrderPhase1Tests(TestCase):
             self.assertEqual(WorkOrder.objects.get(id=wo.id).status, st)
 
     def test_invalid_transition_rejected(self):
-        """Status guard rejects planned -> complete (must go through released, in_progress first)."""
+        """Status guard rejects planned -> complete (must go through released, in-progress first)."""
         wo = self.wo
         result = validate_transition(wo, 'workorder', 'complete')
         self.assertFalse(result.can_proceed)
@@ -142,7 +142,7 @@ class WorkOrderPhase1Tests(TestCase):
 
     def test_complete_requires_lines(self):
         """Status guard blocks release when workorder has no lines... but our WO has a line from setUp.
-        Verify the full transition chain planned->released->in_progress->complete is allowed."""
+        Verify the full transition chain planned->released->in-progress->complete is allowed."""
         wo = self.wo
         # Has one line from setUp — released should be allowed
         result = validate_transition(wo, 'workorder', 'released')
@@ -150,9 +150,9 @@ class WorkOrderPhase1Tests(TestCase):
         wo.status = 'released'
         wo.save()
 
-        result = validate_transition(wo, 'workorder', 'in_progress')
+        result = validate_transition(wo, 'workorder', 'in-progress')
         self.assertTrue(result.can_proceed)
-        wo.status = 'in_progress'
+        wo.status = 'in-progress'
         wo.save()
 
         result = validate_transition(wo, 'workorder', 'complete')
@@ -164,8 +164,8 @@ class WorkOrderPhase1Tests(TestCase):
     def test_line_status_transitions_basic(self):
         """WorkOrderLine status can be set directly via model save (no guard on line save)."""
         l1 = WorkOrderLine.objects.create(workorder=self.wo, status='planned')
-        l1.status = 'in_progress'; l1.save()
-        self.assertEqual(WorkOrderLine.objects.get(id=l1.id).status, 'in_progress')
+        l1.status = 'in-progress'; l1.save()
+        self.assertEqual(WorkOrderLine.objects.get(id=l1.id).status, 'in-progress')
         l1.status = 'rework'; l1.save()
         self.assertEqual(WorkOrderLine.objects.get(id=l1.id).status, 'rework')
         l1.status = 'done'; l1.save()
@@ -188,10 +188,10 @@ class WorkOrderPhase1Tests(TestCase):
         # correctly blocks transitions from terminal status.
         wo = self.wo
         wo.status = 'released'; wo.save()
-        wo.status = 'in_progress'; wo.save()
+        wo.status = 'in-progress'; wo.save()
         wo.status = 'complete'; wo.save()
         # complete is terminal — guard should reject further transitions
-        result = validate_transition(wo, 'workorder', 'in_progress')
+        result = validate_transition(wo, 'workorder', 'in-progress')
         self.assertFalse(result.can_proceed)
 
     def test_admin_bulk_actions_for_lines(self):
@@ -205,11 +205,11 @@ class WorkOrderPhase1Tests(TestCase):
 
         line_admin = WorkOrderLineAdmin(WorkOrderLine, admin.site)
 
-        # Start action should succeed from planned -> in_progress
+        # Start action should succeed from planned -> in-progress
         a = WorkOrderLine.objects.create(workorder=self.wo, status='planned')
         qs = WorkOrderLine.objects.filter(pk__in=[a.pk])
         line_admin.action_start(request, qs)
-        self.assertEqual(WorkOrderLine.objects.get(pk=a.pk).status, 'in_progress')
+        self.assertEqual(WorkOrderLine.objects.get(pk=a.pk).status, 'in-progress')
 
         # Rework action on planned — model save allows it (no guard on line save)
         b = WorkOrderLine.objects.create(workorder=self.wo, status='planned')

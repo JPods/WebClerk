@@ -5,9 +5,9 @@ The question lifecycle:
   2. ask_qa: create a new question if no match (status=draft, awaits answer)
   3. answer_qa: answer a draft question (status=published)
   4. score_qa: user rates an answer 1-5
-  5. escalate_qa: mark question as needing Bill (source=bill_question)
+  5. escalate_qa: mark question as needing Bill (source=bill-question)
 
-All Q&A lives in Document records with config.purpose='support_qa'.
+All Q&A lives in Document records with config.purpose='support-qa'.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def search_qa(params: dict[str, Any]) -> dict[str, Any]:
         return {'results': [], 'count': 0}
 
     qs = Document.objects.filter(
-        purpose='support_qa',
+        purpose='support-qa',
         status='published',
     )
 
@@ -73,7 +73,7 @@ def ask_qa(params: dict[str, Any]) -> dict[str, Any]:
         name=question,
         description=context[:255] if context else '',
         status='draft',
-        purpose='support_qa',
+        purpose='support-qa',
         config={
             'source': 'user',
             'asked_by': asked_by,
@@ -110,7 +110,7 @@ def answer_qa(params: dict[str, Any]) -> dict[str, Any]:
 
     doc = Document.objects.get(pk=doc_id)
     cfg = doc.config or {}
-    if doc.purpose != 'support_qa':
+    if doc.purpose != 'support-qa':
         raise ValueError('Document is not a support Q&A record')
 
     doc.body = answer
@@ -140,7 +140,7 @@ def score_qa(params: dict[str, Any]) -> dict[str, Any]:
 
     doc = Document.objects.get(pk=doc_id)
     cfg = doc.config or {}
-    if doc.purpose != 'support_qa':
+    if doc.purpose != 'support-qa':
         raise ValueError('Document is not a support Q&A record')
 
     cfg['score_count'] = cfg.get('score_count', 0) + 1
@@ -149,7 +149,7 @@ def score_qa(params: dict[str, Any]) -> dict[str, Any]:
 
     # If score drops below 2.0 after 3+ ratings, flag for review
     if cfg['score_avg'] < 2.0 and cfg['score_count'] >= 3:
-        doc.status = 'needs_review'
+        doc.status = 'needs-review'
 
     doc.config = cfg
     doc.save()
@@ -175,7 +175,7 @@ def escalate_qa(params: dict[str, Any]) -> dict[str, Any]:
 
     doc = Document.objects.get(pk=doc_id)
     cfg = doc.config or {}
-    if doc.purpose != 'support_qa':
+    if doc.purpose != 'support-qa':
         raise ValueError('Document is not a support Q&A record')
 
     chain = cfg.get('escalation_chain', [])
@@ -228,7 +228,7 @@ def post_qa_to_wchq(params: dict[str, Any]) -> dict[str, Any]:
 
     doc = Document.objects.get(pk=doc_id)
     cfg = doc.config or {}
-    if doc.purpose != 'support_qa':
+    if doc.purpose != 'support-qa':
         raise ValueError('Document is not a support Q&A record')
 
     # Find the WCHQ upstream connection
@@ -263,7 +263,7 @@ def post_qa_to_wchq(params: dict[str, Any]) -> dict[str, Any]:
         'uuid': str(doc.uuid) if doc.uuid else None,
         'ida': doc.ida,
         'config': {
-            'purpose': 'support_qa',
+            'purpose': 'support-qa',
             'source': cfg.get('source', 'user'),
             'domain': cfg.get('domain', ''),
             'score_avg': cfg.get('score_avg', 0),

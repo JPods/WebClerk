@@ -211,7 +211,7 @@ def ask_claude(question, local_answer, alice_answer, context_summary, mode):
 
     try:
         reply = claude_api.ask(
-            purpose='alice_escalation', system=system_prompt, max_tokens=2048,
+            purpose='alice-escalation', system=system_prompt, max_tokens=2048,
             messages=[{"role": "user", "content": "\n".join(user_parts)}],
         )
     except ConnectionUnavailable as e:
@@ -398,7 +398,7 @@ def grade_response(
     try:
         from apps.ai_assistant.models.alice import AliceObservation
         AliceObservation.objects.create(
-            category='response_grade',
+            category='response-grade',
             source='user',
             message=f"Response {response_id} graded: {grade}",
             detail=(

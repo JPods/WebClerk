@@ -138,7 +138,7 @@ class TestCatalogs:
         from apps.products.models.catalog import CatalogLine
         item, customer = _item(), _customer('wholesale')
         catalog = self._catalog(customer_orgbase_id=customer.pk, margin_floor=Decimal('5'))
-        CatalogLine.objects.create(catalog=catalog, item=item, adjustment_type='percent_off',
+        CatalogLine.objects.create(catalog=catalog, item=item, adjustment_type='percent-off',
                                    discount_percent=Decimal('10'))
         result = resolve_price(item, customer_id=customer.pk)
         assert (result.price, result.resolved_by, result.catalog_id) == (
@@ -149,7 +149,7 @@ class TestCatalogs:
         from apps.products.models.catalog import CatalogLine
         item = _item()
         CatalogLine.objects.create(catalog=self._catalog(), item=item,
-                                   adjustment_type='fixed_price', price_unit=Decimal('1'))
+                                   adjustment_type='fixed-price', price_unit=Decimal('1'))
         result = resolve_price(item, customer_id=_customer('retail').pk)
         assert result.resolved_by == 'price_level'
 

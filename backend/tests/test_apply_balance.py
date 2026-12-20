@@ -104,7 +104,7 @@ def test_more_than_the_balance_is_refused_and_nothing_moves(admin_client):
     inv = _invoice(buyer, 20.00)
     r = _post(admin_client, inv, {'cash_id': cash.pk, 'amount': '30.00'})
     assert r.status_code == 400 and r.json()['error']['code'] == 'amount_exceeds_balance'
-    assert not Pending.objects.filter(purpose='cash_application', changes__invoice_id=inv.pk).exists()
+    assert not Pending.objects.filter(purpose='cash-application', changes__invoice_id=inv.pk).exists()
 
 
 def test_another_customers_payment_is_refused_with_the_reason(admin_client):

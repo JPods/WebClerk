@@ -233,7 +233,7 @@ def add_cash(ctx) -> Dict[str, Any]:
                 # (Bill, 2026-09-26). If applying it fails, that is a fault — fail loudly and take
                 # it back, never leave it standing as a credit that does not exist.
                 raise Refused(409, 'adjustment_failed',
-                              f'The {cash.method.replace("_", " ")} could not be applied to '
+                              f'The {cash.method.replace("-", " ")} could not be applied to '
                               f'{model_key} {doc.pk}: {e}. Nothing was recorded.',
                               {'method': cash.method, 'amount': float(amount)})
             applied = {'cash_id': cash.pk, 'amount': float(amount), 'state': 'refused',
@@ -252,7 +252,7 @@ def add_cash(ctx) -> Dict[str, Any]:
             from types import SimpleNamespace
             written_off = add_cash(SimpleNamespace(
                 actor=ctx.actor, model_key=model_key, obj=doc,
-                data={'amount': str(rest), 'method': 'write_off',
+                data={'amount': str(rest), 'method': 'write-off',
                       'reason': reason or f'written off with cash {cash.pk}'}))
             written_off = {'cash_id': written_off['cash_id'], 'amount': float(rest)}
             doc.refresh_from_db()

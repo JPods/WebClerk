@@ -259,10 +259,10 @@ def check_dead_stock(limit: int = 1000) -> dict:
     cutoff = now - timezone.timedelta(days=90)
     cutoff_ms = int(cutoff.timestamp() * 1000)
 
-    # Items already tagged as dead_capital by margin_tracker
+    # Items already tagged as dead-capital by margin_tracker
     dead_by_tag = Item.objects.filter(
         is_active=True,
-        velocity_category='dead_capital',
+        velocity_category='dead-capital',
         quantity__on_hand__gt=0,
     ).count()
 
@@ -272,7 +272,7 @@ def check_dead_stock(limit: int = 1000) -> dict:
         is_active=True,
         quantity__on_hand__gt=0,
     ).exclude(
-        velocity_category='dead_capital',  # already tagged
+        velocity_category='dead-capital',  # already tagged
     ).only('id', 'ida', 'quantity', 'stats', 'name')[:limit]
 
     newly_dead = []
@@ -291,7 +291,7 @@ def check_dead_stock(limit: int = 1000) -> dict:
 
     total_dead = dead_by_tag + len(newly_dead)
     if total_dead > 0:
-        detail = f"Tagged dead_capital: {dead_by_tag}\n"
+        detail = f"Tagged dead-capital: {dead_by_tag}\n"
         detail += f"Newly identified (no sales 90+ days): {len(newly_dead)}\n"
         if newly_dead:
             for nd in newly_dead[:15]:

@@ -2,11 +2,11 @@
 
 Creates:
 1. A Setting record for the databrowser saved search (actions where
-   metadata.source='question_for_bill' and status='pending')
-2. An AliceObservation category entry (adds 'bill_question' to choices)
+   metadata.source='question-for-bill' and status='pending')
+2. An AliceObservation category entry (adds 'bill-question' to choices)
 
 The pipeline:
-- Alice creates: Action with metadata.source='question_for_bill'
+- Alice creates: Action with metadata.source='question-for-bill'
   when she can't answer and Claude can't answer either
 - Claude creates: same Action when he identifies a question only Bill
   can answer (domain knowledge, business decision, priorities)
@@ -38,7 +38,7 @@ class Command(BaseCommand):
                         'metadata__source': {
                             'field': 'metadata__source',
                             'lookup': 'exact',
-                            'value': 'question_for_bill',
+                            'value': 'question-for-bill',
                         },
                         'status': {
                             'field': 'status',
@@ -59,7 +59,7 @@ class Command(BaseCommand):
         status = 'Created' if created else 'Updated'
         self.stdout.write(f'  {status}: saved search "{preset_ida}"')
 
-        # 2. Add bill_question to AliceObservation category choices
+        # 2. Add bill-question to AliceObservation category choices
         #    We add it via a Setting so alice-patterns.py and MCP servers
         #    know it's a valid category without requiring a migration.
         cat_ida = 'alice-observation-extra-categories'
@@ -73,7 +73,7 @@ class Command(BaseCommand):
                 'config': {
                     'extra_categories': [
                         {
-                            'key': 'bill_question',
+                            'key': 'bill-question',
                             'label': 'Question for Bill',
                             'description': (
                                 'A question that Alice and Claude both '
@@ -101,8 +101,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             '\nQuestions for Bill pipeline ready.\n'
             '\nHow to use:\n'
-            '  Alice:  alice_observe(event="bill_question", model_name="action",\n'
+            '  Alice:  alice_observe(event="bill-question", model_name="action",\n'
             '            message="...", data={"tried": [...], "why_bill": "..."})\n'
-            '  Claude: Create Action with metadata.source="question_for_bill"\n'
+            '  Claude: Create Action with metadata.source="question-for-bill"\n'
             '  Bill:   /db/action → saved search "Questions for Bill"\n'
         ))

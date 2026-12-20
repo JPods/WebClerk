@@ -88,7 +88,7 @@ def ask(*, purpose: str, messages: list[dict], system: str = '', max_tokens: int
         model: str = '') -> ClaudeReply:
     """Send one request to Claude through the Connection, recorded as a Bundle.
 
-    purpose: a short name for why this is sent ('alice_escalation', 'conversion_column_map').
+    purpose: a short name for why this is sent ('alice-escalation', 'conversion-column-map').
     model: '' uses the Connection's config.model, else DEFAULT_MODEL.
 
     Raises ConnectionUnavailable (no single active Connection), ValueError (the Connection
