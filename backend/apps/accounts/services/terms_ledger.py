@@ -450,6 +450,8 @@ def settlement_days(org_id, model_name: str = 'invoice') -> List[int]:
         days.append((settled - due_by_doc[doc.pk]).days)
     return days
 
+
+@transaction.atomic      # the old rows go only if the new ones are written
 def apply_terms_for_invoice(invoice, total: Optional[Decimal] = None, term=None, strategy: str = 'records', replace: bool = False):
     """
     Idempotent helper to materialize ledgers when terms are present or applied.
@@ -468,7 +470,7 @@ def apply_terms_for_invoice(invoice, total: Optional[Decimal] = None, term=None,
     TOTAL RESOLUTION (if total not provided):
     1. Check invoice.total.total or invoice.total.amount
     2. Fallback: Aggregate invoice lines
-    3. If still zero/negative, returns empty list
+    3. Zero: no rows. The ones it had go (replace=True), unless money is settled on it (below)
     
     Args:
         invoice: Invoice instance to process
@@ -484,30 +486,34 @@ def apply_terms_for_invoice(invoice, total: Optional[Decimal] = None, term=None,
     from decimal import Decimal as D
     Ledger = dj_apps.get_model('accounts', 'Ledger')
 
-    if term is None:
-        term = resolve_term(invoice)
-
     # Resolve total — JSON envelope is the single source of truth.
     if total is None:
         totals_map = getattr(invoice, 'totals', None) or {}
-        if isinstance(totals_map, dict):
-            total_val = totals_map.get('total', 0)
-            try:
-                total = D(str(total_val))
-            except Exception:
-                total = D('0')
-        if not total:
-            inv_id = getattr(invoice, 'id', '?')
-            logger.error(
-                "terms_ledger: invoice %s has no totals.total in JSON envelope. "
-                "Run update_sell_cost_totals() to repair.", inv_id,
-            )
+        if totals_map.get('total') is None:
+            # Not zero: never computed. Its rows are left as they are.
+            logger.error("terms_ledger: invoice %s has no totals.total in JSON envelope. "
+                         "Run update_sell_cost_totals() to repair.", getattr(invoice, 'id', '?'))
             return []
+        total = D(str(totals_map['total']))
 
     # AUDIT: replace=True provides idempotency by clearing this invoice's own
     # ledgers. Cash ledgers also carry invoice_id; they belong to the cash.
+    own = Ledger.objects.filter(invoice_id=getattr(invoice, 'id'), model_name='invoice')
+    if not total:
+        # It asks for nothing, so it has no row (expected_ledger_rows; Bill, 2026-09-26). With money
+        # settled on it, its balance is a credit that must show in the ledger (Bill, 2026-09-19),
+        # and no rule says which row carries it: said aloud, left as it was, until Bill decides.
+        settled = [k for k in ('received', 'adjusted') if D(str((invoice.totals or {}).get(k) or 0))]
+        if replace and settled and own.exists():
+            logger.error("terms_ledger: invoice %s totals 0 with money %s on it; its ledger rows still "
+                         "hold what it asked before.", invoice.pk, ' and '.join(settled))
+        elif replace:
+            own.delete()
+        return []
+    if term is None:
+        term = resolve_term(invoice)
     if replace:
-        Ledger.objects.filter(invoice_id=getattr(invoice, 'id'), model_name='invoice').delete()
+        own.delete()
 
     if total < 0:
         # Credit memo: one ledger, available immediately — no schedule to wait on
