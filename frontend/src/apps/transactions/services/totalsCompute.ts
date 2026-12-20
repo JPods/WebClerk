@@ -93,7 +93,7 @@ function percentOfGoodsShipping(shipVia: string, goods: Dec, services: ShippingS
     const keys = new Set([s.name, s.carrier_code, s.account, ...(s.aliases || [])].map((k) => String(k ?? '').trim().toLowerCase()));
     return keys.has(wanted);
   });
-  if (!svc || svc.rate_method !== 'percent_of_goods') return null;
+  if (!svc || svc.rate_method !== 'percent-of-goods') return null;
   return goods.mul(dec(svc.rate_percent || 0, -1)).div(dec(100)).quantize(2);
 }
 
@@ -190,8 +190,8 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
     let rate: Dec; let source: string;
     if (isExempt) { rate = Dec.zero; source = 'exempt'; }
     else if (lineTax.rate_source === 'line') { rate = typed.gt(dec(1)) ? typed.div(dec(100)) : typed; source = 'line'; }
-    else if (!isSell && !policy.tax_on_costs) { rate = Dec.zero; source = 'costs_not_taxed'; }
-    else if (['EXEMPT', 'NONTAXABLE', 'NON-TAXABLE'].includes(taxCode)) { rate = Dec.zero; source = 'item_exempt'; }
+    else if (!isSell && !policy.tax_on_costs) { rate = Dec.zero; source = 'costs-not-taxed'; }
+    else if (['EXEMPT', 'NONTAXABLE', 'NON-TAXABLE'].includes(taxCode)) { rate = Dec.zero; source = 'item-exempt'; }
     else { rate = headerTaxRate; source = 'header'; }
 
     lineTotals.set(line, {
@@ -256,7 +256,7 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
     const t: Record<string, any> = Object.fromEntries(LINE_TOTAL_KEYS.map((k) => [k, Dec.zero]));
     if (type === 'tax') t.tax = value;
     else if (type === 'shipping') t.shipping = value;
-    else if (type === 'finance_charge') t.finance_charge = value;
+    else if (type === 'finance-charge') t.finance_charge = value;
     else if (type === 'discount' && isSell) { t.amount = value.abs().neg(); t.discount = value.abs(); }
     lineTotals.set(line, t);
   }

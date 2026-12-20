@@ -28,7 +28,7 @@ interface Warehouse {
 }
 
 const REASON_CODES = [
-  { value: "cycle_count", label: "Cycle Count" },
+  { value: "cycle-count", label: "Cycle Count" },
   { value: "damage", label: "Damage" },
   { value: "return", label: "Return" },
   { value: "shrinkage", label: "Shrinkage" },
@@ -95,7 +95,7 @@ export default function InventoryAdjust() {
           adjust: 0,
           new_on_hand: Number(on_hand) || 0,
           unit_cost: Number(cost) || 0,
-          reason: "cycle_count",
+          reason: "cycle-count",
           notes: "",
         },
       ]);

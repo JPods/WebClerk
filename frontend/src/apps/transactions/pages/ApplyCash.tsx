@@ -121,7 +121,7 @@ const ApplyCash: React.FC = () => {
           : [];
 
       // Money in (and its adjustments: a discount, a write-off) with some left to apply
-      const unapplied = records.filter((p) => p.type === 'cash_in' && p.available > 0.005);
+      const unapplied = records.filter((p) => p.type === 'cash-in' && p.available > 0.005);
       setCashEntries(unapplied);
       // Opened from a cash record (?cash=<id>): that cash, selected
       const asked = Number(askedCash.current);
@@ -344,7 +344,7 @@ const ApplyCash: React.FC = () => {
       render: (c) => <span className="font-mono" style={{ color: 'var(--db-accent-green)' }}>{formatCurrency(getCashAvailable(c))}</span> },
     { key: 'amount', label: 'Original', align: 'right', width: 90, render: (c) => <span className="font-mono">{formatCurrency(c.amount)}</span> },
     { key: 'dt_cash', label: 'Date', width: 90, render: (c) => formatDate(c.dt_cash || c.dt_created) },
-    { key: 'method', label: 'Method', width: 90, render: (c) => (c.method || '').replace('_', ' ') || '--' },
+    { key: 'method', label: 'Method', width: 90, render: (c) => (c.method || '').replace('-', ' ') || '--' },
   ];
 
   const invoiceColumns: DbColumnDef<any>[] = [

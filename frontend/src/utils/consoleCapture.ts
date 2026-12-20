@@ -104,7 +104,7 @@ async function sendToAlice(context?: string) {
   try {
     const { createRecord } = await import('@/api/wcapi');
     await createRecord('alice_observation', {
-      source: 'console_capture',
+      source: 'console-capture',
       category: 'console',
       message: body,
       detail: JSON.stringify({

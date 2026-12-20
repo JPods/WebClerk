@@ -3,7 +3,7 @@
  *
  * Built on AddRelatedDialog (one generic add-a-related-record dialog). Save calls
  * POST /wcapi/<model>/<id>/add_cash/: the Cash is saved, then applied (invoice, receipt) or
- * kept as a deposit (order). "Write off the rest" adds a second Cash, method write_off, for
+ * kept as a deposit (order). "Write off the rest" adds a second Cash, method write-off, for
  * what is left — a company record against a loss account, never refused (Bill). On an invoice,
  * the customer's available cash is listed and applied through apply_balance.
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
@@ -46,8 +46,8 @@ const METHODS = [
  *  "A 2% net 10 discount is 2 cash entries ... with different gls"). */
 const ADJUSTMENTS = [
   { value: 'discount', label: 'Discount (early payment)' },
-  { value: 'write_off', label: 'Write-off' },
-  { value: 'small_balance', label: 'Small balance' },
+  { value: 'write-off', label: 'Write-off' },
+  { value: 'small-balance', label: 'Small balance' },
 ];
 
 const today = () => new Date().toISOString().slice(0, 10);

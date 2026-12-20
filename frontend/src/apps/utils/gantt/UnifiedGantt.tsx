@@ -669,8 +669,8 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
       low: '#e2e8f0', medium: '#93c5fd', high: '#f97316', critical: '#ef4444',
     };
     const statusColors: Record<string, string> = {
-      open: '#94a3b8', in_progress: '#3b82f6', active: '#3b82f6',
-      complete: '#22c55e', done: '#22c55e', on_hold: '#9ca3af',
+      open: '#94a3b8', 'in-progress': '#3b82f6', active: '#3b82f6',
+      complete: '#22c55e', done: '#22c55e', 'on-hold': '#9ca3af',
       blocked: '#ef4444', cancelled: '#6b7280', draft: '#d1d5db',
     };
     const difficultyColors: Record<number, string> = {
@@ -1134,7 +1134,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
   // Shared print bar renderer — matches on-screen GanttTaskTemplate encoding
   const printBarColors = {
     priority: { low: '#e2e8f0', medium: '#93c5fd', high: '#f97316', critical: '#ef4444' } as Record<string, string>,
-    status: { open: '#94a3b8', in_progress: '#3b82f6', active: '#3b82f6', complete: '#22c55e', done: '#22c55e', on_hold: '#9ca3af', onhold: '#9ca3af', blocked: '#ef4444', cancelled: '#6b7280', canceled: '#6b7280', draft: '#d1d5db' } as Record<string, string>,
+    status: { open: '#94a3b8', 'in-progress': '#3b82f6', active: '#3b82f6', complete: '#22c55e', done: '#22c55e', 'on-hold': '#9ca3af', onhold: '#9ca3af', blocked: '#ef4444', cancelled: '#6b7280', canceled: '#6b7280', draft: '#d1d5db' } as Record<string, string>,
     priorityLabel: { low: 'L', medium: 'M', high: 'H', critical: '!' } as Record<string, string>,
   };
 
@@ -1737,8 +1737,8 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
       low: '#e2e8f0', medium: '#93c5fd', high: '#f97316', critical: '#ef4444',
     };
     const svgStatusColors: Record<string, string> = {
-      open: '#94a3b8', in_progress: '#3b82f6', active: '#3b82f6',
-      complete: '#22c55e', done: '#22c55e', on_hold: '#9ca3af', onhold: '#9ca3af',
+      open: '#94a3b8', 'in-progress': '#3b82f6', active: '#3b82f6',
+      complete: '#22c55e', done: '#22c55e', 'on-hold': '#9ca3af', onhold: '#9ca3af',
       blocked: '#ef4444', cancelled: '#6b7280', canceled: '#6b7280', draft: '#d1d5db',
     };
     const svgPriorityLabel: Record<string, string> = { low: 'L', medium: 'M', high: 'H', critical: '!' };

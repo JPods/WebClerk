@@ -173,7 +173,7 @@ const QueryBuilderPanel: React.FC<QueryBuilderPanelProps> = ({
     dispatch(showToast({ message: e?.message || String(e), type: 'error' }));
   }, [dispatch]);
 
-  // The model's saved searches: Reports (search_stored), shared by everyone who reads the model
+  // The model's saved searches: Reports (search-stored), shared by everyone who reads the model
   const loadSaved = useCallback(async () => {
     const presets = await getSearchPresets(model);
     setSavedSearches(presets.map((p) => ({ id: p.id, name: p.name, rules: (p.rules || []) as QueryRule[] })));

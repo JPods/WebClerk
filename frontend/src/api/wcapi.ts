@@ -861,7 +861,7 @@ export async function runSearchPreset(
 
 /**
  * Keep a search on its model, shared by everyone who reads the model (Bill, 2026-10-28: a
- * saved search belongs to no person). It is a Report with purpose search_stored; one per
+ * saved search belongs to no person). It is a Report with purpose search-stored; one per
  * name and model, so saving a name again replaces it.
  */
 export async function saveSearch(search: { name: string; target_model: string; filters?: Record<string, any>;

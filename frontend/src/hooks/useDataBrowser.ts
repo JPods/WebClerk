@@ -744,7 +744,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
           // Tier 1: try active project — refs.links (full roster) then prefs.assign_to (curated)
           try {
             const projRes = await getRecords('project', {
-              status__in: 'open,in_progress',
+              status__in: 'open,in-progress',
               order_by: '-dt_modified',
               limit: 1,
             }) as any;

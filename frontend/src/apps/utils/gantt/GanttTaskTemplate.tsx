@@ -34,11 +34,11 @@ const priorityStripeColors: Record<string, string> = {
 // ── Status colors (left stripe) ──
 const statusStripeColors: Record<string, string> = {
   open:        "#94a3b8",  // slate gray
-  in_progress: "#3b82f6",  // blue
+  'in-progress': "#3b82f6",  // blue
   active:      "#3b82f6",  // blue
   complete:    "#22c55e",  // green
   done:        "#22c55e",  // green
-  on_hold:     "#9ca3af",  // gray
+  'on-hold':     "#9ca3af",  // gray
   onhold:      "#9ca3af",  // gray
   blocked:     "#ef4444",  // red
   cancelled:   "#6b7280",  // dark gray
@@ -211,7 +211,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
   // Build hover tooltip text
   const tooltipLines = [
     task.text,
-    `Status: ${status.replace(/_/g, ' ')}`,
+    `Status: ${status.replace(/-/g, ' ')}`,
     `Priority: ${priority}`,
     percentComplete > 0 ? `Progress: ${percentComplete}%` : null,
     firstAssigned?.name ? `Assigned: ${firstAssigned.name}` : null,
@@ -330,7 +330,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
           width: "4px",
           backgroundColor: statusColor,
         }}
-        title={`Status: ${status.replace(/_/g, ' ')}`}
+        title={`Status: ${status.replace(/-/g, ' ')}`}
       />
 
       {/* ── Bottom bar: % complete ── */}

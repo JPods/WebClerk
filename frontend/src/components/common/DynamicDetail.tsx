@@ -107,9 +107,9 @@ const ACTION_FIELDS: Record<string, FieldConfig> = {
     options: [
       { value: "", label: "—" },
       { value: "open", label: "Open" },
-      { value: "in_progress", label: "In Progress" },
+      { value: "in-progress", label: "In Progress" },
       { value: "complete", label: "Complete" },
-      { value: "on_hold", label: "On-hold" },
+      { value: "on-hold", label: "On-hold" },
       { value: "canceled", label: "Canceled" },
     ],
   },

@@ -174,7 +174,7 @@ const CARD_COLUMNS: DbColumnDef<any>[] = [
 ];
 
 const STATUS_COLOR: Record<string, string> = {
-  in_progress: 'var(--db-accent)', completed: 'var(--db-accent-green)', waiting: 'var(--db-accent-gold)',
+  'in-progress': 'var(--db-accent)', completed: 'var(--db-accent-green)', waiting: 'var(--db-accent-gold)',
 };
 
 const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({

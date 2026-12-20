@@ -14,8 +14,8 @@ export type TransactionStatus =
   | ""
   | "planned"
   | "released"
-  | "in_progress"
-  | "on_hold"
+  | "in-progress"
+  | "on-hold"
   | "complete"
   | "canceled"
   | string;
@@ -170,7 +170,7 @@ export interface TransactionMetadata {
       rate?: number | null;
       taxable?: number | null;
       tax?: number | null;
-      source?: 'header_rate' | 'line_override' | 'line_amount' | 'item_exempt';
+      source?: 'header-rate' | 'line-override' | 'line-amount' | 'item-exempt';
       jurisdiction?: string;
     }>;
   };

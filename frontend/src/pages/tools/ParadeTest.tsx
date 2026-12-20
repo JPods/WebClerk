@@ -19,7 +19,7 @@ import "./ParadeTest.css";
 /* ------------------------------------------------------------------ */
 
 interface TestFeedback {
-  choice: "understood" | "investigate" | "needs_fix" | "wont_fix";
+  choice: "understood" | "investigate" | "needs-fix" | "wont-fix";
   notes: string;
   reviewed_by?: string;
   reviewed_at?: string;
@@ -88,15 +88,15 @@ const STATUS_LABEL: Record<string, string> = {
 const FEEDBACK_LABEL: Record<string, string> = {
   understood: "understood",
   investigate: "investigate",
-  needs_fix: "needs fix",
-  wont_fix: "won't fix",
+  'needs-fix': "needs fix",
+  'wont-fix': "won't fix",
 };
 
 const FEEDBACK_ICON: Record<string, string> = {
   understood: "✓",
   investigate: "?",
-  needs_fix: "✎",
-  wont_fix: "—",
+  'needs-fix': "✎",
+  'wont-fix': "—",
 };
 
 /* ------------------------------------------------------------------ */
@@ -340,7 +340,7 @@ const ParadeTest: React.FC = () => {
                 </span>
                 <div className="tp-toolbar-divider" />
                 {(
-                  ["understood", "investigate", "needs_fix", "wont_fix"] as const
+                  ["understood", "investigate", "needs-fix", "wont-fix"] as const
                 ).map((choice) => (
                   <button
                     key={choice}

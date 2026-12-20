@@ -50,7 +50,7 @@ interface TransactionRow {
 }
 
 interface CashRow {
-  type: "cash" | "cash_application";
+  type: "cash" | "cash-application";
   label: string;
   model?: string;
   record_id?: number;
@@ -875,7 +875,7 @@ const FlightSimConsole: React.FC = () => {
                       <span className="fs-pay-cell fs-pay-status">Status</span>
                     </div>
                     {cashRows.map((row, idx) => {
-                      const isApp = row.type === "cash_application";
+                      const isApp = row.type === "cash-application";
                       return (
                         <div
                           key={`pay-${idx}`}

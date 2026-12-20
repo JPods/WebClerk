@@ -933,7 +933,7 @@ const KanbanBoardPage: React.FC = () => {
       // Source 2: active projects' prefs.assigned_to
       try {
         const projRes = await getRecords("project", {
-          status__in: "open,in_progress",
+          status__in: "open,in-progress",
           fields: "prefs",
           limit: 10,
         });
@@ -1252,7 +1252,7 @@ const KanbanBoardPage: React.FC = () => {
       }
       // /kanban?serial=1: the Actions that carry serialized units' problems (Bill, 2026-12-01).
       if (new URLSearchParams(window.location.search).get("serial")) {
-        params.purpose__in = "warranty_claim,serial_service";
+        params.purpose__in = "warranty-claim,serial-service";
       }
 
       console.log("fetchActions - params:", params);

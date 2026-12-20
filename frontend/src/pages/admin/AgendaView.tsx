@@ -313,7 +313,7 @@ const AgendaView: React.FC = () => {
         const touchRes = await getRecords('touch', { dt_next__gt: 0, limit: 200 }) as any;
         const touches = normalizeTouches(touchRes?.results || []);
 
-        const actionRes = await getRecords('action', { status__in: 'open,in_progress', dt_deadline__gt: 0, limit: 200 }) as any;
+        const actionRes = await getRecords('action', { status__in: 'open,in-progress', dt_deadline__gt: 0, limit: 200 }) as any;
         const actions = normalizeActions(actionRes?.results || []);
 
         const merged = [...touches, ...actions].sort((a, b) => a.date - b.date);

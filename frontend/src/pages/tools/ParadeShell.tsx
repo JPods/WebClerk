@@ -14,7 +14,7 @@
 import React, { useMemo, useState } from "react";
 import PageMeta from "@/components/common/PageMeta";
 
-export type Decision = "keep" | "modify" | "dont_need";
+export type Decision = "keep" | "modify" | "dont-need";
 export interface Feedback { decision: Decision; notes: string }
 
 export interface ParadeStop {
@@ -30,8 +30,8 @@ export interface ParadeStop {
   feedback?: Feedback | null;
 }
 
-const DECISION_LABEL: Record<Decision, string> = { keep: "Keep", modify: "Modify", dont_need: "Don't Need" };
-const DECISION_COLOR: Record<Decision, string> = { keep: "bg-green-500", modify: "bg-amber-500", dont_need: "bg-gray-400" };
+const DECISION_LABEL: Record<Decision, string> = { keep: "Keep", modify: "Modify", 'dont-need': "Don't Need" };
+const DECISION_COLOR: Record<Decision, string> = { keep: "bg-green-500", modify: "bg-amber-500", 'dont-need': "bg-gray-400" };
 
 export interface ParadeShellProps {
   title: string;
@@ -164,7 +164,7 @@ const ParadeShell: React.FC<ParadeShellProps> = ({
                   <span className="text-sm font-semibold text-gray-700">{selected.name}</span>
                   {toolbar?.(selected)}
                   <div className="w-px h-5 bg-gray-300" />
-                  {(["keep", "modify", "dont_need"] as Decision[]).map((d) => (
+                  {(["keep", "modify", "dont-need"] as Decision[]).map((d) => (
                     <button key={d} onClick={() => decide(d)} disabled={saving}
                       className={`px-3 py-1 rounded text-sm font-medium text-white transition-colors ${DECISION_COLOR[d]} ${
                         current?.decision === d ? "ring-2 ring-offset-1 ring-gray-400" : "opacity-90 hover:opacity-100"}`}>

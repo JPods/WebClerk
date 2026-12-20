@@ -46,7 +46,7 @@ const CORE_FIELDS: Record<string, SchemaNode> = {
   dt_approved:    NUM('UTC epoch ms — when approved; 0 = not approved'),
   times_used:     NUM('Lifetime use count'),
   dt_last_used:   NUM('UTC epoch ms — last used; 0 = never'),
-  purpose:        STR('Why this record exists: team_memory, template, etc.'),
+  purpose:        STR('Why this record exists: team-memory, template, etc.'),
 };
 
 const BASE_EXTRA_FIELDS: Record<string, SchemaNode> = {
@@ -309,7 +309,7 @@ const COPYRIGHT_ENVELOPE: Record<string, SchemaNode> = {
 // ─── Transaction-specific scalar fields ──────────────────────────────
 
 const TXN_FIELDS: Record<string, SchemaNode> = {
-  status:         STR('planned | released | in_progress | hold | complete | canceled'),
+  status:         STR('planned | released | in-progress | hold | complete | canceled'),
   priority:       STR('Priority level'),
   price_level:    STR('Price level (retail, wholesale, etc.)'),
   terms:          STR('Cash terms'),

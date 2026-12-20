@@ -20,7 +20,7 @@ import "./ParadeSetting.css";
 /* ------------------------------------------------------------------ */
 
 interface SettingFeedback {
-  choice: "understood" | "needs_work" | "dont_understand";
+  choice: "understood" | "needs-work" | "dont-understand";
   notes: string;
 }
 
@@ -453,8 +453,8 @@ const ParadeSetting: React.FC = () => {
   const feedbackLabel = (choice: string) => {
     switch (choice) {
       case "understood": return "understood";
-      case "needs_work": return "needs work";
-      case "dont_understand": return "don't understand";
+      case "needs-work": return "needs work";
+      case "dont-understand": return "don't understand";
       default: return choice;
     }
   };
@@ -527,7 +527,7 @@ const ParadeSetting: React.FC = () => {
                         <span className="sp-item-name">{s.name || s.ida}</span>
                         {fb && (
                           <span className={`sp-item-badge ${fb.choice}`} title={feedbackLabel(fb.choice)}>
-                            {fb.choice === 'understood' ? '✓' : fb.choice === 'needs_work' ? '✎' : '?'}
+                            {fb.choice === 'understood' ? '✓' : fb.choice === 'needs-work' ? '✎' : '?'}
                           </span>
                         )}
                       </div>
@@ -556,14 +556,14 @@ const ParadeSetting: React.FC = () => {
                   className={`sp-fb-btn understood${currentFeedback?.choice === 'understood' ? ' active' : ''}`}
                 >understood</button>
                 <button
-                  onClick={() => handleFeedback("needs_work")}
+                  onClick={() => handleFeedback("needs-work")}
                   disabled={saving}
-                  className={`sp-fb-btn needs_work${currentFeedback?.choice === 'needs_work' ? ' active' : ''}`}
+                  className={`sp-fb-btn needs-work${currentFeedback?.choice === 'needs-work' ? ' active' : ''}`}
                 >needs work</button>
                 <button
-                  onClick={() => handleFeedback("dont_understand")}
+                  onClick={() => handleFeedback("dont-understand")}
                   disabled={saving}
-                  className={`sp-fb-btn dont_understand${currentFeedback?.choice === 'dont_understand' ? ' active' : ''}`}
+                  className={`sp-fb-btn dont-understand${currentFeedback?.choice === 'dont-understand' ? ' active' : ''}`}
                 >don't understand</button>
                 <div className="sp-toolbar-divider" />
                 <input

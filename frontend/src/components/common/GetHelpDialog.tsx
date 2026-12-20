@@ -262,7 +262,7 @@ export default function GetHelpDialog({ open, onClose, trainingMode }: GetHelpDi
     try {
       const { createRecord } = await import('@/api/wcapi');
       createRecord('ai_message', {
-        kind: 'help_lookup',
+        kind: 'help-lookup',
         sender: 'user',
         receiver: 'alice',
         subject: parsed.wcField || parsed.wcId || parsed.componentName || 'unknown',

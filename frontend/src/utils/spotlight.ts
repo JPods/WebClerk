@@ -243,7 +243,7 @@ async function logSpotlight(wcId: string, mode: 'manual' | 'guided') {
   try {
     const { createRecord } = await import('@/api/wcapi');
     createRecord('ai_message', {
-      kind: 'help_lookup',
+      kind: 'help-lookup',
       sender: 'user',
       receiver: 'alice',
       subject: `spotlight:${wcId}`,

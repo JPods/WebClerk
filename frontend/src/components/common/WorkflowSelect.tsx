@@ -38,7 +38,7 @@ interface ActionDef {
 /** The serial a claim or service Action is for (refs.links.serial, the standard shape). */
 export const serialOf = (r: any): { model: string; id: number } | null => {
   const id = r?.refs?.links?.serial?.[0]?.id;
-  return ['warranty_claim', 'serial_service'].includes(r?.purpose) && id ? { model: 'serial', id: Number(id) } : null;
+  return ['warranty-claim', 'serial-service'].includes(r?.purpose) && id ? { model: 'serial', id: Number(id) } : null;
 };
 
 /** A receipt's charges left over after its lines' landed shares (totals.unallocated): the
@@ -137,10 +137,10 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       confirm: "Put this unit in service? It is recorded on the unit's open Action, or one is opened.", params: () => ({}) },
     { key: 'serial_resolve_customer', label: 'Resolve: back to the customer', command: 'resolve', reload: true,
       confirm: 'The unit goes back to its customer, and its open Action is completed.',
-      params: () => ({ outcome: 'to_customer' }) },
+      params: () => ({ outcome: 'to-customer' }) },
     { key: 'serial_resolve_stock', label: 'Resolve: back to stock', command: 'resolve', reload: true,
       confirm: 'The unit goes back to stock (available), and its open Action is completed.',
-      params: () => ({ outcome: 'to_stock' }) },
+      params: () => ({ outcome: 'to-stock' }) },
     { key: 'serial_resolve_scrap', label: 'Resolve: scrapped', command: 'resolve', reload: true,
       confirm: 'The unit is scrapped, and its open Action is completed.',
       params: () => ({ outcome: 'scrapped' }) },

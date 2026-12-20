@@ -20,7 +20,7 @@ import { useAppSelector } from '@/store/hooks';
 
 export interface AliceHint {
   id: string;
-  source: 'alice' | 'wchq' | 'power_user';
+  source: 'alice' | 'wchq' | 'power-user';
   category: 'coaching' | 'layout' | 'search' | 'workflow' | 'training' | 'alert';
   message: string;
   action?: string;           // manage action to execute if user accepts
@@ -36,7 +36,7 @@ export interface SearchPreset {
   model: string;
   term: string;
   label: string;
-  source: 'alice' | 'wchq' | 'power_user';
+  source: 'alice' | 'wchq' | 'power-user';
   dt_promoted: number;
 }
 

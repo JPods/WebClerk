@@ -203,7 +203,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         // Filters go flat in the query string; a list is comma-separated (__in).
         const res = await getRecords('action', {
           metadata__quality_type: 'sprint',
-          status__in: 'open,in_progress',
+          status__in: 'open,in-progress',
           limit: 100,
           order_by: 'project_name',
         });
@@ -735,9 +735,9 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               {!Object.values(db.fieldBehaviors).some((b: any) => b.type === 'select' && b.options?.length) && (
                 <optgroup label="status">
                   <option value="status:open">open</option>
-                  <option value="status:in_progress">in_progress</option>
+                  <option value="status:in-progress">in-progress</option>
                   <option value="status:complete">complete</option>
-                  <option value="status:on_hold">on_hold</option>
+                  <option value="status:on-hold">on-hold</option>
                   <option value="status:cancelled">cancelled</option>
                 </optgroup>
               )}

@@ -16,12 +16,12 @@ import { withDevIdentifier } from '@/components/common/DevIdentifier';
  */
 
 // Authority levels for project access
-export type ProjectAuthority = 'read_only' | 'read_write' | 'add_to_comment';
+export type ProjectAuthority = 'read-only' | 'read-write' | 'add-to-comment';
 
 const AUTHORITY_OPTIONS: { value: ProjectAuthority; label: string; desc: string }[] = [
-  { value: 'read_only', label: 'View', desc: 'See Gantt & Kanban' },
-  { value: 'read_write', label: 'Edit', desc: 'Update actions' },
-  { value: 'add_to_comment', label: 'Comment', desc: 'Add comments only' },
+  { value: 'read-only', label: 'View', desc: 'See Gantt & Kanban' },
+  { value: 'read-write', label: 'Edit', desc: 'Update actions' },
+  { value: 'add-to-comment', label: 'Comment', desc: 'Add comments only' },
 ];
 
 // Contact as stored in project.refs.links.contact
@@ -144,7 +144,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
     if (!canEdit) return;
     setContacts((prev) => [
       ...prev,
-      { id: contact.id, attention: contact.attention, authority: 'read_only' as ProjectAuthority },
+      { id: contact.id, attention: contact.attention, authority: 'read-only' as ProjectAuthority },
     ]);
   };
 
@@ -178,7 +178,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
             contact: contacts.map((c) => ({
               id: Number(c.id),
               attention: c.attention || "",
-              authority: c.authority || "read_only",
+              authority: c.authority || "read-only",
             })),
           },
         },
@@ -202,10 +202,10 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
   // Check if there are unsaved changes (ids or authority)
   const hasChanges = useMemo(() => {
     if (contacts.length !== currentContacts.length) return true;
-    const currentMap = new Map(currentContacts.map((c) => [String(c.id), c.authority || 'read_only']));
+    const currentMap = new Map(currentContacts.map((c) => [String(c.id), c.authority || 'read-only']));
     return contacts.some((c) => {
       const prev = currentMap.get(String(c.id));
-      return prev === undefined || prev !== (c.authority || 'read_only');
+      return prev === undefined || prev !== (c.authority || 'read-only');
     });
   }, [contacts, currentContacts]);
 
@@ -271,7 +271,7 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
                     </div>
                     {canEdit ? (
                       <select
-                        value={contact.authority || 'read_only'}
+                        value={contact.authority || 'read-only'}
                         onChange={(e) => handleChangeAuthority(contact.id, e.target.value as ProjectAuthority)}
                         className="rounded px-2 py-1 db-font-xs db-input"
                       >
@@ -281,10 +281,10 @@ export const ProjectContactManager: React.FC<ProjectContactManagerProps> = ({
                       </select>
                     ) : (
                       <span className={`rounded-full px-2 py-0.5 db-font-xs font-medium ${
-                        contact.authority === 'read_write' ? 'bg-[var(--db-badge-blue-bg)] text-[var(--db-badge-blue-text)]' :
-                        contact.authority === 'add_to_comment' ? 'bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]' :
+                        contact.authority === 'read-write' ? 'bg-[var(--db-badge-blue-bg)] text-[var(--db-badge-blue-text)]' :
+                        contact.authority === 'add-to-comment' ? 'bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]' :
                         ''
-                      }`} style={contact.authority !== 'read_write' && contact.authority !== 'add_to_comment' ? { background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' } : undefined}>
+                      }`} style={contact.authority !== 'read-write' && contact.authority !== 'add-to-comment' ? { background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' } : undefined}>
                         {AUTHORITY_OPTIONS.find(o => o.value === contact.authority)?.label || 'View'}
                       </span>
                     )}

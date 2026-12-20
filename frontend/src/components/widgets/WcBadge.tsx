@@ -19,7 +19,7 @@ const statusStyles: Record<string, React.CSSProperties> = {
   planned: { background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' },
   draft: { background: 'var(--db-surface-alt)', color: 'var(--db-text-muted)' },
   'in progress': { background: 'color-mix(in srgb, var(--db-accent-gold) 15%, transparent)', color: 'var(--db-accent-gold)' },
-  in_progress: { background: 'color-mix(in srgb, var(--db-accent-gold) 15%, transparent)', color: 'var(--db-accent-gold)' },
+  'in-progress': { background: 'color-mix(in srgb, var(--db-accent-gold) 15%, transparent)', color: 'var(--db-accent-gold)' },
   journalized: { background: 'color-mix(in srgb, var(--db-accent-purple) 15%, transparent)', color: 'var(--db-accent-purple)' },
   released: { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' },
   shipped: { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' },

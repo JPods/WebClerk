@@ -73,7 +73,7 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
 
       // Source 2: active project prefs.assigned_to
       try {
-        const projRes = await getRecords('project', { status__in: 'open,in_progress', limit: 5 }) as any;
+        const projRes = await getRecords('project', { status__in: 'open,in-progress', limit: 5 }) as any;
         for (const proj of (projRes?.results || [])) {
           const arr = proj?.prefs?.assigned_to;
           if (Array.isArray(arr)) {

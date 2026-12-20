@@ -12,19 +12,19 @@ export type IssuePriority = 1 | 2 | 3 | 4; // Low, Medium, High, Critical
 
 export type IssueCategory =
   | "bug"
-  | "feature_request"
+  | "feature-request"
   | "question"
   | "performance"
-  | "ui_ux"
+  | "ui-ux"
   | "data"
   | "other";
 
 export const ISSUE_CATEGORIES: { value: IssueCategory; label: string }[] = [
   { value: "bug", label: "Bug / Error" },
-  { value: "feature_request", label: "Feature Request" },
+  { value: "feature-request", label: "Feature Request" },
   { value: "question", label: "Question" },
   { value: "performance", label: "Performance" },
-  { value: "ui_ux", label: "UI / UX" },
+  { value: "ui-ux", label: "UI / UX" },
   { value: "data", label: "Data Issue" },
   { value: "other", label: "Other" },
 ];

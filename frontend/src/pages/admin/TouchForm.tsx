@@ -18,7 +18,7 @@ const CHANNELS: [Channel, string][] = [
 
 const OUTCOMES: [string, string][] = [
   ['', '—'], ['connected', 'Connected'], ['voicemail', 'Voicemail'],
-  ['no_answer', 'No Answer'], ['bounced', 'Bounced'], ['rescheduled', 'Rescheduled'],
+  ['no-answer', 'No Answer'], ['bounced', 'Bounced'], ['rescheduled', 'Rescheduled'],
 ];
 
 // ---------------------------------------------------------------------------
@@ -230,7 +230,7 @@ export const TouchForm: React.FC<TouchFormProps> = ({ mode, ctx, fontSize = 12, 
       try {
         const { getRecords } = await import('@/api/wcapi');
         const res = await getRecords('report', {
-          category: 'touch_template',
+          category: 'touch-template',
           is_active: true,
           limit: 100,
         }) as any;

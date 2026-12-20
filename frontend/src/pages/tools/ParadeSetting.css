@@ -107,8 +107,8 @@
   color: var(--db-surface);
 }
 .sp-item-badge.understood { background: var(--db-accent-green); }
-.sp-item-badge.needs_work { background: var(--db-accent-gold); }
-.sp-item-badge.dont_understand { background: var(--db-accent-red); }
+.sp-item-badge.needs-work { background: var(--db-accent-gold); }
+.sp-item-badge.dont-understand { background: var(--db-accent-red); }
 
 .sp-item-meta {
   display: flex;
@@ -178,21 +178,21 @@
   background: var(--db-accent-green);
   color: var(--db-surface);
 }
-.sp-fb-btn.needs_work {
+.sp-fb-btn.needs-work {
   background: var(--db-badge-gold-bg);
   color: var(--db-badge-gold-text);
   border-color: var(--db-badge-gold-text);
 }
-.sp-fb-btn.needs_work.active {
+.sp-fb-btn.needs-work.active {
   background: var(--db-accent-gold);
   color: var(--db-surface);
 }
-.sp-fb-btn.dont_understand {
+.sp-fb-btn.dont-understand {
   background: var(--db-badge-red-bg);
   color: var(--db-badge-red-text);
   border-color: var(--db-badge-red-text);
 }
-.sp-fb-btn.dont_understand.active {
+.sp-fb-btn.dont-understand.active {
   background: var(--db-accent-red);
   color: var(--db-surface);
 }

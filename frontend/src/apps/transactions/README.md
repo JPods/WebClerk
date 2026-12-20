@@ -110,7 +110,7 @@ Defined in `types/transactionTypes.ts`:
 type TransactionStatus =
   | "planned"
   | "released"
-  | "in_progress"
+  | "in-progress"
   | "hold"
   | "complete"
   | "canceled"

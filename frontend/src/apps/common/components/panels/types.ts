@@ -230,10 +230,10 @@ export interface RawEntityComments {
 /** Action/task status */
 export type ActionStatus =
   | "pending"
-  | "in_progress"
+  | "in-progress"
   | "complete"
   | "canceled"
-  | "on_hold";
+  | "on-hold";
 
 /** Action/task priority */
 export type ActionPriority = "low" | "normal" | "high" | "urgent";

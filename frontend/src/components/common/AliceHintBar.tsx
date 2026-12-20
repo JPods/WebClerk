@@ -18,13 +18,13 @@ interface AliceHintBarProps {
 const SOURCE_COLORS: Record<string, { bg: string; text: string; label: string }> = {
   alice: { bg: '#1a3a2e', text: '#4ade80', label: 'Alice' },
   wchq: { bg: '#1a2a3e', text: '#60a5fa', label: 'WCHQ' },
-  power_user: { bg: '#3a2a1a', text: '#fbbf24', label: 'Tip' },
+  'power-user': { bg: '#3a2a1a', text: '#fbbf24', label: 'Tip' },
 };
 
 const SOURCE_COLORS_LIGHT: Record<string, { bg: string; text: string; label: string }> = {
   alice: { bg: '#dcfce7', text: '#166534', label: 'Alice' },
   wchq: { bg: '#dbeafe', text: '#1e40af', label: 'WCHQ' },
-  power_user: { bg: '#fef3c7', text: '#92400e', label: 'Tip' },
+  'power-user': { bg: '#fef3c7', text: '#92400e', label: 'Tip' },
 };
 
 export default function AliceHintBar({ model, field, maxHints = 3 }: AliceHintBarProps) {

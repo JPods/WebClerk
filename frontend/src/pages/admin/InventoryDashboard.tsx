@@ -120,14 +120,14 @@ interface ReconcileRow {
 // ---------------------------------------------------------------------------
 
 const REASON_CODES = [
-  { value: "count_correction", label: "Count Correction" },
+  { value: "count-correction", label: "Count Correction" },
   { value: "damage", label: "Damage" },
   { value: "return", label: "Return" },
   { value: "sample", label: "Sample" },
-  { value: "write_off", label: "Write Off" },
+  { value: "write-off", label: "Write Off" },
   { value: "found", label: "Found" },
-  { value: "transfer_in", label: "Transfer In" },
-  { value: "transfer_out", label: "Transfer Out" },
+  { value: "transfer-in", label: "Transfer In" },
+  { value: "transfer-out", label: "Transfer Out" },
 ];
 
 const QTY_FIELDS = [
@@ -500,7 +500,7 @@ function AdjustTab() {
   // A correction changes stock on the shelf only; every other quantity is moved by its documents.
   const adjField = "on_hand";
   const [adjDelta, setAdjDelta] = useState<number>(0);
-  const [adjReason, setAdjReason] = useState("count_correction");
+  const [adjReason, setAdjReason] = useState("count-correction");
   // Allocation is a person's act, not a document's (Bill, 2026-09-19)
   const [allocQty, setAllocQty] = useState<number>(0);
   const [allocReason, setAllocReason] = useState("");

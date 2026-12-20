@@ -41,10 +41,10 @@ export interface PrintReportDropdownProps {
 
 // ── Category display ──────────────────────────────────────────────────
 
-const CATEGORY_ORDER = ['customer_facing', 'operations', 'report', 'form', 'list', 'summary', 'statement', 'letter', 'label', 'export', 'function', 'admin_tool', 'vendor_facing', 'utility'] as const;
+const CATEGORY_ORDER = ['customer-facing', 'operations', 'report', 'form', 'list', 'summary', 'statement', 'letter', 'label', 'export', 'function', 'admin-tool', 'vendor-facing', 'utility'] as const;
 
 const CATEGORY_LABELS: Record<string, string> = {
-  customer_facing: "Documents",
+  'customer-facing': "Documents",
   operations: "Operations",
   form: "Forms",
   report: "Reports",
@@ -55,8 +55,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   label: "Labels",
   export: "Exports",
   function: "Functions",
-  admin_tool: "Admin Tools",
-  vendor_facing: "Vendor Documents",
+  'admin-tool': "Admin Tools",
+  'vendor-facing': "Vendor Documents",
   utility: "Utilities",
 };
 
