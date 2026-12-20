@@ -15,12 +15,10 @@ Line-level tax calculation with jurisdiction lookup, customer exemptions, and op
 Item not taxable?     → 0 (e.g., food, medicine)
 Customer exempt?      → 0 (non-empty exempt code, unless 'DoTax')
                       ↓
-Jurisdiction lookup by customer's financial.tax.jurisdiction_id
+Jurisdiction lookup: the customer's tax_jurisdiction, else the ship-to ZIP's state,
+else the company's default, else the stored state rates
                       ↓
-External API configured?  → try Avalara/TaxJar/TaxCloud
-  API fails?              → fall back to local rate
-                      ↓
-Local: ext_price × tax_rate_sales / 100
+Line amount × the header's rate (a rate typed on the line is used instead)
 ```
 
 ---
@@ -37,7 +35,7 @@ OrgBase
 - `tax_exempt_code` — empty = taxable, any value = exempt certificate number. Special: `'DoTax'` forces taxable even when code is non-empty (for resellers buying for own use).
 - Both are real indexed fields, visible in DataBrowser, filterable.
 
-**Propagation:** Customer → Order/Invoice header → each line taxed at that rate. The `calculate_transaction_tax` service pulls `tax_jurisdiction_id` and `tax_exempt_code` from the customer org automatically.
+**Propagation:** Customer → Order/Invoice header → each line taxed at that rate. The save reads `tax_jurisdiction_id` and `tax_exempt_code` from the customer org (`party_fill.py`) and writes the rate on the document's `finance`.
 
 **Line-level override:** Users can override tax on any individual line. The customer jurisdiction is the default, but special circumstances (different delivery location, tax-exempt specific item, negotiated arrangement) require line-level control. The line's `tax` JSON can carry its own `jurisdiction_id`, `rate`, or `exempt` flag that overrides the header. We cannot guess every special circumstance — provide the tool, let the user decide.
 
@@ -63,18 +61,18 @@ TaxJurisdiction
 | Mode | How It Works | Cost |
 |---|---|---|
 | **Local** (default) | Rate from TaxJurisdiction table | Free |
-| **External API** | Avalara, TaxJar, or TaxCloud REST call | $19-500/mo |
+| **External API** (planned, nothing calls one yet) | Avalara, TaxJar, or TaxCloud REST call | $19-500/mo |
 | **Ingrid** (future) | Aggregated jurisdiction data from the network | Via WCHQ |
 
-External API is configured per jurisdiction via `service_provider` field. Falls back to local rate if API fails. API credentials in Setting.
+The external API is not built; every document uses the local rate.
 
 ---
 
 ## Tax on Transactions
 
-`calculate_transaction_tax(transaction_id, model_name)` — walks all lines, applies tax per line, updates line.tax JSON, returns total.
+`compute_totals` (`apps/transactions/services/pricing/totals_compute.py`) works out each line's tax with the document's other totals and stores it in the line's `totals` (`tax`, `tax_rate`).
 
-Each line's tax JSON:
+A line's `tax` JSON, where a rate can be typed:
 ```json
 {
   "sales_rate": 8.517,
@@ -105,6 +103,8 @@ Print via TaxReportPrintDocument with company header, EIN, certification block, 
 
 | File | Purpose |
 |------|---------|
-| `apps/accounts/services/tax_calculation.py` | Line + transaction tax calc |
+| `apps/transactions/services/pricing/tax_resolve.py` | Finds the rate |
+| `apps/transactions/services/pricing/totals_compute.py` | Line and document tax |
+| `apps/accounts/services/tax_calculation.py` | Lists the jurisdictions |
 | `apps/accounts/models/tax_jurisdiction.py` | TaxJurisdiction model |
 | `apps/accounts/services/journalize.py` | tax_summary_by_period() |

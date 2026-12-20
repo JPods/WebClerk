@@ -40,7 +40,7 @@ config.actions[] (one entry per event, Serial.log_action)
               │
               ▼
         ┌─────────────┐
-        │  available   │◄──── serial~return
+        │  available   │
         └──────┬──────┘
                │
      ┌─────────┼─────────┐
@@ -50,7 +50,10 @@ serial~issue│  reference_existing()
      ▼         │         ▼
 ┌─────────┐    │   ┌────────────┐
 │  issued  │   │   │ referenced │
-└─────────┘    │   └────────────┘
+└────┬────┘    │   └────────────┘
+ serial~return  │
+     ▼         │
+  returned     │
                │
         change_status()
                │
@@ -74,7 +77,7 @@ All require authentication. Base path: `/products/`
 | GET | `/serials/search/` | Search by `?serial=`, `?customer_id=`, or `?vendor_id=` |
 | GET | `/serials/warranty/` | Expiring (`?days_ahead=30`) or expired (`?expired=true`) |
 | POST | `/serials/{id}/issue/` | Issue to sale → status=issued, warranty starts |
-| POST | `/serials/{id}/return/` | Return from sale → status=available |
+| POST | `/serials/{id}/return/` | Return from sale → status=returned |
 | GET | `/serials/{id}/history/` | The serial's config.actions, oldest first |
 | POST | `/serials/{id}/status/` | Generic status change with reason |
 
@@ -220,6 +223,6 @@ Queryable via Django JSON lookups: `Serial.objects.filter(refs__links__customer_
 | File | Purpose |
 |------|---------|
 | `apps/products/models/serial.py` | Serial model (log_action writes config.actions) |
-| `apps/products/services/serial_services.py` | 12 lifecycle operations |
+| `apps/products/services/serial/` | Lifecycle operations |
 | `apps/products/views/serial_views.py` | 9 API endpoints |
 | `apps/products/urls.py` | URL routing |

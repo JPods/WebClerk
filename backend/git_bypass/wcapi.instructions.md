@@ -6,7 +6,7 @@ system.
 
 ---
 
-## Two Save Endpoints
+## One Save Path
 
 | Endpoint | View | Service | Purpose |
 |----------|------|---------|---------|
@@ -19,10 +19,10 @@ system.
 All quantity updates across the codebase use the **same** formula:
 
 ```
-remaining = active − children_active["sum"]
+remaining = active − Σ(child lines' active)
 ```
 
-When a line has no children, `children_active` is absent and `remaining = active`.
+When a line has no children, `remaining = active`. When a line is marked complete, `remaining = 0`.
 
 **Field roles**:
 
@@ -30,32 +30,22 @@ When a line has no children, `children_active` is absent and `remaining = active
 |-------|---------|-------------|
 | `staged` | Quantity received from parent (frozen after creation) | Transfer code |
 | `active` | The user's working quantity — **never modified by the system** | User / R25 |
-| `remaining` | Quantity still available for child transfers | Computed: `active − children_active.sum` |
-| `children_active` | Denormalized tracker: `{"sum": N, "lines": [{"id": X, "active": Y}, ...]}` | Transfer code on parent line |
+| `remaining` | Quantity still available for child transfers | Computed from the saved child lines by `apps/transactions/services/line_parent.py` |
+
+The sum is read from the child lines each time; it is not stored on the parent line.
 
 ---
 
-## Transfer Code Paths
+## Conversion
 
-Four code paths create child transactions from a parent. All maintain
-the `children_active` tracker on the source (parent) line.
+One path makes a document from another: `POST /wcapi/<source>/<id>/to_<target>/`, run by
+`convert_record()` in `apps/transactions/services/convert/convert.py`. It builds the target from the
+source's lines and saves it once through `save_record()`.
 
-| Path | File | Entry Point | Trigger |
-|------|------|-------------|---------|
-| Transfer dropdown | `transaction_save.py` L495 | `_update_source_lines_after_transfer()` | R25 `TransactionDetailBase` Transfer menu → `saveTransactionWithLines()` |
-| Convert to Order | `quote_to_order.py` | `transfer_quote_to_order()` | R25 `QuoteDetail` Convert button → `POST /tx/quotes/{id}/convert-to-order/` |
-| Order to Invoice | `order_to_invoice.py` | `transfer_order_to_invoice()` | R25 Order→Invoice flow → `POST /tx/orders/{id}/convert-to-invoice/` |
-| Unified engine | `transfer.py` | `execute_transfer()` | `POST /tx/transfers/execute/` (supports clone, convert, cross-type) |
-
-All four update the parent line's `children_active` and recompute
-`remaining = active − children_active.sum`.
-
-### Child active qty changes
-
-When a child line's `active` qty is edited (not a new transfer, but a qty
-update on an existing child), `_update_parent_children_active()` in
-`transaction_save.py` L403 finds the parent line and updates the matching
-entry in `children_active.lines`, then recomputes remaining.
+A child line names its parent line in `refs.source` (`order_line_id`, `quote_line_id`,
+`purchase_line_id`). `line_parent.py` recomputes the parent line's `remaining` each time a child line is
+saved or deleted, so an edit to a child's `active` needs no separate step. Only quote→order,
+quote→invoice, order→invoice and purchase→receipt consume the source; any other conversion is history.
 
 ### Line Number Assignment
 
@@ -76,92 +66,57 @@ R25 uses `lineKey(line, idx)` → `line.line_number ?? line.id ?? idx` for stabl
 
 ### Pending Data Structure
 
-Each Pending record's `data` JSON contains:
+Each line's save or delete calls `post_line_change()` in `apps/transactions/services/line_door.py`. It
+works out what the line holds in each bucket after the save, less what it held before, and writes one
+Pending when that difference is not zero:
 
 ```python
 {
-    "type_id": "IN",                    # SO, PO, PP, IN, WO
-    "item_id": 243,
-    "item_num": "WIDGET-A",
-    "doc_id": "INV-1001",
-    "doc_pk": 38,
-    "line_id": 8,                       # the new line PK
-    "line_num": 10,                      # line_number (scalar, auto-assigned)
-    # Quantity buckets (only relevant ones non-zero)
-    "on_so": -3.0,                      # release SO commitment (transfer)
-    "on_po": 0, "on_wo": 0,
-    "on_in": 3.0,                       # invoice add
-    "on_rc": 0, "on_qt": 0,
-    "on_hand": -3.0,                    # deduct on_hand (transfer)
-    # Pricing snapshot
-    "unit_cost": 345.6,
-    "unit_price": 721.0,
-    # Line-pair IDs (forbids duplicates)
-    "invoice_line_id": 8,
-    "order_line_id": 5,
-    # Audit
-    "reason": "in line add (releases so, deducts on_hand)",
-    "take_action": 1,
-    "transaction_type": "invoice",
-    "transaction_model": "invoice",
-    "links": {"order": {"parent_id": 37}}
+    "purpose": "inventory-line-add",     # written for adds, changes and deletes alike
+    "model_name": "item",
+    "record_id": 243,                    # the item
+    "changes": {"item_id": 243, "reason": "...",
+                "on_in": 3.0, "on_hand": -3.0},      # buckets; a stock layer when one is made
+    "config": {"line_model": "...", "line_id": 8, "source_type": "invoice", "source_id": 38,
+               "line_quantity": {"before": 0, "after": 3}},
 }
 ```
 
+| Line | Holds |
+|------|-------|
+| Quote, order, purchase, workorder | `on_qt` / `on_so` / `on_po` / `on_wo` = the line's `remaining` (a quote's is weighted) |
+| Invoice | `on_in` +`active`, `on_hand` −`active` |
+| Receipt | `on_rc` +`active`, `on_hand` +`active` |
+
+This holds for every line type. A save that names its fields and leaves out quantity and item moves nothing.
+
 ### Duplicate Prevention
 
-Three layers:
-
-1. **In-memory `seen_pairs`** — skips duplicate `(invoice_line_id, order_line_id)` in the same batch
-2. **DB-level guard** — queries `Pending.objects.filter(data__invoice_line_id=X, data__order_line_id=Y, dt_processed=0)` before creating
-3. **Signal suppression** — `_pending_created = True` on every saved line prevents `post_save` signal from creating a second Pending
+The line door is the only writer, and it writes a difference. Saving a line again with nothing changed
+writes no Pending, so no flag or duplicate check is needed.
 
 ### Transfer Flow (Order → Invoice)
 
-When R25 creates an invoice from an order:
+1. R25 calls `POST /wcapi/order/<id>/to_invoice/`.
+2. The server saves the invoice with its lines. Each invoice line writes its Pending: `on_in` up, `on_hand` down.
+3. Each order line's `remaining` falls, and the order line writes its own Pending: `on_so` down.
+   Its status becomes "transferred" when its children consume all of it.
 
-1. R25 calls `saveTransactionWithLines("invoice", payload)` → `PUT /wcapi/invoice/<id>/`
-2. Header has `parent_id` (order PK) and `parent_model: "order"`
-3. Each invoice line has `refs.source.order_line_id` pointing to the source order line
-4. **One Pending per invoice line** captures:
-   - `on_in = +qty` (invoice add)
-   - `on_so = -qty` (release SO commitment)
-   - `on_hand = -qty` (deduct on-hand)
-5. R25 then calls `saveRecord(order, {id, is_active: false})` → `POST /wcapi/save/` to deactivate the order (no lines, no pending)
-6. Source order lines are updated via `_update_source_lines_after_transfer()`:
-   children_active tracker built, remaining recomputed, status set to "transferred" when remaining ≤ 0
+The order is not deactivated.
 
----
+### Security level
 
-## Generic Save Path (`/wcapi/save/`)
-
-Used for non-transaction saves and the second call in a transfer flow.
-
-- Line processing in `save_view.py` `post()` ~L770-845
-- Sets `_pending_created = True` before `.save()`
-- Calls `LineItemService._create_pending_for_new_line()` per line
-- One `dispatch_pending_processing()` after all lines
-
-This is the older per-line pattern. It works correctly because it sets
-the flag BEFORE save, then creates the Pending explicitly.
-
----
-
-## Signal Safety Net
-
-`apps/transactions/signals.py` registers `post_save` handlers for all 5 line
-types. These are a **fallback** for code paths that bypass explicit pending
-creation (e.g. DRF views, shell, tests).
-
-The handler checks `getattr(instance, '_pending_created', False)` — if True,
-it returns immediately. This prevents duplication when the explicit path has
-already created the Pending.
+A new line takes its document's `security_level`. When the document's level changes, its lines follow; a line
+set stricter than its document keeps its own level. `manage.py lines_take_document_level` lists older lines
+still at 0, and writes only with `--apply`.
 
 ---
 
 ## Dispatch & Processing
 
-`dispatch_pending_processing()` in `apps/products/dispatch_pending.py`:
+A Pending tries to apply itself when it is created (`Pending.try_apply`). When the item is locked it stays open.
+
+After a save with lines commits, `dispatch_pending_processing()` in `apps/products/dispatch_pending.py` runs once:
 
 1. Checks for a live Celery worker (cached 60s in Redis)
 2. If alive → `apply_async()` with 2s countdown
@@ -169,9 +124,7 @@ already created the Pending.
 
 Celery Beat also kicks the processor every 30s as a safety net.
 
-The processor (`process_line_item_pending()`) groups Pending by item_id,
-aggregates deltas, locks the Item row, applies to `item.data.quantity`,
-and marks records as processed (`dt_processed = now_ms`).
+The processor is `process_line_item_pending()` in `apps/transactions/services/inventory_pending_process.py`.
 
 ---
 
@@ -200,5 +153,4 @@ Key rules for all Pending domains:
 - Stamp the source record with sync metadata when possible (e.g. `invoice.metadata.ledger.dt_sync`)
 - Never delete processed Pendings — they serve as audit trail
 
-See `readmes/topics/architecture/pending-compensating-transactions.md` for the
-full pattern and instructions on adding new Pending domains.
+See `architecture/pending-architecture.md` in the published readmes for the full pattern.

@@ -109,7 +109,7 @@ interface QuantityData {
   on_qt?: number;       // On quotes
   on_wo?: number;      // On work orders
   on_rc?: number; // In receiving
-  on_in?: number;      // In inspection
+  on_in?: number;      // Invoiced
 }
 ```
 
@@ -192,7 +192,7 @@ const { isAdmin, isFieldVisible, isFieldReadOnly } = useDetailFieldAccess("item"
 
 | Function | Endpoint | Purpose |
 |----------|----------|---------|
-| `getRecord("item", id)` | `/wcapi/get/` | Fetch single item |
+| `getRecord("item", id)` | `GET /wcapi/item/<id>/` | Fetch single item |
 | `saveRecord("item", payload)` | `POST /wcapi/item/` · `PUT /wcapi/item/<id>/` | Create/update item |
 | `createItem(data)` | Model-specific | Create new item |
 | `updateItem(data)` | Model-specific | Update existing item |

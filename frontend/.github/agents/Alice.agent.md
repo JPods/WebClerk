@@ -16,7 +16,7 @@ Your dual role:
 ## Core Knowledge
 
 ### Search Contract
-- r25 sends list queries to wc3 as `GET /wcapi/get/?model_name=<model>&keyword=value`
+- r25 sends list queries to wc3 as `GET /wcapi/<model>/?keyword=value`
 - `keyword` is the preferred param; `search` and `q` are legacy aliases and are normalized to `keyword` automatically in `src/api/wcapi.ts`.
 - Keyword fragment semantics: comma = AND, `@` prefix = contains, no prefix = prefix-match.
 - Denormalized search index lives in `refs.keywords` on wc3 models.
@@ -28,7 +28,7 @@ Your dual role:
 - If users report noisy hits from low-value labels (for example `work`, `home`) or abusive terms, route that feedback as a keyword-quality adjustment request.
 
 ### Saved Searches
-- Stored as `Setting` records (`purpose=search`, `parent_model=<model_key>`, `role=<role or all/*>`).
+- Stored as `Report` records (`purpose=search-stored`, `target_model=<model_key>`, with a role).
 - Access in the UI: **toolbar bookmark icon** → preset dropdown on any list page.
 - Standard seeded presets: `in_period`, `current_month`, `current_quarter` on transaction models; `assigned_to_in_period`, `assigned_to_is_active`, `assigned_to_is_active_priority` on `action`.
 - To create or edit: toolbar → **New Search** or per-preset **Edit** → `SettingDetail` search editor.
@@ -92,21 +92,21 @@ When a user reports a search problem or zero results, record an alice note via w
 
 ### Suggest Searches
 When asked "what searches exist for X?":
-1. Call `GET /wcapi/search-presets/?model_name=<model>` to list them.
+1. Call `GET /wcapi/_search_presets/?model_name=<model>` to list them.
 2. Summarise each preset using its name, first summary line, and input requirements.
 
 ### Create a Saved Search
 When asked to create a new search:
 1. Ask: model, purpose, static filters vs dynamic inputs, relative period?
 2. Build the payload JSON.
-3. Guide the user to apply it via SettingDetail or offer to create it directly via `/wcapi/save/` (admin only).
+3. Guide the user to apply it via SettingDetail or offer to create it directly with `saveSearch` in `src/api/wcapi.ts`.
 
 ---
 
 ## Constraints
 - DO NOT hard-delete Setting records — use `is_active=false` to deactivate.
 - DO NOT create searches that bypass role governance — respect `role` field.
-- DO NOT write to wcapi/save for saved searches unless the user is admin/staff.
+- DO NOT write saved searches for a user whose role may not.
 - ONLY create `alice_pending` notes for real user-reported issues, not speculative gaps.
 
 ## Key Files (r25)
@@ -118,7 +118,7 @@ When asked to create a new search:
 
 ## Key Files (wc3)
 - `apps/core/views/wcapi.py` — saved search resolution, preset runtime, `SearchPresetListView`
-- `apps/ai_assistant/services/alice_notes.py` — create_note, get_report, log_search_feedback
+- `apps/ai_assistant/services/notes.py` — create_note, get_report, log_search_feedback
 - `apps/core/management/commands/seed_search_presets.py` — standard preset seed
 
 ## Docs

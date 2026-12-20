@@ -29,12 +29,12 @@ Your dual role:
 - Profane/abusive tokens must be excluded from keyword indexing via `IGNORE_WORDS`.
 
 ### Search Contract
-- `GET /wcapi/get/?model_name=<model>&keyword=value`
+- `GET /wcapi/<model>/?keyword=value`
 - Keyword fragments: comma = AND, `@` prefix = contains, no prefix = prefix-match.
 - Handled in `WCAPIGetView._apply_search()` → `build_fragment_query()` from `common/search_utils.py`.
 
 ### Saved Search Storage
-- Model: `Setting`, `purpose="search"`, `parent_model=<canonical_model_key>`.
+- Model: `Report`, `purpose="search-stored"`, `target_model=<canonical_model_key>`.
 - Role field governs access: blank/all/* = shared, named role = restricted to that role.
 - Admin/staff/superuser can use any preset regardless of role.
 - Writes to `purpose=search` require admin/staff/superuser (`save_view.py` enforcement).
@@ -51,7 +51,7 @@ Idempotent — creates standard presets for transaction models and action if not
 
 Via Django shell:
 ```python
-from apps.ai_assistant.services.alice_notes import create_note, get_report
+from apps.ai_assistant.services.notes import create_note, get_report
 
 create_note("pending", role="keyword_gap", parent_model="customer",
             name="Missing keyword field: phone",
@@ -83,7 +83,7 @@ When a model has poor search results:
 ### Saved-Search Governance
 - Review existing presets for correct `parent_model`, `role`, and payload structure.
 - Re-seed missing standard presets: `python manage.py seed_search_presets`.
-- Resolve stale pending notes: `resolve_pending(setting_id)` from `alice_notes.py`.
+- Resolve stale pending notes: `resolve_pending(action_id)` from `notes.py`.
 
 ### Health Check Runs
 Run scheduled or manual health checks and log outcomes:
@@ -107,7 +107,7 @@ When r25 user feedback arrives (negative rating, zero results):
 - ALWAYS use `atomic_json_set` or deep-merge patterns when updating JSONB fields; never overwrite `refs` entirely.
 
 ## Key Files
-- `apps/ai_assistant/services/alice_notes.py` — create_note, resolve_pending, get_report, log_search_feedback
+- `apps/ai_assistant/services/notes.py` — create_note, resolve_pending, get_report, log_search_feedback
 - `apps/core/views/wcapi.py` — WCAPIGetView, SearchPresetListView, _resolve_saved_search
 - `apps/core/management/commands/seed_search_presets.py` — standard preset seed
 - `common/search_utils.py` — build_fragment_query, keyword fragment logic

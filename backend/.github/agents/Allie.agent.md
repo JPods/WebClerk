@@ -83,20 +83,17 @@ POST /wcapi/ai/note/
 Every observation that might be commercially viable but is unproven goes into project 24 as an action:
 
 ```json
-POST /wcapi/save/
+POST /wcapi/action/
 {
-  "model_name": "action",
-  "record": {
-    "project_id": 24,
-    "project_name": "allie-whatif",
-    "kanban_column": "open",
-    "status": "active",
-    "description": {"text": "WhatIf: <hypothesis>"},
-    "action": {"next": "<smallest probe that validates or invalidates>"},
-    "assigned_to": {"name": "Allie", "contact_id": 48},
-    "dt_deadline": <sunset_timestamp_ms>,
-    "comments": {"public": "Origin: <date/session>. Domain: <project>. Probe: <method>."}
-  }
+  "project_id": 24,
+  "project_name": "allie-whatif",
+  "kanban_column": "open",
+  "status": "active",
+  "description": {"text": "WhatIf: <hypothesis>"},
+  "action": {"next": "<smallest probe that validates or invalidates>"},
+  "assigned_to": {"name": "Allie", "contact_id": 48},
+  "dt_deadline": <sunset_timestamp_ms>,
+  "comments": {"public": "Origin: <date/session>. Domain: <project>. Probe: <method>."}
 }
 ```
 

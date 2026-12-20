@@ -94,28 +94,31 @@ All data operations route through wc3's **centralized wcapi endpoints** — neve
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/wcapi/get/` | GET | Fetch records (list or single) |
-| `/wcapi/save/` | POST | Create or update records |
-| `/wcapi/delete/` | GET/POST | Soft-delete records |
-| `/wcapi/query/` | POST | Complex queries with filters |
-| `/wcapi/manage/` | POST | Administrative operations |
+| `/wcapi/<model>/` | GET | List records; a filter the server cannot apply is refused (400) |
+| `/wcapi/<model>/<id>/` | GET | One record |
+| `/wcapi/<model>/` | POST | Create |
+| `/wcapi/<model>/<id>/` | PUT, PATCH | Update |
+| `/wcapi/<model>/<id>/` | DELETE | Delete |
+| `/wcapi/<model>/<id>/<command>/` | POST | Run a command, such as `to_invoice` |
+| `/wcapi/_manage/` | POST | Administrative operations |
 
 ### SDK Functions (`src/api/wcapi.ts`)
 
 All API files **must** import from `@/api/wcapi`:
 
 ```typescript
-import { getRecords, getRecord, saveRecord, deleteRecord } from '@/api/wcapi';
+import { getRecords, getRecord, createRecord, saveRecord, deleteRecord } from '@/api/wcapi';
 ```
 
 | SDK Function | Endpoint | Usage |
 |-------------|----------|-------|
-| `getRecords(model_name, params?)` | `/wcapi/get/` | List with pagination/filters |
-| `getRecord(model_name, id)` | `/wcapi/get/` | Single record by ID |
-| `saveRecord(model_name, data)` | `/wcapi/save/` | Create (no `id`) or update (with `id`) |
-| `deleteRecord(model_name, id)` | `/wcapi/delete/` | Soft-delete |
-| `getModelNames()` | `/wcapi/model_name/list/` | Registry introspection |
-| `getModelDetail(model_name)` | `/wcapi/model_name/detail/` | Field metadata |
+| `getRecords(model_name, params?)` | `GET /wcapi/<model>/` | List with pagination/filters |
+| `getRecord(model_name, id)` | `GET /wcapi/<model>/<id>/` | Single record by ID |
+| `createRecord(model_name, values)` | `POST /wcapi/<model>/`, then `PUT` | Create |
+| `saveRecord(model_name, data)` | `PUT /wcapi/<model>/<id>/` | Update; `id` is required |
+| `deleteRecord(model_name, id)` | `DELETE /wcapi/<model>/<id>/` | Delete |
+| `getModelNames()` | `/wcapi/_model_list/` | Registry introspection |
+| `getModelDetail(model_name)` | `/wcapi/_model_detail/` | Field metadata |
 
 ### Model Name Resolution
 
@@ -124,7 +127,6 @@ import { getRecords, getRecord, saveRecord, deleteRecord } from '@/api/wcapi';
 | Alias | Canonical |
 |-------|-----------|
 | `po` | `purchase` |
-| `quote` | `proposal` |
 | `wo` | `workorder` |
 | `bom` | `bill_of_material` |
 | `product` | `item` |
@@ -136,7 +138,7 @@ RESTful path patterns (e.g. `transactions/order`) also resolve automatically.
 New API service files follow this pattern:
 
 ```typescript
-import { getRecords, getRecord, saveRecord, deleteRecord } from '@/api/wcapi';
+import { getRecords, getRecord, createRecord, saveRecord, deleteRecord } from '@/api/wcapi';
 
 const MODEL = 'model_name';  // singular snake_case
 
@@ -147,7 +149,7 @@ export const fetchModelName = (id: number) =>
   getRecord(MODEL, id);
 
 export const createModelName = (data: CreateModelNameRequest) =>
-  saveRecord(MODEL, data);
+  createRecord(MODEL, data);
 
 export const updateModelName = (id: number, data: UpdateModelNameRequest) =>
   saveRecord(MODEL, { id, ...data });
@@ -282,6 +284,8 @@ All frontend env vars use `VITE_` prefix (Vite requirement).
 
 ### Database Switching
 
+> `switch-dataset.sh` was removed from the repository; the commands below will not run.
+
 Use the DevTools badge (bottom-left) or CLI:
 
 ```bash
@@ -394,7 +398,7 @@ const form = useForm<OrderFormData>({
 
 | Type | Direction | Lines Model | Flow |
 |------|-----------|------------|------|
-| Proposal | Sell | `ProposalLine` | proposal → order |
+| Quote | Sell | `QuoteLine` | quote → order |
 | Order | Sell | `OrderLine` | order → invoice |
 | Invoice | Sell | `InvoiceLine` | terminal |
 | Purchase | Buy | `PurchaseLine` | purchase → receipt |
@@ -414,7 +418,10 @@ const form = useForm<OrderFormData>({
 Lines carry a `_dirty` flag:
 - `_dirty: true` + no `id` → **create** new line
 - `_dirty: true` + `id` → **update** existing line
-- `_dirty: false` → **skip** (not sent to backend)
+- `_dirty: false` → **skip** (the server leaves the line as it is)
+- `_delete: true` + `id` → **delete** the line
+
+The server refuses a line key it does not know, and a stale line `version` (412).
 
 ### Item ID Immutability
 
@@ -436,37 +443,24 @@ Lines carry a `_dirty` flag:
 - Transfer pre-population assigns sequential `line_number` values (10, 20, 30…).
 - The backend persists `line_number` and returns it in the save response.
 
-### Two Save Endpoints
+### One Save Path
 
-| Action | Endpoint | SDK Function | When |
-|--------|----------|-------------|------|
-| Save transaction + lines | `POST /wcapi/transaction/save/` | `saveTransactionWithLines(modelName, payload)` | Creating/editing any transaction with lines |
-| Deactivate source doc | `POST /wcapi/save/` | `saveRecord(modelName, { id, is_active: false })` | After transfer (e.g. deactivate order after creating invoice) |
+| Action | Endpoint | SDK Function |
+|--------|----------|-------------|
+| Save a document with its lines | `PUT /wcapi/<model>/<id>/`, lines in `lines` | `saveTransactionWithLines(modelName, payload)` |
+| Convert a document | `POST /wcapi/<source>/<id>/to_<target>/` | the Workflow list |
 
-### Receipt Is Different
-
-Receipt **uses `TransactionDetailBase` for UI** but has a completely separate backend save path:
-
-| Aspect | 5 Standard Types | Receipt |
-|--------|------------------|---------|
-| Header model | `TransactionBaseModel` | `BaseModel` (no `line_increment`, `totals`, or `finance`) |
-| Save endpoint | `POST /wcapi/transaction/save/` | Dedicated functions in `flow.py` |
-| Save service | `save_transaction_with_lines()` | `receive_purchase()` / `complete_workorder()` / `adjust_inventory()` |
-| Pending schema | `on_so`/`on_po`/`on_in`/`on_hand` buckets | `quantity_on_hand_delta` / `quantity_on_po_delta` |
-| Inventory layers | Not created | `InventoryLayer` created per receipt line |
-| Dirty tracking | `_dirty` flag per line | All lines always processed |
-
-**Do not call `saveTransactionWithLines("receipt", ...)`.** The backend rejects it with HTTP 400. Receipt saves are triggered through the receiving flow endpoints.
+A receipt saves the same way as the other documents.
 
 ### Transfer Flow (Order → Invoice)
 
-1. R25 builds invoice header from order data, sets `parent_id` and `parent_model: "order"`
-2. R25 stamps each invoice line with `refs.source.order_line_id` pointing to the source order line
-3. R25 calls `saveTransactionWithLines("invoice", payload)` → `POST /wcapi/transaction/save/`
-4. **Backend creates exactly one Pending per line** — captures `on_in`, `on_so` release, and `on_hand` deduction in a single record
-5. R25 calls `saveRecord("order", { id, is_active: false })` → `POST /wcapi/save/` to deactivate the order (no lines, no pending)
+1. R25 posts the command `to_invoice` on the order.
+2. The server builds and saves the invoice with its lines, and names each source line in `refs.source.order_line_id`.
+3. Each invoice line writes its own Pending (`on_in`, `on_hand`). The order line's `remaining` falls, and it writes a separate Pending (`on_so`).
 
-> **Backend is authoritative for pending creation.** R25 provides `refs.source` for traceability, but the backend derives pending type, transfer status, and quantity buckets from its own data. Do not send pending-related fields from the frontend.
+The order is not deactivated.
+
+> **Backend is authoritative for pending creation.** Do not send pending-related fields from the frontend.
 
 ---
 
@@ -687,7 +681,6 @@ All dev-mode ID badges are marked with a `/* DEV: */` comment. When the project 
 | Axios client & interceptors | `src/api/axios.ts` |
 | WCAPI SDK | `src/api/wcapi.ts` |
 | Model name resolver | `src/api/modelNameResolver.ts` |
-| REST→WCAPI migration map | `src/api/restToWcapi.ts` |
 | Auth hook | `src/hooks/useAuth.ts` |
 | Redux store | `src/store/` |
 | Route definitions | `src/routes/` |
@@ -847,6 +840,8 @@ In wc3, `.github/` is gitignored, so only `git_bypass/` is committed.
 
 ## 20. AI Inventory Observer (Backend Integration)
 
+> **Not in the code now.** The observer and `InventoryEvent` were removed from the backend. This section describes the earlier design.
+
 The wc3 backend includes an **LLM-powered inventory observational learning system**. While the implementation lives in wc3, the frontend may eventually expose query interfaces.
 
 ### Backend Capabilities
@@ -888,6 +883,8 @@ When building inventory observer UI:
 
 ## 21. Coding Journal (Backend)
 
+> **Not in the code now.** The commands below were removed and will not run.
+
 The wc3 backend captures **coding sessions** for LLM learning from our development efforts.
 
 ### CLI Commands (in wc3)
@@ -923,6 +920,8 @@ This builds institutional knowledge that helps the LLM assist with similar probl
 ---
 
 ## 22. Git Observer (Backend)
+
+> **Not in the code now.** The commands below were removed and will not run.
 
 The wc3 backend includes a **Git Observer** that watches commits for schema drift and outdated code. This catches when team members push code using deprecated field names or banned patterns.
 

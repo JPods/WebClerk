@@ -15,11 +15,11 @@ WebClerk is commerce, not accounting. WC3 produces GL journal entries. Accountin
 |---|---|---|---|
 | **Sales** | Invoice | AR | Revenue + COGS/Inventory |
 | **Cash** | Cash | Cash | AR |
-| **Purchase** | Purchase receipt | Inventory | AP |
-| **BOM** | Assembly build | Finished goods inventory | Component inventory |
+| **Purchase** | Receipt | Inventory, through received not billed | AP |
+| **Workorder** | Parts used, goods built, scrap, count | Work in process, inventory or scrap | Inventory, work in process or labor applied |
 | **Adjustment** | Count variance, scrap | Inventory or COGS | COGS or Inventory |
 
-All five flow through `journalize.py`. One file, no redundancy (WC2 had 36 methods).
+All of them flow through `journalize.py`. One file, no redundancy (WC2 had 36 methods).
 
 ---
 
@@ -30,13 +30,15 @@ GlJournal
   ├── account              → GL account code
   ├── debit / credit       → one is set, other is null
   ├── source               → 'automation' | 'manual'
-  ├── type                 → 'sales' | 'general' | 'purchase' | 'bom' | 'adjustment'
+  ├── type                 → 'sales' | 'general' | 'purchase' | 'inventory' | 'adjustment'
   ├── source_id            → FK to originating record (invoice, cash, etc.)
-  ├── source_model         → 'invoice' | 'cash' | 'purchase' | 'bom_build' | 'adjustment'
+  ├── source_model         → 'invoice' | 'cash' | 'receipt' | 'workorder' | 'adjustment'; a reversal adds `_reversal`
+  ├── event_id             → the one event inside the record this row posts
+  ├── reversal_of          → the row this row reverses
   ├── division             → department/division code
   ├── batch_id             → groups lines into one posting batch
-  ├── date_posted          → accounting date (may differ from dt_created)
-  ├── is_posted            → true after exported to accounting package
+  ├── dt_document          → the document's dt_created: the period the row reports in
+  ├── dt_journaled         → when the row was posted (a row is posted when it is written)
   └── note                 → description
 ```
 
@@ -47,8 +49,9 @@ GlJournal
 | Function | What It Does |
 |---|---|
 | `journalize_invoice(id)` | AR + Revenue + COGS + Inventory per line, with commission |
-| `journalize_cash(id)` | Cash + AR |
+| `journalize_cash(id)` | Cash + AR. A payment on a foreign-currency invoice posts its exchange difference in the same entry: a gain debits cash and credits `fx_gain_loss`, a loss the reverse |
 | `journalize_receipt(id)` | A received receipt: its layers' value (Inventory / Received Not Billed, per movement) and the payable (Received Not Billed / AP). A purchase posts nothing |
+| `journalize_workorder(id)` | A workorder's unposted events: parts used, goods built, scrap, labor, or what a count found |
 | `journalize_adjustment(item_id, qty, cost, reason)` | Inventory ↔ COGS (positive = found, negative = lost/scrapped) |
 | Journalize reports (`journalize_report.unposted` / `post_selected`) | One report per posting model lists its unposted records, ready (with the entry) or waiting (with the reason); the person ticks and posts, each row through the door command `journalize`. Never automatic (Bill, 2026-11-07) |
 | `account_summary_by_period(year, month)` | $ by account code — the screen users retype |
@@ -73,7 +76,7 @@ GlJournal
 ## Ledger System (AR/AP Aging)
 
 ```
-Ledger (one per invoice installment period + one per cash)
+Ledger (one per invoice or receipt installment + one per cash)
   ├── value_original       → immutable initial amount
   ├── value_available      → current unpaid balance (decreases with cash_entries)
   ├── dt_due               → when cash is owed — drives aging
@@ -81,11 +84,13 @@ Ledger (one per invoice installment period + one per cash)
   ├── discount_potential   → discount rate (e.g., 0.02 = 2%)
   ├── org FK               → customer/vendor for indexed queries
   ├── invoice FK           → which invoice
-  ├── term FK              → cash terms
-  ├── is_settled           → true when fully paid
+  ├── terms                → ida of the term used
 ```
 
 Invoice ledgers: positive. Cash ledgers: negative. Sum = current balance.
+
+An invoice with a zero total and no money applied has no ledger row. A row is rebuilt when the document's total,
+terms or customer changes.
 
 Multi-period installments: one invoice → N ledger records, each aging independently. Terms like "3-Pay Net 90" create 3 records with staggered due dates.
 
@@ -106,7 +111,7 @@ The rule is `apps/accounts/services/aging.py`, used by the receivables and payab
 statement, stored aging and the period close. The close stores its aging, as of the period's last day, where a
 save stores it: `financial.<customer|vendor>.balances` and `.aging`. The next save ages it as of that day.
 
-Live query — no batch calculation needed.
+The reports and the statement are live queries — no batch calculation needed.
 
 ---
 
@@ -121,14 +126,14 @@ Live query — no batch calculation needed.
 
 ---
 
-## EOM Close (533 lines)
+## EOM Close
 
 `run_eom_close(year, month)` — idempotent, re-runnable:
-1. Aging recalculation
+1. Aging as of the period's last day, customers and vendors
 2. GL balance verification (debits = credits)
 3. Period summary generation
 4. Transaction locking (journalized docs become read-only)
-5. Audit trail
+5. A Document that records the close
 
 `reopen_period()` unlocks if correction needed.
 
@@ -164,7 +169,10 @@ Company name, address, phone, EIN, logo paths, print defaults, accounting interf
 | File | Purpose |
 |------|---------|
 | `apps/accounts/services/journalize.py` | All journal functions + export + tax summary + reconciliation |
-| `apps/accounts/services/eom.py` | EOM close, reopen, status |
+| `apps/accounts/services/period_close.py` | EOM close, reopen, status |
+| `apps/accounts/services/aging.py` | The one rule for how late a document is |
+| `apps/accounts/services/aged_receivables.py` | Aged receivables and the customer's statement |
+| `apps/accounts/services/finance_charges.py` | Finance-charge invoices; a new company's rate is 0, so none are made until it is set |
 | `apps/accounts/services/ledger_balance.py` | Aging, balances, credit metrics, reconcile, rebuild |
 | `apps/accounts/services/terms_ledger.py` | Cash schedule → ledger records |
 | `apps/accounts/services/gl_defaults.py` | Account mapping defaults |

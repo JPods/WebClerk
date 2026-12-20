@@ -44,16 +44,19 @@ Transaction models extend `TransactionBaseModel` → `BaseModel` with totals, st
 
 ### Unified API Gateway (wcapi)
 
-All CRUD routes through **four** centralized endpoints — do **not** create per-model REST views:
+All CRUD routes through one channel — do **not** create per-model REST views:
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/wcapi/get/` | GET | Fetch records (list or single) |
-| `/wcapi/save/` | POST | Create or update records |
-| `/wcapi/query/` | POST | Complex queries with filters |
-| `/wcapi/manage/` | POST | Administrative operations |
+| `/wcapi/<model>/` | GET | List records; filters go flat in the query string, and one the server cannot apply is refused (400) |
+| `/wcapi/<model>/<id>/` | GET | One record |
+| `/wcapi/<model>/` | POST | Create |
+| `/wcapi/<model>/<id>/` | PUT, PATCH | Update |
+| `/wcapi/<model>/<id>/` | DELETE | Delete |
+| `/wcapi/<model>/<id>/<command>/` | POST | Run a command, such as `to_invoice` |
+| `/wcapi/_manage/` | POST | Administrative operations |
 
-Models must be registered in `apps/core/services/wcapi_registry.py` to be accessible.
+Models must be registered in `apps/core/constants/model_registry.py` to be accessible.
 
 ### Folder Structure
 
@@ -210,7 +213,7 @@ Headers carry `totals` and `finance` JSONB dicts aggregated from lines.
 - **`line_increment`** — `IntegerField(default=10)` on `TransactionBaseModel`. Tracks the next value to assign.
 
 Auto-assignment (two paths):
-1. **`transaction_save.py`** — reads `header.line_increment` before the line loop; assigns to new lines with `line_number == 0`; persists the bumped counter after the loop.
+1. **`apps/core/services/save_line_processing.py`** — reads `header.line_increment` before the line loop; assigns to new lines with `line_number == 0`; persists the bumped counter after the loop.
 2. **`BaseLineCore.save()`** fallback — if `line_number == 0` on save, reads `parent.line_increment`, assigns, bumps, and saves the parent.
 
 R25 uses `lineKey(line, idx)` → `line.line_number ?? line.id ?? idx` for stable React state identity. Never use bare `line.id ?? idx`.
@@ -255,7 +258,7 @@ When generating or modifying code, follow these rules:
 
 - Route all data operations through wcapi endpoints — never create per-model REST views
 - Use `model_name` (singular) in API calls, never table names or plurals
-- Check `wcapi_registry.py` before referencing a model — it must be registered
+- Check `model_registry.py` before referencing a model — it must be registered
 - Use the composable mixin system — inherit from `BaseModel` or `TransactionBaseModel`
 - Place business logic in `apps/{app}/services/`; shared logic in `common/`
 
@@ -304,11 +307,9 @@ Rules:
 
 ### Save Hooks
 
-Pre/post save logic is defined in `Setting` records with `purpose: "save_pre_post"` and matching `parent_model`:
-
-- `data.save_pre` — synchronous, runs before save (validation, normalization)
-- `data.save_post` — synchronous, runs after save (logging, side-effects)
-- `data.save_async` — asynchronous via Celery (email, sync, expensive operations)
+Pre/post save logic a user adds lives on a `Report` record in `config.hooks`, run by
+`apps/core/services/report_hooks.py`. Its `point` names the model and the moment: `<model>~save_pre` (before the
+save, may stop it) or `<model>~save_post` (after). A hook is data — rules, not code.
 
 This allows customization without code deployment. Check existing hooks before adding inline logic.
 
@@ -332,15 +333,16 @@ transfer-quantity and stock checks run in `before_save`; erosion detection in
 
 ### Pending Record Rules (Inventory)
 
-- **One pending per line operation** — duplicate pairs are forbidden
-- **Backend is authoritative** — pending type, transfer detection, and quantity buckets are derived server-side, not from front-end data
-- **Collect-then-create** (transaction save): lines saved first with signals suppressed, then all Pending records created from the collected deltas array
-- **Single dispatch** — one `dispatch_pending_processing()` call after all Pending records exist, not per-line
-- The `_pending_created` flag on line instances prevents the signal safety net from duplicating
-- Celery only **applies** pending deltas to `Item.quantity` fields — it does not create them
-- Pending type codes: SO, PO, PP, IN, WO — mapped via `_PENDING_TYPE_MAP` in `transaction_save.py`
-- For transfers (e.g. order→invoice), each Pending captures both the add and the release in one record (e.g. `on_in=+qty, on_so=-qty, on_hand=-qty`)
-- `(invoice_line_id, order_line_id)` pair stored in every Pending record; duplicates blocked in-memory and at DB level
+- **One writer** — each line's save or delete calls `post_line_change()` in `apps/transactions/services/line_door.py`, for every line type
+- **It writes a difference** — what the line holds after the save less what it held before; no difference, no Pending
+- **Backend is authoritative** — quantity buckets are derived server-side, not from front-end data
+- **Single dispatch** — one `dispatch_pending_processing()` call after the save commits, not per-line
+- A Pending applies itself to `Item.quantity` when created; Celery applies those that found the item locked
+- For transfers (e.g. order→invoice), the invoice line's Pending carries `on_in` and `on_hand`, and the order line's own Pending releases `on_so` as its `remaining` falls
+
+### Line Security Level
+
+A new line takes its document's `security_level`, and lines follow when the document's level changes. A line set stricter keeps its own level.
 
 ### Pending as Compensating Transactions (ARCHITECTURAL PATTERN)
 
@@ -356,7 +358,7 @@ The `Pending` model is used as a **compensating transaction mechanism** across t
 
 **Design rules for new Pending domains**:
 1. Define a `PURPOSE_*` constant for the purpose string
-2. Create the Pending with full context in `data` JSON (command, not message)
+2. Create the Pending with full context in `changes` and `config` (command, not message)
 3. Attempt immediate execution; mark processed on success
 4. On failure, leave unprocessed for Celery to retry
 5. Write an idempotent processor (running twice = same result)
@@ -368,21 +370,20 @@ The `Pending` model is used as a **compensating transaction mechanism** across t
 
 | Purpose | Domain | Processor |
 |---------|--------|-----------|
-| `inventory-line-add` | Item quantity | `pending_inventory_processor.py` |
-| `inventory-qty-change` | Item quantity | `pending_inventory_processor.py` |
-| `inventory-line-delete` | Item quantity | `pending_inventory_processor.py` |
+| `inventory-line-add` | Item quantity — a line added, changed or deleted | `inventory_pending_process.py` |
+| `inventory-qty-change` | Item quantity — a rebuild of the commitment buckets | `inventory_pending_process.py` |
 | `ledger-sync` | Invoice ↔ Ledger ↔ Org balance | `ledger_sync_processor.py` |
 
 **Long-tail risk detection**: Unprocessed Pendings older than a threshold are signals. Query `Pending.objects.filter(dt_processed=0, dt_created__lt=threshold)` to surface stuck operations, contention hotspots, and systemic issues.
 
-**Deep-dive**: `readmes/topics/architecture/pending-compensating-transactions.md`
+**Deep-dive**: `architecture/pending-architecture.md` in the published readmes
 
-### Ledger Sync Pipeline (Phase 5)
+### Ledger Sync Pipeline
 
-Every invoice save creates a `ledger-sync` Pending and stamps `invoice.metadata.ledger`:
+When an invoice's total, terms or customer changes, its ledger is rebuilt once, with a `ledger-sync` Pending and a stamp on `invoice.metadata.ledger`. An invoice with a zero total and no money applied has no ledger row:
 
 ```
-Invoice Save (Phase 5)
+Invoice ledger rebuild
     │
     ├── Create/replace Ledger records from payment terms
     ├── Stamp invoice.metadata.ledger (entries + dt_sync=0)
@@ -392,7 +393,7 @@ Invoice Save (Phase 5)
     │       ├── Success → stamp dt_sync=now, mark Pending processed
     │       └── Failure → both stay unprocessed for Celery
     │
-    └── On total Phase 5 exception → create retry Pending with reason
+    └── On any other exception → create retry Pending with reason
 ```
 
 **Self-diagnosing metadata** (`invoice.metadata.ledger`):
@@ -400,7 +401,7 @@ Invoice Save (Phase 5)
 - `dt_sync = 0` → ledger records written but org balance unconfirmed
 - Key absent → ledger write itself may have failed
 
-**Files**: `ledger_balance.py` (creation), `ledger_sync_processor.py` (retry), `transaction_save.py` (Phase 5 wiring)
+**Files**: `ledger_balance.py` (creation), `ledger_sync_processor.py` (retry), `apps/transactions/services/pricing/totals_compute.py` and `apps/transactions/signals.py` (callers)
 
 ---
 
@@ -413,15 +414,18 @@ Invoice Save (Phase 5)
 | API response helper | `common/api_responses.py` |
 | Envelope middleware | `common/middleware/` |
 | Exception handlers | `common/exception_handlers.py` |
-| Model registry | `apps/core/services/wcapi_registry.py` |
-| WCAPI views | `apps/core/views/wcapi.py`, `apps/core/views/save_view.py` |
-| Transaction save (collect-then-create) | `apps/transactions/services/transaction_save.py` |
-| Transaction save view | `apps/transactions/views/wcapi.py` |
-| Line item service (generic pending) | `apps/transactions/services/line_item_service.py` |
+| Model registry | `apps/core/constants/model_registry.py` |
+| WCAPI views | `apps/core/views/channel_view.py`, `apps/core/views/wcapi.py` |
+| Save door | `apps/core/services/save.py`, lines in `save_line_processing.py` |
+| Line door (inventory Pendings) | `apps/transactions/services/line_door.py` |
+| Parent line quantities | `apps/transactions/services/line_parent.py` |
+| Conversion | `apps/transactions/services/convert/convert.py` |
+| Line item service | `apps/transactions/services/line_manage.py` |
+| Aging rule | `apps/accounts/services/aging.py` |
 | Pending dispatch helper | `apps/products/dispatch_pending.py` |
 | Ledger sync processor | `apps/accounts/services/ledger_sync_processor.py` |
 | Ledger balance + on_invoice_save | `apps/accounts/services/ledger_balance.py` |
-| Signal safety net | `apps/transactions/signals.py` |
+| Line signals | `apps/transactions/signals.py` |
 | URL routing | `webclerk3_api/urls.py` |
 | Settings | `webclerk3_api/settings.py` |
 | Tests | `tests/` (root) and `apps/*/tests/` |
@@ -478,6 +482,8 @@ Django runs `copilot.W001` / `copilot.W002` on every `runserver` / `manage.py ch
 ---
 
 ## 14. AI Inventory Observer & AGT Integration
+
+> **Not in the code now.** `InventoryEvent`, the event emitter and the LLM observer were removed. Line events go to `Log` (purpose `inventory`). The rest of this section describes the earlier design.
 
 The wc3 backend includes an **LLM-powered inventory observational learning system** that captures user actions, generates natural language summaries, detects patterns, and answers questions about inventory history.
 
@@ -544,6 +550,8 @@ OLLAMA_MODEL = "deepseek-r1:8b"
 ---
 
 ## 15. Coding Journal — Developer Learning
+
+> **Not in the code now.** The `log_session` and `journal` commands below were removed and will not run.
 
 The wc3 backend captures **coding sessions** for LLM learning from our development efforts. This builds institutional knowledge over time.
 
@@ -615,6 +623,8 @@ python manage.py journal error "TypeError: cannot unpack" \
 ---
 
 ## 16. Git Observer — Schema Drift Detection
+
+> **Not in the code now.** The `analyze_commits` command and its service were removed and will not run.
 
 The wc3 backend includes a **Git Observer** that watches commits for schema drift and outdated code patterns. This catches when team members push code using deprecated field names or banned patterns.
 

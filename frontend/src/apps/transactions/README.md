@@ -108,16 +108,14 @@ Defined in `types/transactionTypes.ts`:
 ```typescript
 // Transaction status values
 type TransactionStatus =
+  | ""
   | "planned"
   | "released"
   | "in-progress"
-  | "hold"
+  | "on-hold"
   | "complete"
   | "canceled"
-  | "draft"
-  | "pending"
-  | "approved"
-  | "rejected";
+  | string;
 
 // Parent transaction types
 type TransactionParentType =
@@ -173,31 +171,13 @@ interface Transaction {
 
 ### `lineItemService.ts`
 
-**Single Point of Authority** for transaction line management.
+Which lines of a document are live, removed or saved: `getActiveLines`, `getRemovedLines`, `isPersistedLine`.
+It computes no money.
 
-```typescript
-import {
-  LineItemService,
-  isSalesTransaction,
-  isExecTransaction,
-} from "./services/lineItemService";
+### `totalsCompute.ts`
 
-// Check transaction type
-isSalesTransaction("order"); // true
-isExecTransaction("purchase"); // true
-
-// Line calculations include:
-// - gross, discountAmount, extended
-// - grossCost, discountCost, costExtended
-// - margin, marginPc
-```
-
-**Key Functions:**
-
-- Add/update/delete line items
-- Calculate line totals with discounts
-- Handle price vs cost based on transaction type
-- Margin calculations
+The browser's preview of the server's totals: extended amounts, discounts, tax and margin. The server's figures
+are the ones saved.
 
 ---
 
@@ -214,9 +194,7 @@ POST   /wcapi/<model>/  ·  PUT /wcapi/<model>/<id>/   // Create / update (a doc
 DELETE /wcapi/<model>/<id>/                        // Delete
 ```
 
-> **Receipt is different**: Receipt saves go through dedicated backend functions
-> in `flow.py` (`receive_purchase()`, `complete_workorder()`, `adjust_inventory()`),
-> not `saveTransactionWithLines()`. See copilot instructions §11.
+> A receipt saves the same way as the other documents.
 
 ---
 
@@ -283,21 +261,10 @@ export default function InvoiceDetail() {
 ### Using Line Item Service
 
 ```tsx
-import {
-  LineItemService,
-  isSalesTransaction,
-} from "../services/lineItemService";
+import { getActiveLines, getRemovedLines } from "../services/lineItemService";
 
-const service = new LineItemService({ transactionType: 'order' });
-
-const line = {
-  quantity: { staged: 10, active: 10, remaining: 10 },
-  price: { unit: 25.0, discount_percent: 10 },
-  cost: { unit: 15.0 },
-};
-
-const calc = service.calculateLine(line);
-// { gross: 250, discountAmount: 25, extended: 225, margin: 75, marginPc: 33.33 }
+const live = getActiveLines(lines);       // still on the document
+const removed = getRemovedLines(lines);   // deleted by the next save
 ```
 
 ---
