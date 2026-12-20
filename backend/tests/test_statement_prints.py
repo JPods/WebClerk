@@ -300,6 +300,21 @@ def test_money_paid_to_the_customer_counts_against_what_they_paid_us(received, p
         'Invoice': 100.0, 'Payment received': -float(received), 'Paid to customer': float(paid_out)}
 
 
+@pytest.mark.parametrize('unapplied,days', [
+    (None, 95), ('39.99', 95), ('40.00', 65), ('70.00', 65), ('100.00', 35), ('130.00', 0), ('500.00', 0),
+    ('-40.00', 95)])
+def test_the_notice_follows_the_oldest_invoice_the_unapplied_payments_do_not_cover(unapplied, days):
+    """Bill, 2026-12-20, Q412. Invoices of 40, 60 and 30, due 95, 65 and 35 days ago."""
+    buyer = _customer('Covered')
+    for amount, late in ((30.00, 35), (40.00, 95), (60.00, 65)):
+        _late(_invoice(buyer, amount), late)
+    if unapplied:
+        Cash.objects.create(amount=Decimal(unapplied), customer_id=buyer.pk)
+    statement = customer_statement(buyer.pk)['statement']
+    assert statement['days_past_due'] == days
+    assert (statement['period_1'], statement['period_2'], statement['period_3']) == (0.0, 30.0, 100.0)
+
+
 def test_payments_that_cancel_are_listed_though_nothing_is_owed():
     buyer = _customer('Cancels')
     for amount in ('30.00', '-30.00'):

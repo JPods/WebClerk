@@ -68,6 +68,21 @@ def unapplied_payments(customer_ids: Optional[list] = None) -> list:
     return rows
 
 
+def oldest_uncovered_days(owed: list, unapplied: Decimal) -> int:
+    """How late the oldest invoice is that the customer's unapplied payments do not cover in full, from
+    (days late, open amount) pairs; 0 when they cover every one. They cover the oldest due date first.
+
+    For the tone of the notice only (Bill, 2026-12-20, Q412): nothing is applied, no age group moves.
+    Net money paid out to the customer (unapplied above zero) covers nothing.
+    """
+    cover = max(-unapplied, Decimal('0'))
+    for days, amount in sorted(owed, reverse=True):
+        if amount > cover:
+            return days
+        cover -= amount
+    return 0
+
+
 def _documents(ledgers) -> dict:
     """{(model_name, id): (ida, dt_created)} for the documents these ledger rows echo: a row carries
     neither its document's number nor its date."""
@@ -237,6 +252,7 @@ def aged_receivables_report(
 
         # Build detail lines and customer totals
         lines = []
+        owed = []
         cust_aging = {part: Decimal('0') for part in PARTS}
         cust_balance = Decimal('0')
 
@@ -271,6 +287,8 @@ def aged_receivables_report(
 
             cust_aging[bucket] += val_available
             cust_balance += val_available
+            if model_name != 'cash' and val_available > 0:
+                owed.append((days, val_available))
 
             number, dt_created = documents.get((model_name, led['parent_id']), (NO_DOCUMENT, 0))
             lines.append({
@@ -334,9 +352,7 @@ def aged_receivables_report(
             'open_orders': float(cust_open_orders),
             'summary': float(cust_balance + cust_open_orders),
             'aging': {k: float(v) for k, v in cust_aging.items()},
-            # How late the oldest open invoice is; nothing is late when unapplied payments cover it all.
-            'days_past_due': max((line['days'] for line in lines if line['balance'] > 0 and cust_balance > 0),
-                                 default=0),
+            'days_past_due': oldest_uncovered_days(owed, cust_aging['credits']) if cust_balance > 0 else 0,
             'lines': lines,
         }
         customers.append(customer_data)
