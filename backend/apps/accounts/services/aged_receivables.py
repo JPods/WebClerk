@@ -9,7 +9,7 @@ Produces the data for two documents:
 Both share the same data structure. The print layout JSON controls presentation.
 
 Data comes from Ledger records (single source of truth for receivables).
-Company settings control statement messages, finance charge rate, and send thresholds.
+Company settings control the finance charge rate and send thresholds; the Statement report holds its notices.
 """
 from __future__ import annotations
 
@@ -287,20 +287,6 @@ def aged_receivables_report(
         except Exception:
             pass
 
-        # Determine aging period for message selection
-        if float(cust_aging['period_3']) > 0:
-            aging_period = 'period_3'
-        elif float(cust_aging['period_2']) > 0:
-            aging_period = 'period_2'
-        elif float(cust_aging['period_1']) > 0:
-            aging_period = 'period_1'
-        else:
-            aging_period = None
-
-        # Get period message from config
-        messages = receivables_config.get('messages', {})
-        period_msg = messages.get(aging_period, {}) if aging_period else {}
-
         customer_data = {
             'id': org_id,
             'name': contact_name,
@@ -313,12 +299,9 @@ def aged_receivables_report(
             'open_orders': float(cust_open_orders),
             'summary': float(cust_balance + cust_open_orders),
             'aging': {k: float(v) for k, v in cust_aging.items()},
-            'aging_period': aging_period,
             # How late the oldest open invoice is; nothing is late when unapplied payments cover it all.
             'days_past_due': max((line['days'] for line in lines if line['balance'] > 0 and cust_balance > 0),
                                  default=0),
-            'heading': period_msg.get('heading', ''),
-            'closing': period_msg.get('closing', ''),
             'lines': lines,
         }
         customers.append(customer_data)

@@ -56,23 +56,25 @@ describe('the Customer Statement prints what the customer owes (2026-12-20)', ()
   });
 });
 
-describe('past-due notices', () => {
+describe('past-due notices (Bill, 2026-12-20, Q412)', () => {
   const rules: any[] = config.statement.comments;
   const thanks = rules.find((r) => r.default).text;
+  const FINAL = 'FINAL NOTICE: Your account is over 90 days past due. No further orders will be shipped until we '
+    + 'receive payment in full. Immediate payment is required to avoid collection action.';
+  const OVER_60 = 'Your account is over 60 days past due. Please contact us immediately to arrange payment.';
+  const OVER_30 = 'Your account is over 30 days past due. Please remit payment now.';
+  const LATE = 'Your account is past due. Please remit payment at your earliest convenience.';
 
-  it('a late account gets neither a held notice nor thanks for paying on time (Q412)', () => {
-    for (const days of [1, 31, 61, 91]) expect(notice(days, rules)).toBeUndefined();
+  it.each([[1, LATE], [30, LATE], [31, OVER_30], [60, OVER_30], [61, OVER_60], [90, OVER_60], [91, FINAL], [400, FINAL]])(
+    'an account %i days late gets the notice for its age', (days, text) => {
+      expect(notice(days, rules)).toBe(text);
+    });
+
+  it('none is sent when nothing is past due', () => {
     expect(notice(0, rules)).toBe(thanks);
   });
 
-  it('released, each age group has its own, and none is sent when nothing is past due', () => {
-    const released = rules.map(({ held: _held, ...r }) => r);
-    const said = (days: number) => released.findIndex((r) => r.text.replace(/&/g, '&amp;') === notice(days, released));
-    expect([91, 400].map(said)).toEqual([0, 0]);
-    expect([61, 90].map(said)).toEqual([1, 1]);
-    expect([31, 60].map(said)).toEqual([2, 2]);
-    expect([1, 30].map(said)).toEqual([3, 3]);
-    expect(notice(0, released)).toBe(thanks);
-    expect(new Set(released.map((r) => r.text)).size).toBe(5);
+  it('only the over-90 notice says orders will not ship', () => {
+    expect(rules.filter((r) => /shipped/.test(r.text)).map((r) => r.when)).toEqual(['statement.days_past_due > 90']);
   });
 });

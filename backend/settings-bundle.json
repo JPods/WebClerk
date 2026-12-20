@@ -4293,14 +4293,6 @@
         },
         "receivables": {
           "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
-          "messages": {
-            "closing_period_1": "We would appreciate payment of these items within the next few days.",
-            "closing_period_2": "Please remit payment immediately.",
-            "closing_period_3": "We cannot maintain our business without receiving payment for the products we provide.",
-            "heading_period_1": "Our records show that we have not received payments for the invoice(s) listed below.",
-            "heading_period_2": "These invoices are past due. No further orders will be shipped until we receive payment in full.",
-            "heading_period_3": "These invoices are critically overdue. Immediate payment is required to maintain our business relationship."
-          },
           "default_term": "N30",
           "grace_period_1": 35,
           "grace_period_2": 65,

@@ -450,18 +450,19 @@ REPORT_LAYOUTS = {
     },
 }
 
-# Dunning messages for Statement — stored in config.statement.comments
-# One notice an age group, by the days the oldest open invoice is late. `held` keeps a rule from
-# printing until Bill answers Q412 on the wording.
+# The notices a Statement closes with: the first rule that matches prints. One an age group, by the days
+# the oldest open invoice is late, and none when nothing is past due (Bill, 2026-12-20, Q412). Only an
+# account over 90 days late is told its orders will not ship. This is the one place they are worded.
 STATEMENT_COMMENTS = [
-    {"when": "statement.days_past_due > 90", "held": True, "style": "bold",
+    {"when": "statement.days_past_due > 90", "style": "bold",
      "text": "FINAL NOTICE: Your account is over 90 days past due. "
+             "No further orders will be shipped until we receive payment in full. "
              "Immediate payment is required to avoid collection action."},
-    {"when": "statement.days_past_due > 60", "held": True,
+    {"when": "statement.days_past_due > 60",
      "text": "Your account is over 60 days past due. Please contact us immediately to arrange payment."},
-    {"when": "statement.days_past_due > 30", "held": True,
+    {"when": "statement.days_past_due > 30",
      "text": "Your account is over 30 days past due. Please remit payment now."},
-    {"when": "statement.days_past_due > 0", "held": True,
+    {"when": "statement.days_past_due > 0",
      "text": "Your account is past due. Please remit payment at your earliest convenience."},
     {"default": True, "text": "Thank you for your continued business and prompt payment."},
 ]

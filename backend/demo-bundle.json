@@ -6064,14 +6064,6 @@
         },
         "receivables": {
           "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
-          "messages": {
-            "closing_period_1": "We would appreciate payment of these items within the next few days.",
-            "closing_period_2": "Please remit payment immediately.",
-            "closing_period_3": "We cannot maintain our business without receiving payment for the products we provide.",
-            "heading_period_1": "Our records show that we have not received payments for the invoice(s) listed below.",
-            "heading_period_2": "These invoices are past due. No further orders will be shipped until we receive payment in full.",
-            "heading_period_3": "These invoices are critically overdue. Immediate payment is required to maintain our business relationship."
-          },
           "default_term": "N30",
           "grace_period_1": 35,
           "grace_period_2": 65,
@@ -360981,23 +360973,19 @@
             "comments": [
               {
                 "when": "statement.days_past_due > 90",
-                "held": true,
                 "style": "bold",
-                "text": "FINAL NOTICE: Your account is over 90 days past due. Immediate payment is required to avoid collection action."
+                "text": "FINAL NOTICE: Your account is over 90 days past due. No further orders will be shipped until we receive payment in full. Immediate payment is required to avoid collection action."
               },
               {
                 "when": "statement.days_past_due > 60",
-                "held": true,
                 "text": "Your account is over 60 days past due. Please contact us immediately to arrange payment."
               },
               {
                 "when": "statement.days_past_due > 30",
-                "held": true,
                 "text": "Your account is over 30 days past due. Please remit payment now."
               },
               {
                 "when": "statement.days_past_due > 0",
-                "held": true,
                 "text": "Your account is past due. Please remit payment at your earliest convenience."
               },
               {

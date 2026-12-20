@@ -124,11 +124,6 @@ STATEMENT_LAYOUT = {
                     "title": "",
                     "sections": [
                         {
-                            "type": "text_block",
-                            "field": "heading",
-                            "style": "italic",
-                        },
-                        {
                             "type": "response_area",
                             "title": "Response Area",
                             "options": [
@@ -172,12 +167,6 @@ STATEMENT_LAYOUT = {
                 {"field": "days", "label": "Days", "align": "right"},
             ],
             "show_footer_totals": True,
-        },
-        {
-            "type": "text_block",
-            "field": "closing",
-            "style": "italic",
-            "margin_top": "1em",
         },
     ],
 }

@@ -91,20 +91,6 @@ COMPANY_PROFILE_CONFIG = {
             "period_2": 65,              # 60-day overdue: send statement by day 65
             "period_3": 95,              # 90-day overdue: send statement by day 95
         },
-        "messages": {
-            "period_1": {
-                "heading": "Our records show that we have not registered cash for the Invoice(s) listed below",
-                "closing": "We would appreciate cash of these items within the next few days.",
-            },
-            "period_2": {
-                "heading": "The following invoices are significantly past due",
-                "closing": "Please remit cash immediately or contact us to discuss cash arrangements.",
-            },
-            "period_3": {
-                "heading": "FINAL NOTICE — The following invoices are seriously delinquent",
-                "closing": "Immediate cash is required to avoid further collection action.",
-            },
-        },
         "conditions": {
             "invoice": "",               # additional conditions text for invoice statements
             "purchase": "",              # additional conditions text for PO statements

@@ -2,7 +2,7 @@
 
 Its invoice table printed no rows, and the server's own statement failed on any customer with a payment.
 The browser's form draws the lines of the aged receivables report (customer_statement), so the two agree.
-The past-due notices are written, one per age group, and held until Bill answers Q412.
+One past-due notice an age group prints, and none when nothing is past due (Bill, 2026-12-20, Q412).
 """
 import datetime
 import importlib
@@ -27,6 +27,10 @@ BUNDLES = ('init-bundle.json', 'demo-bundle.json', 'settings-bundle.json')
 
 def _change():
     return importlib.import_module('apps.core.migrations.0095_statement_lines_and_notices')
+
+
+def _release():
+    return importlib.import_module('apps.core.migrations.0096_past_due_notices_print')
 
 
 def _late(invoice, days):
@@ -235,21 +239,79 @@ OLD_FORM = {'form': {'sections': [
 
 def test_a_stored_statement_is_corrected_and_keeps_its_own_closing_line():
     fix = _change()
-    new = fix.restate(OLD_FORM)
+    held = fix.restate(OLD_FORM)
+    new = _release().released(held)
     shipped = {s['type']: s for s in REPORT_LAYOUTS[409]['sections']}
     sections = {s['type']: s for s in new['form']['sections']}
     assert sections['data_table'] == shipped['data_table'] and sections['totals'] == shipped['totals']
     assert sections['address_blocks']['columns'][0]['fields'][1]['field'] == 'statement.balance_due'
     assert new['statement']['comments'][-1] == {'default': True, 'text': 'Our own thanks.'}
     assert new['statement']['comments'][:-1] == STATEMENT_COMMENTS[:-1]
+    assert all(r['held'] for r in held['statement']['comments'][:-1]) and _release().released(new) == new
     assert fix.restate(new) == new
     listed = {'form': {'sections': [{'type': 'data_table', 'columns': [{'field': 'totals.balance'}]}]}}
     assert fix.restate(listed) == listed, 'a list of customers is not a statement'
 
 
-def test_one_notice_an_age_group_held_until_bill_answers():
-    assert [(r['when'], r['held']) for r in STATEMENT_COMMENTS if not r.get('default')] == [
-        (f'statement.days_past_due > {days}', True) for days in (90, 60, 30, 0)]
+NO_SHIPPING = 'No further orders will be shipped until we receive payment in full.'
+
+
+def test_one_notice_an_age_group_and_only_the_last_stops_shipping():
+    notices = [r for r in STATEMENT_COMMENTS if not r.get('default')]
+    assert [r['when'] for r in notices] == [f'statement.days_past_due > {days}' for days in (90, 60, 30, 0)]
+    assert [NO_SHIPPING in r['text'] for r in notices] == [True, False, False, False]
+    assert not any('held' in r for r in STATEMENT_COMMENTS)
+
+
+@pytest.mark.parametrize('days', [0, 1, 30, 31, 60, 61, 90, 91])
+def test_the_statement_gives_the_oldest_invoices_days_late(days):
+    """The notice rules read this figure; the browser's test picks the notice for each of these days."""
+    buyer = _customer('Boundary Buyer')
+    _late(_invoice(buyer, 40.00), days)
+    _late(_invoice(buyer, 60.00), -10)
+    assert customer_statement(buyer.pk)['statement']['days_past_due'] == days
+
+
+def test_a_customer_holding_only_unapplied_cash_is_not_past_due():
+    buyer = _customer('Paid Ahead')
+    Cash.objects.create(amount=Decimal('20.00'), customer_id=buyer.pk)
+    statement = customer_statement(buyer.pk)['statement']
+    assert (statement['balance_due'], statement['days_past_due']) == (-20.0, 0)
+
+
+def test_the_change_releases_the_notices_and_keeps_a_companys_own_words():
+    from django.apps import apps
+    from apps.core.models import Report
+    shipped = _report('Statement', 'customer', _change().restate(OLD_FORM))
+    own = _change().restate(OLD_FORM)
+    own['statement']['comments'][0]['text'] = 'Pay us.'
+    own = _report('Our Own Statement', 'customer', own)
+    _release().forward(apps, None)
+    comments = Report.objects.get(pk=shipped.pk).config['statement']['comments']
+    assert comments == [*STATEMENT_COMMENTS[:-1], {'default': True, 'text': 'Our own thanks.'}]
+    comments = Report.objects.get(pk=own.pk).config['statement']['comments']
+    assert comments[0] == {'when': 'statement.days_past_due > 90', 'style': 'bold', 'text': 'Pay us.'}
+    assert comments[1:4] == STATEMENT_COMMENTS[1:4]
+
+
+def test_the_company_profile_loses_only_its_second_set_of_notices(receivables_settings):
+    from django.apps import apps
+    was = Setting.objects.get(pk=receivables_settings.pk).config
+    Setting.objects.filter(pk=receivables_settings.pk).update(
+        config={**was, 'receivables': {**was['receivables'], 'messages': {'heading_period_2': NO_SHIPPING}}})
+    _release().forward(apps, None)
+    assert Setting.objects.get(pk=receivables_settings.pk).config == was
+
+
+def test_the_notices_are_worded_in_one_place():
+    from apps.core.management.commands import seed_company_settings
+    assert NO_SHIPPING not in Path(seed_company_settings.__file__).read_text()
+    for bundle in BUNDLES:
+        data = json.loads((BACKEND / bundle).read_text())
+        profile = next(s['config'] for s in data['settings'] if s.get('purpose') == 'wc:company_profile')
+        assert 'messages' not in profile['receivables'], bundle
+        text = json.dumps([{**c, 'statement': None} for c in _configs(data)])
+        assert NO_SHIPPING not in text, f'{bundle}: only a Statement says it'
 
 
 def _configs(node):
@@ -271,7 +333,7 @@ def test_the_bundles_ship_what_the_change_makes(bundle):
     for config in _configs(json.loads(text)):
         if (config.get('statement') or {}).get('comments'):
             assert config['statement']['comments'] == STATEMENT_COMMENTS
-            assert _change().restate(config) == config
+            assert _change().restate(config) == config == _release().released(config)
 
 
 def test_no_screen_names_a_ship_to_in_config():
