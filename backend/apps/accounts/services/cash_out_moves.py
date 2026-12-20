@@ -3,7 +3,8 @@
 People pay by checkbook, load the expense, then enter the purchase; or refund a customer and then make the
 credit memo. Applying the payment is accepted and balanced. To a receipt: the cost is on the expense
 already and the bill brings it again, so the amount applied moves from the expense to accounts payable. To
-a customer's credit memo: it moves to accounts receivable, where the credit memo is. Taking it off moves
+a customer's credit memo: it moves to accounts receivable, where the credit memo is. Receipts that use
+different payable accounts each get their amount on their own. Taking it off moves
 the same amount back. The first entry is never edited. The entry, a note on every record it touches and a
 line in Alice's log of unusual transactions are written in the transaction that applies the payment, or
 none of them is.
@@ -75,7 +76,7 @@ def _applications(cash, doc=None):
 
 def _plan(cash, doc, amount: Decimal, dated_today: bool = True):
     """(debit account, credit account, amount) of the entry an application of ``amount`` needs, or None
-    when the payment is on the document's side of the books already. ValueError, in words for a person,
+    when the payment is on the document's account already. ValueError, in words for a person,
     when it cannot be posted."""
     from apps.accounts.services.chart import require_account
     from apps.accounts.services.journalize import _payable_account, _receivable_account
@@ -83,7 +84,7 @@ def _plan(cash, doc, amount: Decimal, dated_today: bool = True):
 
     source, side, left = posted_to(cash)
     to = 'payable' if _is_receipt(doc) else 'receivable'
-    if source is None or side == to:
+    if source is None:
         return None
     # An application carries its document's sign: a receipt's runs against the cash, an invoice's with it.
     uses = amount if _is_receipt(doc) else -amount
@@ -93,6 +94,8 @@ def _plan(cash, doc, amount: Decimal, dated_today: bool = True):
             move = min(uses, left)
             debit = _payable_account(doc, f'cash {cash.ida}')[0] if _is_receipt(doc) else _receivable_account(doc.customer_id)
             credit = source
+            if debit == source:
+                return None
         else:
             events = {str(u) for u in _applications(cash, doc).values_list('uuid', flat=True)}
             moved = [row for row in _standing(cash.pk) if row.event_id in events]

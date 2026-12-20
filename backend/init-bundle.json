@@ -17811,27 +17811,33 @@
           "category": [
             {
               "label": "Standard",
-              "value": "standard"
+              "value": "standard",
+              "expense": false
             },
             {
               "label": "Deposit",
-              "value": "deposit"
+              "value": "deposit",
+              "expense": false
             },
             {
               "label": "Prepayment",
-              "value": "prepayment"
+              "value": "prepayment",
+              "expense": false
             },
             {
               "label": "Refund",
-              "value": "refund"
+              "value": "refund",
+              "expense": false
             },
             {
               "label": "Credit Memo",
-              "value": "credit-memo"
+              "value": "credit-memo",
+              "expense": false
             },
             {
               "label": "Write-off",
-              "value": "write-off"
+              "value": "write-off",
+              "expense": false
             }
           ]
         },

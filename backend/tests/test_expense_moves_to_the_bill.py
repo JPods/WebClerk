@@ -176,16 +176,82 @@ def test_the_receipt_is_deleted_once_the_payment_is_off_it(vendor):
     assert _gl(cash) == before and not Receipt.objects.filter(pk=receipt.pk).exists()
 
 
+def _owed(vendor, *receipts):
+    """What we owe the vendor: their ledger, their summary and the GL's payables say the same."""
+    ledger = round(sum(r.value_available for r in Ledger.objects.filter(org_id=vendor.pk, source='AP')), 2)
+    payable = [role_account(role, required=False) for role in ('accounts_payable', 'small_stings_payable')]
+    net = _gl(*Cash.objects.filter(vendor_id=vendor.pk), *receipts)
+    assert ledger == round(-sum(net.get(account, 0) for account in payable), 2)
+    vendor.refresh_from_db()
+    assert vendor.financial['summary']['in_step'] and vendor.financial['summary']['net'] == ledger
+    return ledger
+
+
+def _cash_row(cash):
+    return list(Ledger.objects.filter(model_name='cash', parent_id=cash.pk).values_list('source', 'value_available'))
+
+
 def test_unjournalizing_the_payment_takes_back_both_entries_and_it_posts_to_the_bill(vendor, ap):
     cash, receipt = _expense(vendor, '-153.12'), _receipt(vendor)
+    journalize_receipt(receipt.pk)
     pending = apply_cash_to_receipt(cash.pk, receipt.pk, 153.12)['pending_id']
     run_command(Actor.system(), 'unjournalize', 'cash', cash.pk, {'reason': 'again'})
     assert _gl(cash) == {}
     journalize_cash(cash.pk)
-    assert _gl(cash)[ap] == 153.12
+    assert _gl(cash)[ap] == 153.12 and _owed(vendor, receipt) == 0
     rows = GlJournal.objects.count()
     unapply_cash_application(pending, 'wrong bill')            # an advance to the vendor now, not an expense
     assert GlJournal.objects.count() == rows
+    assert _cash_row(cash) == [('AP', Decimal('-153.12'))] and _owed(vendor, receipt) == 0
+
+
+@pytest.mark.parametrize('applied', [153.12, 50.0])
+def test_a_payment_posted_to_payables_stays_the_vendors_credit_when_it_is_taken_off(vendor, ap, applied):
+    """It lost its ledger row: nothing said it was a payment any more, and the GL kept the payable debit."""
+    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-153.12'), method='check', status='complete')
+    receipt = _receipt(vendor)
+    journalize_receipt(receipt.pk)
+    pending = apply_cash_to_receipt(cash.pk, receipt.pk, applied)['pending_id']
+    journalize_cash(cash.pk)
+    assert _gl(cash)[ap] == 153.12 and _owed(vendor, receipt) == 0
+    unapply_cash_application(pending, 'wrong bill')
+    cash.refresh_from_db()
+    cash.save()
+    assert _gl(cash)[ap] == 153.12
+    assert _cash_row(cash) == [('AP', Decimal('-153.12'))] and _owed(vendor, receipt) == 0
+
+
+def test_one_payment_of_several_receipts_posts(vendor, ap):
+    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-100.00'), method='check', status='complete')
+    receipts = [_receipt(vendor, 30.0), _receipt(vendor, 20.0)]
+    for receipt, amount in zip(receipts, (30, 20)):
+        journalize_receipt(receipt.pk)
+        apply_cash_to_receipt(cash.pk, receipt.pk, amount)
+    assert journalize_cash(cash.pk)['created'] == 2
+    assert _gl(cash)[ap] == 100.0 and _owed(vendor, *receipts) == -50.0
+
+
+@pytest.mark.parametrize('paid, category, rest', [('-50.00', '', None), ('-100.00', '', 'default_expense'),
+                                                  ('-100.00', 'prepayment', 'accounts_payable')])
+def test_receipts_on_different_payable_accounts_each_get_their_amount(vendor, ap, paid, category, rest):
+    """The remainder is where the cash would post unapplied; what is taken off goes back to it."""
+    small = role_account('small_stings_payable')
+    assert small != ap
+    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal(paid), method='check', status='complete', category=category)
+    bill, sting = _receipt(vendor, 30.0), _receipt(vendor, 20.0)
+    Receipt.objects.filter(pk=sting.pk).update(source_type='small-sting')
+    for receipt, amount in ((bill, 30), (sting, 20)):
+        assert journalize_receipt(receipt.pk)['created']
+        pending = apply_cash_to_receipt(cash.pk, receipt.pk, amount)['pending_id']
+    journalize_cash(cash.pk)
+    net, rest = _gl(cash), rest and role_account(rest)
+    assert net[small] == 20.0 and net[ap] == (80.0 if rest == ap else 30.0)
+    assert rest in (None, ap) or net[rest] == 50.0
+    assert _owed(vendor, bill, sting) == (-50.0 if rest == ap else 0)
+    unapply_cash_application(pending, 'not this one')
+    net = _gl(cash)
+    assert small not in net and net[rest or ap] == {None: 50.0, ap: 100.0}.get(rest, 70.0)
+    assert _owed(vendor, bill, sting) == {None: 0, ap: -50.0}.get(rest, 20.0)
 
 
 def test_every_way_in(vendor, ap):

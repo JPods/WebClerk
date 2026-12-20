@@ -36,6 +36,16 @@ def receivables():
     assert receivables_config()
 
 
+@pytest.fixture(autouse=True)
+def categories():
+    """The cash category list as shipped."""
+    bundle = json.loads((Path(__file__).resolve().parents[1] / 'settings-bundle.json').read_text())
+    shipped = next(s['config']['selectlists'] for s in bundle['settings']
+                   if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'cash')
+    setting, _ = Setting.objects.get_or_create(purpose='wc:model', parent_model='cash', defaults={'ida': 'wc-model-cash'})
+    Setting.objects.filter(pk=setting.pk).update(config={**(setting.config or {}), 'selectlists': shipped})
+
+
 @pytest.fixture
 def customer():
     return Customer.objects.create(company='Refunded Customer')
@@ -235,3 +245,29 @@ def test_money_back_on_an_invoice_reopens_it(customer, ar):
     apply_cash_to_invoice(back.pk, invoice.pk, -30)
     journalize_cash(paid.pk), journalize_cash(back.pk)
     assert (_open(invoice), _open(back), _owed(customer), _gl(invoice, paid, back)[ar]) == (30.0, 0, 30.0, 30.0)
+
+
+def test_the_category_list_says_what_is_no_expense(customer, ar):
+    """The mark is on the list in its Setting (transactions 0070); the company can put it on its own."""
+    import importlib
+    from django.apps import apps
+    setting = Setting.objects.get(purpose='wc:model', parent_model='cash')
+    before = setting.config
+    marked = {e['value']: e.get('expense') for e in before['selectlists']['category']}
+    assert marked and set(marked.values()) == {False}
+    own = [*before['selectlists']['category'], {'label': 'Travel', 'value': 'Travel'},
+           {'label': 'Goodwill', 'value': 'Goodwill', 'expense': False}]
+    Setting.objects.filter(pk=setting.pk).update(config={**before, 'selectlists': {**before['selectlists'], 'category': own}})
+    travel, goodwill = _refund(customer, category='Travel'), _refund(customer, category='Goodwill')
+    journalize_cash(travel.pk), journalize_cash(goodwill.pk)
+    assert ar not in _gl(travel) and _gl(goodwill)[ar] == 50.0 and _owed(customer) == 50.0
+
+    step = importlib.import_module('apps.transactions.migrations.0070_cash_categories_that_are_no_expense')
+    step._set(apps, step._unmark)
+    Setting.objects.filter(pk=setting.pk).update(config={**before, 'selectlists': {**before['selectlists'], 'category': [
+        'standard', {'label': 'Refund', 'value': 'refund'}, {'label': 'Travel', 'value': 'Travel'}]}})
+    step._set(apps, step._mark)
+    setting.refresh_from_db()
+    assert setting.config['selectlists']['category'] == [
+        {'label': 'standard', 'value': 'standard', 'expense': False}, {'label': 'Refund', 'value': 'refund', 'expense': False},
+        {'label': 'Travel', 'value': 'Travel'}]

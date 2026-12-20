@@ -250,28 +250,26 @@ def _get_org_gl_override(org_id: int, key: str) -> Optional[str]:
         return None
 
 
-def _category_account(category: str) -> Optional[str]:
-    """The GL account a category's entry names in the cash model definition Setting
-    (selectlists.category), if it names one."""
-    gl = None
-    if category:
-        Setting = dj_apps.get_model('core', 'Setting')
-        setting = Setting.objects.filter(purpose='wc:model', parent_model='cash').first()
-        sl = (setting.config or {}).get('selectlists', {}).get('category') if setting else None
-        # The list is [{label, value}]; an entry may name its account: {.., gl_account}. The older
-        # {gl_map: {category: account}} shape is read too. (A list here raised on .get, so any
-        # cash paid out with a category could not be journalized: found 2026-12-01.)
-        if isinstance(sl, list):
-            gl = next((e.get('gl_account') for e in sl if isinstance(e, dict) and e.get('value') == category), None)
-        elif isinstance(sl, dict):
-            gl = (sl.get('gl_map') or {}).get(category)
-    return gl
+def _category_entry(category: str) -> dict:
+    """What the cash category list says of a category: its entry in the cash model definition Setting
+    (selectlists.category), [{label, value}]. An entry may name its GL account, {.., gl_account}, and say it
+    is no expense, {.., expense: false}. The older {gl_map: {category: account}} shape is read too. (A list
+    here raised on .get, so any cash paid out with a category could not be journalized: found 2026-12-01.)"""
+    if not category:
+        return {}
+    Setting = dj_apps.get_model('core', 'Setting')
+    setting = Setting.objects.filter(purpose='wc:model', parent_model='cash').first()
+    listed = (setting.config or {}).get('selectlists', {}).get('category') if setting else None
+    if isinstance(listed, dict):
+        return {'gl_account': (listed.get('gl_map') or {}).get(category)}
+    return next((e for e in listed or [] if isinstance(e, dict) and e.get('value') == category), {})
 
 
 def _get_category_gl(category: str) -> str:
     """GL account for an expense category bucket; one that names none posts to default_expense."""
     from apps.accounts.services.chart import role_account
-    return _category_account(category) or role_account('default_expense', used_by=f'expense category "{category or "(none)"}"')
+    return (_category_entry(category).get('gl_account')
+            or role_account('default_expense', used_by=f'expense category "{category or "(none)"}"'))
 
 
 def _exchange_difference(cash) -> Optional[dict]:
@@ -339,34 +337,47 @@ ADJUSTMENT_ROLES = {
 }
 
 
-def _paid_receipt(cash):
-    """The payable a payment out settles: the receipt it names, else the one receipt its
-    applications are on. None when it pays no payable (a direct expense)."""
+def _paid_receipts(cash) -> dict:
+    """{receipt: amount} of the payables a payment out settles: the receipt it names, else those its
+    applications are on. Empty when it pays no payable."""
+    from apps.core.models.pending import RECEIPT_CASH_PURPOSE, Pending
     Receipt = dj_apps.get_model('transactions', 'Receipt')
-    receipt_id = getattr(cash, 'receipt_id', None)
-    if not receipt_id:
-        from apps.core.models.pending import Pending
-        from apps.transactions.services.cash.cash_pending_receipt import RECEIPT_CASH_PURPOSE
-        # What is still applied: an application taken off again pays nothing.
-        applied: dict = {}
-        for p in Pending.objects.filter(purpose=RECEIPT_CASH_PURPOSE, changes__cash_id=cash.pk,
-                                        changes__state='applied').only('changes'):
-            key = (p.changes or {}).get('receipt_id')
-            applied[key] = applied.get(key, Decimal('0')) + Decimal(str(p.changes.get('amount') or 0))
-        ids = {key for key, amount in applied.items() if key and amount}
-        if len(ids) > 1:
-            raise ValueError(f'cash {cash.ida or cash.pk} pays {len(ids)} receipts; journalize it per '
-                             f'receipt (one payment, one payable).')
-        receipt_id = ids.pop() if ids else None
-    return Receipt.objects.filter(pk=receipt_id).first() if receipt_id else None
+    if getattr(cash, 'receipt_id', None):
+        named = Receipt.objects.filter(pk=cash.receipt_id).first()
+        return {named: abs(Decimal(str(cash.amount or 0)))} if named else {}
+    # What is still applied: an application taken off again pays nothing.
+    applied: dict = {}
+    for p in Pending.objects.filter(purpose=RECEIPT_CASH_PURPOSE, changes__cash_id=cash.pk,
+                                    changes__state='applied').only('changes').order_by('pk'):
+        key = (p.changes or {}).get('receipt_id')
+        applied[key] = applied.get(key, Decimal('0')) + Decimal(str(p.changes.get('amount') or 0))
+    receipts = Receipt.objects.in_bulk([key for key, amount in applied.items() if key and amount])
+    return {receipts[key]: amount for key, amount in applied.items() if key in receipts}
+
+
+def _paid_receipt(cash):
+    """The receipt whose payable the whole of a payment out debits: the first it settles, when they all
+    use one payable account or take all of it. None when it settles none, and when they differ and leave
+    a remainder: the cash posts as it would unapplied, and each receipt's amount moves from there to its
+    own account (cash_out_moves.move_for_applied)."""
+    from apps.accounts.services.chart import role_account
+    receipts = _paid_receipts(cash)
+    roles = {_payable_role(receipt) for receipt in receipts}
+    if (len(roles) > 1 and len({role_account(role, required=False) for role in roles}) > 1
+            and sum(receipts.values()) < abs(Decimal(str(cash.amount or 0)))):
+        return None
+    return next(iter(receipts), None)
+
+
+def _payable_role(receipt) -> str:
+    return 'small_stings_payable' if getattr(receipt, 'source_type', None) == 'small-sting' else 'accounts_payable'
 
 
 def _payable_account(receipt, used_by: str) -> tuple:
     """(account, purpose) a payable credits when it posts and its payment debits when it is
     paid: small_stings_payable for a Small-Sting, else accounts_payable."""
-    if getattr(receipt, 'source_type', None) == 'small-sting':
-        return _role('small_stings_payable', used_by), 'small_stings_payable'
-    return _role('accounts_payable', used_by), 'accounts_payable'
+    role = _payable_role(receipt)
+    return _role(role, used_by), role
 
 
 def _posted_and_not_reversed(GlJournal, source_id: int, source_model: str) -> bool:
@@ -648,16 +659,10 @@ def journalize_invoice(invoice_id: int) -> dict:
     return result
 
 
-#: Cash categories that say what the money is and name no expense.
-NOT_AN_EXPENSE = ('standard', 'deposit', 'refund', 'credit-memo', 'write-off')
-
-
 def _is_expense_category(category: str) -> bool:
-    """A person said which expense it is: a category of the company's own, or one whose list entry names
-    its GL account."""
-    if not category:
-        return False
-    return category not in NOT_AN_EXPENSE or bool(_category_account(category))
+    """A person said which expense it is. The cash category list says which categories are none
+    (expense: false, transactions 0070); one of the company's own is an expense."""
+    return bool(category) and _category_entry(category).get('expense') is not False
 
 
 def customer_of(cash):
@@ -673,12 +678,7 @@ def cash_out_side(cash) -> str:
     _, posted, left = posted_to(cash)
     if left > 0:
         return posted
-    if cash.is_prepayment:
-        return 'payable'
-    try:
-        if _paid_receipt(cash) is not None:
-            return 'payable'
-    except ValueError:                                  # it pays several receipts
+    if cash.is_prepayment or _paid_receipt(cash) is not None:
         return 'payable'
     return 'receivable' if customer_of(cash) and not _is_expense_category(cash.category) else 'expense'
 
