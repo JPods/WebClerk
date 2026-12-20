@@ -263,9 +263,9 @@ def compute_org_summary(org_id):
     """Source records beside their ledger echoes, for one customer (FinSummary)."""
     from common.schemas.org_aspects import FinSummary
     from datetime import timezone as _tz
+    from apps.accounts.services.terms_ledger import customers_cash
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     Invoice = dj_apps.get_model('transactions', 'Invoice')
-    Cash = dj_apps.get_model('transactions', 'Cash')
     cent = Decimal('0.01')
     mismatches = []
 
@@ -282,14 +282,15 @@ def compute_org_summary(org_id):
 
     unapplied = Decimal('0')
     unapplied_ledger = Decimal('0')
-    for cash in Cash.objects.filter(customer_id=org_id):
+    # Payments received less payments made to them, not applied to anything: available carries the sign
+    # (Bill, 2026-12-20: "Payments can be negative, that we paid them money that is not in balance
+    # with their account"). Money out was left out.
+    for cash in customers_cash(org_id):
         # The same invariant on the AR side. This one already compared available to a
         # ledger echo; the echo can be wrong in the same direction, the invariant cannot.
         out_of_range = _cash_outside_its_own_range(cash)
         if out_of_range:
             mismatches.append(out_of_range)
-        if not cash.amount or cash.amount < 0:
-            continue
         available = Decimal(str(cash.available or 0))
         echo = -Decimal(str(Ledger.objects.filter(model_name='cash', parent_id=cash.pk)
                             .aggregate(s=models.Sum('value_available'))['s'] or 0))
@@ -374,12 +375,10 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         # --- Credit decision metrics (from WC2 mining) ---
         cust = fin.customer
 
-        # Unapplied cash on account.
+        # Unapplied cash on account: the summary's figure, not a second sum of it.
         # WC2: $oCust.balanceAvailableCashEntries := ds.Cash.query("amountAvailable # 0 & ida_customer").sum(amountAvailable)
-        Cash = dj_apps.get_model('transactions', 'Cash')
-        cust.deposits.unapplied = float(Cash.objects.filter(
-            customer_id=org_id, available__gt=0,
-        ).aggregate(total=models.Sum('available'))['total'] or Decimal('0'))
+        fin.summary = compute_org_summary(org_id)
+        cust.deposits.unapplied = fin.summary.unapplied_cash
 
         # High credit: peak balance ever reached.
         cust.credit.high = max(cust.credit.high, total)
@@ -401,7 +400,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         cust.cash.invoices_settled = len(days)
 
     if org_type == 'customer':
-        fin.summary = compute_org_summary(org_id)
         fin.common.net_balance = fin.summary.net
         from apps.orgs.services.org_metrics import compute_org_metrics
         org.metrics = compute_org_metrics(org)
@@ -804,12 +802,12 @@ def on_cash_save(cash) -> None:
     
     WHAT HAPPENS:
     1. DELETE any existing ledger records for this cash (idempotent)
-    2. If available > 0, create a NEGATIVE ledger record
+    2. Create its ledger record: minus what is available, so cash paid out to a customer is positive
     3. Update org balances to reflect cash receipt
     
     LEDGER VALUE CONVENTION:
     - Invoice ledgers: POSITIVE value (money owed TO company)
-    - Cash ledgers: NEGATIVE value (money received FROM customer)
+    - Cash ledgers: NEGATIVE value (money received FROM customer), positive for money paid TO them
     - Balance = Sum of all ledgers = Invoices - Cash
     
     FINANCIAL IMPACT:
@@ -854,14 +852,9 @@ def write_cash_ledger(cash) -> set:
         # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
         # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
         # Kept at 0 when fully applied — the invoice ledgers carry what was paid.
-        # A Cash that holds no money — empty, declined, a card not yet charged — credits no one.
-        if getattr(cash, 'amount', None) is not None and getattr(cash, 'holds_money', True):
-            record_cash(
-                invoice=getattr(cash, 'invoice', None),
-                amount=Decimal(str(getattr(cash, 'available', None) or 0)),
-                dt_paid=cash_date(cash),
-                cash=cash
-            )
+        # Cash paid out to a customer is negative, so its row is positive: it raises what they owe.
+        record_cash(invoice=cash.invoice, amount=Decimal(str(cash.available or 0)),
+                    dt_paid=cash_date(cash), cash=cash)
     return before
 
 

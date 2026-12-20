@@ -675,14 +675,28 @@ def cash_account_of(cash, invoice=None) -> Optional[tuple]:
     """Whose account a cash's ledger row is on: (source, org_id, contact_id), or None when it is on
     nobody's. Cash paid out against a payable — a prepayment, or a receipt's payment — is the
     payee's credit (AP). Any other cash is the customer's (AR). Cash paid out for an expense is owed
-    by nobody and to nobody, so it has no row (Bill, 2026-12-20, Q417; it read as money owed to us)."""
+    by nobody and to nobody, so it has no row (Bill, 2026-12-20, Q417; it read as money owed to us).
+    Cash that holds no money — empty, declined, a card not yet charged — credits no one."""
     from .journalize import settles_payable
+    if not cash.holds_money:
+        return None
     if cash.amount and cash.amount < 0:
         if settles_payable(cash):
             contact_id = None if cash.vendor_id else cash.contact_id
             return ('AP', cash.vendor_id, contact_id) if cash.vendor_id or contact_id else None
     org_id = cash.customer_id or getattr(invoice, 'customer_id', None)
     return None if cash.amount and cash.amount < 0 and not org_id else ('AR', org_id, None)
+
+
+def customers_cash(org_id) -> list:
+    """The cash on a customer's account: received from them, and paid out to them (a refund). Its
+    ledger rows, the customer's unapplied total and their summary all read this one answer."""
+    from django.apps import apps as dj_apps
+    from django.db.models import Q
+    Cash = dj_apps.get_model('transactions', 'Cash')
+    named = (Cash.objects.filter(Q(customer_id=org_id) | Q(customer_id__isnull=True, invoice__customer_id=org_id))
+             .select_related('invoice').order_by('pk'))
+    return [cash for cash in named if cash_account_of(cash, cash.invoice) == ('AR', org_id, None)]
 
 
 def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None):

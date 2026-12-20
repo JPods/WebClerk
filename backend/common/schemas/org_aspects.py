@@ -166,7 +166,7 @@ class CustReturns(Period):
 
 
 class CustDeposits(BaseModel):
-    unapplied: float = 0                 # cash on account not yet applied (WC2 balanceAvailableCashEntries)
+    unapplied: float = 0                 # received less paid out to them, not yet applied (WC2 balanceAvailableCashEntries)
 
 
 class CustCollection(BaseModel):
@@ -322,7 +322,7 @@ class FinSummary(BaseModel):
     ledger records should match). Computed, never typed."""
     receivable: float = 0             # Σ open invoice balances (invoice.totals.balance)
     receivable_ledger: float = 0      # Σ invoice ledger value_available — the echo
-    unapplied_cash: float = 0         # Σ cash.available — money on account
+    unapplied_cash: float = 0         # Σ cash.available — received less paid out, not applied
     unapplied_cash_ledger: float = 0  # Σ cash ledger value_available, sign flipped — the echo
     payable: float = 0                # Σ open payable balances (receipt.totals.balance) — AP
     payable_ledger: float = 0         # Σ receipt ledger value_available — the echo
