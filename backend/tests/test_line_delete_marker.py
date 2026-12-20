@@ -95,20 +95,31 @@ def test_a_marked_line_that_is_not_on_the_document_fails_hard():
     assert _on_so(item) == 5                                        # released once, not twice
 
 
-@pytest.mark.parametrize('role, may', [('admin', True), ('customer', False)])
-def test_whoever_may_change_a_lines_quantity_may_remove_it(role, may):
-    """The marker was judged as a field no role's list names, so every person was refused (2026-12-19)."""
+@pytest.mark.parametrize('role', ['admin', 'accounting', 'sales', 'production', 'warehouse', 'support',
+                                  'customer', 'vendor', 'agent'])
+def test_any_employee_may_remove_a_line_and_nobody_else(role, monkeypatch):
+    """Bill, 2026-12-19, Q403: "any employee", on a document their role may edit. The marker was judged
+    as a field no role's list names, so every person was refused."""
+    from apps.core.services import access
+    from apps.core.services.door import Actor
     from apps.core.models import Contact
-    from apps.core.services.door import Actor, Refused
+    from apps.transactions.views.wcapi import _not_enumerated
+
+    monkeypatch.setattr(access, 'block_for', lambda actor, model: {'edit': ['lines.quantity.active']})
+    actor = Actor(user=Contact.objects.create(email=f'{role}@example.com', role=role, attention=role))
+    employee = role in access.EMPLOYEE_ROLES
+    assert employee is (role not in ('customer', 'vendor', 'agent'))
+    assert _not_enumerated(actor, 'order', {'lines': [{'id': 1, '_delete': True}]}) == (
+        [] if employee else ['lines._delete'])
+
+
+def test_an_admin_removes_a_line_through_the_door():
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     from apps.transactions.models import OrderLine
 
-    order, _keep, remove = _order_with_two_lines(_item(f'DEL-{role}'))
-    person = Contact.objects.create(email=f'{role}@example.com', role=role, attention=role)
-    payload = {'model_name': 'order', 'id': order.pk, 'lines': [{'id': remove.pk, '_delete': True}]}
-    if may:
-        save_record(Actor(user=person), payload)
-    else:
-        with pytest.raises(Refused):
-            save_record(Actor(user=person), payload)
-    assert OrderLine.objects.filter(pk=remove.pk).exists() is not may
+    order, _keep, remove = _order_with_two_lines(_item('DEL-ADMIN'))
+    person = Contact.objects.create(email='admin@example.com', role='admin', attention='admin')
+    save_record(Actor(user=person), {'model_name': 'order', 'id': order.pk, 'lines': [{'id': remove.pk, '_delete': True}]})
+    assert not OrderLine.objects.filter(pk=remove.pk).exists()
