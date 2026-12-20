@@ -677,6 +677,13 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
             setattr(self, field, getattr(parent, field, None))
         return self.HEADER_PARTY_FIELDS
 
+    def _take_document_level(self) -> None:
+        """A new line is as visible as its document (Bill, 2026-09-23: a new record starts where
+        its creator can see it). The column default, 0, is admin only. Set once, here, for every
+        way a line is made; a later change to either level is its own act."""
+        if self.parent_id_value is not None:      # with no document the insert refuses it
+            self.security_level = self.parent.security_level
+
     def save(self, *args, **kwargs):
         """Save with JSON normalization and auto line_number assignment.
 
@@ -694,6 +701,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         if self._state.adding and self.parent_line_id is None:
             self.parent_line_id = line_parent.parent_line_id_from_refs(self)
         if self._state.adding:
+            self._take_document_level()
             line_parent.prorate_flat_discount(self)
 
         self._children_sum = line_parent.children_active_sum(self)
