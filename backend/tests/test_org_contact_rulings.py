@@ -69,7 +69,7 @@ def test_an_org_born_from_a_contact_takes_its_source_name():
 
 def test_a_source_name_in_the_payload_wins():
     client, _ = _client()
-    susy, tom = _contact('Susy', source_name='referral'), _contact('Tom', source_name='trade_show')
+    susy, tom = _contact('Susy', source_name='referral'), _contact('Tom', source_name='trade-show')
     org = _customer_with(client, susy, tom)
     OrgBase.objects.filter(pk=org.pk).update(source_name='')
     _put(client, 'customer', org, {'contact_id': tom.id, 'source_name': 'website'})
@@ -79,7 +79,7 @@ def test_a_source_name_in_the_payload_wins():
 
 def test_an_org_with_a_source_name_keeps_it_when_given_a_contact():
     client, _ = _client()
-    susy, tom = _contact('Susy', source_name='referral'), _contact('Tom', source_name='trade_show')
+    susy, tom = _contact('Susy', source_name='referral'), _contact('Tom', source_name='trade-show')
     org = _customer_with(client, susy, tom)
     assert org.source_name == 'referral'                    # born with Susy's
     _put(client, 'customer', org, {'contact_id': tom.id})
@@ -89,12 +89,12 @@ def test_an_org_with_a_source_name_keeps_it_when_given_a_contact():
 
 def test_a_later_contact_fills_a_blank_source_name():
     client, _ = _client()
-    susy, tom = _contact('Susy'), _contact('Tom', source_name='trade_show')
+    susy, tom = _contact('Susy'), _contact('Tom', source_name='trade-show')
     org = _customer_with(client, susy, tom)
     assert org.source_name == ''                            # Susy had none
     _put(client, 'customer', org, {'contact_id': tom.id})
     org.refresh_from_db()
-    assert org.source_name == 'trade_show'
+    assert org.source_name == 'trade-show'
 
 
 # ── 2. renaming the org renames its contacts ─────────────────────────────────────────────────
