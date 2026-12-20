@@ -321,10 +321,11 @@ export function useRecordForm(opts: RecordFormOptions) {
     try {
       // A removed line that was never saved simply disappears. A removed line that exists
       // in the database STAYS in the payload, identified with `_delete: true`, so the
-      // backend deletes that row inside the same save as the header.
+      // backend deletes that row inside the same save as the header. Only its id goes with it:
+      // the rest of the line is checked field by field, and refused every removal (2026-12-19).
       const allLines: TransactionLine[] = editData.lines || [];
       const deletions = getRemovedLines(allLines).filter(isPersistedLine)
-        .map((l: TransactionLine) => ({ ...l, _delete: true }));
+        .map((l: TransactionLine) => ({ id: l.id, _delete: true }));
       const dirtyLines = getActiveLines(allLines).filter((l: any) => l._dirty || l._new);
       // Only what changed goes: the header fields that differ from the record as loaded and
       // the lines the person touched. The door accepts the fields the role's enumeration

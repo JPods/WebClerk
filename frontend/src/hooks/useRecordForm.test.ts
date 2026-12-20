@@ -105,7 +105,7 @@ describe('useRecordForm', () => {
     expect(payload.lines).toEqual([
       { id: 1, quantity: { ordered: 5 }, _dirty: true },
       { line_number: 3, quantity: { ordered: 1 }, _new: true },
-      { id: 2, line_number: 2, quantity: { ordered: 2 }, _removed: true, _delete: true },
+      { id: 2, _delete: true },
     ]);
     expect(payload).not.toHaveProperty('totals');
     expect(api.saveRecord).not.toHaveBeenCalled();
