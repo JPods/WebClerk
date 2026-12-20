@@ -17,7 +17,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { landedUnit, LANDED_COMPONENTS } from '@/apps/transactions/components/panels/LandedCostPanel';
 import { useSelector } from 'react-redux';
 import { selectCurrency } from '@/store/slices/companySlice';
-import { lineKey } from '@/apps/transactions/utils/lineHelpers';
+import { lineKey, lineWarehouseId } from '@/apps/transactions/utils/lineHelpers';
 import { dec } from '@/apps/transactions/services/dec';
 import type { RichColumn } from '@/components/common/DataGrid';
 import { useItemImagePopup } from '@/components/common/ItemImagePopup';
@@ -52,6 +52,10 @@ export interface UseLineCardOptions {
    *  quantity is the count of its serial numbers, so its cell opens the dialog (onSerials). */
   serializedItemIds?: ReadonlySet<number>;
   onSerials?: (line: any) => void;
+  /** A receipt's warehouses to pick from (the active ones). */
+  warehouses?: { id: number; code: string; name: string }[];
+  /** Says why an edit was not made. */
+  onRefused?: (message: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -175,7 +179,7 @@ function flattenLine(line: any, idx: number): any {
     comm_basis: String(line.commission?.basis || ''),
     _commReps: line.commission?.reps || [],
     // Receipt-specific fields
-    warehouse: line.warehouse?.name || line.warehouse_name || '',
+    warehouse: lineWarehouseId(line) ?? '',
     lot: line.lot || '',
     serial_batch: line.serial_batch || '',
   };
@@ -186,7 +190,7 @@ function flattenLine(line: any, idx: number): any {
 // ---------------------------------------------------------------------------
 
 export function useLineCard(options: UseLineCardOptions) {
-  const { lines, family, modelName, isEditing, isLocked, onLinesChange, serializedItemIds, onSerials } = options;
+  const { lines, family, modelName, isEditing, isLocked, onLinesChange, serializedItemIds, onSerials, warehouses, onRefused } = options;
   const fmt = useFormatting();
   const isSellSide = family === 'sell';
   const isExecSide = !isSellSide;
@@ -262,6 +266,8 @@ export function useLineCard(options: UseLineCardOptions) {
         }
         return { ...updated, quantity: newQuantity };
       }
+      case "warehouse":
+        return { ...updated, warehouse: Number(value) || null };
       case "unit_cost": {
         return { ...updated, cost: { ...updated.cost, unit: Number(value) } };
       }
@@ -326,6 +332,12 @@ export function useLineCard(options: UseLineCardOptions) {
       return;
     }
 
+    // Received goods are on a shelf: moving them is a stock move, not a change of this line.
+    if (field === 'warehouse' && target?.inventory_layer) {
+      onRefused?.("This line's goods are already in its warehouse. To receive them somewhere else, set received to 0 and add a new line there.");
+      return;
+    }
+
     // Zero-quantity check — ask user to remove or keep the line
     if (field === 'qty' && Number(value) === 0) {
       const line = lines.find((l: any, i: number) => lineKey(l, i) === recordId);
@@ -346,7 +358,7 @@ export function useLineCard(options: UseLineCardOptions) {
       return applyFieldUpdate(l, field, value);
     });
     onLinesChange(newLines);
-  }, [canEdit, onLinesChange, lines, applyFieldUpdate, countsSerials, onSerials]);
+  }, [canEdit, onLinesChange, lines, applyFieldUpdate, countsSerials, onSerials, onRefused]);
 
   // ── Selection ────────────────────────────────────────────────────
   const selectedLineRecord = useMemo(() => {
@@ -481,13 +493,17 @@ export function useLineCard(options: UseLineCardOptions) {
       // layer carries (unit + shares ÷ quantity).
       cols.push({ name: 'landed', field: 'landed', width: '90px', sortable: true });
       cols.push({ name: 'landed_unit', field: 'landed_unit', width: '100px', sortable: true });
-      cols.push({ name: 'warehouse', field: 'warehouse', width: '100px', sortable: true });
+      cols.push({
+        name: 'warehouse', field: 'warehouse', width: '100px', sortable: true,
+        // The warehouse's code; its id while the list loads or when it is no longer active.
+        cell: (row: any) => warehouses?.find((w) => w.id === row.warehouse)?.code ?? String(row.warehouse || (canEdit && !row._removed ? 'pick one' : '')),
+      });
       cols.push({ name: 'lot', field: 'lot', width: '80px', sortable: true });
       cols.push({ name: 'serial', field: 'serial_batch', width: '100px', sortable: true });
     }
 
     return cols;
-  }, [isSellSide, isExecSide, isReceipt, isInvoice, isOrder, showCommission, onSerials, countsSerials, canEdit, currency, fmt]);
+  }, [isSellSide, isExecSide, isReceipt, isInvoice, isOrder, showCommission, onSerials, countsSerials, canEdit, currency, fmt, warehouses]);
 
   const colWidths = useMemo(() => {
     const w: Record<string, number> = {};
@@ -516,14 +532,14 @@ export function useLineCard(options: UseLineCardOptions) {
     item_code: { type: 'readonly' },
     description: { type: 'readonly' },
     uom: { type: 'readonly' },
-    warehouse: { type: 'readonly' },
+    warehouse: { type: 'select', options: (warehouses ?? []).map((w) => ({ value: String(w.id), label: `${w.code} ${w.name}` })) },
     lot: { type: 'readonly' },
     serial_batch: { type: 'readonly' },
     tax_rate: { type: 'number', precision: 4, bulkEditable: true },
     comm_rate: { type: 'number', precision: 2, bulkEditable: true },
     comm_eff_rate: { type: 'number', precision: 2, calculated: true },
     comm_total: { type: 'currency', precision: currency.total_precision, calculated: true },
-  }), [currency]);
+  }), [currency, warehouses]);
 
   // ── Discount ─────────────────────────────────────────────────────
   const applyDiscount = useCallback(() => {

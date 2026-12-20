@@ -19,6 +19,7 @@ deleted, its work moves into the save and the document hooks):
   2026-10-07) — to change the item, delete the line and add one;
 - a line sent with its ``version`` is refused 412 when another save changed it first;
 - a JSON field on an update merges into what the line holds;
+- a new receipt line of a stocked item names the warehouse its goods land in (Bill, 2026-12-20);
 - a new line with no number takes the header's next ``line_increment``;
 - a line marked ``_dirty: false`` is left as it is; ``_delete: true`` deletes it;
 - ``totals`` are the engine's, never the caller's;
@@ -274,6 +275,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
     if not isinstance(lines_data, list):
         raise Refused(400, 'lines_not_a_list', '"lines" must be a list of lines.', model_key)
 
+    from apps.transactions.services.line_door import require_warehouse
     line_model_name, fk_field_name = LINE_MODEL_MAP[norm_model]
     line_key = f'{norm_model}_line'
     LineModel = get_model(line_model_name.lower())
@@ -356,6 +358,8 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 line_obj.line_number = next_number
                 next_number += 10
             _settle_new_line_item(line_obj, model_key)
+            if norm_model == 'receipt':
+                require_warehouse(line_obj)
             _serial_note(line_obj, line_key, None, notes)
             line_obj.save()
             new_line_ids.append(line_obj.pk)

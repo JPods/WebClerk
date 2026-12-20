@@ -59,6 +59,22 @@ def _is_tracked(item_id: Optional[int]) -> bool:
     return item is not None and not item.is_not_tracked
 
 
+def no_warehouse_message(line) -> str:
+    item = line.item if isinstance(line.item, dict) else {}
+    return (f"Line {line.line_number or line.pk} ({item.get('ida_item') or item.get('description') or 'no item'}) "
+            f"has no warehouse. Pick the one its goods land in, then save.")
+
+
+def require_warehouse(line) -> None:
+    """A line added to a receipt says where its goods land before it is saved (Bill, 2026-12-20,
+    Q413). The screen offers the warehouse of the receipt's other lines when they name one; here
+    none is guessed. An item that holds no stock lands nowhere."""
+    from apps.core.services.door import Refused
+    from apps.transactions.models.base_line_model import line_item_id
+    if not line.warehouse_id and _is_tracked(line_item_id(line)):
+        raise Refused(400, 'line_warehouse_required', no_warehouse_message(line))
+
+
 def footprint(item_id: Optional[int], quantity: Dict[str, Any], header, line=None) -> Footprint:
     """What a line with these values holds of this item. Values, not the line object, so the
     same function reads the loaded snapshot and the instance being saved."""

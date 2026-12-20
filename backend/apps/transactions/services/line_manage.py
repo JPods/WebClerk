@@ -165,8 +165,8 @@ def _receipt_layer(line, receipt, *, create: bool) -> dict:
         return {'layer_id': layer_id}
     warehouse_id = getattr(line, 'warehouse_id', None)
     if not warehouse_id:
-        raise ValidationError({'warehouse': f'receipt line {line.pk} has no warehouse — '
-                                            'received goods must land in a layer'})
+        from apps.transactions.services.line_door import no_warehouse_message
+        raise ValidationError({'warehouse': no_warehouse_message(line)})
     cost = line.cost if isinstance(line.cost, dict) else {}
     return {
         'line_id': line.pk,

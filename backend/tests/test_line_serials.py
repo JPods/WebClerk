@@ -34,11 +34,11 @@ def world():
     return customer, vendor, item, units
 
 
-def _document(client, model, body, item, qty=0):
+def _document(client, model, body, item, qty=0, **line):
     made = client.post(f'/wcapi/{model}/', {}, format='json').json()['data']
     saved = client.put(f'/wcapi/{model}/{made["id"]}/', {
         **body, 'version': made['record']['version'],
-        'lines': [{'item': {'item_id': item.pk}, 'quantity': {'active': qty}}]}, format='json')
+        'lines': [{'item': {'item_id': item.pk}, 'quantity': {'active': qty}, **line}]}, format='json')
     assert saved.status_code == 200, saved.content
     return made['id'], saved
 
@@ -108,14 +108,16 @@ def test_serial_numbers_typed_on_a_receipt_line_become_units_in_stock(world):
     _customer, vendor, item, _units = world
     from apps.products.models.serial import Serial
     client = _client()
-    receipt_id, _ = _document(client, 'receipt', {'vendor_id': vendor.pk}, item)
+    from apps.products.models import Warehouse
+    here = Warehouse.objects.get(code='WH1')
+    receipt_id, _ = _document(client, 'receipt', {'vendor_id': vendor.pk}, item, warehouse=here.pk)
     line = _line('receipt', receipt_id)
+    type(line).objects.filter(pk=line.pk).update(warehouse_id=None)      # one saved before it was asked for
     # With no warehouse the line has nowhere to land stock: refused in words, nothing kept.
     r = client.post(f'/wcapi/receipt_line/{line.pk}/serials/', {'serial_idas': ['R-1']}, format='json')
     assert r.status_code == 409 and 'line_not_ready' in str(r.content), r.content
     assert not Serial.objects.filter(serial_ida='R-1').exists()
-    from apps.products.models import Warehouse
-    type(line).objects.filter(pk=line.pk).update(warehouse_id=Warehouse.objects.get(code='WH1').pk)
+    type(line).objects.filter(pk=line.pk).update(warehouse_id=here.pk)
     r = client.post(f'/wcapi/receipt_line/{line.pk}/serials/', {'serial_idas': ['R-1', 'R-2']}, format='json')
     assert r.status_code == 200, r.content
     line.refresh_from_db()

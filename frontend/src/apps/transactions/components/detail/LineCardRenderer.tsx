@@ -17,12 +17,12 @@ import LandedCostPanel, { withLanded, type LandedComponent } from '../panels/Lan
 import { TransactionItemSearch, resolveItemCode, resolveItemDescription, resolveQtyAvailable } from '../TransactionItemSearch';
 import { priceLines } from '../../services/linePricing';
 import type { ItemSearchResult } from '../TransactionItemSearch';
-import { newLine } from '../../utils/lineHelpers';
+import { newLine, otherLinesWarehouse } from '../../utils/lineHelpers';
 import type { LineCardSection } from '@/hooks/useDetailLayout';
 import type { TransactionLine } from '../../types/transactionTypes';
 import { formatCurrency } from '@/utils/stringUtils';
 import { useFormatting } from '@/context/FormattingContext';
-import { refusedFrom } from '@/api/wcapi';
+import { getRecords, refusedFrom } from '@/api/wcapi';
 import LineSerialsDialog, { isSerialDocument, itemIsSerialized, serialsNotYet, type LineSerialsResult } from './LineSerialsDialog';
 
 // ---------------------------------------------------------------------------
@@ -98,6 +98,15 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
       });
     }
   }, [lineItemIds, noteSerialized, dispatch]);
+  // Where a receipt's goods can land: the active warehouses, read once.
+  const [warehouses, setWarehouses] = useState<{ id: number; code: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!isReceipt) return;
+    getRecords('warehouse', { is_active: true, limit: 200 })
+      .then((res: any) => setWarehouses(res?.results ?? []))
+      .catch((err) => dispatch(showToast({ message: `Could not read the warehouses: ${refusedFrom(err).message}`, type: 'error' })));
+  }, [isReceipt, dispatch]);
+  const sayRefused = useCallback((message: string) => { dispatch(showToast({ message, type: 'info', duration: 8000 })); }, [dispatch]);
   const openSerials = useCallback((line: any) => {
     if (!serialDoc) return;
     const notYet = serialsNotYet(modelName, line?.id, hasChanges === true);
@@ -210,6 +219,10 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
       dispatch(showToast({ message: `${itemCode}: ship on ${shipOnDate} to meet the need date`, type: 'info' }));
     }
 
+    const warehouseId = isReceipt ? otherLinesWarehouse(lines) : null;
+    if (isReceipt && !warehouseId) {
+      dispatch(showToast({ message: `${itemCode}: pick the warehouse it lands in, then save`, type: 'info', duration: 8000 }));
+    }
     const lineComment = (item as any).li_comment || (item as any).liComment || '';
     onLinesChange([...lines, newLine({
       sellSide: isSellSide,
@@ -227,8 +240,9 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
       unitCost,
       priceLevel,
       comment: lineComment,
+      warehouseId,
     })]);
-  }, [lines, data?.price_level, pricingContext, isSellSide, onLinesChange, dispatch, serialDoc, noteSerialized]);
+  }, [isReceipt, lines, data?.price_level, pricingContext, isSellSide, onLinesChange, dispatch, serialDoc, noteSerialized]);
 
   const lc = useLineCard({
     lines,
@@ -240,6 +254,8 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     onLinesChange,
     serializedItemIds,
     onSerials: serialDoc ? openSerials : undefined,
+    warehouses,
+    onRefused: sayRefused,
     onOpenItem: (itemId, itemCode) => {
       const path = `/item?id=${itemId}`;
       windowManager.ensureWindow(path, `Item ${itemCode || itemId}`, { maximized: false });

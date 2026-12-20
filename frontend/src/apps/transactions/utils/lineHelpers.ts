@@ -46,13 +46,29 @@ export interface NewLineOptions {
   priceLevel: string;
   /** The item's standing line comment. */
   comment?: string;
+  /** A receipt line: where its goods land (otherLinesWarehouse), or null for the person to pick. */
+  warehouseId?: number | null;
+}
+
+/** The warehouse a line names: the server sends its id as `warehouse`, and a save may name it
+ *  `warehouse_id` (the maker of a receipt's lines from a purchase does). */
+export function lineWarehouseId(line: any): number | null {
+  return Number(line?.warehouse ?? line?.warehouse_id) || null;
+}
+
+/** The warehouse a line added by hand to a receipt starts with: its other lines', when they name one.
+ *  None, or more than one: the person picks (Bill, 2026-12-20, Q413); the save refuses a line
+ *  without one. A removed line does not count. */
+export function otherLinesWarehouse(lines: TransactionLine[]): number | null {
+  const named = new Set((lines as any[]).filter((l) => !l?._removed).map(lineWarehouseId).filter(Boolean));
+  return named.size === 1 ? ([...named][0] as number) : null;
 }
 
 /**
  * A line added on screen, unsaved. It holds only fields its document's lines have: a field they
  * lack is refused, and the whole save with it (2026-12-19).
  */
-export function newLine({ sellSide, lines, item, quantity, unitPrice, unitCost, priceLevel, comment }: NewLineOptions): any {
+export function newLine({ sellSide, lines, item, quantity, unitPrice, unitCost, priceLevel, comment, warehouseId }: NewLineOptions): any {
   return {
     id: -Date.now(),
     line_number: getNextLineNumber(lines),
@@ -63,6 +79,7 @@ export function newLine({ sellSide, lines, item, quantity, unitPrice, unitCost, 
     quantity: { active: quantity, remaining: quantity, staged: quantity },
     ...(sellSide ? { price: { unit: unitPrice, discount_percent: 0 } } : {}),
     cost: { unit: unitCost },
+    ...(warehouseId ? { warehouse: warehouseId } : {}),
     // comments.<channel> is a list of messages.
     ...(comment ? { comments: { process: [{ mgs: comment }] } } : {}),
     _dirty: true,
