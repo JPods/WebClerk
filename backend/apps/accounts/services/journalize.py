@@ -674,6 +674,23 @@ def cash_out_accounts(cash) -> tuple:
     return (*debit, (vendor_id and _get_org_gl_override(vendor_id, 'cash')) or _role('undeposited_funds'))
 
 
+def expense_postings(cash_ids=None):
+    """The standing journal rows (not reversed) by which cash paid out debited an expense: any account
+    but the two a payment of a payable debits (cash_out_accounts). The journal is what was posted;
+    marking the cash afterwards changes nothing there."""
+    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
+    Cash = dj_apps.get_model('transactions', 'Cash')
+    from apps.accounts.services.chart import role_account
+    payable = [role_account(role, required=False) for role in ('accounts_payable', 'small_stings_payable')]
+    paid_out = Cash.objects.filter(amount__lt=0)
+    if cash_ids is not None:
+        paid_out = paid_out.filter(pk__in=cash_ids)
+    reversals = GlJournal.objects.filter(source_model='cash_reversal', reversal_of__isnull=False)
+    return (GlJournal.objects.filter(source_model='cash', debit__gt=0, source_id__in=paid_out.values('pk'))
+            .exclude(account__in=[a for a in payable if a])
+            .exclude(pk__in=reversals.values('reversal_of')))
+
+
 def _record_exchange_loss(cash, fx: Optional[dict]) -> None:
     """The Erosion of an exchange loss; one per payment, replaced when it is posted again."""
     Erosion = dj_apps.get_model('accounts', 'Erosion')

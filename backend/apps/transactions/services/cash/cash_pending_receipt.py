@@ -96,6 +96,15 @@ def _check_receipt_application(cash, receipt, amount: Decimal) -> None:
     """
     from apps.transactions.services.cash.cash_pending import _check_application
 
+    # Posted as an expense, its cost is in the books; the bill's own entry would bring it again
+    # (Bill, 2026-12-20, Q420). Taking an application back (a negative amount) is not refused.
+    from apps.accounts.services.journalize import expense_postings
+    if amount > 0 and expense_postings([cash.pk]).exists():
+        raise ValueError(
+            f"it is already posted as an expense, so paying {receipt.ida or receipt.pk} with it would count "
+            f"the cost twice. Ask an admin to unjournalize it, mark it as a prepayment (category), then "
+            f"apply it.")
+
     # The cash's spend, both sides, is counted inside the one check (B-5).
     # The payee is the vendor, else the receipt's contact: a Small-Sting is owed to the person
     # who filed it (Bill, 2026-10-22), and a payment to someone else does not pay it.
