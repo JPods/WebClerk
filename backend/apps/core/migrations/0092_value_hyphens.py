@@ -494,7 +494,7 @@ class Migration(migrations.Migration):
         ('products', '0030_serial_site_geo_access_leaves'),
         ('support', '0001_campaign'),
         ('sync', '0011_connection_role_support'),
-        ('transactions', '0065_time_entry_item'),
+        ('transactions', '0067_time_tracking_values'),
     ]
     operations = [
         migrations.AlterField('action', 'action_type', models.CharField(

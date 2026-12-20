@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('transactions', '0065_time_entry_item'),
+        ('transactions', '0067_time_tracking_values'),
     ]
 
     operations = [
