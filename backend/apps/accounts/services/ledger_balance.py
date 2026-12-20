@@ -409,8 +409,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         cust.sales.mtd, cust.sales.ytd, cust.sales.lifetime = p['mtd']['amount'], p['ytd']['amount'], p['lifetime']['amount']
         cust.margin.mtd, cust.margin.ytd = p['mtd']['margin'], p['ytd']['margin']
         cust.margin.pct = round(p['ytd']['margin'] / p['ytd']['amount'] * 100, 2) if p['ytd']['amount'] else 0.0
-        last = org.metrics['rhythm'].get('last_sale_dt')
-        cust.sales.dt_last_sale = last
         # Sales and margin by period, from the invoices (never typed, never imported only).
         Invoice = dj_apps.get_model('transactions', 'Invoice')
         periods, last = compute_period_totals(
@@ -421,8 +419,9 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         fin.customer.sales.lifetime = float(periods['amount']['lifetime'])
         ytd_sales = periods['amount']['ytd']
         fin.customer.margin.pct = float((periods['margin']['ytd'] / ytd_sales * 100).quantize(Decimal('0.01'))) if ytd_sales else 0.0
-        if last:
-            fin.customer.sales.dt_last_sale, fin.customer.sales.last_sale_amount = last[0], float(last[1])
+        # No invoice left: no last sale. A deleted invoice's figures do not stay behind.
+        fin.customer.sales.dt_last_sale, fin.customer.sales.last_sale_amount = (
+            (last[0], float(last[1])) if last else (None, 0.0))
     elif org_type == 'vendor':
         fin.summary = compute_vendor_summary(org_id)
         fin.common.net_balance = -fin.summary.net          # we owe: negative to us
@@ -432,8 +431,8 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
             keys=('amount',))
         for p in ('mtd', 'ytd', 'last_year', 'lifetime'):
             setattr(fin.vendor.purchases, p, float(periods['amount'][p]))
-        if last:
-            fin.vendor.purchases.dt_last_purchase, fin.vendor.purchases.last_purchase_amount = last[0], float(last[1])
+        fin.vendor.purchases.dt_last_purchase, fin.vendor.purchases.last_purchase_amount = (
+            (last[0], float(last[1])) if last else (None, 0.0))
 
     financial = fin.model_dump()
 
