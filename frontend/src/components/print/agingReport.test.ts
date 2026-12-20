@@ -52,14 +52,14 @@ describe('the Aging Report shows unapplied payments (Bill, 2026-12-20)', () => {
 
   it('a payment received and one paid out that cancel are flagged and listed', async () => {
     const [acme] = reply.data.customers;
-    const pay = acme.lines.find((l) => l.type === 'Pay')!;
+    const pay = acme.lines.find((l) => l.credits)!;
     const even = { ...acme, id: 20, company: 'Evens', aging: { ...acme.aging, credits: 0 },
-      lines: [pay, { ...pay, number: '1008-cash', original: 5, balance: 5, credits: 5 }] };
+      lines: [pay, { ...pay, type: 'Paid to customer', number: '1008-cash', original: 5, balance: 5, credits: 5 }] };
     get.mockResolvedValue({ data: { data: { ...reply.data, customers: [even] } } });
     const doc = await page({ whole: true });
     expect(rowOf(doc, 'Evens')!.querySelector('.up-flag')?.textContent).toBe('$0.00');
     expect([...doc.querySelectorAll('.up-detail-row')].map((r) => r.textContent)).toEqual([
-      expect.stringContaining('Unapplied -$5.00'), expect.stringContaining('Unapplied $5.00')]);
+      expect.stringContaining('Unapplied -$5.00'), expect.stringMatching(/Paid to customer.*Unapplied \$5\.00/)]);
   });
 
   it('for picked customers prints those and no others', async () => {

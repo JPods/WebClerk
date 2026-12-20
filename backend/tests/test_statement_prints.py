@@ -33,6 +33,10 @@ def _release():
     return importlib.import_module('apps.core.migrations.0096_past_due_notices_print')
 
 
+def _direction():
+    return importlib.import_module('apps.core.migrations.0098_statement_says_which_way_a_payment_went')
+
+
 def _late(invoice, days):
     due = datetime.datetime.combine(datetime.date.today() - datetime.timedelta(days=days),
                                     datetime.time(12), tzinfo=datetime.timezone.utc)
@@ -65,9 +69,9 @@ def test_the_statement_names_each_open_invoice_and_unapplied_payment(owing):
     statement = customer_statement(buyer.pk)['statement']
     lines = {line['number']: line for line in statement['lines']}
     assert set(lines) == {late.ida, part.ida, loose.ida}, 'a paid invoice owes nothing'
-    assert (lines[late.ida]['type'], lines[late.ida]['original'], lines[late.ida]['balance']) == ('Inv', 40.0, 40.0)
+    assert (lines[late.ida]['type'], lines[late.ida]['original'], lines[late.ida]['balance']) == ('Invoice', 40.0, 40.0)
     assert (lines[part.ida]['original'], lines[part.ida]['balance']) == (100.0, 75.0)
-    assert (lines[loose.ida]['type'], lines[loose.ida]['balance']) == ('Pay', -5.0)
+    assert (lines[loose.ida]['type'], lines[loose.ida]['balance']) == ('Payment received', -5.0)
     assert lines[late.ida]['date'] == late.dt_created and lines[late.ida]['due'] == due
     assert statement['days_past_due'] == 75
 
@@ -240,7 +244,7 @@ OLD_FORM = {'form': {'sections': [
 def test_a_stored_statement_is_corrected_and_keeps_its_own_closing_line():
     fix = _change()
     held = fix.restate(OLD_FORM)
-    new = _release().released(held)
+    new = _direction().says_which_way(_release().released(held))
     shipped = {s['type']: s for s in REPORT_LAYOUTS[409]['sections']}
     sections = {s['type']: s for s in new['form']['sections']}
     assert sections['data_table'] == shipped['data_table'] and sections['totals'] == shipped['totals']
@@ -277,6 +281,45 @@ def test_a_customer_holding_only_unapplied_cash_is_not_past_due():
     Cash.objects.create(amount=Decimal('20.00'), customer_id=buyer.pk)
     statement = customer_statement(buyer.pk)['statement']
     assert (statement['balance_due'], statement['days_past_due']) == (-20.0, 0)
+
+
+def _paid_both_ways(received, paid_out):
+    buyer = _customer('Both Ways')
+    _late(_invoice(buyer, 100.00), 40)
+    for amount in (received, f'-{paid_out}'):
+        Cash.objects.create(amount=Decimal(amount), customer_id=buyer.pk)
+    return customer_statement(buyer.pk)['statement']
+
+
+@pytest.mark.parametrize('received,paid_out,unapplied,due', [
+    ('30.00', '20.00', -10.0, 90.0), ('20.00', '30.00', 10.0, 110.0), ('30.00', '30.00', 0.0, 100.0)])
+def test_money_paid_to_the_customer_counts_against_what_they_paid_us(received, paid_out, unapplied, due):
+    statement = _paid_both_ways(received, paid_out)
+    assert (statement['credits'], statement['balance_due'], statement['days_past_due']) == (unapplied, due, 40)
+    assert {line['type']: line['balance'] for line in statement['lines']} == {
+        'Invoice': 100.0, 'Payment received': -float(received), 'Paid to customer': float(paid_out)}
+
+
+def test_payments_that_cancel_are_listed_though_nothing_is_owed():
+    buyer = _customer('Cancels')
+    for amount in ('30.00', '-30.00'):
+        Cash.objects.create(amount=Decimal(amount), customer_id=buyer.pk)
+    statement = customer_statement(buyer.pk)['statement']
+    assert (len(statement['lines']), statement['credits'], statement['balance_due']) == (2, 0.0, 0.0)
+
+
+def test_money_paid_to_a_customer_is_owed_but_never_late():
+    buyer = _customer('Refunded')
+    Cash.objects.create(amount=Decimal('-30.00'), customer_id=buyer.pk)
+    statement = customer_statement(buyer.pk)['statement']
+    assert (statement['balance_due'], statement['days_past_due']) == (30.0, 0)
+
+
+def test_a_statement_keeps_the_label_and_widths_a_company_gave_it():
+    own = _change().restate(OLD_FORM)
+    columns, rows = own['form']['sections'][1]['columns'], own['form']['sections'][2]['rows']
+    columns[0]['width'], rows[5]['label'] = '30%', 'Your credit'
+    assert _direction().says_which_way(own) == own
 
 
 def test_the_change_releases_the_notices_and_keeps_a_companys_own_words():
@@ -333,7 +376,7 @@ def test_the_bundles_ship_what_the_change_makes(bundle):
     for config in _configs(json.loads(text)):
         if (config.get('statement') or {}).get('comments'):
             assert config['statement']['comments'] == STATEMENT_COMMENTS
-            assert _change().restate(config) == config == _release().released(config)
+            assert _change().restate(config) == config == _release().released(config) == _direction().says_which_way(config)
 
 
 def test_no_screen_names_a_ship_to_in_config():

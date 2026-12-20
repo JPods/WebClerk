@@ -111420,27 +111420,27 @@
                   "field": "type",
                   "label": "Type",
                   "align": "left",
-                  "width": "8%"
+                  "width": "20%"
                 },
                 {
                   "field": "number",
                   "label": "Number",
                   "align": "left",
-                  "width": "18%"
+                  "width": "14%"
                 },
                 {
                   "field": "date",
                   "label": "Date",
                   "align": "left",
                   "format": "date",
-                  "width": "14%"
+                  "width": "12%"
                 },
                 {
                   "field": "due",
                   "label": "Due",
                   "align": "left",
                   "format": "date",
-                  "width": "14%"
+                  "width": "12%"
                 },
                 {
                   "field": "original",
@@ -111486,7 +111486,7 @@
                 },
                 {
                   "field": "statement.credits",
-                  "label": "Unapplied Payments",
+                  "label": "Unapplied Payments (- is in your favor)",
                   "format": "currency"
                 },
                 {

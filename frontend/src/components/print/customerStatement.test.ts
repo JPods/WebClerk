@@ -30,8 +30,20 @@ describe('the Customer Statement prints what the customer owes (2026-12-20)', ()
     for (const text of ['1001-inv', '1002-inv', '1003-cash', '$75.00', '-$5.00']) expect(html).toContain(text);
     expect(html).toMatch(/Total Due<\/span><span>\$110\.00</);
     expect(html).toMatch(/61\+ Days<\/span><span>\$40\.00</);
-    expect(html).toMatch(/Unapplied Payments<\/span><span>-\$5\.00</);
+    expect(html).toMatch(/Unapplied Payments \(- is in your favor\)<\/span><span>-\$5\.00</);
     expect(html).toContain('<title>STATEMENT_9_Acme_Inc</title>');     // one customer's, not a list
+  });
+
+  it('says which way each payment went, and lists those that cancel to nothing', async () => {
+    const pay = reply.data.statement.lines[2];
+    const out = { ...pay, type: 'Paid to customer', number: '1004-cash', original: 5, balance: 5, credits: 5 };
+    const statement = { ...reply.data.statement, credits: 0, balance_due: 0, lines: [pay, out] };
+    const doc = new DOMParser().parseFromString(
+      generatePrintHtml({ ...customer, rows: statement.lines, statement }, {}, config.form, config), 'text/html');
+    const rows = [...doc.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rows.map((r) => [r[0], r[1], r[5]])).toEqual(
+      [['Payment received', '1003-cash', '-$5.00'], ['Paid to customer', '1004-cash', '$5.00']]);
+    expect(doc.body.textContent).toContain('Unapplied Payments (- is in your favor)$0.00');
   });
 
   it('prints the due date that is stored, in any time zone', async () => {

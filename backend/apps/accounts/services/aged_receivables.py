@@ -40,6 +40,9 @@ DOCUMENTS = ('invoice', 'cash')
 PARTS = (*GROUPS, 'credits')
 #: The line for payments that name no customer.
 NO_CUSTOMER = '(no customer)'
+#: What a payment's line is called. The customer reads these on a Statement: the sign alone does not say
+#: who paid whom (Bill, 2026-12-20).
+PAYMENT_RECEIVED, PAID_TO_CUSTOMER = 'Payment received', 'Paid to customer'
 #: A ledger row whose invoice or payment was deleted is owed on no document: the line says so.
 NO_DOCUMENT = '(no document)'
 
@@ -128,7 +131,7 @@ def aged_receivables_report(
                     },
                     'lines': [
                         {
-                            'type': 'Inv',
+                            'type': 'Invoice',           # or PAYMENT_RECEIVED, PAID_TO_CUSTOMER
                             'number': '0220-3338',      # the document's own ida
                             'date': 1295568000000,      # when it was made
                             'due': '2011-02-20',
@@ -245,9 +248,9 @@ def aged_receivables_report(
             # Determine type
             model_name = led.get('model_name', '')
             if model_name == 'cash':
-                line_type = 'Pay'
+                line_type = PAYMENT_RECEIVED if val_available < 0 else PAID_TO_CUSTOMER
             elif model_name == 'invoice':
-                line_type = 'Inv'
+                line_type = 'Invoice'
             else:
                 line_type = model_name[:3].capitalize() if model_name else '?'
 

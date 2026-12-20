@@ -568,7 +568,7 @@ export async function withAging(data: any, layout: PrintLayout): Promise<any> {
   const { customers, as_of_date } = res.data.data;
   const picked = new Set((data?.rows ?? [data]).map((r: any) => Number(r?.id)));
   const rows = customers.filter((c: any) => data?.whole || (c.id !== null && picked.has(c.id)))
-    .map((c: any) => ({ ...c, payments: c.lines.filter((l: any) => l.type === 'Pay') }));
+    .map((c: any) => ({ ...c, payments: c.lines.filter((l: any) => l.credits !== 0) }));
   return { rows, as_of_date };
 }
 

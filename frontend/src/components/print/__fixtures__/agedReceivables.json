@@ -35,7 +35,7 @@
         "days_past_due": 75,
         "lines": [
           {
-            "type": "Inv",
+            "type": "Invoice",
             "number": "1001-inv",
             "date": 1786742331908,
             "due": "2026-10-05",
@@ -51,7 +51,7 @@
             "finance": 0.0
           },
           {
-            "type": "Inv",
+            "type": "Invoice",
             "number": "1002-inv",
             "date": 1786742331908,
             "due": "2027-02-20",
@@ -67,7 +67,7 @@
             "finance": 0.0
           },
           {
-            "type": "Inv",
+            "type": "Invoice",
             "number": "1005-inv",
             "date": 1786742331908,
             "due": "2026-12-29",
@@ -83,7 +83,7 @@
             "finance": 0.0
           },
           {
-            "type": "Pay",
+            "type": "Payment received",
             "number": "1003-cash",
             "date": 1786742331908,
             "due": "",
@@ -126,7 +126,7 @@
         "days_past_due": 0,
         "lines": [
           {
-            "type": "Pay",
+            "type": "Payment received",
             "number": "1004-cash",
             "date": 1786742331908,
             "due": "",
@@ -169,7 +169,7 @@
         "days_past_due": 9,
         "lines": [
           {
-            "type": "Inv",
+            "type": "Invoice",
             "number": "1006-inv",
             "date": 1786742331908,
             "due": "2026-12-10",
@@ -212,7 +212,7 @@
         "days_past_due": 0,
         "lines": [
           {
-            "type": "Pay",
+            "type": "Payment received",
             "number": "1007-cash",
             "date": 1786742331908,
             "due": "",
