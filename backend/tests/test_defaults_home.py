@@ -5,7 +5,7 @@ migration start with, migrate_definition the transform the migration and the bun
 import pytest
 from django.core.exceptions import ValidationError
 
-from apps.core.consoles import console_settings
+from apps.core.consoles import EXERCISES, console_settings
 from apps.core.services import definition, select_lists
 from apps.core.services.defaults import (FORMATTING_KEYS, SHIPPED_FIELDS, SHIPPED_FORMATTING, checked_defaults,
                                          defaults_schema, model_defaults, model_formatting, shipped_defaults)
@@ -104,7 +104,9 @@ def test_the_defaults_console_lists_the_models_and_the_shared_fields():
     assert console['config']['kind'] == 'defaults'
     assert set(SHIPPED_FIELDS) <= set(console['config']['models'])
     assert console['config']['shared'] == ['terms', 'price_level', 'dt_needed_days', 'priority', 'source_name']
-    assert all(c['config'].get('kind') == 'sim' for c in console_settings() if c['ida'] != 'defaults')
+    exercises = {e['id'] for e in EXERCISES}
+    assert {c['ida']: c['config'].get('kind') for c in console_settings() if c['ida'] != 'defaults'} == {
+        c['ida']: 'exercise' if c['ida'] in exercises else 'sim' for c in console_settings() if c['ida'] != 'defaults'}
 
 
 def test_formatting_is_the_companys_unless_the_model_overrides(chart_of_accounts):
