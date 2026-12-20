@@ -55,10 +55,7 @@ GlJournal
 | `journalize_workorder(id)` | A workorder's unposted events: parts used, goods built, scrap, labor, or what a count found |
 | `journalize_adjustment(item_id, qty, cost, reason)` | Inventory ↔ COGS (positive = found, negative = lost/scrapped) |
 | Journalize reports (`journalize_report.unposted` / `post_selected`) | One report per posting model lists its unposted records, ready (with the entry) or waiting (with the reason); the person ticks and posts, each row through the door command `journalize`. Never automatic (Bill, 2026-11-07) |
-| `account_summary_by_period(year, month)` | $ by account code — the screen users retype |
-| `export_journals(year, month, format)` | CSV / JSON / Tab / QuickBooks IIF |
 | `tax_summary_by_period(year, month, months)` | Tax collected by jurisdiction for filing |
-| `mark_period_reconciled(year, month)` | User confirms GL export matches accounting package |
 | `reverse_gl_entries(instance)` | Void — creates contra entries (debit↔credit swap) |
 
 ---
@@ -162,7 +159,33 @@ What a close does. All of it stands or none of it: a step that fails is an error
 an application needs) is dated at the first moment after the last close. `period_close.open_date` decides, and
 `GlJournal.save` asks it for every new row. The record's `comments.process` says which day and why.
 
-"Send period to accounting" still exports a calendar month in UTC (`gl_journal_bundle`), not a close.
+On the screen, **Reopen** asks for a reason. The close record keeps who, when and why (`config.reopened`) and
+its status becomes `reopened`. When the period was sent to accounting or confirmed, reopening answers 409
+`confirm_reopen` until `"proceed": true`: a warning, not a barrier.
+
+## Sending a period to accounting
+
+On **Close the books**, under "Send to accounting". The period sent is a close: the stretch between two closes.
+`services/period_send.py` decides what is in it.
+
+| Step | API |
+|---|---|
+| Send the entries never sent before | `POST /wcapi/_manage/` `send_period` `{close_id, division?}` |
+| Download a send's file, as often as needed | `GET /wcapi/reports/gl-export/?send=<id>&report=GL Export — Generic CSV` |
+| Say accounting's books agree with the period | `reconcile_period` `{close_id}`; `"reconciled": false` takes it back |
+
+**An entry is sent once.** A send is a Document (`target_model` `period_send`) with who, when, the count, the
+debits and credits, and every download. Each entry it took carries `metadata.sent` `{id, dt}`.
+
+| What happens | What is sent |
+|---|---|
+| The period is sent again | Nothing: 409 `already_sent`, and the earlier send can be downloaded again with the same entries |
+| An entry comes late | It is dated in the next period and goes with that one |
+| The period is closed again | Nothing new. The new close record shows the earlier send |
+| It is reopened after it was sent, and closed | Only the entries added since, reversals included, as a further send |
+
+A confirmation is on the close record, so it is asked for again after the period is closed again.
+A file dates an entry by `dt_document`, in the company's day, whatever day it was posted.
 
 ## Refunds to a customer
 

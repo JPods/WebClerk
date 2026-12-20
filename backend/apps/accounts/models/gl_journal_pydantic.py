@@ -20,7 +20,7 @@ class GlJournalConfig(ConfigBase):
 # -- .metadata (inherits MetadataBase) --------------------------------------
 
 class GlJournalMetadata(MetadataBase):
-    pass
+    sent: Optional[dict] = None      # {id, dt}: the send that took this entry to accounting (period_send)
 
 
 # -- .prefs (inherits RecordPrefsBase) --------------------------------------

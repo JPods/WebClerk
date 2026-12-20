@@ -73,7 +73,6 @@
 .cd-section { background: var(--db-surface); border: 1px solid var(--db-border); border-radius: 6px; padding: 12px; }
 .cd-section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .cd-section-title { font-size: var(--cd-fs, 13px); font-weight: 700; color: var(--db-text); margin: 0 0 8px 0; }
-.cd-export-btns { display: flex; gap: 6px; }
 
 /* Tables */
 .cd-table { width: 100%; border-collapse: collapse; font-size: calc(var(--cd-fs, 13px) - 1px); }

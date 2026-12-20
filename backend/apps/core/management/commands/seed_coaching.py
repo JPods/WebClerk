@@ -288,10 +288,10 @@ COACHING = {
             'batch_id': 'Batch identifier. Journals posted together share a batch.',
         },
         'actions': {
-            'export': 'Go to GL Journals → Export. Select period, click Export to download bundle.json.',
+            'export': 'Go to Close the books. Close the period, choose it under Send to accounting, click Send and download. Generic JSON is bundle.json.',
             'format': 'Open tools/journal_formatter.html in your browser. Drop bundle.json, pick your accounting program.',
             'upstream': 'Multi-location: the same bundle.json can be sent to your company HQ for consolidation.',
-            'reconcile': 'After importing into your accounting program, mark the period as reconciled in WebClerk.',
+            'reconcile': 'After importing into your accounting program, mark the period as reconciled on Close the books.',
         },
         'warnings': [
             'GL posting is one-way. Once posted, you reverse — you don\'t edit.',
@@ -300,7 +300,7 @@ COACHING = {
         ],
         'code_examples': [],
         'api_reference': {
-            'export': "python manage.py shell -c \"from apps.sync.services.gl_journal_bundle import build_gl_journal_bundle; import json; print(json.dumps(build_gl_journal_bundle('2026-08'), indent=2, default=str))\"",
+            'export': 'POST /wcapi/_manage/ send_period {close_id}, then GET /wcapi/reports/gl-export/?send=<id>&report=GL Export — Generic JSON',
         },
     },
 
@@ -793,7 +793,7 @@ Same idea as Statement Sorter but in reverse:
 
 ## How to Use
 
-1. **Export**: In WebClerk, go to GL Journals → Export. Select the period. Downloads `bundle.json`.
+1. **Send**: In WebClerk, go to Close the books. Close the period, send it, and download Generic JSON (`bundle.json`). Each entry is sent once; a lost file can be downloaded again.
 2. **Format**: Open `journal_formatter.html` in your browser (standalone — no server needed).
 3. **Drop**: Drop `bundle.json` onto the page.
 4. **Pick**: Select your accounting program. It remembers your choice for next time.

@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { getUI, setUI } from '@/utils/contactUI';
+import { Link } from 'react-router-dom';
 import apiClient from '../../api/axios';
 import { getRecords } from '../../api/wcapi';
 import DataGrid from '../../components/common/DataGrid';
@@ -533,23 +534,6 @@ function AccountingTab({ data }: { data: any }) {
     window.open(`/${model}?status=planned&ordering=dt_created`, '_blank');
   };
 
-  const handleExport = async (format: string) => {
-    try {
-      const resp = await apiClient.post('/wcapi/_manage/', {
-        action: 'export_gl_journals',
-        params: { format },
-      });
-      const content = resp.data?.data?.content || resp.data?.content || '';
-      const blob = new Blob([content], { type: 'text/plain' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `gl_export.${format === 'quickbooks_iif' ? 'iif' : format}`;
-      a.click();
-    } catch (e) {
-      console.error('Export failed:', e);
-    }
-  };
-
   return (
     <div className="cd-tab-content">
       {/* AR Aging summary */}
@@ -628,12 +612,7 @@ function AccountingTab({ data }: { data: any }) {
       <div className="cd-section">
         <div className="cd-section-header">
           <h3 className="cd-section-title">$ by Account Code</h3>
-          <div className="cd-export-btns">
-            <button className="cd-btn cd-btn--small" onClick={() => handleExport('csv')}>CSV</button>
-            <button className="cd-btn cd-btn--small" onClick={() => handleExport('json')}>JSON</button>
-            <button className="cd-btn cd-btn--small" onClick={() => handleExport('tab')}>Tab</button>
-            <button className="cd-btn cd-btn--small" onClick={() => handleExport('quickbooks_iif')}>IIF</button>
-          </div>
+          <Link className="cd-btn cd-btn--small" to="/period-close">Close the books, send to accounting</Link>
         </div>
         <table className="cd-table cd-table--accounting">
           <thead>

@@ -308,20 +308,20 @@ def _stage_cash_to_gl(start_ms, end_ms) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def _stage_gl_to_period_close(year: Optional[int], month: Optional[int]) -> Dict[str, Any]:
-    """Whether the period has been reconciled via mark_period_reconciled."""
-    from apps.accounts.services.journalize import get_reconciliation_status
+    """Whether accounting's books agree with the month: it is closed to its last day, and every close
+    that covers part of it was confirmed (period_send.reconcile_period)."""
+    from apps.accounts.services.period_close import closed_through, day_span
+    from apps.accounts.services.period_send import closes_touching
 
+    reconciled, dt_reconciled, reconciled_by, period_label = None, None, '', 'all'   # no month: cannot say
     if year and month:
-        status = get_reconciliation_status(year, month)
-        reconciled = status.get('reconciled', False)
-        dt_reconciled = status.get('dt_reconciled')
-        reconciled_by = status.get('reconciled_by', '')
         period_label = f'{year}-{month:02d}'
-    else:
-        reconciled = None   # no period filter — cannot assess
-        dt_reconciled = None
-        reconciled_by = ''
-        period_label = 'all'
+        first = day_span(date(year, month, 1))[0]
+        last = day_span(date(year, month, calendar.monthrange(year, month)[1]))[1]
+        marks = [close.config.get('reconciled') for close in closes_touching(first, last)]
+        reconciled = closed_through() >= last and bool(marks) and all(marks)
+        if reconciled:
+            dt_reconciled, reconciled_by = max((mark['dt'], mark['by']) for mark in marks)
 
     return {
         'name': 'gl_to_period_close',

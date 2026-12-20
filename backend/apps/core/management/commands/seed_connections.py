@@ -840,7 +840,6 @@ CONNECTIONS = [
             ],
             'gl_journal': {
                 'auto_send': False,         # manual until verified
-                'period_format': 'YYYY-MM',
                 'exclude_draft': True,
                 'hq_does_not_load': True,   # HQ stores as Bundle, never GL tables
             },

@@ -19,3 +19,9 @@
 .pc-date { border: 1px solid var(--db-input-border); background: var(--db-input-bg); color: var(--db-text); border-radius: 4px; padding: 2px 4px; }
 .pc-list a { color: var(--db-accent); }
 .pc-list a:hover { text-decoration: underline; }
+.pc-send { margin: 12px 0; }
+.pc-send h3 { margin: 0; font-size: 13px; }
+.pc-sent { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.pc-reopen { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pc-reopen p { flex-basis: 100%; margin: 0; }
+.pc-reason { width: 320px; }

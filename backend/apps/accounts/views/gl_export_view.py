@@ -1,10 +1,10 @@
 """
 GL Export view — serves accounting program formatted downloads.
 
-Called when user selects a GL Export report from the gl_journal report menu.
+The file of one send of a closed period (accounts/services/period_send.py, _manage send_period). A send
+holds the same entries however often it is downloaded; each download is kept on it.
 
-GET /wcapi/accounts/gl-export/?report=GL+Export+—+Generic+CSV&period=2026-08
-GET /wcapi/accounts/gl-export/?report=GL+Export+—+QuickBooks+IIF&period=2026-08&division=10
+GET /wcapi/reports/gl-export/?report=GL+Export+—+Generic+CSV&send=2061
 """
 import logging
 
@@ -27,8 +27,7 @@ class GlExportView(APIView):
         from apps.accounts.services.gl_export import gl_export, REPORT_NAME_MAP
 
         report_name = request.query_params.get('report', '').strip()
-        period = request.query_params.get('period', '').strip()
-        division = request.query_params.get('division', '').strip()
+        asked_send = request.query_params.get('send', '').strip()
 
         if not report_name:
             return api_response(
@@ -38,26 +37,13 @@ class GlExportView(APIView):
                 error={'code': 'missing_report', 'available': list(REPORT_NAME_MAP.keys())},
             )
 
-        if not period:
+        from apps.accounts.services.period_send import all_sends, keep_download
+        send = all_sends().filter(pk=int(asked_send)).first() if asked_send.isdigit() else None
+        if send is None:
             return api_response(
-                success=False, status_code=400,
-                message="'period' query parameter is required (YYYY-MM)",
-                error={'code': 'missing_period'},
-            )
-
-        # Validate period format
-        try:
-            parts = period.split('-')
-            if len(parts) != 2:
-                raise ValueError
-            year, month = int(parts[0]), int(parts[1])
-            if not (2000 <= year <= 2099 and 1 <= month <= 12):
-                raise ValueError
-        except (ValueError, IndexError):
-            return api_response(
-                success=False, status_code=400,
-                message="'period' must be YYYY-MM format (e.g. 2026-08)",
-                error={'code': 'invalid_period'},
+                success=False, status_code=404 if asked_send else 400,
+                message="'send' is the id of a send of a closed period. Send the period first (Close the books).",
+                error={'code': 'unknown_send' if asked_send else 'missing_send'},
             )
 
         adapter = REPORT_NAME_MAP.get(report_name)
@@ -70,11 +56,11 @@ class GlExportView(APIView):
 
         from apps.core.services import report_use
         report = report_use.report_named(report_name, 'gl_journal')
-        asked = {'period': period, 'division': division}
+        asked = {'send': send.pk, 'period': send.config['end_date'], 'division': send.config['division']}
         try:
-            content, filename, content_type = gl_export(period, adapter, division)
+            content, filename, content_type = gl_export(send.pk, adapter)
         except Exception as e:
-            logger.exception("GL export failed: %s / %s", report_name, period)
+            logger.exception("GL export failed: %s / %s", report_name, send.pk)
             report_use.record(report, request.user, output='export', model='gl_journal', filters=asked,
                               ok=False, reason=f'export failed: {type(e).__name__}', key=report_name)
             return api_response(
@@ -83,10 +69,10 @@ class GlExportView(APIView):
                 error={'code': 'export_error'},
             )
 
-        # The record of use (services/report_use.py): who exported which period.
-        rows = content.count(b'\n' if isinstance(content, bytes) else '\n')
+        # The record of use (services/report_use.py) and the send's own list: who took which file.
+        keep_download(send.pk, adapter, getattr(request.user, 'email', '') or str(request.user.pk))
         report_use.record(report, request.user, output='export', model='gl_journal',
-                          count=max(rows - 1, 0), filters=asked, key=report_name)
+                          count=send.config['entries'], filters=asked, key=report_name)
 
         response = HttpResponse(content, content_type=content_type)
         response['Content-Disposition'] = f'attachment; filename="{filename}"'

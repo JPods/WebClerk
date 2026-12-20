@@ -13,6 +13,7 @@ import { manageAction, refusedFrom } from '@/api/wcapi';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 import { formatCurrency } from '@/utils/stringUtils';
 import { formatDt } from '@/utils/fieldFormatters';
+import SendPeriodToAccounting, { type SentClose } from './SendPeriodToAccounting';
 import './PeriodClose.css';
 
 interface CashRow { id: number; ida: string; dt_created: number; method: string; amount: number; available: number }
@@ -28,16 +29,17 @@ interface Summary {
   total_sales: number; invoice_count: number; total_purchases: number; purchase_count: number;
   total_cash_entries: number; cash_count: number; refunds: { credit_memo: Refunds; expense: Refunds };
 }
-interface Close {
-  id: number; name: string; status: string; dt_created: number; end_date: string;
+interface Close extends SentClose {
+  name: string; dt_created: number;
   closed_by: string | null; gl: Gl | null; summary: Summary | null;
+  reopened: { reason: string; by: string; dt: number } | null;
 }
 export interface PeriodStatus {
   suggested: { end_date: string; usual_end: string; length: 'week' | 'month'; today: string };
   period: { start_date: string | null; end_date: string; closes_again: number | null };
   gl: Gl; summary: Summary; unapplied_cash: { receivables: Side; payables: Side };
   not_journalized: { count: number; documents: Unposted[] };
-  warnings: string[]; closed_through: string | null; may_close: boolean; closes: Close[];
+  warnings: string[]; closed_through: string | null; reopen_warning: string; may_close: boolean; closes: Close[];
 }
 export type UnappliedRow = CashRow & { party: string };
 
@@ -79,6 +81,9 @@ const CLOSE_COLUMNS: DbColumnDef<Close>[] = [
   { key: 'status', label: 'status', render: (c) => c.status },
   { key: 'dt_created', label: 'dt_created', render: (c) => formatDt(c.dt_created, 'datetime', 'dt_created') },
   { key: 'closed_by', label: 'closed_by', render: (c) => c.closed_by ?? '' },
+  { key: 'sent', label: 'sent', align: 'right', render: (c) => c.sends.reduce((n, s) => n + s.entries, 0) || '' },
+  { key: 'reopened', label: 'reopened', render: (c) => (c.reopened
+    ? `${c.reopened.reason} (${c.reopened.by}, ${formatDt(c.reopened.dt, 'datetime', 'dt')})` : '') },
   { key: 'debits', label: 'debits', align: 'right', render: (c) => money(c.gl?.total_debits) },
   { key: 'sales', label: 'sales', align: 'right', render: (c) => money(c.summary?.total_sales) },
   { key: 'refund', label: 'refunds, credit memo', align: 'right', render: (c) => refunds(c.summary?.refunds?.credit_memo) },
@@ -92,6 +97,7 @@ const PeriodClose: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const [reason, setReason] = useState<string | null>(null);      // null: nobody is reopening
   const asked = useRef(0);
 
   /** Read the status for a day ('' = the server's suggestion). Only the latest answer is shown. */
@@ -129,6 +135,23 @@ const PeriodClose: React.FC = () => {
     } finally { setBusy(false); }
   };
 
+  const reopen = async () => {
+    if (!status || !reason?.trim()) return;
+    setBusy(true); setError(''); setDone('');
+    const was = status.closed_through;
+    try {
+      // As with closing: proceed only past the warning this person was shown.
+      await manageAction('reopen_period', { reason: reason.trim(), proceed: !!status.reopen_warning });
+      setReason(null);
+      setDone(`The period through ${dayLabel(was)} is open again.`);
+      await load('');
+    } catch (e) {
+      const refused = refusedFrom(e, 'The period was not reopened.');
+      await load('');
+      setError(refused.code === 'confirm_reopen' ? 'Something changed since you opened this. Read the note, then reopen.' : refused.message);
+    } finally { setBusy(false); }
+  };
+
   const sides = useMemo(() => (shown ? (['receivables', 'payables'] as const)
     .map((name) => ({ name, side: shown.unapplied_cash[name], rows: unappliedRows(shown.unapplied_cash[name]) })) : []), [shown]);
   const open = (model: string, id: number) => navigate(`/${model}/${id}`);
@@ -138,6 +161,8 @@ const PeriodClose: React.FC = () => {
       <div className="pc-head">
         <h2>Close the books</h2>
         {status && <span className="pc-muted">{status.closed_through ? `Closed through ${dayLabel(status.closed_through)}` : 'Nothing is closed yet'}</span>}
+        {status?.closed_through && status.may_close && reason === null && (
+          <button className="pc-btn" disabled={busy} onClick={() => setReason('')} title="Takes back the last close only">Reopen</button>)}
         <label title="The last day of the period, in the company's time zone">Close through{' '}
           <input className="pc-date" type="date" value={endDate} max={status?.suggested.today} data-wc="period-end"
                  onChange={(e) => choose(e.target.value)} /></label>
@@ -147,6 +172,15 @@ const PeriodClose: React.FC = () => {
           {busy ? 'Closing…' : shown ? closeLabel(shown) : 'Close'}
         </button>
       </div>
+      {reason !== null && status?.closed_through && (
+        <form className="pc-note pc-note--warn pc-reopen" data-wc="reopen" onSubmit={(e) => { e.preventDefault(); reopen(); }}>
+          {status.reopen_warning && <p>{status.reopen_warning}</p>}
+          <label>Why reopen the period through {dayLabel(status.closed_through)}?{' '}
+            <input className="pc-date pc-reason" value={reason} autoFocus onChange={(e) => setReason(e.target.value)} data-wc="reopen-reason" /></label>
+          <button type="submit" className="pc-btn pc-btn--main" disabled={busy || !reason.trim()}>{status.reopen_warning ? 'Reopen anyway' : 'Reopen the period'}</button>
+          <button type="button" className="pc-btn" disabled={busy} onClick={() => setReason(null)}>Cancel</button>
+        </form>
+      )}
       {error && <p className="pc-note pc-note--bad" role="alert">{error}</p>}
       {done && <p className="pc-note pc-note--good" role="status">{done}</p>}
       {shown && (
@@ -188,6 +222,7 @@ const PeriodClose: React.FC = () => {
           </div>
         </>
       )}
+      {status && <SendPeriodToAccounting closes={status.closes} maySend={status.may_close} dayLabel={dayLabel} onChanged={() => load(endDate)} />}
       {status && (
         <div className="pc-list" data-wc="closes">
           <DbColumns<Close> storageKey="period-close:closes" sectionLabel="Earlier closes" columns={CLOSE_COLUMNS}

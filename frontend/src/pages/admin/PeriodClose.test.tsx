@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 
 const manageAction = vi.fn();
 vi.mock('@/api/wcapi', async (real) => ({ ...(await real() as object), manageAction: (...a: unknown[]) => manageAction(...a) }));
+vi.mock('@/api/axios', () => ({ default: { get: vi.fn(() => Promise.reject({ response: { status: 400,
+  data: { error: { available: ['GL Export — Generic CSV'] } } } })) } }));
 import PeriodClose, { closeLabel, dayLabel, unappliedRows, type PeriodStatus } from './PeriodClose';
 
 const side = { count: 1, total: -40, parties: [{ model: 'vendor', id: 3, name: 'Supplier', count: 1, total: -40,
@@ -18,7 +20,7 @@ const status = (more: object = {}): PeriodStatus => ({
   summary: { total_sales: 1, invoice_count: 1, total_purchases: 0, purchase_count: 0, total_cash_entries: 0, cash_count: 0,
     refunds: { credit_memo: { count: 2, amount: -35 }, expense: { count: 1, amount: -50 } } },
   unapplied_cash: { receivables: none, payables: side }, not_journalized: { count: 0, documents: [] },
-  warnings: ['Cash is not applied yet.'], closed_through: null, may_close: true, closes: [], ...more,
+  warnings: ['Cash is not applied yet.'], closed_through: null, reopen_warning: '', may_close: true, closes: [], ...more,
 });
 const show = () => render(
   <Provider store={configureStore({ reducer: () => ({ auth: {} }) })}><MemoryRouter><PeriodClose /></MemoryRouter></Provider>);
@@ -64,5 +66,29 @@ describe('PeriodClose', () => {
     manageAction.mockResolvedValue(status({ may_close: false }));
     show();
     expect((await screen.findByRole('button', { name: 'Close anyway' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('reopens the last close only with a reason, and past the warning shown', async () => {
+    manageAction.mockResolvedValue(status({ closed_through: '2026-12-06', reopen_warning: 'This period was sent to accounting.' }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+    expect(screen.getByText('This period was sent to accounting.')).toBeTruthy();
+    const go = screen.getByRole('button', { name: 'Reopen anyway' }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Why reopen/), { target: { value: ' a bill came late ' } });
+    fireEvent.click(go);
+    await waitFor(() => expect(manageAction).toHaveBeenCalledWith('reopen_period', { reason: 'a bill came late', proceed: true }));
+  });
+
+  it('offers no reopening when nothing is closed or the person may not', async () => {
+    manageAction.mockResolvedValue(status({ closed_through: '2026-12-06', may_close: false }));
+    const { unmount } = show();
+    await screen.findByRole('button', { name: 'Close anyway' });
+    expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull();
+    unmount();
+    manageAction.mockResolvedValue(status());
+    show();
+    await screen.findByRole('button', { name: 'Close anyway' });
+    expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull();
   });
 });

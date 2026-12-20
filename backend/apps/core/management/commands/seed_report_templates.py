@@ -196,18 +196,6 @@ REPORTS = [
 
     # ── Financial / Accounting ──
     {
-        'name': 'GL Summary',
-        'description': '$ by account code for a period — the retype screen',
-        'category': 'accounting',
-        'target_model': 'gl_journal',
-        'config': {
-            'data_source': 'account_summary_by_period',
-            'fields': ['period', 'rows[].account', 'rows[].account_name',
-                        'rows[].debit', 'rows[].credit', 'rows[].net',
-                        'total_debit', 'total_credit', 'balanced'],
-        },
-    },
-    {
         'name': 'Tax Report',
         'description': 'Sales tax collected by jurisdiction for filing',
         'category': 'accounting',

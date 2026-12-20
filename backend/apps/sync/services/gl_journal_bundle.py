@@ -32,7 +32,7 @@ Usage:
         send_gl_journal_bundle,
     )
 
-    bundle = build_gl_journal_bundle(period='2026-08')
+    bundle = build_gl_journal_bundle(send_id)     # a send of a closed period (accounts.services.period_send)
     # Save as bundle.json for Journal Formatter or user download
     # OR send upstream for multi-location consolidation:
     send_gl_journal_bundle(connection, bundle)
@@ -67,39 +67,28 @@ def _get_company_source() -> dict:
     return {'uuid': '', 'name': '', 'ida': ''}
 
 
-def build_gl_journal_bundle(period: str) -> dict:
-    """Build a GL journal bundle from this installation's posted journals.
+def period_label(send: dict) -> str:
+    """A send's period: 2026-11-09_2026-11-15, or start_2026-11-15 when it runs from the first entry."""
+    return f"{send['start_date'] or 'start'}_{send['end_date']}"
 
-    The bundle is the canonical format — same structure whether it's
-    downloaded for the Journal Formatter or sent upstream to HQ.
-    Every entry carries the company source UUID.
 
-    Args:
-        period: Accounting period, e.g. '2026-08'
+def build_gl_journal_bundle(send_id: int) -> dict:
+    """The GL journal bundle of one send (accounts/services/period_send.py): the entries of a closed
+    period that went to accounting together. The same send always gives the same entries.
+
+    The bundle is the canonical format — same structure whether it's downloaded for the Journal
+    Formatter or sent upstream to HQ. ``date`` on an entry is the company's day of its dt_document,
+    the day the books have it on; dt_created is only when the row was written.
 
     Returns a dict — save as bundle.json or pass to send_gl_journal_bundle().
     """
-    import datetime
     from django.apps import apps as dj_apps
 
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
-    source = _get_company_source()
+    from apps.accounts.services.period_send import SEND, entries_of
+    from apps.transactions.services.time_sheet import company_day
 
-    year, month = [int(x) for x in period.split('-')]
-    start = datetime.datetime(year, month, 1, tzinfo=datetime.timezone.utc)
-    if month == 12:
-        end = datetime.datetime(year + 1, 1, 1, tzinfo=datetime.timezone.utc)
-    else:
-        end = datetime.datetime(year, month + 1, 1, tzinfo=datetime.timezone.utc)
-
-    start_ms = int(start.timestamp() * 1000)
-    end_ms = int(end.timestamp() * 1000)
-
-    journals = GlJournal.objects.filter(
-        dt_document__gte=start_ms,
-        dt_document__lt=end_ms,
-        is_active=True,
-    ).order_by('dt_document', 'id').values(
+    send = dj_apps.get_model('docs', 'Document').objects.get(pk=send_id, target_model=SEND).config
+    journals = entries_of(send_id).values(
         'id', 'ida', 'account', 'debit', 'credit', 'type',
         'source_model', 'source_id', 'division', 'batch_id',
         'note', 'dt_created', 'dt_document', 'dt_journaled',
@@ -127,6 +116,7 @@ def build_gl_journal_bundle(period: str) -> dict:
             'division': j['division'] or '',
             'batch_id': j['batch_id'],
             'note': j['note'] or '',
+            'date': company_day(j['dt_document']).isoformat(),
             'dt_created': j['dt_created'],
             'dt_document': j['dt_document'],
             'dt_journaled': j['dt_journaled'],
@@ -134,9 +124,12 @@ def build_gl_journal_bundle(period: str) -> dict:
 
     return {
         'type': 'gl_journal',
-        'version': '1.0',
-        'source': source,
-        'period': period,
+        'version': '1.1',
+        'source': _get_company_source(),
+        'send': send_id,
+        'period': period_label(send),
+        'start_date': send['start_date'],
+        'end_date': send['end_date'],
         'dt_built': int(time.time() * 1000),
         'entries': entries,
         'totals': {

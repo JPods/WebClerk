@@ -258,11 +258,10 @@ let selectedFormat = localStorage.getItem('jf_format') || '';
 
 // ── Format converters ───────────────────────────────────────────────
 
-function periodDate(period, fmt) {
-  const [y, m] = period.split('-').map(Number);
-  if (fmt === 'us') return `${String(m).padStart(2,'0')}/01/${y}`;
-  if (fmt === 'uk') return `01/${String(m).padStart(2,'0')}/${y}`;
-  return `${y}-${String(m).padStart(2,'0')}-01`;
+// An entry's date is the day the books have it on (YYYY-MM-DD in the bundle).
+function entryDate(e, fmt) {
+  const [y, m, d] = e.date.split('-');
+  return fmt === 'uk' ? `${d}/${m}/${y}` : `${m}/${d}/${y}`;
 }
 
 function esc(s) { return String(s || '').replace(/,/g, ';').replace(/"/g, "'"); }
@@ -270,7 +269,6 @@ function escTab(s) { return String(s || '').replace(/\t/g, ' '); }
 
 const converters = {
   quickbooks_iif(b) {
-    const d = periodDate(b.period, 'us');
     const src = b.source?.name || '';
     const lines = [
       '!TRNS\tTRNSTYPE\tDATE\tACCNT\tAMOUNT\tMEMO\tNAME',
@@ -288,9 +286,9 @@ const converters = {
         const amt = (e.debit || 0) - (e.credit || 0);
         const memo = escTab(e.note);
         if (i === 0) {
-          lines.push(`TRNS\tGENERAL JOURNAL\t${d}\t${e.account}\t${amt.toFixed(2)}\t${memo}\t${src}`);
+          lines.push(`TRNS\tGENERAL JOURNAL\t${entryDate(e, 'us')}\t${e.account}\t${amt.toFixed(2)}\t${memo}\t${src}`);
         } else {
-          lines.push(`SPL\tGENERAL JOURNAL\t${d}\t${e.account}\t${amt.toFixed(2)}\t${memo}`);
+          lines.push(`SPL\tGENERAL JOURNAL\t${entryDate(e, 'us')}\t${e.account}\t${amt.toFixed(2)}\t${memo}`);
         }
       });
       lines.push('ENDTRNS');
@@ -299,7 +297,6 @@ const converters = {
   },
 
   quickbooks_csv(b) {
-    const d = periodDate(b.period, 'us');
     const src = b.source?.name || '';
     const lines = ['JournalNo,JournalDate,AccountName,Debits,Credits,Description,Name'];
     const batches = {};
@@ -311,42 +308,39 @@ const converters = {
     for (const entries of Object.values(batches)) {
       jno++;
       entries.forEach(e => {
-        lines.push(`${jno},${d},${e.account},${e.debit||''},${e.credit||''},"${esc(e.note)}",${src}`);
+        lines.push(`${jno},${entryDate(e, 'us')},${e.account},${e.debit||''},${e.credit||''},"${esc(e.note)}",${src}`);
       });
     }
     return lines.join('\n');
   },
 
   xero_csv(b) {
-    const d = periodDate(b.period, 'uk');
     const src = b.source?.name || '';
     const lines = ['*Narration,*Date,*AccountCode,*Debit,*Credit,Description,Reference'];
     b.entries.forEach(e => {
       const narration = esc(e.note || e.type || 'Journal');
       const ref = `${src}-${e.ida || e.id}`;
-      lines.push(`"${narration}",${d},${e.account},${e.debit||''},${e.credit||''},"${esc(e.note)}",${ref}`);
+      lines.push(`"${narration}",${entryDate(e, 'uk')},${e.account},${e.debit||''},${e.credit||''},"${esc(e.note)}",${ref}`);
     });
     return lines.join('\n');
   },
 
   sage_csv(b) {
-    const d = periodDate(b.period, 'us');
     const src = b.source?.name || '';
     const lines = ['Type,Account Reference,Date,Details,Net Amount,Tax Code,Tax Amount,Reference'];
     b.entries.forEach(e => {
       const net = (e.debit || 0) - (e.credit || 0);
       const ref = `${src}-${e.ida || e.id}`;
-      lines.push(`JC,${e.account},${d},"${esc(e.note)}",${net.toFixed(2)},T9,0.00,${ref}`);
+      lines.push(`JC,${e.account},${entryDate(e, 'us')},"${esc(e.note)}",${net.toFixed(2)},T9,0.00,${ref}`);
     });
     return lines.join('\n');
   },
 
   freshbooks_csv(b) {
-    const d = periodDate(b.period, 'us');
     const src = b.source?.name || '';
     const lines = ['Date,Account,Debit,Credit,Description,Source'];
     b.entries.forEach(e => {
-      lines.push(`${d},${e.account},${e.debit||''},${e.credit||''},"${esc(e.note)}",${src}`);
+      lines.push(`${entryDate(e, 'us')},${e.account},${e.debit||''},${e.credit||''},"${esc(e.note)}",${src}`);
     });
     return lines.join('\n');
   },
@@ -405,6 +399,10 @@ function loadFile(file) {
       bundle = JSON.parse(e.target.result);
       if (bundle.type !== 'gl_journal' || !bundle.entries) {
         alert('Not a valid GL journal bundle. Expected type: "gl_journal" with entries array.');
+        return;
+      }
+      if (bundle.entries.some(e => !e.date)) {
+        alert('This file was made before entries carried their date. Download the period again from WebClerk.');
         return;
       }
       showBundle();

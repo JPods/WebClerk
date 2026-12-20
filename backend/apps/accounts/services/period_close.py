@@ -411,13 +411,16 @@ def get_period_status(end_date: Optional[str] = None) -> Dict[str, Any]:
     from apps.core.services.door import acting_actor
     suggested, last = suggestion(), last_close()
     period = _period(end_date or suggested["end_date"])
-    actor = acting_actor()
+    actor, closes = acting_actor(), list(_closes().order_by("-dt_created", "-pk")[:50])
+    from apps.accounts.services.period_send import sends_of
+    sends = sends_of(closes)
     return {"suggested": suggested, "period": period, **_look(period),
-            "closed_through": last.config["end_date"] if last else None,
+            "closed_through": last.config["end_date"] if last else None, "last_close": last.pk if last else None,
+            "reopen_warning": reopen_warning(sends.get(last.pk, {}).get("sends"), last.config.get("reconciled")) if last else "",
             "may_close": actor is not None and own_role(actor.user) in ACCOUNTING_ROLES,
             "closes": [{"id": c.pk, "name": c.name, "status": c.status, "dt_created": c.dt_created,
-                        **{k: c.config.get(k) for k in ("end_date", "closed_by", "gl", "summary")}}
-                       for c in _closes().order_by("-dt_created", "-pk")[:50]]}
+                        **{k: c.config.get(k) for k in ("start_date", "end_date", "closed_by", "gl", "summary",
+                                                        "reopened", "reconciled")}, **sends[c.pk]} for c in closes]}
 
 
 @transaction.atomic
@@ -457,10 +460,24 @@ def close_period(end_date: str, closed_by: str = "", proceed: bool = False) -> D
     return {"document_id": record.pk, "documents_marked": marked, **period, **found}
 
 
+def reopen_warning(sends, reconciled) -> str:
+    """What to know before reopening a period accounting already has, '' when it has nothing."""
+    said = []
+    if sends:
+        said.append(f"This period was sent to accounting ({sum(s['entries'] for s in sends)} entries). What was sent stays "
+                    f"sent; entries added now go in a further send when the period is closed again.")
+    if reconciled:
+        said.append("It was marked as agreeing with accounting; confirm that again after the next close.")
+    return " ".join(said)
+
+
 @transaction.atomic
-def reopen_period(reason: str, reopened_by: str = "") -> Dict[str, Any]:
+def reopen_period(reason: str, reopened_by: str = "", proceed: bool = False) -> Dict[str, Any]:
     """Take back the last close: its period is open again, and the books are closed through the one
-    before. Entries already dated in the next period stay there. Reopen again to go further back."""
+    before. Entries already dated in the next period stay there. Reopen again to go further back.
+
+    A period already sent to accounting, or confirmed as agreeing with it, is a warning and no barrier: 409
+    ``confirm_reopen`` until ``proceed``. What was sent stays sent; entries added now go in a further send."""
     from apps.accounts.models.gl_journal import DOCUMENTS
     from apps.core.services.door import Refused
     if not (reason or "").strip():
@@ -470,6 +487,11 @@ def reopen_period(reason: str, reopened_by: str = "") -> Dict[str, Any]:
     if record is None:
         raise Refused(409, "nothing_closed", "No period is closed.", None)
     end_date = record.config["end_date"]
+    from apps.accounts.services.period_send import sends_of
+    sends = sends_of([record])[record.pk]["sends"]
+    if (sends or record.config.get("reconciled")) and not proceed:
+        raise Refused(409, "confirm_reopen", f"{reopen_warning(sends, record.config.get('reconciled'))} Nothing is reopened "
+                      f'yet. To reopen anyway, send "proceed": true.', {"sends": sends})
     entry = {"reason": reason.strip(), "by": reopened_by, "dt": _now_ms()}
     unmarked = 0
     for name in DOCUMENTS.values():

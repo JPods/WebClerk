@@ -198,41 +198,6 @@ ADMIN_TOOLS = [
         ),
     },
     {
-        'ida': 'admin-tool-gl-journal-export',
-        'name': 'GL Journal Export',
-        'description': 'Export GL journal entries for a period as bundle.json. '
-                       'Feed to Journal Formatter for your accounting program.',
-        'target_model': 'gl_journal',
-        'category': 'utility',
-        'output_type': 'json',
-        'role_required': 'admin',
-        'sort_order': 90,
-        'config': {
-            'command': 'gl_journal_export',
-            'default_args': [],
-            'parameters': [
-                {'name': 'period', 'type': 'text', 'label': 'Period (YYYY-MM)', 'required': True},
-            ],
-            'tools': {
-                'journal_formatter': {
-                    'label': 'Open Journal Formatter',
-                    'url': '/tools/journal_formatter.html',
-                    'description': 'Drop bundle.json here to convert to QuickBooks, Xero, Sage, etc.',
-                },
-                'statement_sorter': {
-                    'label': 'Open Statement Sorter',
-                    'url': '/sort/',
-                    'description': 'Import bank statements into WebClerk.',
-                },
-            },
-        },
-        'explanation': (
-            'Exports GL journal entries for a period as bundle.json. The same file '
-            'works for local accounting handoff (via Journal Formatter) and multi-location '
-            'upstream consolidation. Every entry carries the company source UUID.'
-        ),
-    },
-    {
         'ida': 'admin-tool-journal-formatter',
         'name': 'Journal Formatter',
         'description': 'Convert bundle.json into your accounting program format. '

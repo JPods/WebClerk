@@ -39,7 +39,9 @@ Actions:
   Closing the books (accounts/services/period_close.py):
     close_period                   — close through end_date (YYYY-MM-DD); 409 confirm_close with what to know until "proceed": true
     get_period_status              — what closing through end_date would cover (default: the suggested day), and the closes so far
-    reopen_period                  — take back the last close (reason)
+    reopen_period                  — take back the last close (reason); 409 confirm_reopen until "proceed": true when it was sent
+    send_period                    — send a closed period's GL entries never sent before (close_id); the file is GET /wcapi/reports/gl-export/?send=<id>
+    reconcile_period               — say accounting's books agree with a closed period (close_id; "reconciled": false takes it back)
   Letter / Email Template (Mail Merge):
     merge_template                 — merge a Document template with a record
     preview_merge                  — preview merge without sending
@@ -889,7 +891,9 @@ _ACTION_DISPATCH = {
     # ── Closing the books ──
     "close_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['close_period']).close_period(p['end_date'], p['_acted_by'], p.get('proceed') is True),
     "get_period_status": lambda p: __import__('apps.accounts.services.period_close', fromlist=['get_period_status']).get_period_status(p.get('end_date')),
-    "reopen_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['reopen_period']).reopen_period(p.get('reason'), p['_acted_by']),
+    "reopen_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['reopen_period']).reopen_period(p.get('reason'), p['_acted_by'], p.get('proceed') is True),
+    "send_period": lambda p: __import__('apps.accounts.services.period_send', fromlist=['send_period']).send_period(p['close_id'], p.get('division') or '', p['_acted_by']),
+    "reconcile_period": lambda p: __import__('apps.accounts.services.period_send', fromlist=['reconcile_period']).reconcile_period(p['close_id'], p.get('reconciled') is not False, p['_acted_by']),
     # ── Letter / Email Template (Mail Merge) ──
     "merge_template": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['merge_template']).merge_template(p['template_id'], p['record_model'], p['record_id']),
     "preview_merge": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['preview_merge']).preview_merge(p['template_id'], p['record_model'], p['record_id']),
@@ -1041,7 +1045,7 @@ ACCOUNTS_WRITE_ACTIONS = frozenset({
     "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
     "unapply_cash_application", "transfer_credit",
     "journalize_selected", "force_to_balance",
-    "close_period", "reopen_period",
+    "close_period", "reopen_period", "send_period", "reconcile_period",
     "approve_small_sting", "reject_small_sting",
     "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
 })
