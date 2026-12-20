@@ -123,3 +123,20 @@ def test_an_admin_removes_a_line_through_the_door():
     person = Contact.objects.create(email='admin@example.com', role='admin', attention='admin')
     save_record(Actor(user=person), {'model_name': 'order', 'id': order.pk, 'lines': [{'id': remove.pk, '_delete': True}]})
     assert not OrderLine.objects.filter(pk=remove.pk).exists()
+
+
+@pytest.mark.parametrize('through_the_door', [True, False])
+def test_a_removed_line_leaves_the_documents_list_of_lines(through_the_door):
+    """It stayed on refs.links and the form showed a blank line in its place (2026-12-19)."""
+    from tests.utils import save_document
+
+    order, keep, remove = _order_with_two_lines(_item(f'DEL-LINK-{through_the_door}'))
+    order.refresh_from_db()
+    assert sorted(e['id'] for e in order.refs['links']['order_line']) == sorted([keep.pk, remove.pk])
+    if through_the_door:
+        save_document('order', {'id': order.pk, 'status': 'open'}, [{'id': remove.pk, '_delete': True}])
+    else:
+        remove.delete()
+    order.refresh_from_db()
+    assert [e['id'] for e in order.refs['links']['order_line']] == [keep.pk]
+    order.delete()

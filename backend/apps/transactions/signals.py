@@ -139,7 +139,7 @@ def register_line_inventory_signals(
 
 
 def register_line_header_links(line_model, parent_attr: str, link_key: str):
-    """Register post_save signal that maintains ``refs.links.<link_key>`` on the parent header."""
+    """Register the signals that keep ``refs.links.<link_key>`` on the parent header: its lines, no more."""
 
     # Elements are {"id": n} (link_entry's shape — a line bucket copies only its id); a bare
     # int left by the old writer is read as its id (Fable #4, normalize_links rewrites them).
@@ -157,7 +157,7 @@ def register_line_header_links(line_model, parent_attr: str, link_key: str):
         header.save(update_fields=["refs", "dt_modified", "version"])
 
     def _link_all(header):
-        """Every line of this header, in one save, at the end of the unit."""
+        """Every line this header has, and none it had, in one save, at the end of the unit."""
         header.refresh_from_db(fields=['refs', 'version'])
         refs = _ensure_refs_dict(header.refs)
         links = refs.setdefault("links", {})
@@ -165,7 +165,7 @@ def register_line_header_links(line_model, parent_attr: str, link_key: str):
                    .order_by('id').values_list('id', flat=True))
         current = links.get(link_key) or []
         have = _ids(current)
-        merged = current + [{"id": i} for i in ids if i not in have]
+        merged = [e for e, i in zip(current, have) if i in ids] + [{"id": i} for i in ids if i not in have]
         if merged == current:
             return
         links[link_key] = merged
@@ -187,6 +187,19 @@ def register_line_header_links(line_model, parent_attr: str, link_key: str):
         if uow.defer(key, lambda: _link_all(header)):
             return
         _link(header, instance.id)
+
+    @receiver(post_delete, sender=line_model, weak=False)
+    def drop_header_link(sender, instance, origin=None, **kwargs):
+        # A removed line left on the list came back on the form as a blank one (2026-12-19).
+        header = getattr(instance, parent_attr, None)
+        # the document itself is being deleted with its lines: there is no list left to keep
+        if not header or origin == header or getattr(origin, 'model', None) is type(header):
+            return
+        from apps.core.services import unit_of_work as uow
+
+        key = ('links', header._meta.model_name, header.pk, link_key)
+        if not uow.defer(key, lambda: _link_all(header)):
+            _link_all(header)
 
 
 def register_line_totals_signals(line_model, parent_attr: str):
