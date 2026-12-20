@@ -20,8 +20,8 @@ line values), held for the whole save so every receiver reads the same one.
 The delete half is a post_delete receiver, not an override of delete(): a header's CASCADE removes
 its lines without ever calling Line.delete().
 
-"After" is what the save wrote. On a purchase line a save that names its fields and leaves out the
-quantity moves nothing (BaseLineCore.STOCK_FOLLOWS_WRITE, Q409).
+"After" is what the save wrote: a save that names its fields and leaves out the quantity and the item
+moves nothing (BaseLineCore._held_values; Bill, Q409 and Q410).
 ~/Allie/readmes/assessments/2026-09-22-one-door-line-pendings.md
 """
 from __future__ import annotations
@@ -391,8 +391,7 @@ def post_line_change(line, *, deleted: bool = False) -> None:
     is_invoice = _header_model_name(header) == 'invoice' if header is not None else False
     loaded = getattr(line, '_loaded', None) or {}
     before_active = float(loaded.get('active') or 0) if before else 0.0
-    quantity = line.quantity if isinstance(line.quantity, dict) else {}
-    after_active = 0.0 if deleted else float(quantity.get('active') or 0)
+    after_active = 0.0 if deleted else line._held_values()['active']
 
     if before_item and after_item and before_item != after_item:
         # The item changed: the old one gives back everything, the new one takes what it holds.

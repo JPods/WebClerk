@@ -9,7 +9,6 @@ class PurchaseLine(BaseExecLineModel):
     vendor_id = models.BigIntegerField(null=True, blank=True, db_index=True,
                                        help_text="The purchase's vendor (derived)")
     HEADER_PARTY_FIELDS = ('vendor_id',)
-    STOCK_FOLLOWS_WRITE = True      # on_po moves only when the line's quantity or item is written
     purchase = models.ForeignKey(
         "transactions.Purchase",
         related_name="lines",

@@ -599,11 +599,6 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
     # the query deferred one of them. Re-taken after every save and refresh.
     SNAPSHOT_FIELDS = ('item', 'item_fk_id', 'quantity', 'parent_line_id', 'version')
 
-    #: True: only what a save writes moves this line's stock (_held_values). A save that names its
-    #: fields and leaves out quantity still recomputes it in memory; posting that moved on_po for a
-    #: quantity the row never took, again at every such save (Q409, 2026-12-19). Set on purchase
-    #: lines; the other line types still post what is in memory.
-    STOCK_FOLLOWS_WRITE = False
     _saving_fields = None       # the running save's update_fields; None writes every field
 
     def _take_snapshot(self) -> None:
@@ -617,13 +612,14 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         if not all(f in loaded for f in self.SNAPSHOT_FIELDS):
             self._loaded = None      # touching a deferred field here would load it
             return
-        self._loaded = {**self._held_values(),
-                        'parent_line_id': loaded['parent_line_id'],
-                        'version': loaded['version']}
+        self._loaded = {**self._held_values(), 'version': loaded['version']}
 
     def _held_values(self) -> Dict[str, Any]:
-        """The item and quantity this line holds stock by, in plain values: as the running save
-        leaves them in the row where STOCK_FOLLOWS_WRITE, else as they are in memory."""
+        """The item, quantity and parent line this line holds stock by, in plain values, as the
+        running save leaves them in the row. Stock moves only when a save writes the line's quantity
+        or item (Bill, Q409 and Q410, 2026-12-19): a save that names its fields still recomputes
+        quantity in memory, and what it does not write stays as it was loaded. Posting the
+        recomputed figure moved on_po for a quantity the row never took, at every such save."""
         quantity = self.quantity if isinstance(self.quantity, dict) else {}
         remaining = quantity.get('remaining')
         held = {
@@ -632,13 +628,17 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
             'remaining': None if remaining is None else float(remaining),
             # A count line's book (plan §16a.2): its variance is active − staged.
             'staged': float(quantity.get('staged') or 0),
+            'parent_line_id': self.parent_line_id,
         }
-        was = getattr(self, '_loaded', None)
-        if self.STOCK_FOLLOWS_WRITE and self._saving_fields is not None and was:
-            if 'quantity' not in self._saving_fields:
-                held.update({k: was[k] for k in ('active', 'remaining', 'staged')})
-            if self._saving_fields.isdisjoint(('item', 'item_fk', 'item_fk_id')):
-                held['item_id'] = was['item_id']
+        if self._saving_fields is None:
+            return held
+        was = getattr(self, '_loaded', None) or {
+            'item_id': None, 'active': 0.0, 'remaining': None, 'staged': 0.0, 'parent_line_id': None}
+        for keys, fields in ((('active', 'remaining', 'staged'), {'quantity'}),
+                             (('item_id',), {'item', 'item_fk', 'item_fk_id'}),
+                             (('parent_line_id',), {'parent_line_id'})):
+            if self._saving_fields.isdisjoint(fields):
+                held.update({k: was[k] for k in keys})
         return held
 
     @classmethod
@@ -729,17 +729,19 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
                 contacts_before = type(self).objects.filter(pk=self.pk).values_list('refs', flat=True).first()
             line_contacts.settle(self, contacts_before)
 
-        self._snapshot_held = True   # every post_save receiver reads the same "before"
+        # Every post_save receiver reads the same "before". A receiver may save this line again (a
+        # discount line clearing its price): the inner save hands the outer one's state back.
+        outer = getattr(self, '_snapshot_held', False), self._saving_fields
         fields = kwargs.get('update_fields')
+        self._snapshot_held = True
         self._saving_fields = None if fields is None else frozenset(fields)
         try:
             result = super().save(*args, **kwargs)
-            self._snapshot_held = False
             line_contacts.link(self, contacts_before)
+            self._snapshot_held = outer[0]
             self._take_snapshot()    # after every receiver has read the old one
         finally:
-            self._snapshot_held = False
-            self._saving_fields = None
+            self._snapshot_held, self._saving_fields = outer
         return result
 
     def _assert_parent_not_journalized(self) -> None:
