@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional
 from django.apps import apps as django_apps
 from django.db.models import Q
 
+from apps.core.services import select_lists
+
 logger = logging.getLogger(__name__)
 
 
@@ -919,7 +921,7 @@ def _template_statement(data: Dict, company: Dict) -> str:
         inv_rows += f"""<tr>
             <td>{inv_ida}</td>
             <td>{inv_date}</td>
-            <td>{inv_terms}</td>
+            <td>{select_lists.label('receipt', 'terms', inv_terms)}</td>
             <td class="text-right">{_money(inv_total)}</td>
             <td class="text-right">{_money(inv_balance)}</td>
             <td class="text-center">{bucket}</td>
@@ -1149,6 +1151,7 @@ def _template_generic(data: Dict, company: Dict, report_name: str) -> str:
             field_names = ["ida", "name", "status"]
 
         th_row = "".join(f"<th>{fn.replace('_', ' ').title()}</th>" for fn in field_names)
+        listed = select_lists.labels(data["model"]) if data.get("model") else {}
         body_rows = ""
         for rec in records[:500]:
             cells = ""
@@ -1158,6 +1161,8 @@ def _template_generic(data: Dict, company: Dict, report_name: str) -> str:
                     val = _date_str(val)
                 elif isinstance(val, (dict, list)):
                     val = ""
+                elif fn in listed:
+                    val = select_lists.label(data["model"], fn, val)
                 cells += f"<td>{_safe(val)}</td>"
             body_rows += f"<tr>{cells}</tr>"
 
@@ -1416,6 +1421,12 @@ def render_report(
             "records": records,
             "filters": filters or {},
         }
+
+    # A select prints its label, as the form shows it; a list's rows are read by the model named here.
+    data["model"] = effective_model
+    for field in ("status", "terms"):
+        if isinstance(data.get(field), str):
+            data[field] = select_lists.label(effective_model, field, data[field])
 
     # What was printed, for the record of use (report_use.py): one record or a list.
     if record_id and sample_data is None:

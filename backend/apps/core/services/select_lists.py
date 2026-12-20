@@ -20,11 +20,15 @@ from typing import Any, Optional
 from django.db import transaction
 
 
-def _build(selectlists) -> dict[str, frozenset]:
+def _build(selectlists) -> dict[str, dict[str, str]]:
+    """{field: {value: label}}; an entry with no label is its value."""
     out = {}
     for field, options in (selectlists or {}).items() if isinstance(selectlists, dict) else ():
         if isinstance(options, list):
-            out[field] = frozenset(str(o.get('value') if isinstance(o, dict) else o) for o in options)
+            out[field] = {}
+            for o in options:
+                value = str(o.get('value') if isinstance(o, dict) else o)
+                out[field].setdefault(value, str((o.get('label') if isinstance(o, dict) else '') or value))
     return out
 
 
@@ -33,8 +37,8 @@ def _key(name: str) -> str:
     return model_key(name) or name
 
 
-def lists(name: str) -> dict[str, frozenset]:
-    """{field: its listed values} for model `name` (cached; definition.py). source_name, on a
+def labels(name: str) -> dict[str, dict[str, str]]:
+    """{field: {listed value: label}} for model `name` (cached; definition.py). source_name, on a
     model whose source_name says where a record came from, is the active campaigns; none
     active, no list."""
     from apps.core.services import definition
@@ -43,10 +47,27 @@ def lists(name: str) -> dict[str, frozenset]:
         return stored
     from apps.support.services import campaigns
     out = {f: v for f, v in stored.items() if f != campaigns.FIELD}
-    values = campaigns.active_values()
-    if values:
-        out[campaigns.FIELD] = values
+    options = campaigns.options()
+    if options:
+        out[campaigns.FIELD] = {o['value']: o['label'] for o in options}
     return out
+
+
+def lists(name: str) -> dict[str, frozenset]:
+    """{field: its listed values} for model `name`: what the door checks."""
+    return {field: frozenset(values) for field, values in labels(name).items()}
+
+
+def label(name: str, field: str, value: Any) -> str:
+    """What a stored value reads as on paper: its entry's label (Bill, 2026-12-20, Q437). A value the list
+    does not have reads as stored; each value of a comma list reads as its own. The screens' rule is
+    labelOfValue (frontend utils/fieldBehaviorsOf.ts)."""
+    if value is None:
+        return ''
+    listed, stored = labels(name).get(field) or {}, str(value)
+    if not listed or stored in listed:
+        return listed.get(stored, stored)
+    return ', '.join(listed.get(v.strip(), v.strip()) for v in stored.split(','))
 
 
 def _campaign_listed(name: str) -> bool:
