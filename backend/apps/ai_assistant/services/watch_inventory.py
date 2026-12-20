@@ -7,338 +7,191 @@ Scans for:
 3. Items with negative on_hand — data error
 4. Dead stock (on_hand > 0, no sales in 90+ days)
 5. Quantity mismatches (available != on_hand - allocated)
+6. Stocked items with no count to check
 
 The one place stock thresholds are checked: a nightly batch scan for
 accumulated drift and items never given thresholds. (The per-event
 alerts in the old InventoryEventEmitter never fired and were removed
 with it, 2026-10-28.)
 
-Creates AliceObservation records for anything requiring attention.
+Every item is read, inactive ones too: goods on a shelf are there whatever the item's flag says.
+Creates AliceObservation records (watch_report) for anything requiring attention.
 
 Called by: inventory_watchdog_task (Celery, nightly)
 """
 from __future__ import annotations
 
-import logging
-from decimal import Decimal
-
-from django.db.models import Q
+from django.db.models import Max
 from django.utils import timezone
 
-logger = logging.getLogger('alice.inventory')
+from apps.ai_assistant.services.watch_report import BATCH, observe, observe_all, run_checks, this_week
 
 
-def run_inventory_watchdog(limit: int = 1000) -> dict:
+def run_inventory_watchdog() -> dict:
     """Run all inventory checks. Returns summary of findings."""
-    results = {}
-    results['understock'] = check_understock(limit)
-    results['overstock'] = check_overstock(limit)
-    results['negative_on_hand'] = check_negative_on_hand(limit)
-    results['quantity_mismatch'] = check_quantity_mismatch(limit)
-    results['dead_stock'] = check_dead_stock(limit)
-
-    total_obs = sum(r.get('observations', 0) for r in results.values())
-    logger.info("Inventory watchdog complete: %d observations created", total_obs)
-    return results
+    return run_checks('inventory', {
+        'understock': check_understock,
+        'overstock': check_overstock,
+        'negative_on_hand': check_negative_on_hand,
+        'quantity_mismatch': check_quantity_mismatch,
+        'dead_stock': check_dead_stock,
+        'uncounted': check_uncounted,
+    })
 
 
-def check_understock(limit: int = 1000) -> dict:
-    """Find items where on_hand < min (reorder point)."""
+def _items():
+    """Every item, read in batches."""
     from apps.products.models import Item
+    return (Item.objects.order_by('pk')
+            .only('id', 'ida', 'quantity', 'name', 'flags', 'is_active', 'velocity_category', 'dt_created')
+            .iterator(chunk_size=BATCH))
 
-    observations = 0
-    understock_items = []
 
-    # Items with both on_hand and min set (include demo — users learn there)
-    items = Item.objects.filter(
-        is_active=True,
-        quantity__on_hand__isnull=False,
-        quantity__min__isnull=False,
-    ).only('id', 'ida', 'quantity', 'name')[:limit]
+def _leaf(item, key) -> float:
+    return float((item.quantity or {}).get(key) or 0)
 
-    for item in items:
-        qty = item.quantity or {}
-        on_hand = qty.get('on_hand', 0) or 0
-        inv_min = qty.get('min', 0) or 0
 
-        if inv_min > 0 and on_hand < inv_min:
-            shortfall = inv_min - on_hand
-            understock_items.append({
-                'id': item.id,
-                'ida': item.ida,
-                'on_hand': on_hand,
-                'reorder_point': inv_min,
-                'shortfall': shortfall,
-            })
+def _name(item) -> str:
+    return f"{item.ida}{'' if item.is_active else ' (inactive)'}"
 
-            _create_observation(
-                category='alert',
-                model_name='item',
-                record_id=item.id,
-                message=f"Item {item.ida} below reorder point: "
-                        f"{on_hand} on hand, min={inv_min} (short {shortfall})",
-                detail=f"Item: {item.name or item.ida}. "
-                       f"Consider placing a purchase order.",
+
+def check_understock() -> dict:
+    """Items where on_hand < min (reorder point). No count on a stocked item reads as none on hand."""
+    checked, found = 0, []
+    for item in _items():
+        on_hand, low = _leaf(item, 'on_hand'), _leaf(item, 'min')
+        checked += 1
+        if low > 0 and on_hand < low:
+            found.append(dict(
+                category='alert', model_name='item', record_id=item.id, priority=1,
                 dedup_key=f"understock_{item.id}",
-                priority=1,
-            )
-            observations += 1
-
-    return {
-        'items_checked': len(items),
-        'understock_count': len(understock_items),
-        'observations': observations,
-    }
+                message=f"Item {_name(item)} below reorder point: {on_hand:g} on hand, min={low:g} "
+                        f"(short {low - on_hand:g})",
+                detail=f"Item: {item.name or item.ida}. Consider placing a purchase order."))
+    return {'items_checked': checked, 'understock_count': len(found),
+            'observations': observe_all(found, 'understock', '{n} items are below their reorder point')}
 
 
-def check_overstock(limit: int = 1000) -> dict:
-    """Find items where on_hand > max."""
-    from apps.products.models import Item
-
-    observations = 0
-    overstock_items = []
-
-    items = Item.objects.filter(
-        is_active=True,
-        quantity__on_hand__isnull=False,
-        quantity__max__isnull=False,
-    ).only('id', 'ida', 'quantity', 'name')[:limit]
-
-    for item in items:
-        qty = item.quantity or {}
-        on_hand = qty.get('on_hand', 0) or 0
-        inv_max = qty.get('max', 0) or 0
-
-        if inv_max > 0 and on_hand > inv_max:
-            excess = on_hand - inv_max
-            overstock_items.append({
-                'id': item.id,
-                'ida': item.ida,
-                'on_hand': on_hand,
-                'max_stock': inv_max,
-                'excess': excess,
-            })
-
-            _create_observation(
-                category='alert',
-                model_name='item',
-                record_id=item.id,
-                message=f"Item {item.ida} above max stock: "
-                        f"{on_hand} on hand, max={inv_max} (excess {excess})",
-                detail=f"Item: {item.name or item.ida}. "
-                       f"Excess inventory ties up capital. "
-                       f"Consider promotions or returns to vendor.",
+def check_overstock() -> dict:
+    """Items where on_hand > max."""
+    checked, found = 0, []
+    for item in _items():
+        on_hand, high = _leaf(item, 'on_hand'), _leaf(item, 'max')
+        checked += 1
+        if high > 0 and on_hand > high:
+            found.append(dict(
+                category='alert', model_name='item', record_id=item.id, priority=0,
                 dedup_key=f"overstock_{item.id}",
-                priority=0,
-            )
-            observations += 1
-
-    return {
-        'items_checked': len(items),
-        'overstock_count': len(overstock_items),
-        'observations': observations,
-    }
+                message=f"Item {_name(item)} above max stock: {on_hand:g} on hand, max={high:g} "
+                        f"(excess {on_hand - high:g})",
+                detail=f"Item: {item.name or item.ida}. Excess inventory ties up capital. "
+                       f"Consider promotions or returns to vendor."))
+    return {'items_checked': checked, 'overstock_count': len(found),
+            'observations': observe_all(found, 'overstock', '{n} items are above their max stock')}
 
 
-def check_negative_on_hand(limit: int = 1000) -> dict:
-    """Find items with negative on_hand — indicates data error."""
-    from apps.products.models import Item
-
-    observations = 0
-
-    # JSONField query for negative values — check in Python
-    items = Item.objects.filter(
-        is_active=True,
-        quantity__on_hand__isnull=False,
-    ).only('id', 'ida', 'quantity', 'name')[:limit]
-
-    negative_items = []
-    for item in items:
-        qty = item.quantity or {}
-        on_hand = qty.get('on_hand', 0) or 0
-        if on_hand < 0:
-            negative_items.append({
-                'id': item.id,
-                'ida': item.ida,
-                'on_hand': on_hand,
-            })
-
-    if negative_items:
-        # One observation for all negative items (batch)
-        detail_lines = [
-            f"  {ni['ida']}: on_hand={ni['on_hand']}"
-            for ni in negative_items[:20]
-        ]
-        if len(negative_items) > 20:
-            detail_lines.append(f"  ... and {len(negative_items) - 20} more")
-
-        _create_observation(
-            category='anomaly',
-            model_name='item',
-            message=f"{len(negative_items)} items have negative on_hand quantities",
-            detail="Negative on_hand indicates overselling or data entry error.\n"
-                   + "\n".join(detail_lines),
-            dedup_key=f"negative_on_hand_{timezone.now().strftime('%Y-%W')}",
-            priority=2,
-        )
-        observations += 1
-
-    return {
-        'items_checked': len(items),
-        'negative_count': len(negative_items),
-        'observations': observations,
-    }
+def _one_report(lines, **report) -> int:
+    """One report naming every item, this week's."""
+    if not lines:
+        return 0
+    key = report.pop('key')
+    return int(observe(model_name='item', dedup_key=f'{key}_{this_week()}',
+                       detail='\n'.join([report.pop('lead'), *(f'  {line}' for line in lines)]), **report))
 
 
-def check_quantity_mismatch(limit: int = 1000) -> dict:
-    """Check that available == on_hand - allocated for all items."""
-    from apps.products.models import Item
-
-    observations = 0
-    mismatches = []
-
-    items = Item.objects.filter(
-        is_active=True,
-        quantity__on_hand__isnull=False,
-        quantity__allocated__isnull=False,
-        quantity__available__isnull=False,
-    ).only('id', 'ida', 'quantity')[:limit]
-
-    for item in items:
-        qty = item.quantity or {}
-        on_hand = Decimal(str(qty.get('on_hand', 0) or 0))
-        allocated = Decimal(str(qty.get('allocated', 0) or 0))
-        available = Decimal(str(qty.get('available', 0) or 0))
-        expected = on_hand - allocated
-
-        if abs(available - expected) > Decimal('0.001'):
-            mismatches.append({
-                'id': item.id,
-                'ida': item.ida,
-                'on_hand': float(on_hand),
-                'allocated': float(allocated),
-                'available': float(available),
-                'expected': float(expected),
-            })
-
-    if mismatches:
-        detail_lines = [
-            f"  {m['ida']}: avail={m['available']} expected={m['expected']} "
-            f"(on_hand={m['on_hand']} - alloc={m['allocated']})"
-            for m in mismatches[:20]
-        ]
-
-        _create_observation(
-            category='anomaly',
-            model_name='item',
-            message=f"{len(mismatches)} items have quantity calculation mismatches",
-            detail="available should equal on_hand - allocated.\n"
-                   + "\n".join(detail_lines),
-            dedup_key=f"qty_mismatch_{timezone.now().strftime('%Y-%W')}",
-            priority=1,
-        )
-        observations += 1
-
-    return {
-        'items_checked': len(items),
-        'mismatch_count': len(mismatches),
-        'observations': observations,
-    }
+def check_negative_on_hand() -> dict:
+    """Items with negative on_hand — indicates data error."""
+    checked, lines = 0, []
+    for item in _items():
+        checked += 1
+        if _leaf(item, 'on_hand') < 0:
+            lines.append(f"{_name(item)}: on_hand={_leaf(item, 'on_hand'):g}")
+    return {'items_checked': checked, 'negative_count': len(lines), 'observations': _one_report(
+        lines, key='negative_on_hand', category='anomaly', priority=2,
+        message=f"{len(lines)} items have negative on_hand quantities",
+        lead='Negative on_hand indicates overselling or data entry error.')}
 
 
-def check_dead_stock(limit: int = 1000) -> dict:
-    """Find items with on_hand > 0 but no sales activity in 90+ days.
-
-    Uses the velocity_category field if populated, otherwise checks
-    last_sale_dt from item stats.
-    """
-    from apps.products.models import Item
-
-    observations = 0
-    now = timezone.now()
-    cutoff = now - timezone.timedelta(days=90)
-    cutoff_ms = int(cutoff.timestamp() * 1000)
-
-    # Items already tagged as dead-capital by margin_tracker
-    dead_by_tag = Item.objects.filter(
-        is_active=True,
-        velocity_category='dead-capital',
-        quantity__on_hand__gt=0,
-    ).count()
-
-    # Items with on_hand > 0 and no recent transaction lines
-    # Check via stats.last_sale_dt if available
-    items_with_stock = Item.objects.filter(
-        is_active=True,
-        quantity__on_hand__gt=0,
-    ).exclude(
-        velocity_category='dead-capital',  # already tagged
-    ).only('id', 'ida', 'quantity', 'stats', 'name')[:limit]
-
-    newly_dead = []
-    for item in items_with_stock:
-        stats = item.stats if isinstance(item.stats, dict) else {}
-        last_sale = stats.get('last_sale_dt') or stats.get('dt_last_sold', 0)
-        if isinstance(last_sale, (int, float)) and last_sale > 0:
-            if last_sale < cutoff_ms:
-                on_hand = (item.quantity or {}).get('on_hand', 0)
-                newly_dead.append({
-                    'id': item.id,
-                    'ida': item.ida,
-                    'on_hand': on_hand,
-                    'days_since_sale': (now.timestamp() * 1000 - last_sale) / 86400000,
-                })
-
-    total_dead = dead_by_tag + len(newly_dead)
-    if total_dead > 0:
-        detail = f"Tagged dead-capital: {dead_by_tag}\n"
-        detail += f"Newly identified (no sales 90+ days): {len(newly_dead)}\n"
-        if newly_dead:
-            for nd in newly_dead[:15]:
-                detail += f"  {nd['ida']}: {nd['on_hand']} on hand, " \
-                          f"{nd['days_since_sale']:.0f} days since last sale\n"
-
-        _create_observation(
-            category='alert',
-            model_name='item',
-            message=f"{total_dead} items are dead stock (on hand, no sales 90+ days)",
-            detail=detail,
-            dedup_key=f"dead_stock_{now.strftime('%Y-%W')}",
-            priority=0,
-        )
-        observations += 1
-
-    return {
-        'items_checked': len(items_with_stock),
-        'dead_tagged': dead_by_tag,
-        'dead_new': len(newly_dead),
-        'observations': observations,
-    }
+def check_quantity_mismatch() -> dict:
+    """Stored available against the one formula (available_from_quantity)."""
+    from apps.products.services.inventory.inventory_available import available_from_quantity
+    checked, lines = 0, []
+    for item in _items():
+        expected = available_from_quantity(item.quantity)
+        if expected is None:
+            continue                                    # nothing to check it by: check_uncounted says so
+        checked += 1
+        stored = (item.quantity or {}).get('available')
+        if stored is None or abs(float(stored) - expected) > 0.001:
+            lines.append(f"{_name(item)}: avail={stored} expected={expected:g} "
+                         f"(on_hand={_leaf(item, 'on_hand'):g} - alloc={_leaf(item, 'allocated'):g})")
+    return {'items_checked': checked, 'mismatch_count': len(lines), 'observations': _one_report(
+        lines, key='qty_mismatch', category='anomaly', priority=1,
+        message=f"{len(lines)} items have quantity calculation mismatches",
+        lead='available should equal on_hand - allocated.')}
 
 
-# ── Helpers ──────────────────────────────────────────────────────────
+def check_uncounted() -> dict:
+    """Stocked items with no on_hand or no allocated figure: the other checks cannot read them.
+    An item that holds no stock (not tracked) needs none."""
+    lines, not_tracked = [], 0
+    for item in _items():
+        missing = [k for k in ('on_hand', 'allocated') if (item.quantity or {}).get(k) is None]
+        if missing and item.is_not_tracked:
+            not_tracked += 1
+        elif missing:
+            lines.append(f"{_name(item)}: no {' or '.join(missing)}")
+    return {'uncounted': len(lines), 'not_tracked': not_tracked, 'observations': _one_report(
+        lines, key='uncounted', category='anomaly', priority=0,
+        message=f"{len(lines)} stocked items carry no on_hand or allocated figure",
+        lead='Their stock cannot be checked. Count them, or mark them not tracked.')}
 
-def _create_observation(category, model_name, message, detail='',
-                        record_id=None, dedup_key='', priority=0):
-    """Create an AliceObservation, deduped."""
-    try:
-        from apps.ai_assistant.models.alice import AliceObservation
 
-        if dedup_key:
-            if AliceObservation.objects.filter(
-                dedup_key=dedup_key, resolved=False
-            ).exists():
-                return
+def _last_sales() -> dict:
+    """{item_id: when it last sold, UTC epoch ms}, from the invoices. This read a figure in the item's
+    stats that nothing writes, so no item was ever dead stock."""
+    from apps.accounts.services.ledger_balance import _sale_dt_ms
+    from apps.transactions.models import Invoice, InvoiceLine
+    sold = {}
+    lines = (InvoiceLine.objects.exclude(invoice__status='canceled').filter(quantity__active__gt=0).order_by()
+             .values('item_fk_id', 'item__item_id', 'invoice_id').annotate(_=Max('pk')))
+    when = {inv.pk: _sale_dt_ms(inv) for inv in
+            Invoice.objects.only('pk', 'dt_approved', 'dt_created').iterator(chunk_size=BATCH)}
+    for line in lines.iterator(chunk_size=BATCH):
+        item_id = line['item_fk_id'] or line['item__item_id']
+        if item_id:
+            sold[int(item_id)] = max(sold.get(int(item_id), 0), when.get(line['invoice_id'], 0))
+    return sold
 
-        AliceObservation.objects.create(
-            category=category,
-            source='alice',
-            priority=priority,
-            message=message,
-            detail=detail,
-            target_model=model_name,
-            record_id=record_id,
-            dedup_key=dedup_key,
-        )
-    except Exception as e:
-        logger.warning("Failed to create inventory observation: %s", e)
+
+def check_dead_stock() -> dict:
+    """Items with on_hand > 0 and no sale in 90+ days: tagged dead-capital by the margin tracker, last
+    sold before then, or never sold and here longer than that."""
+    now_ms = int(timezone.now().timestamp() * 1000)
+    day = 86400000
+    cutoff = now_ms - 90 * day
+    sold = _last_sales()
+    checked, tagged, newly, never, lines = 0, 0, 0, 0, []
+    for item in _items():
+        on_hand = _leaf(item, 'on_hand')
+        if on_hand <= 0:
+            continue
+        checked += 1
+        last = sold.get(item.pk)
+        if item.velocity_category == 'dead-capital':
+            tagged += 1
+            why = 'tagged dead-capital'
+        elif last and last < cutoff:
+            newly += 1
+            why = f'{(now_ms - last) // day} days since last sale'
+        elif not last and (item.dt_created or 0) < cutoff:
+            never += 1
+            why = 'never sold'
+        else:
+            continue
+        lines.append(f"{_name(item)}: {on_hand:g} on hand, {why}")
+    return {'items_checked': checked, 'dead_tagged': tagged, 'dead_new': newly, 'never_sold': never,
+            'observations': _one_report(
+                lines, key='dead_stock', category='alert', priority=0,
+                message=f"{len(lines)} items are dead stock (on hand, no sales 90+ days)",
+                lead=f"Tagged dead-capital: {tagged}. Last sold 90+ days ago: {newly}. Never sold: {never}.")}

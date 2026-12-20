@@ -3,283 +3,172 @@ Alice Accounting Watchdog — Detect GL imbalances and cash anomalies.
 
 Scans for:
 1. GL journal batches where debits != credits
-2. Invoices with balance != (total - cash_entries applied)
-3. Cash not applied to any invoice
-4. Ledger entries with no matching transaction
+2. Invoices and receipts whose received, paid or balance is not what their applications say
+3. Cash with money not applied, received or paid out
+4. Ledger entries whose invoice, receipt or cash is gone
 5. Aging anomalies (past-due invoices with no collection action)
 6. Payments posted as an expense whose vendor also has an open receipt or purchase
 
-Creates AliceObservation records for anything out of balance.
+Every record is read: no check stops at a number of them, and what a check cannot judge it counts and
+says. Creates AliceObservation records (watch_report) for anything out of balance.
 
 Called by: accounting_watchdog_task (Celery, nightly)
 """
 from __future__ import annotations
 
-import logging
+from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Sum, Q, F, Count
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-logger = logging.getLogger('alice.accounting')
+from apps.ai_assistant.services.watch_report import BATCH, observe, observe_all, run_checks, this_week
+
+PENNY = Decimal('0.01')
 
 
 def run_accounting_watchdog() -> dict:
     """Run all accounting checks. Returns summary of findings."""
-    results = {}
-    results['gl_balance'] = check_gl_balance()
-    results['invoice_balance'] = check_invoice_balances()
-    results['unapplied_cash_entries'] = check_unapplied_cash_entries()
-    results['orphan_ledger'] = check_orphan_ledger_entries()
-    results['aging'] = check_aging_anomalies()
-    results['expense_for_a_bill'] = check_expense_for_a_bill()
-
-    total_obs = sum(r.get('observations', 0) for r in results.values())
-    logger.info("Accounting watchdog complete: %d observations created", total_obs)
-    return results
+    return run_checks('accounting', {
+        'gl_balance': check_gl_balance,
+        'invoice_balance': check_invoice_balances,
+        'unapplied_cash_entries': check_unapplied_cash_entries,
+        'orphan_ledger': check_orphan_ledger_entries,
+        'aging': check_aging_anomalies,
+        'expense_for_a_bill': check_expense_for_a_bill,
+    })
 
 
 def check_gl_balance() -> dict:
-    """Check that debits == credits per GL journal batch."""
+    """Debits equal credits: in each journal batch, and, for the rows in no batch, in each document."""
     from apps.accounts.models import GlJournal
 
-    # Aggregate debits and credits per batch
-    batches = (
-        GlJournal.objects.filter(batch_id__gt='')
-        .values('batch_id')
-        .annotate(
-            total_debit=Sum('debit'),
-            total_credit=Sum('credit'),
-            entry_count=Count('id'),
-        )
-    )
+    sums = {'total_debit': Sum('debit'), 'total_credit': Sum('credit'), 'entry_count': Count('id')}
+    unbatched = Q(batch_id='') | Q(batch_id__isnull=True)
+    groups = [(f"GL batch {row['batch_id']}", f"gl_imbalance_{row['batch_id']}", row)
+              for row in GlJournal.objects.exclude(unbatched).order_by().values('batch_id').annotate(**sums)]
+    batches = len(groups)
+    groups += [(f"GL entries of {row['source_model'] or 'no document'} {row['source_id'] or ''}".rstrip(),
+                f"gl_imbalance_{row['source_model']}_{row['source_id']}", row)
+               for row in GlJournal.objects.filter(unbatched).order_by()
+               .values('source_model', 'source_id').annotate(**sums)]
 
-    observations = 0
-    imbalanced = []
-
-    for batch in batches:
-        debit = Decimal(str(batch['total_debit'] or 0))
-        credit = Decimal(str(batch['total_credit'] or 0))
-        diff = abs(debit - credit)
-
-        if diff > Decimal('0.01'):  # penny tolerance
-            imbalanced.append({
-                'batch_id': batch['batch_id'],
-                'debit': float(debit),
-                'credit': float(credit),
-                'diff': float(diff),
-                'entries': batch['entry_count'],
-            })
-
-            _create_observation(
-                category='anomaly',
-                model_name='gljournal',
-                message=f"GL batch {batch['batch_id']} imbalanced: "
-                        f"debits=${debit:.2f} credits=${credit:.2f} diff=${diff:.2f}",
-                detail=f"Batch has {batch['entry_count']} entries. "
-                       f"Debits and credits must balance within $0.01.",
-                dedup_key=f"gl_imbalance_{batch['batch_id']}",
-                priority=2,
-            )
-            observations += 1
-
-    return {
-        'batches_checked': batches.count() if hasattr(batches, 'count') else len(list(batches)),
-        'imbalanced': len(imbalanced),
-        'observations': observations,
-        'details': imbalanced[:10],
-    }
+    found = []
+    for name, key, row in groups:
+        debit, credit = (Decimal(str(row[k] or 0)) for k in ('total_debit', 'total_credit'))
+        if abs(debit - credit) > PENNY:
+            found.append(dict(
+                category='anomaly', model_name='gljournal', priority=2, dedup_key=key,
+                message=f"{name} imbalanced: debits=${debit:.2f} credits=${credit:.2f} "
+                        f"diff=${abs(debit - credit):.2f}",
+                detail=f"It has {row['entry_count']} entries. Debits and credits must balance within $0.01."))
+    return {'batches_checked': batches, 'documents_checked': len(groups) - batches, 'imbalanced': len(found),
+            'observations': observe_all(found, 'gl_imbalance', '{n} journal batches or documents do not balance')}
 
 
 def check_invoice_balances() -> dict:
-    """Check that invoice.balance == invoice.total - sum(cash_entries applied)."""
-    from apps.transactions.models import Invoice, Cash
+    """Every invoice and receipt against its applications, by the one check of them
+    (balance_checker.check_document_settlement). This summed the cash whose invoice field names the
+    invoice, so money applied from another payment, a write-off, or a payment split over invoices read as
+    a mismatch, and a real one could hide."""
+    from apps.core.services.balance_checker import check_document_settlement
+    from apps.transactions.models import Invoice, Receipt
 
-    observations = 0
-    mismatches = []
-
-    # Get all non-void invoices with a totals JSON envelope
-    from common.json_lookups import totals_total
-    invoices = Invoice.objects.exclude(
-        status__in=['void', 'canceled', 'draft']
-    ).annotate(_total=totals_total()).filter(_total__isnull=False).only('id', 'ida', 'status', 'totals')
-
-    for inv in invoices[:500]:  # batch limit
-        # PJPV: read from JSON envelope, not scalar index fields
-        totals_env = inv.totals if isinstance(inv.totals, dict) else {}
-        if not totals_env:
-            import logging
-            logging.getLogger(__name__).warning(
-                "Invoice %s missing totals JSON envelope — PJPV violation, skipping", inv.id
-            )
-            continue
-        total = Decimal(str(totals_env.get('total', 0)))
-        recorded_balance = Decimal(str(totals_env.get('balance', 0)))
-
-        # Sum cash applied to this invoice
-        pay_filter = Q(invoice_id=inv.id)
-        cash_entries_applied = (
-            Cash.objects.filter(pay_filter)
-            .aggregate(total_paid=Sum('amount'))['total_paid'] or 0
-        )
-        cash_entries_applied = Decimal(str(cash_entries_applied))
-
-        expected_balance = total - cash_entries_applied
-        diff = abs(recorded_balance - expected_balance)
-
-        if diff > Decimal('0.01'):
-            mismatches.append({
-                'invoice_id': inv.id,
-                'ida': inv.ida,
-                'total': float(total),
-                'recorded_balance': float(recorded_balance),
-                'expected_balance': float(expected_balance),
-                'diff': float(diff),
-            })
-
-            _create_observation(
-                category='anomaly',
-                model_name='invoice',
-                record_id=inv.id,
-                message=f"Invoice {inv.ida} balance mismatch: "
-                        f"recorded=${recorded_balance:.2f} expected=${expected_balance:.2f}",
-                detail=f"Total: ${total:.2f}, Cash applied: ${cash_entries_applied:.2f}. "
-                       f"Difference: ${diff:.2f}.",
-                dedup_key=f"inv_balance_mismatch_{inv.id}",
-                priority=1,
-            )
-            observations += 1
-
-    return {
-        'invoices_checked': min(invoices.count(), 500),
-        'mismatches': len(mismatches),
-        'observations': observations,
-    }
+    by_document = defaultdict(list)
+    for finding in check_document_settlement():
+        by_document[finding['model'], finding['record_id']].append(finding)
+    found = [dict(
+        category='anomaly', model_name=model, record_id=pk, priority=1,
+        dedup_key=f"{'inv' if model == 'invoice' else model}_balance_mismatch_{pk}",
+        message=findings[0]['message'], detail='\n'.join(f['message'] for f in findings))
+        for (model, pk), findings in by_document.items()]
+    return {'invoices_checked': Invoice.objects.count(), 'receipts_checked': Receipt.objects.count(),
+            'mismatches': len(found),
+            'observations': observe_all(found, 'balance_mismatch',
+                                        '{n} invoices and receipts disagree with their applications')}
 
 
 def check_unapplied_cash_entries() -> dict:
-    """Find cash that aren't applied to any invoice."""
+    """Every cash with money not applied, received or paid out: its own ``available`` says so, whatever
+    it is linked to. Cash that holds no money (declined, a card not yet charged) has none to apply, and
+    cash paid out as an expense is on nobody's account: both are counted, not reported one by one."""
+    from apps.accounts.services.terms_ledger import cash_account_of
     from apps.transactions.models import Cash
 
-    observations = 0
-
-    # Cash with status=completed but no invoice link
-    completed_cash_entries = Cash.objects.filter(
-        status='complete',
-    ).only('id', 'ida', 'amount', 'status', 'invoice_id', 'refs')
-
-    unapplied_count = 0
-    for cash in completed_cash_entries[:200]:
-        # Check FK first, then refs.links
-        has_invoice = bool(cash.invoice_id)
-        if not has_invoice:
-            refs = cash.refs if isinstance(cash.refs, dict) else {}
-            links = refs.get('links', {})
-            has_invoice = bool(links.get('invoice'))
-
-        if not has_invoice:
-            unapplied_count += 1
-            _create_observation(
-                category='anomaly',
-                model_name='cash',
-                record_id=cash.id,
-                message=f"Cash #{cash.id} ({cash.ida}) completed but not applied to any invoice",
-                detail=f"Status: {cash.status}, Amount: {cash.amount}. "
-                       f"This cash may need to be applied to an invoice.",
+    found, expenses, no_money, checked = [], 0, 0, 0
+    for cash in Cash.objects.select_related('invoice').order_by('pk').iterator(chunk_size=BATCH):
+        checked += 1
+        if not cash.available:
+            continue
+        if not cash.holds_money:
+            no_money += 1
+        elif cash_account_of(cash, cash.invoice) is None:
+            expenses += 1
+        else:
+            found.append(dict(
+                category='anomaly', model_name='cash', record_id=cash.id, priority=1,
                 dedup_key=f"unapplied_cash_{cash.id}",
-                priority=1,
-            )
-            observations += 1
-
-    return {
-        'unapplied_found': unapplied_count,
-        'observations': observations,
-    }
+                message=f"Cash #{cash.id} ({cash.ida}) has ${cash.available:.2f} of ${cash.amount:.2f} "
+                        f"{'received' if cash.amount > 0 else 'paid out'} not applied",
+                detail=f"Status: {cash.status}. It may need to be applied, or be left on account."))
+    return {'cash_checked': checked, 'unapplied_found': len(found), 'expenses': expenses, 'no_money': no_money,
+            'observations': observe_all(
+                found, 'unapplied_cash', '{n} payments have money not applied',
+                note=f'{expenses} more were paid out as expenses, with nothing to apply.' if expenses else '')}
 
 
 def check_orphan_ledger_entries() -> dict:
-    """Find ledger entries that reference non-existent transactions."""
+    """Ledger entries of each kind whose document is gone, or that name none."""
     from apps.accounts.models import Ledger
-    from apps.transactions.models import Invoice
+    from apps.transactions.models import Cash, Invoice, Receipt
 
-    observations = 0
-
-    # Ledger entries linked to invoices
-    invoice_ledgers = Ledger.objects.filter(
-        model_name='invoice', parent_id__isnull=False
-    ).values_list('parent_id', flat=True)
-
-    if invoice_ledgers:
-        # Find which parent_ids don't exist in Invoice
-        existing_ids = set(Invoice.objects.filter(
-            id__in=list(invoice_ledgers)
-        ).values_list('id', flat=True))
-
-        orphans = [pid for pid in invoice_ledgers if pid not in existing_ids]
-
-        if orphans:
-            _create_observation(
-                category='anomaly',
-                model_name='ledger',
-                message=f"{len(orphans)} ledger entries reference deleted invoices",
-                detail=f"Parent IDs with no matching invoice: {orphans[:20]}. "
-                       f"These may need to be voided or reassigned.",
-                dedup_key=f"orphan_ledger_invoice_{len(orphans)}",
-                priority=1,
-            )
-            observations += 1
-
-    orphan_count = len(orphans) if invoice_ledgers and 'orphans' in locals() else 0
-    return {
-        'orphans_found': orphan_count,
-        'observations': observations,
-    }
+    total = observations = 0
+    documents = {'invoice': Invoice, 'receipt': Receipt, 'cash': Cash}
+    kinds = [(name, Ledger.objects.filter(model_name=name)
+              .filter(Q(parent_id__isnull=True) | ~Q(parent_id__in=model.objects.values('pk'))))
+             for name, model in documents.items()]
+    kinds.append(('unknown', Ledger.objects.exclude(model_name__in=documents)))
+    for name, rows in kinds:
+        orphans = list(rows.order_by('pk').values_list('pk', 'parent_id'))
+        if not orphans:
+            continue
+        total += len(orphans)
+        observations += observe(
+            category='anomaly', model_name='ledger', priority=1, dedup_key=f"orphan_ledger_{name}_{len(orphans)}",
+            message=f"{len(orphans)} ledger entries reference deleted {name}s" if name in documents
+            else f"{len(orphans)} ledger entries name no known kind of document",
+            detail='Ledger entry (its document): ' + ', '.join(f'{pk} ({parent})' for pk, parent in orphans)
+                   + '. A ledger entry echoes its document; rebuild the ledger of the customer or vendor.')
+    return {'orphans_found': total, 'observations': observations}
 
 
 def check_aging_anomalies() -> dict:
-    """Find significantly past-due invoices with no recent activity."""
+    """Ledger entries past due by more than 90 days and still owed, by customer or vendor; and those still
+    owed that carry no due date, which can never read as late."""
     from apps.accounts.models import Ledger
 
-    observations = 0
-    now = timezone.now()
-
-    # Ledger entries past due by more than 90 days and still owed. is_cleared/is_void
-    # were filtered here too; nothing ever set either, and what is still owed is
-    # value_available (fixed 2026-09-20).
-    past_due = Ledger.objects.filter(
-        dt_due__lt=now - timezone.timedelta(days=90),
-        value_available__gt=0,
-    ).select_related('org')
-
-    count = past_due.count()
-    if count > 0:
-        # Group by org for a cleaner observation
-        org_totals = past_due.values('org__id', 'org__name').annotate(
-            total_due=Sum('value_available'),
-            count=Count('id'),
-        ).order_by('-total_due')[:20]
-
-        detail_lines = []
-        for ot in org_totals:
-            org_name = ot.get('org__name', 'Unknown')
-            detail_lines.append(
-                f"  {org_name}: {ot['count']} entries, ${ot['total_due']:.2f}"
-            )
-
-        _create_observation(
-            category='alert',
-            model_name='ledger',
-            message=f"{count} ledger entries past due >90 days with open balances",
-            detail="By organization:\n" + "\n".join(detail_lines),
-            dedup_key=f"aging_90day_{now.strftime('%Y-%W')}",  # weekly dedup
-            priority=1,
-        )
-        observations += 1
-
-    return {
-        'past_due_90_count': count,
-        'observations': observations,
-    }
+    owed = Ledger.objects.filter(value_available__gt=0).select_related('org', 'contact')
+    late = owed.filter(dt_due__lt=timezone.now() - timezone.timedelta(days=90))
+    undated = owed.filter(dt_due__isnull=True).exclude(model_name='cash')       # a payment is never due
+    observations, counts = 0, {}
+    for key, rows, says, wanted in (
+            ('aging_90day', late, 'ledger entries past due >90 days with open balances', 'past_due_90_count'),
+            ('aging_undated', undated, 'ledger entries are still owed and have no due date', 'undated_count')):
+        by_party = defaultdict(lambda: [Decimal('0'), 0])
+        for row in rows.order_by('pk').iterator(chunk_size=BATCH):
+            party = (row.org and (row.org.company or f'org {row.org_id}')) or (
+                row.contact and (row.contact.email or f'contact {row.contact_id}')) or 'names nobody'
+            tally = by_party['we owe' if row.source == 'AP' else 'owes us', str(party)]
+            tally[0] += Decimal(str(row.value_available))
+            tally[1] += 1
+        counts[wanted] = sum(n for _, n in by_party.values())
+        if by_party:
+            lines = [f"  {party} ({side}): {n} entries, ${total:.2f}" for (side, party), (total, n)
+                     in sorted(by_party.items(), key=lambda kv: -kv[1][0])]
+            observations += observe(
+                category='alert', model_name='ledger', priority=1, dedup_key=f"{key}_{this_week()}",
+                message=f"{counts[wanted]} {says}", detail='By customer or vendor:\n' + '\n'.join(lines))
+    return {**counts, 'observations': observations}
 
 
 def check_expense_for_a_bill() -> dict:
@@ -290,13 +179,16 @@ def check_expense_for_a_bill() -> dict:
     the bill both stand, and the cost is counted twice. This asks and changes nothing. A vendor with no
     open bill (fuel) is not asked about; an expense that names no vendor cannot be matched, and is counted.
     """
-    from apps.accounts.services.journalize import expense_postings
+    from apps.accounts.services.journalize import expense_postings, settles_payable
     from apps.transactions.models import Cash
 
-    expenses = (Cash.objects.filter(pk__in=expense_postings().values('source_id')).exclude(available=0)
+    expenses = (Cash.objects.filter(pk__in=expense_postings().values('source_id'))
                 .exclude(status__in=['failed', 'canceled']).select_related('vendor').order_by('pk'))
     no_vendor = expenses.filter(vendor__isnull=True, customer__isnull=True).count()
-    with_vendor = list(expenses.filter(vendor__isnull=False))
+    refunds = expenses.filter(vendor__isnull=True, customer__isnull=False).count()    # paid to a customer
+    with_vendor, counted_twice = [], []
+    for cash in expenses.filter(vendor__isnull=False):
+        (counted_twice if settles_payable(cash) else with_vendor).append(cash)
     bills = _open_bills({cash.vendor_id for cash in with_vendor})
 
     questions = []
@@ -310,11 +202,20 @@ def check_expense_for_a_bill() -> dict:
             questions.append((same_reference or same_amount, same_reference, same_amount, cash, bill, len(ranked)))
     questions.sort(key=lambda q: q[:3], reverse=True)                    # the likely ones first
 
-    observations = 0
+    # Applied to a bill after it was posted as an expense (refused since Q420): no question, it is so.
+    observations = observe_all([dict(
+        category='anomaly', model_name='cash', record_id=cash.id, priority=2,
+        dedup_key=f"expense_and_bill_{cash.id}",
+        message=f"Cash #{cash.id} ({cash.ida}) ${-cash.amount:.2f} is posted as an expense and applied to a "
+                f"receipt of {cash.vendor.company}: the cost is counted twice",
+        detail="Ask an admin to unjournalize the payment, then journalize it again: it then pays the bill.")
+        for cash in counted_twice], 'expense_and_bill', '{n} payments posted as an expense also pay a receipt')
+
+    asked = []
     for likely, same_reference, same_amount, cash, bill, count in questions:
         why = [text for yes, text in ((same_reference, 'the reference number matches'),
                                       (same_amount, 'the amounts are equal')) if yes]
-        observations += _create_observation(
+        asked.append(dict(
             category='anomaly',
             model_name='cash',
             record_id=cash.id,
@@ -327,23 +228,27 @@ def check_expense_for_a_bill() -> dict:
                    f"a prepayment, then apply it to the receipt. If not, nothing is wrong.",
             dedup_key=f"expense_for_bill_{cash.id}_{bill['key']}",
             priority=1 if likely else 0,
-        )
+        ))
+    observations += observe_all(asked, 'expense_for_bill',
+                                'Are these {n} payments, posted as expenses, for bills still open?')
 
     if no_vendor:
-        observations += _create_observation(
+        observations += observe(
             category='anomaly',
             model_name='cash',
             message=f"{no_vendor} payments posted as an expense name no vendor",
             detail="They cannot be matched to a bill, so a cost counted twice among them would not be noticed. "
                    "Name the vendor on a payment for it to be checked.",
-            dedup_key=f"expense_no_vendor_{timezone.now().strftime('%Y-%W')}",  # weekly dedup
+            dedup_key=f"expense_no_vendor_{this_week()}",  # weekly dedup
             priority=0,
         )
 
     return {
-        'expenses_checked': len(with_vendor),
+        'expenses_checked': len(with_vendor) + len(counted_twice),
+        'counted_twice': len(counted_twice),
         'possible_bills': len(questions),
         'no_vendor': no_vendor,
+        'customer_refunds': refunds,
         'observations': observations,
     }
 
@@ -380,33 +285,3 @@ def _open_bills(vendor_ids) -> dict:
             continue
         add(purchase, 'purchase', still_open, f'purchase_{purchase.pk}')
     return bills
-
-
-# ── Helpers ──────────────────────────────────────────────────────────
-
-def _create_observation(category, model_name, message, detail='',
-                        record_id=None, dedup_key='', priority=0) -> bool:
-    """Create an AliceObservation, deduped. True when one was made."""
-    try:
-        from apps.ai_assistant.models.alice import AliceObservation
-
-        if dedup_key:
-            if AliceObservation.objects.filter(
-                dedup_key=dedup_key, resolved=False
-            ).exists():
-                return False
-
-        AliceObservation.objects.create(
-            category=category,
-            source='alice',
-            priority=priority,
-            message=message,
-            detail=detail,
-            target_model=model_name,
-            record_id=record_id,
-            dedup_key=dedup_key,
-        )
-        return True
-    except Exception as e:
-        logger.warning("Failed to create accounting observation: %s", e)
-        return False

@@ -464,7 +464,7 @@ def accounting_watchdog_task() -> dict:
 # ─── Inventory Watchdog ──────────────────────────────────────────────
 
 @shared_task
-def inventory_watchdog_task(limit: int = 1000) -> dict:
+def inventory_watchdog_task() -> dict:
     """Nightly task: scan for over/understock, dead stock, quantity errors.
 
     Alice checks:
@@ -473,12 +473,13 @@ def inventory_watchdog_task(limit: int = 1000) -> dict:
     - Negative on_hand (data error)
     - Quantity calculation mismatches
     - Dead stock (no sales 90+ days)
+    - Stocked items with no count
     """
     logger.info("Starting inventory watchdog")
     started = timezone.now()
 
     from apps.ai_assistant.services.watch_inventory import run_inventory_watchdog
-    result = run_inventory_watchdog(limit=limit)
+    result = run_inventory_watchdog()
 
     duration = (timezone.now() - started).total_seconds()
     result['duration_seconds'] = duration

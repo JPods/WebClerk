@@ -128,3 +128,13 @@ def test_it_runs_with_the_nightly_watch(vendor):
     _expense(vendor)
     _receipt(vendor)
     assert run_accounting_watchdog()['expense_for_a_bill']['possible_bills'] == 1
+
+
+def test_an_expense_already_applied_to_a_bill_is_said_outright(vendor):
+    """Possible before the refusal: posted as an expense, then applied."""
+    receipt, cash = _receipt(vendor), _expense(vendor, post=False)
+    assert apply_cash_to_receipt(cash.pk, receipt.pk, 100)['applied']
+    GlJournal.objects.create(account='6950-general_admin', debit=100.0, source_model='cash', source_id=cash.pk)
+    assert check_expense_for_a_bill()['counted_twice'] == 1
+    said = AliceObservation.objects.get(dedup_key=f'expense_and_bill_{cash.pk}')
+    assert 'the cost is counted twice' in said.message and said.priority == 2
