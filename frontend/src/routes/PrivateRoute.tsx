@@ -74,8 +74,10 @@ const AppLayout: React.FC = () => {
   // Redirect if not authenticated (rely on Redux state, not localStorage directly)
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
-  // A page shown inside a frame (a parade's stop) is the page alone: no top bar, no sidebar.
-  const framed = typeof window !== 'undefined' && window.self !== window.top;
+  // A page shown inside a frame (a parade's stop) is the page alone: no top bar, no sidebar. So is
+  // the clock on a phone, where the bars are wider than the screen.
+  const framed = typeof window !== 'undefined' && (window.self !== window.top
+    || (location.pathname === PageRoutes.clock && window.matchMedia('(max-width: 640px)').matches));
   const sidebarWidth = !framed && isVisible
     ? (isExpanded || isHovered || isMobileOpen ? 200 : 52)
     : 0;

@@ -29,7 +29,7 @@ export const ActionTimeHeader: React.FC<HeaderProps> = ({ actionId, times: raw, 
   const times = useActionTimes(actionId, raw);
   const total = times.total_elapsed_ms ?? 0;
   return (
-    <div className="wc-clock-row" onClick={(e) => e.stopPropagation()}>
+    <div className="wc-clock-row wc-clock-head" onClick={(e) => e.stopPropagation()}>
       {times.entries.length > 0 && <span className="wc-clock-muted">{times.entries.length} · {showElapsed(total)}</span>}
       <ClockButton actionId={actionId} />
       <label className="wc-clock-row wc-clock-muted">

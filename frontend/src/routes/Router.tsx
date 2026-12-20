@@ -81,6 +81,8 @@ const FloatingWidgets: React.FC = () => {
   const { pathname } = useLocation();
   if (pathname.startsWith('/json-tree')) return null;
   if (window.self !== window.top) return null;
+  // the clock on a phone is the clock alone: the round buttons would cover its own
+  if (pathname === PageRoutes.clock && window.matchMedia('(max-width: 640px)').matches) return <RunningClocks showList={false} />;
   return <>
     <DataSetBadge position="bottom-right" showDetails />
     <AiHelpWidget position="bottom-right" />

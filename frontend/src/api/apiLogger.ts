@@ -137,9 +137,10 @@ export const onResponseSuccess = async (response: AxiosResponse): Promise<AxiosR
 };
 
 /**
- * Log failed response
+ * Log failed response. It only logs: the interceptor that calls it passes the failure on. (It used
+ * to reject too, unheard, so every refused request also raised an uncaught error.)
  */
-export const onResponseError = async (error: AxiosError): Promise<never> => {
+export const onResponseError = (error: AxiosError): void => {
   const config = error.config as any;
   const url = config?.url || '';
   
@@ -174,8 +175,6 @@ export const onResponseError = async (error: AxiosError): Promise<never> => {
     // Send to backend
     // Backend logging disabled
   }
-  
-  return Promise.reject(error);
 };
 
 /**
