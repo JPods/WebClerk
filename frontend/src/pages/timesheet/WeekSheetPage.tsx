@@ -9,7 +9,9 @@
  * to confirm. Approve turns the hours worked into time entries, which orders and invoices draw on.
  *
  * ★ keeps a row every week (contact.config.ui.timesheet.rows; Bill, 2026-12-19, Q397). With none kept,
- * a week starts with the last one's rows. Whether a row is billable is the person's decision; its time
+ * a week starts with the last one's rows. **My time items** lists every time item the company offers
+ * (purpose time-tracking), so a person can ★ their usual ones before the sheet holds them; it writes the
+ * same kept rows, so there is one list of defaults, not two. Whether a row is billable is the person's decision; its time
  * item only gives the first guess.
  *
  * The server keeps the sheet well formed and does the approving (services/time_sheet.py); this
@@ -19,7 +21,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import apiClient from "@/api/axios";
 import { getRecord, getRecords, newRecord, recordPath, refusedFrom, saveRecord } from "@/api/wcapi";
 import { useAppSelector } from "@/store/hooks";
-import { getUI, setUI } from "@/utils/contactUI";
+import { getUI, personUI, setUI } from "@/utils/contactUI";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import ActionTimePanel from "./ActionTimePanel";
 import WaitingToBill from "./WaitingToBill";
@@ -61,8 +63,11 @@ const WeekSheetPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [named, setNamed] = useState<Record<number, Line>>({});
   const [projects, setProjects] = useState<Named[]>([]);
-  // The rows the signed-in person sees every week, saved in their own contact.config.
-  const [kept, setKept] = useState<WorkKey[]>(() => getUI<WorkKey[]>("timesheet.rows", []) || []);
+  // The rows the signed-in person sees every week, saved in their own contact.config. Read from the
+  // contact the session signed in with, not the browser's cache, which may be new or someone else's;
+  // once changed here, what was chosen here.
+  const [keptHere, setKeptHere] = useState<WorkKey[] | null>(null);
+  const kept: WorkKey[] = useMemo(() => keptHere ?? (personUI<WorkKey[]>(me, "timesheet.rows") || []), [keptHere, me]);
   // With none kept and no sheet yet: the rows of the last sheet, which the server will start this one with.
   const [lastRows, setLastRows] = useState<SheetLine[]>([]);
   const [notesOpen, setNotesOpen] = useState<string | null>(null);      // the row whose notes are shown
@@ -70,6 +75,7 @@ const WeekSheetPage: React.FC = () => {
   const [pickProject, setPickProject] = useState<number | "">("");
   const [timeItems, setTimeItems] = useState<(Named & { billable: boolean })[]>([]);
   const [onlyWorked, setOnlyWorked] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(false);                    // the My time items panel
   const [orders, setOrders] = useState<Named[]>([]);
   const [pickOrder, setPickOrder] = useState<number | "">("");
   const [orderLines, setOrderLines] = useState<Line[]>([]);
@@ -130,7 +136,7 @@ const WeekSheetPage: React.FC = () => {
   const keptKeys = useMemo(() => new Set(mine ? kept.map(rowKey) : []), [kept, mine]);
   const lines = useMemo(() => withStanding(sheetLines, mine && kept.length ? kept : sheet ? [] : lastRows),
     [sheetLines, kept, mine, sheet, lastRows]);
-  const keep = (work: WorkKey) => { const next = toggleKept(kept, work); setKept(next); setUI("timesheet.rows", next); };
+  const keep = (work: WorkKey) => { const next = toggleKept(kept, work); setKeptHere(next); setUI("timesheet.rows", next); };
   const approved = sheet?.status === "approved";
 
   // Name each order line a row shows: its order and its task.
@@ -259,6 +265,12 @@ const WeekSheetPage: React.FC = () => {
         </span>
         <button style={button} onClick={() => setMonday(addDays(monday, 7))} title="The week after">›</button>
         <button style={button} onClick={() => setMonday(weekStart(today))}>This week</button>
+        {mine && (
+          <button style={{ ...button, color: itemsOpen ? "var(--db-accent)" : undefined }} aria-expanded={itemsOpen} data-wc="sheet-my-items"
+            title="The time items you can use; ★ the ones your week opens with" onClick={() => setItemsOpen(!itemsOpen)}>
+            My time items{kept.some((k) => k.item_id && !k.project_id) ? ` (${kept.filter((k) => k.item_id && !k.project_id).length} ★)` : ""}
+          </button>
+        )}
         <label style={{ marginLeft: "auto", color: "var(--db-text-muted)", cursor: "pointer" }} title="Hide the rows with no hours this week">
           <input type="checkbox" checked={onlyWorked} onChange={(e) => setOnlyWorked(e.target.checked)} /> only rows with hours
         </label>
@@ -283,6 +295,49 @@ const WeekSheetPage: React.FC = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-auto px-3 py-2">
+        {mine && itemsOpen && (
+          <div data-wc="sheet-my-items-panel" className="mb-3" style={{ maxWidth: 700, border: "1px solid var(--db-border)", borderRadius: 4 }}>
+            <div className="px-2 py-1" style={{ color: "var(--db-text-muted)", borderBottom: "1px solid var(--db-border)" }}>
+              The company's time items. ★ one to see it in your week every week; your week opens with these.
+            </div>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <thead>
+                <tr>
+                  <th style={{ ...th, width: 40, textAlign: "center" }}>★</th>
+                  <th style={{ ...th, textAlign: "left" }}>time item</th>
+                  <th style={{ ...th, textAlign: "left" }}>ida · rate</th>
+                  <th style={{ ...th, width: 60 }}>billable</th>
+                </tr>
+              </thead>
+              <tbody>
+                {!timeItems.length && (
+                  <tr><td colSpan={4} style={{ ...td, color: "var(--db-text-muted)" }}>No time items yet. An admin makes them as items with purpose time-tracking.</td></tr>
+                )}
+                {timeItems.map((item) => {
+                  const work = { item_id: item.id };
+                  const on = keptKeys.has(rowKey(work));
+                  return (
+                    <tr key={item.id} data-wc="sheet-my-item">
+                      <td style={{ ...td, textAlign: "center" }}>
+                        <button style={{ ...button, padding: "0 6px", color: on ? "var(--db-accent)" : undefined }} aria-pressed={on}
+                          aria-label={`${item.label} every week`} title={on ? "In your week every week. Click to stop" : "Show in your week every week"}
+                          onClick={() => keep(work)}>{on ? "★" : "☆"}</button>
+                      </td>
+                      <td style={td}>{item.label}</td>
+                      <td style={{ ...td, color: "var(--db-text-muted)" }}>{item.sub}</td>
+                      <td style={{ ...td, textAlign: "center" }}>{item.billable ? "yes" : "no"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {kept.some((k) => k.order_line || k.project_id) && (
+              <div className="px-2 py-1" style={{ color: "var(--db-text-muted)" }}>
+                Your other ★ rows (an order's task, or work on a project) are kept from the sheet itself.
+              </div>
+            )}
+          </div>
+        )}
         <table style={{ borderCollapse: "collapse", width: "100%", maxWidth: 1100 }}>
           <thead>
             <tr>
