@@ -145,6 +145,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'clock_in': _command('clock_in'),
     'time_waiting': _command('time_waiting'),
     'add_time': _command('add_time'),
+    'apply_time': _command('apply_time'),       # invoice~apply_time: late hours applied by hand to a line (Q479)
     'clock_out': _command('clock_out'),
     'clock_change': _command('clock_change'),   # correct a span, or add a past one
     'clock_remove': _command('clock_remove'),

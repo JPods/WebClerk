@@ -370,3 +370,25 @@ def test_a_time_tracking_item_never_holds_stock():
     assert any('holds no stock' in m for m in off.messages)
     part = save_record(admin, {'ida': f'P-{uuid.uuid4().hex[:6]}', 'name': 'Bolt'}, model_key='item').obj
     assert not Item.objects.get(pk=part.pk).is_not_tracked
+
+
+def test_time_history_is_dropped_only_when_told_and_never_on_live_data_by_accident(steve, task, monkeypatch):
+    """Q480: no time history is kept; Q497: live data only at deploy, with Bill's yes."""
+    from io import StringIO
+    from django.core.management import CommandError, call_command
+    from apps.core.models import Action
+    from apps.core.services import data_set
+    sheet = _sheet(steve, [{'project_id': task['pto'].pk}])
+    _entry(steve, sheet, sheet.config['lines'][0], 0, 2)
+    old = Action.objects.create(action={'en': 'Old'}, config={'times': {'entries': []}, 'billable': {'rate': 5}})
+    out = StringIO()
+    call_command('drop_time_history', stdout=out)
+    assert 'Nothing deleted' in out.getvalue() and TimeEntry.objects.exists()
+    monkeypatch.setattr(data_set, 'is_disposable', lambda: False)
+    with pytest.raises(CommandError):
+        call_command('drop_time_history', '--yes-drop-time-data', stdout=out)
+    assert TimeEntry.objects.exists()
+    monkeypatch.setattr(data_set, 'is_disposable', lambda: True)
+    call_command('drop_time_history', '--yes-drop-time-data', stdout=out)
+    old.refresh_from_db()
+    assert (TimeEntry.objects.count(), TimeSheet.objects.count(), old.config) == (0, 0, {'billable': {'rate': 5}})

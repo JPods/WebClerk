@@ -448,14 +448,14 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     header.update(header_extra)
     header.update(copy.deepcopy(stamp or {}))
     lines = copy.deepcopy(built)
-    time_notes = []
+    time_notes, time_chosen = [], {}
     if (source_type, target_type) == ("order", "invoice"):
         from apps.transactions.services import time_billing
-        lines, time_notes = time_billing.fill(lines)      # hours: what was approved and not yet billed
+        lines, time_notes, time_chosen = time_billing.fill(lines)   # hours: approved, not yet billed
     lines = [l for l in (take or list)(lines) if float((l.get("quantity") or {}).get("active") or 0)]
     if not lines and time_notes:
         raise _refuse("nothing_approved", "There are no approved hours to invoice. " + " ".join(time_notes)
-                      + " Approve the time sheets on My Week, then invoice the order.")
+                      + " An admin approves the hours on My Week; then invoice the order.")
     short = []
     if (source_type, target_type) == ("order", "invoice") and take is None and not beyond_stock:
         lines, short = _fill_from_stock(lines)
@@ -475,7 +475,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     if (source_type, target_type) == ("order", "invoice"):
         from apps.transactions.services.cash.cash_door import relink_deposits
         forwarded = relink_deposits(source, result.obj)
-        time_billing.mark(result.obj)
+        time_billing.mark(result.obj, time_chosen)       # exactly the entries fill chose
 
     messages = list(result.messages or [])
     if take is None:

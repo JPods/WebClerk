@@ -722,7 +722,18 @@ def bus_cash_saved(sender, instance, created, **kwargs):
 
 
 @receiver(pre_delete, sender=InvoiceLine, weak=False)
-def reopen_billed_time(sender, instance, **kwargs):
-    """The hours a deleted invoice line billed are open to bill again."""
-    from apps.transactions.services.time_billing import reopen
-    reopen(instance.pk)
+def release_billed_time_on_delete(sender, instance, **kwargs):
+    """The hours a deleted invoice line billed are ready to bill again."""
+    from apps.transactions.services.time_billing import release
+    release(instance.pk)
+
+
+@receiver(post_save, sender=InvoiceLine, weak=False)
+def release_billed_time_at_zero(sender, instance, **kwargs):
+    """An invoice line set to 0, on an invoice not journalized, bills no hours: they are let go."""
+    if float((instance.quantity or {}).get('active') or 0) != 0 or not instance.time_entries.exists():
+        return
+    if getattr(instance.invoice, 'dt_journaled', 0):
+        return
+    from apps.transactions.services.time_billing import release
+    release(instance.pk)
