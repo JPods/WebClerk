@@ -1,38 +1,47 @@
-/* LastChecked: 2026-12-19 | WhereUsed: panelRegistry (billing), PanelSectionRenderer, DynamicDetail | WhoCreated: Bill+Claude */
+/* LastChecked: 2026-12-22 | WhereUsed: panelRegistry (billing), PanelSectionRenderer, DynamicDetail | WhoCreated: Bill+Claude */
 /**
- * ActionTime — an action's time: each piece with its start and stop, a way to add one that was
- * worked without the clock, and the header that carries the total and the clock button.
- * Every change is a command the server does (clock.ts); nothing here waits for the form's Save.
+ * ActionTime — an action's clock time: each piece (a time entry, source clock) with its start and
+ * stop, a way to add one that was worked without the clock, and the header that carries the total
+ * and the clock button (revision 6). Every change is a command the server does (clock.ts); nothing
+ * here waits for the form's Save. A piece on an invoice is locked; an approved piece that is
+ * changed waits for approval again. The pieces also show on the person's My Week, beside the
+ * hours they typed.
  */
 import { useEffect, useMemo, useState } from "react";
 import ClockButton from "./ClockButton";
-import { clearMessage, clock, showElapsed, toLocalInput, useClocks, watchTimes, type ActionTimes, type TimeSpan } from "./clock";
+import { clearMessage, clock, piecesChanged, readPieces, showElapsed, toLocalInput, useClocks, watchPieces, type ClockPiece } from "./clock";
+import { saveRecord } from "@/api/wcapi";
 import { parseDatetimeInput } from "@/utils/fieldFormatters";
 import "./clock.css";
 
 const HOUR = 3600000;
-const clean = (raw: any): ActionTimes => ({ ...(raw || {}), entries: Array.isArray(raw?.entries) ? raw.entries : [] });
 
-/** The action's spans: the record's, then whatever a command changed them to. */
-export const useActionTimes = (actionId: number, raw: any): ActionTimes => {
-  const stored = JSON.stringify(clean(raw));
-  const [times, setTimes] = useState<ActionTimes>(() => JSON.parse(stored));
-  useEffect(() => { setTimes(JSON.parse(stored)); }, [stored]);
-  useEffect(() => watchTimes(actionId, (t) => setTimes(clean(t))), [actionId]);
-  return times;
+/** The action's pieces: read once, then whatever a command changed them to. */
+export const useActionPieces = (actionId: number): ClockPiece[] => {
+  const [pieces, setPieces] = useState<ClockPiece[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const read = () => { if (actionId) readPieces(actionId).then((p) => { if (alive) setPieces(p); }).catch(() => undefined); };
+    read();
+    const stop = watchPieces(actionId, (p) => { if (p) setPieces(p); else read(); });
+    return () => { alive = false; stop(); };
+  }, [actionId]);
+  return pieces;
 };
 
-interface HeaderProps { actionId: number; times: any; billable: any; onBillable: (next: any) => void }
+const elapsedOf = (p: ClockPiece) => (p.dt_end ? p.dt_end - p.dt_begin : 0);
+
+interface HeaderProps { actionId: number; billable: any; onBillable: (next: any) => void }
 
 /** The panel's header: pieces and total, the clock, and whether the time is billable. */
-export const ActionTimeHeader: React.FC<HeaderProps> = ({ actionId, times: raw, billable, onBillable }) => {
-  const times = useActionTimes(actionId, raw);
-  const total = times.total_elapsed_ms ?? 0;
+export const ActionTimeHeader: React.FC<HeaderProps> = ({ actionId, billable, onBillable }) => {
+  const pieces = useActionPieces(actionId);
+  const total = pieces.filter((p) => !p.is_dismissed).reduce((sum, p) => sum + elapsedOf(p), 0);
   return (
     <div className="wc-clock-row wc-clock-head" onClick={(e) => e.stopPropagation()}>
-      {times.entries.length > 0 && <span className="wc-clock-muted">{times.entries.length} · {showElapsed(total)}</span>}
+      {pieces.length > 0 && <span className="wc-clock-muted">{pieces.length} · {showElapsed(total)}</span>}
       <ClockButton actionId={actionId} />
-      <label className="wc-clock-row wc-clock-muted">
+      <label className="wc-clock-row wc-clock-muted" title="Where the clock's hours go: the order or customer this action bills">
         <input type="checkbox" checked={billable?.is_billable !== false}
           onChange={(e) => onBillable({ ...(billable || { rate_unit: "hour", currency: "USD" }), is_billable: e.target.checked })} />
         billable
@@ -44,7 +53,7 @@ export const ActionTimeHeader: React.FC<HeaderProps> = ({ actionId, times: raw, 
 const when = (ms: number) => new Date(ms).toLocaleString(undefined, {
   weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-interface Draft { id?: string; dt_in: string; dt_out: string; percent_active: number; reason: string }
+interface Draft { id?: number; dt_in: string; dt_out: string; percent_active: number; reason: string }
 
 const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; running: boolean; onDone: () => void }> = ({ actionId, start, fixed, running, onDone }) => {
   const [draft, setDraft] = useState(start);
@@ -79,42 +88,49 @@ const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; runni
   );
 };
 
-const ActionTime: React.FC<{ actionId: number; times: any }> = ({ actionId, times: raw }) => {
-  const times = useActionTimes(actionId, raw);
+const ActionTime: React.FC<{ actionId: number }> = ({ actionId }) => {
+  const pieces = useActionPieces(actionId);
   const { message } = useClocks();
-  const [editing, setEditing] = useState<string | null>(null);      // a span's id, or "new"
-  const newest = useMemo(() => [...times.entries].sort((a, b) => (b.dt_in || 0) - (a.dt_in || 0)), [times]);
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const newest = useMemo(() => [...pieces].sort((a, b) => b.dt_begin - a.dt_begin), [pieces]);
   // a guess beats a blank: the last whole hour
   const fresh = (): Draft => {
     const end = Math.floor(Date.now() / (HOUR / 4)) * (HOUR / 4);
     return { dt_in: toLocalInput(end - HOUR), dt_out: toLocalInput(end), percent_active: 100, reason: "" };
   };
-  const draftOf = (s: TimeSpan): Draft => ({ id: s.id, dt_in: s.dt_in ? toLocalInput(s.dt_in) : "",
-    dt_out: s.dt_out ? toLocalInput(s.dt_out) : "", percent_active: s.percent_active ?? 100, reason: s.reason || "" });
+  const draftOf = (p: ClockPiece): Draft => ({ id: p.id, dt_in: toLocalInput(p.dt_begin),
+    dt_out: p.dt_end ? toLocalInput(p.dt_end) : "", percent_active: p.percent_active ?? 100, reason: p.notes || "" });
+  const dismiss = async (p: ClockPiece) => {
+    await saveRecord("time_entry", { id: p.id, is_dismissed: !p.is_dismissed });
+    piecesChanged(actionId);
+  };
 
   return (
     <div className="wc-spans" data-wc="action-spans">
       <div className="wc-clock-row">
         {editing !== "new" && <button type="button" className="wc-clock-plain" data-wc="span-add" onClick={() => setEditing("new")}>+ Add time</button>}
-        {!times.entries.length && editing !== "new" && <span className="wc-clock-muted">No time yet. Clock In starts it; Add time records work already done.</span>}
+        {!pieces.length && editing !== "new" && <span className="wc-clock-muted">No time yet. Clock In starts it; Add time records work already done.</span>}
         {message && <span role="alert" className="wc-clock-alert">{message}</span>}
       </div>
       {editing === "new" && <div className="wc-span"><SpanForm actionId={actionId} start={fresh()} fixed={false} running={false} onDone={() => setEditing(null)} /></div>}
-      {newest.map((s) => {
-        const on = !!s.dt_in && !s.dt_out;
+      {newest.map((p) => {
+        const on = !p.dt_end;
         return (
-          <div key={s.id} className={`wc-span${on ? " is-on" : ""}`} data-wc="action-span">
-            {editing === s.id ? <SpanForm actionId={actionId} start={draftOf(s)} fixed={!!s.linked} running={on} onDone={() => setEditing(null)} /> : (
+          <div key={p.id} className={`wc-span${on ? " is-on" : ""}`} data-wc="action-span">
+            {editing === p.id ? <SpanForm actionId={actionId} start={draftOf(p)} fixed={p.is_billed} running={on} onDone={() => setEditing(null)} /> : (
               <div className="wc-clock-row">
-                <span className="wc-clock-muted">{s.dt_in ? when(s.dt_in) : ""}{s.dt_out ? ` → ${when(s.dt_out)}` : ""}</span>
-                <strong>{on ? "running" : showElapsed(s.elapsed_ms ?? 0)}</strong>
-                {(s.percent_active ?? 100) < 100 && <span className="wc-clock-muted">{s.percent_active}% active</span>}
-                <span className="wc-clock-grow">{s.reason}</span>
-                {s.linked && <span className="wc-clock-muted" title="Take it back on My Week to change its times">
-                  {s.linked.dismissed ? "dismissed" : "on the week sheet"}</span>}
-                <button type="button" className="wc-clock-plain" onClick={() => setEditing(s.id)}>Change</button>
-                {!s.linked && <button type="button" className="wc-clock-plain" title="Take this time off the action"
-                  onClick={() => { if (window.confirm("Take this time off the action?")) clock("clock_remove", actionId, { span: s.id }); }}>×</button>}
+                <span className="wc-clock-muted">{when(p.dt_begin)}{p.dt_end ? ` → ${when(p.dt_end)}` : ""}</span>
+                <strong style={p.is_dismissed ? { textDecoration: "line-through" } : undefined}>{on ? "running" : showElapsed(elapsedOf(p))}</strong>
+                {(p.percent_active ?? 100) < 100 && <span className="wc-clock-muted">{p.percent_active}% active</span>}
+                <span className="wc-clock-grow">{p.notes}</span>
+                <span className="wc-clock-muted" data-wc="span-state">
+                  {p.is_billed ? "billed" : p.is_dismissed ? "dismissed" : on ? "" : p.is_approved ? "approved" : "waiting approval"}</span>
+                {!p.is_billed && <button type="button" className="wc-clock-plain" onClick={() => setEditing(p.id)}>Change</button>}
+                {!p.is_billed && !on && <button type="button" className="wc-clock-plain" data-wc="span-dismiss"
+                  title={p.is_dismissed ? "Count this time again" : "Count this time nowhere: no week total, no invoice"}
+                  onClick={() => dismiss(p).catch(() => undefined)}>{p.is_dismissed ? "Count it" : "Dismiss"}</button>}
+                {!p.is_billed && <button type="button" className="wc-clock-plain" title="Take this time off the action"
+                  onClick={() => { if (window.confirm("Take this time off the action?")) clock("clock_remove", actionId, { span: p.id }); }}>×</button>}
               </div>
             )}
           </div>

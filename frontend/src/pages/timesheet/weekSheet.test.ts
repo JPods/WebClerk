@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays, billedCells, cellFor, fullLine, isEmptyRow, linesOf, showHours, totals, typedInto, weekDays, weekQuery,
-  weekStart, withRow, withStanding, withoutRow, rowKey, toggleKept, withBillable, withNote, type TimeSheet,
+  addDays, balanceOf, carried, cellFor, fullLine, hoursTyped, isEmptyLine, linesOf, parseDestination, showDifference,
+  showHours, strays, totals, typedInto, typedOf, waitingCount, weekDays, weekQuery, weekStart, withLine, withNewLine,
+  withoutLine, type TimeSheet, type WeekEntry,
 } from "./weekSheet";
 
 const MONDAY = "2026-12-14";
 const TODAY = "2026-12-16";                       // a Wednesday
 const days = weekDays(MONDAY);
-const task = fullLine({ order_line: 7, hours: [2, 3.5], planned: [null, 4, 4, null, 6] });
-const pto = fullLine({ project_id: 9, hours: [8] });
+const task = fullLine({ key: "a", order_line: 7, planned: [null, 4, 4, null, 6] });
+const pto = fullLine({ key: "b", project_id: 9 });
+
+const entry = (part: Partial<WeekEntry>): WeekEntry => ({
+  id: 1, source: "typed", day: 0, line_key: "a", hours: 2, dt_begin: 0, dt_end: null, action_id: null, action: "",
+  order_line: 7, invoice_id: null, customer_id: null, is_billable: true, is_dismissed: false, status: "open",
+  is_approved: false, is_billed: false, invoice_line: null, is_running: false, notes: "", on_line: true, ...part,
+});
 
 describe("the week sheet", () => {
   it("runs Monday to Sunday, whatever day it is opened on", () => {
@@ -22,7 +29,6 @@ describe("the week sheet", () => {
     const q = weekQuery(MONDAY);
     const hour = 3600000;
     expect(q.to - q.from).toBe(40 * hour);
-    // 00:01 Monday in New York, read in any zone, lies inside; the weeks before and after do not
     const newYork = Date.UTC(2026, 11, 14, 5, 1);
     for (const offset of [-12, -7, 0, 5.5, 11]) {
       const noonThere = Date.UTC(2026, 11, 14, 12) - offset * hour;
@@ -33,104 +39,96 @@ describe("the week sheet", () => {
     }
   });
 
-  it("gives every line seven positions, whatever was stored", () => {
-    const sheet = { id: 1, dt_begin: 0, config: { lines: [{ order_line: 7, hours: [1], planned: [], notes: [] }] } } as unknown as TimeSheet;
+  it("gives every line seven planned positions and every field, whatever was stored", () => {
+    const sheet = { id: 1, dt_begin: 0, config: { lines: [{ key: "k", item_id: 3, planned: [1] }] } } as TimeSheet;
     const [line] = linesOf(sheet);
-    expect(line.hours).toEqual([1, null, null, null, null, null, null]);
-    expect([line.planned.length, line.notes.length, line.is_billable]).toEqual([7, 7, undefined]);   // billable unsaid: the server fills the item's usual
-    expect(linesOf(null)).toEqual([]);
+    expect(line.planned).toEqual([1, null, null, null, null, null, null]);
+    expect([line.order_line, line.invoice_id, line.customer_id, line.is_kept, line.is_billable]).toEqual([null, null, null, false, undefined]);
   });
 
-  it("adds a row once, and takes one off", () => {
-    const lines = withRow([task], { project_id: 9 });
-    expect(lines.map((l) => l.order_line ?? `p${l.project_id}`)).toEqual([7, "p9"]);
-    expect(withRow(lines, { order_line: 7 })).toBe(lines);
-    expect(withoutRow(lines, 0).map((l) => l.project_id)).toEqual([9]);
-    expect([isEmptyRow(lines[1]), isEmptyRow(task)]).toEqual([true, false]);
+  it("starts a new week with the kept lines, or with none kept, all of them, nothing planned", () => {
+    expect(carried([{ ...task, is_kept: true }, pto]).map((l) => l.key)).toEqual(["a"]);
+    const all = carried([task, pto]);
+    expect(all.map((l) => l.key)).toEqual(["a", "b"]);
+    expect(all[0].planned.every((h) => h === null)).toBe(true);
   });
 
-  it("shows what was worked on a day behind, and the plan on a day to come", () => {
-    expect(cellFor(task, 1, days[1], TODAY)).toEqual({ hours: 3.5, into: "hours", isGuess: false });
-    expect(cellFor(task, 4, days[4], TODAY)).toEqual({ hours: 6, into: "planned", isGuess: false });
-    expect(cellFor(task, 5, days[5], TODAY)).toEqual({ hours: 0, into: "planned", isGuess: false });
+  it("places each typed entry on its line and day, as the server said", () => {
+    const typed = typedOf([entry({ day: 1 }), entry({ id: 2, day: 3, line_key: "b" }), entry({ id: 3, source: "clock", day: 2 })], "a");
+    expect(typed.map((e) => e?.id ?? null)).toEqual([null, 1, null, null, null, null, null]);
   });
 
-  it("offers the plan as a guess on a day that has arrived with nothing entered", () => {
-    const cell = cellFor(task, 2, days[2], TODAY);
-    expect(cell).toEqual({ hours: 4, into: "hours", isGuess: true });
-    const confirmed = typedInto([task], 0, 2, cell, "4")!;           // confirming writes it as worked
-    expect(confirmed[0].hours[2]).toBe(4);
-    expect(confirmed[0].planned[2]).toBe(4);
+  it("shows the plan ahead, the hours behind, and the plan as a guess where nothing was entered", () => {
+    const worked = entry({ day: 1, hours: 3.5 });
+    expect(cellFor(task, null, 4, days[4], TODAY)).toMatchObject({ hours: 6, into: "planned", isGuess: false });
+    expect(cellFor(task, worked, 1, days[1], TODAY)).toMatchObject({ hours: 3.5, into: "hours", isGuess: false, waiting: true });
+    expect(cellFor(task, null, 2, days[2], TODAY)).toMatchObject({ hours: 4, into: "hours", isGuess: true });
+    expect(cellFor(task, null, 0, days[0], TODAY)).toMatchObject({ hours: 0, isGuess: false });
+    expect(cellFor(task, entry({ is_billed: true, is_approved: true }), 0, days[0], TODAY)).toMatchObject({ locked: true, waiting: false });
+    expect(cellFor(task, entry({ is_dismissed: true }), 0, days[0], TODAY)).toMatchObject({ hours: 0, waiting: false });
   });
 
-  it("puts what is typed into the right array, and changes nothing otherwise", () => {
-    const lines = [task, pto];
-    const past = cellFor(task, 0, days[0], TODAY);
-    expect(typedInto(lines, 0, 0, past, "2.5")![0].hours[0]).toBe(2.5);
-    expect(typedInto(lines, 0, 0, past, "2")).toBeNull();            // the same value
-    expect(typedInto(lines, 0, 0, past, "")![0].hours[0]).toBeNull();
-    const future = cellFor(pto, 4, days[4], TODAY);
-    const planned = typedInto(lines, 1, 4, future, "8")!;
-    expect([planned[1].planned[4], planned[1].hours[4]]).toEqual([8, null]);
-    expect(planned[0]).toBe(task);                                    // other rows untouched
-    expect(typedInto(lines, 1, 4, future, "")).toBeNull();           // empty stays empty
-    for (const bad of ["25", "-1", "abc"]) expect(typedInto(lines, 0, 0, past, bad)).toBeNull();
-    expect(typedInto(lines, 0, 0, past, "5", true)).toBeNull();      // billed
+  it("reads typed hours, empty as 0", () => {
+    expect([hoursTyped(""), hoursTyped("2.555"), hoursTyped("25"), hoursTyped("x"), hoursTyped("-1")]).toEqual([0, 2.56, null, null, null]);
   });
 
-  it("adds up rows, days and the week from what the cells show", () => {
-    const t = totals([task, pto], days, TODAY);
-    expect(t.byRow).toEqual([15.5, 8]);                               // 2 + 3.5 + 4 (guess) + 6 (planned)
-    expect(t.byDay).toEqual([10, 3.5, 4, 0, 6, 0, 0]);
-    expect(t.week).toBe(23.5);
+  it("turns typing into a new entry, a changed entry, a plan, or nothing", () => {
+    const at = (i: number, e: WeekEntry | null = null) => cellFor(task, e, i, days[i], TODAY);
+    expect(typedInto(task, 0, at(0), "2")).toEqual({ kind: "make", hours: 2 });
+    expect(typedInto(task, 0, at(0), "")).toEqual({ kind: "none" });
+    expect(typedInto(task, 2, at(2), "4")).toEqual({ kind: "make", hours: 4 });          // confirming a guess
+    const worked = entry({ day: 1, hours: 3 });
+    expect(typedInto(task, 1, at(1, worked), "3")).toEqual({ kind: "none" });
+    expect(typedInto(task, 1, at(1, worked), "")).toEqual({ kind: "change", entry: worked, hours: 0 });   // emptied: 0 hours
+    expect(typedInto(task, 4, at(4), "8")).toEqual({ kind: "plan", planned: [null, 4, 4, null, 8, null, null] });
+    expect(typedInto(task, 4, at(4), "")).toEqual({ kind: "plan", planned: [null, 4, 4, null, null, null, null] });
+    expect(typedInto(task, 0, cellFor(task, entry({ is_billed: true }), 0, days[0], TODAY), "9")).toEqual({ kind: "none" });
+    expect(typedInto(task, 0, at(0), "abc")).toEqual({ kind: "none" });
   });
 
-  it("knows which cells an invoice has billed", () => {
-    const begin = Date.UTC(2026, 11, 14, 5, 1);
-    const sheet = { id: 1, dt_begin: begin } as TimeSheet;
-    const billed = billedCells(sheet, [
-      { dt_begin: begin, order_line: 7, project_id: 3, status: "billed" },
-      { dt_begin: begin + 2 * 86400000 + 3600000, project_id: 9, status: "billed" },   // a clock change in the week
-      { dt_begin: begin + 86400000, order_line: 7, status: "open" },
-    ]);
-    expect([...billed].sort()).toEqual(["line:7|0", "project:9|2"]);
+  it("adds up lines, days and the week, clock rows included", () => {
+    const entries = [entry({ day: 0, hours: 2 }), entry({ id: 2, day: 1, hours: 3.5 }), entry({ id: 3, day: 0, line_key: "b", hours: 8 })];
+    const clock = [{ action_id: 5, action: "Survey", hours: [1, 0, 0.5, 0, 0, 0, 0], entries: [9] }];
+    const t = totals([task, pto], entries, clock, days, TODAY);
+    expect(t.byRow).toEqual([2 + 3.5 + 4 + 6, 8]);   // Tuesday worked, Wednesday a guess, Friday the plan
+    expect(t.clockByRow).toEqual([1.5]);
+    expect(t.byDay.slice(0, 3)).toEqual([11, 3.5, 4.5]);
+    expect(t.week).toBe(25);
   });
 
-  it("writes hours as a person does", () => {
-    expect([showHours(2), showHours(2.5), showHours(0)]).toEqual(["2", "2.5", ""]);
-  });
-});
-
-describe("standing rows", () => {
-  it("shows an empty row for each time item and master project the sheet does not hold", () => {
-    const sheet = [fullLine({ item_id: 5, hours: [8] }), fullLine({ order_line: 340 })];
-    const shown = withStanding(sheet, [{ item_id: 5 }, { item_id: 6 }, { project_id: 60 }]);
-    expect(shown.map(rowKey)).toEqual(["item:5", "line:340", "item:6", "project:60"]);
-    expect(shown[0].hours[0]).toBe(8);                 // the sheet's own row is kept as it is
-    expect(shown.slice(2).every(isEmptyRow)).toBe(true);
-    expect(rowKey({ item_id: 5, project_id: 60 })).toBe("item:5|project:60");
+  it("finds entries on a line no longer there, and counts those waiting approval", () => {
+    const entries = [entry({}), entry({ id: 2, on_line: false }), entry({ id: 3, is_approved: true }),
+      entry({ id: 4, source: "clock", is_running: true }), entry({ id: 5, status: "delete" })];
+    expect(strays(entries).map((e) => e.id)).toEqual([2]);
+    expect(waitingCount(entries)).toBe(2);
   });
 
-  it("keeps a row every week as the work it is for, and stops when asked again", () => {
-    const kept = toggleKept([], { ...task, item_id: 3 });
-    expect(kept).toEqual([{ order_line: 7 }]);
-    const more = toggleKept(kept, { item_id: 3, project_id: 9 });
-    expect(more).toEqual([{ order_line: 7 }, { item_id: 3, project_id: 9 }]);
-    expect(toggleKept(more, { order_line: 7 })).toEqual([{ item_id: 3, project_id: 9 }]);
-    expect(withStanding([task], more).map(rowKey)).toEqual(["line:7", "item:3|project:9"]);
+  it("reads a destination as an order, an order line, an invoice or a customer", () => {
+    expect(parseDestination(" ")).toEqual({ kind: "none" });
+    expect(parseDestination("1005-so")).toEqual({ kind: "order", ida: "1005-so", line_number: null });
+    expect(parseDestination("1005-SO.2")).toEqual({ kind: "order", ida: "1005-SO", line_number: 2 });
+    expect(parseDestination("1097-inv")).toEqual({ kind: "invoice", ida: "1097-inv" });
+    expect(parseDestination("Acme")).toEqual({ kind: "customer", text: "Acme" });
   });
 
-  it("holds the person's choice of billable and a note for a day", () => {
-    expect(withBillable([task, pto], 1, false).map((l) => l.is_billable)).toEqual([undefined, false]);
-    const noted = withNote([task, pto], 1, 2, "Dentist")!;
-    expect(noted[1].notes[2]).toBe("Dentist");
-    expect(withNote(noted, 1, 2, "Dentist")).toBeNull();
-    // a row with a note is not empty, so it is not offered for removal
-    expect(isEmptyRow(withNote([fullLine({ item_id: 3 })], 0, 0, "x")![0])).toBe(false);
+  it("changes, clones and takes off lines", () => {
+    expect(withLine([task, pto], "b", { is_kept: true })[1].is_kept).toBe(true);
+    const cloned = withNewLine([task], { ...task, order_line: null });
+    expect(cloned).toHaveLength(2);
+    expect(cloned[1]).toMatchObject({ key: "", order_line: null, is_kept: false });
+    expect(cloned[1].planned.every((h) => h === null)).toBe(true);
+    expect(withoutLine([task, pto], "a")).toEqual([pto]);
+    expect(isEmptyLine(pto, [])).toBe(true);
+    expect(isEmptyLine(pto, [entry({ line_key: "b" })])).toBe(false);
+    expect(isEmptyLine(task, [])).toBe(false);
   });
 
-  it("locks the billed day of a time item on a project", () => {
-    const sheet = { id: 1, dt_begin: 0 } as TimeSheet;
-    expect([...billedCells(sheet, [{ dt_begin: 24 * 3600000, item: 3, project_id: 9, status: "billed" }])]).toEqual(["item:3|project:9|1"]);
+  it("finds a line's invoice balances and writes them signed", () => {
+    const b = [{ invoice_line: 1, invoice_id: 2, invoice: "1097-inv", quantity: 4, hours: 3, difference: 1, line_key: "a", action_id: null, day: 0 },
+      { invoice_line: 3, invoice_id: 2, invoice: "1097-inv", quantity: 1, hours: 1.25, difference: -0.25, line_key: "", action_id: 5, day: 0 }];
+    expect(balanceOf(b, { key: "a" }).map((x) => x.invoice_line)).toEqual([1]);
+    expect(balanceOf(b, { action_id: 5 }).map((x) => x.invoice_line)).toEqual([3]);
+    expect([showDifference(1), showDifference(-0.25), showDifference(0)]).toEqual(["+1", "-0.25", ""]);
+    expect([showHours(0), showHours(2.5)]).toEqual(["", "2.5"]);
   });
 });

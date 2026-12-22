@@ -1,24 +1,32 @@
 /**
- * InvoiceTimeDialog — "Add Time" on an invoice: approved, billable hours that are on no order, ticked
- * onto this invoice (Bill, 2026-12-19, Q395: "They will invoice directly without an order"). The
- * server lists them (invoice~time_waiting), prices them for this customer, adds a line for each time
- * item and locks the hours (invoice~add_time). Hours on an order are invoiced from the order.
+ * InvoiceTimeDialog — "Add Time" on an invoice: approved, billable hours no invoice holds yet,
+ * ticked onto this invoice (Bill, 2026-12-19, Q395; revision 6). The server lists those this
+ * invoice may take (invoice~time_waiting): hours meant for this invoice, its customer or one of
+ * the customer's orders, and hours meant for nowhere yet. It prices them, adds a line for each
+ * time item (an order's hours keep their order line's price and point back to it) and locks the
+ * hours (invoice~add_time).
  *
- * LastChecked: 2026-12-19 | WhereUsed: WorkflowSelect (invoice Add Time) | WhoCreated: Bill+Claude
+ * LastChecked: 2026-12-22 | WhereUsed: WorkflowSelect (invoice Add Time) | WhoCreated: Bill+Claude
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import apiClient from '@/api/axios';
 import { getTimeBillingItems, recordPath, refusedFrom } from '@/api/wcapi';
 
 export interface WaitingTime {
-  id: number; dt_begin: number; hours: number; rate: number; notes: string; person: string;
+  id: number; source: 'typed' | 'clock'; dt_begin: number; hours: number; rate: number; notes: string; person: string;
   project_id: number | null; project: string; action: string; item_id: number | null; item: string;
+  order_line: number | null; order: string;
+  /** Where the person said the hours go: this invoice, its customer, an order, or nowhere yet. */
+  destination: 'invoice' | 'order' | 'customer' | '';
 }
 
-/** The waiting hours under each project, by name, those with none last. */
+/** The waiting hours under each order or project, by name; those with neither last. */
 export const byProject = (entries: WaitingTime[]): { project: string; entries: WaitingTime[] }[] => {
   const groups = new Map<string, WaitingTime[]>();
-  for (const e of entries) groups.set(e.project, [...(groups.get(e.project) || []), e]);
+  for (const e of entries) {
+    const name = e.order ? `Order ${e.order}` : e.project;
+    groups.set(name, [...(groups.get(name) || []), e]);
+  }
   return [...groups].map(([project, list]) => ({ project, entries: list }))
     .sort((a, b) => Number(!a.project) - Number(!b.project) || a.project.localeCompare(b.project));
 };
@@ -61,11 +69,11 @@ const InvoiceTimeDialog: React.FC<Props> = ({ invoiceId, busy, onCancel, onAdd }
       <div style={{ background: 'var(--db-surface)', color: 'var(--db-text)', border: '1px solid var(--db-border)', borderRadius: 6,
         padding: 16, width: 680, maxWidth: '100%', maxHeight: '85vh', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
         <div style={{ fontWeight: 600 }}>Add time to this invoice</div>
-        <div style={muted}>Approved, billable hours on no order. Hours on an order are invoiced from the order.</div>
+        <div style={muted}>Approved, billable hours meant for this invoice, its customer or the customer's orders, and hours meant for nowhere yet.</div>
         {problem && <div role="alert" style={{ color: 'var(--db-accent-red)' }}>{problem}</div>}
         <div style={{ overflow: 'auto', flex: 1 }}>
           {waiting === null && !problem && <div style={muted}>Reading…</div>}
-          {waiting?.length === 0 && <div style={muted}>No hours wait. Enter them on My Week, mark the row billable, and approve the week.</div>}
+          {waiting?.length === 0 && <div style={muted}>No hours wait. Enter them on My Week, mark the line billable, and an admin approves them.</div>}
           {groups.map(({ project, entries }) => (
             <div key={project || '-'} style={{ marginBottom: 10 }}>
               <label style={{ display: 'flex', gap: 8, fontWeight: 600, borderBottom: '1px solid var(--db-border)', padding: '4px 0' }}>
@@ -76,9 +84,10 @@ const InvoiceTimeDialog: React.FC<Props> = ({ invoiceId, busy, onCancel, onAdd }
                 <label key={e.id} data-wc="waiting-time" style={{ display: 'flex', gap: 8, padding: '3px 0 3px 20px', cursor: 'pointer' }}>
                   <input type="checkbox" checked={chosen.has(e.id)} onChange={(ev) => set([e.id], ev.target.checked)} />
                   <span style={{ width: 84 }}>{new Date(e.dt_begin).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })}</span>
-                  <span style={{ width: 44, textAlign: 'right' }}>{e.hours} h</span>
+                  <span style={{ width: 44, textAlign: 'right' }} title={e.source === 'clock' ? 'Clock time, rounded as the time rules say' : undefined}>{e.hours} h</span>
                   <span style={{ flex: 1 }}>{e.person} · {e.item || <em>no time item</em>}
-                    {(e.action || e.notes) && <span style={muted}> · {[e.action, e.notes].filter(Boolean).join(' · ')}</span>}</span>
+                    {(e.action || e.notes) && <span style={muted}> · {[e.action, e.notes].filter(Boolean).join(' · ')}</span>}
+                    {!e.destination && <span style={muted}> · meant for nowhere yet</span>}</span>
                 </label>
               ))}
             </div>

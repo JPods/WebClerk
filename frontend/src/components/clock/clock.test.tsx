@@ -5,6 +5,14 @@ import { MemoryRouter } from 'react-router-dom';
 
 const post = vi.fn();
 vi.mock('@/api/axios', () => ({ default: { post: (...a: any[]) => post(...a) } }));
+const getRecords = vi.fn();
+vi.mock('@/api/wcapi', () => ({
+  recordPath: (m: string, id: number) => `/wcapi/${m}/${id}/`,
+  refusedFrom: (err: any, otherwise: string) => ({ message: err?.response?.data?.error?.message || otherwise,
+    code: err?.response?.data?.error?.code, details: err?.response?.data?.error?.details }),
+  getRecords: (...a: any[]) => getRecords(...a),
+  saveRecord: vi.fn(),
+}));
 vi.mock('@/store/hooks', () => ({ useAppSelector: (pick: any) => pick({ auth: { user: { id: 8 } } }) }));
 vi.mock('@/utils/contactUI', () => ({ getUI: (_p: string, d: any) => d, setUI: vi.fn() }));
 
@@ -17,11 +25,13 @@ const HOUR = 3600000;
 const answer = (result: any) => ({ data: { data: { result } } });
 const refuse = (code: string, message: string, details: any = {}) =>
   Promise.reject({ response: { status: 409, data: { message, error: { code, message, details } } } });
-const running = (id: number, action: string) => ({ action_id: id, action, id: `s${id}`, dt_in: Date.now() - HOUR, reason: '', order: '', company: '' });
+const running = (id: number, action: string) => ({ action_id: id, action, id: 100 + id, dt_begin: Date.now() - HOUR, notes: '', order: '', company: '' });
+const piece = (part: any) => ({ id: 11, contact_id: 8, dt_begin: 1, dt_end: HOUR, percent_active: null, hours: 1, notes: '',
+  is_dismissed: false, is_approved: false, is_billed: false, ...part });
 let answers: Record<string, (body: any) => any>;
 
 beforeEach(() => {
-  resetClocks(); post.mockReset();
+  resetClocks(); post.mockReset(); getRecords.mockReset(); getRecords.mockResolvedValue({ results: [] });
   answers = { '/wcapi/contact/8/clocks/': () => answer({ running: [], now: Date.now() }) };
   post.mockImplementation((url: string, body: any) => {
     if (!answers[url]) throw new Error(`no answer for ${url}`);
@@ -47,7 +57,7 @@ describe('the clock', () => {
     expect(document.querySelector('[data-wc="clock-button"]')?.textContent).toContain('Stop');
     fireEvent.click(screen.getByText('Stop'));
     await waitFor(() => expect(document.querySelector('[data-wc="running-clocks"]')).toBeNull());
-    expect(sentTo('/wcapi/action/5/clock_out/')).toEqual([{ span: 's5' }]);
+    expect(sentTo('/wcapi/action/5/clock_out/')).toEqual([{ span: 105 }]);
     expect(screen.getByText('Clock In')).toBeTruthy();
   });
 
@@ -69,9 +79,9 @@ describe('the clock', () => {
 
   it('asks when the work stopped for a clock left on', async () => {
     const dtIn = Date.now() - 120 * HOUR;
-    answers['/wcapi/contact/8/clocks/'] = () => answer({ running: [{ ...running(5, 'Survey'), dt_in: dtIn }] });
+    answers['/wcapi/contact/8/clocks/'] = () => answer({ running: [{ ...running(5, 'Survey'), dt_begin: dtIn }] });
     answers['/wcapi/action/5/clock_out/'] = (body) => (body.dt_out ? answer({ running: [], times: { entries: [] } })
-      : refuse('clock_too_long', 'Enter when the work really stopped.', { action_id: 5, id: 's5', dt_in: dtIn }));
+      : refuse('clock_too_long', 'Enter when the work really stopped.', { action_id: 5, id: 105, dt_in: dtIn }));
     show(null);
     fireEvent.click(await screen.findByText('Stop'));
     const save = await screen.findByText('Save the stop') as HTMLButtonElement;
@@ -89,7 +99,7 @@ describe('the clock', () => {
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const sent = sentTo('/wcapi/action/5/clock_out/').slice(-1)[0];
-    expect(sent.span).toBe('s5');
+    expect(sent.span).toBe(105);
     expect(Math.abs(sent.dt_out - (dtIn + HOUR))).toBeLessThan(60000);
   });
 
@@ -101,9 +111,9 @@ describe('the clock', () => {
   });
 
   it('adds past time, and shows what the server kept', async () => {
-    answers['/wcapi/action/5/clock_change/'] = (b) => answer({ running: [], times: { total_elapsed_ms: HOUR, entries: [
-      { id: 'n', dt_in: b.dt_in, dt_out: b.dt_out, elapsed_ms: b.dt_out - b.dt_in, reason: b.reason }] } });
-    show(<ActionTime actionId={5} times={{ entries: [] }} />);
+    answers['/wcapi/action/5/clock_change/'] = (b) => answer({ running: [], entries: [
+      piece({ dt_begin: b.dt_in, dt_end: b.dt_out, notes: b.reason })] });
+    show(<ActionTime actionId={5} />);
     fireEvent.click(screen.getByText('+ Add time'));
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Walked the bank' } });
     await act(async () => { fireEvent.click(screen.getByText('Save time')); });
@@ -113,12 +123,15 @@ describe('the clock', () => {
     expect(sent.dt_out - sent.dt_in).toBe(HOUR);
   });
 
-  it('a span on a week sheet offers its reason and not its times', () => {
-    show(<ActionTime actionId={5} times={{ entries: [{ id: 'x', dt_in: 1, dt_out: HOUR, elapsed_ms: HOUR, linked: { time_sheet: 2 } }] }} />);
-    expect(screen.getByText('on the week sheet')).toBeTruthy();
-    expect(screen.queryByTitle('Take this time off the action')).toBeNull();
-    fireEvent.click(screen.getByText('Change'));
-    expect(document.querySelectorAll('input[type="datetime-local"]').length).toBe(0);
-    expect(screen.getByLabelText('Reason')).toBeTruthy();
+  it('a piece waits for approval, and a billed piece cannot change', async () => {
+    getRecords.mockResolvedValue({ results: [
+      { id: 11, contact_id: 8, dt_begin: 1, dt_end: HOUR, hours: '1.00', notes: 'Survey', dt_approved: 0 },
+      { id: 12, contact_id: 8, dt_begin: 2 * HOUR, dt_end: 3 * HOUR, hours: '1.00', notes: 'Report', dt_approved: 5, invoice_line_id: 40 }] });
+    show(<ActionTime actionId={5} />);
+    expect(await screen.findByText('waiting approval')).toBeTruthy();
+    expect(screen.getByText('billed')).toBeTruthy();
+    expect(screen.getAllByText('Change')).toHaveLength(1);
+    expect(screen.getAllByTitle('Take this time off the action')).toHaveLength(1);
+    expect(getRecords).toHaveBeenCalledWith('time_entry', expect.objectContaining({ action_id: 5, source: 'clock' }), expect.anything());
   });
 });

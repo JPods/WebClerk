@@ -22,9 +22,9 @@ export const ClockList: React.FC<{ running: RunningClock[]; big?: boolean }> = (
       <div key={r.id} className="wc-clocks-item" data-wc="running-clock">
         <span className="wc-clocks-what">
           <Link to={`/action/${r.action_id}`}>{r.action}</Link>
-          {(r.order || r.reason) && <span className="wc-clock-muted"><br />{[r.order && `${r.order} ${r.company}`.trim(), r.reason].filter(Boolean).join(" · ")}</span>}
+          {(r.order || r.notes) && <span className="wc-clock-muted"><br />{[r.order && `${r.order} ${r.company}`.trim(), r.notes].filter(Boolean).join(" · ")}</span>}
         </span>
-        <span className="wc-clocks-elapsed"><Elapsed since={r.dt_in} /></span>
+        <span className="wc-clocks-elapsed"><Elapsed since={r.dt_begin} /></span>
         <button type="button" className={`wc-clock-btn is-on${big ? " is-big" : ""}`} onClick={() => clock("clock_out", r.action_id, { span: r.id })}>Stop</button>
       </div>
     ))}
@@ -42,7 +42,7 @@ const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
       <div className="wc-clock-dialog" role="dialog" aria-modal="true" aria-label="Clock" data-wc="clock-question">
         {question.kind === "running" ? <>
           <strong>You are already timing:</strong>
-          {question.running.map((r) => <div key={r.id}>{r.action} · <Elapsed since={r.dt_in} /></div>)}
+          {question.running.map((r) => <div key={r.id}>{r.action} · <Elapsed since={r.dt_begin} /></div>)}
           <div className="wc-clock-row">
             <button type="button" autoFocus className="wc-clock-btn" onClick={() => clock("clock_in", question.actionId, { running: "stop" })}>Stop it, start this one</button>
             <button type="button" className="wc-clock-plain" onClick={() => clock("clock_in", question.actionId, { running: "keep" })}>Keep both running</button>
@@ -113,7 +113,7 @@ const RunningClocks: React.FC<{ showList?: boolean }> = ({ showList = true }) =>
         <div ref={box} className="wc-clocks-float" style={at} data-wc="running-clocks">
           <div className="wc-clocks-head" onPointerDown={down} onPointerMove={move} onPointerUp={up}>
             <span className="wc-clock-grow">{running.length === 1 ? "1 clock running" : `${running.length} clocks running`}
-              {folded && running[0] && <> · <Elapsed since={running[0].dt_in} /></>}</span>
+              {folded && running[0] && <> · <Elapsed since={running[0].dt_begin} /></>}</span>
             <Link to={PageRoutes.clock} className="wc-clock-muted" title="Open the clock page">open</Link>
             <button type="button" className="wc-clock-plain" aria-expanded={!folded} onClick={() => keep({ ...here(), folded: !folded })}>{folded ? "show" : "fold"}</button>
           </div>

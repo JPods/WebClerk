@@ -936,7 +936,7 @@ function DynamicDetail({
             label="time"
             storageKey={`panel_${modelName}_billing`}
             defaultCollapsed={true}
-            headerActions={<ActionTimeHeader actionId={Number(recordId)} times={data?.config?.times} billable={data?.config?.billable}
+            headerActions={<ActionTimeHeader actionId={Number(recordId)} billable={data?.config?.billable}
               onBillable={(next) => ddFieldChange('config.billable', next)} />}
           >
             {renderPanel('billing', panelCtx)}

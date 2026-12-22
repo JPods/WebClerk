@@ -28,7 +28,7 @@ const ClockButton: React.FC<{ actionId: number; big?: boolean }> = ({ actionId, 
     <button type="button" data-wc="clock-button" disabled={busy || !actionId} onClick={press}
       className={`wc-clock-btn${mine ? " is-on" : ""}${big ? " is-big" : ""}`}
       title={mine ? "Stop your clock on this action" : "Start your clock on this action"}>
-      {mine ? <>Stop · <Elapsed since={mine.dt_in} /></> : "Clock In"}
+      {mine ? <>Stop · <Elapsed since={mine.dt_begin} /></> : "Clock In"}
     </button>
   );
 };

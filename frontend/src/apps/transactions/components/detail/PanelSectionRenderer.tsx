@@ -61,7 +61,7 @@ const PanelSectionRenderer: React.FC<PanelSectionRendererProps> = ({
 
   // An action's time: its header carries the total, the clock and whether the time is billable.
   const headerActions = section.content === 'billing' && data?.id
-    ? <ActionTimeHeader actionId={Number(data.id)} times={data.config?.times} billable={data.config?.billable}
+    ? <ActionTimeHeader actionId={Number(data.id)} billable={data.config?.billable}
         onBillable={(next) => onChange('config.billable', next)} />
     : undefined;
 

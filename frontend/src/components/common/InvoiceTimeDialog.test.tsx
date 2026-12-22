@@ -10,13 +10,15 @@ vi.mock('@/api/wcapi', () => ({
 }));
 import InvoiceTimeDialog, { byProject } from './InvoiceTimeDialog';
 
-const row = (id: number, hours: number, project: string, item_id: number | null) => ({
-  id, hours, project, item_id, item: item_id ? 'Senior' : '', dt_begin: 0, rate: 0, notes: '', person: 'Steve', project_id: 1, action: '' });
+const row = (id: number, hours: number, project: string, item_id: number | null, order = '') => ({
+  id, hours, project, item_id, item: item_id ? 'Senior' : '', dt_begin: 0, rate: 0, notes: '', person: 'Steve', project_id: 1, action: '',
+  source: 'typed' as const, order_line: order ? 7 : null, order, destination: (order ? 'order' : '') as 'order' | '' });
 afterEach(cleanup);
 
 describe('Add Time on an invoice', () => {
-  it('groups the waiting hours by project, those with none last', () => {
-    expect(byProject([row(1, 1, '', 3), row(2, 1, 'Creek', 3), row(3, 1, 'Bank', 3)]).map((g) => g.project)).toEqual(['Bank', 'Creek', '']);
+  it('groups the waiting hours by order or project, those with neither last', () => {
+    expect(byProject([row(1, 1, '', 3), row(2, 1, 'Creek', 3), row(3, 1, 'Bank', 3), row(4, 1, 'Creek', 3, '1005-so')]).map((g) => g.project))
+      .toEqual(['Bank', 'Creek', 'Order 1005-so', '']);
   });
 
   it('sends the ticked hours, and asks what hours with no item are sold as', async () => {

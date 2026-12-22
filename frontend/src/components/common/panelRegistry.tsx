@@ -247,9 +247,9 @@ const registry: Record<string, PanelRenderer> = {
     linkedModel: 'address', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, defaultCollapsed: false,
   })),
 
-  // === Combined billing panel (times entries + billable fields) ===
+  // === Combined billing panel (the clock's time entries + billable fields) ===
   billing: (ctx) => {
-    const timesEl = createElement(LazyActionTime, { actionId: Number(ctx.data?.id), times: ctx.data?.config?.times });
+    const timesEl = createElement(LazyActionTime, { actionId: Number(ctx.data?.id) });
     const billableEl = createElement(LazyBillableWidget, {
       name: 'config.billable',
       value: ctx.data?.config?.billable ?? { is_billable: true, rate_unit: 'hour', currency: 'USD' },
