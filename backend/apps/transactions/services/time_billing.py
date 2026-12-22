@@ -6,18 +6,26 @@ hours as typed, clock hours rounded to the company's ``time.round_minutes``.
 
 Two ways onto an invoice:
 
-- **order~to_invoice.** ``fill`` chooses each order line's ready entries, oldest first, whole,
-  within what the order line has left, and sets the invoice line's quantity to their hours. The
-  invoice is saved, and ``mark`` names its line on exactly the entries ``fill`` chose, so what is
-  billed is what is locked. The order line's ``quantity.remaining`` falls (line_parent, Q473).
+- **order~to_invoice.** ``fill`` takes each order line's ready entries, every one (Q505), and sets
+  the invoice line's quantity to their hours. The invoice is saved, and ``mark`` names its line on
+  exactly the entries ``fill`` chose, so what is billed is what is locked. The order line's
+  ``quantity.remaining`` falls (line_parent, Q473).
 - **invoice~add_time.** ``invoice~time_waiting`` lists the ready entries meant for this invoice:
   the invoice itself, its customer, the customer's orders, or no destination. ``add_time`` puts the
   chosen ones on as one line per (item, order line); a line from an order line names it in
   ``refs.source.order_line_id``, so the order's remaining falls as well.
 
-A late entry, approved after its invoice was made, waits alone for the next one (Q479), or an admin
-applies it by hand to an invoice line already there (``invoice~apply_time``): the entry is marked
-billed by that line and the line's quantity is the person's to set. The week shows the difference.
+Overship (Q505; Bill: "the invoice increased the ordered quantity to match what was shipped. That
+gave better order tracking"): when the hours billed pass what an order line has left, the order
+line's ordered quantity is raised to match before the invoice is saved, through the order's save
+door (and its Pending), so its remaining ends at 0, never below. ``note_raises`` then writes what
+was raised, from what to what and by which invoice, in the order line's comments.process and
+comments.public.
+
+A late entry, approved after its invoice was made, waits alone for the next one (Q479), or anyone
+who may edit time applies it by hand to an invoice line already there (``invoice~apply_time``,
+Q506): the entry is marked billed by that line, approval is left as it was, and the line's quantity
+is the person's to set. The week shows the difference.
 
 Release: when an invoice line is deleted, or its quantity set to 0 on an invoice not journalized,
 its entries are let go through the door (``release``) and are ready to bill again.
@@ -25,7 +33,7 @@ its entries are let go through the door (``release``) and are ready to bill agai
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 HOURS = ('HR', 'HRS', 'HOUR', 'HOURS')
 TIME_TRACKING = 'time-tracking'
@@ -56,18 +64,42 @@ def _hours(entries) -> Decimal:
     return sum((billed_hours(e) for e in entries), Decimal('0'))
 
 
-def _that_fit(order_line_id: int, most) -> Tuple[list, Decimal, Decimal]:
-    """(entries, their hours, the hours left out): the oldest whole entries within ``most``."""
-    from apps.transactions.services.time_entry import billed_hours
-    most, total, taken = Decimal(str(most)), Decimal('0'), []
+def _ready_on(order_line_id: int) -> Tuple[list, Decimal]:
+    """(entries, their hours): every ready entry on this order line, oldest first (Q505: no cap)."""
     entries = list(_ready().filter(order_line_id=order_line_id).select_for_update(of=('self',)))
-    for entry in entries:
-        hours = billed_hours(entry)
-        if total + hours > most:
-            break
-        taken.append(entry)
-        total += hours
-    return taken, total, _hours(entries) - total
+    return entries, _hours(entries)
+
+
+def _raise_order_line(order_line, hours) -> Optional[Tuple[float, float]]:
+    """Q505: the hours billed pass what this order line has left, so its ordered quantity rises to
+    match, through the order's save door like any other order line change. (was, now), or None."""
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    quantity = order_line.quantity or {}
+    remaining = Decimal(str(quantity.get('remaining') or 0))
+    if Decimal(str(hours)) <= remaining:
+        return None
+    was = Decimal(str(quantity.get('active') or 0))
+    now = was + Decimal(str(hours)) - remaining
+    save_record(Actor.system(source='command'), {'model_name': 'order', 'id': order_line.order_id, 'lines': [
+        {'_dirty': True, 'id': order_line.pk, 'quantity': {'active': float(now)}}]})
+    return float(was), float(now)
+
+
+def note_raises(invoice, raised: Dict[int, Tuple[float, float]]) -> None:
+    """What was raised, from what to what and by which invoice, on each order line (Q505)."""
+    from apps.core.services.comment_stamp import append_comment
+    from apps.transactions.models import OrderLine
+    name = invoice.ida or f'invoice {invoice.pk}'
+    for line in OrderLine.objects.filter(pk__in=list(raised)):
+        was, now = raised[line.pk]
+        key = f'overship-{invoice.pk}-{line.pk}'
+        append_comment(line, 'process', f'Ordered quantity raised from {was:g} to {now:g} by {name}: it billed '
+                       f'{now - was:g} approved hours more than the order had left (Q505).',
+                       source='time_billing', key=key, data={'from': was, 'to': now, 'invoice_id': invoice.pk})
+        append_comment(line, 'public', f'Ordered quantity raised from {was:g} to {now:g} to match the hours '
+                       f'billed on {name}.', source='time_billing', key=key)
+        OrderLine.objects.filter(pk=line.pk).update(comments=line.comments)
 
 
 def _waiting(order_line_id: int) -> Decimal:
@@ -90,14 +122,15 @@ def _both_said(entries) -> str:
     return f' Check these days hold the same work only once: {days}'
 
 
-def fill(lines: List[dict]) -> Tuple[List[dict], List[str], Dict[int, List[int]]]:
+def fill(lines: List[dict]) -> Tuple[List[dict], List[str], Dict[int, List[int]], Dict[int, Tuple[float, float]]]:
     """Each built invoice line of hours at its ready hours (0 when there are none), what the person
-    should know, and {order_line_id: the entry ids chosen}, for ``mark``. Every other line is
-    returned as it came."""
+    should know, {order_line_id: the entry ids chosen} for ``mark``, and {order_line_id: (was, now)}
+    for ``note_raises``: the order lines raised because their hours passed what was left (Q505).
+    Every other line is returned as it came."""
     from apps.transactions.models import OrderLine, TimeEntry
     ids = [((l.get('refs') or {}).get('source') or {}).get('order_line_id') for l in lines]
     held = {l.pk: l for l in OrderLine.objects.select_related('item_fk').filter(pk__in=[i for i in ids if i])}
-    notes, chosen = [], {}
+    notes, chosen, raised = [], {}, {}
     for line, order_line_id in zip(lines, ids):
         source = held.get(order_line_id)
         quantity = line.get('quantity') or {}
@@ -109,18 +142,19 @@ def fill(lines: List[dict]) -> Tuple[List[dict], List[str], Dict[int, List[int]]
             notes.append(f'{name}: no time is recorded on this line, so all {left:g} hours left were invoiced. '
                          'Change the quantity if that is not what was worked.')
             continue
-        entries, hours, over = _that_fit(order_line_id, left)
+        entries, hours = _ready_on(order_line_id)
         chosen[order_line_id] = [e.pk for e in entries]
         line['quantity'] = {**quantity, 'active': float(hours), 'staged': float(hours)}
         said = f'{name}: {float(hours):g} approved hours invoiced' if hours else f'{name}: no approved hours to invoice'
-        if over:
-            said += (f'; {float(over):g} approved hours are beyond the {left:g} left on the order. '
-                     'Raise the order line to bill them')
+        rise = _raise_order_line(source, hours) if hours else None
+        if rise:
+            raised[order_line_id] = rise
+            said += f'; the order had {left:g} left, so its quantity was raised from {rise[0]:g} to {rise[1]:g}'
         waiting = _waiting(order_line_id)
         if waiting:
             said += f'; {float(waiting):g} hours are not approved yet'
         notes.append(said + '.' + _both_said(entries))
-    return lines, notes, chosen
+    return lines, notes, chosen, raised
 
 
 def mark(invoice, chosen: Dict[int, List[int]]) -> int:
@@ -225,6 +259,7 @@ def add_time(ctx) -> Dict[str, Any]:
     missing = {k[0] for k in groups} - set(items)
     if missing:
         raise Refused(400, 'time_item_not_found', f'There is no item {sorted(missing, key=str)[0]}.', {})
+    raised: Dict[int, Tuple[float, float]] = {}
     lines, quotes, keys = [], [], list(groups)
     for item_id, order_line_id in keys:
         item, hours = items[item_id], _hours(groups[(item_id, order_line_id)])
@@ -236,6 +271,9 @@ def add_time(ctx) -> Dict[str, Any]:
                 'quantity': {'active': float(hours)}}
         if order_line_id:
             source = groups[(item_id, order_line_id)][0].order_line
+            rise = _raise_order_line(source, hours)
+            if rise:
+                raised[order_line_id] = rise
             line.update(price={'unit': float((source.price or {}).get('unit') or 0)},
                         cost={'unit': float((source.cost or {}).get('unit') or 0)},
                         refs={'source': {'order_line_id': order_line_id}})
@@ -254,6 +292,7 @@ def add_time(ctx) -> Dict[str, Any]:
     for key, group in groups.items():
         for entry in group:
             _bill(entry.pk, by_key[key])
+    note_raises(result.obj, raised)
     for item_id, quote in quotes:
         flag_below_margin(item_id, quote, invoice.customer_id)
     hours = float(_hours(entries))
@@ -263,18 +302,19 @@ def add_time(ctx) -> Dict[str, Any]:
 
 
 def apply_time(ctx) -> Dict[str, Any]:
-    """An admin applies late hours by hand to an invoice line already there (Q479 addendum).
+    """Anyone who may edit time applies late hours by hand to an invoice line already there (Q479
+    addendum; Q506, Bill: "If they make a mistake, they need to fix it. If we require admin, they
+    will give admin authority to everyone.").
 
-    {entries: [ids], line: invoice_line id}. The entries are marked billed by that line, and
-    approved if they were not: the admin applying them is deciding. The line's quantity is not
-    changed: the person sets what the customer is charged, and the week shows the difference."""
-    from apps.core.services import access
-    from apps.core.services.action_clock import now_ms
+    {entries: [ids], line: invoice_line id}. The entries are marked billed by that line. Approval is
+    left as it was: approving is an admin's, and separate. The line's quantity is not changed: the
+    person sets what the customer is charged, and the week shows the difference."""
     from apps.core.services.door import Refused
+    from apps.core.services.role_filter import get_user_filter_config
     from apps.transactions.models import TimeEntry
     invoice, data = ctx.obj, ctx.data or {}
-    if not access.is_admin(ctx.actor):
-        raise Refused(403, 'apply_needs_admin', 'Hours are applied to an invoice by hand by an admin.', {})
+    if ctx.actor.is_guarded and not (get_user_filter_config(ctx.actor, 'time_entry') or {}).get('edit'):
+        raise Refused(403, 'apply_needs_time_edit', 'Hours are applied by someone whose role may edit time entries.', {})
     try:
         ids = sorted({int(i) for i in data.get('entries') or []})
         line_id = int(data.get('line') or 0)
@@ -289,9 +329,8 @@ def apply_time(ctx) -> Dict[str, Any]:
     billed = [e.pk for e in entries if e.invoice_line_id]
     if billed:
         raise Refused(409, 'time_already_billed', 'Some of those hours are already on an invoice.', {'entries': billed})
-    now = now_ms()
     for entry in entries:
-        _bill(entry.pk, line.pk, **({} if entry.dt_approved else {'dt_approved': now}))
+        _bill(entry.pk, line.pk)
     hours = float(_hours(entries))
     return {'id': invoice.pk, 'line': line.pk, 'entries': len(entries), 'hours': hours,
             'process_note': f'invoice~apply_time: {hours:g} hours applied by hand to line {line.pk}'}

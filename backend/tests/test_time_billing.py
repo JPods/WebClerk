@@ -95,13 +95,38 @@ def test_an_order_bills_its_approved_hours_once_and_its_remaining_falls(steve, h
     assert _invoice(steve, hours_order)[0].lines.get().quantity['active'] == 7.5
 
 
-def test_approved_hours_beyond_the_order_wait_and_are_said(steve, hours_order):
+def _raised_notes(line):
+    return [[c['mgs'] for c in (line.comments or {}).get(channel) or [] if c.get('source') == 'time_billing']
+            for channel in ('process', 'public')]
+
+
+def test_an_overship_raises_the_order_and_says_so(steve, hours_order):
+    """Q505: every approved hour is billed; the order line rises to match, remaining ends at 0."""
     line = hours_order.lines.get()
     _approve(steve, _week_on(steve, line, [10, 10, 10, 8, 6]))
     invoice, messages = _invoice(steve, hours_order)
-    assert invoice.lines.get().quantity['active'] == 38         # whole days, oldest first, within the 40
-    assert '6 approved hours are beyond the 40 left' in messages[0]
-    assert TimeEntry.objects.get(status='open').hours == 6
+    assert invoice.lines.get().quantity['active'] == 44
+    assert 'raised from 40 to 44' in messages[0]
+    assert set(TimeEntry.objects.values_list('status', flat=True)) == {'billed'}
+    line.refresh_from_db()
+    assert (line.quantity['active'], line.quantity['remaining']) == (44, 0)
+    process, public = _raised_notes(line)
+    assert len(process) == 1 and 'from 40 to 44' in process[0] and str(invoice.ida) in process[0]
+    assert len(public) == 1 and 'from 40 to 44' in public[0]
+
+
+def test_add_time_past_the_order_raises_it_too(steve, hours_order):
+    line = hours_order.lines.get()
+    _invoice(steve, hours_order)                                             # nothing tracked: all 40 billed
+    line.refresh_from_db()
+    assert line.quantity['remaining'] == 0
+    _approve(steve, _week_on(steve, line, [3]))
+    invoice = Invoice.objects.get(pk=save_record(Actor(user=steve), {
+        'model_name': 'invoice', 'customer_id': hours_order.customer_id, 'terms': 'N30', 'attention': 'Pat'}).obj_id)
+    _add(steve, invoice, list(TimeEntry.objects.values_list('pk', flat=True)))
+    line.refresh_from_db()
+    assert (line.quantity['active'], line.quantity['remaining']) == (43, 0)
+    assert [len(n) for n in _raised_notes(line)] == [1, 1]
 
 
 def test_to_invoice_marks_exactly_the_entries_it_billed(steve, hours_order):
@@ -251,19 +276,26 @@ def test_hours_an_invoice_may_not_take_are_refused_with_the_reason(steve, task, 
     assert not invoice.lines.exists()
 
 
-def test_an_admin_applies_late_hours_by_hand_to_a_line(steve, task, direct):
-    """Q479 addendum: the entry is marked billed by the line; the line's quantity is the person's."""
+def test_anyone_who_edits_time_applies_late_hours_by_hand_to_a_line(steve, task, direct):
+    """Q479 addendum, Q506: the entry is marked billed by the line, approval is left as it was, and
+    the line's quantity is the person's. Not admin only."""
     invoice, ids = direct['invoice'], direct['ids']
     _add(steve, invoice, ids[:2])
     line = invoice.lines.get()
     sheet = direct['sheet']
     late = _entry(steve, sheet, sheet.config['lines'][0], 4, 1)
     assert not late.dt_approved
-    _refused('apply_needs_admin', run_command, Actor(user=_person('Ada', role='agent')), 'apply_time', 'invoice',
-             invoice.pk, {'entries': [late.pk], 'line': line.pk})
-    done = run_command(Actor(user=steve), 'apply_time', 'invoice', invoice.pk, {'entries': [late.pk], 'line': line.pk})
+    import importlib
+    from django.apps import apps as django_apps
+    from apps.core.services import access
+    from tests.test_time_entry import _time_roles
+    importlib.import_module('apps.core.migrations.0080_employee_roles_do_their_job').forward(django_apps, None)
+    _time_roles()                                                            # what 0080 and 0073 give a company
+    access.clear_cache()
+    sam = _person('Sam', role='sales')
+    done = run_command(Actor(user=sam), 'apply_time', 'invoice', invoice.pk, {'entries': [late.pk], 'line': line.pk})
     late.refresh_from_db(); line.refresh_from_db()
-    assert (done['hours'], late.invoice_line_id, late.status, bool(late.dt_approved)) == (1, line.pk, 'billed', True)
+    assert (done['hours'], late.invoice_line_id, late.status, bool(late.dt_approved)) == (1, line.pk, 'billed', False)
     assert line.quantity['active'] == 5                                      # not changed by the server
     week = run_command(Actor(user=steve), 'week', 'time_sheet', sheet.pk, {})
     assert [(i['invoice_line'], i['hours'], i['difference']) for i in week['invoices']] == [(line.pk, 6.0, -1.0)]

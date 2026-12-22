@@ -106420,6 +106420,13 @@
                   "visible": true
                 },
                 {
+                  "align": "center",
+                  "field": "source",
+                  "label": "source",
+                  "width": 80,
+                  "visible": true
+                },
+                {
                   "align": "right",
                   "field": "amount",
                   "label": "amount",
@@ -106599,6 +106606,13 @@
                 "health_rating",
                 "contact",
                 "dt_begin",
+                "source",
+                "dt_end",
+                "percent_active",
+                "line_key",
+                "customer_id",
+                "invoice_id",
+                "is_dismissed",
                 "time_sheet",
                 "hours",
                 "rate",
@@ -106772,6 +106786,37 @@
           "security_level": {
             "type": "readonly",
             "label": "security level"
+          },
+          "source": {
+            "type": "text",
+            "label": "source"
+          },
+          "dt_end": {
+            "type": "date",
+            "label": "dt end"
+          },
+          "percent_active": {
+            "type": "number",
+            "label": "percent active"
+          },
+          "line_key": {
+            "type": "text",
+            "label": "line key"
+          },
+          "is_dismissed": {
+            "type": "boolean",
+            "label": "is dismissed"
+          },
+          "customer_id": {
+            "type": "lookup",
+            "model": "customer",
+            "display": "company",
+            "label": "customer id"
+          },
+          "invoice_id": {
+            "type": "lookup",
+            "model": "invoice",
+            "label": "invoice id"
           }
         },
         "enrichment": {},

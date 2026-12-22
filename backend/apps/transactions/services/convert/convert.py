@@ -448,10 +448,10 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     header.update(header_extra)
     header.update(copy.deepcopy(stamp or {}))
     lines = copy.deepcopy(built)
-    time_notes, time_chosen = [], {}
+    time_notes, time_chosen, time_raised = [], {}, {}
     if (source_type, target_type) == ("order", "invoice"):
         from apps.transactions.services import time_billing
-        lines, time_notes, time_chosen = time_billing.fill(lines)   # hours: approved, not yet billed
+        lines, time_notes, time_chosen, time_raised = time_billing.fill(lines)   # every approved, unbilled hour (Q505)
     lines = [l for l in (take or list)(lines) if float((l.get("quantity") or {}).get("active") or 0)]
     if not lines and time_notes:
         raise _refuse("nothing_approved", "There are no approved hours to invoice. " + " ".join(time_notes)
@@ -476,6 +476,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
         from apps.transactions.services.cash.cash_door import relink_deposits
         forwarded = relink_deposits(source, result.obj)
         time_billing.mark(result.obj, time_chosen)       # exactly the entries fill chose
+        time_billing.note_raises(result.obj, time_raised)
 
     messages = list(result.messages or [])
     if take is None:
