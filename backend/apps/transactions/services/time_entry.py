@@ -3,7 +3,7 @@
 One entry is one person's hours, for one destination, from one source. The door keeps these true,
 and coaches rather than polices everything else:
 
-- it belongs to someone: the person saving it, unless an admin names another;
+- it belongs to someone: the person saving it, unless another is named;
 - typed hours are a day (00:01 company time) and a number, one entry per person, day and line of
   the week sheet; clock hours are a period on an action, and the server works out the number;
 - its destination is at most one of an order line, an invoice and a customer;
@@ -89,15 +89,14 @@ def _is_release(ctx: HookContext, changed: set) -> bool:
 
 
 def _belongs_to(ctx: HookContext) -> None:
-    from apps.core.services import access
-    obj, person = ctx.obj, ctx.actor.kind in ('user', 'staff') and ctx.actor.user_id
-    if not obj.contact_id:
-        if not person:
-            raise Refused(400, 'time_needs_person', 'Say whose hours these are: contact.', {})
-        obj.contact_id = person
-    owners = {obj.contact_id, (ctx.was or {}).get('contact_id') or obj.contact_id}
-    if person and owners != {person} and not access.is_admin(ctx.actor):
-        raise Refused(403, 'time_not_yours', "These are another person's hours. They or an admin can change them.", {})
+    """Whose hours these are: the person saving them, unless another is named. Anyone who may edit
+    time may enter it for another (Bill, 2026-11-28: open by default; approval stays with an admin)."""
+    obj = ctx.obj
+    if obj.contact_id:
+        return
+    if ctx.actor.kind not in ('user', 'staff') or not ctx.actor.user_id:
+        raise Refused(400, 'time_needs_person', 'Say whose hours these are: contact.', {})
+    obj.contact_id = ctx.actor.user_id
 
 
 def _typed(obj) -> None:

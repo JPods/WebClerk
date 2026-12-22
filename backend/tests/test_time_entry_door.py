@@ -87,13 +87,13 @@ def test_billed_hours_are_locked_until_the_server_lets_them_go(steve, task):
     assert (freed.status, freed.dt_approved, freed.invoice_line_id) == ('open', 77, None)
 
 
-def test_a_person_writes_only_their_own_hours(steve, task):
-    travis = _person('Travis', role='employee')
-    entry = _save(steve, dt_begin=_ms(MONDAY), hours=1, line_key='a', order_line=task['line'].pk)
-    assert _save(steve, dt_begin=_ms(MONDAY), hours=1, contact=travis.pk, project_id=task['pto'].pk).contact_id == travis.pk
-    with pytest.raises(Refused) as refused:
-        _save(travis, id=entry.pk, hours=8)
-    assert refused.value.status in (403, 404)
+def test_hours_are_the_savers_unless_another_person_is_named(steve, task):
+    travis, work = _person('Travis'), {'dt_begin': _ms(MONDAY), 'hours': 1, 'project_id': task['pto'].pk}
+    assert _save(steve, **work).contact_id == steve.pk
+    entry = _save(steve, contact=travis.pk, **work)
+    assert entry.contact_id == travis.pk
+    assert _save(steve, id=entry.pk, hours=2).contact_id == travis.pk
+    _refused('time_needs_person', _save, None, actor=Actor.system(source='command'), **work)
 
 
 def test_a_clock_is_a_period_the_server_measures(steve, task, monkeypatch):
