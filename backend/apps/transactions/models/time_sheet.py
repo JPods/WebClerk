@@ -1,28 +1,24 @@
-"""TimeSheet: one person's hours for one week, kept as arrays until approved (Bill, 2026-12-14)."""
+"""TimeSheet: one person's week of lines on My Week (Bill, 2026-12-21, revision 6)."""
 from django.db import models
 
 from common.models import BaseModel
 
-#: status: open while the person fills it in; approved once its hours are written as entries.
-OPEN, APPROVED = 'open', 'approved'
+#: status: open. Approval is per entry (Q479); 'delete' is anyone's flag for an admin.
+OPEN = 'open'
 DAYS = 7
 
 
 class TimeSheet(BaseModel):
     """One record per person per week.
 
-    ``config.lines`` is the sheet: one line per piece of work (an order's task line, or a
-    project with no order), each holding seven positions, Monday to Sunday, of hours worked
-    (``hours``) and hours forecast (``planned``). Nothing in a line carries a date: the day is
-    its position, counted from ``dt_begin``.
+    ``config.lines`` are the lines of My Week: each names the work (a time item, a project, an
+    action), where its hours go (an order line, an invoice or a customer, or none yet), whether
+    they are billed, and seven positions of hours planned, Monday to Sunday. Hours worked are not
+    kept here: a typed cell is a TimeEntry carrying the line's ``key`` as its ``line_key``, and
+    clock time is a TimeEntry of its own. Approval stamps the entries, not the sheet.
 
     ``dt_begin`` is the week's beginning: 00:01 on its Monday in the company's time (company
     profile ``regional.timezone``), stored as UTC epoch ms like every dt_.
-
-    The arrays are worked freely until the sheet is approved (``time_sheet~approve``). Approval
-    writes one TimeEntry per day and line that has hours; those entries are what an order and an
-    invoice draw on. A sheet changed after approval is open again, and approving it again brings
-    its entries into line, except hours an invoice has already billed.
     """
 
     contact = models.ForeignKey(

@@ -29,14 +29,20 @@ NO_EMPLOYEE_RULE = {
     'log': 'its own rows only (access.STAFF_LOG_ACCESS)',
     'campaign': 'sales edits, the others view (support/services/campaigns.access)',
     'setting': 'open read; a superuser edits',
-    'time_entry': 'no ruling yet: admin, agent and superuser only',
-    'time_sheet': 'no ruling yet: admin, agent and superuser only',
     'alice_observation': 'Alice', 'alice_preset': 'Alice',
     'databrowser': 'a screen, not records', 'gantt': 'a screen, not records', 'wc': 'a screen, not records',
     'inventory_reservation': 'no such model any more (demo bundle)',
     'project_association': 'no such model any more (demo bundle)',
 }
 employee_rule = importlib.import_module('apps.core.migrations.0080_employee_roles_do_their_job')
+#: time_sheet and time_entry: ruled after 0080, in transactions 0073 (the lead, 2026-12-22).
+time_rule = importlib.import_module('apps.transactions.migrations.0073_time_roles_and_statuses')
+
+
+def ruling(model):
+    if model in time_rule.MODELS:
+        return {r: time_rule.editor() for r in time_rule.EMPLOYEE_ROLES}
+    return employee_rule.employee_blocks(model)
 
 
 @pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'])
@@ -46,7 +52,7 @@ def test_every_shipped_definition_has_the_employee_roles_as_ruled(name):
     assert len(definitions) > 60
     wrong, unruled = {}, []
     for s in definitions:
-        model, rule = s['parent_model'], employee_rule.employee_blocks(s['parent_model'])
+        model, rule = s['parent_model'], ruling(s['parent_model'])
         if rule is None:
             unruled.append(model)
             continue

@@ -1,5 +1,5 @@
 """
-Pydantic schemas for TimeSheet JSON envelopes. config.lines is the sheet itself.
+Pydantic schemas for TimeSheet JSON envelopes. config.lines are the lines of My Week.
 """
 from __future__ import annotations
 
@@ -11,25 +11,18 @@ from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, 
 
 
 class SheetLine(BaseModel):
-    """One piece of work and its week: seven positions, Monday to Sunday. A position not yet
-    entered is null, which is not the same as 0 hours."""
-    order_line: Optional[int] = None          # the contract task line the hours draw on
-    project_id: Optional[int] = None          # a project with no order (PTO, training)
-    action_id: Optional[int] = None           # the action, when the hours belong to one
+    """One line of My Week: the work, where its hours go, and the hours planned for each day,
+    Monday to Sunday. Hours worked are TimeEntry records whose line_key is this line's key."""
+    key: Optional[str] = None                 # the server fills a new line's key
     item_id: Optional[int] = None             # the time item: PTO, training, a billing rate
+    project_id: Optional[int] = None          # a project, with or without an order
+    action_id: Optional[int] = None           # the action, when the hours belong to one
+    order_line: Optional[int] = None          # destination: the order line the hours draw on
+    invoice_id: Optional[int] = None          # destination: an invoice
+    customer_id: Optional[int] = None         # destination: a customer, with no order or invoice
     is_billable: Optional[bool] = None        # the person's choice; null only until the server fills the item's guess
-    hours: list[Optional[float]] = Field(default_factory=lambda: [None] * 7)      # worked
     planned: list[Optional[float]] = Field(default_factory=lambda: [None] * 7)    # forecast
-    notes: list[str] = Field(default_factory=lambda: [''] * 7)
-
-    class Config:
-        extra = 'forbid'
-
-
-class SheetApproval(BaseModel):
-    by: Optional[dict] = None                 # {id, name}
-    dt: Optional[int] = None                  # epoch ms
-    entries: int = 0                          # entries the approval left standing
+    is_kept: bool = False                     # ★: the line starts each new week
 
     class Config:
         extra = 'forbid'
@@ -37,7 +30,6 @@ class SheetApproval(BaseModel):
 
 class TimeSheetConfig(ConfigBase):
     lines: list[SheetLine] = Field(default_factory=list)
-    approval: Optional[SheetApproval] = None
 
 
 class TimeSheetMetadata(MetadataBase):

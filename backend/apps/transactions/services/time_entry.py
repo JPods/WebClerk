@@ -15,7 +15,7 @@ and coaches rather than polices everything else:
 from __future__ import annotations
 
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
@@ -27,6 +27,8 @@ HOUSEKEEPING = frozenset({'notes', 'comments', 'metadata', 'prefs', 'refs', 'act
 #: What the server itself writes when it approves or bills.
 SERVER_MARKS = frozenset({'dt_approved', 'invoice_line', 'invoice_line_id', 'status', 'amount'})
 DESTINATIONS = ('order_line_id', 'invoice_id', 'customer_id')
+#: status: anyone may flag an entry for an admin to delete; flagged hours count nowhere.
+FLAGGED = 'delete'
 
 
 class TimeEntryBehaviour(ModelBehaviour):
@@ -68,7 +70,8 @@ class TimeEntryBehaviour(ModelBehaviour):
             obj.dt_approved = 0
         obj.amount = (Decimal(str(obj.hours)) * Decimal(str(obj.rate or 0))).quantize(Decimal('0.01')) \
             if obj.is_billable and not obj.is_dismissed else Decimal('0')
-        obj.status = BILLED if obj.invoice_line_id else OPEN
+        # 'delete' is anyone's flag asking an admin to remove it (core 0080); billed hours are never flagged
+        obj.status = BILLED if obj.invoice_line_id else (FLAGGED if obj.status == FLAGGED else OPEN)
 
     def before_delete(self, ctx: HookContext) -> None:
         if ctx.obj.invoice_line_id:
@@ -145,17 +148,41 @@ def time_rules() -> dict:
     return {**RULES, **{k: v for k, v in company_config('time').items() if k in RULES}}
 
 
+def billed_hours(entry) -> Decimal:
+    """The hours an invoice takes from an entry: typed hours as typed; clock hours rounded to the
+    company's ``time.round_minutes``, never less than one step (0 keeps them to the hundredth)."""
+    from apps.transactions.models.time_entry import CLOCK
+    hours = Decimal(str(entry.hours or 0))
+    if entry.source != CLOCK or hours <= 0:
+        return hours
+    minutes = time_rules()['round_minutes']
+    try:
+        step = Decimal(str(minutes or 0)) / 60
+    except Exception:
+        raise Refused(400, 'company_time_rounding', f'Company profile time.round_minutes "{minutes}" is not a '
+                      'number of minutes (15 for a quarter hour).', {})
+    if step <= 0:
+        return hours
+    return max(step, (hours / step).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * step).quantize(Decimal('0.01'))
+
+
 def _one_destination(obj) -> None:
-    named = [f for f in DESTINATIONS if getattr(obj, f)]
+    check_destination({f: getattr(obj, f) for f in DESTINATIONS})
+
+
+def check_destination(values: dict) -> None:
+    """Hours go to at most one of an order line, an invoice and a customer, and that one exists."""
+    named = [f for f in DESTINATIONS if values.get(f)]
     if len(named) > 1:
         raise Refused(400, 'time_one_destination', 'Hours go to one place: an order line, an invoice or a customer. '
                       'Put the rest on another line.', {'named': named})
-    if not named or named[0] == 'order_line_id':
-        return                                               # the order line is a foreign key: it exists
+    if not named:
+        return
     from apps.orgs.models import OrgBase
-    from apps.transactions.models import Invoice
-    model, what = (Invoice, 'invoice') if named[0] == 'invoice_id' else (OrgBase, 'customer')
-    pk = getattr(obj, named[0])
+    from apps.transactions.models import Invoice, OrderLine
+    model, what = {'order_line_id': (OrderLine, 'order line'), 'invoice_id': (Invoice, 'invoice'),
+                   'customer_id': (OrgBase, 'customer')}[named[0]]
+    pk = values[named[0]]
     if not model.objects.filter(pk=pk).exists():
         raise Refused(400, 'time_destination_not_found', f'There is no {what} {pk}.', {named[0]: pk})
 

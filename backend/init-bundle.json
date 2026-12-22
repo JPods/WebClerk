@@ -105959,22 +105959,27 @@
               "config.is_new",
               "contact",
               "contact_id",
+              "customer_id",
               "dt_approved",
               "dt_begin",
               "dt_created",
+              "dt_end",
               "dt_last_used",
               "dt_modified",
               "health_rating",
               "hours",
               "id",
               "ida",
+              "invoice_id",
               "invoice_line",
               "invoice_line_id",
               "is_active",
               "is_archived",
               "is_billable",
+              "is_dismissed",
               "item",
               "item_id",
+              "line_key",
               "metadata.access.edit",
               "metadata.access.view",
               "metadata.audit_trail.action",
@@ -106039,6 +106044,7 @@
               "notes",
               "order_line",
               "order_line_id",
+              "percent_active",
               "prefs.pinned",
               "prefs.search.dt_saved",
               "prefs.search.filters",
@@ -106063,6 +106069,7 @@
               "refs.source.type",
               "refs.tags",
               "security_level",
+              "source",
               "status",
               "time_sheet",
               "time_sheet_id",
@@ -106104,6 +106111,66 @@
               "scope": {},
               "create": true,
               "delete": true
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           }
         },
@@ -106755,6 +106822,10 @@
             {
               "label": "Billed — on an invoice, locked",
               "value": "billed"
+            },
+            {
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [
@@ -106967,15 +107038,14 @@
               "comments.public.time",
               "comments.public.user",
               "comments.public.user_id",
-              "config.approval.by",
-              "config.approval.dt",
-              "config.approval.entries",
               "config.is_new",
               "config.lines.action_id",
-              "config.lines.hours",
+              "config.lines.customer_id",
+              "config.lines.invoice_id",
               "config.lines.is_billable",
+              "config.lines.is_kept",
               "config.lines.item_id",
-              "config.lines.notes",
+              "config.lines.key",
               "config.lines.order_line",
               "config.lines.planned",
               "config.lines.project_id",
@@ -107113,6 +107183,66 @@
               "scope": {},
               "create": true,
               "delete": true
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           }
         },
@@ -107591,8 +107721,8 @@
               "value": "open"
             },
             {
-              "label": "Approved — its hours are entries",
-              "value": "approved"
+              "label": "delete",
+              "value": "delete"
             }
           ],
           "purpose": [

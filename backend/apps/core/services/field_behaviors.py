@@ -570,12 +570,13 @@ USER_DEFINED_PURPOSE = {'value': 'user-defined', 'label': 'User defined'}
 #: Statuses a model's records move through, where the model has no choices of its own.
 SEED_STATUSES = {
     'time_sheet': [
-        {'value': 'open', 'label': 'Open — being filled in'},
-        {'value': 'approved', 'label': 'Approved — its hours are entries'},
+        {'value': 'open', 'label': 'Open — the week\'s lines'},
+        {'value': 'delete', 'label': 'delete'},
     ],
     'time_entry': [
         {'value': 'open', 'label': 'Open — not yet invoiced'},
         {'value': 'billed', 'label': 'Billed — on an invoice, locked'},
+        {'value': 'delete', 'label': 'delete'},
     ],
 }
 

@@ -150,6 +150,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'clock_remove': _command('clock_remove'),
     'clocks': _command('clocks'),               # contact~clocks: one's own running clocks; writes nothing
     # An action's clock time on a week sheet (transactions/services/time_spans.py)
+    'week': _command('week'),                   # time_sheet~week: what My Week shows; writes nothing
     'spans': _command('spans'),                 # time_sheet~spans: pending and linked clock spans; writes nothing
     'link': _command('link'),                   # time_sheet~link: chosen spans onto one row
     'unlink': _command('unlink'),               # time_sheet~unlink: chosen spans taken back
