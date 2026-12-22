@@ -17,8 +17,6 @@ class TransactionsConfig(AppConfig):
         from .services.time_sheet import register_time_sheet
         register_time_entry()
         register_time_sheet()
-        from .services.time_spans import register_time_spans
-        register_time_spans()
         from .services.time_billing import register_time_billing
         register_time_billing()
 

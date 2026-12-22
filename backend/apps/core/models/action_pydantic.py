@@ -3,70 +3,15 @@ Pydantic schemas for Action JSON envelopes.
 
 Inherits standard bases. Add model-specific fields only.
 
-Times & Billable (established 2026-09-09):
-  action.times  — clock in/out array for any action, billable or not.
-  action.billable — billing config, estimates, actuals, invoice linkage.
-  Kept as separate top-level JSON fields on the Action model so that
-  time tracking and billing are independent concerns.
+Billable: action.billable — billing config, estimates, actuals, invoice linkage. Clock time on an
+action is TimeEntry records (source clock), written by core/services/action_clock.py (revision 6).
 """
 from __future__ import annotations
 
 from typing import Optional
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
-
-
-# ═══════════════════════════════════════════════════════════════════════
-# action.times — clock in/out entries for any action
-# ═══════════════════════════════════════════════════════════════════════
-
-class SpanLink(BaseModel):
-    """Where a clock span was put on a week sheet (time_sheet~link). A span with none is pending."""
-    time_sheet: Optional[int] = None
-    day: Optional[int] = None                 # position in the week, Monday 0
-    hours: Optional[float] = None             # what linking added to the row; taking back removes it
-    dismissed: bool = False                   # accounted for with no hours on any row (time_sheet~dismiss)
-    order_line: Optional[int] = None
-    project_id: Optional[int] = None
-    item_id: Optional[int] = None
-
-
-class TimeEntry(BaseModel):
-    """One clock-in / clock-out span on an action."""
-    id: Optional[str] = None                  # uuid — assigned on creation
-    who: Optional[int] = None                 # contact_id of person logging time
-    dt_in: Optional[int] = None               # epoch ms — clock in
-    dt_out: Optional[int] = None              # epoch ms — clock out (null = still clocked in)
-    elapsed_ms: Optional[int] = None          # dt_out - dt_in (computed on clock-out)
-    percent_active: int = Field(
-        100, ge=0, le=100,
-        description="Utilization — 100 = fully productive, 50 = half idle/waiting",
-    )
-    reason: str = ""                          # what this time span was for
-    notes: str = ""                           # freeform detail
-    tags: list[str] = Field(default_factory=list)   # industry/task tags
-    issue: Optional[str] = None               # interruption, delay, problem encountered
-    linked: Optional[SpanLink] = None         # set by time_sheet~link; the browser does not write it
-
-    class Config:
-        extra = "allow"                       # industries will add fields we haven't thought of
-
-    @model_validator(mode="after")
-    def compute_elapsed(self) -> "TimeEntry":
-        if self.dt_in is not None and self.dt_out is not None and self.elapsed_ms is None:
-            self.elapsed_ms = self.dt_out - self.dt_in
-        return self
-
-
-class ActionTimes(BaseModel):
-    """action.times — time tracking for any action regardless of billing."""
-    entries: list[TimeEntry] = Field(default_factory=list)
-    total_elapsed_ms: Optional[int] = None    # sum of entries[].elapsed_ms
-    total_active_ms: Optional[int] = None     # sum adjusted by percent_active
-
-    class Config:
-        extra = "forbid"
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -253,7 +198,6 @@ class ActionAlice(BaseModel):
 class ActionConfig(ConfigBase):
     alice: Optional[ActionAlice] = None
     inquiry: Optional[ActionInquiry] = None
-    times: Optional[ActionTimes] = None
     billable: Optional[ActionBillable] = None
     lifecycle: Optional[ActionLifecycle] = None
 

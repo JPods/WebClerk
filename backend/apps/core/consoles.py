@@ -1803,10 +1803,8 @@ EXERCISES: List[Dict[str, Any]] = [
           'then': [{'point': 'dt_out', 'enter': {'minutes_ago': 60}}, {'button': 'span-save'}],
           'instruction': 'These are the key fields: when the work began and when it ended. On Understood the '
                          'program enters one past hour and presses Save time.',
-          'expect': [{'of': 'action', 'field': 'config.times.entries', 'change': 1},
-                     {'of': 'action', 'field': 'config.times.total_elapsed_ms', 'change': 3600000}],
-          'explanation': 'The time is on the action, one piece of 1h 00m. It reaches an invoice only when '
-                         'somebody puts it there.'},
+          'explanation': 'The time is a time entry on the action, one piece of 1h 00m. It shows on your '
+                         'My Week beside the hours you typed, and reaches an invoice once an admin approves it.'},
      ]},
 ]
 

@@ -245,9 +245,9 @@ def _echoes_stored(obj, key: str, value) -> bool:
 #: only by their own service under a row lock (a campaign's tally is the field-level case). A
 #: payload that sends one has it dropped; a changed value is named in "Not saved".
 SERVER_KEPT_LEAVES = {
-    'action': ('config.times',),       # its clock (services/action_clock.py): a stale form would restart one
     # Which invoice line billed the hours, their approval, and a clock's own times: written by the
-    # commands that bill, approve and keep the clock (transactions/services, core/services/action_clock.py).
+    # commands that bill, approve and keep the clock (transactions/services, core/services/action_clock.py),
+    # so a stale form cannot restart a clock.
     'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'source', 'dt_end', 'percent_active'),
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
     # Where a document's file lies: only the upload and the sanitizer write it. A save that could
@@ -278,7 +278,7 @@ SERVER_KEPT_LEAVES = {
 
 #: Kept leaves a form sends back as a matter of course, changed since by their own command while
 #: the form was open: dropped without a "Not saved" message, since nobody asked to change them.
-KEPT_QUIETLY = frozenset({('action', 'config.times')})
+KEPT_QUIETLY: frozenset = frozenset()
 
 
 def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:

@@ -141,7 +141,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'from_contact': _command('from_contact'),
     # A flight-simulator exercise, on demo data only (services/exercise.py)
     'start': _command('start'),                 # setting~start: make the exercise's record
-    # The clock on an action: the one writer of config.times (services/action_clock.py)
+    # The clock on an action: it writes time entries (services/action_clock.py)
     'clock_in': _command('clock_in'),
     'time_waiting': _command('time_waiting'),
     'add_time': _command('add_time'),
@@ -149,13 +149,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'clock_change': _command('clock_change'),   # correct a span, or add a past one
     'clock_remove': _command('clock_remove'),
     'clocks': _command('clocks'),               # contact~clocks: one's own running clocks; writes nothing
-    # An action's clock time on a week sheet (transactions/services/time_spans.py)
+    # A person's week (transactions/services/time_sheet.py)
     'week': _command('week'),                   # time_sheet~week: what My Week shows; writes nothing
-    'spans': _command('spans'),                 # time_sheet~spans: pending and linked clock spans; writes nothing
-    'link': _command('link'),                   # time_sheet~link: chosen spans onto one row
-    'unlink': _command('unlink'),               # time_sheet~unlink: chosen spans taken back
-    'dismiss': _command('dismiss'),             # time_sheet~dismiss: chosen spans accounted for with no hours
-    'transfer': _command('transfer'),           # time_sheet~transfer: spans whose action names an order line go to it           # an org takes a contact's party values (orgs/services/party_from_contact.py)
 }
 
 #: Which model answers which command, and the base service that does it. A command is
@@ -234,7 +229,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'spans', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

@@ -109,8 +109,9 @@ def test_time_goes_on_a_fresh_action_every_time_even_for_the_same_hour(world, ro
         r = client.post(f'/wcapi/action/{made["id"]}/clock_change/',
                         {'dt_in': out - 3600000, 'dt_out': out, 'percent_active': 100, 'reason': ''}, format='json')
         assert r.status_code == 200, r.content
-        times = _read(client, made)['config']['times']
-        assert len(times['entries']) == 1 and times['total_elapsed_ms'] == 3600000
+        from apps.transactions.models import TimeEntry
+        piece = TimeEntry.objects.get(action_id=made['id'], source='clock')
+        assert (piece.dt_end - piece.dt_begin, piece.hours) == (3600000, 1)
         assert Action.objects.count() == run
 
 
