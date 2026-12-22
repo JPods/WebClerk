@@ -174,12 +174,13 @@ def test_a_sheet_is_approved_by_an_admin(steve, task):
 
 # ── the entry on its own, and the HTTP door ───────────────────────────────────
 
-def test_an_entry_made_directly_is_priced_by_the_server_and_is_one_per_day_and_work(steve, task):
-    row = {'model_name': 'time_entry', 'dt_begin': _ms(MONDAY, 9, 30), 'order_line': task['line'].pk, 'hours': 2, 'amount': 9999}
+def test_an_entry_made_directly_is_priced_by_the_server_and_is_one_per_day_and_line(steve, task):
+    row = {'model_name': 'time_entry', 'dt_begin': _ms(MONDAY, 9, 30), 'order_line': task['line'].pk, 'hours': 2, 'amount': 9999,
+           'line_key': 'a'}
     entry = TimeEntry.objects.get(pk=save_record(Actor(user=steve), row).obj_id)
     assert (entry.contact_id, entry.rate, entry.amount, entry.purpose, entry.status) == \
         (steve.pk, Decimal('100.00'), Decimal('200.00'), 'actual', 'open')
-    assert entry.dt_begin == _ms(MONDAY, 9, 30)                      # the moment work began is kept
+    assert entry.dt_begin == _ms(MONDAY)                             # typed hours are a day (Bill, Q477)
     with pytest.raises(Refused) as refused:
         save_record(Actor(user=steve), row)
     assert refused.value.code == 'time_entry_exists'

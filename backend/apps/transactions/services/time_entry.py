@@ -1,55 +1,60 @@
-"""What a TimeEntry does at the save door (Bill, 2026-12-14).
+"""What a TimeEntry does at the save door (Bill, 2026-12-21).
 
-A time entry is hours one person worked on one day on one piece of work. It is written when a
-time sheet is approved (services/time_sheet.py) or made directly. The door keeps four things
-true, and coaches rather than polices everything else:
+One entry is one person's hours, for one destination, from one source. The door keeps these true,
+and coaches rather than polices everything else:
 
-- it belongs to someone: the person saving it, unless another is named;
-- there is one entry per person, day and work;
+- it belongs to someone: the person saving it, unless an admin names another;
+- typed hours are a day (00:01 company time) and a number, one entry per person, day and line of
+  the week sheet; clock hours are a period on an action, and the server works out the number;
+- its destination is at most one of an order line, an invoice and a customer;
 - its money is the server's: amount = hours x rate when billable, and a rate left blank is
-  taken from the order line it draws on;
-- once an invoice line has billed it, it is locked.
+  taken from the order line, the action or the time item;
+- a change to approved hours, other than to their notes, clears the approval, so they wait alone;
+- once an invoice line has billed it, it is locked until that line lets it go.
 """
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
-#: Fields a billed entry may still change: its notes, and the envelopes every record carries.
-AFTER_BILLING = frozenset({'notes', 'time_sheet', 'time_sheet_id', 'comments', 'metadata', 'prefs', 'refs', 'dt_modified', 'version'})
-#: What says which work the hours are for.
-WORK = ('order_line_id', 'project_id', 'action_id', 'item_id')
+HOUR_MS = 3600000
+#: What every record carries, which says nothing about the hours.
+HOUSEKEEPING = frozenset({'notes', 'comments', 'metadata', 'prefs', 'refs', 'actions', 'dt_modified', 'dt_last_used',
+                          'times_used', 'version', 'health_rating'})
+#: What the server itself writes when it approves or bills.
+SERVER_MARKS = frozenset({'dt_approved', 'invoice_line', 'invoice_line_id', 'status', 'amount'})
+DESTINATIONS = ('order_line_id', 'invoice_id', 'customer_id')
 
 
 class TimeEntryBehaviour(ModelBehaviour):
     NEW_REQUIRES = ('dt_begin',)
-    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'time_sheet', 'order_line', 'project_id', 'action_id', 'item',
-                   'is_billable', 'notes', 'rate')
+    NEW_ACCEPTS = ('contact', 'hours', 'purpose', 'time_sheet', 'line_key', 'order_line', 'invoice_id', 'customer_id',
+                   'project_id', 'action_id', 'item', 'is_billable', 'notes', 'rate')
 
     def before_save(self, ctx: HookContext) -> None:
-        from apps.transactions.models.time_entry import ACTUAL, BILLED, OPEN, PURPOSES
+        from apps.transactions.models.time_entry import ACTUAL, BILLED, CLOCK, OPEN, PURPOSES
         obj = ctx.obj
-        if ctx.is_update and _was_billed(ctx) and (set(ctx.changed) - AFTER_BILLING):
+        changed = set(ctx.changed) - HOUSEKEEPING
+        if ctx.is_update and _was_billed(ctx) and changed and not _is_release(ctx, changed):
             raise Refused(409, 'time_billed',
-                          'These hours are on an invoice and cannot be changed. Credit the invoice '
-                          'line, or enter the difference as a new entry.',
+                          'These hours are on an invoice and cannot be changed. Take them off the invoice '
+                          'line, or enter the difference on another line.',
                           {'invoice_line': ctx.was.get('invoice_line_id') or obj.invoice_line_id})
-        if not obj.contact_id:
-            if ctx.actor.kind in ('user', 'staff') and ctx.actor.user_id:
-                obj.contact_id = ctx.actor.user_id
-            else:
-                raise Refused(400, 'time_needs_person', 'Say whose hours these are: contact.', {})
+        _belongs_to(ctx)
         obj.purpose = obj.purpose or ACTUAL
         if obj.purpose not in PURPOSES:
             raise Refused(400, 'time_purpose', f"A time entry is hours worked ('actual'), not "
                           f"'{obj.purpose}'. Hours forecast stay on the time sheet.", {'purposes': list(PURPOSES)})
         if not obj.dt_begin:
             raise Refused(400, 'time_needs_day', 'Say which day: dt_begin.', {})
-        hours = Decimal(str(obj.hours or 0))
-        if hours < 0 or hours > 24:
-            raise Refused(400, 'time_hours', 'Hours in one day are between 0 and 24.', {'hours': str(hours)})
+        if obj.source == CLOCK:
+            _clock(obj)
+        else:
+            _typed(obj)
+        _one_destination(obj)
         _take_from_line(obj)
         _take_from_action(obj)
         _take_from_item(obj)
@@ -59,9 +64,16 @@ class TimeEntryBehaviour(ModelBehaviour):
             raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
                           'project, an action or a time item.', {})
         _one_per_cell(obj)
-        rate = Decimal(str(obj.rate or 0))
-        obj.amount = (hours * rate).quantize(Decimal('0.01')) if obj.is_billable else Decimal('0')
+        if ctx.is_update and obj.dt_approved and 'dt_approved' not in changed and changed - SERVER_MARKS:
+            obj.dt_approved = 0
+        obj.amount = (Decimal(str(obj.hours)) * Decimal(str(obj.rate or 0))).quantize(Decimal('0.01')) \
+            if obj.is_billable and not obj.is_dismissed else Decimal('0')
         obj.status = BILLED if obj.invoice_line_id else OPEN
+
+    def before_delete(self, ctx: HookContext) -> None:
+        if ctx.obj.invoice_line_id:
+            raise Refused(409, 'time_billed', 'These hours are on an invoice and cannot be deleted. Take them off '
+                          'the invoice line first.', {'invoice_line': ctx.obj.invoice_line_id})
 
 
 def _was_billed(ctx: HookContext) -> bool:
@@ -69,6 +81,84 @@ def _was_billed(ctx: HookContext) -> bool:
     if 'invoice_line_id' in was or 'invoice_line' in was:
         return bool(was.get('invoice_line_id') or was.get('invoice_line'))
     return bool(ctx.obj.invoice_line_id)        # unchanged by this save: what it holds is what it held
+
+
+def _is_release(ctx: HookContext, changed: set) -> bool:
+    """The server taking the hours off their invoice line, and changing nothing else."""
+    return ctx.actor.kind == 'system' and not ctx.obj.invoice_line_id and changed <= SERVER_MARKS
+
+
+def _belongs_to(ctx: HookContext) -> None:
+    from apps.core.services import access
+    obj, person = ctx.obj, ctx.actor.kind in ('user', 'staff') and ctx.actor.user_id
+    if not obj.contact_id:
+        if not person:
+            raise Refused(400, 'time_needs_person', 'Say whose hours these are: contact.', {})
+        obj.contact_id = person
+    owners = {obj.contact_id, (ctx.was or {}).get('contact_id') or obj.contact_id}
+    if person and owners != {person} and not access.is_admin(ctx.actor):
+        raise Refused(403, 'time_not_yours', "These are another person's hours. They or an admin can change them.", {})
+
+
+def _typed(obj) -> None:
+    """A day and a number of hours. The time of day is never asked for or shown (Bill, Q477)."""
+    from apps.transactions.services import time_sheet as sheets
+    obj.dt_begin = sheets.day_begin(sheets.company_day(obj.dt_begin))
+    obj.dt_end = obj.percent_active = None
+    obj.line_key = obj.line_key or uuid.uuid4().hex[:12]     # hours made without a sheet are a line of their own
+    hours = Decimal(str(obj.hours or 0))
+    if hours < 0 or hours > 24:
+        raise Refused(400, 'time_hours', 'Hours in one day are between 0 and 24.', {'hours': str(hours)})
+    obj.hours = hours
+
+
+def _clock(obj) -> None:
+    """A period on an action. The server works out the hours; while it runs they are 0."""
+    if not obj.action_id:
+        raise Refused(400, 'clock_needs_action', 'A clock runs on an action: action_id.', {})
+    obj.line_key = ''
+    if obj.percent_active is None:
+        obj.percent_active = 100
+    if not 0 <= obj.percent_active <= 100:
+        raise Refused(400, 'clock_share', 'Percent active is between 0 and 100.', {'percent_active': obj.percent_active})
+    if obj.dt_end is not None and obj.dt_end < obj.dt_begin:
+        raise Refused(400, 'clock_order', 'The stop is before the start.', {'dt_begin': obj.dt_begin, 'dt_end': obj.dt_end})
+    obj.hours = clock_hours(obj.dt_begin, obj.dt_end, obj.percent_active)
+
+
+def clock_hours(dt_begin, dt_end, percent_active) -> Decimal:
+    """(end - begin) x percent_active when the company counts it (company profile
+    ``time.percent_active``), else the whole period. Rounding waits until the hours are billed."""
+    if not dt_end:
+        return Decimal('0')
+    hours = Decimal(dt_end - dt_begin) / HOUR_MS
+    if time_rules()['percent_active']:
+        hours = hours * Decimal(percent_active) / 100
+    return hours.quantize(Decimal('0.01'))
+
+
+#: What the company profile's ``time`` section holds when it says nothing (Bill, 2026-12-17, Q249).
+RULES = {'round_minutes': 15, 'percent_active': True}
+
+
+def time_rules() -> dict:
+    from apps.core.services.company_profile import company_config
+    return {**RULES, **{k: v for k, v in company_config('time').items() if k in RULES}}
+
+
+def _one_destination(obj) -> None:
+    named = [f for f in DESTINATIONS if getattr(obj, f)]
+    if len(named) > 1:
+        raise Refused(400, 'time_one_destination', 'Hours go to one place: an order line, an invoice or a customer. '
+                      'Put the rest on another line.', {'named': named})
+    if not named or named[0] == 'order_line_id':
+        return                                               # the order line is a foreign key: it exists
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Invoice
+    model, what = (Invoice, 'invoice') if named[0] == 'invoice_id' else (OrgBase, 'customer')
+    pk = getattr(obj, named[0])
+    if not model.objects.filter(pk=pk).exists():
+        raise Refused(400, 'time_destination_not_found', f'There is no {what} {pk}.', {named[0]: pk})
 
 
 def _take_from_line(obj) -> None:
@@ -123,15 +213,13 @@ def _usually_billed(obj) -> bool:
 
 
 def _one_per_cell(obj) -> None:
-    same = type(obj).objects.filter(contact_id=obj.contact_id, dt_begin=obj.dt_begin,
-                                    **{f: getattr(obj, f) for f in WORK})
-    if obj.pk:
-        same = same.exclude(pk=obj.pk)
-    other = same.values_list('pk', flat=True).first()
+    from apps.transactions.models.time_entry import CLOCK
+    cell = {'action_id': obj.action_id} if obj.source == CLOCK else {'line_key': obj.line_key}
+    other = (type(obj).objects.filter(contact_id=obj.contact_id, dt_begin=obj.dt_begin, source=obj.source, **cell)
+             .exclude(pk=obj.pk).values_list('pk', flat=True).first())
     if other:
-        raise Refused(409, 'time_entry_exists',
-                      'There is already an entry for this person, day and work. '
-                      f'Change its hours instead of adding another.', {'id': other})
+        raise Refused(409, 'time_entry_exists', 'There is already an entry for this person, day and line. '
+                      'Change its hours instead of adding another.', {'id': other})
 
 
 def register_time_entry() -> None:
