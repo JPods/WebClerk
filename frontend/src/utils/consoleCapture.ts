@@ -26,11 +26,19 @@ export interface ConsoleEntry {
 
 let entries: ConsoleEntry[] = [];
 let capturing = false;
-// Whether the signed-in person may write an alice_observation, as the server's permissions say.
-// Unknown or no: nothing is sent, and the errors stay here for Get Help (F2: an employee role
-// was refused with a 403 every minute).
-let mayReport = false;
-const allowReports = (allowed: boolean) => { mayReport = allowed; };
+// Alice's log (alice_observation) is written by an admin or a superuser; the employee roles have
+// no access to it, so their errors stay here for Get Help instead of a 403 every minute (time
+// acceptance F2). A refusal anyway stops the sending until the page is loaded again.
+let refused = false;
+function mayReport(): boolean {
+  if (refused || typeof localStorage === 'undefined') return false;
+  try {
+    const login = JSON.parse(localStorage.getItem('userProfile') || 'null');
+    return !!login && (login.is_superuser === true || login.role === 'admin');
+  } catch {
+    return false;
+  }
+}
 let origLog: typeof console.log;
 let origWarn: typeof console.warn;
 let origError: typeof console.error;
@@ -95,7 +103,7 @@ function getSummary(): { total: number; errors: number; warns: number; last5: Co
 
 async function sendToAlice(context?: string) {
   const errors = getErrors();
-  if (!mayReport || (!errors.length && !context)) return;
+  if (!mayReport() || (!errors.length && !context)) return;
 
   const body = [
     context ? `Context: ${context}` : '',
@@ -124,7 +132,8 @@ async function sendToAlice(context?: string) {
     });
     // Clear sent errors so we don't re-send
     entries = entries.filter((e) => e.level === 'log');
-  } catch {
+  } catch (err: any) {
+    if (err?.response?.status === 403) refused = true;
     // Swallow. Do NOT log via console.error — that gets captured,
     // added to the error buffer, and triggers the next flush to send
     // it again. That's the loop.
@@ -158,5 +167,5 @@ function getReport(): string {
 
 export const consoleCapture = {
   start, stop, getEntries, getErrors, clear, getSummary,
-  sendToAlice, startAutoFlush, stopAutoFlush, getReport, allowReports,
+  sendToAlice, startAutoFlush, stopAutoFlush, getReport,
 };

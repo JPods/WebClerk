@@ -9,7 +9,6 @@ import {
   useMemo,
 } from "react";
 import apiClient from "@/api/axios";
-import { consoleCapture } from "@/utils/consoleCapture";
 import type {
   UserPermissions,
   ModelPermissions,
@@ -75,7 +74,6 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
     try {
       const response = await apiClient.get(`${apiBaseUrl}_permissions/`);
       setPermissions(response.data);
-      consoleCapture.allowReports(checkModelAccess(response.data, "alice_observation", "create"));
     } catch (err: any) {
       if (err?.response?.status === 401) {
         // Not authenticated
