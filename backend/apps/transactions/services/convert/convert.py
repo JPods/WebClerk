@@ -239,8 +239,9 @@ def _header(source, source_type: str, target_type: str, is_sell_side: bool,
 
 
 def _target_lines(source_lines, source_type: str, target_type: str,
-                  is_sell_side: bool) -> List[Dict[str, Any]]:
-    """The target's lines, built from the source's: what the target is saved with."""
+                  is_sell_side: bool, keep: frozenset = frozenset()) -> List[Dict[str, Any]]:
+    """The target's lines, built from the source's: what the target is saved with. ``keep``: lines
+    built even with nothing left, at 0 (an order's lines of approved hours, which fill() sets; Q529)."""
     from apps.core.services.door import resolve_model
     line_model = resolve_model(target_type)[0].lines.rel.related_model
     target_fields = {f.name for f in line_model._meta.get_fields()} | {
@@ -253,7 +254,9 @@ def _target_lines(source_lines, source_type: str, target_type: str,
         # line received or invoiced past its quantity has a remaining of the other sign: that is
         # not something left to convert.
         ordered = float(src_qty.get("active", 0) or 0)
-        if remaining == 0 or (remaining > 0) != (ordered > 0):
+        if src_line.pk in keep:
+            remaining = max(remaining, 0.0)
+        elif remaining == 0 or (remaining > 0) != (ordered > 0):
             continue
         # A document discount line moved into allocations; it travels there, not as a line.
         if isinstance(getattr(src_line, "metadata", None), dict) and src_line.metadata.get("document_discount"):
@@ -441,7 +444,11 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     if target_type == "purchase" and vendor_id is None:
         vendor_id = getattr(source, "vendor_id", None)     # the person may set it on the saved purchase
     header = _header(source, source_type, target_type, is_sell_side, contact_id, vendor_id)
-    built = _target_lines(source_lines, source_type, target_type, is_sell_side)
+    keep = frozenset()
+    if (source_type, target_type) == ("order", "invoice"):
+        from apps.transactions.services.time_billing import hours_lines
+        keep = frozenset(hours_lines(source.pk))
+    built = _target_lines(source_lines, source_type, target_type, is_sell_side, keep)
     if not built:
         raise _refuse("nothing_to_convert", "No convertible lines (every line has remaining 0).")
 

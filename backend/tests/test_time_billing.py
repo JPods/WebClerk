@@ -352,3 +352,73 @@ def test_flagged_and_dismissed_hours_are_never_billed(steve, hours_order):
     save_record(Actor(user=steve), {'model_name': 'time_entry', 'id': second.pk, 'is_dismissed': True})
     _approve(steve, sheet)
     _refused('nothing_approved', _invoice, steve, hours_order)
+
+
+# ── Q529: My Week names the order; the hours go to its line of their item ─────────────
+def _product_line_order(steve, hours_order):
+    """hours_order with a product line first, so 'the only line' is never the hours' line."""
+    from apps.products.models import Item
+    widget = Item.objects.create(name='Widget', sku='AF-WIDGET', kind='product', uom='EA', price={'base': 20})
+    save_record(Actor(user=steve), {'model_name': 'order', 'id': hours_order.pk, 'lines': [{
+        '_dirty': True, 'item_fk_id': widget.pk, 'item': {'id': widget.pk, 'item_id': widget.pk, 'description': 'Widget'},
+        'quantity': {'active': 3}, 'price': {'unit': 20}}]})
+    return hours_order
+
+
+def test_the_order_line_of_the_hours_item_is_found_not_another(steve, hours_order):
+    order = _product_line_order(steve, hours_order)
+    creek = order.lines.get(item_fk__sku='SVC-CREEK')
+    got = run_command(Actor(user=steve), 'time_line', 'order', order.pk, {'item': creek.item_fk_id})
+    assert (got['order_line'], got['created']) == (creek.pk, False)
+
+
+def test_an_order_without_a_line_of_the_item_gets_one_at_zero_with_a_note(steve, hours_order):
+    from apps.transactions.models import OrderLine
+    order = _product_line_order(steve, hours_order)
+    elec = _item('Elec', 'time-tracking', 125)
+    got = run_command(Actor(user=steve), 'time_line', 'order', order.pk, {'item': elec.pk})
+    line = OrderLine.objects.get(pk=got['order_line'])
+    assert got['created'] and line.item_fk_id == elec.pk and float(line.quantity['active']) == 0
+    assert 'Q529' in line.comments['process'][-1]['mgs']
+    again = run_command(Actor(user=steve), 'time_line', 'order', order.pk, {'item': elec.pk})
+    assert (again['order_line'], again['created']) == (line.pk, False)          # one line per item
+
+
+def test_a_product_takes_no_hours(steve, hours_order):
+    order = _product_line_order(steve, hours_order)
+    widget = order.lines.get(item_fk__sku='AF-WIDGET').item_fk
+    _refused('time_item_not_hours', run_command, Actor(user=steve), 'time_line', 'order', order.pk, {'item': widget.pk})
+
+
+def test_to_invoice_bills_hours_into_a_line_added_for_them(steve, hours_order):
+    from apps.transactions.models import OrderLine
+    order = _product_line_order(steve, hours_order)
+    elec = _item('Elec', 'time-tracking', 125)
+    elec.flags = {**(elec.flags or {}), 'not_tracked': True}             # as every time item in wc_demo
+    elec.save()
+    line = OrderLine.objects.get(pk=run_command(Actor(user=steve), 'time_line', 'order', order.pk,
+                                                {'item': elec.pk})['order_line'])
+    person = _person('elec')
+    sheet = _week_on(person, line, [2, 3])
+    _approve(steve, sheet)
+    invoice, messages = _invoice(steve, order)
+    billed = invoice.lines.get(item_fk_id=elec.pk)
+    assert float(billed.quantity['active']) == 5
+    assert set(TimeEntry.objects.filter(order_line=line).values_list('invoice_line_id', flat=True)) == {billed.pk}
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 5 and 'raised from 0 to 5' in ' '.join(messages)
+
+
+def test_a_production_person_who_types_hours_finds_the_line(steve, hours_order):
+    import importlib
+    from django.apps import apps as django_apps
+    from apps.core.services import access
+    from tests.test_time_entry import _time_roles
+    importlib.import_module('apps.core.migrations.0080_employee_roles_do_their_job').forward(django_apps, None)
+    _time_roles()                                                            # what 0080 and 0073 give a company
+    access.clear_cache()
+    order = _product_line_order(steve, hours_order)
+    worker = _person('worker', role='production')
+    creek = order.lines.get(item_fk__sku='SVC-CREEK')
+    got = run_command(Actor(user=worker), 'time_line', 'order', order.pk, {'item': creek.item_fk_id})
+    assert got['order_line'] == creek.pk

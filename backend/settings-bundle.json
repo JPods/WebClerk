@@ -10356,6 +10356,10 @@
           "attention": {
             "type": "readonly",
             "label": "attention"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -11869,6 +11873,10 @@
           "receiver_contact_id": {
             "type": "number",
             "label": "receiver contact id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -13038,6 +13046,10 @@
             "type": "currency",
             "label": "amount",
             "precision": 2
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -14077,6 +14089,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -15071,6 +15087,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -16262,6 +16282,10 @@
           "parent_description": {
             "type": "text",
             "label": "parent description"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -17694,6 +17718,10 @@
           "company": {
             "type": "json",
             "label": "company"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -18979,6 +19007,10 @@
             "label": "manufacturer orgbase",
             "model": "customer",
             "display": "display_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -20063,6 +20095,10 @@
           "discount_percent": {
             "type": "number",
             "label": "discount percent"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -21109,6 +21145,10 @@
           "owned_by": {
             "type": "text",
             "label": "owned by"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -22899,6 +22939,10 @@
           "source_name": {
             "type": "select",
             "label": "source name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -23929,6 +23973,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -25838,6 +25886,10 @@
           "source_name": {
             "type": "select",
             "label": "source_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -26893,6 +26945,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -28151,6 +28207,10 @@
           "retention_period": {
             "type": "number",
             "label": "retention period"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -29241,6 +29301,10 @@
           "attention": {
             "type": "readonly",
             "label": "attention"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -30297,6 +30361,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -31861,6 +31929,10 @@
           "source_name": {
             "type": "select",
             "label": "source_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -32908,6 +32980,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -33963,6 +34039,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -35298,6 +35378,10 @@
           "dt_document": {
             "type": "timestamp",
             "label": "dt document"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -36411,6 +36495,10 @@
           "reserved_conflict_skipped": {
             "type": "number",
             "label": "reserved conflict skipped"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -37509,6 +37597,10 @@
           "parent_id": {
             "type": "number",
             "label": "parent id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -38373,6 +38465,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -38740,6 +38836,7 @@
               "customer",
               "customer_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_journaled",
               "dt_last_used",
@@ -41192,6 +41289,10 @@
           "attention_rep": {
             "type": "text",
             "label": "attention rep"
+          },
+          "dt_completed": {
+            "type": "timestamp",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -42937,6 +43038,10 @@
           "events": {
             "type": "json",
             "label": "events"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -44869,6 +44974,10 @@
             "label": "Disc %",
             "precision": 2,
             "description": "Discount percentage (0-100)"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -45872,6 +45981,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -46854,6 +46967,10 @@
           "source_name": {
             "type": "text",
             "label": "source name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -49081,6 +49198,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -50118,6 +50239,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -51707,6 +51832,10 @@
           "source_name": {
             "type": "select",
             "label": "source_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -52178,6 +52307,7 @@
               "customer",
               "customer_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_journaled",
               "dt_last_used",
@@ -54954,6 +55084,10 @@
           "attention_rep": {
             "type": "text",
             "label": "attention rep"
+          },
+          "dt_completed": {
+            "type": "timestamp",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -56649,6 +56783,10 @@
             "model": "rep",
             "display": "company",
             "label": "rep id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -58316,6 +58454,10 @@
           "source_name": {
             "type": "select",
             "label": "source_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -59259,6 +59401,10 @@
           "metadata": {
             "type": "json-tree",
             "label": "metadata"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -60284,6 +60430,10 @@
             "model": "contact",
             "display": "ida",
             "label": "contact"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -61730,6 +61880,10 @@
           "percent_complete": {
             "type": "number",
             "label": "percent complete"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -62264,6 +62418,7 @@
               "customer",
               "customer_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_due",
               "dt_journaled",
@@ -64805,6 +64960,10 @@
           "probability": {
             "type": "number",
             "label": "probability"
+          },
+          "dt_completed": {
+            "type": "timestamp",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -66489,6 +66648,10 @@
             "model": "rep",
             "display": "company",
             "label": "rep id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -66942,6 +67105,7 @@
               "customer",
               "customer_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_journaled",
               "dt_last_used",
@@ -69011,6 +69175,10 @@
           "capital_asset": {
             "type": "json",
             "label": "capital asset"
+          },
+          "dt_completed": {
+            "type": "timestamp",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -70603,6 +70771,10 @@
             "model": "vendor",
             "display": "company",
             "label": "vendor id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -71690,6 +71862,10 @@
           "importance": {
             "type": "number",
             "label": "importance"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -72011,6 +72187,7 @@
               "customer",
               "customer_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_journaled",
               "dt_last_used",
@@ -73429,6 +73606,10 @@
           "allocations": {
             "type": "json",
             "label": "allocations"
+          },
+          "dt_completed": {
+            "type": "timestamp",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -75007,6 +75188,10 @@
           "events": {
             "type": "json",
             "label": "events"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -76671,6 +76856,10 @@
           "source_name": {
             "type": "select",
             "label": "source_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -77938,6 +78127,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -79254,6 +79447,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -80574,6 +80771,10 @@
             "model": "contact",
             "display": "attention",
             "label": "assigned to id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -81774,6 +81975,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -82887,6 +83092,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -84088,6 +84297,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -85109,6 +85322,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -86110,6 +86327,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -87072,6 +87293,10 @@
           "tax_rate_on_shipping": {
             "type": "number",
             "label": "tax rate on shipping"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -88114,6 +88339,10 @@
           "day_cut_off_invoice": {
             "type": "number",
             "label": "day cut off invoice"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -89310,6 +89539,10 @@
           "attention": {
             "type": "readonly",
             "label": "attention"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -90389,6 +90622,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -92191,6 +92428,10 @@
           "source_name": {
             "type": "select",
             "label": "source_name"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -93265,6 +93506,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -94215,6 +94460,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -94543,6 +94792,7 @@
               "customer",
               "customer_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_journaled",
               "dt_last_used",
@@ -96255,6 +96505,10 @@
           "kind": {
             "type": "text",
             "label": "kind"
+          },
+          "dt_completed": {
+            "type": "timestamp",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -97876,6 +98130,10 @@
             "model": "inventory_layer",
             "display": "ida",
             "label": "inventory layer"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -101347,6 +101605,10 @@
           "comments.process": {
             "type": "json-tree",
             "label": "Process Notes"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -102316,6 +102578,10 @@
           "dt_last_interaction": {
             "type": "timestamp",
             "label": "dt last interaction"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -104683,6 +104949,10 @@
           "description_long": {
             "type": "textarea",
             "label": "description long"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -105372,6 +105642,10 @@
           "tally": {
             "type": "json",
             "label": "tally"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "field_groups": [
@@ -106869,6 +107143,10 @@
             "type": "lookup",
             "model": "invoice",
             "label": "invoice id"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},
@@ -107770,6 +108048,10 @@
           "security_level": {
             "type": "readonly",
             "label": "security level"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
           }
         },
         "enrichment": {},

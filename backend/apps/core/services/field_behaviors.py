@@ -251,7 +251,10 @@ def get_field_behaviors(model_key, field_map=None, overrides=None):
         # one date-and-time tool (Bill, 2026-11-03). dt_fields names each; the column type does
         # not decide: 167 plan dates read 'timestamp' (view only) because they are epoch columns.
         if name.startswith('dt_') or ftype in ('DateTimeField', 'DateField'):
-            behaviors[name] = {'type': 'timestamp' if name in SYSTEM_DT_FIELDS else 'date'}
+            # A plan date the server keeps on this model (a document's dt_completed, Q528) is shown, not typed.
+            from apps.core.services.save import SERVER_KEPT_LEAVES
+            kept = name in SERVER_KEPT_LEAVES.get(model_key, ())
+            behaviors[name] = {'type': 'timestamp' if name in SYSTEM_DT_FIELDS or kept else 'date'}
             continue
         if ftype == 'DecimalField' and name in (
             'amount', 'total', 'balance', 'value_original', 'value_available',

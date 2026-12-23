@@ -52,6 +52,7 @@
   "cost.unit",
   "cost.unit_base",
   "dt_approved",
+  "dt_completed",
   "dt_created",
   "dt_last_used",
   "dt_modified",

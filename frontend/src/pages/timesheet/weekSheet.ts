@@ -237,17 +237,18 @@ export const waitingCount = (entries: WeekEntry[]): number =>
 
 export type DestinationTyped =
   | { kind: "none" }
-  | { kind: "order"; ida: string; line_number: number | null }
+  | { kind: "order"; ida: string }
   | { kind: "invoice"; ida: string }
   | { kind: "customer"; text: string };
 
-/** What a person types in a destination box: `1005-so` (an order), `1005-so.2` (its line 2),
- *  `1097-inv` (an invoice), or a customer's ida or name. Empty: nowhere yet. */
+/** What a person types in a destination box: `1005-so` (an order), `1097-inv` (an invoice), or a
+ *  customer's ida or name. Empty: nowhere yet. A person never names an order's line: the hours go to
+ *  the order's line of their item (Q529), so a typed `.2` is read as the order. */
 export const parseDestination = (typed: string): DestinationTyped => {
   const text = typed.trim();
   if (!text) return { kind: "none" };
   const order = /^(.+-so)(?:\.(\d+))?$/i.exec(text);
-  if (order) return { kind: "order", ida: order[1], line_number: order[2] ? Number(order[2]) : null };
+  if (order) return { kind: "order", ida: order[1] };
   if (/-inv$/i.test(text)) return { kind: "invoice", ida: text };
   return { kind: "customer", text };
 };

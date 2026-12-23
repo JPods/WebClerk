@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django.db import models
+from django.utils import timezone
 from typing import Callable, Dict, Any
 from common.models import BaseModel
 from apps.transactions.models.document_level import LinesFollowLevel
@@ -339,6 +340,7 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
 
     def save(self, *args, **kwargs):
         self._assert_not_journalized()
+        self._stamp_completed(kwargs)
 
         # Normalise bad FK values: 0 / negative → None (NULL).
         for col in self._FK_COLUMNS:
@@ -351,6 +353,20 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
 
         super().save(*args, **kwargs)
         self._cascade_parties_to_lines()
+
+    def _stamp_completed(self, kwargs) -> None:
+        """dt_completed is when the document reached a terminal status (complete, canceled, paid,
+        voided): stamped once on the way in, cleared on the way out (Q528, Bill 2026-12-23). The
+        server writes it; no payload does (save.py SERVER_KEPT_LEAVES). A save limited to certain
+        fields that moves the status carries dt_completed with it."""
+        from apps.transactions.services.validate_status import TERMINAL
+        done = (self.status or '') in TERMINAL
+        if done == bool(self.dt_completed):
+            return
+        self.dt_completed = int(timezone.now().timestamp() * 1000) if done else 0
+        fields = kwargs.get('update_fields')
+        if fields is not None:
+            kwargs['update_fields'] = list(dict.fromkeys([*fields, 'dt_completed']))
 
     def _cascade_parties_to_lines(self) -> None:
         """A header's customer, rep or vendor is its lines' too: when it changes, one update

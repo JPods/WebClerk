@@ -219,6 +219,7 @@ if PydanticBaseModel:  # pragma: no cover
         health_rating: Optional[int] = 0
         dt_created: Optional[int] = None
         dt_modified: Optional[int] = None
+        dt_completed: Optional[int] = None
         version: Optional[int] = None
         is_active: Optional[bool] = None
 
@@ -445,6 +446,8 @@ class CoreModel(models.Model):
     is_active = models.BooleanField(default=True, db_index=True, help_text="Record is logically active")
     security_level = models.IntegerField(default=0, blank=True, db_index=True, help_text="Security level or classification")
     dt_approved = models.BigIntegerField(default=0, db_index=True, help_text="Epoch ms when record was approved; 0 = not approved")
+    dt_completed = models.BigIntegerField(default=0, db_default=0, db_index=True,
+        help_text="Epoch ms when the record was completed (a document: complete, canceled, paid or voided); 0 = not completed")
     # Every record can carry comments: comments.<channel> is a list of {user, mgs, time,
     # user_id} (comment_stamp.append_comment is the one writer). Declared here so a thin
     # model — Pending — has the standard behaviour with nothing of its own (Bill, 2026-09-25).

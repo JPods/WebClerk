@@ -4,7 +4,7 @@
  *
  * The week is one time_sheet record whose config.lines are the lines: the work (a time item, a
  * project, an action), where its hours go (an order line, an invoice or a customer, typed as
- * 1005-so, 1005-so.2, 1097-inv or a customer), whether they are billed, and hours planned. Hours
+ * 1005-so, 1097-inv or a customer), whether they are billed, and hours planned. Hours
  * worked are time entries: type hours in a cell and leave it, and that day's entry is saved. The
  * clock's own entries show beside the lines, read-only, by action (Q478): the person sorts out any
  * day that holds both. **+ line** clones a line to send hours somewhere else; moving hours between
@@ -49,24 +49,46 @@ const cellStyle = (cell: Cell, isToday: boolean): React.CSSProperties => ({
   fontStyle: cell.into === "planned" || cell.isGuess ? "italic" : "normal",
 });
 
+/** A document completed longer ago than this is old to send hours to (Q528, Bill 2026-12-23). */
+const OLD_DAYS = 30;
+
+/** A document typed in "goes to" that does not exist: an alert says what was typed, and the box empties. */
+function missing(typed: string, why: string): Error {
+  window.alert(`You entered ${typed.trim()}.\n\n${why} Nothing was saved.`);
+  return new Error(why);
+}
+
+/** An order or invoice completed more than OLD_DAYS ago: an alert says so, and the hours still go there
+ *  (warn, not police). dt_completed is stamped by the server when the document reached a terminal status. */
+function warnIfOld(typed: string, doc: Record<string, any>) {
+  const done = Number(doc.dt_completed) || 0;
+  if (!done) return;
+  const days = Math.floor((Date.now() - done) / 86_400_000);
+  if (days <= OLD_DAYS) return;
+  window.alert(`You entered ${typed.trim()}.\n\n${doc.ida} is old: it was ${doc.status || "completed"} on `
+    + `${toDay(new Date(done))}, ${days} days ago. The hours will go there; change "goes to" if that is not meant.`);
+}
+
 /** Where a destination typed in its box points, or why it points nowhere. */
-async function resolveDestination(typed: string): Promise<Destination> {
+async function resolveDestination(typed: string, itemId?: number | null): Promise<Destination> {
   const said = parseDestination(typed);
   if (said.kind === "none") return NOWHERE;
   if (said.kind === "invoice") {
     const invoice = await first("invoice", { ida: said.ida });
-    if (!invoice) throw new Error(`There is no invoice ${said.ida}.`);
+    if (!invoice) throw missing(typed, `There is no invoice ${said.ida}.`);
+    warnIfOld(typed, invoice);
     return { ...NOWHERE, invoice_id: Number(invoice.id) };
   }
   if (said.kind === "order") {
     const order = await first("order", { ida: said.ida });
-    if (!order) throw new Error(`There is no order ${said.ida}.`);
-    const lines = results(await getRecords("order_line", { order_id: order.id, limit: 200 }));
-    const line = said.line_number ? lines.find((l) => Number(l.line_number) === said.line_number)
-      : lines.length === 1 ? lines[0] : null;
-    if (!line) throw new Error(said.line_number ? `${said.ida} has no line ${said.line_number}.`
-      : `${said.ida} has ${lines.length} lines: say which, as ${said.ida}.2.`);
-    return { ...NOWHERE, order_line: Number(line.id) };
+    if (!order) throw missing(typed, `There is no order ${said.ida}.`);
+    warnIfOld(typed, order);
+    // The person names the order, never its line: the server gives the order's line of this item,
+    // adding one when the order has none (Q529).
+    if (!itemId) throw new Error(`Say what this work is (a time item) before sending it to ${order.ida}: `
+      + "the hours go to the order's line of that item.");
+    const got = (await apiClient.post(`${recordPath("order", Number(order.id))}time_line/`, { item: itemId })).data?.data?.result;
+    return { ...NOWHERE, order_line: Number(got.order_line) };
   }
   const customer = (await first("customer", { ida: said.text })) || (await first("customer", { company: said.text }));
   if (!customer) throw new Error(`No customer is ${said.text}. Type an order (1005-so), an invoice (1097-inv) or a customer's ida.`);
@@ -78,7 +100,7 @@ async function writeDestination(d: Destination): Promise<string> {
   if (d.order_line) {
     const line = (await getRecord("order_line", d.order_line) as any)?.record;
     const order = line ? (await getRecord("order", Number(line.order_id ?? line.order)) as any)?.record : null;
-    return order ? `${order.ida}.${line.line_number}` : `order line ${d.order_line}`;
+    return order ? order.ida : `order line ${d.order_line}`;     // the order, never its line (Q529)
   }
   if (d.invoice_id) return (await getRecord("invoice", d.invoice_id) as any)?.record?.ida || `invoice ${d.invoice_id}`;
   if (d.customer_id) {
@@ -251,7 +273,7 @@ const WeekSheetPage: React.FC = () => {
     setDestDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== line.key)));
     if (typed.trim() === (destinations[destinationKey(destinationOf(line))] || "")) return;
     act(async () => {
-      const where = await resolveDestination(typed);
+      const where = await resolveDestination(typed, line.item_id);
       const current = await sheetForWeek();
       const now = (await readWeek(current.id)).lines;
       await saveRecord("time_sheet", { id: current.id, config: { lines: withLine(now, line.key, where) } });
@@ -379,7 +401,7 @@ const WeekSheetPage: React.FC = () => {
           <thead>
             <tr>
               <th style={{ ...th, textAlign: "left" }}>Work</th>
-              <th style={{ ...th, textAlign: "left", width: 130 }} title="Where the hours go: 1005-so, 1005-so.2, 1097-inv, or a customer. Empty: not decided yet">Goes to</th>
+              <th style={{ ...th, textAlign: "left", width: 130 }} title="Where the hours go: an order (1005-so), an invoice (1097-inv), or a customer. Empty: not decided yet">Goes to</th>
               {days.map((d, i) => (
                 <th key={d} style={{ ...th, color: d === today ? "var(--db-accent)" : th.color, width: 70 }}>{DAY_NAMES[i]} {fromDay(d).getDate()}</th>
               ))}

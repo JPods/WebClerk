@@ -70,7 +70,7 @@ def test_the_spread_note_and_unallocated_do_not_move():
 @pytest.mark.parametrize('model', ['invoice', 'order', 'purchase', 'quote', 'workorder'])
 def test_the_other_documents_keep_them_too(model):
     from apps.core.services.save import SERVER_KEPT_LEAVES
-    assert set(SERVER_KEPT_LEAVES[model]) == {'allocations.spread', 'totals.unallocated'}
+    assert set(SERVER_KEPT_LEAVES[model]) == {'allocations.spread', 'totals.unallocated', 'dt_completed'}  # Q528
 
 
 def test_an_order_save_does_not_write_a_spread_note():

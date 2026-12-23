@@ -103,10 +103,10 @@ describe("the week sheet", () => {
     expect(waitingCount(entries)).toBe(2);
   });
 
-  it("reads a destination as an order, an order line, an invoice or a customer", () => {
+  it("reads a destination as an order, an invoice or a customer, never an order's line (Q529)", () => {
     expect(parseDestination(" ")).toEqual({ kind: "none" });
-    expect(parseDestination("1005-so")).toEqual({ kind: "order", ida: "1005-so", line_number: null });
-    expect(parseDestination("1005-SO.2")).toEqual({ kind: "order", ida: "1005-SO", line_number: 2 });
+    expect(parseDestination("1005-so")).toEqual({ kind: "order", ida: "1005-so" });
+    expect(parseDestination("1005-SO.2")).toEqual({ kind: "order", ida: "1005-SO" });
     expect(parseDestination("1097-inv")).toEqual({ kind: "invoice", ida: "1097-inv" });
     expect(parseDestination("Acme")).toEqual({ kind: "customer", text: "Acme" });
   });
