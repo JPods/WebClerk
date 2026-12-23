@@ -493,6 +493,8 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
             f"{label}: {shipped:g} of {asked:g} invoiced, {asked - shipped:g} stays on the order"
             for label, asked, shipped in short)
             + ". To bill more than is in stock, raise the quantity on the invoice.")
+    if (source_type, target_type) == ("order", "invoice"):
+        _keep_notes(result.obj, source, [m for m in messages if m not in (result.messages or [])])
     if target_type == "purchase" and not getattr(result.obj, "vendor_id", None):
         # Saved all the same (Bill, 2026-11-08: never a silent empty purchase); the release
         # gate (validate_status.REQUIRES) keeps refusing until a vendor is named.
@@ -504,6 +506,21 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
         "cash_entries_forwarded": forwarded,
         "messages": messages,
     }
+
+
+def _keep_notes(invoice, order, notes) -> None:
+    """To Invoice's notes (the hours' days (Q496), raises (Q505, Q531), hours waiting, what did not ship)
+    stay on the invoice in comments.process, not only in the toast (watched pass fix 2, Bill 2026-12-23:
+    "#2 yes, comments.process")."""
+    if not notes:
+        return
+    from apps.core.services.comment_stamp import append_comment
+    from apps.transactions.models import Invoice
+    invoice.refresh_from_db()
+    for i, note in enumerate(notes):
+        append_comment(invoice, 'process', f'To Invoice from {order.ida}: {note}', source='to_invoice',
+                       key=f'to-invoice-{invoice.pk}-{i}')
+    Invoice.objects.filter(pk=invoice.pk).update(comments=invoice.comments)
 
 
 def convert_command(ctx) -> Dict[str, Any]:

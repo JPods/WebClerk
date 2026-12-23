@@ -85,7 +85,10 @@ export async function readClocks(contactId: number): Promise<void> {
     if (result?.now) ahead = result.now - Date.now();
     set({ read: true, running: result?.running || [] });
   } catch (err) {
-    set({ read: true, message: refusedFrom(err, "Could not read your running clocks.").message });
+    // clock_not_yours: the signed-in person was not settled yet (a stale stored user at first load);
+    // the read runs again when the person is known, so nothing is said (watched pass fix, Bill 2026-12-23).
+    const refused = refusedFrom(err, "Could not read your running clocks.");
+    set(refused.code === "clock_not_yours" ? { read: true } : { read: true, message: refused.message });
   }
 }
 

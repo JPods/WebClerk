@@ -18,7 +18,7 @@ import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { FormattingProvider } from '@/context/FormattingContext';
 import { resolveFormatting } from '@/utils/formatting';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '@/store';
 import { showToast } from '@/store/slices/toastSlice';
@@ -516,6 +516,10 @@ const DbForm: React.FC<DbFormProps> = (props) => {
   const hostModel = (props.modelName as string) || params.model || '';
   const hostId = (props.recordId as number) || (params.id ? Number(params.id) : 0);
   const [opened, setOpened] = useState<MadeDocument | null>(null);
+  const navigate = useNavigate();
+  // The routed record page (/order/:id) with no host to tell: the made document gets its own address,
+  // so the bar, Back and a reload all name it (watched pass fix 3, Bill 2026-12-23).
+  const routed = !props.onNavigate && !props.recordId && !!params.id;
 
   // The host moved to another record: show that one. (A host following our own jump
   // through onNavigate lands on the record already opened.)
@@ -525,12 +529,14 @@ const DbForm: React.FC<DbFormProps> = (props) => {
 
   const onWorkflowComplete = useCallback((result: any) => {
     const target = madeDocument(result);
-    if (target) {
+    if (target && routed) {
+      navigate(`/${target.model}/${target.id}`);
+    } else if (target) {
       setOpened(target);
       props.onNavigate?.(target.model, target.id);
     }
     props.onWorkflowComplete?.(result);
-  }, [props.onNavigate, props.onWorkflowComplete]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.onNavigate, props.onWorkflowComplete, routed, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!opened) return <DbFormView {...props} onWorkflowComplete={onWorkflowComplete} />;
   return (

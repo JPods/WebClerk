@@ -416,3 +416,52 @@ def test_every_status_the_door_writes_is_on_the_bundled_list():
         assert found, name
         for listed in found:
             assert {OPEN, APPLIED, BILLED, 'delete'} <= listed, name
+
+
+@pytest.mark.django_db
+def test_a_delete_refusal_spells_the_model_as_it_is_named():
+    """Watched pass fix 5: "time_entry", never "timeentry"."""
+    from apps.core.services.delete import delete_record
+    from apps.core.services.door import Actor, Refused
+    person = _person('nobody', role='production')
+    with pytest.raises(Refused) as refused:
+        delete_record(Actor(user=person), 'time_entry', 1)
+    assert 'time_entry' in refused.value.message and 'timeentry' not in refused.value.message
+
+
+@pytest.mark.django_db
+def test_my_week_refuses_an_item_that_is_not_a_time_item(steve):
+    """Q526: only items with purpose time-tracking go on a week, with a coaching note."""
+    from apps.core.services.door import Refused
+    widget = _item('Widget', 'product', 10)
+    with pytest.raises(Refused) as refused:
+        _sheet(steve, [{'item_id': widget.pk}])
+    assert refused.value.code == 'time_item_purpose' and 'time-tracking' in refused.value.message
+    hourly = _item('Hourly', 'time-tracking', 100)
+    assert _sheet(steve, [{'item_id': hourly.pk}]).config['lines'][0]['item_id'] == hourly.pk
+
+
+@pytest.mark.django_db
+def test_a_new_star_joins_the_current_and_later_weeks_never_past_ones(steve):
+    """Q527: starring a line adds it to the person's weeks already made from the current week on."""
+    from apps.transactions.services.time_sheet import week_begin
+    from django.utils import timezone
+    now = week_begin(int(timezone.now().timestamp() * 1000))
+    week = 7 * 24 * 3600 * 1000
+    hourly = _item('Starred', 'time-tracking', 100)
+    past = _sheet(steve, [{'item_id': hourly.pk}], moment=now - week + 43_200_000)
+    current = _sheet(steve, [{'item_id': hourly.pk}], moment=now + 43_200_000)
+    nxt = _sheet(steve, [{'item_id': hourly.pk}], moment=now + week + 43_200_000)
+    other = _item('Other', 'time-tracking', 90)
+    lines = [*past.config['lines'], {'item_id': other.pk, 'is_kept': True}]
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': past.pk, 'config': {'lines': lines}})
+    for sheet, has in ((current, True), (nxt, True)):
+        sheet.refresh_from_db()
+        assert any(l['item_id'] == other.pk for l in sheet.config['lines']) is has
+    lines = [*current.config['lines'], {'item_id': _item('Third', 'time-tracking', 80).pk, 'is_kept': True}]
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': current.pk, 'config': {'lines': lines}})
+    past.refresh_from_db(); nxt.refresh_from_db()
+    third = current.config['lines'][-1]
+    assert not any(l['item_id'] == lines[-1]['item_id'] for l in past.config['lines'])          # never a past week
+    assert any(l['item_id'] == lines[-1]['item_id'] for l in nxt.config['lines'])
+    assert len([l for l in nxt.config['lines'] if l['item_id'] == other.pk]) == 1               # not twice

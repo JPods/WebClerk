@@ -177,6 +177,7 @@ class TimeSheetBehaviour(ModelBehaviour):
         config['lines'] = tidy_lines(config.get('lines'))
         if ctx.is_update and ctx.actor.kind != 'system':
             _applied_lines_unchanged(ctx, config['lines'])
+        _time_items_only(ctx, config['lines'])
         config.pop('approval', None)                       # approval is per entry now (Q479)
         obj.config = config
         if obj.status != 'delete':
@@ -189,6 +190,12 @@ class TimeSheetBehaviour(ModelBehaviour):
             return
         was = {l.get('key'): l for l in (((ctx.was or {}).get('config') or {}).get('lines') or [])
                if isinstance(l, dict)}
+        starred = [l for l in (ctx.obj.config or {}).get('lines') or []
+                   if l.get('is_kept') and not (was.get(l.get('key')) or {}).get('is_kept')]
+        if starred and ctx.actor.kind != 'system':
+            added = star_forward(ctx.obj, starred)
+            if added:
+                ctx.messages.append(f'Starred: added to {added} later week(s) already made.')
         for line in (ctx.obj.config or {}).get('lines') or []:
             before = was.get(line['key'])
             if before is None or all(before.get(k) == line[k] for k in ON_ENTRY):
@@ -197,6 +204,28 @@ class TimeSheetBehaviour(ModelBehaviour):
             if left:
                 ctx.messages.append(f'{left} day(s) of this line are on an invoice and stay where they were billed. '
                                     f'Hours typed from now on go to the line as it is.')
+
+
+def star_forward(sheet, lines: List[dict]) -> int:
+    """A newly starred line joins the person's weeks already made from now on: the current week and
+    later ones, never a past week (Q527, Bill 2026-12-23: "just current and future"). Same key, so its
+    hours line up week to week; nothing planned. The number of weeks it was added to."""
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from django.utils import timezone
+    now_week = week_begin(int(timezone.now().timestamp() * 1000))
+    added = 0
+    for later in type(sheet).objects.filter(contact_id=sheet.contact_id,
+                                            dt_begin__gt=sheet.dt_begin, dt_begin__gte=now_week).order_by('dt_begin'):
+        have = [l for l in (later.config or {}).get('lines') or [] if isinstance(l, dict)]
+        keys = {l.get('key') for l in have}
+        new = [{**{k: l.get(k) for k in LINE}, 'planned': [None] * DAYS} for l in lines if l.get('key') not in keys]
+        if not new:
+            continue
+        save_record(Actor.system(source='command'), {'model_name': 'time_sheet', 'id': later.pk,
+                                                     'config': {**(later.config or {}), 'lines': [*have, *new]}})
+        added += 1
+    return added
 
 
 def follow_line(actor, sheet, line: dict) -> int:
@@ -394,6 +423,24 @@ def approve(ctx) -> Dict[str, Any]:
     return {'id': sheet.pk, 'approved': len(approved), 'entries': approved, 'running': running,
             'both': both(list(week_entries(sheet))),
             'process_note': f'time_sheet~approve: {len(approved)} entries approved, {len(running)} running clock(s) left out'}
+
+
+def _time_items_only(ctx, lines) -> None:
+    """A week takes only time items: an item whose purpose is not time-tracking is refused, with a
+    coaching note (Q526, Bill 2026-12-23: "should refuse items that are not purpose = time-tracking").
+    Only an item newly named on a line is checked; a stored line is left until it is changed."""
+    from apps.products.models import Item
+    was = {l.get('key'): l.get('item_id') for l in (((ctx.was or {}).get('config') or {}).get('lines') or [])
+           if isinstance(l, dict)}
+    named = {int(l['item_id']) for l in lines if l.get('item_id') and was.get(l.get('key')) != l.get('item_id')}
+    if not named:
+        return
+    wrong = list(Item.objects.filter(pk__in=named).exclude(purpose=TIME_TRACKING).values_list('ida', 'name', 'purpose'))
+    if wrong:
+        ida, name, purpose = wrong[0]
+        raise Refused(400, 'time_item_purpose', f'{name or ida} is not a time item (its purpose is '
+                      f'"{purpose or "none"}"), so My Week does not take it. Choose a time item, or ask an admin '
+                      'to make one: an item with purpose time-tracking.', {'items': [w[0] for w in wrong]})
 
 
 def _applied_lines_unchanged(ctx, lines) -> None:

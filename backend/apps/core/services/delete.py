@@ -55,6 +55,8 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
                       {'model_name': model_key, 'id': record_id})
 
     model_cls, model_key, _norm = resolve_model(model_key)
+    from apps.core.services.field_leaves import canonical_key
+    spelled = canonical_key(model_key) or model_key        # time_entry, as the model is spelled, not timeentry
 
     if actor.is_guarded:
         # The role's `delete` flag (wc:model Setting config.access), or superuser for
@@ -62,7 +64,7 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
         from apps.core.services.role_filter import can_delete
         if not can_delete(actor, model_key):
             raise Refused(403, 'delete_not_permitted',
-                          f'Your role may not delete {model_key} records.',
+                          f'Your role may not delete {spelled} records.',
                           {'model_name': model_key, 'id': record_id})
 
     obj = _find(actor, model_cls, model_key, record_id, visible_only)
@@ -84,7 +86,7 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
         # A guard refusing is the usual case here: the hard-delete rule, the cash door,
         # a model's own delete(). Their message is written for a person, so it is the
         # answer — not a 500 with the word "failed" in it.
-        message = str(e) or f'{model_key} {record_id} cannot be deleted.'
+        message = str(e) or f'{spelled} {record_id} cannot be deleted.'
         console_logger.info("[DELETE] Refused on %s #%s: %s", model_key, record_id, message)
         raise Refused(409, 'delete_refused', message,
                       {'model_name': model_key, 'id': record_id}) from e

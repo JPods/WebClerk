@@ -515,7 +515,7 @@ def cover_order_line(order_line_id: int) -> Optional[Tuple[float, float]]:
     with a process note. A line with an ordered quantity of its own is raised to the hours once they pass
     it, never added on top, with the overship notes (Q531, Bill 2026-12-23: "raise to 9": 6 quoted, 9
     worked becomes 9). A journalized order is left as it is. (was, now), or None."""
-    from django.db.models import Q, Sum
+    from django.db.models import Q
     from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
@@ -524,9 +524,11 @@ def cover_order_line(order_line_id: int) -> Optional[Tuple[float, float]]:
     if line is None or line.order.dt_journaled:
         return None
     added = (line.metadata or {}).get('time_line')
-    hours = (TimeEntry.objects.filter(order_line_id=order_line_id, is_billable=True, is_dismissed=False, hours__gt=0)
-             .filter(Q(dt_applied__gt=0) | Q(invoice_line__isnull=False)).exclude(status='delete')
-             .aggregate(h=Sum('hours'))['h']) or Decimal('0')
+    from apps.transactions.services.time_entry import billed_hours
+    # The hours as an invoice takes them (clock hours rounded): one count for the line and the invoice.
+    hours = sum((billed_hours(e) for e in TimeEntry.objects.filter(
+        order_line_id=order_line_id, is_billable=True, is_dismissed=False, hours__gt=0)
+        .filter(Q(dt_applied__gt=0) | Q(invoice_line__isnull=False)).exclude(status='delete')), Decimal('0'))
     was = Decimal(str((line.quantity or {}).get('active') or 0))
     if added:
         invoiced = sum((Decimal(str((l.quantity or {}).get('active') or 0)) for l in

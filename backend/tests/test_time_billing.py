@@ -91,6 +91,9 @@ def test_an_order_bills_its_approved_hours_once_and_its_remaining_falls(steve, h
     billed = invoice.lines.get()
     assert (billed.quantity['active'], billed.totals['amount'], billed.totals['cost']) == (7.5, 1125.0, 450.0)
     assert '7.5 approved hours invoiced' in messages[0]
+    invoice.refresh_from_db()                                                # and stays on the invoice (fix 2)
+    kept = [c['mgs'] for c in invoice.comments['process'] if c.get('source') == 'to_invoice']
+    assert kept and '7.5 approved hours invoiced' in kept[0] and hours_order.ida in kept[0]
     assert set(TimeEntry.objects.values_list('status', 'invoice_line_id')) == {('billed', billed.pk)}
     line.refresh_from_db()
     assert line.quantity['remaining'] == 32.5                                # Q473
@@ -500,3 +503,19 @@ def test_an_orders_add_time_takes_hours_on_its_line_with_no_item(steve, hours_or
     _approve(steve, sheet)
     done = run_command(Actor(user=steve), 'add_time', 'order', hours_order.pk, {'entries': [on_line.pk]})
     assert done['lines'] == [line.pk]
+
+
+def test_a_line_raised_by_clock_hours_counts_them_as_the_invoice_will(steve, hours_order):
+    """A clock's 0.02 h bills as one 15-minute step (0.25); the line is raised by what the invoice takes,
+    so To Invoice raises it no further (1097-so, 2026-12-23: raised to 16.02, then billed 16.25)."""
+    from apps.transactions.services.time_billing import cover_order_line
+    line = hours_order.lines.get()
+    save_record(Actor(user=steve), {'model_name': 'order', 'id': hours_order.pk, 'lines': [
+        {'_dirty': True, 'id': line.pk, 'quantity': {'active': 0.01}}]})
+    sheet = _week_on(steve, line, [0.02])
+    _approve(steve, sheet)
+    _apply(hours_order)
+    TimeEntry.objects.filter(time_sheet=sheet).update(source='clock')       # as the clock on 1097-so
+    cover_order_line(line.pk)
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 0.25
