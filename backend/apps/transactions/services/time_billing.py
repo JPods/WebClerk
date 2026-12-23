@@ -387,7 +387,7 @@ def time_line(ctx) -> Dict[str, Any]:
 
     {item: id}. A person names only the order on My Week; the line is the order's first line of that
     item. With none, a line of the item is added at quantity 0 and this customer's price, with a process
-    note; To Invoice then bills the hours into it and raises its quantity (Q505)."""
+    note, marked metadata.time_line: its quantity follows the hours sent to it (cover_order_line)."""
     from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Actor, Refused
     from apps.core.services.save import save_record
@@ -420,9 +420,44 @@ def time_line(ctx) -> Dict[str, Any]:
     append_comment(line, 'process', f'Line added for {item.name or item.ida} hours sent to {order.ida} on My Week '
                    f'by {who}; To Invoice bills the approved hours into it (Q529).',
                    source='time_billing', key=f'time-line-{line.pk}', data={'item_id': item.pk})
-    OrderLine.objects.filter(pk=line.pk).update(comments=line.comments)
+    # metadata.time_line: this line exists for hours, so its quantity follows them (cover_order_line).
+    OrderLine.objects.filter(pk=line.pk).update(comments=line.comments,
+                                                metadata={**(line.metadata or {}), 'time_line': True})
+    cover_order_line(line.pk)
     return {'id': order.pk, 'order_line': line.pk, 'line_number': line.line_number, 'created': True,
             'process_note': f'order~time_line: line {line.line_number} added for {item.ida}'}
+
+
+def cover_order_line(order_line_id: int) -> Optional[Tuple[float, float]]:
+    """A line added for hours (time_line) holds the hours sent to it (Q529, Bill: "add sum into an existing
+    line for that item"; "the hours did not transfer"): its quantity follows them as they are typed or
+    clocked, up or down, never below what is already invoiced, with a process note. Billable hours,
+    approved or not. A line with an ordered quantity of its own is raised at To Invoice instead (Q505;
+    Q531 asks Bill). A journalized order is left as it is. (was, now), or None."""
+    from django.db.models import Sum
+    from apps.core.services.comment_stamp import append_comment
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.transactions.models import InvoiceLine, OrderLine, TimeEntry
+    line = OrderLine.objects.select_related('order').filter(pk=order_line_id).first()
+    if line is None or not (line.metadata or {}).get('time_line') or line.order.dt_journaled:
+        return None
+    hours = (TimeEntry.objects.filter(order_line_id=order_line_id, is_billable=True, is_dismissed=False, hours__gt=0)
+             .exclude(status='delete').aggregate(h=Sum('hours'))['h']) or Decimal('0')
+    invoiced = sum((Decimal(str((l.quantity or {}).get('active') or 0)) for l in
+                    InvoiceLine.objects.filter(refs__source__order_line_id=order_line_id)), Decimal('0'))
+    now = max(hours, invoiced)
+    was = Decimal(str((line.quantity or {}).get('active') or 0))
+    if now == was:
+        return None
+    save_record(Actor.system(source='command'), {'model_name': 'order', 'id': line.order_id, 'lines': [
+        {'_dirty': True, 'id': line.pk, 'quantity': {'active': float(now)}}]})
+    line.refresh_from_db()
+    append_comment(line, 'process', f'Quantity {float(was):g} → {float(now):g}: the hours sent to this line on My Week '
+                   f'(Q529).', source='time_billing', key=f'hours-{line.pk}-{float(was):g}-{float(now):g}',
+                   data={'from': float(was), 'to': float(now)})
+    OrderLine.objects.filter(pk=line.pk).update(comments=line.comments)
+    return float(was), float(now)
 
 
 def hours_lines(order_id: int) -> set:

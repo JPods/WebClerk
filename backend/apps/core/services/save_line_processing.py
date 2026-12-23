@@ -290,7 +290,10 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
     held = {line.pk: line for line in
             LineModel.objects.select_for_update().filter(**{f'{fk_field_name}_id': obj.pk})}
     by_uuid = {str(line.uuid): line.pk for line in held.values() if getattr(line, 'uuid', None)}
-    first_number = next_number = getattr(obj, 'line_increment', None) or 10
+    # The stored next number is a cache: never below the highest line already there plus 10, so a new
+    # line never repeats one (109 wc_demo documents held a stale line_increment, found 2026-12-23).
+    highest = max((line.line_number or 0 for line in held.values()), default=0)
+    first_number = next_number = max(getattr(obj, 'line_increment', None) or 10, highest + 10)
     new_line_ids: list[int] = []
     notes: list[str] = []
     obj._line_notes = notes

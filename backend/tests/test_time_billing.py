@@ -400,13 +400,20 @@ def test_to_invoice_bills_hours_into_a_line_added_for_them(steve, hours_order):
                                                 {'item': elec.pk})['order_line'])
     person = _person('elec')
     sheet = _week_on(person, line, [2, 3])
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 5                                # the order shows the hours as typed
+    assert 'Q529' in line.comments['process'][-1]['mgs']
+    entry = TimeEntry.objects.filter(order_line=line).order_by('pk').last()
+    save_record(Actor(user=person), {'model_name': 'time_entry', 'id': entry.pk, 'hours': 1})
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 3                                # and follows them down
     _approve(steve, sheet)
     invoice, messages = _invoice(steve, order)
     billed = invoice.lines.get(item_fk_id=elec.pk)
-    assert float(billed.quantity['active']) == 5
+    assert float(billed.quantity['active']) == 3
     assert set(TimeEntry.objects.filter(order_line=line).values_list('invoice_line_id', flat=True)) == {billed.pk}
     line.refresh_from_db()
-    assert float(line.quantity['active']) == 5 and 'raised from 0 to 5' in ' '.join(messages)
+    assert float(line.quantity['active']) == 3 and 'raised' not in ' '.join(messages)
 
 
 def test_a_production_person_who_types_hours_finds_the_line(steve, hours_order):
@@ -422,3 +429,10 @@ def test_a_production_person_who_types_hours_finds_the_line(steve, hours_order):
     creek = order.lines.get(item_fk__sku='SVC-CREEK')
     got = run_command(Actor(user=worker), 'time_line', 'order', order.pk, {'item': creek.item_fk_id})
     assert got['order_line'] == creek.pk
+
+
+def test_a_new_line_never_repeats_a_number_when_the_stored_next_number_is_stale(steve, hours_order):
+    Order.objects.filter(pk=hours_order.pk).update(line_increment=10)        # as 109 wc_demo documents
+    order = _product_line_order(steve, Order.objects.get(pk=hours_order.pk))
+    numbers = list(order.lines.order_by('pk').values_list('line_number', flat=True))
+    assert len(numbers) == len(set(numbers)) == 2
