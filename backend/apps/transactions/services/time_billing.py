@@ -505,31 +505,43 @@ def apply_to_order(entries, order) -> Dict[str, Any]:
 def cover_order_line(order_line_id: int) -> Optional[Tuple[float, float]]:
     """An order line holds the hours applied to it (Q529, Bill: "add sum into an existing line for that
     item"): a line added for hours (metadata.time_line) holds exactly them, never below what is invoiced,
-    with a process note. A line with an ordered quantity of its own is raised at To Invoice, with the Q505
-    note that Q515 undoes (Q531 asks Bill whether applying should raise it instead). A journalized order is left as it is. (was, now), or None."""
+    with a process note. A line with an ordered quantity of its own is raised to the hours once they pass
+    it, never added on top, with the overship notes (Q531, Bill 2026-12-23: "raise to 9": 6 quoted, 9
+    worked becomes 9). A journalized order is left as it is. (was, now), or None."""
     from django.db.models import Q, Sum
     from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     from apps.transactions.models import InvoiceLine, OrderLine, TimeEntry
     line = OrderLine.objects.select_related('order').filter(pk=order_line_id).first()
-    if line is None or line.order.dt_journaled or not (line.metadata or {}).get('time_line'):
+    if line is None or line.order.dt_journaled:
         return None
+    added = (line.metadata or {}).get('time_line')
     hours = (TimeEntry.objects.filter(order_line_id=order_line_id, is_billable=True, is_dismissed=False, hours__gt=0)
              .filter(Q(dt_applied__gt=0) | Q(invoice_line__isnull=False)).exclude(status='delete')
              .aggregate(h=Sum('hours'))['h']) or Decimal('0')
     was = Decimal(str((line.quantity or {}).get('active') or 0))
-    invoiced = sum((Decimal(str((l.quantity or {}).get('active') or 0)) for l in
-                    InvoiceLine.objects.filter(refs__source__order_line_id=order_line_id)), Decimal('0'))
-    now = max(hours, invoiced)
+    if added:
+        invoiced = sum((Decimal(str((l.quantity or {}).get('active') or 0)) for l in
+                        InvoiceLine.objects.filter(refs__source__order_line_id=order_line_id)), Decimal('0'))
+        now = max(hours, invoiced)
+    else:
+        now = max(was, hours)                     # Q531: raised to the hours once they pass it, never added on top
     if now == was:
         return None
     save_record(Actor.system(source='command'), {'model_name': 'order', 'id': line.order_id, 'lines': [
         {'_dirty': True, 'id': line.pk, 'quantity': {'active': float(now)}}]})
     line.refresh_from_db()
-    append_comment(line, 'process', f'Quantity {float(was):g} → {float(now):g}: the hours applied to this line '
-                   f'(Q529).', source='time_billing', key=f'hours-{line.pk}-{float(was):g}-{float(now):g}',
-                   data={'from': float(was), 'to': float(now)})
+    key = f'hours-{line.pk}-{float(was):g}-{float(now):g}'
+    if added:
+        append_comment(line, 'process', f'Quantity {float(was):g} → {float(now):g}: the hours applied to this line '
+                       f'(Q529).', source='time_billing', key=key, data={'from': float(was), 'to': float(now)})
+    else:                                         # the overship note (Q505), raised by the hours applied
+        append_comment(line, 'process', f'Ordered quantity raised from {float(was):g} to {float(now):g} by the '
+                       f'hours applied: {float(now - was):g} approved hours more than the order had (Q531).',
+                       source='time_billing', key=key, data={'from': float(was), 'to': float(now)})
+        append_comment(line, 'public', f'Ordered quantity raised from {float(was):g} to {float(now):g} to match '
+                       f'the hours worked.', source='time_billing', key=key)
     OrderLine.objects.filter(pk=line.pk).update(comments=line.comments)
     return float(was), float(now)
 

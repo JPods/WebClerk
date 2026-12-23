@@ -111,24 +111,29 @@ def _raised_notes(line):
 
 
 def test_an_overship_raises_the_order_and_says_so(steve, hours_order):
-    """Q505: every approved hour is billed; the order line rises to match, remaining ends at 0."""
+    """Q505, Q531: every approved hour is billed; applying hours past the line raises it to them, with
+    the overship notes, so To Invoice bills them all and raises nothing more."""
     line = hours_order.lines.get()
     _approve(steve, _week_on(steve, line, [10, 10, 10, 8, 6]))
     invoice, messages = _invoice(steve, hours_order)
     assert invoice.lines.get().quantity['active'] == 44
-    assert 'raised from 40 to 44' in messages[0]
+    assert 'raised' not in messages[0]
     assert set(TimeEntry.objects.values_list('status', flat=True)) == {'billed'}
     line.refresh_from_db()
     assert (line.quantity['active'], line.quantity['remaining']) == (44, 0)
     process, public = _raised_notes(line)
-    assert len(process) == 1 and 'from 40 to 44' in process[0] and str(invoice.ida) in process[0]
+    assert len(process) == 1 and 'from 40 to 44' in process[0] and 'Q531' in process[0]
     assert len(public) == 1 and 'from 40 to 44' in public[0]
 
 
 def _overshipped(steve, hours_order):
+    """To Invoice still raises when the line was billed without hours first: all 40 billed, then 4
+    applied hours (under the 40 ordered, so applying raises nothing) pass what is left (Q505)."""
     line = hours_order.lines.get()
-    _approve(steve, _week_on(steve, line, [10, 10, 10, 8, 6]))
-    invoice, _messages = _invoice(steve, hours_order)
+    _invoice(steve, hours_order)                                             # nothing tracked: all 40 billed
+    _approve(steve, _week_on(steve, line, [4]))
+    invoice, messages = _invoice(steve, hours_order)
+    assert 'raised from 40 to 44' in messages[0]
     return line, invoice, invoice.lines.get()
 
 
@@ -143,7 +148,7 @@ def test_a_released_line_undoes_its_raise_once(steve, hours_order):
         save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
                                         'lines': [{'_dirty': True, 'id': billed.pk, 'quantity': {'active': 0}}]})
     line.refresh_from_db()
-    assert (line.quantity['active'], line.quantity['remaining']) == (40, 40)
+    assert (line.quantity['active'], line.quantity['remaining']) == (40, 0)
     assert len(_undone(line)) == 1 and 'from 44 to 40' in _undone(line)[0] and str(invoice.ida) in _undone(line)[0]
     assert set(TimeEntry.objects.values_list('status', flat=True)) == {'applied'}   # back on the order, unbilled
 
@@ -153,7 +158,7 @@ def test_a_deleted_line_undoes_its_raise(steve, hours_order):
     save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
                                     'lines': [{'_delete': True, 'id': billed.pk}]})
     line.refresh_from_db()
-    assert (line.quantity['active'], line.quantity['remaining']) == (40, 40)
+    assert (line.quantity['active'], line.quantity['remaining']) == (40, 0)
     assert len(_undone(line)) == 1
 
 
@@ -462,3 +467,25 @@ def test_a_new_line_never_repeats_a_number_when_the_stored_next_number_is_stale(
     order = _product_line_order(steve, Order.objects.get(pk=hours_order.pk))
     numbers = list(order.lines.order_by('pk').values_list('line_number', flat=True))
     assert len(numbers) == len(set(numbers)) == 2
+
+
+def test_applied_hours_past_a_quoted_line_raise_it_to_the_hours_never_on_top(steve, hours_order):
+    """Q531 (Bill, 2026-12-23: "raise to 9"): 6 quoted, 9 worked becomes 9, with the overship notes;
+    hours under the quote change nothing; To Invoice then raises nothing more."""
+    line = hours_order.lines.get()
+    save_record(Actor(user=steve), {'model_name': 'order', 'id': hours_order.pk, 'lines': [
+        {'_dirty': True, 'id': line.pk, 'quantity': {'active': 6}}]})
+    _approve(steve, _week_on(steve, line, [4]))
+    _apply(hours_order)
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 6                               # under the quote: unchanged
+    _approve(steve, _week_on(steve, line, [5], week=1))
+    _apply(hours_order)
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 9                               # 4 + 5 = 9, not 6 + 9
+    assert 'raised from 6 to 9' in line.comments['process'][-1]['mgs'] and 'Q531' in line.comments['process'][-1]['mgs']
+    assert 'raised from 6 to 9' in line.comments['public'][-1]['mgs']
+    invoice, messages = _invoice(steve, hours_order, apply=False)
+    assert float(invoice.lines.get().quantity['active']) == 9 and 'raised' not in ' '.join(messages)
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 9
