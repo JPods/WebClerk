@@ -44,8 +44,8 @@ const Ask: React.FC<{ question: ClockQuestion }> = ({ question }) => {
           <strong>You are already timing:</strong>
           {question.running.map((r) => <div key={r.id}>{r.action} · <Elapsed since={r.dt_begin} /></div>)}
           <div className="wc-clock-row">
-            <button type="button" autoFocus className="wc-clock-btn" onClick={() => clock("clock_in", question.actionId, { running: "stop" })}>Stop it, start this one</button>
-            <button type="button" className="wc-clock-plain" onClick={() => clock("clock_in", question.actionId, { running: "keep" })}>Keep both running</button>
+            <button type="button" autoFocus className="wc-clock-btn" onClick={() => clock("clock_in", question.actionId, { running: "stop", ...(question.billable ? { billable: question.billable } : {}) })}>Stop it, start this one</button>
+            <button type="button" className="wc-clock-plain" onClick={() => clock("clock_in", question.actionId, { running: "keep", ...(question.billable ? { billable: question.billable } : {}) })}>Keep both running</button>
             <button type="button" className="wc-clock-plain" onClick={cancelQuestion}>Cancel</button>
           </div>
         </> : <>

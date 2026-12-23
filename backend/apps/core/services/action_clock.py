@@ -54,11 +54,29 @@ def _entries():
     return TimeEntry.objects.filter(source=CLOCK)
 
 
-def bill_to(action) -> Tuple[Optional[dict], Dict[str, Optional[int]]]:
+def shown_bill(action, data: dict) -> Optional[dict]:
+    """The bill-to the person sees on the action's screen, sent with a clock command
+    (``billable``), checked as the action's save checks it; None when none was sent. A new piece
+    takes it before the action is saved (Bill, Q516)."""
+    shown = (data or {}).get('billable')
+    if shown is None:
+        return None
+    if not isinstance(shown, dict):
+        raise Refused(400, 'clock_billable', 'billable is the action\'s bill-to, as its screen shows it.',
+                      {'field': 'billable'})
+    from types import SimpleNamespace
+    from apps.core.services.behaviours import _bill_to_document
+    held = SimpleNamespace(config={'billable': dict(shown)})
+    _bill_to_document(held)
+    return held.config['billable']
+
+
+def bill_to(action, shown: Optional[dict] = None) -> Tuple[Optional[dict], Dict[str, Optional[int]]]:
     """(the order the action bills to, the destination its clock time takes): the order line the
     action names, or the order's only line; with neither, the bill-to customer. ({}, {}) when the
-    action bills nothing."""
-    bill = (action.config or {}).get('billable') if isinstance(action.config, dict) else None
+    action bills nothing. ``shown`` is the bill-to on the person's screen, ahead of the saved one."""
+    bill = shown if shown is not None else (
+        (action.config or {}).get('billable') if isinstance(action.config, dict) else None)
     if not (isinstance(bill, dict) and bill.get('is_billable', True)):
         return None, {}
     order = None
@@ -74,6 +92,20 @@ def bill_to(action) -> Tuple[Optional[dict], Dict[str, Optional[int]]]:
     if bill.get('customer_id'):
         return order, {'customer_id': int(bill['customer_id'])}
     return order, {}
+
+
+def follow_bill_to(action) -> int:
+    """The action's bill-to changed: its clock time not yet on an invoice goes where it now bills;
+    billed time never moves (Bill, Q516). Through the entry's door, as the server. How many moved."""
+    from apps.transactions.services.time_entry import DESTINATIONS
+    _order, where = bill_to(action)
+    moved = 0
+    for entry in _entries().filter(action_id=action.pk, invoice_line_id__isnull=True, status='open'):
+        if all(getattr(entry, f) == where.get(f) for f in DESTINATIONS):
+            continue
+        _write(entry.pk, {}, {f: (where[f] if where.get(f) else {'mode': 'delete'}) for f in DESTINATIONS})
+        moved += 1
+    return moved
 
 
 def row(entry, names: Optional[dict] = None) -> dict:
@@ -175,13 +207,14 @@ def _answer(ctx, me: int, said: str, **more) -> Dict[str, Any]:
     return {'id': ctx.obj.pk, 'entries': entries_of(ctx.obj), 'running': running(me), 'process_note': said, **more}
 
 
-def _new_piece(action, me: int, dt_begin: int, dt_end: Optional[int], notes: str, share: int = 100):
+def _new_piece(action, me: int, dt_begin: int, dt_end: Optional[int], notes: str, share: int = 100,
+               shown: Optional[dict] = None):
     from apps.transactions.models import TimeEntry
     _fits(action, None, dt_begin, dt_end)
     if TimeEntry.objects.filter(contact_id=me, source=CLOCK, action_id=action.pk, dt_begin=dt_begin).exists():
         raise Refused(409, 'clock_same_start', 'You already have time on this action that starts at that moment.',
                       {'dt_in': dt_begin})
-    _order, where = bill_to(action)
+    _order, where = bill_to(action, shown)
     kept = {'source': CLOCK, 'action_id': action.pk, 'contact_id': me, 'percent_active': share, **where,
             **({'dt_end': dt_end} if dt_end is not None else {})}
     return _write(None, {'dt_begin': dt_begin, 'notes': notes}, kept)
@@ -206,7 +239,7 @@ def clock_in(ctx) -> Dict[str, Any]:
         for other in others:
             _stop(Action.objects.get(pk=other['action_id']), _entries().get(pk=other['id']), now)
             stopped.append({'action_id': other['action_id'], 'id': other['id']})
-    entry = _new_piece(ctx.obj, me, now, None, _notes(data) or '')
+    entry = _new_piece(ctx.obj, me, now, None, _notes(data) or '', shown=shown_bill(ctx.obj, data))
     return _answer(ctx, me, 'action~clock_in', span_id=entry.pk, stopped=stopped)
 
 
@@ -235,7 +268,7 @@ def clock_change(ctx) -> Dict[str, Any]:
         if not (data.get('dt_in') and data.get('dt_out')):
             raise Refused(400, 'clock_needs_times', 'Say when the work started and stopped.', {})
         entry = _new_piece(ctx.obj, me, _moment(data['dt_in'], 'dt_in'), _moment(data['dt_out'], 'dt_out'),
-                           notes or '', 100 if share is None else int(share))
+                           notes or '', 100 if share is None else int(share), shown_bill(ctx.obj, data))
         return _answer(ctx, me, 'action~clock_change: a past piece added', span_id=entry.pk)
     entry = _find(ctx, data['span'], me)
     begin = _moment(data['dt_in'], 'dt_in') if 'dt_in' in data else entry.dt_begin

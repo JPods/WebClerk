@@ -101,6 +101,8 @@ class Command(BaseCommand):
                     "kind": Item.KIND_SERVICE,
                     "uom": uom,
                     "purpose": PURPOSE,
+                    # level 1, as other items: at 0 the employee roles could not see them (F1)
+                    "security_level": 1,
                     "price": {
                         "base": float(rate),
                         "msrp": float(rate),

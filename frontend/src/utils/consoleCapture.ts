@@ -26,6 +26,11 @@ export interface ConsoleEntry {
 
 let entries: ConsoleEntry[] = [];
 let capturing = false;
+// Whether the signed-in person may write an alice_observation, as the server's permissions say.
+// Unknown or no: nothing is sent, and the errors stay here for Get Help (F2: an employee role
+// was refused with a 403 every minute).
+let mayReport = false;
+const allowReports = (allowed: boolean) => { mayReport = allowed; };
 let origLog: typeof console.log;
 let origWarn: typeof console.warn;
 let origError: typeof console.error;
@@ -90,7 +95,7 @@ function getSummary(): { total: number; errors: number; warns: number; last5: Co
 
 async function sendToAlice(context?: string) {
   const errors = getErrors();
-  if (!errors.length && !context) return;
+  if (!mayReport || (!errors.length && !context)) return;
 
   const body = [
     context ? `Context: ${context}` : '',
@@ -153,5 +158,5 @@ function getReport(): string {
 
 export const consoleCapture = {
   start, stop, getEntries, getErrors, clear, getSummary,
-  sendToAlice, startAutoFlush, stopAutoFlush, getReport,
+  sendToAlice, startAutoFlush, stopAutoFlush, getReport, allowReports,
 };

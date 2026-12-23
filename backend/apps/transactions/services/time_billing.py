@@ -102,6 +102,40 @@ def note_raises(invoice, raised: Dict[int, Tuple[float, float]]) -> None:
         OrderLine.objects.filter(pk=line.pk).update(comments=line.comments)
 
 
+def undo_raise(invoice_line) -> Optional[Tuple[float, float]]:
+    """Q515: this invoice line is released or deleted, so the order line it came from drops back by
+    exactly the raise its invoice made (``note_raises``), once, with a comments.process note.
+    Call it once the line no longer bills, so the order's remaining counts it out. (was, now), or None."""
+    from apps.core.services.comment_stamp import append_comment
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.transactions.models import OrderLine
+    source = ((invoice_line.refs or {}).get('source') or {}).get('order_line_id')
+    order_line = OrderLine.objects.filter(pk=int(source)).first() if source else None
+    if order_line is None:
+        return None
+    key = f'overship-{invoice_line.invoice_id}-{order_line.pk}'
+    process = (order_line.comments or {}).get('process') or []
+    raised = next((e.get('data') or {} for e in process if isinstance(e, dict) and e.get('key') == key), None)
+    if not raised or any(isinstance(e, dict) and e.get('key') == f'{key}-undone' for e in process):
+        return None
+    rise = Decimal(str(raised.get('to') or 0)) - Decimal(str(raised.get('from') or 0))
+    was = Decimal(str((order_line.quantity or {}).get('active') or 0))
+    now = max(was - rise, Decimal('0'))
+    save_record(Actor.system(source='command'), {'model_name': 'order', 'id': order_line.order_id, 'lines': [
+        {'_dirty': True, 'id': order_line.pk, 'quantity': {'active': float(now)}}]})
+    order_line.refresh_from_db()
+    from apps.transactions.models import Invoice
+    name = Invoice.objects.filter(pk=invoice_line.invoice_id).values_list('ida', flat=True).first() \
+        or f'invoice {invoice_line.invoice_id}'
+    append_comment(order_line, 'process', f'Ordered quantity lowered from {float(was):g} to {float(now):g}: the '
+                   f'line on {name} that raised it was released, so its raise of {float(rise):g} is undone (Q515).',
+                   source='time_billing', key=f'{key}-undone',
+                   data={'from': float(was), 'to': float(now), 'invoice_id': invoice_line.invoice_id})
+    OrderLine.objects.filter(pk=order_line.pk).update(comments=order_line.comments)
+    return float(was), float(now)
+
+
 def _waiting(order_line_id: int) -> Decimal:
     """Hours on this order line that nobody has approved yet."""
     from django.db.models import Q

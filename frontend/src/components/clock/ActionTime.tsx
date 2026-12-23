@@ -40,7 +40,7 @@ export const ActionTimeHeader: React.FC<HeaderProps> = ({ actionId, billable, on
   return (
     <div className="wc-clock-row wc-clock-head" onClick={(e) => e.stopPropagation()}>
       {pieces.length > 0 && <span className="wc-clock-muted">{pieces.length} · {showElapsed(total)}</span>}
-      <ClockButton actionId={actionId} />
+      <ClockButton actionId={actionId} billable={billable} />
       <label className="wc-clock-row wc-clock-muted" title="Where the clock's hours go: the order or customer this action bills">
         <input type="checkbox" checked={billable?.is_billable !== false}
           onChange={(e) => onBillable({ ...(billable || { rate_unit: "hour", currency: "USD" }), is_billable: e.target.checked })} />
@@ -55,7 +55,7 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, {
 
 interface Draft { id?: number; dt_in: string; dt_out: string; percent_active: number; reason: string }
 
-const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; running: boolean; onDone: () => void }> = ({ actionId, start, fixed, running, onDone }) => {
+const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; running: boolean; billable?: unknown; onDone: () => void }> = ({ actionId, start, fixed, running, billable, onDone }) => {
   const [draft, setDraft] = useState(start);
   const [busy, setBusy] = useState(false);
   const change = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }));
@@ -66,6 +66,7 @@ const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; runni
     if (!draft.id || draft.dt_in !== start.dt_in) body.dt_in = parseDatetimeInput(draft.dt_in);
     if (draft.dt_out && (!draft.id || draft.dt_out !== start.dt_out)) body.dt_out = parseDatetimeInput(draft.dt_out);
     if (!draft.id || draft.percent_active !== start.percent_active) body.percent_active = draft.percent_active;
+    if (!draft.id && billable) body.billable = billable;   // a new piece goes where the screen bills (Q516)
     setBusy(true);
     const done = await clock("clock_change", actionId, body);
     setBusy(false);
@@ -88,7 +89,7 @@ const SpanForm: React.FC<{ actionId: number; start: Draft; fixed: boolean; runni
   );
 };
 
-const ActionTime: React.FC<{ actionId: number }> = ({ actionId }) => {
+const ActionTime: React.FC<{ actionId: number; billable?: unknown }> = ({ actionId, billable }) => {
   const pieces = useActionPieces(actionId);
   const { message } = useClocks();
   const [editing, setEditing] = useState<number | "new" | null>(null);
@@ -112,7 +113,7 @@ const ActionTime: React.FC<{ actionId: number }> = ({ actionId }) => {
         {!pieces.length && editing !== "new" && <span className="wc-clock-muted">No time yet. Clock In starts it; Add time records work already done.</span>}
         {message && <span role="alert" className="wc-clock-alert">{message}</span>}
       </div>
-      {editing === "new" && <div className="wc-span"><SpanForm actionId={actionId} start={fresh()} fixed={false} running={false} onDone={() => setEditing(null)} /></div>}
+      {editing === "new" && <div className="wc-span"><SpanForm actionId={actionId} start={fresh()} fixed={false} running={false} billable={billable} onDone={() => setEditing(null)} /></div>}
       {newest.map((p) => {
         const on = !p.dt_end;
         return (

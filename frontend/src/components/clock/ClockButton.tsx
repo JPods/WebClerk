@@ -14,14 +14,15 @@ export const Elapsed: React.FC<{ since: number }> = ({ since }) => {
   return <>{showElapsed(now - since)}</>;
 };
 
-const ClockButton: React.FC<{ actionId: number; big?: boolean }> = ({ actionId, big }) => {
+/** ``billable`` is the bill-to the action's screen shows, saved or not: a new piece takes it (Q516). */
+const ClockButton: React.FC<{ actionId: number; big?: boolean; billable?: unknown }> = ({ actionId, big, billable }) => {
   const { running } = useClocks();
   const [busy, setBusy] = useState(false);
   const mine = running.find((r) => r.action_id === actionId);
   const press = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setBusy(true);
-    await clock(mine ? "clock_out" : "clock_in", actionId);
+    await clock(mine ? "clock_out" : "clock_in", actionId, !mine && billable ? { billable } : {});
     setBusy(false);
   };
   return (

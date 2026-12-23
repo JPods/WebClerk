@@ -728,6 +728,13 @@ def release_billed_time_on_delete(sender, instance, **kwargs):
     release(instance.pk)
 
 
+@receiver(post_delete, sender=InvoiceLine, weak=False)
+def undo_raise_on_delete(sender, instance, **kwargs):
+    """Q515: the order line this deleted line raised drops back by that raise."""
+    from apps.transactions.services.time_billing import undo_raise
+    undo_raise(instance)
+
+
 @receiver(post_save, sender=InvoiceLine, weak=False)
 def release_billed_time_at_zero(sender, instance, **kwargs):
     """An invoice line set to 0, on an invoice not journalized, bills no hours: they are let go."""
@@ -735,5 +742,6 @@ def release_billed_time_at_zero(sender, instance, **kwargs):
         return
     if getattr(instance.invoice, 'dt_journaled', 0):
         return
-    from apps.transactions.services.time_billing import release
+    from apps.transactions.services.time_billing import release, undo_raise
     release(instance.pk)
+    undo_raise(instance)

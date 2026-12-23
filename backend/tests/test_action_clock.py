@@ -187,6 +187,37 @@ def test_clock_time_goes_where_the_action_bills(steve, at):
     assert TimeEntry.objects.filter(order_line=line).get().rate == 90
 
 
+def _where(entry):
+    entry.refresh_from_db()
+    return {f: getattr(entry, f) for f in ('order_line_id', 'customer_id', 'invoice_id') if getattr(entry, f)}
+
+
+def test_clock_time_takes_the_bill_to_on_screen_and_follows_it_until_billed(steve, at):
+    """Q516: a piece made before the action is saved goes where the screen bills; a bill-to saved
+    later moves the open pieces, and never the billed ones."""
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Order, OrderLine
+    buyer = OrgBase.objects.create(company='Shown Buyer', org_type='customer', is_active=True)
+    order = Order.objects.create(customer=buyer, ida=f'{uuid.uuid4().hex[:6]}-so', attention='Pat',
+                                 company={'id': buyer.pk, 'name': 'Shown Buyer'})
+    line = OrderLine.objects.create(order=order, line_number=1, quantity={'active': 10}, price={'unit': 90.0})
+    action = _action(steve)
+    shown = {'model_name': 'order', 'ida': order.ida, 'is_billable': True}
+    now = at(10)
+    first = TimeEntry.objects.get(pk=_do(steve, 'clock_change', action, dt_in=now - 3 * HOUR, dt_out=now - 2 * HOUR,
+                                         billable=shown)['span_id'])
+    second = TimeEntry.objects.get(pk=_do(steve, 'clock_in', action, billable=shown)['span_id'])
+    assert _where(first) == _where(second) == {'order_line_id': line.pk}
+    TimeEntry.objects.filter(pk=first.pk).update(status='billed')          # as an invoice would leave it
+    save_record(Actor(user=steve), {'model_name': 'action', 'id': action.pk,
+                                    'config': {'billable': {'customer_id': buyer.pk, 'is_billable': True}}})
+    assert _where(second) == {'customer_id': buyer.pk}
+    assert _where(first) == {'order_line_id': line.pk}
+    with pytest.raises(Refused) as refusal:
+        _do(steve, 'clock_change', action, dt_in=now - 5 * HOUR, dt_out=now - 4 * HOUR, billable={'ida': 'no-such-so'})
+    assert refusal.value.code == 'bill_order_not_found'
+
+
 def test_a_clock_needs_a_person(at, steve):
     with pytest.raises(Refused) as refusal:
         run_command(Actor.system(source='command'), 'clock_in', 'action', _action(steve).pk, {})

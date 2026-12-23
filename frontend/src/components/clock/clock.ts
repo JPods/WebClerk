@@ -38,7 +38,7 @@ export interface RunningClock {
   action_id: number; ida?: string; action: string; id: number; dt_begin: number; notes: string; order: string; company: string;
 }
 export type ClockQuestion =
-  | { kind: "running"; actionId: number; running: RunningClock[] }
+  | { kind: "running"; actionId: number; running: RunningClock[]; billable?: unknown }
   | { kind: "too_long"; actionId: number; id: number; dtIn: number; message: string };
 export interface ClockState { read: boolean; running: RunningClock[]; question: ClockQuestion | null; message: string }
 
@@ -106,7 +106,7 @@ export async function clock(verb: ClockVerb, actionId: number, body: Record<stri
     const details = (refusal.details || {}) as any;
     if (refusal.code === "clock_running") {
       set({ running: details.running || state.running, message: "",
-        question: { kind: "running", actionId, running: details.running || [] } });
+        question: { kind: "running", actionId, running: details.running || [], billable: body.billable } });
     } else if (refusal.code === "clock_too_long" && details.id && verb !== "clock_change") {
       set({ message: "", question: { kind: "too_long", actionId: details.action_id, id: details.id, dtIn: details.dt_in,
         message: said } });

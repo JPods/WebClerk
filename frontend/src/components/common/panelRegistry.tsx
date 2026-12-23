@@ -249,7 +249,7 @@ const registry: Record<string, PanelRenderer> = {
 
   // === Combined billing panel (the clock's time entries + billable fields) ===
   billing: (ctx) => {
-    const timesEl = createElement(LazyActionTime, { actionId: Number(ctx.data?.id) });
+    const timesEl = createElement(LazyActionTime, { actionId: Number(ctx.data?.id), billable: ctx.data?.config?.billable });
     const billableEl = createElement(LazyBillableWidget, {
       name: 'config.billable',
       value: ctx.data?.config?.billable ?? { is_billable: true, rate_unit: 'hour', currency: 'USD' },

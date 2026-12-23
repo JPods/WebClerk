@@ -341,6 +341,9 @@ class ActionBehaviour(ModelBehaviour):
         obj.project_ida = project.ida or ''
 
     def after_save(self, ctx: HookContext) -> None:
+        if 'config' in ctx.changed and ctx.is_update:
+            from apps.core.services.action_clock import follow_bill_to
+            follow_bill_to(ctx.obj)
         pending = ctx.data.get('_attachments')
         if isinstance(pending, list) and pending:
             note = _link_action_attachments(ctx.obj, pending)

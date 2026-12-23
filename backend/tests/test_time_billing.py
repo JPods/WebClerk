@@ -115,6 +115,48 @@ def test_an_overship_raises_the_order_and_says_so(steve, hours_order):
     assert len(public) == 1 and 'from 40 to 44' in public[0]
 
 
+def _overshipped(steve, hours_order):
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [10, 10, 10, 8, 6]))
+    invoice, _messages = _invoice(steve, hours_order)
+    return line, invoice, invoice.lines.get()
+
+
+def _undone(line):
+    return [e['mgs'] for e in line.comments.get('process', []) if e.get('key', '').endswith('-undone')]
+
+
+def test_a_released_line_undoes_its_raise_once(steve, hours_order):
+    """Q515: set to 0, the line lets its hours go and the order line drops back by its raise (4)."""
+    line, invoice, billed = _overshipped(steve, hours_order)
+    for _again in range(2):
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
+                                        'lines': [{'_dirty': True, 'id': billed.pk, 'quantity': {'active': 0}}]})
+    line.refresh_from_db()
+    assert (line.quantity['active'], line.quantity['remaining']) == (40, 40)
+    assert len(_undone(line)) == 1 and 'from 44 to 40' in _undone(line)[0] and str(invoice.ida) in _undone(line)[0]
+    assert set(TimeEntry.objects.values_list('status', flat=True)) == {'open'}
+
+
+def test_a_deleted_line_undoes_its_raise(steve, hours_order):
+    line, invoice, billed = _overshipped(steve, hours_order)
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
+                                    'lines': [{'_delete': True, 'id': billed.pk}]})
+    line.refresh_from_db()
+    assert (line.quantity['active'], line.quantity['remaining']) == (40, 40)
+    assert len(_undone(line)) == 1
+
+
+def test_a_line_that_raised_nothing_changes_no_order(steve, hours_order):
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [4]))
+    invoice, _messages = _invoice(steve, hours_order)
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
+                                    'lines': [{'_dirty': True, 'id': invoice.lines.get().pk, 'quantity': {'active': 0}}]})
+    line.refresh_from_db()
+    assert line.quantity['active'] == 40 and not _undone(line)
+
+
 def test_add_time_past_the_order_raises_it_too(steve, hours_order):
     line = hours_order.lines.get()
     _invoice(steve, hours_order)                                             # nothing tracked: all 40 billed
