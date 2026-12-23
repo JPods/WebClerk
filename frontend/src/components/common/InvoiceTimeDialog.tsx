@@ -88,7 +88,8 @@ const InvoiceTimeDialog: React.FC<Props> = ({ model = 'invoice', invoiceId, busy
         {problem && <div role="alert" style={{ color: 'var(--db-accent-red)' }}>{problem}</div>}
         <div style={{ overflow: 'auto', flex: 1 }}>
           {waiting === null && !problem && <div style={muted}>Reading…</div>}
-          {waiting?.length === 0 && <div style={muted}>No hours wait. Enter them on My Week, mark the line billable, and an admin approves them.</div>}
+          {waiting?.length === 0 && <div style={muted}>{elsewhere.length ? `No hours wait for this ${model}.`
+            : 'No hours wait. Enter them on My Week, mark the line billable, and an admin approves them.'}</div>}
           {groups.map(({ project, entries }) => (
             <div key={project || '-'} style={{ marginBottom: 10 }}>
               <label style={{ display: 'flex', gap: 8, fontWeight: 600, borderBottom: '1px solid var(--db-border)', padding: '4px 0' }}>
