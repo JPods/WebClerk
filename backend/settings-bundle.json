@@ -107162,6 +107162,10 @@
               "value": "open"
             },
             {
+              "label": "Applied — on its order, changed there",
+              "value": "applied"
+            },
+            {
               "label": "Billed — on an invoice, locked",
               "value": "billed"
             },

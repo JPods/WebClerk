@@ -391,3 +391,28 @@ def test_time_history_is_dropped_only_when_told_and_never_on_live_data_by_accide
     call_command('drop_time_history', '--yes-drop-time-data', stdout=out)
     old.refresh_from_db()
     assert (TimeEntry.objects.count(), TimeSheet.objects.count(), old.config) == (0, 0, {'billable': {'rate': 5}})
+
+
+def test_every_status_the_door_writes_is_on_the_bundled_list():
+    """A status code writes that is not listed is refused in a company (value_not_listed); the test
+    database holds no list, so the bundle is read (applied was missed this way, 2026-12-23)."""
+    import json
+    from pathlib import Path
+    from apps.transactions.models.time_entry import APPLIED, BILLED, OPEN
+    root = Path(__file__).resolve().parents[1]
+    for name in ('init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'):
+        found = []
+
+        def walk(o):
+            if isinstance(o, dict):
+                if o.get('purpose') == 'wc:model' and o.get('parent_model') == 'time_entry':
+                    found.append({x['value'] for x in o['config']['selectlists']['status']})
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(json.loads((root / name).read_text()))
+        assert found, name
+        for listed in found:
+            assert {OPEN, APPLIED, BILLED, 'delete'} <= listed, name
