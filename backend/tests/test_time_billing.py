@@ -519,3 +519,17 @@ def test_a_line_raised_by_clock_hours_counts_them_as_the_invoice_will(steve, hou
     cover_order_line(line.pk)
     line.refresh_from_db()
     assert float(line.quantity['active']) == 0.25
+
+
+def test_add_time_shows_the_customers_hours_aimed_elsewhere_without_offering_them(steve, hours_order):
+    """Bill, 2026-12-23: hours aimed at the customer's other documents are shown, read only, naming the
+    document to open; they are not offered to be taken here."""
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [3]))
+    invoice = Invoice.objects.get(pk=save_record(Actor(user=steve), {
+        'model_name': 'invoice', 'customer_id': hours_order.customer_id, 'terms': 'N30', 'attention': 'Pat'}).obj_id)
+    seen = run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})
+    assert seen['entries'] == []
+    assert [(e['order'], e['order_id'], e['hours'], e['is_applied']) for e in seen['elsewhere']] == [
+        (hours_order.ida, hours_order.pk, 3.0, False)]
+    assert run_command(Actor(user=steve), 'time_waiting', 'order', hours_order.pk, {})['elsewhere'] == []

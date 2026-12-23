@@ -15,7 +15,8 @@ import { getTimeBillingItems, recordPath, refusedFrom } from '@/api/wcapi';
 export interface WaitingTime {
   id: number; source: 'typed' | 'clock'; dt_begin: number; hours: number; rate: number; notes: string; person: string;
   project_id: number | null; project: string; action: string; item_id: number | null; item: string;
-  order_line: number | null; order: string;
+  order_line: number | null; order: string; order_id?: number | null; invoice_id?: number | null; invoice?: string;
+  is_applied?: boolean;
   /** Where the person said the hours go: this invoice, its customer, an order, or nowhere yet. */
   destination: 'invoice' | 'order' | 'customer' | '';
 }
@@ -31,12 +32,24 @@ export const byProject = (entries: WaitingTime[]): { project: string; entries: W
     .sort((a, b) => Number(!a.project) - Number(!b.project) || a.project.localeCompare(b.project));
 };
 
+/** The customer's hours aimed at another document, by that document: shown so it can be opened. */
+export const byDocument = (entries: WaitingTime[]) => {
+  const groups = new Map<string, { href: string; label: string; entries: WaitingTime[] }>();
+  for (const e of entries) {
+    const at = e.invoice_id ? { href: `/invoice/${e.invoice_id}`, label: e.invoice || `invoice ${e.invoice_id}` }
+      : { href: `/order/${e.order_id}`, label: e.order || `order ${e.order_id}` };
+    groups.set(at.href, { ...at, entries: [...(groups.get(at.href)?.entries || []), e] });
+  }
+  return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label));
+};
+
 const hoursOf = (entries: WaitingTime[]) => Math.round(entries.reduce((sum, e) => sum + e.hours, 0) * 100) / 100;
 
 interface Props { model?: 'invoice' | 'order'; invoiceId: number; busy?: boolean; onCancel: () => void; onAdd: (body: { entries: number[]; item?: number }) => void }
 
 const InvoiceTimeDialog: React.FC<Props> = ({ model = 'invoice', invoiceId, busy, onCancel, onAdd }) => {
   const [waiting, setWaiting] = useState<WaitingTime[] | null>(null);
+  const [elsewhere, setElsewhere] = useState<WaitingTime[]>([]);
   const [items, setItems] = useState<any[]>([]);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [item, setItem] = useState<number | ''>('');
@@ -44,7 +57,7 @@ const InvoiceTimeDialog: React.FC<Props> = ({ model = 'invoice', invoiceId, busy
 
   useEffect(() => {
     apiClient.post(`${recordPath(model, invoiceId)}time_waiting/`, {})
-      .then((res) => setWaiting(res.data?.data?.result?.entries || []))
+      .then((res) => { setWaiting(res.data?.data?.result?.entries || []); setElsewhere(res.data?.data?.result?.elsewhere || []); })
       .catch((err) => setProblem(refusedFrom(err, 'Could not read the waiting hours.').message));
     getTimeBillingItems()
       .then((list) => setItems(list.filter((i: any) => /^(hr|hrs|hour|hours)$/i.test(String(i.uom || '')))))
@@ -94,6 +107,20 @@ const InvoiceTimeDialog: React.FC<Props> = ({ model = 'invoice', invoiceId, busy
               ))}
             </div>
           ))}
+          {elsewhere.length > 0 && (
+            <div data-wc="time-elsewhere" style={{ marginTop: 6 }}>
+              <div style={{ fontWeight: 600, borderBottom: '1px solid var(--db-border)', padding: '4px 0' }}>Elsewhere for this customer</div>
+              <div style={{ ...muted, padding: '2px 0 4px' }}>Hours aimed at another of this customer's documents. Open it to add them there.</div>
+              {byDocument(elsewhere).map((g) => (
+                <div key={g.href} style={{ display: 'flex', gap: 8, padding: '3px 0 3px 20px' }}>
+                  <a href={g.href} target="_blank" rel="noreferrer">{g.label} ↗</a>
+                  <span style={{ flex: 1, ...muted }}>{g.entries.map((e) => e.item || e.person).filter((v, i, a) => a.indexOf(v) === i).join(', ')}
+                    {g.entries.some((e) => e.is_applied) ? ' · applied, To Invoice there' : ' · not applied yet'}</span>
+                  <span>{hoursOf(g.entries)} h</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         {unnamed && (
           <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>Hours with no time item are sold as

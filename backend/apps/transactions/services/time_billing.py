@@ -243,7 +243,9 @@ def _listed(entries) -> list:
     from apps.core.services.action_clock import action_name
     from apps.transactions.models import Project
     from apps.transactions.services.time_entry import billed_hours
+    from apps.transactions.models import Invoice
     entries = list(entries.select_related('contact', 'item', 'order_line__order'))
+    invoices = dict(Invoice.objects.filter(pk__in={e.invoice_id for e in entries if e.invoice_id}).values_list('pk', 'ida'))
     projects = dict(Project.objects.filter(pk__in={e.project_id for e in entries if e.project_id}).values_list('pk', 'name'))
     actions = {a.pk: action_name(a) for a in Action.objects.filter(pk__in={e.action_id for e in entries if e.action_id})}
     return [{'id': e.pk, 'source': e.source, 'dt_begin': e.dt_begin, 'hours': float(billed_hours(e)),
@@ -253,14 +255,34 @@ def _listed(entries) -> list:
              'action_id': e.action_id, 'action': actions.get(e.action_id, ''),
              'item_id': e.item_id, 'item': (e.item.name or e.item.ida) if e.item else '',
              'order_line': e.order_line_id, 'order': e.order_line.order.ida if e.order_line_id else '',
+             'order_id': e.order_line.order_id if e.order_line_id else None,
+             'invoice_id': e.invoice_id, 'invoice': invoices.get(e.invoice_id, ''),
+             'is_applied': bool(e.dt_applied),
              'destination': ('invoice' if e.invoice_id else 'order' if e.order_line_id
                              else 'customer' if e.customer_id else '')} for e in entries]
 
 
+def _elsewhere(doc, is_order: bool):
+    """Approved, unbilled hours for this document's customer aimed at another of its orders or invoices:
+    shown, not taken, so the right document can be opened (Bill, 2026-12-23: "it is nice to see
+    unassigned, so the correct document can be opened")."""
+    from django.db.models import Q
+    if not doc.customer_id:
+        return _ready().none()
+    from apps.transactions.models import Invoice
+    other = Q(order_line__order__customer_id=doc.customer_id) | Q(
+        invoice_id__in=Invoice.objects.filter(customer_id=doc.customer_id).values('pk'))
+    here = Q(order_line__order_id=doc.pk) if is_order else Q(invoice_id=doc.pk)
+    return _ready().filter(other).exclude(here)
+
+
 def time_waiting(ctx) -> Dict[str, Any]:
-    """The ready hours this invoice or order may take. A read: writes nothing."""
-    pick = _for_order if ctx.model_key == 'order' else _for_invoice
-    return {'id': ctx.obj.pk, 'entries': _listed(pick(ctx.obj))}
+    """The ready hours this invoice or order may take, and (``elsewhere``) the customer's hours aimed at
+    its other documents, each naming that document. A read: writes nothing."""
+    is_order = ctx.model_key == 'order'
+    pick = _for_order if is_order else _for_invoice
+    return {'id': ctx.obj.pk, 'entries': _listed(pick(ctx.obj)),
+            'elsewhere': _listed(_elsewhere(ctx.obj, is_order))}
 
 
 def add_time_to_order(ctx) -> Dict[str, Any]:
