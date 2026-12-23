@@ -489,3 +489,14 @@ def test_applied_hours_past_a_quoted_line_raise_it_to_the_hours_never_on_top(ste
     assert float(invoice.lines.get().quantity['active']) == 9 and 'raised' not in ' '.join(messages)
     line.refresh_from_db()
     assert float(line.quantity['active']) == 9
+
+
+def test_an_orders_add_time_takes_hours_on_its_line_with_no_item(steve, hours_order):
+    """Hours already on one of the order's lines need no time item: they take the line's."""
+    line = hours_order.lines.get()
+    sheet = _sheet(steve, [{'order_line': line.pk}])
+    on_line = _entry(steve, sheet, sheet.config['lines'][0], 0, 2)
+    TimeEntry.objects.filter(pk=on_line.pk).update(item=None)
+    _approve(steve, sheet)
+    done = run_command(Actor(user=steve), 'add_time', 'order', hours_order.pk, {'entries': [on_line.pk]})
+    assert done['lines'] == [line.pk]

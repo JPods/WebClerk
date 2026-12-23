@@ -264,7 +264,8 @@ def time_waiting(ctx) -> Dict[str, Any]:
 
 
 def add_time_to_order(ctx) -> Dict[str, Any]:
-    """An order's Add Time: chosen hours for this order or its customer applied to it (Q534). {entries}."""
+    """An order's Add Time: chosen hours for this order or its customer applied to it (Q534). {entries,
+    item?}: item names the work of hours that name none and sit on no line of this order."""
     from apps.core.services.door import Refused
     try:
         ids = sorted({int(i) for i in (ctx.data or {}).get('entries') or []})
@@ -279,7 +280,13 @@ def add_time_to_order(ctx) -> Dict[str, Any]:
     if len(entries) != len(ids):
         raise Refused(409, 'time_elsewhere', 'Some of those hours are not approved, are already applied, or are '
                       'meant elsewhere. Read the list again.', {'entries': sorted(set(ids) - {e.pk for e in entries})})
-    done = apply_to_order(entries, ctx.obj)
+    item = None
+    if (ctx.data or {}).get('item'):
+        from apps.products.models import Item
+        item = Item.objects.filter(pk=int(ctx.data['item'])).first()
+        if item is None:
+            raise Refused(400, 'time_line_needs_item', 'That time item was not found.', {})
+    done = apply_to_order(entries, ctx.obj, item=item)
     hours = float(sum(e.hours for e in entries))
     return {'id': ctx.obj.pk, 'entries': len(entries), 'hours': hours, 'lines': done['lines'],
             'messages': [f'{hours:g} hours applied to {ctx.obj.ida}. To bill them: Workflow → To Invoice.'],
@@ -477,7 +484,7 @@ def time_line(ctx) -> Dict[str, Any]:
             **({'process_note': f'order~time_line: line {line.line_number} added for {item.ida}'} if created else {})}
 
 
-def apply_to_order(entries, order) -> Dict[str, Any]:
+def apply_to_order(entries, order, item=None) -> Dict[str, Any]:
     """Approved hours onto an order (Bill, 2026-12-23: "We apply to the order"): each entry to the order's
     line of its item, stamped dt_applied, so it is locked on My Week and To Invoice may bill it; the lines
     then hold the hours (cover_order_line). Through the entry's door, as the server."""
@@ -489,11 +496,11 @@ def apply_to_order(entries, order) -> Dict[str, Any]:
     for entry in entries:
         line = entry.order_line if entry.order_line_id and entry.order_line.order_id == order.pk else None
         if line is None:
-            item = entry.item or (entry.order_line.item_fk if entry.order_line_id else None)
-            if item is None:
+            named = entry.item or (entry.order_line.item_fk if entry.order_line_id else None) or item
+            if named is None:
                 raise Refused(400, 'time_needs_item', 'Some of those hours name no time item, so no order line '
                               'can take them. Say what the work is on My Week.', {'entries': [{'id': entry.pk}]})
-            line = lines.get(item.pk) or _line_for(order, item, 'Add Time')[0]
+            line = lines.get(named.pk) or _line_for(order, named, 'Add Time')[0]
         lines[line.item_fk_id] = line
         save_record(Actor.system(source='command'), {'model_name': 'time_entry', 'id': entry.pk}, server_set={
             'order_line_id': line.pk, 'customer_id': CLEAR, 'invoice_id': CLEAR, 'dt_applied': now})

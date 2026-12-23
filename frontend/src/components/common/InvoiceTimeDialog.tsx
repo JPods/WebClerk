@@ -53,7 +53,8 @@ const InvoiceTimeDialog: React.FC<Props> = ({ model = 'invoice', invoiceId, busy
 
   const groups = useMemo(() => byProject(waiting || []), [waiting]);
   const picked = (waiting || []).filter((e) => chosen.has(e.id));
-  const unnamed = picked.some((e) => !e.item_id);
+  // On an order, hours already on one of its lines take that line's item; others need one named.
+  const unnamed = picked.some((e) => !e.item_id && !(model === 'order' && e.order_line));
   const set = (ids: number[], on: boolean) => setChosen((prev) => {
     const next = new Set(prev);
     ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
