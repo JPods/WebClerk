@@ -16,6 +16,8 @@ stored as UTC epoch ms and shown in the reader's local time (Bill, 2026-12-14). 
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -173,6 +175,8 @@ class TimeSheetBehaviour(ModelBehaviour):
         if not ctx.is_update and not config.get('lines'):
             config['lines'] = _carried_lines(obj)          # last week's lines: a guess beats a blank
         config['lines'] = tidy_lines(config.get('lines'))
+        if ctx.is_update and ctx.actor.kind != 'system':
+            _applied_lines_unchanged(ctx, config['lines'])
         config.pop('approval', None)                       # approval is per entry now (Q479)
         obj.config = config
         if obj.status != 'delete':
@@ -317,6 +321,7 @@ def week(ctx) -> Dict[str, Any]:
                      'order_line': e.order_line_id, 'invoice_id': e.invoice_id, 'customer_id': e.customer_id,
                      'is_billable': e.is_billable, 'is_dismissed': e.is_dismissed, 'status': e.status,
                      'is_approved': bool(e.dt_approved), 'is_billed': bool(e.invoice_line_id),
+                     'is_applied': bool(e.dt_applied),
                      'invoice_line': e.invoice_line_id, 'is_running': is_running(e), 'notes': e.notes,
                      'version': e.version,
                      'on_line': e.source == CLOCK or e.line_key in keys})
@@ -391,8 +396,67 @@ def approve(ctx) -> Dict[str, Any]:
             'process_note': f'time_sheet~approve: {len(approved)} entries approved, {len(running)} running clock(s) left out'}
 
 
+def _applied_lines_unchanged(ctx, lines) -> None:
+    """A line whose hours are applied or billed keeps its work, destination and billable: the document
+    decides from then on (Bill, 2026-12-23: "Once applied, they should be locked to change. Any changes
+    would require a new line")."""
+    from django.db.models import Q
+    from apps.transactions.models import TimeEntry
+    was = {l.get('key'): l for l in (((ctx.was or {}).get('config') or {}).get('lines') or []) if isinstance(l, dict)}
+    done = set(TimeEntry.objects.filter(time_sheet_id=ctx.obj.pk).filter(
+        Q(dt_applied__gt=0) | Q(invoice_line__isnull=False)).values_list('line_key', flat=True))
+    for line in lines:
+        before = was.get(line.get('key'))
+        if line.get('key') in done and before and any(before.get(k) != line.get(k) for k in ON_ENTRY):
+            raise Refused(409, 'time_line_applied', 'This line\'s hours are applied: change them on the order or '
+                          'invoice. Hours that go somewhere else go on a new line (+).', {'line_key': line.get('key')})
+
+
+def apply(ctx) -> Dict[str, Any]:
+    """My Week's Apply (Bill, 2026-12-23; Q532, Q533): a line's approved hours go to its order or invoice,
+    and the line locks. {line: key}. To an order: onto the order's line of each item (added when missing,
+    raised with a note), and invoicing stays the person's own Workflow on the order. To an invoice: added
+    as Add Time adds them. Hours for a customer are taken on the customer's order or invoice, Workflow
+    → Add Time (Q534: we do not guess). Anyone who edits time may apply; only approved hours go."""
+    from apps.core.services.door import Actor
+    from apps.transactions.models import Invoice, TimeEntry
+    from apps.transactions.services import time_billing
+    sheet, data = ctx.obj, ctx.data or {}
+    line = next((l for l in (sheet.config or {}).get('lines') or [] if l.get('key') == data.get('line')), None)
+    if line is None:
+        raise Refused(400, 'apply_needs_line', 'Say which line to apply: line.', {})
+    if line.get('customer_id') or not (line.get('order_line') or line.get('invoice_id')):
+        raise Refused(400, 'apply_needs_document', 'Apply sends hours to an order or an invoice named in Goes to. '
+                      'Hours for a customer are taken on one of the customer\'s orders or invoices: '
+                      'Workflow → Add Time.', {'line_key': line.get('key')})
+    entries = list(TimeEntry.objects.filter(time_sheet_id=sheet.pk, line_key=line['key'], invoice_line__isnull=True,
+                                            dt_applied=0, is_dismissed=False, hours__gt=0)
+                   .exclude(status='delete').order_by('dt_begin', 'id'))
+    ready = [e for e in entries if e.dt_approved and e.is_billable]
+    waiting = [e for e in entries if not e.dt_approved]
+    if not ready:
+        raise Refused(409, 'nothing_to_apply', 'No approved hours on this line to apply. '
+                      + (f'{len(waiting)} day(s) wait for an admin\'s approval.' if waiting else ''), {})
+    if line.get('invoice_id'):
+        invoice = Invoice.objects.get(pk=line['invoice_id'])
+        done = time_billing.add_time(SimpleNamespace(obj=invoice, data={'entries': [e.pk for e in ready]},
+                                                     actor=Actor.system(source='command')))
+        where = invoice.ida
+    else:
+        done = time_billing.apply_to_order(ready, TimeEntry.objects.get(pk=ready[0].pk).order_line.order)
+        where = done['order']
+    hours = float(sum(e.hours for e in ready))
+    said = f'{hours:g} hours applied to {where}. The line is locked: change these hours on {where}; ' \
+           'new hours go on a new line (+).'
+    if waiting:
+        said += f' {len(waiting)} day(s) are not approved yet and were left on the line.'
+    return {'id': sheet.pk, 'applied': len(ready), 'hours': hours, 'to': where, 'message': said,
+            'process_note': f'time_sheet~apply: {hours:g} hours of line {line["key"]} to {where}'}
+
+
 def register_time_sheet() -> None:
     from apps.core.services.verbs import register_command
     register('time_sheet', TimeSheetBehaviour())
     register_command('time_sheet', 'approve', approve)
     register_command('time_sheet', 'week', week)
+    register_command('time_sheet', 'apply', apply)

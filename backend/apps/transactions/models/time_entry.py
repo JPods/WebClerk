@@ -9,8 +9,9 @@ from common.models import BaseModel
 #: purpose: hours worked. Hours forecast stay on the time sheet and never become entries.
 ACTUAL = 'actual'
 PURPOSES = (ACTUAL,)
-#: status: open until an invoice line bills it, then locked.
-OPEN, BILLED = 'open', 'billed'
+#: status: open; applied when My Week (or an order's Add Time) puts the hours on an order, then locked
+#: (Bill, 2026-12-23); billed when an invoice line bills them, locked.
+OPEN, APPLIED, BILLED = 'open', 'applied', 'billed'
 #: source: typed on My Week, or kept by the clock on an action.
 TYPED, CLOCK = 'typed', 'clock'
 
@@ -82,6 +83,9 @@ class TimeEntry(BaseModel):
         'transactions.InvoiceLine', on_delete=models.SET_NULL, null=True, blank=True,
         related_name='time_entries', help_text="The invoice line that billed these hours")
     notes = models.TextField(blank=True, default='', help_text="What was done")
+    dt_applied = models.BigIntegerField(default=0, db_default=0, db_index=True,
+        help_text="Epoch ms when the hours were applied to their order (My Week Apply or the order's Add Time); "
+                  "0 = not applied. Applied hours are changed on the order, not on My Week.")
 
     class Meta:
         indexes = [models.Index(fields=['contact', 'dt_begin'], name='idx_time_person_day')]

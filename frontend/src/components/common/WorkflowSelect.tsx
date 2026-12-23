@@ -62,6 +62,9 @@ const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
       confirm: 'Post this order to an invoice?',
       params: () => ({}) },
+    // Hours meant for this order or its customer, applied to it (Q534); To Invoice then bills them.
+    { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
+      when: (r) => !r?.dt_journaled },
     { key: 'to_purchase', label: 'To Purchase', command: 'to_purchase',
       confirm: 'Post this order to a purchase order?',
       params: (r) => ({ vendor_id: r.vendor_id || r.vendor }) },
@@ -313,7 +316,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
         onIssue={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
     )}
     {dialogFor?.dialog === 'invoice_time' && (
-      <InvoiceTimeDialog invoiceId={Number(record?.id)} busy={loading} onCancel={() => setDialogFor(null)}
+      <InvoiceTimeDialog model={modelName === 'order' ? 'order' : 'invoice'} invoiceId={Number(record?.id)} busy={loading} onCancel={() => setDialogFor(null)}
         onAdd={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
     )}
     {completeReport && <OrderCompleteReport report={completeReport} onClose={() => setCompleteReport(null)} />}

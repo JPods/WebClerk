@@ -1,10 +1,10 @@
 /**
- * InvoiceTimeDialog — "Add Time" on an invoice: approved, billable hours no invoice holds yet,
- * ticked onto this invoice (Bill, 2026-12-19, Q395; revision 6). The server lists those this
- * invoice may take (invoice~time_waiting): hours meant for this invoice, its customer or one of
- * the customer's orders, and hours meant for nowhere yet. It prices them, adds a line for each
- * time item (an order's hours keep their order line's price and point back to it) and locks the
- * hours (invoice~add_time).
+ * InvoiceTimeDialog — "Add Time" on an invoice or an order: approved, billable hours not yet on a
+ * document, ticked onto this one (Bill, 2026-12-19, Q395; 2026-12-23, Q534). The server lists those it
+ * may take (<model>~time_waiting): hours meant for this invoice or order, or for its customer; hours
+ * meant nowhere are not guessed at. On an invoice it prices them, adds a line for each time item and
+ * locks the hours (invoice~add_time). On an order it applies them to the order's line of each item,
+ * adding one when missing (order~add_time); invoicing stays the person's own To Invoice.
  *
  * LastChecked: 2026-12-22 | WhereUsed: WorkflowSelect (invoice Add Time) | WhoCreated: Bill+Claude
  */
@@ -33,9 +33,9 @@ export const byProject = (entries: WaitingTime[]): { project: string; entries: W
 
 const hoursOf = (entries: WaitingTime[]) => Math.round(entries.reduce((sum, e) => sum + e.hours, 0) * 100) / 100;
 
-interface Props { invoiceId: number; busy?: boolean; onCancel: () => void; onAdd: (body: { entries: number[]; item?: number }) => void }
+interface Props { model?: 'invoice' | 'order'; invoiceId: number; busy?: boolean; onCancel: () => void; onAdd: (body: { entries: number[]; item?: number }) => void }
 
-const InvoiceTimeDialog: React.FC<Props> = ({ invoiceId, busy, onCancel, onAdd }) => {
+const InvoiceTimeDialog: React.FC<Props> = ({ model = 'invoice', invoiceId, busy, onCancel, onAdd }) => {
   const [waiting, setWaiting] = useState<WaitingTime[] | null>(null);
   const [items, setItems] = useState<any[]>([]);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
@@ -43,13 +43,13 @@ const InvoiceTimeDialog: React.FC<Props> = ({ invoiceId, busy, onCancel, onAdd }
   const [problem, setProblem] = useState('');
 
   useEffect(() => {
-    apiClient.post(`${recordPath('invoice', invoiceId)}time_waiting/`, {})
+    apiClient.post(`${recordPath(model, invoiceId)}time_waiting/`, {})
       .then((res) => setWaiting(res.data?.data?.result?.entries || []))
       .catch((err) => setProblem(refusedFrom(err, 'Could not read the waiting hours.').message));
     getTimeBillingItems()
       .then((list) => setItems(list.filter((i: any) => /^(hr|hrs|hour|hours)$/i.test(String(i.uom || '')))))
       .catch((err) => setProblem(refusedFrom(err, 'Could not read the time items.').message));
-  }, [invoiceId]);
+  }, [model, invoiceId]);
 
   const groups = useMemo(() => byProject(waiting || []), [waiting]);
   const picked = (waiting || []).filter((e) => chosen.has(e.id));
@@ -64,12 +64,13 @@ const InvoiceTimeDialog: React.FC<Props> = ({ invoiceId, busy, onCancel, onAdd }
   const muted: React.CSSProperties = { color: 'var(--db-text-muted)' };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Add time to this invoice" data-wc="invoice-time"
+    <div role="dialog" aria-modal="true" aria-label={`Add time to this ${model}`} data-wc="invoice-time"
       style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div style={{ background: 'var(--db-surface)', color: 'var(--db-text)', border: '1px solid var(--db-border)', borderRadius: 6,
         padding: 16, width: 680, maxWidth: '100%', maxHeight: '85vh', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-        <div style={{ fontWeight: 600 }}>Add time to this invoice</div>
-        <div style={muted}>Approved, billable hours meant for this invoice, its customer or the customer's orders, and hours meant for nowhere yet.</div>
+        <div style={{ fontWeight: 600 }}>Add time to this {model}</div>
+        <div style={muted}>Approved, billable hours meant for this {model} or its customer, not yet on a document.
+          {model === 'order' ? ' They go on this order\'s line of each item; invoicing stays your own To Invoice.' : ''}</div>
         {problem && <div role="alert" style={{ color: 'var(--db-accent-red)' }}>{problem}</div>}
         <div style={{ overflow: 'auto', flex: 1 }}>
           {waiting === null && !problem && <div style={muted}>Reading…</div>}
@@ -103,11 +104,11 @@ const InvoiceTimeDialog: React.FC<Props> = ({ invoiceId, busy, onCancel, onAdd }
           </label>
         )}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span style={{ flex: 1, ...muted }}>{picked.length ? `${hoursOf(picked)} hours chosen, priced for this customer` : 'Tick the hours to bill'}</span>
+          <span style={{ flex: 1, ...muted }}>{picked.length ? `${hoursOf(picked)} hours chosen, priced for this customer` : `Tick the hours for this ${model}`}</span>
           <button type="button" style={button} onClick={onCancel}>Cancel</button>
           <button type="button" data-wc="invoice-time-add" disabled={busy || !picked.length || (unnamed && !item)}
             style={{ ...button, fontWeight: 600, opacity: !picked.length || (unnamed && !item) ? 0.5 : 1 }}
-            onClick={() => onAdd({ entries: picked.map((e) => e.id), ...(unnamed && item ? { item } : {}) })}>Add to the invoice</button>
+            onClick={() => onAdd({ entries: picked.map((e) => e.id), ...(unnamed && item ? { item } : {}) })}>{`Add to the ${model}`}</button>
         </div>
       </div>
     </div>

@@ -65,8 +65,9 @@ def _hours(entries) -> Decimal:
 
 
 def _ready_on(order_line_id: int) -> Tuple[list, Decimal]:
-    """(entries, their hours): every ready entry on this order line, oldest first (Q505: no cap)."""
-    entries = list(_ready().filter(order_line_id=order_line_id).select_for_update(of=('self',)))
+    """(entries, their hours): every ready entry applied to this order line, oldest first (Q505: no cap).
+    Hours reach an order only when applied (Bill, 2026-12-23)."""
+    entries = list(_ready().filter(order_line_id=order_line_id, dt_applied__gt=0).select_for_update(of=('self',)))
     return entries, _hours(entries)
 
 
@@ -190,6 +191,9 @@ def fill(lines: List[dict]) -> Tuple[List[dict], List[str], Dict[int, List[int]]
         waiting = _waiting(order_line_id)
         if waiting:
             said += f'; {float(waiting):g} hours are not approved yet'
+        unapplied = _hours(_ready().filter(order_line_id=order_line_id, dt_applied=0))
+        if unapplied:
+            said += f'; {float(unapplied):g} approved hours are not applied yet (Apply on My Week, or Add Time here)'
         notes.append(said + '.' + _both_said(entries))
     return lines, notes, chosen, raised
 
@@ -214,34 +218,72 @@ def _bill(entry_id: int, invoice_line_id: int, **more) -> None:
 
 
 def _for_invoice(invoice):
-    """Ready entries meant for this invoice: it, its customer, the customer's orders, or nowhere yet."""
+    """Ready hours Add Time offers on an invoice: those meant for this invoice or for its customer (Q534,
+    Bill 2026-12-23: "only approved, unassigned times matching a customer's ida"). Hours meant for an
+    order go through the order; hours meant nowhere are not guessed at."""
     from django.db.models import Q
-    nowhere = Q(order_line__isnull=True, invoice_id__isnull=True, customer_id__isnull=True)
     mine = Q(invoice_id=invoice.pk)
     if invoice.customer_id:
-        mine |= Q(customer_id=invoice.customer_id) | Q(order_line__order__customer_id=invoice.customer_id)
-    return _ready().filter(nowhere | mine)
+        mine |= Q(customer_id=invoice.customer_id)
+    return _ready().filter(mine, dt_applied=0)
 
 
-def time_waiting(ctx) -> Dict[str, Any]:
-    """The ready hours this invoice may take. A read: writes nothing."""
+def _for_order(order):
+    """Ready hours an order's Add Time offers: approved, not yet applied, meant for this order or for its
+    customer (Q534)."""
+    from django.db.models import Q
+    mine = Q(order_line__order_id=order.pk)
+    if order.customer_id:
+        mine |= Q(customer_id=order.customer_id)
+    return _ready().filter(mine, dt_applied=0)
+
+
+def _listed(entries) -> list:
     from apps.core.models import Action
     from apps.core.services.action_clock import action_name
     from apps.transactions.models import Project
     from apps.transactions.services.time_entry import billed_hours
-    entries = list(_for_invoice(ctx.obj).select_related('contact', 'item', 'order_line__order'))
+    entries = list(entries.select_related('contact', 'item', 'order_line__order'))
     projects = dict(Project.objects.filter(pk__in={e.project_id for e in entries if e.project_id}).values_list('pk', 'name'))
     actions = {a.pk: action_name(a) for a in Action.objects.filter(pk__in={e.action_id for e in entries if e.action_id})}
-    return {'id': ctx.obj.pk, 'entries': [
-        {'id': e.pk, 'source': e.source, 'dt_begin': e.dt_begin, 'hours': float(billed_hours(e)),
-         'rate': float(e.rate), 'amount': float(e.amount), 'notes': e.notes, 'contact_id': e.contact_id,
-         'person': e.contact.attention or e.contact.email,
-         'project_id': e.project_id, 'project': projects.get(e.project_id, ''),
-         'action_id': e.action_id, 'action': actions.get(e.action_id, ''),
-         'item_id': e.item_id, 'item': (e.item.name or e.item.ida) if e.item else '',
-         'order_line': e.order_line_id, 'order': e.order_line.order.ida if e.order_line_id else '',
-         'destination': ('invoice' if e.invoice_id else 'order' if e.order_line_id
-                         else 'customer' if e.customer_id else '')} for e in entries]}
+    return [{'id': e.pk, 'source': e.source, 'dt_begin': e.dt_begin, 'hours': float(billed_hours(e)),
+             'rate': float(e.rate), 'amount': float(e.amount), 'notes': e.notes, 'contact_id': e.contact_id,
+             'person': e.contact.attention or e.contact.email,
+             'project_id': e.project_id, 'project': projects.get(e.project_id, ''),
+             'action_id': e.action_id, 'action': actions.get(e.action_id, ''),
+             'item_id': e.item_id, 'item': (e.item.name or e.item.ida) if e.item else '',
+             'order_line': e.order_line_id, 'order': e.order_line.order.ida if e.order_line_id else '',
+             'destination': ('invoice' if e.invoice_id else 'order' if e.order_line_id
+                             else 'customer' if e.customer_id else '')} for e in entries]
+
+
+def time_waiting(ctx) -> Dict[str, Any]:
+    """The ready hours this invoice or order may take. A read: writes nothing."""
+    pick = _for_order if ctx.model_key == 'order' else _for_invoice
+    return {'id': ctx.obj.pk, 'entries': _listed(pick(ctx.obj))}
+
+
+def add_time_to_order(ctx) -> Dict[str, Any]:
+    """An order's Add Time: chosen hours for this order or its customer applied to it (Q534). {entries}."""
+    from apps.core.services.door import Refused
+    try:
+        ids = sorted({int(i) for i in (ctx.data or {}).get('entries') or []})
+    except (TypeError, ValueError):
+        raise Refused(400, 'time_entries_needed', 'Name the hours by their ids: entries.', {})
+    if not ids:
+        raise Refused(400, 'time_entries_needed', 'Choose the hours to put on this order.', {})
+    if ctx.obj.dt_journaled:
+        raise Refused(409, 'order_journalized', 'This order is journalized and takes no more hours.', {})
+    entries = list(_for_order(ctx.obj).filter(pk__in=ids).select_related('item', 'order_line')
+                   .select_for_update(of=('self',)).order_by('dt_begin', 'id'))
+    if len(entries) != len(ids):
+        raise Refused(409, 'time_elsewhere', 'Some of those hours are not approved, are already applied, or are '
+                      'meant elsewhere. Read the list again.', {'entries': sorted(set(ids) - {e.pk for e in entries})})
+    done = apply_to_order(entries, ctx.obj)
+    hours = float(sum(e.hours for e in entries))
+    return {'id': ctx.obj.pk, 'entries': len(entries), 'hours': hours, 'lines': done['lines'],
+            'messages': [f'{hours:g} hours applied to {ctx.obj.ida}. To bill them: Workflow → To Invoice.'],
+            'process_note': f'order~add_time: {hours:g} hours on {len(done["lines"])} line(s)'}
 
 
 def add_time(ctx) -> Dict[str, Any]:
@@ -380,31 +422,20 @@ def _may_edit_time(actor) -> bool:
     return actor.kind == 'user' and bool((get_user_filter_config(actor, 'time_entry') or {}).get('edit'))
 
 
-def time_line(ctx) -> Dict[str, Any]:
-    """The order line that hours of this item go to on this order (Q529, Bill 2026-12-23: "add sum into
-    an existing line for that item if one exists ... or if a line does not exist for that item, create
-    it"; "It should never name a line from another so or inv").
-
-    {item: id}. A person names only the order on My Week; the line is the order's first line of that
-    item. With none, a line of the item is added at quantity 0 and this customer's price, with a process
-    note, marked metadata.time_line: its quantity follows the hours sent to it (cover_order_line)."""
+def _line_for(order, item, who: str):
+    """(The order's first line of this item, whether it was added): a line of the item is added at
+    quantity 0 and the customer's price, marked metadata.time_line, with a process note (Q529)."""
     from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Actor, Refused
     from apps.core.services.save import save_record
-    from apps.products.models import Item
     from apps.products.services.price_resolver import resolve_price
     from apps.transactions.models import OrderLine
-    order, data = ctx.obj, ctx.data or {}
-    try:
-        item = Item.objects.get(pk=int(data.get('item') or 0))
-    except (TypeError, ValueError, Item.DoesNotExist):
-        raise Refused(400, 'time_line_needs_item', 'Say which time item the hours are: item.', {})
     if not sells_hours(item):
         raise Refused(400, 'time_item_not_hours', f'{item.name or item.ida} is not sold by the hour, so its time '
                       'is not billed on an order. Send it to an invoice or the customer.', {'item': {'id': item.pk}})
     line = OrderLine.objects.filter(order_id=order.pk, item_fk_id=item.pk).order_by('line_number', 'pk').first()
     if line is not None:
-        return {'id': order.pk, 'order_line': line.pk, 'line_number': line.line_number, 'created': False}
+        return line, False
     if order.dt_journaled:
         raise Refused(409, 'order_journalized', f'{order.ida} is journalized and takes no new line for '
                       f'{item.name or item.ida}. Send the hours to an invoice or the customer.', {})
@@ -415,45 +446,88 @@ def time_line(ctx) -> Dict[str, Any]:
         'item': {'id': item.pk, 'item_id': item.pk, 'ida_item': item.ida, 'description': item.name or item.ida},
         'quantity': {'active': 0}, 'price': {'unit': float(quote.price)}, 'cost': {'unit': float(quote.unit_cost or 0)}}]})
     line = OrderLine.objects.filter(order_id=order.pk).exclude(pk__in=before).order_by('pk').first()
-    user = getattr(ctx.actor, 'user', None)
-    who = (getattr(user, 'attention', '') or getattr(user, 'email', '') or 'someone') if user else 'the system'
-    append_comment(line, 'process', f'Line added for {item.name or item.ida} hours sent to {order.ida} on My Week '
-                   f'by {who}; To Invoice bills the approved hours into it (Q529).',
+    append_comment(line, 'process', f'Line added for {item.name or item.ida} hours sent to {order.ida} by {who}; '
+                   'its quantity holds the hours applied to it (Q529).',
                    source='time_billing', key=f'time-line-{line.pk}', data={'item_id': item.pk})
     # metadata.time_line: this line exists for hours, so its quantity follows them (cover_order_line).
     OrderLine.objects.filter(pk=line.pk).update(comments=line.comments,
                                                 metadata={**(line.metadata or {}), 'time_line': True})
-    cover_order_line(line.pk)
-    return {'id': order.pk, 'order_line': line.pk, 'line_number': line.line_number, 'created': True,
-            'process_note': f'order~time_line: line {line.line_number} added for {item.ida}'}
+    line.refresh_from_db()
+    return line, True
+
+
+def _who(actor) -> str:
+    user = getattr(actor, 'user', None)
+    return (getattr(user, 'attention', '') or getattr(user, 'email', '') or 'someone') if user else 'the system'
+
+
+def time_line(ctx) -> Dict[str, Any]:
+    """The order line that hours of this item go to on this order (Q529, Bill 2026-12-23: "It should never
+    name a line from another so or inv"). {item: id}. My Week names only the order; the line is the order's
+    first line of that item, added at 0 when there is none. Its quantity changes only when hours are
+    applied (Apply on My Week, or the order's Add Time)."""
+    from apps.core.services.door import Refused
+    from apps.products.models import Item
+    try:
+        item = Item.objects.get(pk=int((ctx.data or {}).get('item') or 0))
+    except (TypeError, ValueError, Item.DoesNotExist):
+        raise Refused(400, 'time_line_needs_item', 'Say which time item the hours are: item.', {})
+    line, created = _line_for(ctx.obj, item, _who(ctx.actor))
+    return {'id': ctx.obj.pk, 'order_line': line.pk, 'line_number': line.line_number, 'created': created,
+            **({'process_note': f'order~time_line: line {line.line_number} added for {item.ida}'} if created else {})}
+
+
+def apply_to_order(entries, order) -> Dict[str, Any]:
+    """Approved hours onto an order (Bill, 2026-12-23: "We apply to the order"): each entry to the order's
+    line of its item, stamped dt_applied, so it is locked on My Week and To Invoice may bill it; the lines
+    then hold the hours (cover_order_line). Through the entry's door, as the server."""
+    from django.utils import timezone
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.save import save_record
+    now = int(timezone.now().timestamp() * 1000)
+    lines = {}
+    for entry in entries:
+        line = entry.order_line if entry.order_line_id and entry.order_line.order_id == order.pk else None
+        if line is None:
+            item = entry.item or (entry.order_line.item_fk if entry.order_line_id else None)
+            if item is None:
+                raise Refused(400, 'time_needs_item', 'Some of those hours name no time item, so no order line '
+                              'can take them. Say what the work is on My Week.', {'entries': [{'id': entry.pk}]})
+            line = lines.get(item.pk) or _line_for(order, item, 'Add Time')[0]
+        lines[line.item_fk_id] = line
+        save_record(Actor.system(source='command'), {'model_name': 'time_entry', 'id': entry.pk}, server_set={
+            'order_line_id': line.pk, 'customer_id': CLEAR, 'invoice_id': CLEAR, 'dt_applied': now})
+    for line in lines.values():
+        cover_order_line(line.pk)
+    return {'order': order.ida, 'lines': sorted(l.pk for l in lines.values())}
 
 
 def cover_order_line(order_line_id: int) -> Optional[Tuple[float, float]]:
-    """A line added for hours (time_line) holds the hours sent to it (Q529, Bill: "add sum into an existing
-    line for that item"; "the hours did not transfer"): its quantity follows them as they are typed or
-    clocked, up or down, never below what is already invoiced, with a process note. Billable hours,
-    approved or not. A line with an ordered quantity of its own is raised at To Invoice instead (Q505;
-    Q531 asks Bill). A journalized order is left as it is. (was, now), or None."""
-    from django.db.models import Sum
+    """An order line holds the hours applied to it (Q529, Bill: "add sum into an existing line for that
+    item"): a line added for hours (metadata.time_line) holds exactly them, never below what is invoiced,
+    with a process note. A line with an ordered quantity of its own is raised at To Invoice, with the Q505
+    note that Q515 undoes (Q531 asks Bill whether applying should raise it instead). A journalized order is left as it is. (was, now), or None."""
+    from django.db.models import Q, Sum
     from apps.core.services.comment_stamp import append_comment
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     from apps.transactions.models import InvoiceLine, OrderLine, TimeEntry
     line = OrderLine.objects.select_related('order').filter(pk=order_line_id).first()
-    if line is None or not (line.metadata or {}).get('time_line') or line.order.dt_journaled:
+    if line is None or line.order.dt_journaled or not (line.metadata or {}).get('time_line'):
         return None
     hours = (TimeEntry.objects.filter(order_line_id=order_line_id, is_billable=True, is_dismissed=False, hours__gt=0)
-             .exclude(status='delete').aggregate(h=Sum('hours'))['h']) or Decimal('0')
+             .filter(Q(dt_applied__gt=0) | Q(invoice_line__isnull=False)).exclude(status='delete')
+             .aggregate(h=Sum('hours'))['h']) or Decimal('0')
+    was = Decimal(str((line.quantity or {}).get('active') or 0))
     invoiced = sum((Decimal(str((l.quantity or {}).get('active') or 0)) for l in
                     InvoiceLine.objects.filter(refs__source__order_line_id=order_line_id)), Decimal('0'))
     now = max(hours, invoiced)
-    was = Decimal(str((line.quantity or {}).get('active') or 0))
     if now == was:
         return None
     save_record(Actor.system(source='command'), {'model_name': 'order', 'id': line.order_id, 'lines': [
         {'_dirty': True, 'id': line.pk, 'quantity': {'active': float(now)}}]})
     line.refresh_from_db()
-    append_comment(line, 'process', f'Quantity {float(was):g} → {float(now):g}: the hours sent to this line on My Week '
+    append_comment(line, 'process', f'Quantity {float(was):g} → {float(now):g}: the hours applied to this line '
                    f'(Q529).', source='time_billing', key=f'hours-{line.pk}-{float(was):g}-{float(now):g}',
                    data={'from': float(was), 'to': float(now)})
     OrderLine.objects.filter(pk=line.pk).update(comments=line.comments)
@@ -464,13 +538,15 @@ def hours_lines(order_id: int) -> set:
     """Order lines of this order that sell hours and hold approved, unbilled hours: To Invoice takes them
     even with nothing left to ship (a line added for hours starts at 0; Q529)."""
     from apps.transactions.models import OrderLine
-    ready = set(_ready().filter(order_line__order_id=order_id).values_list('order_line_id', flat=True))
+    ready = set(_ready().filter(order_line__order_id=order_id, dt_applied__gt=0).values_list('order_line_id', flat=True))
     return {l.pk for l in OrderLine.objects.select_related('item_fk').filter(pk__in=ready) if sells_hours(l.item_fk)}
 
 
 def register_time_billing() -> None:
     from apps.core.services.verbs import register_command
     register_command('order', 'time_line', time_line, admit=_may_edit_time)
+    register_command('order', 'time_waiting', time_waiting)
+    register_command('order', 'add_time', add_time_to_order)
     register_command('invoice', 'time_waiting', time_waiting)
     register_command('invoice', 'add_time', add_time)
     register_command('invoice', 'apply_time', apply_time)

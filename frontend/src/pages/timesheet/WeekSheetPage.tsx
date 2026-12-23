@@ -25,7 +25,7 @@ import { getUI } from "@/utils/contactUI";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import WaitingToBill from "./WaitingToBill";
 import {
-  addDays, balanceOf, carried, cellFor, destinationOf, fromDay, fullLine, isEmptyLine, linesOf, NOWHERE, parseDestination,
+  addDays, balanceOf, carried, cellFor, counts, destinationOf, fromDay, fullLine, isEmptyLine, linesOf, NOWHERE, parseDestination,
   showDifference, showHours, strays, toDay, totals, typedInto, typedOf, waitingCount, weekDays, weekQuery, weekStart,
   withLine, withNewLine, withoutLine,
   type Cell, type Destination, type SheetLine, type TimeSheet, type Week, type WeekEntry,
@@ -294,7 +294,20 @@ const WeekSheetPage: React.FC = () => {
     return at ? withLine(now, at.key, { is_kept: !at.is_kept }) : [...now, { ...fullLine({ item_id: itemId }), is_kept: true }];
   });
   const billable = (line: SheetLine) => line.is_billable ?? (timeItems.find((i) => i.id === line.item_id)?.billable ?? true);
-  const lineBilled = (line: SheetLine) => entries.some((e) => e.line_key === line.key && e.is_billed);
+  // A line whose hours are applied or billed is locked: the order or invoice decides from then on, and new
+  // hours go on a new line (+) (Bill, 2026-12-23: "Once applied, they should be locked to change").
+  const lineLocked = (line: SheetLine) => entries.some((e) => e.line_key === line.key && (e.is_billed || e.is_applied));
+  const toApply = (line: SheetLine) => (line.order_line || line.invoice_id) && !line.customer_id
+    ? entries.filter((e) => e.line_key === line.key && e.is_approved && !e.is_billed && !e.is_applied && e.is_billable && counts(e) && e.hours > 0)
+    : [];
+  const applyLine = (line: SheetLine, where: string) => {
+    if (!sheet || !window.confirm(`Apply this line's approved hours to ${where}?\n\nThe line locks: from then on its hours `
+      + `are changed on ${where}, and new hours go on a new line (+).`)) return;
+    act(async () => {
+      const done = (await apiClient.post(`${recordPath("time_sheet", sheet.id)}apply/`, { line: line.key })).data?.data?.result;
+      setSaid(done?.message || "Applied.");
+    }, "The hours were not applied.");
+  };
 
   const sums = useMemo(() => totals(lines, entries, week?.clock || [], days, today), [lines, entries, week, days, today]);
   const lost = useMemo(() => strays(entries), [entries]);
@@ -433,10 +446,12 @@ const WeekSheetPage: React.FC = () => {
                       <td style={td}>
                         <div>{name.label}</div>
                         <div style={{ ...muted, fontSize: "0.85em" }}>{name.sub}</div>
+                        {lineLocked(line) && <div data-wc="sheet-applied" style={{ ...muted, fontSize: "0.85em" }}>
+                          applied to {destination}: change it there · new hours: + line</div>}
                       </td>
                       <td style={td}>
                         <input aria-label={`${name.label} goes to`} data-wc="sheet-destination" placeholder="not yet"
-                          disabled={busy || lineBilled(line)} title={lineBilled(line) ? "Some of this line's hours are billed. + line sends new hours elsewhere" : undefined}
+                          disabled={busy || lineLocked(line)} title={lineLocked(line) ? `Applied to ${destination}: change these hours on ${destination}. New hours go on a new line (+)` : undefined}
                           style={{ ...cellStyle({ hours: 0, into: "hours", isGuess: false, entry: null, locked: false, waiting: false }, false), textAlign: "left" }}
                           value={destDraft[line.key] ?? destination}
                           onChange={(e) => setDestDraft((d) => ({ ...d, [line.key]: e.target.value }))}
@@ -448,8 +463,9 @@ const WeekSheetPage: React.FC = () => {
                         const cellKey = `${line.key}|${i}`;
                         return (
                           <td key={d} style={td}>
-                            <input aria-label={`${name.label} ${d}`} inputMode="decimal" disabled={cell.locked || busy}
-                              title={[cell.entry?.notes, cell.locked ? "Billed: these hours are on an invoice"
+                            <input aria-label={`${name.label} ${d}`} inputMode="decimal" disabled={cell.locked || lineLocked(line) || busy}
+                              title={[cell.entry?.notes, cell.entry?.is_billed ? "Billed: these hours are on an invoice"
+                                : cell.locked || lineLocked(line) ? `Applied to ${destination}: change them there. New hours go on a new line (+)`
                                 : cell.waiting ? "Waiting for an admin's approval"
                                   : cell.isGuess ? "Planned. Press Enter to confirm, or type the hours worked" : ""].filter(Boolean).join(" — ") || undefined}
                               style={cellStyle(cell, d === today)} value={draft[cellKey] ?? showHours(cell.hours)}
@@ -469,13 +485,16 @@ const WeekSheetPage: React.FC = () => {
                         {balances.map((b) => showDifference(b.difference) || "0").join(" ")}
                       </td>
                       <td style={{ ...td, textAlign: "center" }}>
-                        <input type="checkbox" aria-label={`${name.label} billable`} checked={billable(line)} disabled={busy || lineBilled(line)}
+                        <input type="checkbox" aria-label={`${name.label} billable`} checked={billable(line)} disabled={busy || lineLocked(line)}
                           onChange={(e) => { const say = e.target.checked; saveLines((now) => withLine(now, line.key, { is_billable: say })); }} />
                       </td>
                       <td style={{ ...td, whiteSpace: "nowrap" }}>
                         <button style={{ ...button, padding: "0 6px", color: line.is_kept ? "var(--db-accent)" : undefined }} aria-pressed={line.is_kept}
                           data-wc="sheet-keep" disabled={busy} title={line.is_kept ? "In every new week. Click to stop" : "Keep this line for every new week"}
                           onClick={() => keep(line)}>{line.is_kept ? "★" : "☆"}</button>{" "}
+                        {toApply(line).length > 0 && <><button style={{ ...button, padding: "0 6px" }} data-wc="sheet-apply" disabled={busy}
+                          title={`Apply ${showHours(toApply(line).reduce((n, e) => n + e.hours, 0))} approved hours to ${destination}; the line then locks`}
+                          onClick={() => applyLine(line, destination)}>Apply</button>{" "}</>}
                         <button style={{ ...button, padding: "0 6px" }} data-wc="sheet-clone" disabled={busy}
                           title="+ line: the same work, its hours going somewhere else"
                           onClick={() => saveLines((now) => withNewLine(now, { ...line, ...NOWHERE }))}>+</button>{" "}

@@ -21,7 +21,7 @@ from common.allie_capture import allie_capture as _allie
 from django.dispatch import receiver
 from apps.transactions.models import (
     QuoteLine, OrderLine, InvoiceLine, PurchaseLine, WorkOrderLine,
-    Quote, Order, Invoice, Cash, Purchase, WorkOrder, Receipt, ReceiptLine, TimeEntry,
+    Quote, Order, Invoice, Cash, Purchase, WorkOrder, Receipt, ReceiptLine,
 )
 from apps.transactions.services.notify_email import TransactionEmailService
 
@@ -719,14 +719,6 @@ def bus_cash_saved(sender, instance, created, **kwargs):
                                           context=context))
     except Exception:
         pass
-
-
-@receiver(post_save, sender=TimeEntry, weak=False)
-def cover_order_line_on_time(sender, instance, **kwargs):
-    """Q529: a line added for hours holds them as they are typed or clocked (cover_order_line)."""
-    if instance.order_line_id:
-        from apps.transactions.services.time_billing import cover_order_line
-        cover_order_line(instance.order_line_id)
 
 
 @receiver(pre_delete, sender=InvoiceLine, weak=False)

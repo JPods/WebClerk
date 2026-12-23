@@ -17,6 +17,8 @@ from __future__ import annotations
 import uuid
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models import Q
+
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
 
@@ -25,7 +27,7 @@ HOUR_MS = 3600000
 HOUSEKEEPING = frozenset({'notes', 'comments', 'metadata', 'prefs', 'refs', 'actions', 'dt_modified', 'dt_last_used',
                           'times_used', 'version', 'health_rating'})
 #: What the server itself writes when it approves or bills.
-SERVER_MARKS = frozenset({'dt_approved', 'invoice_line', 'invoice_line_id', 'status', 'amount'})
+SERVER_MARKS = frozenset({'dt_approved', 'dt_applied', 'invoice_line', 'invoice_line_id', 'status', 'amount'})
 DESTINATIONS = ('order_line_id', 'invoice_id', 'customer_id')
 #: status: anyone may flag an entry for an admin to delete; flagged hours count nowhere.
 FLAGGED = 'delete'
@@ -37,7 +39,7 @@ class TimeEntryBehaviour(ModelBehaviour):
                    'project_id', 'action_id', 'item', 'is_billable', 'notes', 'rate')
 
     def before_save(self, ctx: HookContext) -> None:
-        from apps.transactions.models.time_entry import ACTUAL, BILLED, CLOCK, OPEN, PURPOSES
+        from apps.transactions.models.time_entry import ACTUAL, APPLIED, BILLED, CLOCK, OPEN, PURPOSES
         obj = ctx.obj
         changed = set(ctx.changed) - HOUSEKEEPING
         if ctx.is_update and _was_billed(ctx) and changed and not _is_release(ctx, changed):
@@ -45,6 +47,12 @@ class TimeEntryBehaviour(ModelBehaviour):
                           'These hours are on an invoice and cannot be changed. Take them off the invoice '
                           'line, or enter the difference on another line.',
                           {'invoice_line': ctx.was.get('invoice_line_id') or obj.invoice_line_id})
+        if ctx.is_update and _was_applied(ctx) and changed and ctx.actor.kind != 'system':
+            raise Refused(409, 'time_applied',
+                          'These hours are applied to their order and are changed there, on the order. '
+                          'New hours go on a new line (+).', {'order_line': obj.order_line_id})
+        if not ctx.is_update and ctx.actor.kind != 'system':
+            _line_not_applied(obj)
         _belongs_to(ctx)
         obj.purpose = obj.purpose or ACTUAL
         if obj.purpose not in PURPOSES:
@@ -71,7 +79,8 @@ class TimeEntryBehaviour(ModelBehaviour):
         obj.amount = (Decimal(str(obj.hours)) * Decimal(str(obj.rate or 0))).quantize(Decimal('0.01')) \
             if obj.is_billable and not obj.is_dismissed else Decimal('0')
         # 'delete' is anyone's flag asking an admin to remove it (core 0080); billed hours are never flagged
-        obj.status = BILLED if obj.invoice_line_id else (FLAGGED if obj.status == FLAGGED else OPEN)
+        obj.status = BILLED if obj.invoice_line_id else APPLIED if obj.dt_applied else \
+            (FLAGGED if obj.status == FLAGGED else OPEN)
 
     def before_delete(self, ctx: HookContext) -> None:
         if ctx.obj.invoice_line_id:
@@ -84,6 +93,24 @@ def _was_billed(ctx: HookContext) -> bool:
     if 'invoice_line_id' in was or 'invoice_line' in was:
         return bool(was.get('invoice_line_id') or was.get('invoice_line'))
     return bool(ctx.obj.invoice_line_id)        # unchanged by this save: what it holds is what it held
+
+
+def _was_applied(ctx: HookContext) -> bool:
+    was = ctx.was or {}
+    return bool(was.get('dt_applied')) if 'dt_applied' in was else bool(ctx.obj.dt_applied)
+
+
+def _line_not_applied(obj) -> None:
+    """A My Week line whose hours are applied or billed takes no new hours (Bill, 2026-12-23: "Once applied,
+    they should be locked to change. Any changes would require a new line")."""
+    from apps.transactions.models import TimeEntry
+    if not (obj.time_sheet_id and obj.line_key):
+        return
+    done = TimeEntry.objects.filter(time_sheet_id=obj.time_sheet_id, line_key=obj.line_key).filter(
+        Q(dt_applied__gt=0) | Q(invoice_line__isnull=False)).exists()
+    if done:
+        raise Refused(409, 'time_line_applied', 'This line\'s hours are applied, so the line is locked. '
+                      'Add a new line (+) for these hours.', {'line_key': obj.line_key})
 
 
 def _is_release(ctx: HookContext, changed: set) -> bool:

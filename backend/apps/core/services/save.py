@@ -248,7 +248,7 @@ SERVER_KEPT_LEAVES = {
     # Which invoice line billed the hours, their approval, and a clock's own times: written by the
     # commands that bill, approve and keep the clock (transactions/services, core/services/action_clock.py),
     # so a stale form cannot restart a clock.
-    'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'source', 'dt_end', 'percent_active'),
+    'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'dt_applied', 'source', 'dt_end', 'percent_active'),
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
     # Where a document's file lies: only the upload and the sanitizer write it. A save that could
     # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the

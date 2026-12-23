@@ -192,9 +192,8 @@ def test_the_week_shows_what_each_invoice_line_billed_against_its_quantity(steve
     billed = InvoiceLine.objects.create(invoice=invoice, line_number=1, quantity={'active': 6}, price={'unit': 100.0})
     sheet = _sheet(steve, [{'order_line': task['line'].pk}])
     line = sheet.config['lines'][0]
-    for day, hours in ((0, 2), (1, 3)):
-        entry = _entry(steve, sheet, line, day, hours)
-        TimeEntry.objects.filter(pk=entry.pk).update(invoice_line=billed, status='billed')
+    made = [_entry(steve, sheet, line, day, hours) for day, hours in ((0, 2), (1, 3))]    # before the line locks
+    TimeEntry.objects.filter(pk__in=[e.pk for e in made]).update(invoice_line=billed, status='billed')
     assert _week(steve, sheet)['invoices'] == [{
         'invoice_line': billed.pk, 'invoice_id': invoice.pk, 'invoice': '77-inv', 'quantity': 6.0, 'hours': 5.0,
         'difference': 1.0, 'line_key': line['key'], 'action_id': None, 'day': 1}]

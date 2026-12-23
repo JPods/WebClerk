@@ -14,7 +14,7 @@ const pto = fullLine({ key: "b", project_id: 9 });
 const entry = (part: Partial<WeekEntry>): WeekEntry => ({
   id: 1, source: "typed", day: 0, line_key: "a", hours: 2, dt_begin: 0, dt_end: null, action_id: null, action: "",
   order_line: 7, invoice_id: null, customer_id: null, is_billable: true, is_dismissed: false, status: "open",
-  is_approved: false, is_billed: false, invoice_line: null, is_running: false, notes: "", on_line: true, ...part,
+  is_approved: false, is_billed: false, is_applied: false, invoice_line: null, is_running: false, notes: "", on_line: true, ...part,
 });
 
 describe("the week sheet", () => {

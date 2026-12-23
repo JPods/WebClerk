@@ -44,7 +44,17 @@ def _week_on(person, order_line, days, week=0):
     return sheet
 
 
-def _invoice(person, order, **body):
+def _apply(order):
+    """What My Week's Apply does: approved hours meant for the order go onto it (Bill, 2026-12-23)."""
+    from apps.transactions.services.time_billing import _for_order, apply_to_order
+    ready = list(_for_order(order).filter(order_line__order_id=order.pk).select_related('item', 'order_line'))
+    if ready:
+        apply_to_order(ready, order)
+
+
+def _invoice(person, order, apply=True, **body):
+    if apply:
+        _apply(order)
     made = run_command(Actor(user=person), 'to_invoice', 'order', order.pk, body)
     return Invoice.objects.get(pk=made['invoice_id']), made['messages']
 
@@ -89,8 +99,8 @@ def test_an_order_bills_its_approved_hours_once_and_its_remaining_falls(steve, h
     assert _invoice(steve, hours_order)[0].lines.get().quantity['active'] == 2
     from apps.core.services.delete import delete_record
     delete_record(Actor(user=steve), 'invoice', invoice.pk)                  # deleting opens its hours again
-    assert sorted(TimeEntry.objects.values_list('hours', 'status')) == [
-        (Decimal('1.50'), 'open'), (Decimal('2.00'), 'billed'), (Decimal('6.00'), 'open')]
+    assert sorted(TimeEntry.objects.values_list('hours', 'status')) == [            # applied to the order still
+        (Decimal('1.50'), 'applied'), (Decimal('2.00'), 'billed'), (Decimal('6.00'), 'applied')]
     assert all(TimeEntry.objects.values_list('dt_approved', flat=True))      # approval stands
     assert _invoice(steve, hours_order)[0].lines.get().quantity['active'] == 7.5
 
@@ -135,7 +145,7 @@ def test_a_released_line_undoes_its_raise_once(steve, hours_order):
     line.refresh_from_db()
     assert (line.quantity['active'], line.quantity['remaining']) == (40, 40)
     assert len(_undone(line)) == 1 and 'from 44 to 40' in _undone(line)[0] and str(invoice.ida) in _undone(line)[0]
-    assert set(TimeEntry.objects.values_list('status', flat=True)) == {'open'}
+    assert set(TimeEntry.objects.values_list('status', flat=True)) == {'applied'}   # back on the order, unbilled
 
 
 def test_a_deleted_line_undoes_its_raise(steve, hours_order):
@@ -155,20 +165,6 @@ def test_a_line_that_raised_nothing_changes_no_order(steve, hours_order):
                                     'lines': [{'_dirty': True, 'id': invoice.lines.get().pk, 'quantity': {'active': 0}}]})
     line.refresh_from_db()
     assert line.quantity['active'] == 40 and not _undone(line)
-
-
-def test_add_time_past_the_order_raises_it_too(steve, hours_order):
-    line = hours_order.lines.get()
-    _invoice(steve, hours_order)                                             # nothing tracked: all 40 billed
-    line.refresh_from_db()
-    assert line.quantity['remaining'] == 0
-    _approve(steve, _week_on(steve, line, [3]))
-    invoice = Invoice.objects.get(pk=save_record(Actor(user=steve), {
-        'model_name': 'invoice', 'customer_id': hours_order.customer_id, 'terms': 'N30', 'attention': 'Pat'}).obj_id)
-    _add(steve, invoice, list(TimeEntry.objects.values_list('pk', flat=True)))
-    line.refresh_from_db()
-    assert (line.quantity['active'], line.quantity['remaining']) == (43, 0)
-    assert [len(n) for n in _raised_notes(line)] == [1, 1]
 
 
 def test_to_invoice_marks_exactly_the_entries_it_billed(steve, hours_order):
@@ -218,7 +214,7 @@ def test_an_invoice_line_set_to_zero_lets_its_hours_go(steve, hours_order):
     save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk,
                                     'lines': [{'_dirty': True, 'id': billed.pk, 'quantity': {'active': 0}}]})
     entry = TimeEntry.objects.get()
-    assert (entry.status, entry.invoice_line_id, bool(entry.dt_approved)) == ('open', None, True)
+    assert (entry.status, entry.invoice_line_id, bool(entry.dt_approved)) == ('applied', None, True)
 
 
 def test_an_invoice_of_hours_posts_its_revenue_and_its_labor_cost(steve, hours_order, chart_of_accounts):
@@ -264,19 +260,18 @@ def test_ready_hours_go_straight_on_an_invoice_once(steve, task, direct, chart_o
     from apps.accounts.models import GlJournal
     invoice, ids, senior = direct['invoice'], direct['ids'], direct['senior']
     waiting = run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries']
-    assert [(w['id'], w['hours'], w['project'], w['destination']) for w in waiting] == [
-        (ids[0], 2.0, 'Creek work', 'customer'), (ids[1], 3.0, 'Creek work', 'customer'), (ids[2], 1.5, 'PTO', '')]
-    _refused('time_needs_item', _add, steve, invoice, ids[:3])
+    assert [(w['id'], w['hours'], w['project'], w['destination']) for w in waiting] == [     # hours meant nowhere
+        (ids[0], 2.0, 'Creek work', 'customer'), (ids[1], 3.0, 'Creek work', 'customer')]    # are not guessed at (Q534)
+    _refused('time_elsewhere', _add, steve, invoice, ids[2:3])
     _refused('time_elsewhere', _add, steve, invoice, ids[3:])
-    done = _add(steve, invoice, ids[:3], item=senior.pk)
+    done = _add(steve, invoice, ids[:2], item=senior.pk)
     line = invoice.lines.get()
-    assert (done['hours'], done['entries'], done['lines']) == (6.5, 3, [line.pk])
-    assert (line.quantity['active'], line.totals['amount'], line.totals['cost']) == (6.5, 1137.5, 390.0)
-    assert set(TimeEntry.objects.filter(pk__in=ids[:3]).values_list('status', 'invoice_line_id')) == {('billed', line.pk)}
+    assert (done['hours'], done['entries'], done['lines']) == (5.0, 2, [line.pk])
+    assert set(TimeEntry.objects.filter(pk__in=ids[:2]).values_list('status', 'invoice_line_id')) == {('billed', line.pk)}
     assert run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries'] == []
     _refused('time_already_billed', _add, steve, invoice, ids[:1])
     save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [{'id': line.pk, '_delete': True}]})
-    assert set(TimeEntry.objects.filter(pk__in=ids[:3]).values_list('status', 'invoice_line_id')) == {('open', None)}
+    assert set(TimeEntry.objects.filter(pk__in=ids[:2]).values_list('status', 'invoice_line_id')) == {('open', None)}
     _add(steve, invoice, ids[:2])
     run_command(Actor(user=steve), 'journalize', 'invoice', invoice.pk, {})
     posted = {(j.account, j.debit or 0, j.credit or 0)
@@ -291,16 +286,22 @@ def test_hours_on_an_invoice_are_at_the_customers_price(steve, direct):
     assert direct['invoice'].lines.get().price['unit'] == 140.0
 
 
-def test_hours_on_the_customers_order_go_at_its_line_and_lower_what_is_left(steve, hours_order):
+def test_an_orders_hours_are_taken_on_the_order_not_an_invoice(steve, hours_order):
+    """Q534 (Bill, 2026-12-23): an invoice's Add Time offers hours meant for it or its customer; hours meant
+    for an order are applied on the order (Apply on My Week, or the order's Add Time) and billed by To Invoice."""
     line = hours_order.lines.get()
     _approve(steve, _week_on(steve, line, [3, 2]))
     made = save_record(Actor(user=steve), {'model_name': 'invoice', 'customer_id': hours_order.customer_id,
                                            'terms': 'N30', 'attention': 'Pat'})
     invoice = Invoice.objects.get(pk=made.obj_id)
-    waiting = run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries']
-    assert {w['destination'] for w in waiting} == {'order'}
-    _add(steve, invoice, [w['id'] for w in waiting])
-    billed = invoice.lines.get()
+    assert run_command(Actor(user=steve), 'time_waiting', 'invoice', invoice.pk, {})['entries'] == []
+    _refused('time_elsewhere', _add, steve, invoice, list(TimeEntry.objects.values_list('pk', flat=True)))
+    waiting = run_command(Actor(user=steve), 'time_waiting', 'order', hours_order.pk, {})['entries']
+    assert {w['destination'] for w in waiting} == {'order'} and len(waiting) == 2
+    done = run_command(Actor(user=steve), 'add_time', 'order', hours_order.pk, {'entries': [w['id'] for w in waiting]})
+    assert done['hours'] == 5 and set(TimeEntry.objects.values_list('status', flat=True)) == {'applied'}
+    assert run_command(Actor(user=steve), 'time_waiting', 'order', hours_order.pk, {})['entries'] == []
+    billed = _invoice(steve, hours_order, apply=False)[0].lines.get()
     assert (billed.quantity['active'], billed.price['unit'], billed.refs['source']['order_line_id']) == (5, 150, line.pk)
     line.refresh_from_db()
     assert line.quantity['remaining'] == 35
@@ -325,7 +326,11 @@ def test_anyone_who_edits_time_applies_late_hours_by_hand_to_a_line(steve, task,
     _add(steve, invoice, ids[:2])
     line = invoice.lines.get()
     sheet = direct['sheet']
-    late = _entry(steve, sheet, sheet.config['lines'][0], 4, 1)
+    first = sheet.config['lines'][0]                                          # billed, so locked: a new line (+)
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': [
+        *sheet.config['lines'], {**first, 'key': ''}]}})
+    sheet.refresh_from_db()
+    late = _entry(steve, sheet, sheet.config['lines'][-1], 4, 1)
     assert not late.dt_approved
     import importlib
     from django.apps import apps as django_apps
@@ -390,7 +395,9 @@ def test_a_product_takes_no_hours(steve, hours_order):
     _refused('time_item_not_hours', run_command, Actor(user=steve), 'time_line', 'order', order.pk, {'item': widget.pk})
 
 
-def test_to_invoice_bills_hours_into_a_line_added_for_them(steve, hours_order):
+def test_apply_puts_the_hours_on_a_line_added_for_them_and_locks_the_line(steve, hours_order):
+    """Bill, 2026-12-23: typing changes My Week only; Apply puts approved hours on the order and the line
+    locks; To Invoice bills them."""
     from apps.transactions.models import OrderLine
     order = _product_line_order(steve, hours_order)
     elec = _item('Elec', 'time-tracking', 125)
@@ -400,20 +407,39 @@ def test_to_invoice_bills_hours_into_a_line_added_for_them(steve, hours_order):
                                                 {'item': elec.pk})['order_line'])
     person = _person('elec')
     sheet = _week_on(person, line, [2, 3])
+    key = sheet.config['lines'][0]['key']
     line.refresh_from_db()
-    assert float(line.quantity['active']) == 5                                # the order shows the hours as typed
-    assert 'Q529' in line.comments['process'][-1]['mgs']
-    entry = TimeEntry.objects.filter(order_line=line).order_by('pk').last()
-    save_record(Actor(user=person), {'model_name': 'time_entry', 'id': entry.pk, 'hours': 1})
-    line.refresh_from_db()
-    assert float(line.quantity['active']) == 3                                # and follows them down
+    assert float(line.quantity['active']) == 0                                # typing changes My Week only
+    _refused('nothing_to_apply', run_command, Actor(user=person), 'apply', 'time_sheet', sheet.pk, {'line': key})
     _approve(steve, sheet)
-    invoice, messages = _invoice(steve, order)
+    done = run_command(Actor(user=person), 'apply', 'time_sheet', sheet.pk, {'line': key})
+    assert (done['hours'], done['to']) == (5, order.ida) and 'locked' in done['message']
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 5 and 'Q529' in line.comments['process'][-1]['mgs']
+    entry = TimeEntry.objects.filter(order_line=line).order_by('pk').last()
+    _refused('time_applied', save_record, Actor(user=person), {'model_name': 'time_entry', 'id': entry.pk, 'hours': 1})
+    _refused('time_line_applied', _entry, person, sheet, sheet.config['lines'][0], 3, 2)
+    _refused('time_line_applied', save_record, Actor(user=person), {'model_name': 'time_sheet', 'id': sheet.pk,
+             'config': {'lines': [{**sheet.config['lines'][0], 'is_billable': False}]}})
+    invoice, messages = _invoice(steve, order, apply=False)
     billed = invoice.lines.get(item_fk_id=elec.pk)
-    assert float(billed.quantity['active']) == 3
+    assert float(billed.quantity['active']) == 5
     assert set(TimeEntry.objects.filter(order_line=line).values_list('invoice_line_id', flat=True)) == {billed.pk}
     line.refresh_from_db()
-    assert float(line.quantity['active']) == 3 and 'raised' not in ' '.join(messages)
+    assert float(line.quantity['active']) == 5 and 'raised' not in ' '.join(messages)
+
+
+def test_approved_hours_not_applied_are_not_invoiced_and_are_named(steve, hours_order):
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [3]))
+    refused = _refused('nothing_approved', _invoice, steve, hours_order, apply=False)
+    assert '3 approved hours are not applied yet' in refused.message
+
+
+def test_apply_takes_no_customer_line(steve, hours_order):
+    sheet = _sheet(steve, [{'customer_id': hours_order.customer_id, 'item_id': hours_order.lines.get().item_fk_id}])
+    _refused('apply_needs_document', run_command, Actor(user=steve), 'apply', 'time_sheet', sheet.pk,
+             {'line': sheet.config['lines'][0]['key']})
 
 
 def test_a_production_person_who_types_hours_finds_the_line(steve, hours_order):

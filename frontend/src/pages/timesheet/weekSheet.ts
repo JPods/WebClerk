@@ -57,6 +57,8 @@ export interface WeekEntry {
   status: string;
   is_approved: boolean;
   is_billed: boolean;
+  /** Applied to its order (My Week Apply, or the order's Add Time): locked here, changed on the order. */
+  is_applied: boolean;
   invoice_line: number | null;
   is_running: boolean;
   notes: string;
@@ -172,7 +174,7 @@ export const counts = (e: WeekEntry): boolean => !e.is_dismissed && e.status !==
 /** What one cell shows. `day` and `today` are calendar days, only to say past from future. */
 export const cellFor = (line: SheetLine, entry: WeekEntry | null, index: number, day: string, today: string): Cell => {
   const planned = line.planned[index];
-  const locked = !!entry?.is_billed;
+  const locked = !!entry?.is_billed || !!entry?.is_applied;
   const waiting = !!entry && !entry.is_approved && counts(entry);
   if (day > today && !entry) return { hours: planned || 0, into: "planned", isGuess: false, entry, locked, waiting };
   if (entry) return { hours: counts(entry) ? entry.hours : 0, into: "hours", isGuess: false, entry, locked, waiting };

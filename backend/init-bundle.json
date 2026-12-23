@@ -106196,6 +106196,7 @@
               "contact",
               "contact_id",
               "customer_id",
+              "dt_applied",
               "dt_approved",
               "dt_begin",
               "dt_created",
@@ -107095,6 +107096,10 @@
           "dt_completed": {
             "type": "date",
             "label": "dt completed"
+          },
+          "dt_applied": {
+            "type": "timestamp",
+            "label": "dt applied"
           }
         },
         "enrichment": {},
