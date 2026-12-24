@@ -67,6 +67,10 @@ KNOWN_PUBLIC = (
     'wcapi/logout/',
     'wcapi/me/',
     'wcapi/register/',
+    # WCHQ only (WC_IS_HQ, else 404), rate-limited per address; subscribe asks for the token
+    # registration returned and records no money (register_installation_view.py).
+    'wcapi/register-installation/',
+    'wcapi/register-installation/subscribe/',
     # A forgotten password: emails a link, answers the same to every address (invitation.py).
     'wcapi/reset/',
     'wcapi/signup/',

@@ -51,8 +51,6 @@ FUNCTION_DOORS = (
     'wcapi/hooks/submit/',
     'wcapi/init-bundle/',
     'wcapi/instance/submit/',
-    'wcapi/register-installation/',
-    'wcapi/register-installation/subscribe/',
 )
 
 #: Code that is WebClerk's own.

@@ -1,15 +1,19 @@
 """Register a new WC3 installation with WCHQ.
 
 Two endpoints:
-    POST /wcapi/register/           — register installation, create Contact + Customer
-    POST /wcapi/register/subscribe/ — choose subscription tier + cash
+    POST /wcapi/register-installation/           — register installation, create Contact + Customer
+    POST /wcapi/register-installation/subscribe/ — record the subscription an installation asks for
+
+Only an installation running as WCHQ answers (`WC_IS_HQ`, the switch instance/submit uses);
+everywhere else both are 404. Both are public and rate-limited per visitor address
+(REST_FRAMEWORK throttle rate 'registration').
 
 Registration creates:
-    On WCHQ: Contact, Customer (OrgBase), Connection (with Athena token)
-    Returns: Athena token for all subsequent WCHQ communication
+    On WCHQ: Contact, Customer (OrgBase), Connection (with a token in Connection.config)
+    Returns: that token, which the subscribe endpoint asks for
 
-No authentication required for initial registration — the Athena token
-IS the authentication for all subsequent WCHQ communication.
+No login is asked for registration. Subscribe records what was asked and never records money:
+a donation or a payment is a Cash row made through the cash door when a payment stands behind it.
 """
 import hashlib
 import json
@@ -19,9 +23,11 @@ import uuid
 from datetime import datetime, timezone
 
 from django.http import JsonResponse
-from django.views import View
-from django.utils.decorators import method_decorator
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework.permissions import AllowAny
+from rest_framework.views import APIView
+
+from apps.core.views.instance_submit_view import IS_HQ
+from apps.docs.views.share_view import SharedLinkThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +58,17 @@ def _generate_athena_token(installation_id: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-@method_decorator(csrf_exempt, name='dispatch')
-class RegisterInstallationView(View):
-    """POST /wcapi/register/ — register a new installation.
+class _HQPublic(APIView):
+    """Public, WCHQ only, counted per visitor address (CF-Connecting-IP)."""
+    permission_classes = [AllowAny]
+    authentication_classes = []          # anonymous: no session, so no CSRF coupling
+    throttle_classes = [SharedLinkThrottle]
+    throttle_scope = 'registration'
+    http_method_names = ['post', 'options']
+
+
+class RegisterInstallationView(_HQPublic):
+    """POST /wcapi/register-installation/ — register a new installation.
 
     Body: {
         "installation_id": "uuid",
@@ -65,10 +79,13 @@ class RegisterInstallationView(View):
     }
 
     Creates Contact + Customer + Connection on WCHQ.
-    Returns the Athena token.
+    Returns the token. Not WCHQ: 404.
     """
 
     def post(self, request):
+        if not IS_HQ:
+            return JsonResponse({'error': 'Not found'}, status=404)
+
         try:
             body = json.loads(request.body.decode('utf-8'))
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -211,9 +228,8 @@ class RegisterInstallationView(View):
         return JsonResponse(result, status=201)
 
 
-@method_decorator(csrf_exempt, name='dispatch')
-class SubscriptionView(View):
-    """POST /wcapi/register/subscribe/ — update subscription.
+class SubscriptionView(_HQPublic):
+    """POST /wcapi/register-installation/subscribe/ — update subscription.
 
     Body: {
         "athena_token": "...",
@@ -222,10 +238,17 @@ class SubscriptionView(View):
     }
 
     Alice reports staff_count automatically. WCHQ calculates price.
-    Authenticated by Athena token. Updates the Connection and Customer.
+    Authenticated by the registration token. Updates the Connection and Customer. Not WCHQ: 404.
+
+    No money is recorded here. A donation_amount is what the caller says it wishes to give:
+    it is kept on the Connection's history as donation_requested and answered with
+    donation_recorded false. No Cash row is made on a caller's word.
     """
 
     def post(self, request):
+        if not IS_HQ:
+            return JsonResponse({'error': 'Not found'}, status=404)
+
         try:
             body = json.loads(request.body.decode('utf-8'))
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -238,6 +261,9 @@ class SubscriptionView(View):
         subscribed = body.get('subscribed', False)
         staff_count = body.get('staff_count', 0)
         donation_amount = body.get('donation_amount', 0)
+        if isinstance(donation_amount, bool) or not isinstance(donation_amount, (int, float)):
+            return JsonResponse({'error': 'donation_amount must be a number'}, status=400)
+        donation_requested = donation_amount if donation_amount > 0 else 0
         price_monthly = calculate_monthly_price(staff_count) if subscribed else 0
 
         try:
@@ -264,12 +290,15 @@ class SubscriptionView(View):
             config['price_monthly'] = price_monthly
             config['dt_updated'] = now_iso
             config['history'] = config.get('history', [])
-            config['history'].append({
+            entry = {
                 'subscribed': subscribed,
                 'staff_count': staff_count,
                 'price_monthly': price_monthly,
                 'dt': now_iso,
-            })
+            }
+            if donation_requested:
+                entry['donation_requested'] = donation_requested     # asked, not paid
+            config['history'].append(entry)
             conn.config = config
             conn.save(update_fields=['config'])
 
@@ -290,23 +319,9 @@ class SubscriptionView(View):
                 except OrgBase.DoesNotExist:
                     pass
 
-            # Handle donation
-            if donation_amount and donation_amount > 0:
-                try:
-                    from apps.transactions.models import Cash
-                    Cash.objects.create(
-                        contact_id=config.get('contact_id', 0),
-                        amount=donation_amount,
-                        gateway='donation',
-                        status='complete',
-                        config={
-                            'type': 'donation',
-                            'installation_id': config.get('installation_id', ''),
-                            'dt': now_iso,
-                        },
-                    )
-                except Exception as e:
-                    logger.warning("[WCHQ] Donation record failed: %s", e)
+            if donation_requested:
+                logger.info("[WCHQ] Donation of %s asked, no cash recorded (installation=%s)",
+                            donation_requested, config.get('installation_id', '?')[:12])
 
             logger.info(
                 "[WCHQ] Subscription updated: subscribed=%s staff=%d price=$%.2f (installation=%s)",
@@ -321,6 +336,7 @@ class SubscriptionView(View):
                 'price_monthly': price_monthly,
                 'price_display': f"${price_monthly / 100:.2f}/mo",
                 'dt_changed': now_iso,
+                **({'donation_recorded': False} if donation_requested else {}),
             })
 
         except Exception as e:

@@ -347,6 +347,7 @@ REST_FRAMEWORK = {
         "shared_link": "30/minute",  # private document links: page and opening, per IP
         "inquiry": "5/hour",         # public inquiry: emails sent, per IP
         "inquiry_form": "30/hour",   # public inquiry: link check + submit, per IP
+        "registration": "10/hour",   # WCHQ: installation registration + subscribe, per IP
     },
 }
 # webClerk3/readmes/topics/architecture/django-improvements.md
