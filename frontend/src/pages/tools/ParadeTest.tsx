@@ -147,9 +147,8 @@ const ParadeTest: React.FC = () => {
   // Run tests
   const handleRunTests = (marker?: string) => {
     setRunning(true);
-    const params = marker ? `?marker=${marker}` : "";
     apiClient
-      .get(`/wcapi/_test_parade_run/${params}`)
+      .post("/wcapi/_test_parade_run/", marker ? { marker } : {})
       .then(() => {
         // Reload manifest to get fresh results
         loadManifest();

@@ -3,8 +3,11 @@ Test Parade — guided walk through every automated test.
 
 Same parade pattern as Setting Parade and Form Parade:
   GET  /wcapi/_test_parade_manifest/   — all tests grouped by tier/marker
-  GET  /wcapi/_test_parade_run/        — run tests and return results
+  POST /wcapi/_test_parade_run/        — run tests and return results
   POST /wcapi/_test_parade_feedback/   — save feedback on a test
+
+The manifest and the run each start pytest as a subprocess on the server: an admin or a
+superuser only (IsAdminRole). The run takes one argument, a tier's marker from TEST_TIERS.
 
 Users see: test name, what it verifies, pass/fail/error/skip,
 recommended action. Alice uses the results for coaching.
@@ -17,6 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from rest_framework.permissions import IsAuthenticated
+
+from apps.core.permissions import IsAdminRole
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -203,7 +208,7 @@ def _collect_tests(marker=''):
 
 # ── Run tests ───────────────────────────────────────────────────────
 
-def _run_tests(marker='', file_path=''):
+def _run_tests(marker=''):
     """Run pytest and return structured results."""
     cmd = [
         sys.executable, '-m', 'pytest',
@@ -211,8 +216,6 @@ def _run_tests(marker='', file_path=''):
     ]
     if marker:
         cmd.extend(['-m', marker])
-    if file_path:
-        cmd.append(file_path)
 
     try:
         result = subprocess.run(
@@ -356,8 +359,9 @@ def _store_feedback(feedback_map):
 # ── Views ───────────────────────────────────────────────────────────
 
 class TestParadeManifestView(APIView):
-    """GET /wcapi/_test_parade_manifest/ — list all tests grouped by tier."""
-    permission_classes = [IsAuthenticated]
+    """GET /wcapi/_test_parade_manifest/ — list all tests grouped by tier. Admin only:
+    collecting the tests starts a subprocess."""
+    permission_classes = [IsAdminRole]
 
     def get(self, request):
         # Get stored results and feedback
@@ -428,14 +432,20 @@ class TestParadeManifestView(APIView):
 
 
 class TestParadeRunView(APIView):
-    """GET /wcapi/_test_parade_run/ — run tests and return results."""
-    permission_classes = [IsAuthenticated]
+    """POST /wcapi/_test_parade_run/ — run tests and return results. Admin only.
 
-    def get(self, request):
-        marker = request.query_params.get('marker', '')
-        file_path = request.query_params.get('file', '')
+    Body: {"marker": "<a TEST_TIERS marker>"}; no marker runs every test. Nothing else from
+    the caller reaches the subprocess.
+    """
+    permission_classes = [IsAdminRole]
 
-        tests, summary = _run_tests(marker=marker, file_path=file_path)
+    def post(self, request):
+        marker = request.data.get('marker') or ''
+        allowed = [t['marker'] for t in TEST_TIERS]
+        if marker and marker not in allowed:
+            return Response({'error': f'marker must be one of: {", ".join(allowed)}'}, status=400)
+
+        tests, summary = _run_tests(marker=marker)
 
         # Enrich each test with explanation and recommendation
         for t in tests:
@@ -448,7 +458,6 @@ class TestParadeRunView(APIView):
             'tests': tests,
             'summary': summary,
             'marker_filter': marker or 'all',
-            'file_filter': file_path or 'all',
             'run_at': datetime.now(timezone.utc).isoformat(),
         }
 
