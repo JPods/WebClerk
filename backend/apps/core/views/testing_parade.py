@@ -7,7 +7,9 @@ Same parade pattern as Setting Parade and Form Parade:
   POST /wcapi/_test_parade_feedback/   — save feedback on a test
 
 The manifest and the run each start pytest as a subprocess on the server: an admin or a
-superuser only (IsAdminRole). The run takes one argument, a tier's marker from TEST_TIERS.
+superuser only (IsAdminRole), and only on a developer's server (settings.DEBUG, which
+settings.py refuses to start on live data); elsewhere both are 404. The run takes one
+argument, a tier's marker from TEST_TIERS.
 
 Users see: test name, what it verifies, pass/fail/error/skip,
 recommended action. Alice uses the results for coaching.
@@ -19,6 +21,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from django.conf import settings
 from rest_framework.permissions import IsAuthenticated
 
 from apps.core.permissions import IsAdminRole
@@ -358,12 +361,24 @@ def _store_feedback(feedback_map):
 
 # ── Views ───────────────────────────────────────────────────────────
 
+def _not_a_developer_server():
+    """pytest is started only where DEBUG is on (dev, demo and training data: settings.py
+    refuses DEBUG on live data). Elsewhere the answer is this 404; None where it may run."""
+    if settings.DEBUG:
+        return None
+    return Response({'error': 'Not found'}, status=404)
+
+
 class TestParadeManifestView(APIView):
     """GET /wcapi/_test_parade_manifest/ — list all tests grouped by tier. Admin only:
-    collecting the tests starts a subprocess."""
+    collecting the tests starts a subprocess. 404 unless DEBUG."""
     permission_classes = [IsAdminRole]
 
     def get(self, request):
+        refused = _not_a_developer_server()
+        if refused:
+            return refused
+
         # Get stored results and feedback
         stored = _get_stored_results()
         feedback_map = _get_feedback()
@@ -432,7 +447,7 @@ class TestParadeManifestView(APIView):
 
 
 class TestParadeRunView(APIView):
-    """POST /wcapi/_test_parade_run/ — run tests and return results. Admin only.
+    """POST /wcapi/_test_parade_run/ — run tests and return results. Admin only; 404 unless DEBUG.
 
     Body: {"marker": "<a TEST_TIERS marker>"}; no marker runs every test. Nothing else from
     the caller reaches the subprocess.
@@ -440,6 +455,10 @@ class TestParadeRunView(APIView):
     permission_classes = [IsAdminRole]
 
     def post(self, request):
+        refused = _not_a_developer_server()
+        if refused:
+            return refused
+
         marker = request.data.get('marker') or ''
         allowed = [t['marker'] for t in TEST_TIERS]
         if marker and marker not in allowed:

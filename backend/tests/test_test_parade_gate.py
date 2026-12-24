@@ -1,6 +1,7 @@
 """The test parade's manifest and run start pytest on the server: an admin or a superuser only,
-the run by POST, and only a tier's marker reaches the subprocess (audit R-003, S1-005: any
-login, a portal customer included, started a run with a GET and two unchecked arguments)."""
+the run by POST, only on a developer's server (DEBUG), and only a tier's marker reaches the
+subprocess (audit R-003, S1-005: any login, a portal customer included, started a run with a GET
+and two unchecked arguments)."""
 import secrets
 from unittest import mock
 
@@ -30,8 +31,10 @@ def _client(role=None, superuser=False):
 
 
 @pytest.fixture
-def subprocess_run():
-    """No test here starts pytest: the subprocess call is watched, never made."""
+def subprocess_run(settings):
+    """No test here starts pytest: the subprocess call is watched, never made. A developer's
+    server (DEBUG) unless the test says otherwise."""
+    settings.DEBUG = True
     with mock.patch.object(view.subprocess, 'run') as run:
         run.return_value = mock.Mock(stdout='', stderr='', returncode=0)
         yield run
@@ -81,3 +84,11 @@ def test_a_file_from_the_caller_never_reaches_the_subprocess(subprocess_run):
     cmd = subprocess_run.call_args.args[0]
     assert cmd[1:] == ['-m', 'pytest', '--no-cov', '--tb=line', '-v', '--no-header']
     assert 'file_filter' not in r.json()['data']
+
+
+def test_a_server_that_is_not_a_developers_starts_nothing(subprocess_run, settings):
+    settings.DEBUG = False
+    client = _client(superuser=True)
+    assert client.get(MANIFEST, HTTP_HOST='localhost').status_code == 404
+    assert client.post(RUN, {'marker': 'smoke'}, format='json', HTTP_HOST='localhost').status_code == 404
+    subprocess_run.assert_not_called()
