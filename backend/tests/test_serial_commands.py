@@ -71,12 +71,12 @@ def test_serial_return_leaves_it_returned_waiting_for_inspection(world):
     assert 'inspection' in str(serial.config['actions'][-1])
 
 
-def test_the_products_routes_and_manage_are_thin_callers(world):
+def test_manage_is_a_thin_caller_of_the_command(world):
     serial, customer, invoice = world
     client = _client('warehouse')
     from tests.test_order_commands import _grant
     _grant('serial', 'warehouse', {'view': ['id', 'status'], 'edit': ['status'], 'scope': {}})
-    response = client.post(f'/wcapi/products/serials/{serial.pk}/issue/', {'customer_id': customer.pk}, format='json')
+    response = client.post(f'/wcapi/serial/{serial.pk}/issue/', {'customer_id': customer.pk}, format='json')
     assert response.status_code == 200, response.content
     serial.refresh_from_db()
     assert serial.status == 'issued'
@@ -91,7 +91,7 @@ def test_a_role_that_cannot_edit_serials_does_not_issue(world):
     serial, customer, _ = world
     from tests.test_order_commands import _grant
     _grant('serial', 'production', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
-    response = _client('production').post(f'/wcapi/products/serials/{serial.pk}/issue/',
+    response = _client('production').post(f'/wcapi/serial/{serial.pk}/issue/',
                                           {'customer_id': customer.pk}, format='json')
     assert response.status_code == 403
 

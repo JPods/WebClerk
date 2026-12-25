@@ -2,8 +2,8 @@
 
 They run the Serial model's own lifecycle (Serial.issue_on_invoice, Serial.return_from_customer
 through serial_lifecycle), as every command does: authorize, lock, hooks before and after, the
-write, the audit Log. The products routes serials/<id>/issue/ and /return/ and _manage
-assign_serial_on_ship and return_serial call these; there is no second path.
+write, the audit Log. _manage assign_serial_on_ship and return_serial call these; there is no
+second path (the products routes serials/<id>/issue/ and /return/ had no caller and are gone).
 """
 from __future__ import annotations
 
