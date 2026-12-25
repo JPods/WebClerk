@@ -389,6 +389,12 @@ def test_the_probe_finds_cost_and_price_where_a_role_may_read_them(world):
 
 def test_the_one_report_a_rep_prints_reads_the_same(world):
     order = world['docs']['order']
+    # A rep views what the Order Confirmation prints (price and totals, Q571), or is refused it
+    # (Q626; int1 review 2): added here to the line fields the rep of this world already views.
+    from apps.core.services import render_report as rr
+    held = access.model_access('order')['rep']
+    _grant('order', 'rep', {**held, 'view': sorted({*held['view'], *rr._printed_paths(
+        'order', *rr._LAYOUT_PRINTS[rr._template_order_confirmation])})})
     r = _client(world['people']['rep']).get(
         '/wcapi/report/run/', {'report': 'order print', 'model': 'order', 'id': order.pk})
     assert r.status_code == 200 and b'Widget' in r.content and b'41.37' not in r.content
