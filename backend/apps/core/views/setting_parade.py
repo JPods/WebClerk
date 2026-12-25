@@ -16,6 +16,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.models import Setting
+from apps.core.permissions import IsStaffRole
+from apps.core.services.door import Actor
+from apps.core.services.record_serialize import visible_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -118,14 +121,19 @@ def _get_feedback(s):
 
 # ── Manifest ─────────────────────────────────────────────────────────
 
+def _visible_settings(request):
+    """The Settings this reader may see: the read channel's rows, not the table's."""
+    _cls, qs = visible_queryset('setting', actor=Actor.from_request(request))
+    return qs.filter(is_active=True)
+
+
 class SettingParadeManifestView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffRole]
 
     def get(self, request):
-        """Return all Settings grouped by what they control."""
+        """Return the Settings the reader may see, grouped by what they control."""
         settings = list(
-            Setting.objects.filter(is_active=True)
-            .order_by('parent_model', 'purpose', 'name')
+            _visible_settings(request).order_by('parent_model', 'purpose', 'name')
         )
 
         grouped_ids = set()
@@ -190,7 +198,7 @@ class SettingParadeManifestView(APIView):
 # ── Preview ──────────────────────────────────────────────────────────
 
 class SettingParadePreviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffRole]
 
     def get(self, request):
         """Return structured preview data for a single Setting."""
@@ -199,8 +207,8 @@ class SettingParadePreviewView(APIView):
             return Response({'error': 'setting_id required'}, status=400)
 
         try:
-            s = Setting.objects.get(id=setting_id, is_active=True)
-        except Setting.DoesNotExist:
+            s = _visible_settings(request).get(id=int(setting_id))
+        except (Setting.DoesNotExist, ValueError):
             return Response({'error': f'Setting {setting_id} not found'}, status=404)
 
         cfg = s.config if isinstance(s.config, dict) else {}

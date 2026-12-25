@@ -1,6 +1,6 @@
 """Routes whose handlers take no Actor are staff-only (Bill, 2026-09-28).
 
-`_manage`, the receivables reports, GL export and checkout pricing never see who is asking,
+`_manage`, the receivables reports and GL export never see who is asking,
 so none of them scopes its queries. A portal customer there applied another org's cash to
 another org's invoice and read another org's aging (audit A4-H-1, A4-H-2). A portal person
 reaches their own contact, customer and transactions through the door, which scopes every
@@ -20,7 +20,6 @@ ROUTES = [
     ('get', '/wcapi/reports/aged_receivables/', None),
     ('get', '/wcapi/reports/statement/1/', None),
     ('get', '/wcapi/reports/gl-export/', None),
-    ('get', '/wcapi/cash/checkout-pricing/1/', None),
 ]
 
 

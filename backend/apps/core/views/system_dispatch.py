@@ -4,10 +4,14 @@ SystemDispatchView — single entry point for all _ prefixed system endpoints.
 URL: wcapi/_<str:action>/
 Convention: _ prefix = system plumbing (React-to-WC3 metadata), not data.
 
+A login is required unless the action is named in PUBLIC_ACTIONS (D1-06, 2026-12-25): a new
+action is shut to strangers until someone opens it there on purpose.
+
 Adding a new system endpoint:
   1. Add entry to ACTIONS dict: 'my_action': '_handle_my_action'
   2. Add method: def _handle_my_action(self, request): ...
   3. URL is automatically wcapi/_my_action/ — no urls.py changes needed.
+  4. Only if a visitor with no login must reach it: add it to PUBLIC_ACTIONS and say why.
 
 See: readmes/topics/architecture/wcapi-system-endpoints.md
 """
@@ -23,18 +27,25 @@ logger = logging.getLogger(__name__)
 class SystemDispatchView(APIView):
     """Dispatch system plumbing requests by action name.
 
-    All actions under wcapi/_<action>/ route through here.
-    Public actions (schema metadata, health) use AllowAny.
-    Protected actions check auth in the handler.
+    All actions under wcapi/_<action>/ route through here. Every action needs a login
+    except those named in PUBLIC_ACTIONS; an anonymous caller naming anything else,
+    an unknown action included, is refused before the action is looked up.
     """
-    # Default to public — individual handlers can check auth if needed
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
+
+    #: Open to a visitor with no login. It answers from the Pydantic schemas in code (field
+    #: names, labels, widgets of the envelopes) and reads no record.
+    PUBLIC_ACTIONS = frozenset({'pjpv_fields'})
+
+    def get_permissions(self):
+        if self.kwargs.get('action') in self.PUBLIC_ACTIONS:
+            return [AllowAny()]
+        return super().get_permissions()
 
     # ── Action registry ────────────────────────────────────────────
     # key = URL action (wcapi/_<key>/), value = method name
     ACTIONS = {
         'pjpv_fields': '_handle_pjpv_fields',
-        'pjpv_envelopes': '_handle_pjpv_envelopes',
     }
 
     def get(self, request, action):
@@ -90,36 +101,6 @@ class SystemDispatchView(APIView):
             catalog[env_name] = _schema_to_fields(schema_cls)
 
         return Response({'envelopes': catalog})
-
-    def _handle_pjpv_envelopes(self, request):
-        """List available envelope schemas and their field counts.
-
-        GET /wcapi/_pjpv_envelopes/
-        """
-        try:
-            from common.schemas.transaction_envelopes import (
-                ENVELOPE_SCHEMA_MAP, ITEM_SCHEMA_MAP, AUXILIARY_SCHEMA_MAP,
-            )
-        except ImportError:
-            return Response({'error': 'Schema module not available'}, status=500)
-
-        def _summarize(schema_map, category):
-            return {
-                name: {
-                    'fields': len(cls.model_fields),
-                    'category': category,
-                }
-                for name, cls in schema_map.items()
-            }
-
-        return Response({
-            'transaction': _summarize(ENVELOPE_SCHEMA_MAP, 'transaction'),
-            'item': _summarize(ITEM_SCHEMA_MAP, 'item'),
-            'auxiliary': _summarize(AUXILIARY_SCHEMA_MAP, 'auxiliary'),
-            'total_schemas': (
-                len(ENVELOPE_SCHEMA_MAP) + len(ITEM_SCHEMA_MAP) + len(AUXILIARY_SCHEMA_MAP)
-            ),
-        })
 
 
 # ── Shared helpers ─────────────────────────────────────────────────

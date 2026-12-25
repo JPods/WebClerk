@@ -74,16 +74,6 @@ class BOMDetailView(APIView):
         return api_response(message='Deleted', data=None, status_code=200)
 
 
-class BOMRecalcCostView(APIView):
-    permission_classes = [IsOperations]
-
-    def post(self, request, parent_id: int):
-        # Ensure parent exists for 404 semantics
-        get_object_or_404(Item, pk=parent_id)
-        bom_services.recalc_parent_cost(parent_id)
-        return api_response(message='Recalculation triggered', data={'parent_id': parent_id})
-
-
 class BOMExpandTreeView(APIView):
     """Multi-level BOM tree expansion — flat list with level tracking and costs."""
     permission_classes = [IsOperations]
@@ -158,11 +148,3 @@ class BOMWhereUsedView(APIView):
         return api_response(data={'top_level_assemblies': list(items), 'total': len(top_levels)})
 
 
-class BOMPropagateCostView(APIView):
-    """Propagate cost recalculation up through all ancestor assemblies."""
-    permission_classes = [IsOperations]
-
-    def post(self, request, item_id: int):
-        get_object_or_404(Item, pk=item_id)
-        recalculated = bom_services.propagate_cost_up(item_id)
-        return api_response(data={'recalculated_parents': recalculated, 'count': len(recalculated)}, message='Cost propagated')

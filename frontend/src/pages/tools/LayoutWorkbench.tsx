@@ -12,6 +12,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import PageMeta from "@/components/common/PageMeta";
 import apiClient from "../../api/axios";
+import { getRecords } from "../../api/wcapi";
 import {
   LayoutItem,
   ParadeData,
@@ -100,12 +101,9 @@ export default function LayoutWorkbench() {
         item.kind === "panel" || item.kind === "list" || item.kind === "column"
           ? 10
           : 1;
-      apiClient
-        .get(`/wcapi/_component_parade_preview/?model=${model}&limit=${limit}`)
-        .then((res) => {
-          const d = res.data?.data ?? res.data;
-          setPreviewRecords(d.records || []);
-        })
+      // The newest rows through the REST channel: the rows and fields this login's role may see.
+      getRecords(model, { limit, ordering: "-id" })
+        .then((res: any) => setPreviewRecords(res?.results || []))
         .catch(() => setPreviewRecords([]))
         .finally(() => setPreviewLoading(false));
     },

@@ -1,19 +1,21 @@
 """
 Component Parade — extract and serve layout components from wc:model Settings.
 
-Endpoints:
+Endpoint:
   GET /wcapi/_component_parade/?type=panel   — all layout items of a given type, grouped by model
-  GET /wcapi/_component_parade_preview/?model=customer&limit=10  — sample records for live preview
+
+Staff only. The sample rows a preview shows are read by the screen through the REST channel
+(GET /wcapi/<model>/), so they are the rows and fields the reader's role may see.
 
 Layout types: panel, list, detail, card, form
 """
 import logging
 
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.models.setting import Setting
+from apps.core.permissions import IsStaffRole
 from apps.core.constants.model_registry import MODEL_REGISTRY, get_model_meta
 
 logger = logging.getLogger(__name__)
@@ -171,7 +173,7 @@ EXTRACTORS = {
 
 class ComponentParadeView(APIView):
     """Return all layout components of a given type, grouped by model."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffRole]
 
     def get(self, request):
         layout_type = request.query_params.get('type', '').strip().lower()
@@ -239,48 +241,3 @@ class ComponentParadeView(APIView):
             'total_items': sum(len(m['items']) for m in models),
             'models': models,
         })
-
-
-class ComponentParadePreviewView(APIView):
-    """Return sample records for a model to render in the parade preview."""
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        model_name = request.query_params.get('model', '').strip().lower()
-        limit = min(int(request.query_params.get('limit', '10')), 50)
-
-        if not model_name:
-            return Response({'error': 'model parameter required'}, status=400)
-
-        meta = get_model_meta(model_name)
-        if not meta:
-            return Response({'error': f'Unknown model: {model_name}'}, status=404)
-
-        try:
-            ModelClass = meta.import_model()
-            qs = ModelClass.objects.all().order_by('-id')[:limit]
-            records = []
-            for obj in qs:
-                record = {'id': obj.id}
-                for field in obj._meta.get_fields():
-                    if not field.concrete:
-                        continue
-                    name = field.name
-                    val = getattr(obj, name, None)
-                    # Serialize to JSON-safe values
-                    if hasattr(val, 'isoformat'):
-                        val = val.isoformat()
-                    elif hasattr(val, '__iter__') and not isinstance(val, (str, dict, list)):
-                        val = str(val)
-                    record[name] = val
-                records.append(record)
-
-            return Response({
-                'model': model_name,
-                'singular': meta.singular,
-                'count': len(records),
-                'records': records,
-            })
-        except Exception as e:
-            logger.exception('ComponentParadePreview error for %s', model_name)
-            return Response({'error': str(e)}, status=500)
