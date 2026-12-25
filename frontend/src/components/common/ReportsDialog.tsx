@@ -19,6 +19,7 @@ import { getRecords, getRecord, saveRecord, createRecord, getFormLibrary, checko
 import type { FormLibraryEntry } from '@/api/wcapi';
 import type { PrintedList } from '@/pages/admin/printedList';
 import { openUniversalPrint } from '@/components/print/UniversalPrint';
+import { safeHref } from '@/utils/safeHref';
 import { fetchPrintLayout } from '@/hooks/usePrintLayout'; // fallback for reports without config.form
 import PrintLayoutDesigner from '@/components/print/PrintLayoutDesigner';
 import type { PrintLayout } from '@/components/print/printLayoutTypes';
@@ -317,8 +318,11 @@ const ReportsDialog: React.FC<Props> = ({
     // Screen reports → navigate to config.screen_url (e.g. /parade)
     if (ot === 'screen') {
       const screenUrl = (report.config as any)?.screen_url;
-      if (screenUrl) {
-        window.open(screenUrl, '_blank');
+      const url = safeHref(screenUrl);
+      if (url) {
+        window.open(url, '_blank');
+      } else if (screenUrl) {
+        say(`${report.name} names an address that is not a web page: ${screenUrl}`, 'error');
       } else {
         say(`${report.name} has no screen to open`, 'info');
       }
