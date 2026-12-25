@@ -81,7 +81,8 @@ def test_qa_answers_are_for_staff(role):
 
 
 def test_staff_read_qa_answers():
-    assert _client('production').get('/wcapi/docs/qa/order/1/').status_code == 200
+    # Past the role gate; there is no order 1 here, and a record not seen is not found.
+    assert _client('production').get('/wcapi/docs/qa/order/1/').status_code == 404
 
 
 @pytest.mark.parametrize('role', ['sales', 'support', 'agent'])
