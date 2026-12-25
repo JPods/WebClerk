@@ -41,30 +41,26 @@ def _resolve_field(obj, field_path: str) -> str:
         - JSON dict fields (metadata, refs, financial, etc.)
         - Nested paths like customer.financial.customer.aging.total
 
+    It reads; it never calls. A part that names something callable, or that
+    begins with an underscore, is not followed.
+
     Returns the string representation of the value, or '' if not found.
     """
     parts = field_path.split(".")
     current = obj
 
     for part in parts:
-        if current is None:
+        if current is None or part.startswith("_"):
             return ""
 
         if isinstance(current, dict):
             current = current.get(part)
         elif hasattr(current, part):
-            val = getattr(current, part)
-            # If it's a FK, follow it
-            if hasattr(val, "pk"):
-                current = val
-            elif callable(val) and not isinstance(val, type):
-                try:
-                    current = val()
-                except Exception:
-                    return ""
-            else:
-                current = val
+            current = getattr(current, part)
         else:
+            return ""
+        # Template text is written by users: a callable is never run.
+        if callable(current):
             return ""
 
     if current is None:
