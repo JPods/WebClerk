@@ -204,10 +204,11 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
         from apps.core.views.save_view import _contact_account_denial
         denial = _contact_account_denial(user, obj, data, is_update)
         if denial:
+            denial, why = denial
             console_logger.warning("[SAVE] Contact account guard denied %s on contact #%s by user=%s",
                                    denial, getattr(obj, 'id', 'new'), actor.user_id)
             raise Refused(403, 'contact_account_guard',
-                          f'Not permitted to change {denial} on this contact.', denial)
+                          why or f'Not permitted to change {denial} on this contact.', denial)
 
     # Role-based write-field filtering. Bill, 2026-09-20: "If it is not enumerated as
     # edit, the back end should never read it as being there regardless of if it is in

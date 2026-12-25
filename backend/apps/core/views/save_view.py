@@ -158,41 +158,77 @@ def _names_demo_email(obj, data) -> bool:
     return False
 
 
-def _contact_account_denial(user, obj, data, is_update):
-    """Return the name of the first contact field this user may not change, else None.
+#: Never written through the door, by anyone (Q649, 2026-12-25): a superuser is made by whoever
+#: runs the server, and the staff tick-box with it. A save that repeats the stored value is no write.
+_CONTACT_NEVER_FIELDS = ('is_superuser', 'is_staff')
+#: What takes over a login. Only a superuser changes these on a superuser's contact.
+_CONTACT_LOGIN_FIELDS = ('password', 'email', 'role', 'is_active')
 
-    Admins (superuser, or own role admin — not is_staff) are unrestricted. Everyone else:
-      - password: own contact only (never set on create — accounts come from signup)
+
+def _truthy(value) -> bool:
+    return value.strip().lower() in ('1', 'true', 'yes', 'on') if isinstance(value, str) else bool(value)
+
+
+def _contact_account_denial(user, obj, data, is_update):
+    """(field, why) for the first contact field this user may not change, else None. ``why`` is
+    '' when the plain sentence says it all.
+
+    Everyone, admins and superusers included:
+      - is_superuser, is_staff: never through the door
+      - role: only a value in access.LOGIN_ROLES (so never 'superuser'), and never one's own
+      - prefs.demo_email is filled in by the person themselves
+    Anyone but a superuser: nothing that takes over a superuser's login (password, email, role,
+    is_active on a superuser's contact).
+    Admins (superuser, or own role admin — not is_staff) are otherwise unrestricted. Everyone else:
+      - password: own contact only (never set on create — accounts come from an invitation)
       - email: may be set on a new contact; changed only on their own contact
       - privilege fields: never
       - org scope fields: never on their own contact (prevents self re-homing into another org)
-    And for everyone, admins included: prefs.demo_email is filled in by the person themselves.
     """
     if not (is_update and obj is not None and obj.pk == getattr(user, 'pk', None)) and _names_demo_email(obj, data or {}):
-        return 'prefs.demo_email'
-    from apps.core.services.access import own_role
-    # Admin is superuser or an own role of admin — not is_staff (Bill, 2026-09-23).
-    if user and getattr(user, 'is_authenticated', False) and (
-            user.is_superuser or own_role(user) == 'admin'):
-        return None
+        return 'prefs.demo_email', ''
+    from apps.core.services.access import LOGIN_ROLES, own_role
     data = data or {}
     roots = {_key_root(k): k for k in data.keys()}
     is_self = bool(is_update and user and getattr(obj, 'pk', None) is not None and obj.pk == getattr(user, 'pk', None))
+    signed_in = bool(user and getattr(user, 'is_authenticated', False))
+    for field in _CONTACT_NEVER_FIELDS:
+        key = roots.get(field)
+        if key is not None and (key != field or _truthy(data[key]) != bool(getattr(obj, field, False))):
+            return key, f'{field} is not changed from a contact record by anyone. Whoever runs the server sets it.'
+    # Admin is superuser or an own role of admin — not is_staff (Bill, 2026-09-23).
+    is_admin = signed_in and (user.is_superuser or own_role(user) in ('admin', 'superuser'))
+    if is_admin and 'role' in roots:
+        key = roots['role']
+        role = str(data[key] or '').strip().lower()
+        if key != 'role' or role != (getattr(obj, 'role', '') or ''):
+            if key != 'role' or role not in LOGIN_ROLES:
+                return key, f'A role is one of: {", ".join(LOGIN_ROLES)}. A superuser is not made from a contact record.'
+            if is_self:
+                return key, 'Nobody changes their own role. Another admin does that.'
+    if is_admin and own_role(user) != 'superuser' and not is_self and (
+            getattr(obj, 'is_superuser', False) or getattr(obj, 'role', '') == 'superuser'):
+        for field in _CONTACT_LOGIN_FIELDS:
+            key = roots.get(field)
+            if key is not None and (key != field or field == 'password' or data[key] != getattr(obj, field, None)):
+                return key, f"Only a superuser changes a superuser's {field}."
+    if is_admin:
+        return None
     for field in _CONTACT_AUTHORITY_FIELDS:
         if field in roots:
-            return roots[field]
+            return roots[field], ''
     if not is_self:
         if 'password' in roots:
-            return roots['password']
+            return roots['password'], ''
         if is_update and 'email' in roots and (data.get('email') or '') != (getattr(obj, 'email', '') or ''):
-            return roots['email']
+            return roots['email'], ''
     # Org scope is authority, not a preference: it decides what the account can see.
     # Checked on every path — own record, someone else's, and on create — because
     # re-homing another contact or pre-provisioning one inside an org is the same
     # escalation by a different route.
     for field in _CONTACT_SCOPE_FIELDS:
         if field in roots and data.get(roots[field]) != getattr(obj, field, None):
-            return roots[field]
+            return roots[field], ''
     return None
 
 # Deprecated: dynamic model discovery replaced by explicit allow-list registry (see model_registry.py)
