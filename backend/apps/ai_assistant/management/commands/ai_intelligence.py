@@ -51,7 +51,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--apply",
             action="store_true",
-            help="Apply changes (JSON compaction, address cleaning). Without this flag, runs in dry-run/report mode.",
+            help="Apply JSON compaction. Without this flag that step only reports. Data cleanup never writes.",
         )
         parser.add_argument(
             "--report",
@@ -124,7 +124,7 @@ class Command(BaseCommand):
             results["drift"] = self._run_drift(use_llm, model, report)
 
         if task in ("all", "cleanup"):
-            results["cleanup"] = self._run_cleanup(limit, use_llm, report)
+            results["cleanup"] = self._run_cleanup()
 
         if task in ("all", "optimize"):
             results["optimize"] = self._run_optimize(limit, apply, report)
@@ -198,24 +198,14 @@ class Command(BaseCommand):
 
         return result
 
-    def _run_cleanup(self, limit, use_llm, report):
+    def _run_cleanup(self):
+        """The one job the nightly beat entry runs: it writes no Address or Phone field (Q640)."""
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5C: Data Cleanup"))
 
-        from apps.ai_assistant.services.data_parser import DataParser
-        parser = DataParser(use_llm=use_llm)
-
-        addr_result = parser.bulk_clean_addresses(limit=limit)
-        phone_result = parser.bulk_clean_phones(limit=limit)
-
-        self.stdout.write(
-            f"  Addresses: {addr_result.get('processed', 0)} processed, {addr_result.get('cleaned', 0)} cleaned | "
-            f"Phones: {phone_result.get('processed', 0)} processed, {phone_result.get('cleaned', 0)} cleaned"
-        )
-
-        if report:
-            self.stdout.write(parser.generate_report(addr_result, phone_result))
-
-        return {"addresses": addr_result, "phones": phone_result}
+        from apps.ai_assistant.tasks import data_cleanup_task
+        result = data_cleanup_task()
+        self.stdout.write(f"  {result}")
+        return result
 
     def _run_optimize(self, limit, apply, report):
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5B: JSON Envelope Optimization"))

@@ -129,35 +129,12 @@ def schema_drift_task(use_llm: bool = False) -> dict:
 # ─── 5C: Data Cleanup ─────────────────────────────────────────────────
 
 @shared_task
-def data_cleanup_task(limit: int = 500, use_llm: bool = True) -> dict:
-    """Nightly task: clean and normalize addresses and phone numbers.
-
-    Uses deterministic parsers first, Ollama for fuzzy cases.
-    """
-    logger.info("Starting data cleanup task (limit=%d)", limit)
-    started = timezone.now()
-
-    from apps.ai_assistant.services.data_parser import DataParser
-
-    parser = DataParser(use_llm=use_llm)
-    address_result = parser.bulk_clean_addresses(limit=limit)
-    phone_result = parser.bulk_clean_phones(limit=limit)
-
-    duration = (timezone.now() - started).total_seconds()
-    result = {
-        "addresses": address_result,
-        "phones": phone_result,
-        "duration_seconds": duration,
-    }
-    logger.info(
-        "Data cleanup complete: %d addresses (%d cleaned), %d phones (%d cleaned) in %.1fs",
-        address_result.get("processed", 0),
-        address_result.get("cleaned", 0),
-        phone_result.get("processed", 0),
-        phone_result.get("cleaned", 0),
-        duration,
-    )
-    return result
+def data_cleanup_task() -> dict:
+    """The nightly cleanup changes no record by itself (Bill, 2026-12-25, Q630 and Q640; L7b-001).
+    The writer that rewrote Address and Phone rows is removed; until the job proposes its changes
+    for a person to confirm, it does nothing and says so."""
+    logger.info("Data cleanup: nothing written (Q640: a person confirms each change)")
+    return {"skipped": "writes_nothing"}
 
 
 # ─── 5B: JSON Envelope Optimization ───────────────────────────────────
@@ -354,7 +331,7 @@ def full_intelligence_run(limit: int = 500, use_llm: bool = False, dry_run: bool
 
     results["health"] = health_scoring_task(limit=limit, use_llm=use_llm)
     results["schema_drift"] = schema_drift_task(use_llm=use_llm)
-    results["data_cleanup"] = data_cleanup_task(limit=limit, use_llm=use_llm)
+    results["data_cleanup"] = data_cleanup_task()
     results["json_optimization"] = json_optimize_task(limit=limit, dry_run=dry_run)
     results["margins"] = margin_tracking_task(limit=limit, use_llm=use_llm)
     results["velocity"] = velocity_task(limit=limit, use_llm=use_llm)
