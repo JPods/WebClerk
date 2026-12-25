@@ -434,7 +434,8 @@ STAFF_LOG_ACCESS = {
 #: Clearance and classification are not theirs: those decide what may leave the company.
 MESSAGE_STAFF_ROLES = tuple(r for r in EMPLOYEE_ROLES if r not in ('superuser', 'admin'))
 STAFF_MESSAGE_ACCESS = {
-    'view': ['id', 'ida', 'dt_created', 'kind', 'status', 'sender', 'sender_contact_id', 'receiver',
+    # purpose is a column of the shipped list: a filter typed under it was refused (S2-003).
+    'view': ['id', 'ida', 'dt_created', 'purpose', 'kind', 'status', 'sender', 'sender_contact_id', 'receiver',
              'subject', 'body', 'context'],
     'edit': ['kind', 'status', 'receiver', 'subject', 'body', 'context'],
     'scope': {'sender_contact_id': '$user.contact_id'},

@@ -144,3 +144,26 @@ def test_stored_rows_are_given_their_partys_level_once():
 
     levels = dict(Ledger.objects.values_list('pk', 'security_level'))
     assert [levels[r.pk] for r in (of_org, of_person, of_no_one, set_by_hand)] == [3, 2, 1, 5]
+
+
+def test_as_shipped_an_agent_reads_no_ones_receivables_and_accounting_reads_them(receivables):
+    """Ledger rows are stored at their party's level, which an agent reads; with the ledger block
+    the bundles gave it, an agent read every customer's aging. The shipped lists give it none."""
+    import json
+    from pathlib import Path
+    world = receivables
+    shipped = {s['parent_model']: s['config']['access']
+               for s in json.loads((Path(__file__).resolve().parents[1] / 'init-bundle.json').read_text())['settings']
+               if s.get('purpose') == 'wc:model' and s.get('parent_model') in ('ledger', 'customer')}
+    for model_key, acc in shipped.items():
+        setting = Setting.objects.get(purpose='wc:model', parent_model=model_key)
+        setting.config = {**setting.config, 'access': acc}
+        setting.save()
+    access.clear_cache()
+    agent = _client(Contact.objects.create(email='agent@seller.example', role='agent'))
+    assert _customers(agent.get('/wcapi/reports/aged_receivables/')) == set()
+    assert agent.get(f'/wcapi/reports/statement/{world["mine"].pk}/').status_code == 404
+    listed = agent.get('/wcapi/ledger/')
+    assert listed.status_code in (403, 404) or not _data(listed).get('results')
+    books = _client(Contact.objects.create(email='books@seller.example', role='accounting'))
+    assert _customers(books.get('/wcapi/reports/aged_receivables/')) == {world['mine'].pk, world['theirs'].pk}

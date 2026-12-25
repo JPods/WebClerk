@@ -118,3 +118,62 @@ def test_the_migration_narrows_a_stored_definition_and_takes_the_agent_off_the_l
     ledger = Setting.objects.get(purpose='wc:model', parent_model='ledger').config['access']
     assert 'agent' not in ledger['roles'] and 'admin' in ledger['roles']
     access.clear_cache()
+
+
+@pytest.mark.django_db
+def test_the_item_list_a_rep_is_served_has_no_cost_column_and_an_admins_keeps_it():
+    """One list per model ships, with cost.last on it. The list a role is served is cut to its view
+    list, so a rep is offered no column that a filter would then refuse (S2-003, Q628)."""
+    from apps.core.models import Contact, Setting
+    from apps.core.services.door import Actor
+    from apps.core.services.field_projection import filter_setting_layout
+    shipped = next(s for s in json.loads(BUNDLES['backend/init-bundle.json'].read_text())['settings']
+                   if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'item')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='item')
+    setting.config = shipped['config']
+    setting.save()
+    access.clear_cache()
+
+    def columns(role):
+        actor = Actor(user=Contact.objects.create(email=f'{role}@list.example', role=role, is_staff=True),
+                      kind='user', source='wcapi')
+        served = filter_setting_layout(actor, {'purpose': 'wc:model', 'parent_model': 'item',
+                                               'config': json.loads(json.dumps(shipped['config']))})
+        return [name for name in _names(served['config']['layout'].get('list')) if access.figure_kind(name)]
+
+    assert 'cost.last' in columns('admin')
+    assert columns('rep') == [] and columns('agent') == []
+    access.clear_cache()
+
+
+def _names(node):
+    if isinstance(node, dict):
+        return ([node['field']] if isinstance(node.get('field'), str) else []) + [
+            n for v in node.values() for n in _names(v)]
+    if isinstance(node, list):
+        return [n for v in node for n in (_names(v) if isinstance(v, (dict, list)) else [v] if isinstance(v, str) else [])]
+    return []
+
+
+@pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
+def test_employees_view_the_purpose_the_shipped_message_list_shows(name):
+    roles = dict(_models(BUNDLES[name]))['ai_message']['roles']
+    for role in access.MESSAGE_STAFF_ROLES:
+        assert 'purpose' in roles[role]['view'], role
+    assert 'purpose' in access.STAFF_MESSAGE_ACCESS['view']
+
+
+@pytest.mark.django_db
+def test_the_migration_adds_purpose_to_a_stored_employee_list():
+    from django.apps import apps
+    from apps.core.models import Setting
+    migration = importlib.import_module('apps.core.migrations.0106_employees_view_a_messages_purpose')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='ai_message')
+    config = json.loads(json.dumps(setting.config))
+    config['access']['roles']['sales'] = {'view': ['id', 'kind'], 'edit': [], 'scope': {}}
+    config['access']['roles']['admin'] = {'view': ['@all'], 'edit': ['@all'], 'scope': {}}
+    Setting.objects.filter(pk=setting.pk).update(config=config)
+    migration.forward(apps, None)
+    roles = Setting.objects.get(pk=setting.pk).config['access']['roles']
+    assert roles['sales']['view'] == ['id', 'kind', 'purpose'] and roles['admin']['view'] == ['@all']
+    access.clear_cache()
