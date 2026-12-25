@@ -17,6 +17,11 @@ from rest_framework.views import APIView
 from apps.core.services.resolve_image import resolve_image, VALID_SIZES
 
 
+def _not_found(reason: str) -> HttpResponseNotFound:
+    """Plain text: the reason repeats parts of the address, and anyone may ask for one."""
+    return HttpResponseNotFound(reason, content_type='text/plain; charset=utf-8')
+
+
 class ImageView(APIView):
     """Serve images from the library pipeline."""
 
@@ -30,16 +35,14 @@ class ImageView(APIView):
             size = size.replace(ext, '')
 
         if size not in VALID_SIZES:
-            return HttpResponseNotFound(
-                f"Unknown size '{size}'. Use: {', '.join(sorted(VALID_SIZES))}"
-            )
+            return _not_found(f"Unknown size '{size}'. Use: {', '.join(sorted(VALID_SIZES))}")
 
         result = resolve_image(model_name, ida, size)
         if result.get('error'):
-            return HttpResponseNotFound(result['error'])
+            return _not_found(result['error'])
 
         if not result.get('bytes'):
-            return HttpResponseNotFound('Image not found')
+            return _not_found('Image not found')
 
         response = HttpResponse(
             result['bytes'],
