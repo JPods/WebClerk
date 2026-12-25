@@ -156,20 +156,47 @@ def test_missing_setting_fails_loudly():
     ('(217) 555-0100', '+1', [('number', '+12175550100', 'repair_phone')]),
     ('217.555.0100 ext 12', 'US', [('number', '+12175550100 x12', 'repair_phone')]),
     ('+1 217 555 0100', '', [('number', '+12175550100', 'repair_phone')]),
-    ('2175550100', '', [('number', '+12175550100', 'repair_phone_default_us')]),
     ('+12175550100', '1', [('country_code', '+1', 'country_code_plus')]),
     ('+12175550100', 'United States', [('country_code', '+1', 'country_code_plus')]),
     ('+12175550100', '+1', []),
     ('+12175550100', '', []),                   # a blank country code is not filled in on its own
+    ('2175550100', '', []),                     # ten digits, no country, no US address: not guessed (see below)
     ('call Bob', '', []),
     ('555-0100', '+1', []),                     # seven digits: not a number this rule can write
     ('030 1234567', '+49', []),                 # another country is left alone
     ('030 1234567', 'Atlantis', []),            # a country the table cannot read
     ('+44 20 7946 0958', '', []),
+    # ten digits that cannot be a North American number: area code and exchange each start 2 to 9
+    ('0612345678', '+1', []), ('0301234567', '1', []), ('0412 345 678', 'US', []),
+    ('1234567890', '+1', []), ('0000000000', '+1', []), ('217 055 0100', '+1', []), ('+1 123 456 7890', '', []),
 ])
 def test_a_phone_is_proposed_only_as_the_door_would_store_a_code_1_number(number, code, expected):
-    found = data_cleanup.phone_changes(SimpleNamespace(number=number, country_code=code))
+    found = data_cleanup.phone_changes(SimpleNamespace(number=number, country_code=code, contact_id=None))
     assert [(c['field'], c['proposed'], c['method']) for c in found] == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('address, number, proposed', [
+    ({'country': 'US', 'state': 'IL', 'zip': '62701'}, '2175550100', '+12175550100'),
+    ({'country': '', 'state': 'Illinois', 'zip': '62701-1234'}, '217 555 0100', '+12175550100'),
+    ({'country': '', 'state': 'IL', 'zip': ''}, '2175550100', None),            # no country and not plainly US
+    ({'country': '', 'state': '', 'zip': '62701'}, '2175550100', None),
+    ({'country': 'IN', 'state': '', 'zip': '110001'}, '9876543210', None),      # a foreign ten digits is not guessed
+    ({'country': 'FR', 'state': '', 'zip': '75001'}, '0612345678', None),
+    (None, '2175550100', None),                                                 # a contact with no address
+    ({'country': 'US', 'state': 'IL', 'zip': '62701'}, '0612345678', None),     # never an impossible number
+    ({'country': 'US', 'state': 'IL', 'zip': '62701'}, '0000000000', None),
+    ({'country': 'US', 'state': 'IL', 'zip': '62701'}, '1234567890', None),
+])
+def test_ten_digits_with_no_country_are_plus_1_only_for_a_contact_with_a_us_address(address, number, proposed):
+    owner = Contact.objects.create(email='owner@example.com', name_first='Owner')
+    if address is not None:
+        Address.objects.create(contact=owner, address1='1 Main St', **address)
+    phone = Phone.objects.create(contact=owner, number=number, country_code='')
+    found = data_cleanup.phone_changes(phone)
+    assert [(c['field'], c['proposed'], c['method']) for c in found] == (
+        [('number', proposed, 'repair_phone_default_us')] if proposed else [])
+    assert not data_cleanup.phone_changes(Phone.objects.create(number=number, country_code='')), 'nobody owns it'
 
 
 @pytest.mark.parametrize('values, expected', [
@@ -200,7 +227,7 @@ def test_an_address_is_trimmed_and_only_a_us_state_and_zip_are_rewritten(values,
 def test_the_rules_agree_with_the_door():
     """What is confirmed is what the door stores, so a confirmed record is not proposed again."""
     typed = _typed()
-    Phone.objects.create(number='2175550111', country_code='')
+    Phone.objects.create(contact=typed.owner, number='2175550111', country_code='')   # the owner's address is US
     Phone.objects.create(number='+12175550122', country_code='US')
     tasks.data_cleanup_task()
     client, _ = _client()
@@ -639,5 +666,5 @@ def test_without_the_listed_values_the_job_reports_its_errors():
     _typed()
     result = tasks.data_cleanup_task()
     assert (result['proposed'], result['errors']) == (0, 4)
-    assert 'correction' in result['first_error']
+    assert result['first_error'] == 'Refused value_not_listed', 'the kind of failure, and none of its words'
     assert Log.objects.get(purpose='alice', action='data_cleanup').config['details']['errors'] == 4

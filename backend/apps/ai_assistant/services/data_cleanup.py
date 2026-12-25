@@ -57,7 +57,9 @@ METHODS = {
     'us_zip': 'US zip written as 12345 or 12345-6789',
     'trim': 'spaces at the ends removed',
 }
-_US_NUMBER = re.compile(r'\+1\d{10}( x\d{1,6})?')
+#: A North American number as the door stores it: area code and exchange each start 2 to 9, so a foreign
+#: number with a trunk zero, or 000 000 0000, is never one.
+_US_NUMBER = re.compile(r'\+1[2-9]\d{2}[2-9]\d{6}( x\d{1,6})?')
 _ZIP_TYPED = re.compile(r'[0-9 -]+')
 ADDRESS_FIELDS = ('address1', 'address2', 'city', 'state', 'zip')
 
@@ -76,12 +78,34 @@ def phone_changes(phone) -> List[dict]:
         if not _US_NUMBER.fullmatch(repaired):
             return []
         named = resolved == '1' or number.strip().startswith('+')
+        # Ten digits and no country: +1 is a guess, made only for a contact with an address in the US
+        # (the owner has not ruled on the guess; the review of fix/w5, 3.3).
+        if not named and not owner_has_us_address(phone.contact_id):
+            return []
         return [{'field': 'number', 'was': number, 'proposed': repaired,
                  'method': 'repair_phone' if named else 'repair_phone_default_us',
                  'also': ['country_code'] if repaired_code != code else []}]
     if resolved == '1' and code != '+1':
         return [{'field': 'country_code', 'was': code, 'proposed': '+1', 'method': 'country_code_plus', 'also': []}]
     return []
+
+
+def is_us_address(address) -> bool:
+    """Country US; or no country, with a US state and a zip of five or nine digits."""
+    from apps.core.services.format_address import US_STATES
+    country = (address.country or '').strip().upper()
+    if country:
+        return country == 'US'
+    state, digits = (address.state or '').strip(), re.sub(r'[ -]', '', (address.zip or '').strip())
+    return ((state.lower() in US_STATES or state.upper() in US_STATES.values())
+            and digits.isascii() and digits.isdigit() and len(digits) in (5, 9))
+
+
+def owner_has_us_address(contact_id) -> bool:
+    if not contact_id:
+        return False
+    from apps.communications.models.address import Address
+    return any(is_us_address(a) for a in Address.objects.filter(contact_id=contact_id, is_active=True))
 
 
 def address_changes(address) -> List[dict]:
@@ -245,7 +269,10 @@ def _propose(cap: int) -> dict:
                     except Exception as e:      # reported in the run's Log row; the rows after it still run
                         logger.exception('Data cleanup could not propose %s', key)
                         counts['errors'] += 1
-                        counts.setdefault('first_error', f'{key}: {type(e).__name__}: {e}'[:400])
+                        # The type and the door's code only: a refusal's words can quote the value, and
+                        # every staff role reads this Log row.
+                        counts.setdefault('first_error', ' '.join(
+                            x for x in (type(e).__name__, getattr(e, 'code', '')) if x))
                         continue
                     held[key] = PROPOSED
                     counts['proposed'] += 1
