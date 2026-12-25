@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from apps.core.services.door import Actor
 from apps.products.services.price_resolver import (
     named_price_level, price_lines, resolve_cost, resolve_price,
 )
@@ -164,7 +165,7 @@ class TestCatalogs:
 @pytest.mark.django_db
 def test_price_lines_returns_both_figures():
     item = _item()
-    out = price_lines([{'item_id': item.pk, 'qty': 2}], customer_id=_customer('wholesale').pk)
+    out = price_lines(Actor.system(), [{'item_id': item.pk, 'qty': 2}], customer_id=_customer('wholesale').pk)
     assert out['level'] == 'wholesale'
     line = out['lines'][0]
     assert line['price']['price'] == 75.0 and line['price']['unit_cost'] == 45.0

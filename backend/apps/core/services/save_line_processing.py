@@ -42,6 +42,9 @@ console_logger = logging.getLogger('console')
 # 2026-11-27 (Bill, 2026-09-27; action 31281), its lines are refused until the review.
 HEADER_MODELS = frozenset({'order', 'invoice', 'purchase', 'workorder', 'quote', 'receipt'})
 
+#: The documents we sell on: a line's price is ours to ask and its cost is ours to know.
+SELL_MODELS = frozenset({'quote', 'order', 'invoice'})
+
 LINE_MODEL_MAP = {
     'order': ('OrderLine', 'order'),
     'invoice': ('InvoiceLine', 'invoice'),
@@ -211,6 +214,35 @@ def _settle_new_line_item(line_obj, model_key: str) -> None:
     line_obj.item_fk_id = item.pk
 
 
+def _fill_unseen_cost(line_obj, line_data: dict, actor) -> None:
+    """A new line from someone who is not shown the cost (price_resolver.sees_cost_and_margin,
+    Q628) names none, so the server puts the item's own on it. Without this a sell line would cost
+    nothing and read 100% margin, and a purchase line would be saved at 0."""
+    from apps.products.services.price_resolver import resolve_cost, sees_cost_and_margin
+    if actor is None or not line_obj.item_fk_id or sees_cost_and_margin(actor)[0]:
+        return
+    sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
+    if sent.get('unit') is None:
+        held = line_obj.cost if isinstance(line_obj.cost, dict) else {}
+        line_obj.cost = {**held, 'unit': float(resolve_cost(line_obj.item_fk_id).unit)}
+
+
+def drop_unseen_cost(actor, model_key: str, data: dict) -> str:
+    """Take the cost off the sell lines a caller sent when their role is not shown it (Q628): zero or
+    any other figure, on a new line or a saved one. The server's own stands: _fill_unseen_cost on a new
+    line, the stored one on a saved line. Lines the server built (a conversion's) do not come here.
+    Returns what to tell the caller, or ''."""
+    from apps.products.services.price_resolver import sees_cost_and_margin
+    lines = data.get('lines')
+    if (_normalize_model_key(model_key) not in SELL_MODELS or not isinstance(lines, list)
+            or not any(isinstance(line, dict) and 'cost' in line for line in lines)
+            or sees_cost_and_margin(actor)[0]):
+        return ''
+    data['lines'] = [{k: v for k, v in line.items() if k != 'cost'} if isinstance(line, dict) else line
+                     for line in lines]
+    return 'Not saved: the cost sent on the lines. Your role does not see cost, so the server sets it.'
+
+
 def _line_not_found(line_id, model_key: str, header_id):
     return Refused(404, 'line_not_found',
                    f'Line {line_id} is not a line of {model_key} {header_id}.',
@@ -361,6 +393,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 line_obj.line_number = next_number
                 next_number += 10
             _settle_new_line_item(line_obj, model_key)
+            _fill_unseen_cost(line_obj, line_data, actor)
             if norm_model == 'receipt':
                 require_warehouse(line_obj)
             _serial_note(line_obj, line_key, None, notes)

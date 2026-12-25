@@ -152,18 +152,20 @@ def _resolve(actor: Actor, values, named: Dict[str, dict]):
     return values
 
 
-def _price(values: dict) -> None:
+def _price(actor: Actor, values: dict) -> None:
     """A line as the item search adds it: the item's description, its price to this customer and
-    its cost (price_resolver, the one that prices every line)."""
+    its cost (price_resolver, the one that prices every line). Someone who is not shown the cost sends
+    none, and the save fills it."""
     from apps.products.models import Item
     from apps.products.services.price_resolver import price_lines
     for line in values.get('lines') or []:
         item = Item.objects.get(pk=line['item']['item_id'])
-        priced = price_lines([{'item_id': item.pk, 'qty': (line.get('quantity') or {}).get('active')}],
+        priced = price_lines(actor, [{'item_id': item.pk, 'qty': (line.get('quantity') or {}).get('active')}],
                              customer_id=values.get('customer_id'))['lines'][0]
         line['item'] = {**line['item'], 'description': item.description or item.name or ''}
         line['price'] = {'unit': priced['price']['price'], **(line.get('price') or {})}
-        line['cost'] = {'unit': priced['cost']['unit'], **(line.get('cost') or {})}
+        if 'unit' in priced['cost']:
+            line['cost'] = {'unit': priced['cost']['unit'], **(line.get('cost') or {})}
 
 
 def _in_stock(values: dict, steps: list) -> None:
@@ -202,7 +204,7 @@ def start(ctx) -> Dict[str, Any]:
     if model == 'invoice':
         _in_stock(values, config['steps'])
     if model in SELL_SIDE:
-        _price(values)
+        _price(actor, values)
     born = new_record(actor, model, {})
     saved = save_record(actor, {**values, 'id': born.obj.pk}, model_key=model)
     made = {'model': model, 'id': saved.obj.pk, 'ida': getattr(saved.obj, 'ida', '') or ''}

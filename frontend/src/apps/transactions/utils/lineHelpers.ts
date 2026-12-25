@@ -42,7 +42,8 @@ export interface NewLineOptions {
   item: { item_id: number; ida_item: string; description: string; unit_measure: string };
   quantity: number;
   unitPrice: number;
-  unitCost: number;
+  /** Absent when the login may not see the cost: the line then sends none and the server fills it. */
+  unitCost?: number;
   priceLevel: string;
   /** The item's standing line comment. */
   comment?: string;
@@ -78,7 +79,7 @@ export function newLine({ sellSide, lines, item, quantity, unitPrice, unitCost, 
     item,
     quantity: { active: quantity, remaining: quantity, staged: quantity },
     ...(sellSide ? { price: { unit: unitPrice, discount_percent: 0 } } : {}),
-    cost: { unit: unitCost },
+    ...(unitCost === undefined ? {} : { cost: { unit: unitCost } }),
     ...(warehouseId ? { warehouse: warehouseId } : {}),
     // comments.<channel> is a list of messages.
     ...(comment ? { comments: { process: [{ mgs: comment }] } } : {}),

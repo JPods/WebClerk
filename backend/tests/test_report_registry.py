@@ -35,7 +35,7 @@ def _staff():
         password=TEST_PASSWORD,
         name_first="Staff",
         name_last="Tester",
-        role="accounting",
+        role="admin",       # get_report_registry has no caller, so it is an admin's (R-011)
     )
 
 

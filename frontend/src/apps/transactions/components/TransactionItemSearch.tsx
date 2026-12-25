@@ -223,11 +223,14 @@ export function TransactionItemSearch({
   const otherFigure = (item: ItemSearchResult): string => {
     const f = figures[Number(item.id || item.item_id || item.itemId || 0)];
     if (!f) return "";
-    const margin = (m: number | null) => (m === null ? "no margin (no cost)" : `${m.toFixed(1)}% margin`);
+    // Cost and margin are absent for a login that may not see them: say nothing about them.
+    const margin = (m: number | null | undefined, after = "") =>
+      m === undefined ? "" : ` · ${m === null ? "no margin (no cost)" : `${m.toFixed(1)}% margin`}${after}`;
     return useCost
-      ? `List $${f.cost.list_price.toFixed(2)} · ${margin(f.cost.margin_pct)} at list`
+      ? `List $${f.cost.list_price.toFixed(2)}${margin(f.cost.margin_pct, " at list")}`
       : `${f.price.resolved_by.replace("_", " ")}${f.price.price_level ? ` (${f.price.price_level})` : ""}` +
-        ` · cost $${f.price.unit_cost.toFixed(2)} (${f.price.cost_basis}) · ${margin(f.price.margin_pct)}` +
+        (f.price.unit_cost === undefined ? "" : ` · cost $${f.price.unit_cost.toFixed(2)} (${f.price.cost_basis})`) +
+        margin(f.price.margin_pct) +
         (f.price.below_margin_floor ? ` — below the ${f.price.margin_floor}% floor` : "");
   };
 
@@ -236,7 +239,7 @@ export function TransactionItemSearch({
   const getUnitValue = (item: ItemSearchResult): number | null => {
     const f = figures[Number(item.id || item.item_id || item.itemId || 0)];
     if (!f) return null;
-    return useCost ? f.cost.unit : f.price.price;
+    return useCost ? f.cost.unit ?? null : f.price.price;
   };
 
   const resultColumns: DbColumnDef<ItemSearchResult & { _key: string }>[] = [

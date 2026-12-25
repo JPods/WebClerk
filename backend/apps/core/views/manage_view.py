@@ -18,6 +18,7 @@ Actions:
     execute_report — execute a report by report_key and params
     export_report — export report output as JSON
   Pricing Engine:
+    (each of these answers as the person asking may see it: price_resolver, "Callers' doors")
     price_lines                — both figures (price + cost) for items, as the browser shows them
     resolve_price              — sell price for item+customer+qty+level, with its cost and margin
     resolve_cost               — buy-side unit cost for item, with the list price it feeds
@@ -68,7 +69,7 @@ from rest_framework.views import APIView
 
 from apps.core.permissions import IsStaffRole
 from apps.core.services.access import (ACCOUNTING_ROLES, CONNECTION_CONSOLE_ROLES, EMPLOYEE_ROLES,
-                                       OPERATIONS_ROLES)
+                                       OPERATIONS_ROLES, STAFF_ROLES)
 from common.api_responses import api_response
 
 logger = logging.getLogger(__name__)
@@ -845,11 +846,11 @@ _ACTION_DISPATCH = {
     "check_order_map_violations": lambda p: __import__('apps.products.services.price_map_enforce', fromlist=['check_order_map_violations']).check_order_map_violations(p['order_id']),
     "get_map_violations_report": lambda p: __import__('apps.products.services.price_map_enforce', fromlist=['get_map_violations_report']).get_map_violations_report(p.get('period_days', 30)),
     # ── Pricing Engine ──
-    "price_lines": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_lines']).price_lines(p['items'], customer_id=p.get('customer_id'), level=p.get('price_level')),
-    "resolve_price": lambda p: __import__('apps.products.services.price_resolver', fromlist=['resolve_price']).resolve_price(p['item_id'], customer_id=p.get('customer_id'), qty=p.get('qty', 1), level=p.get('price_level')).as_dict(),
-    "resolve_cost": lambda p: __import__('apps.products.services.price_resolver', fromlist=['resolve_cost']).resolve_cost(p['item_id'], basis=p.get('basis')).as_dict(),
-    "get_price_matrix": lambda p: __import__('apps.products.services.price_resolver', fromlist=['get_price_matrix']).get_price_matrix(p['item_id']),
-    "apply_line_pricing": lambda p: __import__('apps.products.services.price_resolver', fromlist=['apply_line_pricing']).apply_line_pricing(p['model_name'], p['line_id'], p.get('customer_id'), p.get('qty')),
+    "price_lines": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_lines']).price_lines(_acting_actor(p), p['items'], customer_id=p.get('customer_id'), level=p.get('price_level')),
+    "resolve_price": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_answer']).price_answer(_acting_actor(p), p['item_id'], customer_id=p.get('customer_id'), qty=p.get('qty', 1), level=p.get('price_level')),
+    "resolve_cost": lambda p: __import__('apps.products.services.price_resolver', fromlist=['cost_answer']).cost_answer(_acting_actor(p), p['item_id'], basis=p.get('basis')),
+    "get_price_matrix": lambda p: __import__('apps.products.services.price_resolver', fromlist=['get_price_matrix']).get_price_matrix(_acting_actor(p), p['item_id']),
+    "apply_line_pricing": lambda p: __import__('apps.products.services.price_resolver', fromlist=['apply_line_pricing']).apply_line_pricing(_acting_actor(p), p['model_name'], p['line_id'], p.get('customer_id'), p.get('qty')),
     # ── Tax Calculation ──
     # calculate_transaction_tax removed — use recalculate_totals (single engine)
     "lookup_tax_jurisdiction": lambda p: __import__('apps.transactions.services.pricing.tax_resolve', fromlist=['lookup_tax_jurisdiction']).lookup_tax_jurisdiction(zip_code=p.get('zip_code', ''), state=p.get('state', ''), jurisdiction_id=int(p.get('jurisdiction_id') or 0)) or {},
@@ -857,8 +858,8 @@ _ACTION_DISPATCH = {
     # ── Totals Recalculation ──
     "recalculate_totals": lambda p: _door_command(p, 'recalc', p['model_name'], p['transaction_id'], {}),
     "recalculate_line": lambda p: _door_command(p, 'recalc', p['model_name'], p['line_id'], {}),
-    # ── Agent Message Bus ──
-    "send_agent_message": lambda p: __import__('apps.core.services.agent_bus', fromlist=['send_to_bus']).send_to_bus(p.get('from', 'alice'), p['to'], p['subject'], p.get('body', ''), p.get('priority', 0), p.get('category'), p.get('context')),
+    # ── Agent Message Bus: the sender is the signed-in login, never a name the caller sends (Q629) ──
+    "send_agent_message": lambda p: __import__('apps.core.services.agent_bus', fromlist=['send_to_bus']).send_to_bus(p['_acted_by'], p['to'], p['subject'], p.get('body', ''), p.get('priority', 0), p.get('category'), p.get('context')),
     "check_agent_inbox": lambda p: __import__('apps.core.services.agent_bus', fromlist=['check_inbox']).check_inbox(p.get('agent', 'alice'), p.get('unread_only', True)),
     # ── Report Generation ──
     "render_report": lambda p: __import__('apps.core.services.render_report', fromlist=['render_report_action']).render_report_action(p['report_name'], p['model_name'], p.get('record_id'), p.get('filters'), p.get('format', 'pdf')),
@@ -1029,9 +1030,11 @@ _ACTION_DISPATCH = {
 # Bill 2026-11-29 and the lead's rulings of the same day).
 #
 # `_manage` handlers did not take an Actor, so the door's gates never applied to them; this table
-# is the gate. Bill's rule: people must be able to do their job, so an action is restricted only
-# where a reason was found, and every action not named below stays open to the staff roles
-# (IsStaffRole). Each group is one named constant, so a ruling changes one line.
+# is the gate. An action named in no group is admin's alone (Bill, 2026-12-25, Q565; audit R-011:
+# 69 of the 167 were in none and every staff role ran them, rep and agent included), and
+# tests/test_manage_every_action_has_a_role.py fails until it is given one. An action goes to the
+# roles that reach the screen that calls it. Each group is one named constant, so a ruling changes
+# one line.
 #
 # The role read is the login's own (access.own_role), never an act-as role: an agent acting as
 # accounting does not move money. A refusal names the roles that may.
@@ -1077,6 +1080,29 @@ ALL_RECORD_REPORT_ACTIONS = frozenset({
     "get_inventory_usage_by_month", "get_inventory_yearly_summary", "analyze_user_patterns",
     "get_all_user_patterns", "analyze_search_patterns", "get_pending_summary", "get_dbsr_health",
     "get_email_health", "execute_report", "export_report",
+    # Company totals on the dashboards: stock value, item cost, everyone's tasks and contacts.
+    "get_inventory_summary", "get_velocity_report", "get_item_summary", "get_action_summary",
+    "get_contact_health",
+    # One item's stock layers at cost, and the flight simulator: any customer's documents on an
+    # item, with its costs and accounts.
+    "get_item_inventory_summary", "get_item_by_ida", "get_sim_header_defaults",
+    "get_flight_transactions", "get_flight_by_invoice",
+})
+
+#: This installation's agent messages (Bill, 2026-12-25, Q629): employees read them, nobody edits.
+AGENT_INBOX_ACTIONS = frozenset({"check_agent_inbox"})
+
+#: What every staff login's own screens call, rep and agent included: their own settings and
+#: usage, the help search, a card scoped to the rows they see, and pricing a line (which hides the
+#: cost and margin, and refuses a customer who is not theirs: price_resolver).
+STAFF_SCREEN_ACTIONS = frozenset({
+    "get_ui_config", "save_ui_config", "log_user_navigation", "log_user_search", "log_report_print",
+    "dd_card_metrics", "search_support_qa", "ask_support_qa", "price_lines",
+})
+
+#: What the inventory dashboard reads beside the stock it allocates: employees plus agent.
+OPERATIONS_READ_ACTIONS = frozenset({
+    "get_pending_for_item", "allocation_history", "get_items_below_reorder",
 })
 
 #: The whole address book as vCards (ruling 2): employees.
@@ -1114,6 +1140,26 @@ ADMIN_ACTIONS = frozenset({
     "run_admin_tool", "flush_frontend", "scan_code_standards", "scan_changed_files",
     "get_migration_report", "merge_records", "journal_dedup_delete", "approve_field_change",
     "promote_search_preset", "generate_kanban_projects", "get_held_documents",
+    # The first step of merge_records; it reads a whole model with no row scope.
+    "find_duplicates",
+    # The report parade writes its verdicts on Report records, which only an admin edits.
+    "start_parade", "save_parade_feedback",
+})
+
+#: No screen and no script calls these (searched 2026-12-25): admin's until each is removed or
+#: given to the roles whose screen comes to call it.
+UNCALLED_ACTIONS = frozenset({
+    "file_small_sting", "get_orphan_counts", "get_orphan_detail", "get_inventory_velocity",
+    "get_item_flight_state", "get_report_registry", "get_open_backorders", "get_backorder_summary",
+    "get_serial_history", "tally_campaigns", "suggest_purchase_orders", "check_map_violation",
+    "check_order_map_violations", "resolve_price", "resolve_cost", "get_price_matrix",
+    "lookup_tax_jurisdiction", "get_tax_jurisdictions", "send_agent_message", "render_report",
+    "get_available_reports", "get_conversion_history", "get_shipment_status", "get_shipping_rates",
+    "track_shipment", "validate_ship_address", "merge_template", "preview_merge",
+    "get_available_templates", "request_field_change", "save_wcui_prefs", "get_dashboard_counts",
+    "get_architecture_node", "get_architecture_map", "get_architecture_svg",
+    "list_architecture_flowcharts", "format_address", "validate_address", "get_inventory_log_check",
+    "get_bootstrap_dt", "commitment_gaps", "housekeeping_weekly", "stale_commitments",
 })
 
 #: (actions, roles, what the refusal calls them) — the one table the gate and its words read.
@@ -1130,20 +1176,30 @@ _ACTION_GROUPS = (
     (BULK_EMAIL_ACTIONS, BULK_EMAIL_ROLES, 'sends email to many people'),
     (SUPPORT_WORK_ACTIONS, OPERATIONS_ROLES, 'is support work'),
     (HELP_SEND_ACTIONS, EMPLOYEE_ROLES, 'sends a question to WCHQ'),
+    (AGENT_INBOX_ACTIONS, EMPLOYEE_ROLES, "reads the agents' messages"),
+    (STAFF_SCREEN_ACTIONS, STAFF_ROLES, "is part of every staff login's screens"),
+    (OPERATIONS_READ_ACTIONS, OPERATIONS_ROLES, 'reads stock for operations work'),
     (ADMIN_ACTIONS, ADMIN_ROLES, 'is an admin tool'),
+    (UNCALLED_ACTIONS, ADMIN_ROLES, 'is an admin tool'),
 )
 
 _ACTION_ROLES = {name: roles for actions, roles, _kind in _ACTION_GROUPS for name in actions}
 _ACTION_KIND = {name: kind for actions, _roles, kind in _ACTION_GROUPS for name in actions}
 
 
+def _roles_for(action_name: str) -> tuple:
+    """Who may run the action: its group's roles, or admin alone when it is in no group."""
+    return _ACTION_ROLES.get(action_name, ADMIN_ROLES)
+
+
 def _role_refusal(action_name: str, role) -> Optional[str]:
     """Why this role may not run the action, naming who may; None when it may."""
-    allowed = _ACTION_ROLES.get(action_name)
-    if allowed is None or role in allowed:
+    allowed = _roles_for(action_name)
+    if role in allowed:
         return None
+    kind = _ACTION_KIND.get(action_name, 'has been given to no role')
     who = ', '.join(r for r in allowed if r != 'superuser')
-    return (f"'{action_name}' {_ACTION_KIND[action_name]}: it is for {who} (and superuser). "
+    return (f"'{action_name}' {kind}: it is for {who} (and superuser). "
             f"Your role is {role or 'none'}; ask an admin if your job needs it.")
 
 
@@ -1156,9 +1212,9 @@ def _role_refusal(action_name: str, role) -> Optional[str]:
 class ManageWcapiView(APIView):
     """Administrative operations via POST { action, params }.
 
-    Every action is staff-only (Bill, 2026-09-28). The handlers never see the Actor, so none
-    of them is scoped: a portal login here reached every org's cash and reports (audit
-    A4-H-1)."""
+    Every action is staff-only (Bill, 2026-09-28), then by the role table above. Most handlers
+    never see the Actor, so they are not scoped: a portal login here reached every org's cash and
+    reports (audit A4-H-1)."""
 
     permission_classes = [IsStaffRole]
     http_method_names = ["post", "options", "head"]
@@ -1176,7 +1232,16 @@ class ManageWcapiView(APIView):
                 error={"code": "missing_action"},
             )
 
-        # Money and journals go by role (H1 step one): the login's own role, not act-as.
+        handler = _ACTION_DISPATCH.get(action_name)
+        if handler is None:
+            return api_response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                message=f"unknown action: {action_name}",
+                error={"code": "unknown_action", "details": {"action": action_name}},
+            )
+
+        # By role (the table above): the login's own role, not act-as.
         from apps.core.services.access import own_role
         refusal = _role_refusal(action_name, own_role(getattr(request, 'user', None)))
         if refusal:
@@ -1185,16 +1250,7 @@ class ManageWcapiView(APIView):
                 status_code=status.HTTP_403_FORBIDDEN,
                 message=refusal,
                 error={"code": "role_required",
-                       "details": {"action": action_name, "roles": list(_ACTION_ROLES[action_name])}},
-            )
-
-        handler = _ACTION_DISPATCH.get(action_name)
-        if handler is None:
-            return api_response(
-                success=False,
-                status_code=status.HTTP_400_BAD_REQUEST,
-                message=f"unknown action: {action_name}",
-                error={"code": "unknown_action", "details": {"action": action_name}},
+                       "details": {"action": action_name, "roles": list(_roles_for(action_name))}},
             )
 
         # Who is acting — set by the server, never taken from the client.

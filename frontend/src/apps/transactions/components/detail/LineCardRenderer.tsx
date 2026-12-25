@@ -163,7 +163,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     // 1. Price and cost — the server resolves both at this quantity (resolve_price /
     //    resolve_cost); each carries the other's figure. The browser chooses neither.
     let unitPrice = 0;
-    let unitCost = 0;
+    let unitCost: number | undefined;   // absent when this login may not see it: the server fills it
     try {
       const priced = await priceLines([{ item_id: Number(itemId), qty: effectiveQty }], pricingContext);
       const figures = priced.lines[0];
