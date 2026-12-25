@@ -3650,7 +3650,7 @@
         "company": {
           "fax": "",
           "name": "JPods LLC",
-          "email": "info@jpods.com",
+          "email": "info@demo-company.fake",
           "phone": "",
           "tax_id": "",
           "address": {
@@ -107876,7 +107876,7 @@
             "15017",
             "zander",
             "zeke",
-            "fake-customer@example.com"
+            "fake-customer@example.fake"
           ],
           "categories": [],
           "depends_on": {},
@@ -139455,15 +139455,15 @@
         },
         "emails": {
           "prime": {
-            "email": "fake-employee@example.com",
+            "email": "fake-employee@example.fake",
             "email_id": null
           },
           "bill_to": {
-            "email": "fake-employee@example.com",
+            "email": "fake-employee@example.fake",
             "email_id": null
           },
           "ship_to": {
-            "email": "fake-employee+shipping@example.com",
+            "email": "fake-employee+shipping@example.fake",
             "email_id": null
           }
         },
@@ -140057,15 +140057,15 @@
         },
         "emails": {
           "prime": {
-            "email": "fake-manufacturer@example.com",
+            "email": "fake-manufacturer@example.fake",
             "email_id": null
           },
           "bill_to": {
-            "email": "fake-manufacturer@example.com",
+            "email": "fake-manufacturer@example.fake",
             "email_id": null
           },
           "ship_to": {
-            "email": "fake-manufacturer+shipping@example.com",
+            "email": "fake-manufacturer+shipping@example.fake",
             "email_id": null
           }
         },
@@ -140660,15 +140660,15 @@
         },
         "emails": {
           "prime": {
-            "email": "fake-rep@example.com",
+            "email": "fake-rep@example.fake",
             "email_id": null
           },
           "bill_to": {
-            "email": "fake-rep@example.com",
+            "email": "fake-rep@example.fake",
             "email_id": null
           },
           "ship_to": {
-            "email": "fake-rep+shipping@example.com",
+            "email": "fake-rep+shipping@example.fake",
             "email_id": null
           }
         },
@@ -148305,7 +148305,7 @@
         },
         "emails": {
           "prime": {
-            "email": "bill.james@jpods.com",
+            "email": "pat.rivers@northwind-demo.fake",
             "email_id": 1
           },
           "bill_to": {
@@ -242349,7 +242349,7 @@
                   "ida": "ida-8",
                   "role": "user",
                   "email": [
-                    "bill.james@jpods.com"
+                    "pat.rivers@northwind-demo.fake"
                   ],
                   "phone": [
                     "+16125550118"
@@ -242381,7 +242381,7 @@
                   "ida": "claude-code",
                   "role": "user",
                   "email": [
-                    "claude@jpods.com"
+                    "agent-one@demo-company.fake"
                   ],
                   "phone": [
                     "+1-800-CLAUDE-1"
@@ -242413,7 +242413,7 @@
                   "ida": "alice-agent",
                   "role": "user",
                   "email": [
-                    "alice@jpods.com"
+                    "agent-two@demo-company.fake"
                   ],
                   "phone": [
                     "+1-800-ALICE-01"
@@ -242445,7 +242445,7 @@
                   "ida": "allie-agent",
                   "role": "user",
                   "email": [
-                    "allie@jpods.com"
+                    "agent-three@demo-company.fake"
                   ],
                   "phone": [
                     "+1-800-ALLIE-01"
@@ -242474,7 +242474,7 @@
             ],
             "customer": {
               "ida": "demo-CUST-05",
-              "email": "bill.james@jpods.com",
+              "email": "pat.rivers@northwind-demo.fake",
               "phone": "+16125550118",
               "status": "",
               "company": "JPods LLC",
@@ -242502,7 +242502,7 @@
             "60th",
             "74135",
             "bill",
-            "bill.james@jpods.com",
+            "pat.rivers@northwind-demo.fake",
             "dev-34",
             "e1f9a359-8c4a-4919-9876-a1a452c8cc11",
             "james",
@@ -347141,7 +347141,7 @@
           },
           "keywords": [
             "3c7a34ab-5d18-4a67-9cd6-49ff3b46e3bb",
-            "<touch-32-1788049903777@webclerk.com>",
+            "<touch-32-1788049903777@webclerk.fake>",
             "best",
             "bill",
             "contact",
@@ -347190,7 +347190,7 @@
         "subject": "Resolved — ",
         "summary": "Hi Bill James,\n\nGood news — the issue with  has been resolved.\n\nIf you experience any further problems, please don't hesitate to contact us. We value your feedback.\n\nBest regards,\nMe",
         "duration": null,
-        "email_message_id": "<touch-32-1788049903777@webclerk.com>",
+        "email_message_id": "<touch-32-1788049903777@webclerk.fake>",
         "action_id": 31052,
         "org_id": 5527,
         "org_model": "customer",
@@ -347310,7 +347310,7 @@
           },
           "keywords": [
             "2ca26acc-c302-470c-addd-9c7b873c58ae",
-            "<touch-33-1788051313579@webclerk.com>",
+            "<touch-33-1788051313579@webclerk.fake>",
             "customer",
             "dev-33",
             "email",
@@ -347343,7 +347343,7 @@
         "subject": "Resolved — ",
         "summary": "",
         "duration": null,
-        "email_message_id": "<touch-33-1788051313579@webclerk.com>",
+        "email_message_id": "<touch-33-1788051313579@webclerk.fake>",
         "action_id": 31052,
         "org_id": 5527,
         "org_model": "customer",
@@ -347462,7 +347462,7 @@
             "manufacturer": null
           },
           "keywords": [
-            "<touch-34-1788054976877@webclerk.com>",
+            "<touch-34-1788054976877@webclerk.fake>",
             "cb87bb8d-02a0-43cf-b9cf-129a725e69cd",
             "customer",
             "dev-34",
@@ -347496,7 +347496,7 @@
         "subject": "Resolved — ",
         "summary": "",
         "duration": null,
-        "email_message_id": "<touch-34-1788054976877@webclerk.com>",
+        "email_message_id": "<touch-34-1788054976877@webclerk.fake>",
         "action_id": 31052,
         "org_id": 5527,
         "org_model": "customer",
