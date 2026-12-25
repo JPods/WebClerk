@@ -39,7 +39,6 @@ SKIP_FILE_NAMES = {
     'check_inventory.py',
     'fetch_order.py',
     # Management commands use local defaults for dev convenience — not production paths
-    'seed_jpods_demo.py',
     'code_standards.py',
     'alice_deliberate.py',
     'dedup.py',

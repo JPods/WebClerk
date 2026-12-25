@@ -141,55 +141,7 @@ def test_month_end_reports_real_sales_purchases_and_cash():
     assert Decimal(str(summary['total_cash_entries'])) >= Decimal('9.50'), 'and counts as negative cash received'
 
 
-def test_a_jpods_trip_is_paid_from_the_riders_prepaid_balance():
-    """Bill, 2026-09-26: the trip is paid from prepaid Cash; received is the application."""
-    from apps.core.models import Contact
-    from apps.jpods.services.invoice_service import create_trip_invoice
-    buyer = _customer('Rider Org')
-    rider = Contact.objects.create(email='rider@jpods.test', customer_id=buyer.pk)
-    Cash.objects.create(amount=Decimal('5.00'), customer_id=buyer.pk)
-    result = create_trip_invoice({'contact_id': rider.pk, 'origin_station_id': 'S001',
-                                  'destination_station_id': 'S003', 'price': '3.25', 'currency': 'USD'})
-    assert 'error' not in result, result
-    inv = Invoice.objects.get(pk=result['invoice_id'])
-    assert inv.totals['received'] == 3.25 and inv.totals['balance'] == 0.0
-    assert Pending.objects.filter(purpose='cash-application', changes__invoice_id=inv.pk,
-                                  changes__state='applied').count() == 1
-    assert not _checks(inv)
 
-
-def test_a_short_prepaid_balance_never_stops_the_ride_and_the_rest_stays_open():
-    """Bill, 2026-09-26: a rider is never turned away for money; what the balance does not
-    cover stays open (paid later by phone/email or charged to the account)."""
-    from apps.core.models import Contact
-    from apps.jpods.services.invoice_service import create_trip_invoice
-    buyer = _customer('Short Rider Org')
-    rider = Contact.objects.create(email='short@jpods.test', customer_id=buyer.pk)
-    Cash.objects.create(amount=Decimal('1.00'), customer_id=buyer.pk)
-    result = create_trip_invoice({'contact_id': rider.pk, 'origin_station_id': 'S001',
-                                  'destination_station_id': 'S003', 'price': '3.25', 'currency': 'USD'})
-    assert 'error' not in result, result
-    t = Invoice.objects.get(pk=result['invoice_id']).totals
-    assert (t['received'], t['balance'], t['cash_state']) == (1.0, 2.25, 'partial')
-
-
-def test_a_shelter_ride_is_invoiced_and_written_off_by_the_attendant():
-    from apps.core.models import Contact
-    from apps.jpods.services.invoice_service import create_trip_invoice
-    buyer = _customer('Shelter Rider')
-    rider = Contact.objects.create(email='shelter@jpods.test', customer_id=buyer.pk)
-    attendant = Contact.objects.create(email='attendant@jpods.test', role='support')
-    trip = {'contact_id': rider.pk, 'origin_station_id': 'S001', 'destination_station_id': 'S009',
-            'price': '4.00', 'currency': 'USD', 'shelter': True}
-    assert create_trip_invoice(trip).get('code') == 'shelter_unauthorized'
-    result = create_trip_invoice({**trip, 'authorized_by': attendant.pk})
-    assert 'error' not in result, result
-    inv = Invoice.objects.get(pk=result['invoice_id'])
-    assert (inv.totals['total'], inv.totals['received'], inv.totals['adjusted'],
-            inv.totals['balance']) == (4.0, 0.0, 4.0, 0.0)
-    off = Pending.objects.get(purpose='cash-application', changes__invoice_id=inv.pk)
-    assert off.changes['kind'] == 'write-off'
-    assert not _checks(inv)
 
 
 def test_ledger_rows_match_the_terms_instalments_open_or_paid():
@@ -223,12 +175,3 @@ def test_a_vendor_statement_lists_its_open_bills_not_invoices():
     data = _load_statement_data(vendor.pk)
     ids = {d.pk for d in data['invoices']}
     assert bill.pk in ids and not any(isinstance(d, Invoice) for d in data['invoices'])
-
-
-def test_a_rider_without_a_customer_is_sent_to_the_attendant():
-    from apps.core.models import Contact
-    from apps.jpods.services.invoice_service import create_trip_invoice
-    rider = Contact.objects.create(email='solo@jpods.test')
-    result = create_trip_invoice({'contact_id': rider.pk, 'origin_station_id': 'S1',
-                                  'destination_station_id': 'S2', 'price': '2.00', 'currency': 'USD'})
-    assert result.get('code') == 'rider_unassigned'
