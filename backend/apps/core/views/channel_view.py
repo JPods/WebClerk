@@ -155,7 +155,7 @@ def _command_response(actor, command, model_name, record_id, payload):
         return api_response(success=False, status_code=refused.status,
                             message=refused.message, error=refused.as_error())
     from apps.core.services.field_projection import command_answer
-    data = {'result': command_answer(actor, model_name, result)}
+    data = {'result': command_answer(actor, model_name, command, result)}
     if record_id is not None:
         # After the commit, and after anything the command did then (a gateway's answer).
         # The record as a read would show it to this caller (L9-001, L9-002).

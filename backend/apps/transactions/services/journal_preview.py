@@ -86,6 +86,12 @@ def journal_preview(ctx) -> Dict[str, Any]:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
+    # What a receipt's charges that no line carries come to, by kind: its totals.unallocated.
+    unallocated = Holds('receipt', shows={kind: f'totals.unallocated.{kind}'
+                                          for kind in ('duty', 'freight', 'handling', 'vat')})
     for model_key in JOURNAL_MODELS:
-        register_command(model_key, 'journal_preview', journal_preview, reads=('gl_journal',))
+        register_command(model_key, 'journal_preview', journal_preview,
+                         says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning'),
+                         holds={'entries': Holds('gl_journal', needed=True, shows={'name': 'account'}),
+                                'unallocated': unallocated})

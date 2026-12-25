@@ -123,35 +123,115 @@ def written_record(actor, model_name: str, obj) -> dict:
     return filter_response_data(actor, model_name, data)
 
 
-def command_answer(actor, model_name: str, result):
+def command_answer(actor, model_name: str, verb: str, result):
     """What a command hands back, as the answer to its caller carries it.
 
-    A command builds its own result, and where a key of it names a column of the command's
-    model the value is that record's: it leaves as a read would let it, so a secret
-    (connection.encryption is a leaf of no role) or a leaf the role's view list holds back is
-    not handed out by a command that happens to return it. A structured value is projected
-    leaf by leaf; a plain value under a structured column (a line's quantity as one number) is
-    the command's summary of it and goes to a role that views a leaf of that column. A key
-    that names no column is the command's own word (a count, a message) and passes. Our own
-    code is not a caller.
+    A command builds its own result, and the door cannot tell from a key whose value it holds.
+    So the command's registration says (verbs.Holds), and this is the one place it is applied:
+
+    - a key that names a column of the part's model is that record's value: it leaves as a read
+      would let it, so a secret (connection.encryption is a leaf of no role) or a leaf the role's
+      view list holds back is not handed out by a command that happens to return it. A structured
+      value is projected leaf by leaf; a plain value under a structured column (a line's quantity
+      as one number) is the command's summary of it and goes to a role that views a leaf of it;
+    - a key the registration ``shows`` leaves to a caller whose view list names its leaf;
+    - a key it ``holds`` is rows of another model: each row is one the caller could read, or it
+      is left out, and its values pass that model's view list in the same way;
+    - a key it ``says`` is the command's own word (a count, a message) and passes.
+
+    Our own code is not a caller.
     """
     from apps.core.services.door import as_actor, resolve_model
-    from apps.core.services.record_serialize import NEVER_SERVED
+    from apps.core.services.verbs import COMMANDS
     actor = as_actor(actor)
     if not isinstance(result, dict) or not actor.is_guarded:
         return result
-    model_cls, model_key, _norm = resolve_model(model_name)
-    columns = {n for f in model_cls._meta.concrete_fields for n in (f.name, f.attname)}
-    held = {k: v for k, v in result.items() if k in columns and k not in NEVER_SERVED}
-    if not held:
-        return {k: v for k, v in result.items() if k not in columns}
-    shown = filter_response_data(actor, model_key, dict(held))
-    viewed = set(get_allowed_fields(actor, model_key, mode="view") or ())
-    for name, value in held.items():
-        if name not in shown and not isinstance(value, (dict, list)) and _reachable(name, viewed):
-            shown[name] = value
-    return {k: shown.get(k, v) for k, v in result.items()
-            if k not in columns or k in shown}
+    return _answer_part(actor, COMMANDS[(resolve_model(model_name)[1], verb)]['answer'], result)
+
+
+def _columns(model_key: str) -> set:
+    from apps.core.services.door import resolve_model
+    return {n for f in resolve_model(model_key)[0]._meta.concrete_fields for n in (f.name, f.attname)}
+
+
+def _answer_part(actor, part, value: dict) -> dict:
+    """One row of a command's answer, of ``part.model``, as this caller is shown it."""
+    from apps.core.services.door import resolve_model
+    from apps.core.services.record_serialize import NEVER_SERVED
+    model_key = resolve_model(part.model)[1]
+    columns = _columns(model_key)
+    declared = set(part.says) | set(part.shows) | set(part.holds)
+    held = {k: v for k, v in value.items()
+            if k in columns and k not in declared and k not in NEVER_SERVED}
+    shown = filter_response_data(actor, model_key, dict(held)) if held else {}
+    viewed = frozenset(get_allowed_fields(actor, model_key, mode="view") or ())
+    out = {}
+    for key, item in value.items():
+        if key in part.says:
+            out[key] = item
+        elif key in part.shows:
+            if in_criteria(part.shows[key], viewed):
+                out[key] = item
+        elif key in part.holds:
+            out[key] = _answer_rows(actor, part.holds[key], item)
+        elif key in held:
+            if key in shown:
+                out[key] = shown[key]
+            elif not isinstance(item, (dict, list)) and _reachable(key, viewed):
+                out[key] = item
+        elif key not in columns:
+            out[key] = item         # not yet declared: as before, until every command says
+    return out
+
+
+def _answer_rows(actor, part, value):
+    """The rows a part holds of another model: those the caller could read, each projected."""
+    if isinstance(value, dict):
+        rows = _answer_rows(actor, part, [value])
+        return rows[0] if rows else None
+    if not isinstance(value, list):
+        return None
+    rows = [row for row in value if isinstance(row, dict)]
+    if part.by:
+        from apps.core.services.record_serialize import visible_queryset
+        ids = {row.get(part.by) for row in rows} - {None}
+        seen = set(visible_queryset(part.model, actor=actor)[1].filter(pk__in=ids)
+                   .values_list('pk', flat=True)) if ids else set()
+        rows = [row for row in rows if row.get(part.by) in seen]
+    return [_answer_part(actor, part, row) for row in rows]
+
+
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def undeclared_in(part, value, at: str = '') -> list:
+    """What an answer carries that its registration does not declare, as dotted keys: a key that
+    is no column, word, shown figure or held part; a word that is not a plain value; a held part
+    that is not a row or a list of rows. Empty when the answer is what was declared."""
+    from decimal import Decimal
+    if not isinstance(value, dict):
+        return [f'{at or "(answer)"}: not a row']
+    columns = _columns(part.model)
+    plain = _PLAIN + (Decimal,)
+    out = []
+    for key, item in value.items():
+        path = f'{at}.{key}' if at else str(key)
+        if key in part.says:
+            if not (isinstance(item, plain)
+                    or (isinstance(item, (list, tuple)) and all(isinstance(i, plain) for i in item))):
+                out.append(f'{path}: a word that is not a plain value')
+        elif key in part.holds:
+            rows = [item] if isinstance(item, dict) else item
+            if rows is None:
+                continue
+            if not isinstance(rows, (list, tuple)):
+                out.append(f'{path}: not rows')
+                continue
+            for row in rows:
+                out.extend(undeclared_in(part.holds[key], row, path))
+        elif key not in part.shows and key not in columns:
+            out.append(path)
+    return out
 
 
 # =============================================================================
