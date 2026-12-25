@@ -128,3 +128,36 @@ def test_an_admin_still_filters_orders_and_searches_on_every_leaf(world):
     assert _ids(wcapi_get(admin, {'model_name': 'order', 'q': 'quince'})) == {world['other'].pk}
     rows = wcapi_get(admin, {'model_name': 'order', 'ordering': '-terms,ida'}).json()['data']['results']
     assert [r['ida'] for r in rows] == ['SO-A1', 'SO-A2', 'SO-B1']
+
+
+# ── a name that is no field of the model (review change 5) ─────────────
+
+@pytest.mark.parametrize('ordering, named', [('nosuch', 'nosuch'), ('-nosuch', 'nosuch'),
+                                             ('ida,-nosuch', 'nosuch'), ('display_name', 'display_name')])
+def test_an_ordering_that_names_no_column_is_refused_by_name_not_dropped(world, ordering, named):
+    response = wcapi_get(_client(world['admin']), {'model_name': 'order', 'ordering': ordering})
+    assert response.status_code == 400, response.json()
+    assert response.json()['error'] == {'code': 'not_a_field',
+                                        'details': {'model_name': 'order', 'fields': [named]}}
+    assert named in response.json()['message']
+
+
+def test_a_search_field_that_is_no_text_column_is_refused_by_name_not_dropped(world):
+    for name in ('nosuch', 'totals'):
+        response = wcapi_get(_client(world['admin']), {'model_name': 'order', 'q': 'cod',
+                                                        'search_fields': f'terms,{name}'})
+        assert response.status_code == 400, response.json()
+        assert response.json()['error']['code'] == 'not_a_field'
+        assert response.json()['error']['details']['fields'] == [name]
+
+
+def test_a_search_that_cannot_be_run_does_not_answer_with_the_unsearched_list(world, monkeypatch):
+    def broken(*args, **kwargs):
+        raise ValueError('the database would not run it')
+    monkeypatch.setattr('common.search_utils.build_fragment_query', broken)
+
+    response = wcapi_get(_client(world['admin']), {'model_name': 'order', 'q': 'cod'})
+
+    assert response.status_code == 400, response.json()
+    assert response.json()['error']['code'] == 'search_failed'
+    assert 'results' not in (response.json().get('data') or {})

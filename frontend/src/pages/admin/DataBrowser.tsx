@@ -991,6 +991,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               onClearSelection={() => db.setSelectedRowIds(new Set())}
               onCellClick={handleCellClick}
               onSort={(field) => db.handleSort(field)}
+              canSort={db.canSort}
               onColumnDrop={db.handleColumnDrop}
               onResizeStart={db.handleResizeStart}
               onWidthClick={db.handleWidthClick}

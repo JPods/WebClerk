@@ -88,6 +88,9 @@ export interface DataGridProps {
   onSelectAll?: () => void;
   onClearSelection?: () => void;
   onSort?: (field: string, multiSort?: boolean) => void;
+  /** Given, a column it answers false for offers no sort: its header click does nothing and its
+   *  hint says why (the server orders by table columns only, and refuses the rest). */
+  canSort?: (field: string) => boolean;
   onColumnDrop?: (dragField: string, targetField: string) => void;
   onResizeStart?: (field: string, e: React.MouseEvent) => void;
   onWidthClick?: (field: string, anchor: HTMLElement) => void;
@@ -828,7 +831,7 @@ export default function DataGrid(props: DataGridProps) {
           if (e.shiftKey && props.onHeaderClick && fieldBehaviors[f]?.bulkEditable) {
             e.preventDefault();
             props.onHeaderClick(f);
-          } else {
+          } else if (!props.canSort || props.canSort(f)) {
             handleSort(f, e.ctrlKey || e.metaKey);
           }
         },
@@ -839,7 +842,8 @@ export default function DataGrid(props: DataGridProps) {
             setContextSubmenu(null);
           }
         },
-        title: fieldBehaviors[f]?.bulkEditable ? `${f} · Click to sort · Shift-click to bulk edit` : `${f} · Click to sort`,
+        title: [f, props.canSort && !props.canSort(f) ? 'Not sorted: filter it instead' : 'Click to sort',
+          ...(fieldBehaviors[f]?.bulkEditable ? ['Shift-click to bulk edit'] : [])].join(' · '),
       } as React.ThHTMLAttributes<HTMLTableCellElement>,
       content: (
         <>

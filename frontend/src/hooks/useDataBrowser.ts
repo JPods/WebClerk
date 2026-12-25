@@ -25,6 +25,7 @@ import {
   saveRecord,
   deleteRecord,
   getAllWorkbenchFieldsSettings,
+  refusedFrom,
 } from '@/api/wcapi';
 import { readEveryPage } from '@/api/everyRecord';
 import type { PjpvFieldMeta } from '@/api/wcapi';
@@ -279,6 +280,9 @@ export const numId = (v: unknown): number | null => {
 };
 
 export const errMsg = (e: unknown, fb: string): string => {
+  // The door's own sentence when it answered (a refused filter names the field), never the
+  // transport's "Request failed with status code 400".
+  if (isObj(e) && isObj(e['response'])) return refusedFrom(e, fb).message;
   if (e instanceof Error) return e.message;
   if (isObj(e) && typeof e['message'] === 'string') return e['message'] as string;
   return fb;
@@ -319,6 +323,22 @@ export async function getViewRows(params: Record<string, string>): Promise<any> 
   const json = await res.json();
   if (!res.ok) throw new Error(json?.message || json?.error?.details || `the view answered ${res.status}`);
   return json.data;
+}
+
+/** The columns a list can be sorted by, from the model's own fields: the server orders by a
+ *  column of the table (a link by either of its names) and refuses anything else by name, so a
+ *  JSON envelope, a leaf inside one and a calculated column offer no sort. */
+export function sortableColumns(fields: unknown): Set<string> {
+  const out = new Set<string>();
+  if (!Array.isArray(fields)) return out;
+  for (const f of fields) {
+    if (!isObj(f) || typeof f['name'] !== 'string' || f['calculated']) continue;
+    const type = String(f['type'] || '');
+    if (type === 'JSONField' || type === 'Calculated') continue;
+    out.add(f['name']);
+    if (type === 'ForeignKey' || type === 'OneToOneField') out.add(`${f['name']}_id`);
+  }
+  return out;
 }
 
 /** What is typed under the list's column headers, as the server takes it: one flat parameter per
@@ -430,6 +450,8 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   // Calculated fields (the model's config.calculated): the server works them out; the list shows
   // them italic and never edits them.
   const [calculatedFields, setCalculatedFields] = useState<Record<string, unknown>>({});
+  /** null: a view, whose own query sorts by any of its columns. */
+  const [sortable, setSortable] = useState<Set<string> | null>(null);
   const listBehaviors = useMemo(() => {
     const names = Object.keys(calculatedFields);
     if (!names.length) return fieldBehaviors;
@@ -664,6 +686,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         const viewConfig = viewConfigs[selectedModel];
         fields = (viewConfig.columns || []).map((c: any) => c.field || c);
         setAllFields(fields);
+        setSortable(null);
         dbLog('fetchRecords:view', { view: selectedModel, fieldCount: fields.length });
 
         const params: Record<string, string> = {
@@ -708,6 +731,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         if (Array.isArray(rf)) fields = rf.map(fieldName).filter((n): n is string => !!n);
         else if (isObj(rf)) fields = Object.keys(rf);
         setAllFields(fields);
+        setSortable(sortableColumns(rf));
         setCalculatedFields(Array.isArray(rf)
           ? Object.fromEntries(rf.filter((f: any) => f?.calculated).map((f: any) => [f.name, f.calculated]))
           : {});
@@ -1053,13 +1077,16 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   }, [selectedModel, workbenchSetting, allFields, persistSetting]);
 
   // Sort
+  const canSort = useCallback((field: string) => !sortable || sortable.has(field), [sortable]);
+
   const handleSort = useCallback((field: string) => {
+    if (!canSort(field)) return;
     setSort((p) => {
       if (p?.field === field) return p.direction === 'asc' ? { field, direction: 'desc' } : null;
       return { field, direction: 'asc' };
     });
     setPage(0);
-  }, []);
+  }, [canSort]);
 
   // Column drag reorder
   const handleColumnDrop = useCallback((dragField: string, target: string) => {
@@ -1333,7 +1360,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     // Search
     searchTerm, setSearchTerm,
     // Sort
-    sort, handleSort,
+    sort, handleSort, canSort,
     // Selection
     selectedId, setSelectedId, selectedRecord, setSelectedRecord, isDirty, setIsDirty,
     selectedRowIds, setSelectedRowIds, subsetMode, setSubsetMode,

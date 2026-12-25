@@ -130,6 +130,29 @@ class NotViewableError(ValueError):
             f"{model_key}; an admin sets which those are.")
 
 
+class NotAFieldError(ValueError):
+    """An ordering or a search field names nothing the list can be ordered by or searched in.
+
+    It was dropped and the list came back in its usual order, or searched in its usual fields:
+    the caller was told a sort or a search had happened that had not. Refused by name.
+    """
+
+    def __init__(self, model_key: str, names, use: str, can):
+        safe = UnknownFilterError.SAFE_NAME
+        self.keys = list(dict.fromkeys(n if safe.match(str(n)) else '<invalid>' for n in names))
+        self.model_key = model_key
+        near = [m for k in self.keys for m in difflib.get_close_matches(k, sorted(can), n=1, cutoff=0.6)]
+        hint = (f" Did you mean {' or '.join(repr(n) for n in dict.fromkeys(near))}?" if near
+                else f" It can be: {', '.join(sorted(can)[:8])}." if can else '')
+        super().__init__(f"{model_key}: cannot {use} {', '.join(repr(k) for k in self.keys)}: "
+                         f"a {model_key} list is not {'searched in' if use == 'search in' else 'ordered by'} "
+                         f"{'it' if len(self.keys) == 1 else 'them'}.{hint}")
+
+
+class SearchFailedError(ValueError):
+    """The keyword search could not be run. The unsearched list is not the answer to it."""
+
+
 class RefusedFilterError(ValueError):
     """A filter whose field exists but whose comparison or value the database cannot apply
     (amount=abc, customer__gte=x). Ignoring it answered with every record (2026-12-20)."""
@@ -810,7 +833,8 @@ class WCAPIGetView(APIView):
             raise NotViewableError(model_key, hidden, use)
 
 
-    def _validate_search_fields(self, ModelCls, raw_fields: Any) -> List[str]:
+    def _validate_search_fields(self, model_key: str, ModelCls, raw_fields: Any) -> List[str]:
+        """The text fields a caller asked the search to look in; a name that is not one is refused."""
         if raw_fields is None:
             return []
 
@@ -822,22 +846,16 @@ class WCAPIGetView(APIView):
             return []
 
         allowed_types = {"CharField", "TextField", "EmailField", "URLField", "SlugField"}
-        valid: List[str] = []
+        searchable = {f.name for f in ModelCls._meta.concrete_fields
+                      if f.get_internal_type() in allowed_types}
+        unknown = [name for name in requested if name not in searchable]
+        if unknown:
+            raise NotAFieldError(model_key, unknown, 'search in', searchable)
+        return list(dict.fromkeys(requested))
 
-        for name in requested:
-            try:
-                field_obj = ModelCls._meta.get_field(name)
-                internal = field_obj.get_internal_type() if hasattr(field_obj, "get_internal_type") else ""
-                if internal in allowed_types and name not in valid:
-                    valid.append(name)
-            except Exception:
-                continue
-
-        return valid
-
-    def _parse_search_fields(self, request, ModelCls) -> List[str]:
+    def _parse_search_fields(self, request, model_key: str, ModelCls) -> List[str]:
         raw = request.query_params.get("search_fields")
-        return self._validate_search_fields(ModelCls, raw)
+        return self._validate_search_fields(model_key, ModelCls, raw)
 
     def _resolve_saved_search(self, request, model_key: str) -> Optional[Dict[str, Any]]:
         """A stored search is a Report record with purpose 'search-stored'.
@@ -950,9 +968,6 @@ class WCAPIGetView(APIView):
                         fallback_fields.append(f.name)
             search_fields = fallback_fields[:10]
 
-        if not search_fields:
-            return qs
-
         if not search_fields_override:      # the caller's own were judged, and refused by name
             search_fields = [f for f in search_fields
                              if self._may_choose_by(model_key, ModelCls, f, criteria)]
@@ -965,8 +980,12 @@ class WCAPIGetView(APIView):
                 qs, search_query, search_fields, ModelCls,
                 include_refs_keywords=keywords,
             )
-        except Exception:
-            return qs
+        except Exception as exc:
+            # The unsearched list was the answer here: every row, as if each held the word.
+            logger.exception("[wcapi] keyword search failed on %s", model_key)
+            raise SearchFailedError(
+                f"{model_key}: the search could not be run as typed. Try plainer words, or "
+                f"filter on a column.") from exc
 
     def _apply_filters(self, qs, filters: Dict[str, Any], model_key: str) -> Any:
         """The queryset with every filter applied: equality and lookups, `__ne`, and `exclude__`.
@@ -1035,8 +1054,8 @@ class WCAPIGetView(APIView):
         except (ValueError, TypeError):
             return 500, 0
 
-    def _validate_ordering(self, ordering: str, ModelCls) -> Optional[list]:
-        """The fields of a comma-separated ordering the model has; unknown ones are dropped."""
+    def _validate_ordering(self, ordering: str, model_key: str, ModelCls) -> Optional[list]:
+        """The fields of a comma-separated ordering; one the model has no column for is refused."""
         ordering_map = {
             'created_at': 'dt_created',
             'updated_at': 'dt_modified',
@@ -1044,9 +1063,16 @@ class WCAPIGetView(APIView):
         fields = []
         for f in ordering.split(','):
             f = f.strip()
+            if not f:
+                continue
             sign = '-' if f.startswith('-') else ''
             fields.append(sign + ordering_map.get(f.lstrip('-'), f.lstrip('-')))
-        return list_order.valid(fields, ModelCls) or None
+        known = list_order.valid(fields, ModelCls)
+        unknown = [f.lstrip('-') for f in fields if f not in known]
+        if unknown:
+            columns = {n for c in ModelCls._meta.concrete_fields for n in (c.name, c.attname)}
+            raise NotAFieldError(model_key, unknown, 'order by', columns)
+        return known or None
 
     def _parse_ordering(self, request, model_key: str, ModelCls) -> Optional[list]:
         """
@@ -1060,7 +1086,7 @@ class WCAPIGetView(APIView):
         if not ordering:
             return None
 
-        return self._validate_ordering(ordering, ModelCls)
+        return self._validate_ordering(ordering, model_key, ModelCls)
 
     def _handle(
         self,
@@ -1252,15 +1278,15 @@ class WCAPIGetView(APIView):
                 self._viewable_or_refuse(model_key, ModelCls, [str(period.get("field") or "").strip()],
                                          criteria, 'filter on')
 
-            request_search_fields = self._parse_search_fields(request, ModelCls)
-            saved_search_fields = self._validate_search_fields(ModelCls, saved_data.get("search_fields"))
+            request_search_fields = self._parse_search_fields(request, model_key, ModelCls)
+            saved_search_fields = self._validate_search_fields(model_key, ModelCls, saved_data.get("search_fields"))
             effective_search_fields = request_search_fields or saved_search_fields
             self._viewable_or_refuse(model_key, ModelCls, effective_search_fields, criteria, 'search in')
 
             # What was asked, else config.orderby, else sequence, else newest (services/list_order).
             ordering = self._parse_ordering(request, model_key, ModelCls)
             if not ordering and isinstance(saved_data.get("ordering"), str):
-                ordering = self._validate_ordering(saved_data.get("ordering"), ModelCls)
+                ordering = self._validate_ordering(saved_data.get("ordering"), model_key, ModelCls)
             self._viewable_or_refuse(model_key, ModelCls, ordering or [], criteria, 'order by')
 
             # The saved search's own parameters (its keyword and request filters) are not fields.
@@ -1277,6 +1303,14 @@ class WCAPIGetView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 message=str(e),
                 error={"code": "field_not_viewable",
+                       "details": {"model_name": model_key, "fields": e.keys}},
+            )
+        except NotAFieldError as e:
+            return api_response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
+                error={"code": "not_a_field",
                        "details": {"model_name": model_key, "fields": e.keys}},
             )
         except UnknownFilterError as e:
@@ -1298,14 +1332,22 @@ class WCAPIGetView(APIView):
 
         # Search first (before filters for better performance with indexes)
         if search_query:
-            qs = self._apply_search(
-                qs,
-                search_query,
-                model_key,
-                ModelCls,
-                criteria,
-                search_fields_override=effective_search_fields,
-            )
+            try:
+                qs = self._apply_search(
+                    qs,
+                    search_query,
+                    model_key,
+                    ModelCls,
+                    criteria,
+                    search_fields_override=effective_search_fields,
+                )
+            except SearchFailedError as e:
+                return api_response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    message=str(e),
+                    error={"code": "search_failed", "details": {"model_name": model_key}},
+                )
 
         explicit_filter_keys = set(filters.keys())
         for key, value in saved_filters.items():
