@@ -106,7 +106,7 @@ const ParadePrint: React.FC = () => {
           : preview.error
             ? <div className="flex items-center justify-center h-full text-red-600 text-center">
                 <div><p className="text-lg mb-2">Preview failed</p><p className="text-sm">{preview.error}</p></div></div>
-            : <iframe srcDoc={preview.html} className="w-full h-full border-0" title={`Preview: ${stop.name}`} />
+            : <iframe sandbox="allow-same-origin allow-modals" srcDoc={preview.html} className="w-full h-full border-0" title={`Preview: ${stop.name}`} />
       )}
     />
   );

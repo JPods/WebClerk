@@ -101,20 +101,19 @@ class Command(BaseCommand):
     # ── the generated files ──────────────────────────────────────────────
 
     def _invoice_pdf(self, invoice) -> Tuple[str, bytes, str]:
-        import weasyprint
         from apps.core.services import render_report as rr
         html = rr._template_invoice(rr._load_single_record('invoice', invoice.pk), rr._get_company_info())
-        return f'invoice-{invoice.ida or invoice.pk}.pdf', weasyprint.HTML(string=html).write_pdf(), 'application/pdf'
+        return f'invoice-{invoice.ida or invoice.pk}.pdf', rr.pdf_document(html).write_pdf(), 'application/pdf'
 
     def _agreement_pdf(self, customer) -> Tuple[str, bytes, str]:
-        import weasyprint
         from html import escape
+        from apps.core.services.render_report import pdf_document
         name = escape(customer.company or f'Customer {customer.pk}')
         html = (f'<html><body style="font-family:sans-serif;margin:1in">'
                 f'<h1>Service agreement (demo)</h1><p><strong>This is a demo document</strong>, generated '
                 f'for the demonstration data set. It is not an agreement and binds no one.</p>'
                 f'<p>Customer: {name}</p><p>Signed: <em>(demo signature)</em></p></body></html>')
-        return f'agreement-{customer.pk}.pdf', weasyprint.HTML(string=html).write_pdf(), 'application/pdf'
+        return f'agreement-{customer.pk}.pdf', pdf_document(html).write_pdf(), 'application/pdf'
 
     def _photo_png(self, action) -> Tuple[str, bytes, str]:
         from PIL import Image, ImageDraw
