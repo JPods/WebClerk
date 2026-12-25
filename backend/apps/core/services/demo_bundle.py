@@ -62,8 +62,8 @@ def demo_tables_children_first() -> list[str]:
 # Columns that point at a contact; references to excluded (privileged) contacts become 0/None.
 CONTACT_REF_COLUMNS = {"contact_id", "user_id", "created_by_id", "owner_id"}
 
-# Portal roles whose demo logins keep their (publicly documented) demo password.
-PORTAL_DEMO_ROLES = {"user_customer", "user_vendor", "user_manufacturer", "user_rep"}
+# What a bundle carries where a contact's password was: Django reads it as "no password".
+NO_PASSWORD = "!"
 
 
 def privileged_contact_ids():
@@ -164,10 +164,10 @@ def strip_contact_history(config: dict | None, metadata: dict | None, prefs: dic
 
 
 def sanitize_contact(row: dict) -> dict:
-    """Strip authority, credentials and identity history; keep demo portal logins usable."""
-    roles = set(((row.get("refs") or {}).get("roles")) or [])
-    if not (roles & PORTAL_DEMO_ROLES):
-        row["password"] = "!"
+    """Strip authority, credentials and identity history. No contact ships with a password: a bundle is
+    public, so one login's hash in it is that login on every installation that loads it (D3-06). A
+    person is given one by add_administrator's link or an invitation."""
+    row["password"] = NO_PASSWORD
     row["is_superuser"] = False
     row["is_staff"] = False
     row["last_login"] = None
