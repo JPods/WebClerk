@@ -170,6 +170,21 @@ def _extract_field_value(obj, field_spec: str) -> str:
     return val
 
 
+def _superusers_stay(Model, ids) -> Optional[dict]:
+    """The error to answer with when any of these records is a superuser's contact, else None.
+
+    Dedup deletes by id with nobody acting, and a superuser's contact is deleted by a superuser
+    only, the last one by nobody (the delete door's rule: orgs.behaviours.ContactBehaviour)."""
+    from django.contrib.auth import get_user_model
+    if Model is not get_user_model():
+        return None
+    held = list(Model.objects.filter(pk__in=ids, is_superuser=True).values_list('pk', flat=True))
+    if not held:
+        return None
+    return {'error': f"Contact {', '.join(f'#{pk}' for pk in held)} is a superuser. Dedup does not "
+                     f"remove a superuser's contact: a superuser deletes or merges it by hand."}
+
+
 class DedupService:
     """Alice's duplicate detection and extraction service."""
 
@@ -321,6 +336,9 @@ class DedupService:
         duplicates = list(Model.objects.filter(pk__in=duplicate_ids))
         if not duplicates:
             return {'error': 'No duplicate records found'}
+        kept = _superusers_stay(Model, duplicate_ids)
+        if kept:
+            return kept
 
         # Serialize all records
         retained_data = _serialize_record(retained)
@@ -491,6 +509,9 @@ class DedupService:
         if isinstance(bundle, dict):
             return bundle  # error
 
+        kept = _superusers_stay(Model, [duplicate_id])
+        if kept:
+            return kept
         # Hard delete from DB (may already be deleted from extract)
         Model.objects.filter(pk=duplicate_id).delete()
 

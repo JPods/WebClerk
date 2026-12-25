@@ -138,11 +138,19 @@ class ContactBehaviour(ModelBehaviour):
 
 
     def before_delete(self, ctx: HookContext) -> None:
+        """The last superuser is deleted by nobody, and a superuser's contact by a superuser only
+        (review of fix/w9, changes 3 and 5). Every delete of a contact comes through the delete
+        door and so through here: the REST delete, the admin, and a merge's losers."""
+        from apps.core.services.access import own_role
         from apps.core.services.door import Refused
         from apps.core.views.save_view import last_superuser_denial
         why = last_superuser_denial(ctx.obj)
         if why:
             raise Refused(409, 'last_superuser', why)
+        if ctx.actor.is_guarded and ctx.obj.is_superuser and own_role(ctx.actor.user) != 'superuser':
+            raise Refused(403, 'superuser_only',
+                          "Only a superuser deletes a superuser's contact. Ask one, or have one "
+                          "untick is_superuser on it first.")
 
 
 def register_orgs() -> None:
