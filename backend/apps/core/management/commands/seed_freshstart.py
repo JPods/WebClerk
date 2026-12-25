@@ -13,18 +13,20 @@ entering their own contacts, items, and transactions.
 
 Prerequisites: migrations must be applied first (manage.py migrate).
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.core.management import call_command
 
 
 SEED_SEQUENCE = [
-    # Foundation — model definitions first (replaces field_access + schema_map)
+    # Terms first: the model definitions list them, and on an empty database that step failed.
+    ('seed_terms',              {}),
+
+    # Foundation — model definitions (replaces field_access + schema_map)
     ('seed_model_definitions',  {'yes': True}),   # --force here is the person's yes
     ('seed_company_settings',   {}),
 
-    # Data — GL and terms
+    # Data — GL
     ('install_chart',           {}),
-    ('seed_terms',              {}),
 
     # UI — reports, DataBrowser, search, layouts
     ('seed_reports',            {}),
@@ -79,15 +81,21 @@ class Command(BaseCommand):
 
         for cmd_name, kwargs in SEED_SEQUENCE:
             self.stdout.write(f'\n  Running {cmd_name}...')
+            cmd_kwargs = dict(kwargs)
+            if force and 'force' in _options(cmd_name):
+                cmd_kwargs['force'] = True
             try:
-                cmd_kwargs = dict(kwargs)
-                if force:
-                    cmd_kwargs['force'] = True
                 call_command(cmd_name, **cmd_kwargs, stdout=self.stdout)
-            except TypeError:
-                # Command doesn't accept --force
-                call_command(cmd_name, **kwargs, stdout=self.stdout)
             except Exception as e:
-                self.stdout.write(self.style.ERROR(f'  {cmd_name} failed: {e}'))
+                # Fail fast: a step that failed leaves a database that only looks seeded, and the
+                # installer went on to say "installed" (the command exited 0; w4 report, 2026-12-25).
+                raise CommandError(f'seed_freshstart stopped: {cmd_name} failed: {e}') from e
 
         self.stdout.write(self.style.SUCCESS('\nseed_freshstart complete'))
+
+
+def _options(cmd_name: str) -> set:
+    """The option names a command takes."""
+    from django.core.management import get_commands, load_command_class
+    command = load_command_class(get_commands()[cmd_name], cmd_name)
+    return {action.dest for action in command.create_parser('manage.py', cmd_name)._actions}
