@@ -104,6 +104,68 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
     return out
 
 
+# =============================================================================
+# Read criteria: what a caller may filter, search and order on
+# =============================================================================
+
+#: Comparisons a role's scope ends a key with (customer_id__in, refs__links__customer__contains).
+_SCOPE_LOOKUPS = frozenset({'in', 'contains', 'exact', 'iexact', 'icontains', 'isnull',
+                            'gt', 'gte', 'lt', 'lte', 'has_key'})
+
+
+def _scope_paths(scope) -> set:
+    """The dotted paths a role's row scope names: {'customer_id', 'refs.links.customer'}."""
+    out: set = set()
+    if isinstance(scope, list):
+        for part in scope:
+            out |= _scope_paths(part)
+    elif isinstance(scope, dict):
+        for key, value in scope.items():
+            if key in ('OR', 'AND', '$or'):
+                out |= _scope_paths(value)
+                continue
+            parts = str(key).split('__')
+            if len(parts) > 1 and parts[-1] in _SCOPE_LOOKUPS:
+                parts = parts[:-1]
+            out.add('.'.join(parts))
+    return out
+
+
+def criteria_paths(actor, model_name: str) -> Optional[frozenset]:
+    """The paths this actor may name in a filter, a search field or an ordering.
+
+    A row that comes back, or its place in the list, says something about the value it was
+    chosen by, so a caller chooses rows only by what the caller may read (S2-003): the leaves of
+    the role's view list, and the fields the role's own row scope is written on (the door already
+    chooses the caller's rows by those). None: nothing is held back, which is our own code and a
+    role on an open-read model, as in filter_response_data.
+    """
+    from apps.core.services import access
+    from apps.core.services.door import as_actor
+    from apps.core.services.role_filter import get_user_filter_config
+    actor = as_actor(actor)
+    if not actor.is_guarded:
+        return None
+    if actor.kind == 'public':
+        return frozenset(access.public_fields(model_name))
+    if access.is_open_read(model_name):
+        return None if actor.role else frozenset()
+    block = get_user_filter_config(actor, model_name) or {}
+    paths = set(get_allowed_fields(actor, model_name, mode="view")) | _scope_paths(block.get('scope'))
+    if access.model_key(model_name) == 'contact' and actor.user_id:
+        paths.add('id')            # a person always reaches their own contact, by its id (visible_queryset)
+    return frozenset(paths)
+
+
+def in_criteria(path: str, allowed: Optional[frozenset]) -> bool:
+    """May a dotted path be named: it is a listed path, or lies under one that is served whole
+    (refs.links is listed as one path, with no leaves beneath)."""
+    if allowed is None:
+        return True
+    parts = path.split('.')
+    return any('.'.join(parts[:i]) in allowed for i in range(1, len(parts) + 1))
+
+
 def _computed_from(model_name: str) -> dict:
     from apps.core.services import access
     from apps.core.utils import registry
