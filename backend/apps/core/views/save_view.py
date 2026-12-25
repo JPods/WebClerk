@@ -302,6 +302,8 @@ def _contact_account_denial(user, obj, data, is_update):
                 return key, f'A role is one of: {", ".join(LOGIN_ROLES)}. A superuser is not made from a contact record.'
             if is_self:
                 return key, 'Nobody changes their own role. Another admin does that.'
+        if isinstance(data[key], str):
+            data[key] = role        # stored as the door reads it: "ADMIN " stored as typed locked the login out
     if is_update and 'email' in roots and (
             roots['email'] != 'email' or data['email'] != getattr(obj, 'email', None)):
         why = login_address_denial(user, obj)

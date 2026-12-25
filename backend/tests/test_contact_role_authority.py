@@ -141,3 +141,13 @@ def test_an_admin_does_not_take_over_a_superusers_login():
         assert refused.status_code == 403, (body, refused.content)
     boss.refresh_from_db()
     assert boss.email == was and boss.role == 'admin' and boss.is_active and not invitation.has_login(boss)
+
+
+def test_a_role_is_stored_as_the_door_reads_it():
+    """Review of fix/w9, item 9: "ADMIN " read as admin and was stored as typed, and every later
+    request from that login answered 401 "Invalid role in token"."""
+    admin, other, pat = _person('admin'), _person('admin'), _person('sales')
+    assert _as(admin).put(f'/wcapi/contact/{admin.pk}/', {'role': 'ADMIN ', 'title': 'Owner'}, format='json').status_code == 200
+    assert _as(other).put(f'/wcapi/contact/{pat.pk}/', {'role': ' Warehouse'}, format='json').status_code == 200
+    admin.refresh_from_db(), pat.refresh_from_db()
+    assert admin.role == 'admin' and pat.role == 'warehouse'
