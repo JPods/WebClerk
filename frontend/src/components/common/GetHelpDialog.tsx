@@ -239,6 +239,7 @@ export default function GetHelpDialog({ open, onClose, trainingMode }: GetHelpDi
       const obsRes = await getRecords('alice_observation', {
         target_model: parsed.wcModel || '',
         resolved: false,
+        exclude__category: 'correction',    // proposed corrections have their own list (Q640)
         limit: 5,
       }) as any;
       const obs = obsRes?.results || [];

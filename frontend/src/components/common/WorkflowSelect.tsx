@@ -31,6 +31,8 @@ interface ActionDef {
   when?: (record: any) => boolean;
   /** A dialog gathers the command's body first. */
   dialog?: 'serial_issue' | 'production_note' | 'invoice_time';
+  /** What the toast says the command did, from its result; `<label> completed` when absent. */
+  done?: (result: any) => string;
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
   on?: (record: any) => { model: string; id: number } | null;
 }
@@ -56,7 +58,21 @@ const delinkFrom = (role: string): ActionDef => ({
   params: () => ({ model: role }),
 });
 
-const ACTION_CONFIGS: Record<string, ActionDef[]> = {
+/** A correction the nightly cleanup proposed and nobody has decided (Bill, 2026-12-25, Q640). */
+const isOpenCorrection = (r: any): boolean => r?.category === 'correction' && r?.status === 'proposed';
+
+export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
+  // alice_observation~confirm / ~refuse: the only way a proposed correction is decided, one row at a time.
+  alice_observation: [
+    { key: 'confirm_correction', label: 'Confirm', command: 'confirm', reload: true, when: isOpenCorrection,
+      confirm: 'Save the proposed value to the record? It is saved as you, as if you had typed it there.',
+      done: (result) => (result?.status === 'stale' ? 'Not confirmed' : 'Confirmed'),
+      params: () => ({}) },
+    { key: 'refuse_correction', label: 'Refuse', command: 'refuse', reload: true, when: isOpenCorrection,
+      confirm: 'Refuse this correction? Nothing is written, and this change is not proposed again.',
+      done: () => 'Refused',
+      params: () => ({}) },
+  ],
   contact: ['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom),
   order: [
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
@@ -204,7 +220,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
         : await callManage(action.key, params);
       // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
       const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
-      dispatch(showToast({ message: [`${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));
+      dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));
       if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
         setCompleteReport(result.report as CompleteReport);
       }

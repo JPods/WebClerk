@@ -214,8 +214,10 @@ export type SortSpec = { field: string; direction: 'asc' | 'desc' } | null;
  * Old format has layout.list as a flat array:
  *   { list: [...], detail: [...], views: [...] }
  *
+ * `named` is a list layout asked for by name (the URL's ?layout=): it is shown when the definition has it,
+ * and the definition's own active layout otherwise.
  */
-function namedLayoutToWorkbench(layout: any): WorkbenchFieldsSetting | null {
+export function namedLayoutToWorkbench(layout: any, named?: string | null): WorkbenchFieldsSetting | null {
   if (!layout || typeof layout !== 'object') return null;
 
   // Flat format — layout.list is an array (or missing)
@@ -225,8 +227,8 @@ function namedLayoutToWorkbench(layout: any): WorkbenchFieldsSetting | null {
 
   // Named format — layout.list is a dict of named layouts
   const active = layout.active || { list: 'default' };
-  const activeName = active.list || 'default';
   const namedList: Record<string, any> = layout.list || {};
+  const activeName = named && namedList[named] ? named : active.list || 'default';
   const namedDetail: Record<string, any> = layout.detail || {};
 
   // Resolve active list layout
@@ -372,6 +374,12 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     urlFiltersRef.current = filters;
   }
 
+  // A list layout named in the URL (?layout=cleanup), read at mount for the model the URL names. It is
+  // shown and never saved: persistSetting writes the model's default list for everyone, and a link
+  // must not rewrite that (shownUrlLayout holds the model while the named layout is on screen).
+  const urlLayoutRef = useRef<{ model: string; name: string } | null | undefined>(undefined);
+  const shownUrlLayout = useRef<string | null>(null);
+
   // The field From/To filters for this model (its definition's config.period_field).
   const [periodField, setPeriodField] = useState('dt_created');
 
@@ -486,6 +494,10 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const rawPathname = window.location.pathname.split('/').filter(Boolean)[0] || '';
   const pathnameModel = ROUTE_PATHS.has(rawPathname) ? '' : rawPathname;
   const modelParam = routeParams.model || searchParams.get('model') || pathnameModel || defaultModel || '';
+  if (urlLayoutRef.current === undefined) {
+    const name = new URLSearchParams(window.location.search).get('layout');
+    urlLayoutRef.current = name ? { model: modelParam, name } : null;
+  }
 
   const modelLabel = useMemo(() => {
     if (!selectedModel) return 'Select model';
@@ -760,8 +772,11 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         setModelFormatting(formattingOf(modelRec?.config, company));
         wsId = modelRec?.id ?? null;
         const layout = modelRec?.config?.layout;
+        const asked = urlLayoutRef.current?.model === selectedModel ? urlLayoutRef.current.name : null;
+        const named = asked && layout?.list && !Array.isArray(layout.list) && layout.list[asked] ? asked : null;
+        shownUrlLayout.current = named ? selectedModel : null;
         if (layout) {
-          const converted = namedLayoutToWorkbench(layout);
+          const converted = namedLayoutToWorkbench(layout, named);
           if (converted && (converted.list?.length || converted.detail?.length)) {
             ws = converted;
           }
@@ -961,6 +976,11 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const updateField = useCallback((f: string, v: unknown) => { setSelectedRecord((p) => p ? { ...p, [f]: v } : p); setIsDirty(true); }, []);
 
   const persistSetting = useCallback(async (model: string, next: WorkbenchFieldsSetting) => {
+    if (shownUrlLayout.current === model) {
+      // The list on screen is the one the URL named: a column moved here is not the model's default.
+      console.log('[DB] persistSetting skipped:', model, 'shows the layout named in the URL:', urlLayoutRef.current?.name);
+      return;
+    }
     const settingId = workbenchSettingIdMap.current[model];
     const listPreview = (next.list || []).slice(0, 4).map(f => typeof f === 'string' ? f : f.field);
     console.log('[DB] persistSetting', model, 'settingId:', settingId, 'list:', listPreview, 'views:', (next.views || []).map(v => v.name));

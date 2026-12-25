@@ -50,6 +50,22 @@ export function valueAt(record: unknown, field: string): unknown {
   }, record);
 }
 
+/** A column whose cell opens another record: its behavior names the row's fields that hold that
+ *  record's model and id ({type: 'record_link', model_field, id_field}). Any layout may use one. */
+export interface RecordLink { type?: string; model_field?: string; id_field?: string }
+
+/** Where a record_link cell leads: the record alone in its model's list, opened (`id` selects it).
+ *  null when the behavior is not a record_link or the row names no record: the cell is then plain text. */
+export function recordLinkHref(record: unknown, link: RecordLink | null | undefined, base = '/'): string | null {
+  if (link?.type !== 'record_link' || !link.model_field || !link.id_field) return null;
+  const model = valueAt(record, link.model_field);
+  const raw = valueAt(record, link.id_field);
+  const id = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  // A model key is lowercase letters, digits and underscores: nothing else is put in a path.
+  if (typeof model !== 'string' || !/^[a-z][a-z0-9_]*$/.test(model) || !Number.isInteger(id) || id <= 0) return null;
+  return `${base.endsWith('/') ? base : `${base}/`}db/${model}?id__in=${id}&id=${id}`;
+}
+
 /** A record reference, a list of them, or a language map, said in words; null when it is none. */
 export function readable(val: unknown): string | null {
   if (Array.isArray(val)) {
