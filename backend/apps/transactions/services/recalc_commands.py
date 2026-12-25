@@ -134,7 +134,9 @@ def register() -> None:
         register_command(model_key, 'recalc', line_recalc, says=('message',),
                          holds={'line': Holds(model_key, shows={'line_id': 'id'}),
                                 'totals': Holds(document, says=('lines_recalculated',), shows=RECALC_SHOWS)})
+    from apps.transactions.services.reprice import repriced_shows
     for model_key in PRICED_LINES:
-        register_command(model_key, 'reprice', line_reprice)
+        register_command(model_key, 'reprice', line_reprice, says=('repriced', 'note', 'resolved_by'),
+                         shows=repriced_shows(), posts=(model_key[:-len('_line')], 'action'))
     for model_key in CLOSES:
         register_command(model_key, 'close', close)
