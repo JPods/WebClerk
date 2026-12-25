@@ -84,3 +84,29 @@ def test_a_staff_role_walks_the_setting_parade():
     body = sales.get('/wcapi/_setting_parade_manifest/').json()
     assert body.get('data', body)['total_settings'] == 0
     assert sales.get('/wcapi/_setting_parade_preview/', {'setting_id': first['id']}).status_code == 404
+
+
+# ── The wcapi/_<action>/ catch-all (D1-06) ───────────────────────────────────
+
+def test_the_dispatcher_refuses_a_stranger_for_an_action_not_named_public(monkeypatch):
+    """It was AllowAny by class: the next action added would have been open to strangers."""
+    from apps.core.views.system_dispatch import SystemDispatchView
+    from rest_framework.response import Response
+    monkeypatch.setitem(SystemDispatchView.ACTIONS, 'w1_probe', '_handle_w1_probe')
+    monkeypatch.setattr(SystemDispatchView, '_handle_w1_probe',
+                        lambda self, request: Response({'reached': True}), raising=False)
+    assert APIClient().get('/wcapi/_w1_probe/').status_code in (401, 403)
+    assert _client('customer').get('/wcapi/_w1_probe/').status_code == 200
+
+
+def test_the_dispatcher_does_not_list_its_actions_to_a_stranger():
+    response = APIClient().get('/wcapi/_no_such_action/')
+    assert response.status_code in (401, 403)
+    assert 'pjpv' not in response.content.decode()
+
+
+def test_the_public_actions_are_the_two_named():
+    from apps.core.views.system_dispatch import SystemDispatchView
+    assert SystemDispatchView.PUBLIC_ACTIONS == {'pjpv_fields', 'pjpv_envelopes'}
+    assert SystemDispatchView.PUBLIC_ACTIONS <= set(SystemDispatchView.ACTIONS)
+    assert APIClient().get('/wcapi/_pjpv_fields/', {'envelope': 'totals'}).status_code == 200
