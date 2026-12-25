@@ -41,11 +41,15 @@ def test_a_stock_figure_typed_on_an_item_is_refused(actor, payload, named):
     item, _ = _stocked()
     before = Item.objects.values('quantity', 'cost').get(pk=item.pk)
     pendings = Pending.objects.count()
-    with pytest.raises(Refused) as refused:
+    if actor.role == 'agent' and named.startswith('cost.'):
+        # An agent's lists name no cost (Q628): the figure is not read from the payload at all.
         _save(actor, item, 'item', **payload)
-    assert refused.value.code == 'stock_changes_with_movements'
-    assert refused.value.details['fields'] == [named]
-    assert 'count workorder' in refused.value.message
+    else:
+        with pytest.raises(Refused) as refused:
+            _save(actor, item, 'item', **payload)
+        assert refused.value.code == 'stock_changes_with_movements'
+        assert refused.value.details['fields'] == [named]
+        assert 'count workorder' in refused.value.message
     assert Item.objects.values('quantity', 'cost').get(pk=item.pk) == before
     assert Pending.objects.count() == pendings
 
@@ -64,7 +68,8 @@ def test_what_a_person_does_set_on_an_item_still_saves(actor):
     _save(actor, item, 'item', quantity=echoed, cost={**item.cost, 'standard': 4.25})
     item.refresh_from_db()
     assert (item.quantity['min'], item.quantity['max'], item.quantity['on_hand']) == (5, 50, 15)
-    assert item.cost['standard'] == 4.25
+    # The standard cost is set by someone who views cost; an agent's lists name none (Q628).
+    assert item.cost.get('standard') == (None if actor.role == 'agent' else 4.25)
 
 
 def _applied():
