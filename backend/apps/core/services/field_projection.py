@@ -141,12 +141,12 @@ def command_answer(actor, model_name: str, verb: str, result):
 
     Our own code is not a caller.
     """
-    from apps.core.services.door import as_actor, resolve_model
+    from apps.core.services.door import as_actor
     from apps.core.services.verbs import COMMANDS
     actor = as_actor(actor)
     if not isinstance(result, dict) or not actor.is_guarded:
         return result
-    return _answer_part(actor, COMMANDS[(resolve_model(model_name)[1], verb)]['answer'], result)
+    return _answer_part(actor, COMMANDS[(model_name, verb)]['answer'], result)
 
 
 def _columns(model_key: str) -> set:
@@ -156,9 +156,8 @@ def _columns(model_key: str) -> set:
 
 def _answer_part(actor, part, value: dict) -> dict:
     """One row of a command's answer, of ``part.model``, as this caller is shown it."""
-    from apps.core.services.door import resolve_model
     from apps.core.services.record_serialize import NEVER_SERVED
-    model_key = resolve_model(part.model)[1]
+    model_key = part.model
     columns = _columns(model_key)
     declared = set(part.says) | set(part.shows) | set(part.holds)
     held = {k: v for k, v in value.items()
@@ -191,13 +190,19 @@ def _answer_rows(actor, part, value):
         return rows[0] if rows else None
     if not isinstance(value, list):
         return None
+    from apps.core.services.record_serialize import visible_queryset
     rows = [row for row in value if isinstance(row, dict)]
-    if part.by:
-        from apps.core.services.record_serialize import visible_queryset
-        ids = {row.get(part.by) for row in rows} - {None}
-        seen = set(visible_queryset(part.model, actor=actor)[1].filter(pk__in=ids)
+
+    def seen(model_key: str, key: str) -> set:
+        ids = {row.get(key) for row in rows} - {None}
+        return set(visible_queryset(model_key, actor=actor)[1].filter(pk__in=ids)
                    .values_list('pk', flat=True)) if ids else set()
-        rows = [row for row in rows if row.get(part.by) in seen]
+    if part.by:
+        mine = seen(part.model, part.by)
+        rows = [row for row in rows if row.get(part.by) in mine]
+    for key, model_key in part.names.items():
+        theirs = seen(model_key, key)
+        rows = [row for row in rows if row.get(key) is None or row.get(key) in theirs]
     return [_answer_part(actor, part, row) for row in rows]
 
 

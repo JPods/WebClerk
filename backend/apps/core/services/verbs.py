@@ -184,6 +184,9 @@ class Holds:
                values, or a list of them. Never a figure of a record.
     ``shows``  key -> the leaf of ``model`` it is, or is worked out from. It leaves only to a
                caller whose view list names that leaf (a line's below-floor flag is its margin).
+    ``names``  key -> model: the key holds the id of a record of another model, which the row is
+               about (the order an hour is meant for). A row that names a record the caller could
+               not read is left out.
     ``holds``  key -> Holds: what the part nests of another model.
     ``needed`` a caller whose role views nothing of ``model`` is refused the command: reading it
                is what the command is for (a journal preview is its GL entries).
@@ -192,6 +195,7 @@ class Holds:
     by: str = ''
     says: Tuple[str, ...] = ()
     shows: Mapping[str, str] = field(default_factory=dict)
+    names: Mapping[str, str] = field(default_factory=dict)
     holds: Mapping[str, 'Holds'] = field(default_factory=dict)
     needed: bool = False
 
