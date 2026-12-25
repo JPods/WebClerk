@@ -69,10 +69,13 @@ def send_to_bus(from_agent, to_agent, subject, body="", priority=0,
 
 
 def check_inbox(agent_name="alice", unread_only=True):
-    """Check an agent's inbox on the message bus.
+    """Check an agent's inbox on the message bus: this installation's messages only, by the mark
+    send_to_bus puts on them (the rule Alice's own reader keeps, ai_assistant/services/inbox.py).
+    Others share the bus. Reads; marks and changes nothing (Bill, 2026-12-25, Q629).
 
     Returns dict with messages list on success, or error info on failure.
     """
+    from common import this_database
     from apps.sync.services.connections import ConnectionUnavailable
     try:
         conn = _connect()
@@ -80,8 +83,8 @@ def check_inbox(agent_name="alice", unread_only=True):
         return {"success": False, "error": f"agent bus not connected: {e}"}
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            where = "WHERE (to_agent = %s OR to_agent = 'all')"
-            params = [agent_name]
+            where = "WHERE (to_agent = %s OR to_agent = 'all') AND context->>'database' = %s"
+            params = [agent_name, this_database.identity()]
             if unread_only:
                 where += " AND NOT read"
             where += " ORDER BY dt_created DESC LIMIT 50"

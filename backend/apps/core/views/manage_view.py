@@ -858,8 +858,8 @@ _ACTION_DISPATCH = {
     # ── Totals Recalculation ──
     "recalculate_totals": lambda p: _door_command(p, 'recalc', p['model_name'], p['transaction_id'], {}),
     "recalculate_line": lambda p: _door_command(p, 'recalc', p['model_name'], p['line_id'], {}),
-    # ── Agent Message Bus ──
-    "send_agent_message": lambda p: __import__('apps.core.services.agent_bus', fromlist=['send_to_bus']).send_to_bus(p.get('from', 'alice'), p['to'], p['subject'], p.get('body', ''), p.get('priority', 0), p.get('category'), p.get('context')),
+    # ── Agent Message Bus: the sender is the signed-in login, never a name the caller sends (Q629) ──
+    "send_agent_message": lambda p: __import__('apps.core.services.agent_bus', fromlist=['send_to_bus']).send_to_bus(p['_acted_by'], p['to'], p['subject'], p.get('body', ''), p.get('priority', 0), p.get('category'), p.get('context')),
     "check_agent_inbox": lambda p: __import__('apps.core.services.agent_bus', fromlist=['check_inbox']).check_inbox(p.get('agent', 'alice'), p.get('unread_only', True)),
     # ── Report Generation ──
     "render_report": lambda p: __import__('apps.core.services.render_report', fromlist=['render_report_action']).render_report_action(p['report_name'], p['model_name'], p.get('record_id'), p.get('filters'), p.get('format', 'pdf')),

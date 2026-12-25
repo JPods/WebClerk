@@ -1,11 +1,16 @@
 """Every `_manage` action belongs to a role group, and one that does not is admin's alone (audit
-R-011; Bill, 2026-12-25, Q565). 69 of the 167 were in no group and every staff role ran them."""
+R-011; Bill, 2026-12-25, Q565). 69 of the 167 were in no group and every staff role ran them.
+
+The agent inbox (S2-108, Q629): employees read this installation's messages and no other's; nobody
+edits; what is sent names the signed-in sender."""
 import pytest
+from django.db import connection as db
 from rest_framework.test import APIClient
 
 from apps.core.models import Contact
-from apps.core.services.access import STAFF_ROLES
+from apps.core.services.access import EMPLOYEE_ROLES, STAFF_ROLES
 from apps.core.views import manage_view as mv
+from tests.test_copy_isolation import bus  # noqa: F401  the bus of the test's own
 
 pytestmark = pytest.mark.django_db
 
@@ -73,3 +78,41 @@ def test_company_cost_and_stock_value_are_for_employees(role, action):
 def test_what_every_staff_screen_calls_stays_open_to_staff(role, action, monkeypatch):
     monkeypatch.setitem(mv._ACTION_DISPATCH, action, lambda p: {})
     assert _run(_client(role), action).status_code == 200
+
+
+# ── the agent inbox ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize('role', ['rep', 'agent', 'customer'])
+def test_the_agent_inbox_is_refused_outside_the_employees(role):
+    assert _run(_client(role), 'check_agent_inbox', {'agent': 'alice'}).status_code == 403
+
+
+def _put(subject, context):
+    with db.cursor() as cur:
+        cur.execute("INSERT INTO agent_messages (from_agent, to_agent, subject, context) "
+                    "VALUES ('wc3', 'alice', %s, %s)", [subject, context])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_employee_reads_this_installations_messages_and_changes_none(bus):  # noqa: F811
+    from apps.core.services.agent_bus import send_to_bus
+    assert send_to_bus('wc3', 'alice', 'ours')['success']
+    _put('theirs', '{"database": "another-installation/commerce_expert"}')
+    _put('unmarked', '{}')
+    role = next(r for r in EMPLOYEE_ROLES if r == 'sales')
+    response = _run(_client(role), 'check_agent_inbox', {'agent': 'alice'})
+    assert response.status_code == 200
+    assert [m['subject'] for m in response.json()['data']['messages']] == ['ours']
+    with db.cursor() as cur:
+        cur.execute('SELECT count(*) FROM agent_messages WHERE read')
+        assert cur.fetchone()[0] == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_sent_message_names_the_signed_in_sender(bus):  # noqa: F811
+    client = _client('admin')
+    response = _run(client, 'send_agent_message', {'from': 'someone-else', 'to': 'alice', 'subject': 'hello'})
+    assert response.json()['data']['success'], response.content
+    with db.cursor() as cur:
+        cur.execute('SELECT from_agent FROM agent_messages')
+        assert cur.fetchall() == [(client.handler._force_user.email,)]
