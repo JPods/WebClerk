@@ -108,11 +108,89 @@ def test_not_an_address_is_refused(mail_set_up):
 
 
 def test_the_same_address_is_not_mailed_without_end(mail_set_up):
-    for _ in range(5):
-        assert _sign_up('again@example.com').status_code == 202
+    for n in range(5):                  # from five places, so the visitor's own limit is not what stops it
+        assert APIClient().post('/wcapi/signup/', {'email': 'again@example.com'}, format='json',
+                                HTTP_X_FORWARDED_FOR=f'192.0.2.{n + 1}').status_code == 202
     assert len(mail.outbox) == 3 and Contact.objects.filter(email='again@example.com').count() == 1
 
 
 def test_register_is_not_a_second_address_for_it():
     assert APIClient().post('/wcapi/register/', {'email': 'x@example.com'}, format='json').status_code in (401, 404, 405)
     assert not Contact.objects.filter(email='x@example.com').exists()
+
+
+# ── The answer does not tell whether an address is known (review of fix/w8, changes 1 and 2) ──
+
+@pytest.fixture
+def known(db):
+    has_login = Contact.objects.create(email='known@example.com', role='customer')
+    has_login.set_password(secrets.token_urlsafe(16))
+    has_login.save()
+    return has_login
+
+
+@pytest.mark.parametrize('field, value, code', [
+    ('name_first', 'n' * 5000, 'too_long'), ('name_last', 'n' * 5000, 'too_long'),
+    ('company', 'c' * 5000, 'too_long'), ('title', 't' * 5000, 'too_long'),
+    ('company', {'a': 1}, 'not_text'), ('name_first', ['x'], 'not_text'),
+])
+def test_text_too_long_or_not_text_is_refused_the_same_for_a_known_and_an_unknown_address(
+        mail_set_up, known, field, value, code):
+    contacts = Contact.objects.count()
+    answers = [_sign_up(email, **{field: value}) for email in ('known@example.com', 'stranger@example.com')]
+    assert [a.status_code for a in answers] == [400, 400]
+    assert answers[0].json() == answers[1].json() and answers[0].json()['error']['code'] == code
+    assert Contact.objects.count() == contacts and not mail.outbox
+
+
+def test_an_over_long_address_is_refused_not_an_error(mail_set_up):
+    long_but_valid = 'a' * 60 + '@' + '.'.join(['b' * 60] * 4) + '.example.com'
+    answer = _sign_up(long_but_valid)
+    assert answer.status_code == 400 and answer.json()['error']['code'] == 'too_long'
+
+
+def test_the_request_reads_no_contact_and_does_the_work_after_the_answer(mail_set_up, known, monkeypatch):
+    """Comparable time: before the answer the request does the same for every address, and none of
+    it touches the contacts; the lookup, the records and the mail are handed on."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from apps.core.views import auth_views  # noqa: F401  (the view imports after_answer when called)
+    import common.after_answer
+    handed_on = []
+    monkeypatch.setattr(common.after_answer, 'after_answer', handed_on.append)
+    Contact.objects.create(email='invited@example.com', role='customer')
+    seen = {}
+    for email in ('known@example.com', 'invited@example.com', 'stranger@example.com'):
+        with CaptureQueriesContext(connection) as queries:
+            answer = _sign_up(email, name_first='A', name_last='B')
+        seen[email] = (answer.status_code, answer.json(), len(queries))
+        assert not any(Contact._meta.db_table in q['sql'] for q in queries), email
+    assert len(set(map(str, seen.values()))) == 1 and seen['stranger@example.com'][0] == 202
+    assert len(handed_on) == 3 and not mail.outbox
+    assert not Contact.objects.filter(email='stranger@example.com').exists()
+    for work in handed_on:
+        work()
+    assert Contact.objects.filter(email='stranger@example.com').exists()
+
+
+def test_work_handed_on_runs_apart_from_the_request():
+    import threading
+    from common.after_answer import in_a_thread
+    go, done = threading.Event(), threading.Event()
+    thread = in_a_thread(lambda: (go.wait(5), done.set()))
+    assert not done.is_set()            # the caller is back before the work has finished
+    go.set()
+    thread.join(5)
+    assert done.is_set()
+
+
+def test_one_visitor_address_cannot_mail_strangers_all_day(mail_set_up):
+    answers = [_sign_up(f'stranger{n}@example.com') for n in range(invitation.SIGN_UP_PER_VISITOR_PER_DAY + 2)]
+    codes = [a.status_code for a in answers]
+    assert codes == [202] * invitation.SIGN_UP_PER_VISITOR_PER_DAY + [429, 429]
+    assert answers[-1].json()['error']['code'] == 'signup_limit'
+    assert len(mail.outbox) == invitation.SIGN_UP_PER_VISITOR_PER_DAY
+    assert Contact.objects.filter(email__startswith='stranger').count() == invitation.SIGN_UP_PER_VISITOR_PER_DAY
+    # the limit answers a known address just as it answers an unknown one
+    Contact.objects.create(email='known-late@example.com', role='customer')
+    assert _sign_up('known-late@example.com').json() == answers[-1].json()

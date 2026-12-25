@@ -35,20 +35,55 @@ PER_CONTACT_PER_DAY = 3
 PER_SENDER_PER_DAY = 20
 
 
-def within_limits(contact, sender_id=None, kind: str = 'invite') -> bool:
-    """Count this link against the day's limits; False when one is reached."""
+def _count(keys) -> bool:
+    """Count one more against each (key, limit) of the UTC day; False, counting nothing, when one is reached."""
     from datetime import datetime, timezone
     from django.core.cache import cache
     day = datetime.now(timezone.utc).strftime('%Y%m%d')
-    keys = [(f'{kind}:contact:{contact.pk}:{day}', PER_CONTACT_PER_DAY)]
-    if sender_id:
-        keys.append((f'invite:sender:{sender_id}:{day}', PER_SENDER_PER_DAY))
+    keys = [(f'{key}:{day}', limit) for key, limit in keys]
     if any((cache.get(key) or 0) >= limit for key, limit in keys):
         return False
     for key, _limit in keys:
         cache.add(key, 0, 86400)
         cache.incr(key)
     return True
+
+
+def within_limits(contact, sender_id=None, kind: str = 'invite') -> bool:
+    """Count this link against the day's limits; False when one is reached."""
+    keys = [(f'{kind}:contact:{contact.pk}', PER_CONTACT_PER_DAY)]
+    if sender_id:
+        keys.append((f'invite:sender:{sender_id}', PER_SENDER_PER_DAY))
+    return _count(keys)
+
+
+#: Sign-up sends mail from our server to an address a stranger typed, and makes a contact and a
+#: Customer org for a new one. One visitor address may ask this many times a UTC day (the public
+#: inquiry allows 5 mails an hour), and one target address is asked about PER_CONTACT_PER_DAY times.
+#: Both are counted from what the visitor sent, before any record is looked up.
+SIGN_UP_PER_VISITOR_PER_DAY = 5
+#: The text a sign-up may carry, each no longer than the contact's own field.
+SIGN_UP_TEXT = ('name_first', 'name_last', 'company', 'title')
+EMAIL_MAX = 254
+
+
+def sign_up_text_limits() -> dict:
+    from django.contrib.auth import get_user_model
+    meta = get_user_model()._meta
+    return {name: meta.get_field(name).max_length for name in SIGN_UP_TEXT}
+
+
+def visitor_may_sign_up(visitor_address: str) -> bool:
+    """Count one sign-up against the visitor's address; False when the day's are used up."""
+    return _count([(f'signup:visitor:{visitor_address}', SIGN_UP_PER_VISITOR_PER_DAY)])
+
+
+def address_may_be_asked(email: str) -> bool:
+    """Count one sign-up against the address typed; False when the day's are used up. Keyed on
+    the address itself, not on a contact, so it reads no record."""
+    import hashlib
+    digest = hashlib.sha256(email.strip().lower().encode()).hexdigest()
+    return _count([(f'signup:address:{digest}', PER_CONTACT_PER_DAY)])
 
 
 def has_login(contact) -> bool:
@@ -229,8 +264,6 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
                         model_key='contact', record_id=made.obj_id)
         contact = get_user_model().objects.get(pk=made.obj_id)
     elif not contact.is_active or has_login(contact) or contact.role not in access.PORTAL_ROLES:
-        return
-    if not within_limits(contact, kind='signup'):
         return
     invite(contact, reason='Someone asked to open an account for this address.', then='your account')
 

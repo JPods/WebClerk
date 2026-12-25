@@ -243,8 +243,9 @@ class AuthSignUpView(APIView):
     POST {email, name_first, name_last, company, title}. No password is taken and nobody is signed
     in: the address is emailed the link that opens /accept, and the login exists once a password
     is chosen there (Bill, 2026-12-25, Q564 and Q625). The answer is the same whether or not the
-    address is already a contact's, so the route tells a stranger nothing. An installation that
-    cannot send email says so and makes nothing.
+    address is already a contact's, and it takes the same time: the request reads no contact, and
+    the lookup, the records and the mail happen after the answer (common/after_answer.py). So the
+    route tells a stranger nothing. An installation that cannot send email says so and makes nothing.
     """
     ANSWER = ('If that address can have an account, a link is on its way to it. '
               'Open the link to choose a password, then sign in.')
@@ -256,19 +257,46 @@ class AuthSignUpView(APIView):
     def post(self, request):
         from django.core.validators import validate_email
         from apps.core.services import invitation
+        from common.after_answer import after_answer
+        from common.client_address import client_address
+        # 1. What was sent is checked by itself, before any record is read, so a refusal here is the
+        #    same for every address.
         body = request.data if isinstance(request.data, dict) else {}
-        text = {k: str(body.get(k) or "").strip() for k in ("email", "name_first", "name_last", "company", "title")}
+        limits = {"email": invitation.EMAIL_MAX, **invitation.sign_up_text_limits()}
+        text = {}
+        for name, most in limits.items():
+            value = body.get(name)
+            if value is None:
+                value = ""
+            if not isinstance(value, str):
+                return api_response(data=None, message=f"{name} must be text.", status_code=400,
+                                    error={"code": "not_text", "details": {"field": name}})
+            value = value.strip()
+            if len(value) > most:
+                return api_response(data=None, message=f"{name} is too long: {most} characters at most.",
+                                    status_code=400, error={"code": "too_long", "details": {"field": name, "max": most}})
+            text[name] = value
         email = text.pop("email").lower()
         try:
             validate_email(email)
         except ValidationError:
             return api_response(data=None, message="Enter the email address the link should go to.",
                                 status_code=400, error={"code": "not_an_address", "details": None})
+        # 2. Whether this installation can send a link at all: the same for every address.
         try:
-            invitation.sign_up(email, **text)
+            invitation.require_mail()
         except invitation.MailNotSetUp as e:
             return api_response(data=None, message=str(e), status_code=503,
                                 error={"code": e.why, "details": None})
+        # 3. The day's limits, counted from the visitor's address and the address typed.
+        if not invitation.visitor_may_sign_up(client_address(request)):
+            return api_response(
+                data=None, status_code=429, error={"code": "signup_limit", "details": None},
+                message=f"{invitation.SIGN_UP_PER_VISITOR_PER_DAY} sign-ups a day are taken from one place. Try again tomorrow.")
+        # 4. Everything that depends on whose address it is happens after the answer, so neither the
+        #    answer nor the time it takes tells a stranger whether the address is known.
+        if invitation.address_may_be_asked(email):
+            after_answer(lambda: invitation.sign_up(email, **text))
         return api_response(data=None, message=self.ANSWER, status_code=202)
 
 
