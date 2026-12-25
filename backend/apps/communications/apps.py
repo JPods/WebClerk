@@ -9,3 +9,5 @@ class CommunicationsConfig(AppConfig):
     def ready(self):
         from apps.communications.signals import register_communication_signals
         register_communication_signals()
+        from apps.communications.behaviours import register_communications
+        register_communications()

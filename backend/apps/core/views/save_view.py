@@ -161,9 +161,33 @@ def _names_demo_email(obj, data) -> bool:
 #: Written through the door by a superuser only (Bill, 2026-12-25, Q654: "Users need to control
 #: their systems as they see fit and setup superusers as they see fit"). An admin grants neither.
 _CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
-#: What takes over a login. Only a superuser changes these on a superuser's contact
-#: (is_active is judged with the tick-boxes, on what the save stores: contact_tick_box_denial).
-_CONTACT_LOGIN_FIELDS = ('password', 'email', 'role')
+#: What takes over a login. Only a superuser changes these on a superuser's contact. The other
+#: two are judged by their own rule: is_active with the tick-boxes, on what the save stores
+#: (contact_tick_box_denial), and the login address by login_address_denial.
+_CONTACT_LOGIN_FIELDS = ('password', 'role')
+
+
+def login_address_denial(user, contact) -> str:
+    """Why this user may not move this contact's login address; '' when this rule lets them.
+
+    The one rule for every path that moves a login address: the contact's own ``email``, and a
+    save or delete of the Email record the login follows (communications.signals). Whoever moves
+    the address can ask "Forgot password?" for the new one and sign in as that contact, so:
+      - a superuser's contact: a superuser only
+      - an admin's contact: an admin or a superuser (own role, never act-as, never a Connection)
+    Every other contact is not decided here (customers and vendors with logins: Q659); what each
+    path already required still applies."""
+    from apps.core.services.access import own_role
+    role = own_role(user)                 # None for nobody, a visitor or a Connection
+    if getattr(contact, 'is_superuser', False) or (getattr(contact, 'role', '') or '') == 'superuser':
+        if role != 'superuser':
+            return ("This address is a superuser's login. Only a superuser changes, replaces or "
+                    "deletes it; ask one.")
+    elif (getattr(contact, 'role', '') or '').strip().lower() == 'admin':
+        if role not in ('superuser', 'admin'):
+            return ("This address is an admin's login. Only an admin or a superuser changes, "
+                    "replaces or deletes it; ask one.")
+    return ''
 #: The tick-boxes that are authority. Through the door each takes JSON true or false under its own
 #: name, plain or as the form sends a checkbox ({"mode": "update", "value": true}), and nothing
 #: else: no text, no number, no other mode, no dot-path.
@@ -278,6 +302,11 @@ def _contact_account_denial(user, obj, data, is_update):
                 return key, f'A role is one of: {", ".join(LOGIN_ROLES)}. A superuser is not made from a contact record.'
             if is_self:
                 return key, 'Nobody changes their own role. Another admin does that.'
+    if is_update and 'email' in roots and (
+            roots['email'] != 'email' or data['email'] != getattr(obj, 'email', None)):
+        why = login_address_denial(user, obj)
+        if why:
+            return roots['email'], why
     if is_admin and own_role(user) != 'superuser' and not is_self and (
             getattr(obj, 'is_superuser', False) or getattr(obj, 'role', '') == 'superuser'):
         for field in _CONTACT_LOGIN_FIELDS:

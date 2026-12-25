@@ -10,6 +10,13 @@ A record moved from one contact to another refreshes both.
 The contact's primary Email is also its login (contacts.email, unique): staff enter it in
 the email card before the customer has ever signed in. The login follows that record. An
 address another contact already has is refused before the save, naming that contact.
+
+Because the login follows the record, whoever may write the record may move the login. So a
+save or delete that would move the login of a superuser's or an admin's contact is refused
+unless the person acting has the authority the contact's own ``email`` field asks
+(save_view.login_address_denial, the one rule; review of fix/w9, change 2). The door asks it
+with its actor (communications.behaviours); the signals ask it again with whoever is acting,
+so a write that reaches the record by another road is stopped too.
 """
 from __future__ import annotations
 
@@ -64,6 +71,44 @@ def _refresh(contact_id, *, login: bool = False) -> None:
     contact.save(update_fields=fields)               # Contact.save rebuilds the cache
 
 
+def login_contacts_moved(instance, *, deleting: bool = False) -> list:
+    """The contacts whose login address this Email save (or delete) would move: the one it was
+    the login of, when its address or owner changes or it goes; and the one it would become the
+    login of. A contact mid-save is left out: its own save made this write and was judged there."""
+    from apps.core.models import Contact
+    stored = (type(instance).objects.filter(pk=instance.pk).values_list('contact_id', 'email').first()
+              if instance.pk else None)
+    old_contact, old_address = stored or (None, '')
+    moved = set()
+    if deleting:
+        if old_contact and _is_login(old_contact, instance.pk):
+            moved.add(old_contact)
+    else:
+        retyped = (old_address or '').strip().lower() != (instance.email or '').strip().lower()
+        rehomed = old_contact != instance.contact_id
+        if old_contact and (retyped or rehomed) and _is_login(old_contact, instance.pk):
+            moved.add(old_contact)
+        if instance.contact_id and (retyped or rehomed) and _is_login(instance.contact_id, instance.pk):
+            moved.add(instance.contact_id)
+    moved -= set(getattr(_saving, 'ids', None) or ())
+    return list(Contact.objects.filter(pk__in=moved).order_by('pk')) if moved else []
+
+
+def refuse_login_move(actor, instance, *, deleting: bool = False) -> None:
+    """Refuse an Email save or delete that would move a login address the actor has no authority
+    over. Nobody acting (our own commands and tasks) and a system actor are not judged; a visitor
+    or a Connection is nobody's superuser or admin."""
+    if actor is None or not actor.is_guarded:
+        return
+    from apps.core.services.door import Refused
+    from apps.core.views.save_view import login_address_denial
+    for contact in login_contacts_moved(instance, deleting=deleting):
+        why = login_address_denial(actor.user, contact)
+        if why:
+            raise Refused(403, 'login_address_guard', why,
+                          {'field': 'email', 'contact_id': contact.pk})
+
+
 def _remember_contact(sender, instance, **kwargs):
     instance._cache_old_contact_id = (
         sender.objects.filter(pk=instance.pk).values_list('contact_id', flat=True).first()
@@ -80,8 +125,9 @@ def _guard_login(sender, instance, **kwargs):
     """
     from django.db.models import Q
     from apps.core.models import Contact
-    from apps.core.services.door import Refused
+    from apps.core.services.door import Refused, acting_actor
     instance.email = (instance.email or '').strip()
+    refuse_login_move(acting_actor(), instance)
     if not instance.contact_id or not instance.email:
         return
     other = (Contact.objects.filter(Q(email__iexact=instance.email)
@@ -110,6 +156,8 @@ def _after_save(sender, instance, **kwargs):
 
 
 def _remember_login(sender, instance, **kwargs):
+    from apps.core.services.door import acting_actor
+    refuse_login_move(acting_actor(), instance, deleting=True)
     instance._was_login = bool(instance.contact_id) and _is_login(instance.contact_id, instance.pk)
 
 

@@ -1,0 +1,139 @@
+"""Whoever moves a login address can ask "Forgot password?" for the new one and sign in as that
+contact. So every path that moves the login of a superuser's or an admin's contact asks one rule
+(save_view.login_address_denial): the contact's own email, and a save or delete of the Email
+record the login follows (review of fix/w9, change 2; Q654: escalation stays closed).
+
+Before this the contact's own email was guarded and its Email record was not: any login whose
+role may edit Email records moved a superuser's login address with one save."""
+import uuid
+
+import pytest
+from rest_framework.test import APIClient
+
+from django.db import transaction
+
+from apps.communications.models import Email
+from apps.core.models import Contact
+from apps.core.services.door import Actor, Refused, acts
+from tests.utils import sign_in
+
+pytestmark = pytest.mark.django_db
+
+
+def _person(role, **fields):
+    return Contact.objects.create(email=f'{role}-{uuid.uuid4().hex[:8]}@example.com', role=role, **fields)
+
+
+def _boss():
+    return _person('admin', is_superuser=True, is_staff=True)
+
+
+def _as(who):
+    return sign_in(APIClient(), who)
+
+
+def _login_record(contact):
+    """The Email record the contact's login follows, readable as one entered in the email card."""
+    record = Email.objects.get(pk=Contact.objects.get(pk=contact.pk).email_id)
+    Email.objects.filter(pk=record.pk).update(security_level=1)
+    return record
+
+
+def _login(contact):
+    return Contact.objects.values_list('email', flat=True).get(pk=contact.pk)
+
+
+def _refused(answer):
+    assert answer.status_code == 403 and 'login_address_guard' in str(answer.content), answer.content
+
+
+def test_the_rule_is_one_function():
+    from apps.core.views.save_view import login_address_denial
+    boss, admin, agent, sales, customer = _boss(), _person('admin'), _person('agent'), _person('sales'), _person('customer')
+    assert login_address_denial(boss, _boss()) == ''
+    for who in (admin, agent, sales, customer, None):
+        assert 'superuser' in login_address_denial(who, boss)
+    assert login_address_denial(boss, admin) == '' and login_address_denial(_person('admin'), admin) == ''
+    for who in (agent, sales, customer, None):
+        assert 'admin' in login_address_denial(who, admin)
+    # everyone else's login address is not decided by this rule (Q659, with the owner)
+    for who in (boss, admin, agent, sales, customer, None):
+        assert login_address_denial(who, customer) == '' and login_address_denial(who, sales) == ''
+
+
+@pytest.mark.parametrize('actor_role, target', [('admin', 'superuser'), ('agent', 'superuser'), ('agent', 'admin')])
+def test_the_email_record_of_a_higher_login_is_not_retyped_rehomed_or_deleted(actor_role, target):
+    owner = _boss() if target == 'superuser' else _person('admin')
+    address, record = owner.email, _login_record(owner)
+    other = _person('customer')
+    client = _as(_person(actor_role))
+    _refused(client.put(f'/wcapi/email/{record.pk}/', {'email': 'elsewhere@example.com'}, format='json'))
+    _refused(client.put(f'/wcapi/email/{record.pk}/', {'email': {'mode': 'update', 'value': 'elsewhere@example.com'}},
+                        format='json'))
+    _refused(client.put(f'/wcapi/email/{record.pk}/', {'contact_id': other.pk}, format='json'))
+    gone = client.delete(f'/wcapi/email/{record.pk}/')
+    if actor_role == 'agent':             # the agent role deletes no Email record at all
+        assert gone.status_code == 403 and 'delete_not_permitted' in str(gone.content), gone.content
+    else:
+        _refused(gone)
+    assert _login(owner) == address
+    assert Email.objects.filter(pk=record.pk, contact_id=owner.pk, email=address).exists()
+    # what does not move the login is ordinary work
+    assert client.put(f'/wcapi/email/{record.pk}/', {'name': 'office'}, format='json').status_code == 200
+
+
+def test_nobody_below_adds_the_first_address_of_a_higher_login():
+    """A contact with no address yet takes its first Email record as its login."""
+    boss = Contact.objects.create(email=None, role='admin', is_superuser=True, is_staff=True, name_first='Bo')
+    admin = _person('admin')
+    client = _as(admin)
+    made = client.post('/wcapi/email/', {}, format='json')
+    assert made.status_code == 200, made.content
+    _refused(client.put(f"/wcapi/email/{made.json()['data']['id']}/",
+                        {'contact_id': boss.pk, 'email': 'first@example.com'}, format='json'))
+    assert _login(boss) is None and not Email.objects.filter(contact_id=boss.pk).exists()
+
+
+def test_a_superuser_moves_any_login_and_an_admin_moves_an_admins():
+    boss, admin = _boss(), _person('admin')
+    for who, owner in ((_boss(), boss), (_person('admin'), admin), (_boss(), admin)):
+        record = _login_record(owner)
+        new = f'moved-{uuid.uuid4().hex[:8]}@example.com'
+        saved = _as(who).put(f'/wcapi/email/{record.pk}/', {'email': new}, format='json')
+        assert saved.status_code == 200, saved.content
+        assert _login(owner) == new
+
+
+def test_the_contacts_own_email_asks_the_same_rule():
+    from apps.core.views.save_view import login_address_denial
+    boss, admin = _boss(), _person('admin')
+    refused = _as(admin).put(f'/wcapi/contact/{boss.pk}/', {'email': 'elsewhere@example.com'}, format='json')
+    assert refused.status_code == 403 and login_address_denial(admin, boss) in refused.json()['message']
+    assert _login(boss) == boss.email
+    assert _as(admin).put(f'/wcapi/contact/{boss.pk}/', {'email': boss.email, 'title': 'Owner'},
+                          format='json').status_code == 200       # the stored address sent back is no write
+
+
+def test_the_signal_refuses_whoever_is_acting_and_fails_the_write():
+    """A write that reaches the record without the door's hook (a _manage action, a service) is
+    judged by who is acting; it is refused, not skipped, so the record and the login stay."""
+    boss, admin = _boss(), _person('admin')
+    record, address = _login_record(boss), boss.email
+
+    @acts
+    def retype(actor):
+        record.email = 'elsewhere@example.com'
+        record.save()
+
+    @acts
+    def remove(actor):
+        Email.objects.get(pk=record.pk).delete()
+
+    for write in (retype, remove):
+        with pytest.raises(Refused) as refused:
+            with transaction.atomic():
+                write(Actor(user=admin, kind='user'))
+        assert refused.value.status == 403 and refused.value.code == 'login_address_guard'
+    assert _login(boss) == address and Email.objects.filter(pk=record.pk, email=address).exists()
+    retype(Actor.system())                      # our own code, and a superuser, may
+    assert _login(boss) == 'elsewhere@example.com'
