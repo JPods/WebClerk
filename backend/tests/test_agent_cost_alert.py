@@ -1,0 +1,156 @@
+"""An agent sets cost in operations, and the admins are told each time (Q656).
+
+Bill, 2026-12-25: "yes Alice can set costs, but should alert the user when she must. Users need
+to fix their data." The alert is an Action for the admins, opened the way a failing after hook's
+is (verbs.open_admin_action): it names the record, each cost with its old and new value, and who
+set it. Quotes, orders and invoices do not change: a cost typed on a sell line is still dropped
+(Q628), so there is nothing to tell.
+"""
+import pytest
+
+from apps.core.models import Action, Contact
+from apps.core.services import access
+from apps.core.services.door import Actor
+from apps.core.services.new import new_record
+from apps.core.services.save import save_record
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def people():
+    made = {role: Contact.objects.create(email=f'{role}@cost.fake', role=role, is_staff=True)
+            for role in ('admin', 'agent', 'sales')}
+    made['agent'].name_first, made['agent'].name_last = 'Alice', 'Agent'
+    made['agent'].save()
+    made['owner'] = Contact.objects.create(email='owner@cost.fake', role='admin', is_superuser=True, is_active=True)
+    return made
+
+
+@pytest.fixture
+def item():
+    from tests.conftest import ItemFactory
+    it = ItemFactory()
+    it.cost = {'standard': 40, 'last': 45}
+    it.price = {'base': 100, 'retail': 100}
+    it.security_level = 1                                    # an agent sees level 1 up
+    it.save()
+    it.refresh_from_db()
+    return it
+
+
+def _as(user):
+    return Actor(user=user, kind='user', source='wcapi')
+
+
+def _alerts(model=None, record_id=None):
+    found = Action.objects.filter(refs__has_key='cost_alert')
+    if model:
+        found = found.filter(refs__cost_alert__model=model, refs__cost_alert__record_id=record_id)
+    return found.order_by('pk')
+
+
+def _set(user, record, model, **payload):
+    record.refresh_from_db()
+    return save_record(_as(user), payload, model_key=model, record_id=record.pk, expected_version=record.version)
+
+
+def test_an_agent_sets_an_items_cost_and_the_admins_are_told_what_changed_and_who(people, item):
+    result = _set(people['agent'], item, 'item', cost={**item.cost, 'standard': 4.25})
+    item.refresh_from_db()
+    assert item.cost['standard'] == 4.25 and item.cost['last'] == 45              # set, and only what was sent
+    alert = _alerts('item', item.pk).get()
+    said = alert.description['en']
+    assert f'item {item.ida}' in said and f'#{item.pk}' in said                   # the record
+    assert 'cost.standard: 40 → 4.25' in said                                     # old and new
+    assert 'cost.last' not in said                                                # what did not change is not listed
+    assert 'Alice Agent' in said and f'agent login #{people["agent"].pk}' in said  # who
+    assert alert.priority == 3 and alert.kanban_column == 'Backlog'
+    assert [p['id'] for p in alert.assigned_to] == [people['owner'].pk]           # the admins, as a hook fault's is
+    assert alert.refs['links']['item'] == [{'id': item.pk}] or item.pk in str(alert.refs['links'])
+    assert any('admins' in str(m) and str(alert.pk) in str(m) for m in result.messages)   # and the agent is told so
+
+
+def test_a_second_change_is_added_to_the_open_action_and_a_completed_one_starts_another(people, item):
+    _set(people['agent'], item, 'item', cost={**item.cost, 'standard': 4.25})
+    _set(people['agent'], item, 'item', cost={'standard': 5})
+    alert = _alerts('item', item.pk).get()                                        # still one
+    assert 'cost.standard: 40 → 4.25' in alert.description['en']
+    assert 'cost.standard: 4.25 → 5' in alert.description['en']
+    Action.objects.filter(pk=alert.pk).update(kanban_column='Complete')
+    _set(people['agent'], item, 'item', cost={'standard': 6})
+    assert _alerts('item', item.pk).count() == 2
+
+
+@pytest.mark.parametrize('role', ['admin', 'sales'])
+def test_an_employee_setting_a_cost_raises_nothing(people, item, role, grant_sales_items):
+    _set(people[role], item, 'item', cost={**item.cost, 'standard': 4.25})
+    item.refresh_from_db()
+    assert item.cost['standard'] == 4.25 and not _alerts().exists()
+
+
+@pytest.fixture
+def grant_sales_items():
+    from apps.core.models import Setting
+    import json
+    setting = Setting.objects.get(purpose='wc:model', parent_model='item')
+    config = json.loads(json.dumps(setting.config))
+    config['access']['roles']['sales'] = {'view': ['@all'], 'edit': ['@all'], 'scope': {}}
+    Setting.objects.filter(pk=setting.pk).update(config=config)
+    access.clear_cache()
+    yield
+    Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+    access.clear_cache()
+
+
+def test_an_agent_saving_an_item_without_changing_a_cost_raises_nothing(people, item):
+    _set(people['agent'], item, 'item', cost=dict(item.cost), purpose='restock')   # the form echoes cost whole
+    assert not _alerts().exists()
+
+
+def test_an_agent_sets_a_work_order_lines_cost_and_the_line_is_named(people, item, model_defaults):
+    agent = _as(people['agent'])
+    order = new_record(agent, 'workorder', {}).obj
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='workorder')
+    line = order.lines.get()
+    assert line.cost['unit'] == 45.0                         # the item's cost, set by the server: no one typed it
+    assert not _alerts().exists()
+    order.refresh_from_db()
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': line.pk, '_dirty': True, 'cost': {'unit': 12}}]}, model_key='workorder')
+    line.refresh_from_db()
+    assert line.cost['unit'] == 12                           # was refused under the stricter reading
+    said = _alerts('workorder', order.pk).get().description['en']
+    assert f'line {line.line_number} cost.unit: 45.0 → 12' in said and f'workorder {order.ida}' in said
+
+
+def test_a_cost_an_agent_types_on_a_sell_line_is_still_dropped_and_nothing_is_raised(people, item, model_defaults):
+    """Q628 stands on quotes, orders and invoices: the agent's lists name no cost there."""
+    agent = _as(people['agent'])
+    quote = new_record(agent, 'quote', {}).obj
+    result = save_record(agent, {'id': quote.pk, 'version': quote.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2},
+         'price': {'unit': 100}, 'cost': {'unit': 12}}]}, model_key='quote')
+    assert quote.lines.get().cost['unit'] == 45.0
+    assert any('Not saved: the cost' in str(m) for m in result.messages)
+    assert not _alerts().exists()
+    assert access.figures_held_from('agent', 'quote') == {'cost', 'margin'}
+
+
+def test_an_agent_acting_as_an_employee_role_is_still_an_agent_setting_a_cost(people, item, grant_sales_items):
+    actor = Actor(user=people['agent'], kind='user', source='wcapi', acting_as='sales')
+    item.refresh_from_db()
+    save_record(actor, {'cost': {'standard': 7}}, model_key='item', record_id=item.pk, expected_version=item.version)
+    assert 'acting as sales' in _alerts('item', item.pk).get().description['en']
+
+
+def test_a_failing_after_hook_still_opens_its_action_the_same_way(people):
+    """The mechanism is shared, not copied: the hook fault's action comes from the same function."""
+    from apps.core.services import verbs
+    pk = verbs.open_admin_action(source='hook', title='Fix the user after hook at item.save.post',
+                                 description='x', priority=4, refs={'hook_fault': {'key': 'k'}})
+    action = Action.objects.get(pk=pk)
+    assert action.priority == 4 and [p['id'] for p in action.assigned_to] == [people['owner'].pk]
+    import inspect
+    assert 'open_admin_action(' in inspect.getsource(verbs._open_fault_action)

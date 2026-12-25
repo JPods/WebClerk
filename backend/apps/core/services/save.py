@@ -912,6 +912,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         data.update(copy.deepcopy(server_set))
     _results_are_computed(model_key, data)
     snapshot = _snapshot(obj)
+    # An agent's cost in operations is raised to the admins once the save has stood (Q656).
+    from apps.core.services import cost_alert
+    agents_cost = cost_alert.watch(actor, model_key, obj, data, snapshot)
     _assign(obj, data, model_cls, model_key, norm_key, is_update)
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
     _terms_are_named(obj, snapshot)
@@ -958,6 +961,10 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # keyword save below, must start from what it wrote — not overwrite it.
     obj.refresh_from_db()
     verbs.after(ctx)
+    if agents_cost is not None:
+        told = agents_cost.raise_changes(obj)
+        if told:
+            ctx.messages.append(f'The admins were told of the cost you set (action #{told}).')
     # Two-sided links: the records this one's action/document links changed list it back.
     from apps.core.services import reciprocal_links
     reciprocal_links.keep(model_key, snapshot.get('refs'), obj)
