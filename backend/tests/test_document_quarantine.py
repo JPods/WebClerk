@@ -229,6 +229,21 @@ def test_the_file_is_chosen_in_one_place():
         assert 'stored_content(' in source and '_decode_inline_content' not in source, reader.__name__
 
 
+def test_inline_content_that_inflates_past_the_limit_is_not_read(monkeypatch):
+    """D3-19: the size of what comes out is bounded, not only what is stored."""
+    import base64
+    import zlib
+    from apps.docs.services import athena_review
+    from apps.docs.views.upload_view import stored_content
+    monkeypatch.setattr(athena_review, 'MAX_INFLATED', 100)
+
+    def doc(size):
+        packed = base64.b64encode(zlib.compress(b'x' * size)).decode()
+        return Document(config={'inline_content_b64': packed, 'inline_encoding': 'zlib+base64'})
+    assert stored_content(doc(100)) == (None, b'x' * 100)
+    assert stored_content(doc(101)) == (None, None)
+
+
 def test_the_scanner_that_is_not_there_says_so(settings):
     settings.CLAMD_SOCKET = "/nonexistent/clamd.sock"
     state, findings = san.clamav_scan(__file__)

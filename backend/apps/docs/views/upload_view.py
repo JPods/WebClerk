@@ -72,7 +72,16 @@ def _decode_inline_content(doc: Document) -> bytes | None:
     try:
         compressed = base64.b64decode(encoded.encode("ascii"))
         if encoding == "zlib+base64":
-            return zlib.decompress(compressed)
+            # Bounded: a small record must not inflate into the server's memory. What passes the
+            # limit is unreadable, so its stamp fails and it is held (D3-19).
+            from apps.docs.services.athena_review import MAX_INFLATED
+            inflater = zlib.decompressobj()
+            content = inflater.decompress(compressed, MAX_INFLATED)
+            if not inflater.eof:
+                logger.warning("document %s: inline content is cut short or inflates past %s bytes; not read",
+                               doc.pk, MAX_INFLATED)
+                return None
+            return content
         return compressed
     except Exception:
         return None
