@@ -139,14 +139,23 @@ def pay(ctx) -> Dict[str, Any]:
     cash.save()
 
     cash_id = cash.pk
-    transaction.on_commit(lambda: charge_card(cash_id, token))
-    return {'id': cash_id, 'status': 'processing', 'amount': float(amount),
-            'surcharge': float(fee), 'charged': float(charge),
-            'is_cash_price': pricing['is_cash_price']}
+    answer = {'id': cash_id, 'status': 'processing', 'amount': float(amount),
+              'surcharge': float(fee), 'charged': float(charge),
+              'is_cash_price': pricing['is_cash_price']}
+
+    def charge():
+        # What the processor said, as the pay's own word: the payer is told why a card was
+        # declined though their role does not view the Cash's gateway_response (which does not
+        # keep the sentence either).
+        answer['message'] = charge_card(cash_id, token)
+
+    transaction.on_commit(charge)
+    return answer
 
 
-def charge_card(cash_id: int, token: str) -> None:
-    """After the commit: ask the gateway to charge; stamp its answer; then settle."""
+def charge_card(cash_id: int, token: str) -> str:
+    """After the commit: ask the gateway to charge; stamp its answer; then settle. Returns what
+    the processor said of the charge ('' when it did not answer)."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash.spreedly_gateway import SpreedlyError
     cash = Cash.objects.get(pk=cash_id)
@@ -156,12 +165,12 @@ def charge_card(cash_id: int, token: str) -> None:
         if 400 <= (e.status_code or 0) < 500:            # the gateway said no
             logger.warning('Cash %s: the gateway declined the charge: %s', cash_id, e)
             record_outcome(cash_id, state='failed', txn={'message': str(e)})
-        else:                                            # it may have charged: the webhook says
-            _note(cash_id, 'gateway_unanswered', {'message': str(e)})
-        return
+            return str(e)[:300]
+        _note(cash_id, 'gateway_unanswered', {'message': str(e)})    # it may have charged: the webhook says
+        return ''
     except Exception as e:  # noqa: BLE001 — a timeout: the charge may have gone through
         _note(cash_id, 'gateway_unanswered', {'message': f'{type(e).__name__}: {e}'})
-        return
+        return ''
 
     txn = result.get('transaction', {})
     _stamp(cash_id, txn)
@@ -170,6 +179,7 @@ def charge_card(cash_id: int, token: str) -> None:
     except Exception as e:  # noqa: BLE001 — stamped; the webhook settles it
         logger.exception('Cash %s: charged, not yet settled', cash_id)
         _note(cash_id, 'settle_failed', {'message': f'{type(e).__name__}: {e}'})
+    return str(txn.get('message') or '')[:300]
 
 
 @transaction.atomic

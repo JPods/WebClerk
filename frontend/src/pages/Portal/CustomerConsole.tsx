@@ -97,7 +97,7 @@ const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
       // `new` makes the order for their customer; the lines are its next save, priced by the server.
       const made = await newRecord('order');
       await saveRecord('order', {
-        id: made.id, version: made.record?.version,
+        id: made.id, version: made.version,
         ...(note.trim() ? { attention: note.trim() } : {}),
         lines: lines.map((l) => ({ item: { item_id: l.item.id }, quantity: { active: l.qty } })),
       });
@@ -236,7 +236,7 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
     setBusy(true); setMessage(null);
     try {
       const made = await newRecord('action');
-      await saveRecord('action', { id: made.id, version: made.record?.version, description: { en: text.trim() } });
+      await saveRecord('action', { id: made.id, version: made.version, description: { en: text.trim() } });
       setText('');
       setMessage({ text: 'Request sent. We will answer here.', kind: 'ok' });
       onAdded();

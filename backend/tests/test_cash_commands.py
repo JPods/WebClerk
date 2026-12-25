@@ -137,6 +137,13 @@ def test_a_declined_charge_moves_nothing(invoice, monkeypatch,
     assert cash.metadata['payservice']['charge'] == 100.0
 
 
+def test_a_declined_pay_says_what_the_processor_said_as_its_own_word(invoice, monkeypatch,
+                                                                     django_capture_on_commit_callbacks):
+    monkeypatch.setattr(cash_commands, '_gateway', lambda: FakeGateway(succeeds=False))
+    answer = _pay(_payservice_cash(invoice), django_capture_on_commit_callbacks)
+    assert answer['message'] == 'declined'
+
+
 def test_the_payment_values_wait_in_payservice_until_the_gateway_says_yes(invoice, monkeypatch):
     """Processing: the amount is held in metadata.payservice, amount stays 0 (a crash here leaves
     no money on the record). Success moves it into amount/available and applies it."""

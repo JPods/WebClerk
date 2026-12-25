@@ -202,7 +202,8 @@ export async function wcapiSave<T>(model: string, body: any, recordId?: number |
   return res.data.data;
 }
 
-export type NewRecordResult = { id: number; record: Record<string, any> };
+/** `record` is what the caller's role views of it: its `version` is on the answer itself. */
+export type NewRecordResult = { id: number; version?: number | null; record: Record<string, any> };
 
 /**
  * POST /wcapi/<model>/ — the server makes an empty record (Setting defaults, then the model's
