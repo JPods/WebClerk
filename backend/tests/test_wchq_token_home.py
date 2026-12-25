@@ -29,16 +29,21 @@ def _keep(client, conn, token):
     return client.post(f'/wcapi/connection/{conn.pk}/athena_token/', {'token': token}, content_type='application/json')
 
 
-def test_the_token_is_kept_and_no_read_shows_it(client, django_user_model, upstream):
-    token = secrets.token_hex(32)
-    boss = _login(client, django_user_model, 'admin', is_superuser=True)
+@pytest.mark.parametrize('extra', [{'is_superuser': True}, {}], ids=['superuser', 'plain admin'])
+def test_the_token_is_kept_and_no_read_shows_it(client, django_user_model, upstream, extra):
+    token, sync = secrets.token_hex(32), secrets.token_hex(32)
+    upstream.set_sync_key(sync)
+    upstream.save()
+    boss = _login(client, django_user_model, 'admin', **extra)
     answer = _keep(boss, upstream, token)
     assert answer.status_code == 200, answer.content
     upstream.refresh_from_db()
     assert athena_token(upstream) == token
-    # The record that comes with a command's answer is L9-002's to project (channel_view.py).
-    seen = str(answer.json()['data']['result']) + boss.get(f'/wcapi/connection/{upstream.pk}/').content.decode()
-    assert token not in seen
+    # The whole answer, its record included (L9-002: the command answer is projected as a read is).
+    body = answer.content.decode()
+    assert token not in body and sync not in body and 'encryption' not in answer.json()['data']['record']
+    read = boss.get(f'/wcapi/connection/{upstream.pk}/').content.decode()
+    assert token not in read and sync not in read
     assert token not in str(upstream.comments) + str(upstream.metadata)
 
 
