@@ -1,8 +1,8 @@
 """Athena's review of an uploaded document: three checks the sanitizer does not make (Bill, 2026-11-29).
 
 Bill ruled out a clearance that is review in name only. The sanitizer (document_sanitizer) already
-scans with ClamAV, refuses executables by their first bytes, re-encodes images, strips SVG
-scripts, and refuses a PDF whose uncompressed text carries /JS, /JavaScript, /Launch or
+scans with ClamAV, refuses executables by their first bytes, re-encodes images, and
+refuses a PDF whose uncompressed text carries /JS, /JavaScript, /Launch or
 /EmbeddedFile. Athena adds what it does not:
 
 1. PDF object streams. The sanitizer's stated limit is that markers inside compressed streams are

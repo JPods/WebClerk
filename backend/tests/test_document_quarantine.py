@@ -171,13 +171,51 @@ def test_a_page_is_handed_over_as_a_download_never_shown_in_place(box):
     assert client.get(f"/wcapi/document/{picture.id}/download/")["Content-Disposition"].startswith("inline")
 
 
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><title>marker</title><rect/></svg>'
+
+
 @pytest.mark.django_db
-def test_svg_scripts_are_removed(box):
+def test_an_svg_is_handed_over_as_plain_bytes_never_shown_in_place(box):
+    """S1-006: an SVG is a page that can carry script; it is stored as sent and only downloaded."""
     client, state, root = box
-    svg = b'<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><script>alert(1)</script><rect/></svg>'
-    doc = _upload(client, "logo.svg", svg, "image/svg+xml")
-    stored = (root / doc.path["key"]).read_bytes()
-    assert b"script" not in stored and b"onload" not in stored and b"<rect/>" in stored
+    doc = _cleared_by_athena(_upload(client, "logo.svg", SVG, "image/svg+xml"))
+    r = client.get(f"/wcapi/document/{doc.id}/download/")
+    assert r.status_code == 200 and b"".join(r.streaming_content) == SVG
+    assert r["Content-Disposition"].startswith("attachment")
+    assert r["Content-Type"] == "application/octet-stream" and r["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'none'" in r["Content-Security-Policy"]
+
+
+@pytest.mark.django_db
+def test_an_svg_waits_for_the_virus_scan_like_any_other_file(box):
+    client, state, root = box
+    state["scan"] = ("not_run", ["virus scanner not reachable"])
+    q = _upload(client, "logo.svg", SVG, "image/svg+xml").config["quarantine"]
+    assert (q["status"], q["sanitized"]) == ("pending", False)
+
+
+@pytest.mark.django_db
+def test_a_type_changed_after_clearance_is_never_served_as_that_type(box):
+    """L7c-016, the serving half: the stored type chooses only among the types shown in place."""
+    client, state, root = box
+    doc = _cleared_by_athena(_upload(client, "note.txt", b"marker", "text/plain"))
+    for mime in ("image/svg+xml", "text/html", "application/xhtml+xml", "text/xml"):
+        Document.objects.filter(pk=doc.pk).update(mime_type=mime)
+        r = client.get(f"/wcapi/document/{doc.id}/download/")
+        assert r["Content-Type"] == "application/octet-stream", mime
+        assert r["Content-Disposition"].startswith("attachment"), mime
+
+
+@pytest.mark.django_db
+def test_the_bytes_athena_stamped_are_the_bytes_served(box):
+    """L7c-017: inline content added to a cleared document that has a file is not what goes out."""
+    import base64
+    client, state, root = box
+    doc = _cleared_by_athena(_upload(client, "note.txt", b"the file she cleared", "text/plain"))
+    doc.config["inline_content_b64"] = base64.b64encode(b"added later").decode()
+    Document.objects.filter(pk=doc.pk).update(config=doc.config)
+    r = client.get(f"/wcapi/document/{doc.id}/download/")
+    assert r.status_code == 200 and b"".join(r.streaming_content) == b"the file she cleared"
 
 
 def test_the_scanner_that_is_not_there_says_so(settings):
