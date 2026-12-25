@@ -118,12 +118,22 @@ def close(ctx) -> Dict[str, Any]:
 INVOICE_GONE = ('void', 'delete', 'canceled')
 
 
+#: The figures recalc answers with, each the document's leaf of that name: a caller is shown the
+#: ones their role reads on the document. margin and margin_pc went to a rep and an agent as
+#: plain words, against Q571 and Q628 (review change 4).
+RECALC_SHOWS = {key: f'totals.{key}' for key in ('amount', 'tax', 'shipping', 'finance_charge', 'total',
+                                                 'balance', 'margin', 'margin_pc')}
+
+
 def register() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
     for model_key in DOCUMENTS:
-        register_command(model_key, 'recalc', recalc)
+        register_command(model_key, 'recalc', recalc, says=('lines_recalculated',), shows=RECALC_SHOWS)
     for model_key in LINES:
-        register_command(model_key, 'recalc', line_recalc)
+        document = model_key[:-len('_line')]
+        register_command(model_key, 'recalc', line_recalc, says=('message',),
+                         holds={'line': Holds(model_key, shows={'line_id': 'id'}),
+                                'totals': Holds(document, says=('lines_recalculated',), shows=RECALC_SHOWS)})
     for model_key in PRICED_LINES:
         register_command(model_key, 'reprice', line_reprice)
     for model_key in CLOSES:
