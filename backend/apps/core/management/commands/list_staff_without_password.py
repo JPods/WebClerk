@@ -3,7 +3,7 @@
 Run it on each installation BEFORE the release that removes the Cloudflare sign-in (2026-12-25,
 Q625; deploy gate A in the review of fix/w8). That sign-in let any known contact in, staff
 included, with no password. Afterwards such a person is locked out: "Forgot password?" sends
-nothing to a contact with no password, and contact~invite is for a customer's or vendor's person.
+nothing to a contact with no password.
 
 It lists each active contact that has a staff role, or the staff or superuser flag, and no usable
 password: id, email, role and flags. It prints no password, hash, token or key. It then says how
@@ -43,5 +43,7 @@ class Command(BaseCommand):
         self.stdout.write(f'{len(locked_out)} active staff contact(s) have no usable password.')
         self.stdout.write(f'{len(admins)} admin(s) can sign in by password.')
         if not admins:
-            raise CommandError('No admin can sign in by password. Give one a password first '
-                               '(manage.py add_administrator <email>) or nobody can repair the rest.')
+            raise CommandError('No admin can sign in by password, so nobody can invite the rest from inside. '
+                               'Make an owner who can, at this server: manage.py add_owner --email <their email> '
+                               '(it asks for the password at the terminal; add --link to print a one-time '
+                               'link instead). They then run "Invite to sign in" on each contact above.')

@@ -101,11 +101,64 @@ def test_a_person_who_exists_is_made_a_superuser_and_keeps_their_password(somebo
     pat = Contact.objects.create(email=EMAIL, role='sales')
     pat.set_password(kept)
     pat.save()
-    _terminal(monkeypatch, [])                                       # no password is asked for
+    _terminal(monkeypatch, [], answers=[''])                         # asked; Enter means no
     assert 'keep the password' in _run(email='PAT@example.fake')
     pat.refresh_from_db()
     assert pat.is_superuser and pat.role == 'sales' and pat.check_password(kept)
     assert Contact.objects.filter(email__iexact=EMAIL).count() == 1
+
+
+def _owner_with_a_password():
+    known = secrets.token_urlsafe(16)
+    pat = Contact.objects.create(email=EMAIL, role='admin', is_superuser=True, is_staff=True, name_first='Pat')
+    pat.set_password(known)
+    pat.save()
+    return pat, known
+
+
+def test_an_owner_who_forgot_the_password_gets_a_link_to_choose_a_new_one(somebody, monkeypatch, settings, caplog):
+    """Review of fix/w9, change 4: with no mail, "Forgot password?" sends nothing, and this command
+    answered "They keep the password they have" and stopped."""
+    from apps.core.services import invitation
+    settings.PORTAL_URL = 'https://name.example.fake'
+    pat, forgotten = _owner_with_a_password()
+    monkeypatch.setattr(add_owner.sys.stdin, 'isatty', lambda: False, raising=False)
+    with caplog.at_level(logging.DEBUG):
+        said = _run(link=True)
+    (link,) = [line for line in said.splitlines() if line.startswith('https://name.example.fake/accept?')]
+    assert 'NEW password' in said and 'old password stops working' in said and 'until the link is used' in said
+    for secret in (forgotten, pat.password):                        # neither the password nor its hash
+        assert secret not in said and secret not in caplog.text
+    pat.refresh_from_db()
+    assert pat.check_password(forgotten)                            # nothing is reset until the link is used
+    query = parse_qs(urlparse(link).query)
+    chosen = secrets.token_urlsafe(16)
+    assert invitation.accept(query['c'][0], query['t'][0], chosen) is not None
+    pat.refresh_from_db()
+    assert pat.check_password(chosen) and not pat.check_password(forgotten)
+    assert invitation.accept(query['c'][0], query['t'][0], secrets.token_urlsafe(16)) is None    # one time
+
+
+def test_at_a_terminal_an_owner_who_has_a_password_may_choose_a_new_one(somebody, monkeypatch):
+    pat, forgotten = _owner_with_a_password()
+    chosen = secrets.token_urlsafe(16)
+    _terminal(monkeypatch, [chosen, chosen], answers=['y'])
+    said = _run()
+    pat.refresh_from_db()
+    assert pat.check_password(chosen) and not pat.check_password(forgotten)
+    assert 'Password set' in said and chosen not in said and forgotten not in said
+
+
+def test_the_commands_this_one_replaced_are_named_nowhere():
+    """add_administrator and mark_superusers are gone; a message that names one sends the reader
+    to a command that does not exist (list_staff_without_password did)."""
+    backend = pathlib.Path(add_owner.__file__).resolve().parents[4]
+    this_file = pathlib.Path(__file__).resolve()
+    named = [str(path.relative_to(backend)) for top in ('apps', 'common', 'webclerk3_api', 'tests')
+             for path in (backend / top).rglob('*.py')
+             if path.resolve() != this_file and any(
+                 gone in path.read_text(errors='ignore') for gone in ('add_administrator', 'mark_superusers'))]
+    assert named == []
 
 
 def test_an_agent_login_is_not_made_the_owner(somebody, monkeypatch):

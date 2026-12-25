@@ -16,8 +16,13 @@ superuser or have lost every way in. `manage.py createsuperuser` is this command
 - On a database with no person in it yet, it first asks: a new company, or the demo data? The
   answer must be what install.sh wrote in .env (DATA_SET_KIND); demo loads load_demo_data.
   `--data company|demo` answers it.
-- A contact who exists is made a superuser and keeps their password. A superuser can also tick
-  is_superuser on another contact from inside WebClerk; this command is for when nobody can.
+- A contact who exists is made a superuser. One who has a password keeps it unless asked
+  otherwise: at a terminal the command asks whether to choose a new one (default no), and
+  `--link` prints the one-time link to choose a new one. That is the way back in for an owner
+  who forgot the password where no mail is set up. The old password works until the link is
+  used, and stops working when it is.
+- A superuser can also tick is_superuser on another contact from inside WebClerk; this command
+  is for when nobody can.
 
 No route calls this, and a test holds that nothing in the program does.
 """
@@ -77,13 +82,23 @@ class Command(BaseCommand):
             contact.role = contact.role if contact.role in invitation.OWN_PEOPLE_ROLES else 'admin'
             contact.save(update_fields=['is_superuser', 'is_staff', 'is_active', 'role'])
             self.stdout.write(f'Contact {contact.pk} ({email}) is now a superuser, role {contact.role}.')
-            if invitation.has_login(contact):
-                self.stdout.write('They keep the password they have.')
-                return
+            if invitation.has_login(contact) and not opts['link']:
+                # At a terminal (checked above). Nothing is reset unless the person says so.
+                answer = input('They have a password. Choose a new one now? y or n [n]: ').strip().lower()
+                if answer not in ('y', 'yes'):
+                    self.stdout.write('They keep the password they have. (To let them choose a new one '
+                                      'themselves, run this again with --link.)')
+                    return
 
         if opts['link']:
             days = max(1, int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 259200)) // 86400)
-            self.stdout.write(f'One-time link, good for {days} days. Give it only to {contact.name_first}:')
+            who = contact.name_first or email
+            if invitation.has_login(contact):
+                self.stdout.write(f'One-time link to choose a NEW password, good for {days} days. The password '
+                                  f'{who} has now keeps working until the link is used; once it is used, the '
+                                  f'old password stops working and every open session ends. Give it only to {who}:')
+            else:
+                self.stdout.write(f'One-time link, good for {days} days. Give it only to {who}:')
             self.stdout.write(invitation.link_for(contact))
             return
         self._type_password(contact)

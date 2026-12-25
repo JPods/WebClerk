@@ -52,6 +52,9 @@ def test_it_stops_a_deploy_when_no_admin_can_sign_in(capsys):
     Contact.objects.filter(role='admin').update(is_active=False)
     Contact.objects.filter(is_superuser=True).update(is_active=False)
     _contact('only@example.com', 'admin')
-    with pytest.raises(CommandError, match='No admin can sign in by password'):
+    with pytest.raises(CommandError, match='No admin can sign in by password') as stopped:
         call_command('list_staff_without_password')
     assert 'only@example.com' in capsys.readouterr().out
+    # it names a command that exists (it named one this release deleted)
+    from django.core.management import get_commands
+    assert 'manage.py add_owner' in str(stopped.value) and 'add_owner' in get_commands()
