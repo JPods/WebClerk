@@ -48,16 +48,6 @@ def test_received_on_a_purchase_the_serial_carries_its_item_purchase_and_vendor(
     assert entry is not None and entry.user_id == Contact.objects.order_by('-pk').first().pk   # the person
 
 
-def test_the_rest_receive_view_is_the_same_path(world):
-    from apps.products.models import Serial
-    vendor, item, _p = world
-    r = _client().post(f'/wcapi/products/items/{item.pk}/serials/receive/', {'serial_number': 'SN-2', 'vendor_id': vendor.pk},
-                       format='json')
-    assert r.status_code == 201, r.content
-    s = Serial.objects.get(serial_ida='SN-2')
-    assert _links(s, 'vendor') == [vendor.pk] and s.status == 'received'
-
-
 def test_a_serial_number_already_on_the_item_is_refused_by_name(world):
     from apps.products.services.serial.serial_receive import receive_unit
     from apps.core.services.door import Actor, Refused

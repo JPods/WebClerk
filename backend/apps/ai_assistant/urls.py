@@ -22,21 +22,10 @@ urlpatterns = [
     path("note/", views.NoteView.as_view(), name="ai-note"),
     path("report/", views.ReportView.as_view(), name="ai-report"),
     path("search-feedback/", views.SearchFeedbackView.as_view(), name="ai-search-feedback"),
-    # PII parse & correct
-    path("pii/parse/", views.PiiParseView.as_view(), name="pii-parse"),
-    path("pii/correct/", views.PiiCorrectView.as_view(), name="pii-correct"),
-    # Contact paste parser
     # Upstream Alice — any WC3 can serve these for downstream instances
     path("alice/ask/", views.AliceAskUpstreamView.as_view(), name="alice-ask-upstream"),
-    # Episodes — telemetry-style feed and review
+    # Episodes — telemetry-style feed
     path("episodes/feed/", views.EpisodeFeedView.as_view(), name="episode-feed"),
-    path("episodes/review/", views.EpisodeReviewView.as_view(), name="episode-review"),
-    path("episodes/review/bulk/", views.EpisodeBulkReviewView.as_view(), name="episode-review-bulk"),
-    path("episodes/summary/", views.EpisodeSummaryView.as_view(), name="episode-summary"),
-    path("episodes/detect-patterns/", views.EpisodeDetectPatternsView.as_view(), name="episode-detect-patterns"),
-    # Support — coaching distribution, help patterns, summary
+    # Support — coaching distribution
     path("coaching/", views.CoachingFeedView.as_view(), name="coaching-feed"),
-    path("support/summary/", views.SupportSummaryView.as_view(), name="support-summary"),
-    path("support/detect-patterns/", views.SupportDetectPatternsView.as_view(), name="support-detect-patterns"),
-    path("coaching/feedback/", views.CoachingFeedbackView.as_view(), name="coaching-feedback"),
 ]

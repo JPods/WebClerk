@@ -3,7 +3,6 @@ from django.urls import include, path
 from django.conf import settings
 from django.conf.urls.static import static
 from django.http import FileResponse
-from django.views.static import serve as static_serve
 import os
 from apps.core.views.channel_view import (CommandChannelView, ModelChannelView,
                                            ReceiveChannelView)
@@ -19,9 +18,7 @@ urlpatterns = [
     path('wcapi/_settings_bootstrap/', __import__('apps.core.views.settings_bootstrap_view', fromlist=['SettingsBootstrapView']).SettingsBootstrapView.as_view(), name='settings-bootstrap'),
     path('wcapi/_settings_fetch_hq/', __import__('apps.core.views.settings_bootstrap_view', fromlist=['SettingsFetchHqView']).SettingsFetchHqView.as_view(), name='settings-fetch-hq'),
 
-    # Transaction endpoints: wcapi/<model_name>/... — no app name in the path.
-    # Registered before apps.core.urls, whose wcapi/<model>/<field>/<from>/<to>/
-    # range query would otherwise swallow them.
+    # Transaction endpoints: wcapi/cash/... — no app name in the path.
     path('wcapi/', include('apps.transactions.urls')),
 
     # Core API endpoints (includes _ prefixed system plumbing)
@@ -29,7 +26,6 @@ urlpatterns = [
     path('wcapi/ai/', include('apps.ai_assistant.urls')),
     path('wcapi/jpods/', include('apps.jpods.urls')),
     path('wcapi/reports/', include('apps.accounts.urls')),
-    path('wcapi/docs/', include('apps.docs.urls')),
     path('wcapi/products/', include('apps.products.urls')),
     path('wcapi/sync/', include('apps.sync.urls')),
     path('wcapi/webserving/', include('apps.webserving.urls')),
@@ -49,16 +45,6 @@ urlpatterns = [
         open(os.path.join(settings.BASE_DIR, 'tools', 'journal_formatter.html'), 'rb'),
         content_type='text/html',
     ), name='journal-formatter'),
-
-    # Customer / Vendor portal (plain HTML+JS, no build step)
-    path('portal/', lambda r: FileResponse(
-        open(os.path.join(settings.BASE_DIR, '..', 'frontend', 'portal', 'index.html'), 'rb'),
-        content_type='text/html',
-    ), name='portal'),
-    path('portal/<path:subpath>', lambda r, subpath: static_serve(
-        r, subpath,
-        document_root=os.path.join(settings.BASE_DIR, '..', 'frontend', 'portal'),
-    ), name='portal-static'),
 
     # Django admin: only when the owner has switched it on (settings.ADMIN_ENABLED).
     *([path('admin/', admin.site.urls)] if settings.ADMIN_ENABLED else []),

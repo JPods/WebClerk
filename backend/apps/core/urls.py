@@ -2,29 +2,8 @@
 # Convention: _ prefix = system plumbing (React-to-WC3 metadata/config)
 #             no prefix = data CRUD + auth
 # See: readmes/topics/architecture/wcapi-system-endpoints.md
-from django.urls import path, register_converter
+from django.urls import path
 
-
-class RangeModelConverter:
-    """A model name for the range-query route, never an app's mounted prefix.
-
-    wcapi/<model>/<field>/<from>/<to>/ sits in core's urls, which load before the apps', so it
-    caught any four-segment path below wcapi/: /wcapi/sync/bundle/<uuid>/approve/ never reached
-    its view (2026-11-29). The prefixes named here are refused, so the app's own route answers.
-    Each prefix opened after a look at the views it un-shadows (2026-11-29): sync; then ai,
-    docs and products, whose views were gated first (tests/test_shadowed_routes_open_behind_roles.py).
-    """
-    MOUNTED_PREFIXES = ('sync', 'ai', 'docs', 'products')
-    regex = r'(?!(?:' + '|'.join(MOUNTED_PREFIXES) + r')/)[^/]+'
-
-    def to_python(self, value):
-        return value
-
-    def to_url(self, value):
-        return value
-
-
-register_converter(RangeModelConverter, 'range_model')
 from apps.core.views.cookie_token_refresh import CookieTokenRefreshView
 from apps.core.token_views import RoleTokenObtainPairView
 
@@ -34,14 +13,12 @@ from apps.core.views.wcapi import (
     ModelDetailView,
     SearchPresetListView,
 )
-from apps.core.views.range_query_view import RangeQueryView
 from apps.core.views.save_search_view import SaveSearchView
 from apps.core.views.layout_reset_view import LayoutResetView
 from apps.core.views.select_list_view import SelectListView
 from apps.core.views.manage_view import ManageWcapiView
 from apps.core.views.report_view import ReportDownloadView
 from apps.core.views.report_fields_view import ReportFieldsView
-from apps.core.views.burndown_view import BurndownView
 from apps.core.views.selectlist_view import SelectListCatalogView
 from apps.core.views.view_query import ViewQueryView
 from apps.core.views.system_info import SystemInfoView
@@ -51,7 +28,6 @@ from apps.core.views.bootstrap_view import BootstrapView
 from apps.core.views.refs_mismatch_view import RefsMismatchView
 from apps.core.views.permissions import UserPermissionsView, ModelPermissionsView
 from apps.core.views.image_view import ImageView
-from apps.core.views.template_views import TemplateFieldsView
 from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView, ParadeFeedbackView
 from apps.core.views.setting_parade import SettingParadeManifestView, SettingParadePreviewView, SettingParadeFeedbackView
 from apps.core.views.testing_parade import TestParadeManifestView, TestParadeRunView, TestParadeFeedbackView
@@ -63,7 +39,6 @@ from apps.core.views.register_installation_view import RegisterInstallationView,
 from apps.core.views.instance_submit_view import InstanceSubmitView
 from apps.core.views.hook_clearance_view import HookClearanceView
 from apps.core.views.hook_submit_view import HookSubmitView
-from apps.docs.views.qa_view import ApplyQuestionsView, ListQuestionGroupsView, ParentQAView
 
 urlpatterns = [
     # ── Auth (no prefix — user-facing) ─────────────────────────────
@@ -83,13 +58,11 @@ urlpatterns = [
          __import__('apps.core.views.field_rules_view', fromlist=['FieldRulesView']).FieldRulesView.as_view(),
          name="wcapi-field-rules"),
 
-    path("wcapi/<range_model:model_name>/<str:field>/<str:from_val>/<str:to_val>/", RangeQueryView.as_view(), name="wcapi-range-query"),
     path("wcapi/report/run/", ReportDownloadView.as_view(), name="wcapi-report-run"),
 
     # ── System plumbing (_ prefix — React-to-WC3 metadata/config) ──
     path("wcapi/_manage/", ManageWcapiView.as_view(), name="wcapi-manage"),
     path("wcapi/_report_fields/", ReportFieldsView.as_view(), name="wcapi-report-fields"),
-    path("wcapi/_burndown/<int:project_id>/", BurndownView.as_view(), name="wcapi-burndown"),
     path("wcapi/_model_list/", ModelNameListView.as_view(), name="model-name-list"),
     path("wcapi/_model_detail/", ModelDetailView.as_view(), name="model-detail"),
     path("wcapi/_search_presets/", SearchPresetListView.as_view(), name="search-preset-list"),
@@ -103,11 +76,6 @@ urlpatterns = [
     path("wcapi/_wchq_submit/", WchqSubmitView.as_view(), name="wchq-submit"),
     path("wcapi/_inquiry/start/", InquiryStartView.as_view(), name="wcapi-inquiry-start"),
     path("wcapi/_inquiry/", InquiryView.as_view(), name="wcapi-inquiry"),
-    # QA
-    path("wcapi/_qa_apply/", ApplyQuestionsView.as_view(), name="wcapi-qa-apply"),
-    path("wcapi/_qa_groups/", ListQuestionGroupsView.as_view(), name="wcapi-qa-groups"),
-    path("wcapi/_qa/<str:parent_model>/<int:parent_id>/", ParentQAView.as_view(), name="wcapi-qa-parent"),
-    # Dev tools
     # Refs mismatch audit
     path("wcapi/_refs_mismatch/", RefsMismatchView.as_view(), name="refs-mismatch"),
     # Report parade
@@ -126,8 +94,6 @@ urlpatterns = [
     path("wcapi/_test_parade_manifest/", TestParadeManifestView.as_view(), name="wcapi-test-parade-manifest"),
     path("wcapi/_test_parade_run/", TestParadeRunView.as_view(), name="wcapi-test-parade-run"),
     path("wcapi/_test_parade_feedback/", TestParadeFeedbackView.as_view(), name="wcapi-test-parade-feedback"),
-    # Template resolution
-    path("wcapi/_template_fields/", TemplateFieldsView.as_view(), name="wcapi-template-fields"),
     # RBAC Permissions
     path("wcapi/_permissions/", UserPermissionsView.as_view(), name="wcapi-permissions"),
     path("wcapi/_permissions/<str:model_name>/", ModelPermissionsView.as_view(), name="wcapi-permissions-model"),

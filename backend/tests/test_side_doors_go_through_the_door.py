@@ -220,10 +220,11 @@ def test_each_sync_route_resolves_to_its_own_view(path, view):
     assert getattr(match.func, 'view_class', match.func).__name__ == view
 
 
-def test_the_range_query_still_answers_for_a_model():
-    from django.urls import resolve
-    match = resolve('/wcapi/order/dt_created/1/2/')
-    assert getattr(match.func, 'view_class', match.func).__name__ == 'RangeQueryView'
+def test_the_range_query_route_is_gone():
+    """No caller, and it dropped its own range (D2-10); the channel takes field__gte / __lte."""
+    from django.urls import Resolver404, resolve
+    with pytest.raises(Resolver404):
+        resolve('/wcapi/order/dt_created/1/2/')
 
 
 def test_the_status_route_wants_the_partner_key():

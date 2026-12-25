@@ -25,7 +25,6 @@ import re
 #: '/static/' only when Django itself serves static files (DEBUG).
 DOORS = (
     '/wcapi/',                       # the API: models, commands, sign-in, Connections' receive
-    '/portal/',                      # customer / vendor portal pages
     '/tools/journal_formatter.html',
     '/media/company/logos/',         # the company's own logos, nothing else under media
 )
@@ -34,14 +33,11 @@ DOORS = (
 WIRED_VIEWS = (
     'django.views.generic.base.TemplateView',     # wcapi/jpods/trip/
     'django.views.static.serve',                  # static files, DEBUG only
-    'rest_framework.routers.APIRootView',         # wcapi/ (asks for a login)
 )
 
 #: Plain Django views, each looked at on 2026-12-02 (2026-11-29 for the first ten).
 FUNCTION_DOORS = (
     'media/company/logos/<str:name>',
-    'portal/',
-    'portal/<path:subpath>',
     'tools/journal_formatter.html',
     'wcapi/_settings_bootstrap/',
     'wcapi/_settings_fetch_hq/',

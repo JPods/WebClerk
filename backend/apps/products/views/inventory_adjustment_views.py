@@ -11,7 +11,6 @@ from django.db import transaction
 from django.utils import timezone
 
 from common.api_responses import api_response
-from apps.core.models import Pending
 from apps.products.models.inventory_layer import InventoryLayer
 
 logger = logging.getLogger(__name__)
@@ -20,43 +19,6 @@ REASON_CODES = [
     'cycle-count', 'damage', 'return', 'shrinkage',
     'correction', 'receipt', 'bom-build', 'bom-consume', 'other',
 ]
-
-
-class InventoryAdjustmentHistoryView(APIView):
-    """GET /api/products/inventory/adjustments/?item_id=N
-
-    Return adjustment history for an item.
-    """
-    permission_classes = [IsOperations]
-
-    def get(self, request):
-        item_id = request.query_params.get('item_id')
-        limit = int(request.query_params.get('limit', 50))
-
-        if not item_id:
-            return api_response(success=False, status_code=400, message='item_id required')
-
-        rows = (Pending.objects
-                .filter(model_name='item', record_id=str(item_id))
-                .order_by('-dt_created')[:limit])
-
-        results = []
-        for r in rows:
-            data = r.changes if isinstance(r.changes, dict) else {}
-            results.append({
-                'id': r.pk,
-                'item_id': int(r.record_id),
-                'purpose': r.purpose,
-                'changes': data,
-                'processed': r.is_processed(),
-                'reason': data.get('reason', ''),
-                'notes': data.get('notes', ''),
-                'user': data.get('user', ''),
-                'dt_created': r.dt_created,
-                'dt_processed': r.dt_processed,
-            })
-
-        return api_response(data=results)
 
 
 class InventoryLayersView(APIView):

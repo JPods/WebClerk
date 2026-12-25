@@ -17,6 +17,45 @@ pytestmark = pytest.mark.django_db
 REMOVED = [
     ('/wcapi/_sample_data/', 'SampleDataView'),           # D1-01 / D2-01
     ('/wcapi/_component_parade_preview/', 'ComponentParadePreviewView'),   # L8b-041 / D2-02
+    # D1-08: routed, and called by no screen, test helper, agent script or other service.
+    ('/wcapi/order/dt_created/1/2/', 'RangeQueryView'),
+    ('/wcapi/_burndown/1/', 'BurndownView'),
+    ('/wcapi/_qa_apply/', 'ApplyQuestionsView'),
+    ('/wcapi/_qa_groups/', 'ListQuestionGroupsView'),
+    ('/wcapi/_qa/order/1/', 'ParentQAView'),
+    ('/wcapi/docs/qa/apply/', 'ApplyQuestionsView'),
+    ('/wcapi/docs/qa/groups/', 'ListQuestionGroupsView'),
+    ('/wcapi/docs/qa/order/1/', 'ParentQAView'),
+    ('/wcapi/docs/stats/', 'DocsStatsView'),
+    ('/wcapi/_template_fields/', 'TemplateFieldsView'),
+    ('/wcapi/', 'APIRootView'),
+    ('/wcapi/quote/1/populate_commission/', 'QuoteViewSet'),
+    ('/wcapi/order/1/populate_commission/', 'OrderViewSet'),
+    ('/wcapi/invoice/1/populate_commission/', 'InvoiceViewSet'),
+    ('/wcapi/invoice/1/cash_status/', 'InvoiceViewSet'),
+    ('/wcapi/transfers/validate/', 'validate_transfer'),
+    ('/wcapi/cash/history/', 'cash_history'),
+    ('/wcapi/cash/checkout-pricing/1/', 'checkout_pricing'),
+    ('/wcapi/products/inventory/adjustments/', 'InventoryAdjustmentHistoryView'),
+    ('/wcapi/products/items/1/bom/recalc-cost/', 'BOMRecalcCostView'),
+    ('/wcapi/products/items/1/bom/propagate-cost/', 'BOMPropagateCostView'),
+    ('/wcapi/products/items/1/serials/receive/', 'SerialReceiveView'),
+    ('/wcapi/products/items/1/serials/reference/', 'SerialReferenceView'),
+    ('/wcapi/products/serials/search/', 'SerialSearchView'),
+    ('/wcapi/products/serials/warranty/', 'SerialWarrantyView'),
+    ('/wcapi/products/serials/1/issue/', 'SerialIssueView'),
+    ('/wcapi/products/serials/1/return/', 'SerialReturnView'),
+    ('/wcapi/ai/coaching/feedback/', 'CoachingFeedbackView'),
+    ('/wcapi/ai/pii/parse/', 'PiiParseView'),
+    ('/wcapi/ai/pii/correct/', 'PiiCorrectView'),
+    ('/wcapi/ai/episodes/review/', 'EpisodeReviewView'),
+    ('/wcapi/ai/episodes/review/bulk/', 'EpisodeBulkReviewView'),
+    ('/wcapi/ai/episodes/summary/', 'EpisodeSummaryView'),
+    ('/wcapi/ai/episodes/detect-patterns/', 'EpisodeDetectPatternsView'),
+    ('/wcapi/ai/support/summary/', 'SupportSummaryView'),
+    ('/wcapi/ai/support/detect-patterns/', 'SupportDetectPatternsView'),
+    ('/portal/', '<lambda>'),
+    ('/portal/index.html', '<lambda>'),
 ]
 
 
@@ -105,8 +144,35 @@ def test_the_dispatcher_does_not_list_its_actions_to_a_stranger():
     assert 'pjpv' not in response.content.decode()
 
 
-def test_the_public_actions_are_the_two_named():
+def test_the_one_public_action_is_named():
     from apps.core.views.system_dispatch import SystemDispatchView
-    assert SystemDispatchView.PUBLIC_ACTIONS == {'pjpv_fields', 'pjpv_envelopes'}
+    assert SystemDispatchView.PUBLIC_ACTIONS == {'pjpv_fields'}
     assert SystemDispatchView.PUBLIC_ACTIONS <= set(SystemDispatchView.ACTIONS)
+    assert _client('admin').get('/wcapi/_pjpv_envelopes/').status_code == 404   # no caller: removed
     assert APIClient().get('/wcapi/_pjpv_fields/', {'envelope': 'totals'}).status_code == 200
+
+
+# ── What was a door once and is not routed must not come back by its old view ──
+
+DEAD_MODULES = [
+    'apps.core.views.admin_function_view', 'apps.core.views.schema_fields_view',
+    'apps.docs.views.readme_view', 'apps.docs.views.tag_view', 'apps.products.views.item_variants',
+    'apps.sync.views.google_calendar', 'apps.transactions.views.requisition_view',
+    'apps.transactions.views.transaction_views', 'common.base_views', 'common.search_mixins',
+    'common.error_views',
+]
+
+
+@pytest.mark.parametrize('module', DEAD_MODULES)
+def test_a_view_module_nothing_routed_is_deleted(module):
+    """D2-14: view classes no URL named; two would have answered strangers the day one did."""
+    import importlib
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module(module)
+
+
+def test_the_static_portal_is_not_a_door():
+    """S2-016: a second portal of plain pages that called routes no longer defined."""
+    from apps.core.services import doors
+    assert not doors.is_door('/portal/')
+    assert APIClient().get('/portal/').status_code == 404

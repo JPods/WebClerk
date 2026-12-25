@@ -33,9 +33,9 @@ class SystemDispatchView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
-    #: Open to a visitor with no login. Both answer from the Pydantic schemas in code (field
-    #: names, labels, widgets of the envelopes); neither reads a record.
-    PUBLIC_ACTIONS = frozenset({'pjpv_fields', 'pjpv_envelopes'})
+    #: Open to a visitor with no login. It answers from the Pydantic schemas in code (field
+    #: names, labels, widgets of the envelopes) and reads no record.
+    PUBLIC_ACTIONS = frozenset({'pjpv_fields'})
 
     def get_permissions(self):
         if self.kwargs.get('action') in self.PUBLIC_ACTIONS:
@@ -46,7 +46,6 @@ class SystemDispatchView(APIView):
     # key = URL action (wcapi/_<key>/), value = method name
     ACTIONS = {
         'pjpv_fields': '_handle_pjpv_fields',
-        'pjpv_envelopes': '_handle_pjpv_envelopes',
     }
 
     def get(self, request, action):
@@ -102,36 +101,6 @@ class SystemDispatchView(APIView):
             catalog[env_name] = _schema_to_fields(schema_cls)
 
         return Response({'envelopes': catalog})
-
-    def _handle_pjpv_envelopes(self, request):
-        """List available envelope schemas and their field counts.
-
-        GET /wcapi/_pjpv_envelopes/
-        """
-        try:
-            from common.schemas.transaction_envelopes import (
-                ENVELOPE_SCHEMA_MAP, ITEM_SCHEMA_MAP, AUXILIARY_SCHEMA_MAP,
-            )
-        except ImportError:
-            return Response({'error': 'Schema module not available'}, status=500)
-
-        def _summarize(schema_map, category):
-            return {
-                name: {
-                    'fields': len(cls.model_fields),
-                    'category': category,
-                }
-                for name, cls in schema_map.items()
-            }
-
-        return Response({
-            'transaction': _summarize(ENVELOPE_SCHEMA_MAP, 'transaction'),
-            'item': _summarize(ITEM_SCHEMA_MAP, 'item'),
-            'auxiliary': _summarize(AUXILIARY_SCHEMA_MAP, 'auxiliary'),
-            'total_schemas': (
-                len(ENVELOPE_SCHEMA_MAP) + len(ITEM_SCHEMA_MAP) + len(AUXILIARY_SCHEMA_MAP)
-            ),
-        })
 
 
 # ── Shared helpers ─────────────────────────────────────────────────
