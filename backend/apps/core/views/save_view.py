@@ -160,40 +160,101 @@ def _names_demo_email(obj, data) -> bool:
 
 #: Written through the door by a superuser only (Bill, 2026-12-25, Q654: "Users need to control
 #: their systems as they see fit and setup superusers as they see fit"). An admin grants neither.
-#: A save that repeats the stored value is no write.
 _CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
-#: What takes over a login. Only a superuser changes these on a superuser's contact.
-_CONTACT_LOGIN_FIELDS = ('password', 'email', 'role', 'is_active')
+#: What takes over a login. Only a superuser changes these on a superuser's contact
+#: (is_active is judged with the tick-boxes, on what the save stores: contact_tick_box_denial).
+_CONTACT_LOGIN_FIELDS = ('password', 'email', 'role')
+#: The tick-boxes that are authority. Through the door each takes JSON true or false under its own
+#: name, plain or as the form sends a checkbox ({"mode": "update", "value": true}), and nothing
+#: else: no text, no number, no other mode, no dot-path.
+CONTACT_TICK_BOXES = ('is_superuser', 'is_staff', 'is_active')
 
 
-def _truthy(value) -> bool:
-    return value.strip().lower() in ('1', 'true', 'yes', 'on') if isinstance(value, str) else bool(value)
+def tick_box_shape_denial(data):
+    """(key, why) for the first tick-box key that does not carry plain true or false, else None.
+
+    The guard once read the payload its own way ("t" as false, an envelope as true) while the
+    field stored something else, and an admin became a superuser (review of fix/w9, change 1).
+    The value is unwrapped by the assignment's own reader, and nothing is guessed: what is not a
+    boolean is refused by name."""
+    from apps.core.services.save_field_assignment import _normalize_envelope
+    for key, sent in (data or {}).items():
+        field = _key_root(key)
+        if field not in CONTACT_TICK_BOXES:
+            continue
+        if key != field:
+            return key, (f'{key}: {field} is a tick-box. Send it under its own name, '
+                         f'"{field}": true or "{field}": false.')
+        envelope = _normalize_envelope(sent)
+        mode, value = envelope.get('mode') or envelope.get('task') or 'update', envelope.get('value')
+        if mode != 'update' or (value is not True and value is not False):
+            return key, (f'{field} is a tick-box: send true or false (JSON booleans; not text, not '
+                         f'a number, not empty, and no mode but update).')
+    return None
 
 
 def last_superuser_denial(contact) -> str:
     """Why this contact may not be demoted, made inactive or deleted: it is the installation's
-    last active superuser. '' when it is not. The one reader, for the save and the delete."""
-    if not (getattr(contact, 'pk', None) and contact.is_superuser and contact.is_active):
-        return ''
-    if type(contact).objects.filter(is_superuser=True, is_active=True).exclude(pk=contact.pk).exists():
+    last active superuser. '' when it is not. The one reader, for the save, the delete and the
+    merge. It reads the stored rows, never the instance in hand, which a save has already changed."""
+    pk = getattr(contact, 'pk', None)
+    active = type(contact).objects.filter(is_superuser=True, is_active=True)
+    if not pk or not active.filter(pk=pk).exists() or active.exclude(pk=pk).exists():
         return ''
     return ('This is the last superuser of this installation, so it stays one and stays active. '
             'Make another superuser first (a superuser ticks is_superuser on another contact, or '
             'run manage.py add_owner at the server).')
 
 
+def contact_tick_box_denial(user, obj, was, is_update):
+    """(field, why) for the first tick-box this save would change and this user may not, else None.
+
+    It compares what was stored (``was``, the snapshot taken before the payload was assigned)
+    with what the save will store (``obj``, after assignment and the before hooks), so no
+    spelling of a value and no payload shape reaches the column unjudged.
+      - is_superuser, is_staff: a superuser only, and never one's own is_superuser
+      - is_active on a superuser's contact: a superuser only
+      - the last active superuser is not demoted or made inactive (last_superuser_denial)
+    """
+    for field in CONTACT_TICK_BOXES:
+        if type(getattr(obj, field, None)) is not bool:
+            return field, f'{field} is a tick-box: send true or false.'
+    changed = [f for f in CONTACT_TICK_BOXES if getattr(obj, f) != bool(was.get(f))]
+    if not changed:
+        return None
+    signed_in = bool(user and getattr(user, 'is_authenticated', False))
+    is_superuser = signed_in and bool(user.is_superuser)
+    is_self = bool(is_update and signed_in and obj.pk is not None and obj.pk == user.pk)
+    for field in _CONTACT_SUPERUSER_FIELDS:
+        if field not in changed:
+            continue
+        if not is_superuser:
+            return field, f'Only a superuser changes {field} on a contact.'
+        if is_self and field == 'is_superuser':
+            return field, 'Nobody changes their own superuser tick-box. Another superuser does that.'
+    if is_update and 'is_active' in changed and not is_superuser and (
+            was.get('is_superuser') or was.get('role') == 'superuser'):
+        return 'is_active', "Only a superuser changes a superuser's is_active."
+    if is_update and (not obj.is_superuser or not obj.is_active):
+        why = last_superuser_denial(obj)
+        if why:
+            return ('is_superuser' if 'is_superuser' in changed else 'is_active'), why
+    return None
+
+
 def _contact_account_denial(user, obj, data, is_update):
     """(field, why) for the first contact field this user may not change, else None. ``why`` is
     '' when the plain sentence says it all.
 
+    The tick-boxes (is_superuser, is_staff, is_active) are not judged here but on what the save
+    stores: contact_tick_box_denial, after the payload is assigned.
+
     Everyone, admins and superusers included:
-      - is_superuser, is_staff: a superuser only, and never one's own is_superuser
-      - the last active superuser is not demoted or made inactive (last_superuser_denial)
       - role: only a value in access.LOGIN_ROLES (superuser is the is_superuser tick-box, not a
         role), and never one's own
       - prefs.demo_email is filled in by the person themselves
-    Anyone but a superuser: nothing that takes over a superuser's login (password, email, role,
-    is_active on a superuser's contact).
+    Anyone but a superuser: nothing that takes over a superuser's login (password, email, role on
+    a superuser's contact).
     Admins (superuser, or own role admin — not is_staff) are otherwise unrestricted. Everyone else:
       - password: own contact only (never set on create — accounts come from an invitation)
       - email: may be set on a new contact; changed only on their own contact
@@ -207,19 +268,6 @@ def _contact_account_denial(user, obj, data, is_update):
     roots = {_key_root(k): k for k in data.keys()}
     is_self = bool(is_update and user and getattr(obj, 'pk', None) is not None and obj.pk == getattr(user, 'pk', None))
     signed_in = bool(user and getattr(user, 'is_authenticated', False))
-    is_superuser = signed_in and bool(user.is_superuser)
-    for field in _CONTACT_SUPERUSER_FIELDS:
-        key = roots.get(field)
-        if key is None or (key == field and _truthy(data[key]) == bool(getattr(obj, field, False))):
-            continue
-        if key != field or not is_superuser:
-            return key, f'Only a superuser changes {field} on a contact.'
-        if is_self and field == 'is_superuser':
-            return key, 'Nobody changes their own superuser tick-box. Another superuser does that.'
-    takes_away = (('is_superuser' in roots and not _truthy(data[roots['is_superuser']]))
-                  or ('is_active' in roots and not _truthy(data[roots['is_active']])))
-    if is_update and takes_away and last_superuser_denial(obj):
-        return roots.get('is_superuser') or roots['is_active'], last_superuser_denial(obj)
     # Admin is superuser or an own role of admin — not is_staff (Bill, 2026-09-23).
     is_admin = signed_in and (user.is_superuser or own_role(user) in ('admin', 'superuser'))
     if is_admin and 'role' in roots:

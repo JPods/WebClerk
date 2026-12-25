@@ -864,6 +864,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     if server_set:
         data.update(copy.deepcopy(server_set))
     _results_are_computed(model_key, data)
+    _tick_boxes_are_booleans(model_key, data)
     snapshot = _snapshot(obj)
     _assign(obj, data, model_cls, model_key, norm_key, is_update)
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
@@ -887,6 +888,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     ctx.changed = _changed(obj, snapshot)
     _values_are_listed(actor, obj, snapshot, model_key)
     _values_fit(obj, snapshot, model_key)
+    _tick_boxes_are_the_actors(actor, obj, snapshot, model_key, is_update)
 
     try:
         obj.save()
@@ -939,6 +941,31 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         console_logger.error("[SAVE] Error updating keywords: %s", e)
 
     return ctx
+
+
+def _tick_boxes_are_booleans(model_key: str, data: dict) -> None:
+    """A contact's is_superuser, is_staff and is_active take true or false and nothing else, from
+    every actor: text or a number would be read one way by a guard and another by the field."""
+    if model_key != 'contact':
+        return
+    from apps.core.views.save_view import tick_box_shape_denial
+    denial = tick_box_shape_denial(data)
+    if denial:
+        raise Refused(400, 'not_a_boolean', denial[1], denial[0])
+
+
+def _tick_boxes_are_the_actors(actor: Actor, obj, snapshot: Dict[str, Any], model_key: str,
+                               is_update: bool) -> None:
+    """The contact's authority tick-boxes, judged on stored-before against to-be-stored, after the
+    payload and the before hooks and before the write (review of fix/w9, change 1)."""
+    if model_key != 'contact' or not actor.is_guarded:
+        return
+    from apps.core.views.save_view import contact_tick_box_denial
+    denial = contact_tick_box_denial(actor.user, obj, snapshot, is_update)
+    if denial:
+        console_logger.warning("[SAVE] Contact tick-box guard denied %s on contact #%s by user=%s",
+                               denial[0], getattr(obj, 'id', None) or 'new', actor.user_id)
+        raise Refused(403, 'contact_account_guard', denial[1], denial[0])
 
 
 def _results_are_computed(model_key: str, data: dict) -> None:
