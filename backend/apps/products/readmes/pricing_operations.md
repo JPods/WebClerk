@@ -158,6 +158,11 @@ rewrote the letters and case variants already stored.
 | Catalog page, lines panel (`CatalogLinesPanel.tsx`) | door `new`/`save`/`delete` on `catalog_line` |
 | Portal catalog page (`portal/js/views/customer/catalog.js`) | shows the one level price the server serves (`price.$user.price_level`); the order is priced on save |
 
+Who sees what (2026-12-25, Q628): the actions below answer as the person asking may see it. A rep
+or an agent gets price and discount, never the company's cost or margin; anyone else gets cost and
+margin where their role's view list on item names them. A customer the person may not see is refused
+(404). A new line saved by a rep or an agent without a cost gets the item's (`_fill_unseen_cost`).
+
 Manage actions: `price_lines`, `resolve_price`, `resolve_cost`, `get_price_matrix`,
 `apply_line_pricing`.
 

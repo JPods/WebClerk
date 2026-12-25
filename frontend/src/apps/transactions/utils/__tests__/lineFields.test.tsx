@@ -51,6 +51,14 @@ describe.each(documents)('a %s line', (doc) => {
     expect(body.price).toEqual(isSellSide(doc) ? { unit: 12, discount_percent: 0 } : undefined);
   });
 
+  it('new, sends no cost when the login may not see it', () => {
+    const body = withoutEmpties(newLine({
+      sellSide: isSellSide(doc), lines: [], priceLevel: '', quantity: 1, unitPrice: 12, unitCost: undefined,
+      item: { item_id: 7, ida_item: 'W-7', description: 'Widget', unit_measure: 'EA' },
+    }));
+    expect(body).not.toHaveProperty('cost');
+  });
+
   it('changed in any column shown, sends only fields it has', () => {
     const { _dirty, ...rest } = made(doc);
     const loaded: any = { ...rest, id: 41, version: 2 };

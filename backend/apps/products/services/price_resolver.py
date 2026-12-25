@@ -395,14 +395,74 @@ def flag_below_margin(item, result: PriceResolution, customer_id: Optional[int] 
 
 
 # ---------------------------------------------------------------------------
-# Callers' doors
+# Callers' doors: what a person asking gets (audit S2-105; Bill, 2026-12-25, Q628).
+# resolve_price and resolve_cost above answer our own code and hide nothing.
 # ---------------------------------------------------------------------------
 
-def price_lines(items: list, *, customer_id: Optional[int] = None, level: Optional[str] = None) -> dict:
-    """Both figures for a set of items — what the browser shows before a line is saved.
+#: Roles that price without the company's cost or margin, whatever their item list names (Q628).
+PRICED_WITHOUT_COST = ('rep', 'agent')
+#: What each answer calls the company's cost, and its margin.
+_COST_KEYS = ('unit_cost', 'cost_basis', 'unit', 'basis')
+_MARGIN_KEYS = ('margin_pct', 'margin_floor', 'below_margin_floor')
+
+
+def sees_cost_and_margin(actor) -> tuple[bool, bool]:
+    """(cost, margin): what this actor is shown while pricing. Each shows only where the role's
+    view list on item names it, and never to a rep or an agent."""
+    if not actor.is_guarded:
+        return True, True
+    if actor.role in PRICED_WITHOUT_COST:
+        return False, False
+    from apps.core.services.role_filter import get_allowed_fields
+    named = set(get_allowed_fields(actor, 'item'))
+    return {f'cost.{basis}' for basis in COST_BASES} <= named, 'margin_pct' in named
+
+
+def _shown(sees: tuple[bool, bool], figures: dict) -> dict:
+    """The figures without the keys sees_cost_and_margin says are not shown: absent, never zero."""
+    cost, margin = sees
+    hidden = (() if cost else _COST_KEYS) + (() if margin else _MARGIN_KEYS)
+    return {k: v for k, v in figures.items() if k not in hidden}
+
+
+def _party(actor, customer_id) -> Optional[int]:
+    """The customer a price is asked for, when it is one the actor may see; else refused. A
+    customer's price is their contract: another rep's customer answers as one that is not there."""
+    if not customer_id:
+        return None
+    from apps.core.services.door import Refused
+    from apps.core.services.record_serialize import visible_queryset
+    try:
+        customer_id = int(customer_id)
+    except (TypeError, ValueError):
+        raise Refused(400, 'invalid_id', 'customer_id must be a record id.', 'customer_id')
+    if not visible_queryset('customer', actor=actor)[1].filter(pk=customer_id).exists():
+        raise Refused(404, 'not_found', f'customer #{customer_id} not found.',
+                      {'model_name': 'customer', 'ids': [customer_id]})
+    return customer_id
+
+
+def price_answer(actor, item_id: int, *, customer_id: Optional[int] = None, qty=1,
+                 level: Optional[str] = None) -> dict:
+    """One item's price, as this actor may see it."""
+    return _shown(sees_cost_and_margin(actor), resolve_price(item_id, customer_id=_party(actor, customer_id),
+                                       qty=qty, level=level).as_dict())
+
+
+def cost_answer(actor, item_id: int, *, basis: Optional[str] = None) -> dict:
+    """One item's cost, as this actor may see it: to one who may not, the list price alone."""
+    return _shown(sees_cost_and_margin(actor), resolve_cost(item_id, basis=basis).as_dict())
+
+
+def price_lines(actor, items: list, *, customer_id: Optional[int] = None,
+                level: Optional[str] = None) -> dict:
+    """Both figures for a set of items — what the browser shows before a line is saved — for a
+    customer the actor may see, without the cost and margin the actor may not.
 
     items: [{item_id, qty}]. Returns {level, lines: [{item_id, qty, price, cost}]}.
     """
+    customer_id = _party(actor, customer_id)
+    sees = sees_cost_and_margin(actor)
     lines = []
     resolved_level = ''
     for entry in items or []:
@@ -410,38 +470,46 @@ def price_lines(items: list, *, customer_id: Optional[int] = None, level: Option
         price = resolve_price(item, customer_id=customer_id, qty=entry.get('qty') or 1, level=level)
         resolved_level = resolved_level or price.price_level
         lines.append({'item_id': item.pk, 'qty': float(entry.get('qty') or 1),
-                      'price': price.as_dict(), 'cost': resolve_cost(item).as_dict()})
+                      'price': _shown(sees, price.as_dict()),
+                      'cost': _shown(sees, resolve_cost(item).as_dict())})
     return {'level': resolved_level, 'lines': lines}
 
 
-def get_price_matrix(item_id: int) -> dict:
-    """Every level's price, the qty breaks, and the cost envelope — the item's pricing grid."""
+def get_price_matrix(actor, item_id: int) -> dict:
+    """Every level's price, the qty breaks, and the cost envelope — the item's pricing grid, as
+    this actor may see it."""
     item = _item(item_id)
     price = item.price if isinstance(item.price, dict) else {}
     cost = item.cost if isinstance(item.cost, dict) else {}
     resolved = resolve_cost(item)
-    return {
+    sees = sees_cost_and_margin(actor)
+    grid = {
         'item_id': item.pk,
         'item_name': str(item),
         'currency': price.get('currency', 'USD'),
-        'levels': [{'level': w,
-                    'price': float(p) if (p := _dec(price.get(w))) is not None else None,
-                    'margin_pct': float(m) if (m := _margin(p or Decimal('0'), resolved.unit)) is not None else None}
+        'levels': [_shown(sees, {
+                       'level': w,
+                       'price': float(p) if (p := _dec(price.get(w))) is not None else None,
+                       'margin_pct': float(m) if (m := _margin(p or Decimal('0'), resolved.unit)) is not None else None})
                    for w in PRICE_LEVELS],
         'list_price': float(resolved.list_price),
         'qty_breaks': price.get('qty_breaks') or [],
-        'cost': {k: float(v) if (v := _dec(cost.get(k))) is not None else None for k in COST_BASES},
-        'unit_cost': resolved.as_dict(),
     }
+    if sees[0]:
+        grid['cost'] = {k: float(v) if (v := _dec(cost.get(k))) is not None else None for k in COST_BASES}
+        grid['unit_cost'] = _shown(sees, resolved.as_dict())
+    return grid
 
 
-def apply_line_pricing(line_model_name: str, line_id: int, customer_id: Optional[int] = None,
+def apply_line_pricing(actor, line_model_name: str, line_id: int, customer_id: Optional[int] = None,
                        qty=None) -> dict:
     """Reprice a saved sell line: resolve, write price.unit, flag below margin.
 
     Item from item_fk, quantity from quantity.active, customer from the parent document,
     level from the line else the header. The totals engine writes line.totals on save.
+    The answer is shown as this actor may see it; a customer the caller names must be theirs.
     """
+    customer_id = _party(actor, customer_id)
     from apps.core.constants.model_registry import get_model_meta
 
     meta = get_model_meta(line_model_name)
@@ -468,7 +536,7 @@ def apply_line_pricing(line_model_name: str, line_id: int, customer_id: Optional
     line.price['unit'] = float(result.price)
     line.save(update_fields=['price'])
 
-    out = result.as_dict()
+    out = _shown(sees_cost_and_margin(actor), result.as_dict())
     out.update(line_id=line_id, quantity=float(qty), amount=(line.totals or {}).get('amount', 0))
     return out
 
@@ -477,5 +545,6 @@ __all__ = [
     'PRICE_LEVELS', 'COST_BASES', 'named_price_level',
     'PriceResolution', 'CostResolution', 'list_price',
     'resolve_price', 'resolve_cost', 'cost_basis_default', 'flag_below_margin',
-    'price_lines', 'get_price_matrix', 'apply_line_pricing',
+    'price_lines', 'price_answer', 'cost_answer', 'get_price_matrix', 'apply_line_pricing',
+    'sees_cost_and_margin',
 ]

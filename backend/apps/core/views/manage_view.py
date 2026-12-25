@@ -18,6 +18,7 @@ Actions:
     execute_report — execute a report by report_key and params
     export_report — export report output as JSON
   Pricing Engine:
+    (each of these answers as the person asking may see it: price_resolver, "Callers' doors")
     price_lines                — both figures (price + cost) for items, as the browser shows them
     resolve_price              — sell price for item+customer+qty+level, with its cost and margin
     resolve_cost               — buy-side unit cost for item, with the list price it feeds
@@ -845,11 +846,11 @@ _ACTION_DISPATCH = {
     "check_order_map_violations": lambda p: __import__('apps.products.services.price_map_enforce', fromlist=['check_order_map_violations']).check_order_map_violations(p['order_id']),
     "get_map_violations_report": lambda p: __import__('apps.products.services.price_map_enforce', fromlist=['get_map_violations_report']).get_map_violations_report(p.get('period_days', 30)),
     # ── Pricing Engine ──
-    "price_lines": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_lines']).price_lines(p['items'], customer_id=p.get('customer_id'), level=p.get('price_level')),
-    "resolve_price": lambda p: __import__('apps.products.services.price_resolver', fromlist=['resolve_price']).resolve_price(p['item_id'], customer_id=p.get('customer_id'), qty=p.get('qty', 1), level=p.get('price_level')).as_dict(),
-    "resolve_cost": lambda p: __import__('apps.products.services.price_resolver', fromlist=['resolve_cost']).resolve_cost(p['item_id'], basis=p.get('basis')).as_dict(),
-    "get_price_matrix": lambda p: __import__('apps.products.services.price_resolver', fromlist=['get_price_matrix']).get_price_matrix(p['item_id']),
-    "apply_line_pricing": lambda p: __import__('apps.products.services.price_resolver', fromlist=['apply_line_pricing']).apply_line_pricing(p['model_name'], p['line_id'], p.get('customer_id'), p.get('qty')),
+    "price_lines": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_lines']).price_lines(_acting_actor(p), p['items'], customer_id=p.get('customer_id'), level=p.get('price_level')),
+    "resolve_price": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_answer']).price_answer(_acting_actor(p), p['item_id'], customer_id=p.get('customer_id'), qty=p.get('qty', 1), level=p.get('price_level')),
+    "resolve_cost": lambda p: __import__('apps.products.services.price_resolver', fromlist=['cost_answer']).cost_answer(_acting_actor(p), p['item_id'], basis=p.get('basis')),
+    "get_price_matrix": lambda p: __import__('apps.products.services.price_resolver', fromlist=['get_price_matrix']).get_price_matrix(_acting_actor(p), p['item_id']),
+    "apply_line_pricing": lambda p: __import__('apps.products.services.price_resolver', fromlist=['apply_line_pricing']).apply_line_pricing(_acting_actor(p), p['model_name'], p['line_id'], p.get('customer_id'), p.get('qty')),
     # ── Tax Calculation ──
     # calculate_transaction_tax removed — use recalculate_totals (single engine)
     "lookup_tax_jurisdiction": lambda p: __import__('apps.transactions.services.pricing.tax_resolve', fromlist=['lookup_tax_jurisdiction']).lookup_tax_jurisdiction(zip_code=p.get('zip_code', ''), state=p.get('state', ''), jurisdiction_id=int(p.get('jurisdiction_id') or 0)) or {},

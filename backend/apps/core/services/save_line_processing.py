@@ -211,6 +211,19 @@ def _settle_new_line_item(line_obj, model_key: str) -> None:
     line_obj.item_fk_id = item.pk
 
 
+def _fill_unseen_cost(line_obj, line_data: dict, actor) -> None:
+    """A new line from someone who prices without seeing the cost (a rep, an agent: Q628) names
+    none, so the server puts the item's own on it. Without this their lines would cost nothing and
+    every margin on them would read 100%."""
+    from apps.products.services.price_resolver import PRICED_WITHOUT_COST, resolve_cost
+    if getattr(actor, 'role', None) not in PRICED_WITHOUT_COST or not line_obj.item_fk_id:
+        return
+    sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
+    if sent.get('unit') is None:
+        held = line_obj.cost if isinstance(line_obj.cost, dict) else {}
+        line_obj.cost = {**held, 'unit': float(resolve_cost(line_obj.item_fk_id).unit)}
+
+
 def _line_not_found(line_id, model_key: str, header_id):
     return Refused(404, 'line_not_found',
                    f'Line {line_id} is not a line of {model_key} {header_id}.',
@@ -361,6 +374,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 line_obj.line_number = next_number
                 next_number += 10
             _settle_new_line_item(line_obj, model_key)
+            _fill_unseen_cost(line_obj, line_data, actor)
             if norm_model == 'receipt':
                 require_warehouse(line_obj)
             _serial_note(line_obj, line_key, None, notes)
