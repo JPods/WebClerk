@@ -123,6 +123,37 @@ def written_record(actor, model_name: str, obj) -> dict:
     return filter_response_data(actor, model_name, data)
 
 
+def command_answer(actor, model_name: str, result):
+    """What a command hands back, as the answer to its caller carries it.
+
+    A command builds its own result, and where a key of it names a column of the command's
+    model the value is that record's: it leaves as a read would let it, so a secret
+    (connection.encryption is a leaf of no role) or a leaf the role's view list holds back is
+    not handed out by a command that happens to return it. A structured value is projected
+    leaf by leaf; a plain value under a structured column (a line's quantity as one number) is
+    the command's summary of it and goes to a role that views a leaf of that column. A key
+    that names no column is the command's own word (a count, a message) and passes. Our own
+    code is not a caller.
+    """
+    from apps.core.services.door import as_actor, resolve_model
+    from apps.core.services.record_serialize import NEVER_SERVED
+    actor = as_actor(actor)
+    if not isinstance(result, dict) or not actor.is_guarded:
+        return result
+    model_cls, model_key, _norm = resolve_model(model_name)
+    columns = {n for f in model_cls._meta.concrete_fields for n in (f.name, f.attname)}
+    held = {k: v for k, v in result.items() if k in columns and k not in NEVER_SERVED}
+    if not held:
+        return {k: v for k, v in result.items() if k not in columns}
+    shown = filter_response_data(actor, model_key, dict(held))
+    viewed = set(get_allowed_fields(actor, model_key, mode="view") or ())
+    for name, value in held.items():
+        if name not in shown and not isinstance(value, (dict, list)) and _reachable(name, viewed):
+            shown[name] = value
+    return {k: shown.get(k, v) for k, v in result.items()
+            if k not in columns or k in shown}
+
+
 # =============================================================================
 # Read criteria: what a caller may filter, search and order on
 # =============================================================================
