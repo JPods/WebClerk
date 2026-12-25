@@ -10,8 +10,8 @@ password: id, email, role and flags. It prints no password, hash, token or key. 
 many admins can sign in by password; if none can, nobody could repair the others from inside, and
 the command ends with an error so a deploy script stops.
 
-To give one of them a way in: an admin types a password on the contact, or
-`manage.py add_administrator <email>` (which makes them an admin and prints a one-time link).
+To give one of them a way in: an admin runs Invite to sign in on the contact (services/invitation.py).
+When nobody can sign in, `manage.py add_owner` at the server makes a superuser who can.
 
 Usage:
     python manage.py list_staff_without_password
