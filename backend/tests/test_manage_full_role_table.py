@@ -1,6 +1,7 @@
 """The full `_manage` role table (security audit H1 row 9; the lead's rulings, 2026-11-29).
 
-Every group is one named constant; an action not in any group stays open to the staff roles.
+Every group is one named constant; an action in no group is admin's alone (Q565, 2026-12-25;
+tests/test_manage_every_action_has_a_role.py).
 """
 import itertools
 
@@ -58,8 +59,7 @@ def test_each_group_admits_its_roles_and_refuses_the_rest(action, roles, role):
         assert all(r in message for r in roles if r != 'superuser')
 
 
-@pytest.mark.parametrize('action', ['get_report_registry', 'save_ui_config', 'resolve_price',
-                                    'get_open_backorders', 'get_dashboard_counts'])
-def test_actions_in_no_group_stay_open_to_a_rep(action):
+@pytest.mark.parametrize('action', ['save_ui_config', 'price_lines', 'log_report_print'])
+def test_a_reps_own_screens_stay_open_to_a_rep(action):
     refused, _r = _refused(_client('rep'), action)
     assert not refused

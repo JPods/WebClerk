@@ -52,7 +52,7 @@ def test_an_anonymous_visitor_is_refused(method, path, body):
 
 def test_a_staff_role_reaches_manage():
     response = _call(_client('accounting'), 'post', '/wcapi/_manage/',
-                     {'action': 'get_report_registry', 'params': {}})
+                     {'action': 'get_ui_config', 'params': {}})
     assert response.status_code != 403, response.content
 
 
