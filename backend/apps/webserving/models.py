@@ -1,10 +1,11 @@
 """
 WebServing models — local commerce directory and inventory router.
 
-WebServing is a business directory (like Google Maps / Yelp) combined
-with a live inventory router. The directory data lives here; the
-inventory stays at each store's own WebClerk instance and is queried
-in real time.
+WebServing is a business directory (like Google Maps / Yelp). The
+directory data lives here; the inventory stays at each store's own
+WebClerk instance. Nothing queries those stores since 2026-12-25: the
+public search answers from this company's own published items
+(services.py), and asking other stores waits for Connection records.
 
 All models use plain Django — no WC3 BaseModel, no WC3 dependencies.
 WebServing has its own database (commerce_webserving) and can be
@@ -91,8 +92,8 @@ class Company(WebServingBase):
     """A business listed in the WebServing directory.
 
     This is the public-facing store profile — what a searcher sees.
-    The inventory is queried live from the store's own WebClerk instance
-    via api_url. WebServing never stores inventory.
+    WebServing never stores inventory. No code reads api_url or
+    athena_token since 2026-12-25 (Q645).
 
     Fields modeled after Google Maps / Yelp business listings:
     identity, location, contact, hours, categories, ratings.

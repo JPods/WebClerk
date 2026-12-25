@@ -70,7 +70,6 @@ apps/
 ├── conversion/      # bringing data in from other systems
 ├── core/            # contact, action, setting, report, pending; the wcapi channel and the save and delete doors
 ├── docs/            # documents, tags, questions and answers
-├── jpods/           # JPods trip prices, stations and invoices
 ├── orgs/            # OrgBase (customer, vendor, manufacturer, rep, employee)
 ├── products/        # item, catalog, inventory, warehouse, bill of material
 ├── support/         # campaigns

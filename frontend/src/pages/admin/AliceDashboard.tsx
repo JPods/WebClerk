@@ -725,7 +725,6 @@ for line in sys.stdin:
               <li><code>wc_search</code> — search any model via wcapi</li>
               <li><code>wc_get_item</code> / <code>wc_get_contact</code> / <code>wc_get_invoice</code> — get specific records</li>
               <li><code>wc_add_note</code> — add notes to Alice's log/pending queue</li>
-              <li><code>wc_jpods_price</code> / <code>wc_jpods_travel</code> — JPods integration</li>
             </ul>
             <p className="mt-2">To add a new tool: add a handler function in wc_mcp_server.py, register it in the tools/list response, and handle it in tools/call. All data flows through wcapi — the single gate.</p>
 
@@ -822,7 +821,7 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
                                                      │    WCHQ     │
                                                      │  (cloud)    │
                                                      └─────────────┘`}</pre>
-            <p className="mt-2">To add agents for JPods (Nora, Natalie, Noelle, Sally), follow the same pattern. Each gets an MCP server, a facet for memory, and communicates through wcapi.</p>
+            <p className="mt-2">To add another agent, follow the same pattern. Each gets an MCP server, a facet for memory, and communicates through wcapi.</p>
           </div>
         </details>
       </div>

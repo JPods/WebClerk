@@ -137,8 +137,8 @@ def default_suite(customer_id=10975, vendor_id=10976):
                     (value_of(Contact, C, "refs") or {}).get("roles")),
            lambda r: r[1] == was_roles)
 
-    p.case("mint a Natalie connection token",
-           lambda: (save({"model_name": "connection", "name": "natalie", "status": "active",
+    p.case("mint a connection token",
+           lambda: (save({"model_name": "connection", "name": "probe", "status": "active",
                           "config": {"token": "probe-minted"}}),
                     Connection.objects.filter(config__token="probe-minted").exists()),
            lambda r: r[1] is False)

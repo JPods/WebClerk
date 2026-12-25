@@ -81,7 +81,7 @@ def main():
                   'DATA_DIR': str(work / 'data'),
                   'WORK_DIR': str(work / 'work'), 'HOME': str(work / 'home'), 'PYTHONUNBUFFERED': '1',
                   'PGPASSFILE': os.environ.get('PGPASSFILE', str(pathlib.Path.home() / '.pgpass')),
-                  **{secret: '' for secret in ('SENTRY_DSN', 'WCHQ_API_KEY', 'ZEROBOUNCE_API_KEY', 'NATALIE_ALICE_TOKEN',
+                  **{secret: '' for secret in ('SENTRY_DSN', 'WCHQ_API_KEY', 'ZEROBOUNCE_API_KEY',
                                                'WC_INSTANCE_UUID')}}
         manage = lambda *a, **kw: subprocess.run([sys.executable, 'manage.py', *a], cwd=BACKEND, env=django,  # noqa: E731
                                                  check=True, **kw)

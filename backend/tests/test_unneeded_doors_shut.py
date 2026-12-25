@@ -176,3 +176,32 @@ def test_the_static_portal_is_not_a_door():
     from apps.core.services import doors
     assert not doors.is_door('/portal/')
     assert APIClient().get('/portal/').status_code == 404
+
+
+# ── The JPods app is not part of WebClerk (Bill, 2026-12-25, Q643) ──────
+
+JPODS_ADDRESSES = ['price/', 'invoice/', 'trip/', 'ui/contacts/', 'ui/identify/', 'ui/stations/',
+                   'ui/price/', 'ui/travel/']
+
+
+def test_the_jpods_app_is_not_installed():
+    from importlib.util import find_spec
+    from django.apps import apps
+    from django.core.management import get_commands
+    assert not apps.is_installed('apps.jpods')
+    assert find_spec('apps.jpods') is None
+    assert 'seed_jpods_demo' not in get_commands()
+
+
+@pytest.mark.parametrize('tail', JPODS_ADDRESSES)
+def test_no_jpods_address_reaches_a_view_of_its_own(tail):
+    try:
+        match = resolve(f'/wcapi/jpods/{tail}')
+    except Resolver404:
+        return
+    assert 'jpods' not in match.func.__module__
+
+
+def test_a_stranger_gets_nothing_from_a_jpods_address():
+    for tail in JPODS_ADDRESSES:
+        assert APIClient().get(f'/wcapi/jpods/{tail}').status_code in (401, 403, 404, 405), tail

@@ -3879,11 +3879,9 @@
             "Destination"
           ],
           "handling_fee": 0,
-          "jpods_enabled": false,
           "ship_condition": "",
           "default_carrier": "UPS",
           "no_weekend_ship": false,
-          "jpods_station_id": null,
           "auto_calc_freight": true,
           "default_ship_from": {
             "zip": "",

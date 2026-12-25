@@ -105,6 +105,8 @@ COMPANY_PROFILE_CONFIG = {
         "fiscal_year_end_month": 12,
         "fiscal_year_end_day": 31,
     },
+    # The public catalogue search (apps/webserving): answers visitors with no login when true.
+    "webserving": {"public_search": False},
     "paths": {
         "bundles": {
             "unposted": "bundles/unposted/",

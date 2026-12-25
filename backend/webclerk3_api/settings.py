@@ -112,7 +112,6 @@ INSTALLED_APPS = [
     'apps.conversion',
     'apps.core',
     'apps.docs',
-    'apps.jpods',
     'apps.orgs',
     'apps.products',
     # 'apps.scheduler',  # TODO: Create scheduler app

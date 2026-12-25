@@ -636,7 +636,7 @@ def allie_invoice_event(sender, instance: Invoice, created, **kwargs):
     complete  = getattr(instance, "STATUS_COMPLETE", "complete")
     # Distinguish the fulfillment boundary from generic updates.
     # order_fulfilled fires on STATUS_RELEASED (standard) or STATUS_COMPLETE
-    # (JPods trip invoices — created directly at complete, no released step).
+    # (an invoice created directly at complete, with no released step).
     fulfillment_statuses = {released, complete}
     from apps.transactions.services.status_moves import moved_by_system
     if moved_by_system():        # the system's own status move is an update, not a fulfillment

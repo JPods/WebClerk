@@ -1,17 +1,51 @@
-"""WebServing: the dead registration routes are gone; search never fetches a private or
-redirected target (security audit M1, Bill 2026-11-29).
+"""WebServing: the public catalogue search ships off; on, it shows a stranger published items and
+public fields only, and calls no other store (Bill, 2026-12-25, Q645; D1-02, D2-06).
 
-register/heartbeat/stats imported a model that does not exist (RegisteredInstance) and answered
-every anonymous call with a 500. Search is public and fetches each store's api_url: it followed
-redirects and fetched any host, so a store record pointed inward made this server reach its own
-network for an anonymous caller.
+register/heartbeat/stats went 2026-11-29 (security audit M1).
 """
-from unittest import mock
+import socket
+import uuid
 
 import pytest
 from django.urls import Resolver404, resolve
+from rest_framework.test import APIClient
 
-from apps.webserving import services
+from apps.core.models import Setting
+from apps.core.services import access
+from apps.products.models import Item
+from apps.webserving import urls, views
+from apps.webserving.models import Company, SearchLog
+
+pytestmark = pytest.mark.django_db(databases=['default', 'webserving'])
+
+SEARCH = '/wcapi/webserving/search/'
+HERE = {'q': 'widget', 'lat': '36.1', 'lng': '-95.9'}
+
+
+def _switch(value):
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**company.config, 'webserving': {'public_search': value}}
+    company.save()
+
+
+@pytest.fixture
+def items():
+    common = {'price': {'retail': 20.0, 'wholesale': 12.0, 'currency': 'USD'}, 'cost': {'unit': 7.0}}
+    Item.objects.create(ida='PUB-1', sku='PUB-1', name='Published widget',
+                        security_level=access.PUBLIC_LEVEL, **common)
+    Item.objects.create(ida='HID-1', sku='HID-1', name='Unpublished widget', security_level=0, **common)
+    Item.objects.create(ida='OLD-1', sku='OLD-1', name='Retired widget',
+                        security_level=access.PUBLIC_LEVEL, is_active=False, **common)
+
+
+@pytest.fixture
+def local_store():
+    """The D2-06 case: a directory row addressed to this machine, beside a remote one."""
+    token = uuid.uuid4().hex
+    for ida, url in (('here', 'http://localhost:8000/wcapi'), ('there', 'https://store.example/wcapi')):
+        Company.objects.create(ida=ida, name=f'{ida} store', city='Tulsa', latitude=36.1,
+                               longitude=-95.9, api_url=url, athena_token=token)
+    return token
 
 
 @pytest.mark.parametrize('path', ['/wcapi/webserving/register/', '/wcapi/webserving/heartbeat/',
@@ -24,49 +58,101 @@ def test_the_dead_routes_are_gone(path):
     assert 'webserving' not in match.func.__module__
 
 
-def test_search_stays_public():
-    assert resolve('/wcapi/webserving/search/').func.view_class.__name__ == 'SearchView'
+def test_every_webserving_route_is_behind_the_switch():
+    assert urls.urlpatterns
+    for route in urls.urlpatterns:
+        assert issubclass(route.callback.view_class, views.PublicCatalogueView), route.pattern
 
 
-def _addr(ip):
-    return [(2, 1, 6, '', (ip, 443))]
+def test_as_shipped_the_search_is_not_there(items, local_store):
+    """No webserving section in the company profile: off."""
+    assert 'webserving' not in Setting.objects.get(purpose='wc:company_profile').config
+    assert APIClient().get(SEARCH, HERE).status_code == 404
+    assert APIClient().options(SEARCH).status_code == 404
+    assert APIClient().post(SEARCH, HERE, format='json').status_code == 404
+    assert not SearchLog.objects.exists()
 
 
-@pytest.mark.parametrize('url,ip', [
-    ('https://store.example/wcapi', '127.0.0.1'),
-    ('https://store.example/wcapi', '10.1.2.3'),
-    ('https://store.example/wcapi', '192.168.1.5'),
-    ('https://store.example/wcapi', '169.254.169.254'),
-    ('https://store.example/wcapi', '::1'),
-    ('https://store.example/wcapi', '0.0.0.0'),
-])
-def test_a_private_target_is_refused(url, ip):
-    with mock.patch('socket.getaddrinfo', return_value=_addr(ip)):
-        assert services.target_refusal(url)
+def test_with_no_company_profile_it_is_off():
+    Setting.objects.filter(purpose='wc:company_profile').delete()
+    assert APIClient().get(SEARCH, HERE).status_code == 404
 
 
-@pytest.mark.parametrize('url', ['http://store.example/wcapi', 'file:///etc/passwd', 'ftp://x/', 'https:///nohost'])
-def test_only_https_with_a_host(url):
-    assert services.target_refusal(url)
+@pytest.mark.parametrize('value', [False, None, 'false', 'true', 1])
+def test_only_true_turns_it_on(items, value):
+    _switch(value)
+    assert APIClient().get(SEARCH, HERE).status_code == 404
+    assert not SearchLog.objects.exists()
 
 
-def test_a_public_https_target_passes():
-    with mock.patch('socket.getaddrinfo', return_value=_addr('93.184.216.34')):
-        assert services.target_refusal('https://store.example/wcapi') is None
+def test_turning_it_off_shuts_it_at_once(items):
+    _switch(True)
+    assert APIClient().get(SEARCH, HERE).status_code == 200
+    # Written past the save signal, as another worker's save looks from this process.
+    company = Setting.objects.get(purpose='wc:company_profile')
+    Setting.objects.filter(pk=company.pk).update(
+        config={**company.config, 'webserving': {'public_search': False}})
+    assert APIClient().get(SEARCH, HERE).status_code == 404
 
 
-def test_search_does_not_fetch_a_refused_target_and_does_not_follow_redirects():
-    instance = {'api_url': 'https://store.example/wcapi', 'id': 1}
-    with mock.patch.object(services, '_is_local_instance', return_value=False), \
-         mock.patch('socket.getaddrinfo', return_value=_addr('10.0.0.8')), \
-         mock.patch.object(services.httpx, 'Client') as client:
-        out = services.query_instance_inventory(instance, 'bolt')
-    assert not client.called and out['error'] == 'refused target' and out['items'] == []
+def test_on_it_shows_published_active_items_and_public_fields(items):
+    _switch(True)
+    data = APIClient().get(SEARCH, HERE).json()['data']
+    assert [i['ida'] for i in data['items']] == ['PUB-1'] and data['total'] == 1
+    item = data['items'][0]
+    assert item['price'] == {'retail': 20.0, 'currency': 'USD'}
+    assert set(item) <= {leaf.split('.')[0] for leaf in access.PUBLIC_READ['item']}
+    assert 'quantity' not in item and 'cost' not in item
 
-    with mock.patch.object(services, '_is_local_instance', return_value=False), \
-         mock.patch.object(services, '_get_retail_layout', return_value=[]), \
-         mock.patch('socket.getaddrinfo', return_value=_addr('93.184.216.34')), \
-         mock.patch.object(services.httpx, 'Client') as client:
-        client.return_value.__enter__.return_value.get.return_value.json.return_value = {'results': []}
-        services.query_instance_inventory(instance, 'bolt')
-    assert client.call_args.kwargs.get('follow_redirects') is False
+
+def test_a_layout_does_not_choose_what_a_stranger_sees(items):
+    _switch(True)
+    setting = Setting.objects.get(purpose='wc:model', parent_model='item')
+    layout = {'list': {'retail': {'columns': [{'field': 'cost.unit'}, {'field': 'quantity.on_hand'}]}}}
+    setting.config = {**setting.config, 'layout': layout}
+    setting.save()
+    text = APIClient().get(SEARCH, HERE).content.decode()
+    assert 'PUB-1' in text
+    assert 'cost' not in text and 'on_hand' not in text
+
+
+def test_it_calls_no_store_and_shows_none(items, local_store, monkeypatch):
+    _switch(True)
+
+    def no_lookup(host, *args, **kwargs):
+        raise AssertionError(f'the search looked up {host}')
+    client = APIClient()
+    client.get(SEARCH, HERE)                     # connections open before the network is watched
+    monkeypatch.setattr(socket, 'getaddrinfo', no_lookup)
+    response = client.get(SEARCH, HERE)
+    assert response.status_code == 200
+    text = response.content.decode()
+    assert [i['ida'] for i in response.json()['data']['items']] == ['PUB-1']
+    for private in (local_store, 'localhost', 'store.example', 'here store'):
+        assert private not in text
+
+
+def test_on_each_search_is_logged(items):
+    _switch(True)
+    for _ in range(2):                           # the second row once failed on a blank ida
+        APIClient().get(SEARCH, HERE)
+    assert list(SearchLog.objects.values_list('query', 'results_count')) == [('widget', 1)] * 2
+
+
+@pytest.mark.parametrize('params', [{'lat': '36', 'lng': '-95'}, {'q': 'widget'},
+                                    {**HERE, 'lat': 'nan'}, {**HERE, 'lng': '500'}])
+def test_a_bad_search_is_told_what_is_missing(params):
+    _switch(True)
+    response = APIClient().get(SEARCH, params)
+    assert response.status_code == 400 and response.json()['error']['code'] == 'invalid_search'
+
+
+# ── The cart (Q564, Q625): the server has no cart; an order needs a login ──
+
+@pytest.mark.parametrize('model', ['order', 'quote', 'invoice', 'cash'])
+def test_a_guest_cannot_complete_a_cart(model):
+    from django.apps import apps
+    before = apps.get_model('transactions', model).objects.count()
+    response = APIClient().post(f'/wcapi/{model}/', {'status': 'planned', 'lines': []}, format='json')
+    assert response.status_code in (401, 403)
+    assert apps.get_model('transactions', model).objects.count() == before

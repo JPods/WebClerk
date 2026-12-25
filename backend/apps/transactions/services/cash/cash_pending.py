@@ -37,57 +37,6 @@ SYS_WRITEOFF = 'SYS-WRITEOFF'
 SYS_FXDIFF = 'SYS-FXDIFF'
 
 
-def _create_adjustment_cash(
-    invoice, method: str, amount: Decimal, reason: str = '',
-    source_cash=None, decision: Optional[Dict[str, Any]] = None,
-) -> None:
-    """Create an adjustment Cash record and apply it to the invoice.
-
-    Discount, write-off, and FX difference are cash-side events.
-    The invoice total stays immutable. Each adjustment is a separate
-    Cash record applied via the same Pending path as cash.
-    """
-    from apps.core.models.pending import Pending
-    from apps.transactions.models import Cash
-
-    adj_cash = Cash.objects.create(
-        amount=amount,
-        available=amount,
-        status='complete',
-        method=method,
-        reference_number=f'{method.upper()}-{invoice.pk}',
-        customer_id=getattr(source_cash, 'customer_id', None) if source_cash else None,
-        invoice=invoice,
-        metadata={
-            'type': method,
-            'invoice_id': invoice.pk,
-            'source_cash_id': source_cash.pk if source_cash else None,
-            'reason': reason,
-            'decision': decision or {},
-        },
-    )
-
-    # Apply via Pending — same path as cash
-    Pending.objects.create(
-        model_name='cash',
-        record_id=str(adj_cash.pk),
-        name=f'{method.title()} #{adj_cash.pk} → Invoice #{invoice.pk} ${amount}',
-        purpose=CASH_PURPOSE,
-        changes={
-            'cash_id': adj_cash.pk,
-            'invoice_id': invoice.pk,
-            'amount': float(amount),
-            'reason': reason,
-            'state': 'pending',
-            # An adjustment (write-off, small balance, FX) is not money received.
-            'kind': method,
-        },
-    )
-
-    logger.info("Created %s cash #%s → invoice %s: $%s (%s)",
-                method, adj_cash.pk, invoice.pk, amount, reason)
-
-
 # ── Balances: one rule ───────────────────────────────────────────────
 # invoice received  = Σ applied cash-application amounts for the invoice
 # invoice balance   = total − received
@@ -142,11 +91,6 @@ def refunded(cash) -> Decimal:
     meta = cash.metadata if isinstance(cash.metadata, dict) else {}
     cents = sum(int(r.get('amount_cents') or 0) for r in meta.get('refunds') or [])
     return Decimal(cents) / 100
-
-
-def _utc_now_iso() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def _check_policy(invoice, kind: str, value: Decimal) -> None:

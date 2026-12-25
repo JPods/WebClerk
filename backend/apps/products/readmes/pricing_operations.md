@@ -161,8 +161,6 @@ rewrote the letters and case variants already stored.
 Manage actions: `price_lines`, `resolve_price`, `resolve_cost`, `get_price_matrix`,
 `apply_line_pricing`.
 
-Out of scope: JPods ticketing (`apps/jpods/services/pricing.py`, its own fare levels).
-
 ---
 
 ## Alice coaching

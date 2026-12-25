@@ -61,7 +61,6 @@ KNOWN_PUBLIC = (
     'wcapi/ai/alice/ask/',
     'wcapi/ai/coaching/',
     'wcapi/ai/episodes/feed/',
-    'wcapi/jpods/ui/stations/',
     'wcapi/login/',
     'wcapi/logout/',
     'wcapi/me/',

@@ -31,7 +31,6 @@ DOORS = (
 
 #: Package views WebClerk's own URL files wire, by dotted name.
 WIRED_VIEWS = (
-    'django.views.generic.base.TemplateView',     # wcapi/jpods/trip/
     'django.views.static.serve',                  # static files, DEBUG only
 )
 
