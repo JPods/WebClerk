@@ -128,27 +128,111 @@ def test_no_shipped_agent_holds_the_ledger(name):
     assert 'agent' not in ledger['roles'] and 'accounting' in ledger['roles']
 
 
+STORED = {'sets': {'all': ['id', 'ida', 'totals.margin', 'lines.cost.unit', 'commission.total'],
+                   'customer_view': ['id', 'ida', 'lines.cost.unit', 'totals.margin', 'commission.total']},
+          'roles': {'admin': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
+                    'agent': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
+                    'customer': {'view': ['@customer_view'], 'edit': [], 'scope': {}}}}
+
+
+def _store(*keys):
+    from apps.core.models import Setting
+    for key in keys:
+        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': json.loads(json.dumps(STORED))})
+
+
 @pytest.mark.django_db
 def test_the_migration_narrows_a_stored_definition_and_takes_the_agent_off_the_ledger():
     from django.apps import apps
     from apps.core.models import Setting
     migration = importlib.import_module('apps.core.migrations.0105_company_figures_stay_inside')
-    stored = {'sets': {'all': ['id', 'ida', 'totals.margin', 'lines.cost.unit', 'commission.total'],
-                       'customer_view': ['id', 'ida', 'lines.cost.unit', 'totals.margin', 'commission.total']},
-              'roles': {'admin': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
-                        'agent': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
-                        'customer': {'view': ['@customer_view'], 'edit': [], 'scope': {}}}}
-    for key in ('order', 'ledger'):
-        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
-        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': json.loads(json.dumps(stored))})
+    _store('order', 'ledger')
     migration.forward(apps, None)
     order = Setting.objects.get(purpose='wc:model', parent_model='order').config
     assert _reached(order['access'], 'customer') == ['id', 'ida']
     assert _reached(order['access'], 'agent') == ['id', 'ida', 'commission.total']
-    assert _reached(order['access'], 'admin') == stored['sets']['all']
+    assert _reached(order['access'], 'admin') == STORED['sets']['all']
     ledger = Setting.objects.get(purpose='wc:model', parent_model='ledger').config['access']
     assert 'agent' not in ledger['roles'] and 'admin' in ledger['roles']
     access.clear_cache()
+
+
+@pytest.mark.django_db
+def test_the_migration_says_and_keeps_what_each_role_lost_and_runs_again_safely(capsys):
+    """It threw the list of what was removed away: a company that had given a grant on purpose
+    found it gone with no line anywhere (int1 review 5)."""
+    from django.apps import apps
+    from apps.core.models import Setting
+    from apps.core.models.log import Log
+    migration = importlib.import_module('apps.core.migrations.0105_company_figures_stay_inside')
+    _store('order', 'ledger')
+    kept = lambda: Log.objects.filter(purpose='audit', action='access_narrowed')
+    before = kept().count()
+    migration.forward(apps, None)
+    said = capsys.readouterr().out
+    assert 'order: customer loses 3: commission.total, lines.cost.unit, totals.margin' in said
+    assert 'order: agent loses 2: lines.cost.unit, totals.margin' in said
+    assert f'ledger: agent loses 1: {access.WHOLE_BLOCK}' in said
+    order = Setting.objects.get(purpose='wc:model', parent_model='order')
+    row = kept().get(model_name='order', record_id=order.pk)
+    assert row.config['changes']['customer'] == ['commission.total', 'lines.cost.unit', 'totals.margin']
+    assert row.config['details']['access_before'] == STORED                     # the lists as they stood
+    assert kept().count() == before + 2
+    # again: nothing changes, nothing is said, nothing more is kept
+    settled = order.config['access']
+    migration.forward(apps, None)
+    assert capsys.readouterr().out == '' and kept().count() == before + 2
+    assert Setting.objects.get(pk=order.pk).config['access'] == settled
+    # one way, and it says so
+    migration.backward(apps, None)
+    assert 'one way' in capsys.readouterr().out
+    assert Setting.objects.get(pk=order.pk).config['access'] == settled
+    assert migration.Migration.operations[0].reverse_code is migration.backward
+    access.clear_cache()
+
+
+# ── one statement of the role rules: migration, bundles and a new install's defaults agree ────
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_every_shipped_bundle_is_as_the_rule_leaves_it(name):
+    """access.as_ruled wrote the bundles and is what migration 0105 and default_access call: a
+    bundle the rule would still change has drifted from it."""
+    drifted = {key: removed or 'sets or blocks differ' for key, acc in _models(BUNDLES[name])
+               for ruled, removed in [access.as_ruled(key, acc)] if ruled != acc}
+    assert not drifted, dict(list(drifted.items())[:5])
+
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_a_narrowed_set_lacks_what_its_name_says(name):
+    """grown() reads what a narrowed copy of 'all' lacks from its name; a role held from more than
+    its set's name says would be handed a new leaf of that kind."""
+    wrong = []
+    for key, acc in _models(BUNDLES[name]):
+        for set_name, members in (acc.get('sets') or {}).items():
+            if access.DERIVED_SET not in set_name:
+                continue
+            lacks = set(set_name.split(access.DERIVED_SET, 1)[1].split('_'))
+            wrong += [f'{key}/{set_name}: {m}' for m in members if access.figure_kind(m) in lacks]
+            wrong += [f'{key}/{role} on {set_name}' for role, block in acc['roles'].items()
+                      if f'@{set_name}' in (block.get('view') or []) and not access.figures_held_from(role, key) <= lacks]
+    assert not wrong, wrong[:10]
+
+
+@pytest.mark.django_db
+def test_a_new_installs_defaults_and_the_migration_come_from_the_same_rule():
+    from apps.core.constants.model_registry import MODEL_REGISTRY
+    checked = 0
+    for meta in MODEL_REGISTRY.values():
+        try:
+            acc = access.default_access(meta.key)
+        except Exception:  # noqa: BLE001 - a registry entry with no Django model has no leaves
+            continue
+        assert access.as_ruled(meta.key, acc) == (acc, {}), meta.key
+        checked += 1
+    assert checked > 60
+    source = (BACKEND / 'apps/core/migrations/0105_company_figures_stay_inside.py').read_text()
+    assert 'as_ruled(setting.parent_model, held)' in source and 'figure_kind' not in source
 
 
 @pytest.mark.django_db

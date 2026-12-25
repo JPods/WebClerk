@@ -1,33 +1,63 @@
-"""The company's cost, margin and commission leave the view and edit lists of the roles that may
-not view them (S2-001; Q562, Q571, Q628), and an agent loses its block on the ledger (L2c-022).
+"""The stored role lists are brought to the rulings: access.as_ruled, the one statement of them
+(S2-001, L2c-022; Q562, Q571, Q628, Q650, Q656), which also wrote the shipped bundles and a new
+install's defaults.
 
-A customer's or buyer's list on order, invoice and quote named lines.cost.unit, totals.margin and
-the commission leaves; a vendor's and a manufacturer's named margin and commission; a rep and an
-agent viewed every leaf. The rule is access.without_company_figures, the same one the shipped
-bundles were written with: employees keep what they have; a rep or an agent loses cost and margin;
-every other role loses cost, margin and commission; on a buying document the cost is the vendor's
-own price and stays. With a ledger block an agent read every customer's receivables.
+What a role loses is not lost from sight (int1 review 5). For every definition it changes, this
+migration
+
+- prints the model, each role, and the leaves that role lost;
+- writes one Log row (purpose audit, action access_narrowed, model_name the model, record_id the
+  definition's Setting id) whose config.changes is {role: [leaves]} and whose
+  config.details.access_before is the whole access as it stood. An admin reads it in the log
+  list; a grant the company made on purpose is put back by hand from it, where a ruling allows.
+
+Safe to run again: as_ruled changes nothing the second time, so nothing is printed or written.
+
+ONE WAY. The reverse does nothing and says so. A set used only by narrowed roles is cut in place,
+and putting the old lists back would reopen what the rulings closed; the previous lists are in
+the Log rows above for whoever must restore one.
 """
+import time
+import uuid
+
 from django.db import migrations
+
+LOG_PURPOSE, LOG_ACTION = 'audit', 'access_narrowed'
 
 
 def forward(apps, schema_editor):
-    from apps.core.services.access import without_company_figures
+    from apps.core.services.access import as_ruled
     Setting = apps.get_model('core', 'Setting')
-    for setting in Setting.objects.filter(purpose='wc:model').exclude(parent_model=''):
+    Log = apps.get_model('core', 'Log')
+    now = int(time.time() * 1000)                                  # UTC epoch ms, as every dt_ is
+    for setting in Setting.objects.filter(purpose='wc:model').exclude(parent_model='').order_by('parent_model'):
         config = setting.config if isinstance(setting.config, dict) else {}
         held = config.get('access')
         if not isinstance(held, dict):
             continue
-        access, _removed = without_company_figures(setting.parent_model, held)
-        if setting.parent_model == 'ledger':
-            (access.get('roles') or {}).pop('agent', None)
-        if access != held:
-            Setting.objects.filter(pk=setting.pk).update(config={**config, 'access': access})
+        access, removed = as_ruled(setting.parent_model, held)
+        if access == held:
+            continue
+        for role, leaves in sorted(removed.items()):
+            print(f'  core.0105 {setting.parent_model}: {role} loses {len(leaves)}: {", ".join(leaves)}')
+        entry = Log.objects.create(
+            uuid=uuid.uuid4(), purpose=LOG_PURPOSE, action=LOG_ACTION,
+            model_name=setting.parent_model, record_id=setting.pk,
+            config={'name': f'{setting.parent_model}: role lists narrowed to the rulings (core migration 0105)',
+                    'changes': removed, 'details': {'access_before': held}},
+            refs={'actor': {'kind': 'system', 'source': 'migration core.0105'}},
+            dt_created=now, dt_modified=now)
+        Log.objects.filter(pk=entry.pk).update(ida=str(entry.pk))
+        Setting.objects.filter(pk=setting.pk).update(config={**config, 'access': access})
+
+
+def backward(apps, schema_editor):
+    print('  core.0105 is one way: no role list was changed back. The lists as they stood are in the '
+          f'Log rows with purpose {LOG_PURPOSE}, action {LOG_ACTION}.')
 
 
 class Migration(migrations.Migration):
 
     dependencies = [('core', '0104_lists_drop_columns_no_record_carries')]
 
-    operations = [migrations.RunPython(forward, migrations.RunPython.noop)]
+    operations = [migrations.RunPython(forward, backward)]

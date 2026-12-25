@@ -475,7 +475,7 @@ def default_access(key: str) -> dict:
     if key == 'campaign':
         # Bill, 2026-11-28: "campaigns view everyone, edit sales, admin+".
         from apps.support.services.campaigns import access as campaign_access
-        return without_company_figures(key, campaign_access())[0]
+        return as_ruled(key, campaign_access())[0]
     leaves = sorted(fl.model_leaves(key)['leaves'])
     full = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True, 'delete': True}
     agent = dict(full, delete=False)
@@ -503,11 +503,7 @@ def default_access(key: str) -> dict:
                                 if p in leaf_set or p.startswith('price.$user')]
         for role in portal_roles:
             roles[role] = dict(portal)
-    if key == 'ledger':
-        # An agent reads no one's receivables: with a ledger block it read every customer's
-        # aging (L2c-022; the w3 review, 2026-12-25).
-        roles.pop('agent')
-    return without_company_figures(key, {'sets': {'all': leaves}, 'roles': roles})[0]
+    return as_ruled(key, {'sets': {'all': leaves}, 'roles': roles})[0]
 
 
 # ── The company's own figures stay inside (Q562, Q571, Q628; finding S2-001) ──────────────
@@ -613,6 +609,29 @@ def without_company_figures(key: str, acc: dict) -> tuple:
     if sets:
         acc['sets'] = sets
     return acc, {role: sorted(lost) for role, lost in removed.items()}
+
+
+#: Said in place of leaves when a role's whole block on a model is taken away.
+WHOLE_BLOCK = '(the whole block)'
+
+
+def as_ruled(key: str, acc: dict) -> tuple:
+    """``(access, removed)``: a model's access dict as the rulings leave it; ``removed`` is
+    {role: [leaves, or WHOLE_BLOCK]}. The one statement of the shipped role rules: a new
+    install's defaults (default_access), the stored definitions (core migration 0105) and the
+    four shipped bundles (tests/test_company_figures_stay_inside.py holds each to it) all come
+    from here. Running it again changes nothing.
+
+    - the company's figures and process comments stay inside (without_company_figures);
+    - an agent has no block on the ledger: with one it read every customer's receivables
+      (L2c-022; the w3 review, 2026-12-25).
+    """
+    acc, removed = without_company_figures(key, acc)
+    roles = acc.get('roles') or {}
+    if key == 'ledger' and 'agent' in roles:
+        del roles['agent']
+        removed['agent'] = [WHOLE_BLOCK]
+    return acc, removed
 
 
 def grown(key: str, acc: dict) -> tuple:
