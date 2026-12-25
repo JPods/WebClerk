@@ -69,6 +69,10 @@ LOCAL_DATABASE_NAME=commerce_expert
 LOCAL_DATABASE_USER=$CURRENT_USER
 LOCAL_DATABASE_PASS=
 
+# The visitor's address: runserver is reached directly here, no proxy of ours in front, so
+# X-Forwarded-For is not believed. Behind the shipped nginx file this is 1 (.env.template).
+TRUSTED_PROXY_HOPS=0
+
 # Email (configure for your provider)
 EMAIL_HOST=
 EMAIL_PORT=587

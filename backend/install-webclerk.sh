@@ -208,9 +208,19 @@ if [ ! -f "$WC3_DIR/.env" ]; then
     else
         sed -i "s/LOCAL_DATABASE_USER=postgres/LOCAL_DATABASE_USER=$DB_USER/" "$WC3_DIR/.env"
     fi
+    # The template is written for the hosted layout (nginx in front, 1); this one has none.
+    grep -v '^TRUSTED_PROXY_HOPS=' "$WC3_DIR/.env" > "$WC3_DIR/.env.new" && mv "$WC3_DIR/.env.new" "$WC3_DIR/.env"
+    chmod 600 "$WC3_DIR/.env"
     ok "Created .env from template"
 else
     ok ".env exists"
+fi
+# This installer starts the server directly (run-webclerk.sh, runserver on 0.0.0.0:8000): no proxy
+# of ours is in front, so X-Forwarded-For is not believed. An .env from before the setting existed
+# gets the line; one that already says is left as it is.
+if ! grep -q '^TRUSTED_PROXY_HOPS=' "$WC3_DIR/.env"; then
+    printf '\nTRUSTED_PROXY_HOPS=0\n' >> "$WC3_DIR/.env"
+    ok "Set TRUSTED_PROXY_HOPS=0 (server reached directly)"
 fi
 
 # ── Step 6: First-run setup ─────────────────────────────────────
