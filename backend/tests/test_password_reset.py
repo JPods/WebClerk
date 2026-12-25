@@ -82,3 +82,29 @@ def test_a_fourth_link_in_a_day_is_not_sent():
     for _ in range(4):
         assert _ask(person.email).json()['message'] == SAME
     assert len(mail.outbox) == 3
+
+
+def test_signing_in_writes_last_login_so_an_older_link_dies():
+    """Review of fix/w8, change 4: the sign-in route stopped opening a browser session and with it
+    stopped writing last_login, which the link's token is made from; an older link stayed good."""
+    person, old = _person()
+    assert person.last_login is None
+    _ask('pat@example.com')
+    contact_id, token = _link()
+    signed_in = APIClient().post('/wcapi/login/', {'email': 'pat@example.com', 'password': old}, format='json')
+    assert signed_in.status_code == 200
+    person.refresh_from_db()
+    assert person.last_login is not None
+    chosen = secrets.token_urlsafe(16)
+    refused = APIClient().post('/wcapi/accept/', {'c': contact_id, 't': token, 'password': chosen}, format='json')
+    assert refused.status_code == 400
+    person.refresh_from_db()
+    assert person.check_password(old) and not person.check_password(chosen)
+
+
+def test_a_wrong_password_writes_no_last_login():
+    person, _old = _person()
+    wrong = APIClient().post('/wcapi/login/', {'email': 'pat@example.com', 'password': secrets.token_urlsafe(16)}, format='json')
+    assert wrong.status_code == 401
+    person.refresh_from_db()
+    assert person.last_login is None

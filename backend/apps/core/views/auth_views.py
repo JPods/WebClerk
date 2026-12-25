@@ -51,6 +51,10 @@ class AuthLoginView(APIView):
 
         # No Django session is opened: the sign-in tokens alone keep a person signed in, so the
         # 24-hour limit and "logout cancels every device" hold (Bill, 2026-12-25, Q563; S1-001).
+        # last_login is written here, as Django's login() did: a reset or invitation link is made
+        # from it, so a link asked for earlier dies once the person signs in.
+        from django.contrib.auth.models import update_last_login
+        update_last_login(None, user)
         # Issue JWT tokens with role + Athena validation key
         import secrets
         refresh = RefreshToken.for_user(user)

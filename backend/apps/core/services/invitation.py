@@ -6,7 +6,8 @@ their serial number(s) and any associated actions."
 
 The link carries the contact's id and a token. The token is Django's password-reset token:
 it is made from the contact's password hash and last login, so it works once (setting the
-password changes the hash), and it expires after settings.PASSWORD_RESET_TIMEOUT.
+password changes the hash), it dies when the person signs in (the sign-in route writes
+last_login), and it expires after settings.PASSWORD_RESET_TIMEOUT.
 
 A forgotten password uses the same link (Bill, 2026-12-01: "Please fix this"): request_reset
 emails one to a contact who has a password, and the link sets a new one. Every refresh token of
