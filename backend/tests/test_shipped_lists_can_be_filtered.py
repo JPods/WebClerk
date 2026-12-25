@@ -80,7 +80,7 @@ def test_a_branch_with_no_declared_leaf_is_no_ones():
 
 
 def test_stored_lists_lose_the_columns_no_record_carries():
-    migration = importlib.import_module('apps.core.migrations.0103_lists_drop_columns_no_record_carries')
+    migration = importlib.import_module('apps.core.migrations.0104_lists_drop_columns_no_record_carries')
     setting = Setting.objects.get(purpose='wc:model', parent_model='item')
     setting.config = {**setting.config, 'layout': {'list': {'default': {'columns': [
         {'field': 'ida'}, {'field': 'quantity.committed'}, {'field': 'quantity.on_hand'}, 'quantity.on_order']}}}}

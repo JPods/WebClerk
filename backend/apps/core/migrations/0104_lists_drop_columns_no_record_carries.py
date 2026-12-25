@@ -48,7 +48,7 @@ def forward(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0102_dt_completed'),
+        ('core', '0103_cleanup_console'),
     ]
 
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]
