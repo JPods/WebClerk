@@ -21,8 +21,8 @@ from pathlib import Path
 MIN_LENGTH = 50
 MIN_DISTINCT = 10
 
-#: Every value this repository has ever published as a key (template, Docker files, settings
-#: default, tests). Anyone can read them. Add to this list; never take one out.
+#: Every value this repository has ever published as a key (template, container files since
+#: deleted, settings default, tests). Anyone can read them. Add to this list; never take one out.
 PUBLISHED = frozenset({
     'insecure-dev-test-key',
     'change-me-generate-a-real-key',
@@ -61,7 +61,7 @@ def checked(key: str) -> str:
 
 
 def new_key() -> str:
-    # URL-safe characters only: nothing .env, sed or Docker Compose would read as its own.
+    # URL-safe characters only: nothing .env or sed would read as its own.
     return secrets.token_urlsafe(64)
 
 

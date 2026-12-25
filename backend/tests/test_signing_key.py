@@ -1,7 +1,7 @@
 """An installation has a signing key only it knows, or it does not start (K1-01, D3-03, K2-01).
 
 Until 2026-12-25 the key had a default in settings.py, a second in the template and a third in
-docker-compose.yml, all printed in the public source, and only the first was refused."""
+a compose file (since deleted), all printed in the public source, and only the first was refused."""
 import os
 import re
 import stat

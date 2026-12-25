@@ -1,6 +1,6 @@
 #!/bin/bash
 # WebClerk3 entrypoint — first-run detection, migration, seed, start.
-# Used by both install-webclerk.sh (native) and Docker (container entrypoint).
+# Run by install-webclerk.sh.
 set -e
 
 WC3_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,7 +11,6 @@ PY="${WC3_DIR}/venv/bin/python"
 [ -x "$PY" ] || PY="$(which python3)"
 
 # ── Signing key, before anything starts Django ─────────────────
-# In a container there is no .env: the key comes from the environment, and settings refuses without it.
 if [ -f "$WC3_DIR/.env" ]; then
     "$PY" -I "$WC3_DIR/common/signing_key.py" "$WC3_DIR/.env"
 fi
@@ -70,7 +69,7 @@ else
 fi
 
 # ── Start ───────────────────────────────────────────────────────
-# If an argument was passed, run it (Docker CMD). Otherwise start runserver.
+# If an argument was passed, run it. Otherwise start runserver.
 if [ $# -gt 0 ]; then
     exec "$@"
 else

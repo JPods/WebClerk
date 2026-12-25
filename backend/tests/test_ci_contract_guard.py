@@ -33,7 +33,6 @@ SKIP_FILE_NAMES = {
     'test_ci_contract_guard.py',  # don't scan self to avoid false positives
     'pyvenv.cfg',  # virtualenv metadata contains absolute paths
     '.coverage',   # coverage data contains absolute paths
-    'django.yml',  # CI config with example paths
     # Standalone utility scripts with local default paths (not deployed code)
     'convert_price_tiers.py',
     'check_inventory.py',
