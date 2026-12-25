@@ -107,3 +107,11 @@ def test_the_lists_name_real_columns_and_cover_what_the_read_door_never_shows():
     for name in NEVER_EXPOSED:
         key, field = name.rsplit('.', 1)
         assert field in secret_columns.withheld_columns(resolve_model(key)), name
+
+
+def test_no_admin_function_serializes_a_model_whole():
+    """af_export_records_to_json wrote any model as a fixture, password hashes and credentials
+    included, past secret_columns. It had no route and no caller, so it is gone, not taught the list."""
+    from apps.core import admin_functions
+    assert admin_functions.get_function('af_export_records_to_json') is None
+    assert not [f['name'] for f in admin_functions.list_functions() if 'export' in f['name']]

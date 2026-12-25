@@ -102,50 +102,6 @@ register(
 
 
 # ---------------------------------------------------------------------------
-# export_records_to_json — dump records as JSON fixture
-# ---------------------------------------------------------------------------
-def _export_records_to_json(params: dict) -> dict:
-    import json
-    from django.core import serializers
-
-    model_name = params['model']
-    app_label = params.get('app_label', 'docs')
-    output_path = params.get('output_path')
-
-    try:
-        Model = apps.get_model(app_label, model_name)
-    except LookupError:
-        return {'success': False, 'message': f'Model not found: {app_label}.{model_name}', 'data': None}
-
-    # Optional filter
-    filter_kwargs = params.get('filter', {})
-    qs = Model.objects.filter(**filter_kwargs) if filter_kwargs else Model.objects.all()
-    count = qs.count()
-
-    data = serializers.serialize('json', qs, indent=2)
-
-    if output_path:
-        with open(output_path, 'w') as f:
-            f.write(data)
-        return {'success': True, 'message': f'Exported {count} {model_name} records to {output_path}', 'data': {'count': count, 'path': output_path}}
-
-    return {'success': True, 'message': f'Exported {count} {model_name} records', 'data': {'count': count, 'json': json.loads(data)}}
-
-register(
-    name='af_export_records_to_json',
-    description='Export model records as Django JSON fixture',
-    params_schema={
-        'model': {'type': 'string', 'required': True, 'help': 'Model name (e.g., document)'},
-        'app_label': {'type': 'string', 'required': False, 'default': 'docs', 'help': 'Django app label'},
-        'output_path': {'type': 'string', 'required': False, 'help': 'File path to save (omit for inline JSON)'},
-        'filter': {'type': 'object', 'required': False, 'help': 'Django filter kwargs (e.g., {"status": "published"})'},
-    },
-    fn=_export_records_to_json,
-    category='data',
-)
-
-
-# ---------------------------------------------------------------------------
 # import_records_from_json — load records from JSON fixture
 # ---------------------------------------------------------------------------
 def _import_records_from_json(params: dict) -> dict:

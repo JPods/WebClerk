@@ -20,7 +20,6 @@ Examples:
     af_count_records_by_status  — tally records grouped by status
     af_check_orphans            — find records with broken FK references
     af_fix_refs_keywords        — repair malformed refs.keywords arrays
-    af_export_records_to_json   — dump records as JSON fixture
     af_import_records_from_json — load records from JSON fixture
     af_seed_demo_data           — create demo/training data set
 
