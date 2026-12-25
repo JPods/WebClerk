@@ -154,3 +154,17 @@ def test_a_failing_after_hook_still_opens_its_action_the_same_way(people):
     assert action.priority == 4 and [p['id'] for p in action.assigned_to] == [people['owner'].pk]
     import inspect
     assert 'open_admin_action(' in inspect.getsource(verbs._open_fault_action)
+
+
+def test_a_unit_an_agent_receives_with_a_cost_is_told_too_and_one_with_none_is_not(people, item):
+    """serial~stock sets the unit's cost itself, past the save payload: the same action is opened."""
+    from apps.products.models import Serial
+    from apps.products.services.serial.serial_receive import receive_unit
+    made = receive_unit(_as(people['agent']), item.pk, 'SN-COST-1', cost=19.5)
+    unit = Serial.objects.get(pk=made['serial_id'])
+    said = _alerts('serial', unit.pk).get().description['en']
+    assert 'config.cost: 0.0 → 19.5' in said and 'Alice Agent' in said
+    plain = receive_unit(_as(people['agent']), item.pk, 'SN-COST-2')
+    assert not _alerts('serial', plain['serial_id']).exists()
+    by_admin = receive_unit(_as(people['admin']), item.pk, 'SN-COST-3', cost=19.5)
+    assert not _alerts('serial', by_admin['serial_id']).exists()

@@ -132,6 +132,16 @@ def watch(actor, model_key: str, obj, data: dict, snapshot: Dict[str, Any]) -> O
     return Watch(actor, model_key, obj, data, snapshot)
 
 
+def told_of(actor, model_key: str, obj, changes: list) -> Optional[int]:
+    """For a command that sets a cost itself (serial~stock): the same action, when the caller is
+    an agent login and a cost changed. ``changes`` is [(path, old, new)]."""
+    key = access.model_key(model_key) or model_key
+    changes = [(path, old, new) for path, old, new in changes if not _same(old, new)]
+    if key not in access.AGENT_COST_MODELS or not changes or not _is_agent_login(actor):
+        return None
+    return _open(actor, key, obj, changes)
+
+
 def _shown(value) -> str:
     return 'nothing' if value in (None, '', {}, []) else str(value)
 
