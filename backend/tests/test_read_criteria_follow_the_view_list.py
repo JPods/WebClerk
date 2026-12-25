@@ -82,12 +82,11 @@ def test_a_filter_on_a_leaf_the_role_views_still_works(world):
     assert _ids(response) == {world['first'].pk}
 
 
-def test_a_filter_on_the_field_the_roles_scope_is_written_on_still_works(world):
-    """customer_id is the customer's own scope: the door already chooses their rows by it."""
+def test_a_filter_on_the_field_the_roles_scope_is_written_on_is_refused_like_any_hidden_leaf(world):
     assert 'customer_id' not in access.model_access('order')['customer']['view']
     response = wcapi_get(_client(world['me']), {'model_name': 'order',
                                                  'customer_id': world['mine'].pk})
-    assert _ids(response) == {world['first'].pk, world['second'].pk}
+    _refused(response, 'customer_id')
 
 
 @pytest.mark.parametrize('ordering', ['terms', '-terms', 'ida,-terms'])
