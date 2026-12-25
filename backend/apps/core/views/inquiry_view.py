@@ -16,8 +16,8 @@
    Report's `assign` roster; an unresolved answerer is logged as an error. The email comes
    from the token, so it is proven; each token creates at most one Action.
 
-Limits (Report config.inquiry.limits, InquiryLimits): per visitor IP (Cloudflare's
-CF-Connecting-IP) via the throttle rates; link emails per mailbox per UTC day (name+tag@x
+Limits (Report config.inquiry.limits, InquiryLimits): per visitor address (the one the trusted
+proxy reports, common/client_address.py) via the throttle rates; link emails per mailbox per UTC day (name+tag@x
 counts as name@x) — so nobody can flood someone else's inbox through us; one open inquiry
 per Contact per site — a repeat is added to it as a comment. Counters live in the shared
 cache (CACHE_URL). Every refusal is logged with its reason. No mailbox is exempt.
@@ -56,6 +56,7 @@ from apps.core.models.action_pydantic import InquiryForm
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
 from common import outbound_mail
+from common.client_address import client_address
 from common.schemas.defaults import schema_classes
 
 logger = logging.getLogger(__name__)
@@ -96,14 +97,8 @@ def _mailbox(email: str) -> str:
     return f"{local.split('+', 1)[0]}@{domain}"
 
 
-def _client_ip(request) -> str:
-    """The visitor's address: Cloudflare's CF-Connecting-IP (set by Cloudflare on every request
-    through the tunnel), else the socket address. Never X-Forwarded-For — the sender writes that."""
-    return (request.META.get('HTTP_CF_CONNECTING_IP') or request.META.get('REMOTE_ADDR') or '').strip()
-
-
 def _refused(reason: str, request, detail: str = ''):
-    logger.warning('[INQUIRY] refused %s ip=%s %s', reason, _client_ip(request), detail)
+    logger.warning('[INQUIRY] refused %s ip=%s %s', reason, client_address(request), detail)
 
 
 def _link_email_html(site_key: str, values: dict) -> str:
@@ -176,10 +171,7 @@ def _token_id(token: str) -> str:
 
 
 class InquiryThrottle(ScopedRateThrottle):
-    """Per visitor IP (CF-Connecting-IP), counted in the shared cache."""
-
-    def get_ident(self, request):
-        return _client_ip(request)
+    """Per visitor address (common/client_address.py), counted in the shared cache."""
 
     def allow_request(self, request, view):
         allowed = super().allow_request(request, view)

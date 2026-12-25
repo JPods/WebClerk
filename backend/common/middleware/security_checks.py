@@ -221,11 +221,9 @@ class SecurityAlertMiddleware:
 
     @staticmethod
     def _get_client_ip(request):
-        """Get client IP, respecting X-Forwarded-For behind proxy."""
-        forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
-        if forwarded:
-            return forwarded.split(',')[0].strip()
-        return request.META.get('REMOTE_ADDR', 'unknown')
+        """The visitor's address as the trusted proxy reports it (common/client_address.py)."""
+        from common.client_address import client_address
+        return client_address(request) or 'unknown'
 
     @staticmethod
     def _alice_observe(event, message):

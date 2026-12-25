@@ -73,7 +73,7 @@ def _token(client, doc, **body):
 
 def _open(token, ip='203.0.113.5'):
     return APIClient().post(DOOR, f'token={token}', content_type='application/x-www-form-urlencoded',
-                            HTTP_CF_CONNECTING_IP=ip)
+                            HTTP_X_FORWARDED_FOR=ip)
 
 
 def _body(response):

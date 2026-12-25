@@ -319,7 +319,16 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
+# How many proxies of ours stand between a visitor and gunicorn (S1-002). 1: the shipped nginx
+# file, which reports the address it saw in X-Forwarded-For. 2: one more in front that adds to the
+# header and that nginx does not unwrap. 0: gunicorn is reached directly; the header is ignored.
+# Every rate limit, ban and log line reads the visitor's address by this (common/client_address.py).
+TRUSTED_PROXY_HOPS = config('TRUSTED_PROXY_HOPS', default=1, cast=int)
+if TRUSTED_PROXY_HOPS < 0:
+    raise RuntimeError('TRUSTED_PROXY_HOPS is the number of trusted proxies in front: 0 or more')
+
 REST_FRAMEWORK = {
+    "NUM_PROXIES": TRUSTED_PROXY_HOPS,
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
     "DEFAULT_PARSER_CLASSES": ("rest_framework.parsers.JSONParser",),
     # One way to sign in to the API: the sign-in token (Bill, 2026-12-25, Q563; S1-001). A Django
