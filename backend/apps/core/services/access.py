@@ -624,13 +624,18 @@ def as_ruled(key: str, acc: dict) -> tuple:
 
     - the company's figures and process comments stay inside (without_company_figures);
     - an agent has no block on the ledger: with one it read every customer's receivables
-      (L2c-022; the w3 review, 2026-12-25).
+      (L2c-022; the w3 review, 2026-12-25);
+    - nor has a rep whose ledger block names no scope, which read the same (the w3 re-review,
+      change 1). A rep's block with a written scope is the company's own decision and stays.
     """
     acc, removed = without_company_figures(key, acc)
     roles = acc.get('roles') or {}
-    if key == 'ledger' and 'agent' in roles:
-        del roles['agent']
-        removed['agent'] = [WHOLE_BLOCK]
+    if key == 'ledger':
+        for role in ('agent', 'rep'):
+            block = roles.get(role)
+            if role in roles and (role == 'agent' or not isinstance(block, dict) or 'scope' not in block):
+                del roles[role]
+                removed[role] = [WHOLE_BLOCK]
     return acc, removed
 
 

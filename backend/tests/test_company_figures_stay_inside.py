@@ -122,10 +122,54 @@ def test_a_new_installations_defaults_hold_the_same_rule():
     assert 'lines.cost.unit' not in _reached(access.default_access('order'), 'agent')
 
 
-@pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
-def test_no_shipped_agent_holds_the_ledger(name):
+@pytest.mark.parametrize('name', BUNDLES)
+def test_no_shipped_agent_or_rep_holds_the_ledger(name):
+    """The demo and the root bundle gave rep a ledger block with no scope: every customer's
+    receivables, once the rows carried their party's level (the w3 re-review, change 1)."""
     ledger = dict(_models(BUNDLES[name]))['ledger']
-    assert 'agent' not in ledger['roles'] and 'accounting' in ledger['roles']
+    assert 'agent' not in ledger['roles'] and 'rep' not in ledger['roles']
+    assert {'accounting', 'admin'} & set(ledger['roles'])
+
+
+def test_a_reps_ledger_block_goes_unless_the_company_wrote_its_scope():
+    block = {'view': ['id', 'value_original'], 'edit': []}
+    acc = {'roles': {'rep': dict(block), 'agent': dict(block, scope={}), 'accounting': dict(block, scope={})}}
+    ruled, removed = access.as_ruled('ledger', acc)
+    assert set(ruled['roles']) == {'accounting'}
+    assert removed == {'rep': [access.WHOLE_BLOCK], 'agent': [access.WHOLE_BLOCK]}
+    scoped = {'roles': {'rep': dict(block, scope={'org_id__in': '$user.customer_ids'})}}
+    assert access.as_ruled('ledger', scoped) == (scoped, {})
+    assert access.as_ruled('order', acc)[0]['roles'].keys() == acc['roles'].keys()      # the ledger only
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('role, reads', [('rep', False), ('agent', False), ('customer', False),
+                                         ('accounting', True), ('sales', True)])
+def test_a_block_with_no_scope_is_every_row_only_for_an_employee(role, reads):
+    """For a portal role a missing scope already meant no rows; for a rep or an agent it meant
+    every row. A written {} is still every row."""
+    from apps.core.models import Contact, Setting
+    from apps.core.services.door import Actor
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.orgs.models import Customer
+    Customer.objects.create(company='Anyone', security_level=1)
+    setting = Setting.objects.get(purpose='wc:model', parent_model='customer')
+    actor = Actor(user=Contact.objects.create(email=f'{role}@scope.fake', role=role), kind='user', source='test')
+
+    def rows(block):
+        acc = json.loads(json.dumps(setting.config['access']))
+        acc['roles'][role] = block
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': acc})
+        access.clear_cache()
+        return visible_queryset('customer', actor=actor)[1].exists()
+
+    try:
+        assert rows({'view': ['id', 'company'], 'edit': []}) is reads
+        if role != 'customer':                               # a customer's level sees no level-1 stranger
+            assert rows({'view': ['id', 'company'], 'edit': [], 'scope': {}}) is True
+    finally:
+        Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+        access.clear_cache()
 
 
 STORED = {'sets': {'all': ['id', 'ida', 'totals.margin', 'lines.cost.unit', 'commission.total'],

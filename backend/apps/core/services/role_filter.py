@@ -291,10 +291,12 @@ def inject_role_filters(
         # No block for this role on this model: no rows.
         return Q(pk__isnull=True)
 
-    if "scope" not in config and access.is_portal(actor):
-        # A portal block that names no scope is a mistake, not a grant of every row
-        # (sync_bundle and project_association were read in full this way). An explicit
-        # {} still means every row the level gate allows — the published catalog.
+    if "scope" not in config and actor.role not in access.EMPLOYEE_ROLES:
+        # A block that names no scope, for anyone who is not an employee (a portal role, a rep,
+        # an agent, a role this code does not know), is a mistake, not a grant of every row:
+        # sync_bundle and project_association were read in full this way by customers, and every
+        # customer's ledger by a rep (the w3 re-review, change 1). An explicit {} still means
+        # every row the level gate allows — the published catalog, an agent's working lists.
         return Q(pk__isnull=True)
     query_filters = dict(config.get("scope") or {})
     if not query_filters:
