@@ -87,7 +87,7 @@ describe('the Aging Report shows unapplied payments (Bill, 2026-12-20)', () => {
   });
 
   it('is logged for the customers it printed', async () => {
-    const w = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, print: vi.fn() };
+    const w = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn(), querySelector: vi.fn(), querySelectorAll: () => [] }, print: vi.fn() };
     vi.stubGlobal('window', Object.assign(window, { open: () => w }));
     await openUniversalPrint(async () => ({ whole: true }), {}, config.form, { formatting: SHIPPED_FORMATTING, autoprint: false });
     expect(manageAction).toHaveBeenCalledWith('log_report_print', expect.objectContaining({ ids: [9, 12, 14], count: 4 }));

@@ -60,7 +60,7 @@ describe('the Customer Statement prints what the customer owes (2026-12-20)', ()
   });
 
   it('is logged as printed for the customer, not for its invoices', async () => {
-    const w = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, print: vi.fn() };
+    const w = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn(), querySelector: vi.fn(), querySelectorAll: () => [] }, print: vi.fn() };
     vi.stubGlobal('window', Object.assign(window, { open: () => w }));
     await openUniversalPrint(customer, {}, config.form, { formatting: SHIPPED_FORMATTING, reportConfig: config, autoprint: false });
     expect(w.document.write.mock.calls[0][0]).toContain('1001-inv');

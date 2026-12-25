@@ -140,7 +140,7 @@ function renderCompanyHeader(section: CompanyHeaderSection, _data: any, company:
   const contact = [company?.phone, company?.email, company?.website].filter(Boolean).join(' · ');
 
   return `<div class="up-company-header">
-    ${section.logo !== false ? '<img src="/images/logo/webclerk.png" alt="" class="up-logo" onerror="this.style.display=\'none\'">' : ''}
+    ${section.logo !== false ? '<img src="/images/logo/webclerk.png" alt="" class="up-logo">' : ''}
     <div>
       <div class="up-company-name">${esc(name)}</div>
       ${section.show_address !== false ? `<div class="up-company-sub">${esc(street)}</div><div class="up-company-sub">${esc(cityLine)}</div>` : ''}
@@ -513,7 +513,7 @@ export function generatePrintHtml(
   const pageFooter = `<div class="up-page-footer">${esc(footerParts)}</div>`;
 
   return `<!DOCTYPE html><html><head><title>${esc(printName)}</title><style>${PRINT_CSS}</style></head><body>
-    <button class="up-print-btn" onclick="window.print()">Print ${esc(title)}</button>
+    <button class="up-print-btn">Print ${esc(title)}</button>
     ${bodyHtml}
     ${pageFooter}
   </body></html>`;
@@ -585,6 +585,17 @@ export async function withAging(data: any, layout: PrintLayout): Promise<any> {
   return { rows, as_of_date, scope: data.scope };
 }
 
+/** The page's Print button prints, and a logo that did not load is hidden. Wired from here because a
+ *  print window inherits this site's Content-Security-Policy, which stops a handler in the page. */
+export function wirePrintPage(w: Window): void {
+  w.document.querySelector('.up-print-btn')?.addEventListener('click', () => w.print());
+  w.document.querySelectorAll<HTMLImageElement>('img.up-logo').forEach((logo) => {
+    const hide = () => { logo.style.display = 'none'; };
+    if (logo.complete && logo.src && !logo.naturalWidth) hide();
+    else logo.addEventListener('error', hide);
+  });
+}
+
 /** Opens a print window and writes what `build` makes into it. A build that fails is written there
  *  too, with its reason: a window left blank says nothing. A blocked window is thrown. */
 export async function intoPrintWindow(features: string, build: () => Promise<string>, autoprint = true): Promise<void> {
@@ -601,6 +612,7 @@ export async function intoPrintWindow(features: string, build: () => Promise<str
   w.document.open();
   w.document.write(html);
   w.document.close();
+  wirePrintPage(w);
   if (autoprint) setTimeout(() => w.print(), 300);
 }
 
