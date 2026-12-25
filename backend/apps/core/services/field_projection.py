@@ -193,17 +193,23 @@ def _answer_rows(actor, part, value):
     from apps.core.services.record_serialize import visible_queryset
     rows = [row for row in value if isinstance(row, dict)]
 
+    def mine(row) -> bool:
+        return bool(part.mine) and actor.user_id is not None and row.get(part.mine) == actor.user_id
+
     def seen(model_key: str, key: str) -> set:
-        ids = {row.get(key) for row in rows} - {None}
+        ids = {row.get(key) for row in others} - {None}
         return set(visible_queryset(model_key, actor=actor)[1].filter(pk__in=ids)
                    .values_list('pk', flat=True)) if ids else set()
+    others = [row for row in rows if not mine(row)]
     if part.by:
-        mine = seen(part.model, part.by)
-        rows = [row for row in rows if row.get(part.by) in mine]
+        readable = seen(part.model, part.by)
+        others = [row for row in others if row.get(part.by) in readable]
     for key, model_key in part.names.items():
-        theirs = seen(model_key, key)
-        rows = [row for row in rows if row.get(key) is None or row.get(key) in theirs]
-    return [_answer_part(actor, part, row) for row in rows]
+        readable = seen(model_key, key)
+        others = [row for row in others if row.get(key) is None or row.get(key) in readable]
+    kept = {id(row) for row in others}
+    return [copy.deepcopy(row) if mine(row) else _answer_part(actor, part, row)
+            for row in rows if mine(row) or id(row) in kept]
 
 
 _PLAIN = (str, int, float, bool, type(None))

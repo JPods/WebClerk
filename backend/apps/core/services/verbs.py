@@ -180,6 +180,9 @@ class Holds:
                needs no declaring: it leaves as a read of that model would let it.
     ``by``     the key of the part that holds the row's id. Given, a row the caller could not read
                is left out. Not given, the part is of no stored row (a preview, a sum).
+    ``mine``   the key of the part that holds the contact the row belongs to. A row that is the
+               caller's own (their own clock time) is theirs to read whole, whatever their role
+               reads of other people's.
     ``says``   the command's own words: a count, a message, a yes or no, an id it made. Plain
                values, or a list of them. Never a figure of a record.
     ``shows``  key -> the leaf of ``model`` it is, or is worked out from. It leaves only to a
@@ -193,6 +196,7 @@ class Holds:
     """
     model: str
     by: str = ''
+    mine: str = ''
     says: Tuple[str, ...] = ()
     shows: Mapping[str, str] = field(default_factory=dict)
     names: Mapping[str, str] = field(default_factory=dict)
