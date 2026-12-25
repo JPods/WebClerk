@@ -18,15 +18,21 @@ const ATTRIBUTES = new Set(['id', 'class', 'viewBox', 'width', 'height', 'preser
   'mask', 'marker-start', 'marker-mid', 'marker-end', 'stop-color', 'stop-opacity', 'vector-effect', 'style',
   'font-family', 'font-size', 'font-style', 'font-weight', 'letter-spacing', 'text-anchor', 'dominant-baseline',
   'alignment-baseline', 'role', 'aria-label', 'aria-hidden']);
+/** Names a person reads or the viewer looks up: text, never read as a style. */
+const isName = (name: string) => name.startsWith('data-') || name.startsWith('aria-') || ['id', 'class', 'role'].includes(name);
+/** The functions a style or a transform may call. Anything else could fetch (image-set, src). */
+const FUNCTIONS = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'matrix', 'translate', 'translatex', 'translatey', 'scale',
+  'scalex', 'scaley', 'rotate', 'skewx', 'skewy', 'calc', 'url']);
 /** A url() may name a part of this drawing, and nothing outside it. */
-const reachesOut = (value: string) => /url\(\s*(?!["']?#)/i.test(value) || value.includes('\\');
+const reachesOut = (value: string) => value.includes('\\') || /url\(\s*(?!["']?#)/i.test(value)
+  || Array.from(value.matchAll(/([\w-]+)\s*\(/g)).some(([, called]) => !FUNCTIONS.has(called.toLowerCase()));
 
 function copy(from: Element): Element | null {
   if (from.namespaceURI !== SVG || !TAGS.has(from.localName)) return null;
   const to = document.createElementNS(SVG, from.localName);
   for (const { localName, name, value } of Array.from(from.attributes)) {
     if (localName === 'href') { if (value.startsWith('#')) to.setAttribute('href', value); }
-    else if ((ATTRIBUTES.has(name) || name.startsWith('data-')) && !reachesOut(value)) to.setAttribute(name, value);
+    else if ((ATTRIBUTES.has(name) || name.startsWith('data-')) && (isName(name) || !reachesOut(value))) to.setAttribute(name, value);
   }
   for (const child of Array.from(from.childNodes)) {
     if (child.nodeType === Node.TEXT_NODE) to.append(child.textContent ?? '');
