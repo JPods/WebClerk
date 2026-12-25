@@ -1,0 +1,120 @@
+"""Our cost, margin and commission are not readable from outside the company (S2-001; Q562, Q571,
+Q628). Since a customer's own order line carries the real cost (w2), the shipped lists must not
+name it: every shipped role is walked, in every bundle that carries access data."""
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+
+from apps.core.services import access
+
+BACKEND = Path(__file__).resolve().parents[1]
+BUNDLES = {'backend/init-bundle.json': BACKEND / 'init-bundle.json',
+           'backend/settings-bundle.json': BACKEND / 'settings-bundle.json',
+           'backend/demo-bundle.json': BACKEND / 'demo-bundle.json',
+           'settings-bundle.json': BACKEND.parent / 'settings-bundle.json'}
+INSIDE = set(access.EMPLOYEE_ROLES)
+
+
+def _models(path):
+    for setting in json.loads(path.read_text())['settings']:
+        acc = (setting.get('config') or {}).get('access')
+        if setting.get('purpose') == 'wc:model' and isinstance(acc, dict):
+            yield setting['parent_model'], acc
+
+
+def _reached(acc, role, kind='view'):
+    """The leaves a role's list reaches, its sets expanded. A list that is not a list reaches none."""
+    paths = (acc.get('roles') or {}).get(role, {}).get(kind)
+    return access.expand_sets(paths, acc.get('sets') or {}) if isinstance(paths, list) else []
+
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(name):
+    reached = []
+    for key, acc in _models(BUNDLES[name]):
+        for role in acc.get('roles') or {}:
+            if role in INSIDE:
+                continue
+            may_not = {'cost', 'margin'} if role in ('rep', 'agent') else {'cost', 'margin', 'commission'}
+            if key in access.VENDOR_PRICE_MODELS:
+                may_not = may_not - {'cost'}           # the vendor's own price to us
+            for kind in ('view', 'edit'):
+                reached += [f'{key}/{role}/{kind}: {leaf}' for leaf in _reached(acc, role, kind)
+                            if access.figure_kind(leaf) in may_not]
+    assert not reached, reached[:20]
+
+
+def test_the_rule_knows_a_figure_by_its_name_wherever_it_sits():
+    kind = access.figure_kind
+    assert [kind(p) for p in ('cost.unit', 'lines.cost.landed.duty', 'totals.cost', 'events.unit_cost',
+                              'finance.cost_tax', 'cost_snapshot')] == ['cost'] * 6
+    assert [kind(p) for p in ('totals.margin', 'margin_pct', 'stats.values.avg_margin_pct')] == ['margin'] * 3
+    assert [kind(p) for p in ('commission.total', 'lines.commission.reps', 'is_commission',
+                              'financial.rep.commissions.ytd')] == ['commission'] * 4
+    assert [kind(p) for p in ('price.unit', 'totals.total', 'shipping.costs.customer', 'ida')] == [None] * 4
+
+
+def test_employees_are_left_as_shipped_and_a_rep_keeps_commission():
+    acc = {'sets': {'all': ['ida', 'cost.unit', 'totals.margin', 'commission.total'],
+                    'customer_view': ['ida', 'lines.cost.unit', 'commission.total']},
+           'roles': {r: {'view': ['@all'], 'edit': ['@all']} for r in ('admin', 'sales', 'rep', 'agent')}
+           | {r: {'view': ['@customer_view', 'totals.margin'], 'edit': []} for r in ('customer', 'buyer', 'guest')}}
+    narrowed, removed = access.without_company_figures('order', acc)
+    assert narrowed['sets']['all'] == acc['sets']['all']                              # admin's and sales' own
+    assert narrowed['roles']['admin'] == acc['roles']['admin'] and narrowed['roles']['sales'] == acc['roles']['sales']
+    assert _reached(narrowed, 'rep') == _reached(narrowed, 'agent') == ['ida', 'commission.total']
+    assert _reached(narrowed, 'rep', 'edit') == ['ida', 'commission.total']
+    for role in ('customer', 'buyer', 'guest'):
+        assert _reached(narrowed, role) == ['ida']
+    assert removed['customer'] == ['commission.total', 'lines.cost.unit', 'totals.margin']
+    assert access.without_company_figures('order', narrowed) == (narrowed, {})        # once is enough
+
+
+def test_on_a_buying_document_the_vendor_reads_their_own_price_and_no_margin():
+    acc = {'sets': {'vendor_view': ['ida', 'lines.cost.unit', 'lines.totals.margin', 'lines.commission.total']},
+           'roles': {'vendor': {'view': ['@vendor_view'], 'edit': []}}}
+    assert _reached(access.without_company_figures('purchase', acc)[0], 'vendor') == ['ida', 'lines.cost.unit']
+    assert _reached(access.without_company_figures('order', acc)[0], 'vendor') == ['ida']
+
+
+@pytest.mark.django_db
+def test_a_new_installations_defaults_hold_the_same_rule():
+    for key in ('order', 'invoice', 'item', 'purchase', 'ledger'):
+        acc = access.default_access(key)
+        for role in set(acc['roles']) - INSIDE:
+            may_not = access.figures_held_from(role, key)
+            assert not [leaf for leaf in _reached(acc, role) if access.figure_kind(leaf) in may_not], (key, role)
+    assert 'agent' not in access.default_access('ledger')['roles']
+    assert 'lines.cost.unit' in _reached(access.default_access('purchase'), 'agent')    # buys for us
+    assert 'lines.cost.unit' not in _reached(access.default_access('order'), 'agent')
+
+
+@pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
+def test_no_shipped_agent_holds_the_ledger(name):
+    ledger = dict(_models(BUNDLES[name]))['ledger']
+    assert 'agent' not in ledger['roles'] and 'accounting' in ledger['roles']
+
+
+@pytest.mark.django_db
+def test_the_migration_narrows_a_stored_definition_and_takes_the_agent_off_the_ledger():
+    from django.apps import apps
+    from apps.core.models import Setting
+    migration = importlib.import_module('apps.core.migrations.0105_company_figures_stay_inside')
+    stored = {'sets': {'all': ['id', 'ida', 'totals.margin', 'lines.cost.unit', 'commission.total'],
+                       'customer_view': ['id', 'ida', 'lines.cost.unit', 'totals.margin', 'commission.total']},
+              'roles': {'admin': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
+                        'agent': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
+                        'customer': {'view': ['@customer_view'], 'edit': [], 'scope': {}}}}
+    for key in ('order', 'ledger'):
+        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': json.loads(json.dumps(stored))})
+    migration.forward(apps, None)
+    order = Setting.objects.get(purpose='wc:model', parent_model='order').config
+    assert _reached(order['access'], 'customer') == ['id', 'ida']
+    assert _reached(order['access'], 'agent') == ['id', 'ida', 'commission.total']
+    assert _reached(order['access'], 'admin') == stored['sets']['all']
+    ledger = Setting.objects.get(purpose='wc:model', parent_model='ledger').config['access']
+    assert 'agent' not in ledger['roles'] and 'admin' in ledger['roles']
+    access.clear_cache()

@@ -62,7 +62,7 @@ class Command(BaseCommand):
                     continue
                 block['edit'] = grant
                 allowed_for_role = grant
-                block.setdefault('view', ['@all'])
+                block.setdefault('view', [])
                 block.setdefault('scope', {'customer_id__in': '$user.org_ids.customer'})
                 block.setdefault('create', True)
                 block.setdefault('delete', False)

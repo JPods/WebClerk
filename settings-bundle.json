@@ -14612,7 +14612,6 @@
                 "is_alternate",
                 "alternate_group",
                 "is_optional",
-                "cost_snapshot",
                 "op_data",
                 "change_reason",
                 "dt_last_recalc"
@@ -14768,7 +14767,6 @@
                 "is_alternate",
                 "alternate_group",
                 "is_optional",
-                "cost_snapshot",
                 "change_reason",
                 "dt_last_recalc"
               ],
@@ -17392,8 +17390,7 @@
                 "priority",
                 "applies_to",
                 "is_universal_pct",
-                "universal_pct",
-                "margin_floor"
+                "universal_pct"
               ],
               "view": "*",
               "create": true,
@@ -36683,7 +36680,6 @@
                 "priority",
                 "dt_needed",
                 "ship_via",
-                "is_commission",
                 "customer",
                 "manufacturer",
                 "vendor",
@@ -36697,7 +36693,6 @@
                 "conditions_id",
                 "conditions_description",
                 "dt_journaled",
-                "commission",
                 "source_name",
                 "shipping",
                 "invoice_type"
@@ -38858,7 +38853,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "invoice"
               ],
               "view": "*",
@@ -40238,8 +40232,6 @@
                 "vendor",
                 "manufacturer",
                 "row_version",
-                "margin_velocity",
-                "margin_pct",
                 "annual_turns",
                 "velocity_category"
               ],
@@ -49074,7 +49066,6 @@
                 "priority",
                 "dt_needed",
                 "ship_via",
-                "is_commission",
                 "customer",
                 "manufacturer",
                 "vendor",
@@ -49088,7 +49079,6 @@
                 "conditions_id",
                 "conditions_description",
                 "dt_journaled",
-                "commission",
                 "source_name",
                 "shipping"
               ],
@@ -51221,7 +51211,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "order"
               ],
               "view": "*",
@@ -58958,7 +58947,6 @@
                 "priority",
                 "dt_needed",
                 "ship_via",
-                "is_commission",
                 "customer",
                 "manufacturer",
                 "vendor",
@@ -58972,7 +58960,6 @@
                 "conditions_id",
                 "conditions_description",
                 "dt_journaled",
-                "commission",
                 "source_name",
                 "shipping",
                 "dt_due"
@@ -61130,7 +61117,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "proposal"
               ],
               "view": "*",
@@ -62522,7 +62508,6 @@
                 "priority",
                 "dt_needed",
                 "ship_via",
-                "is_commission",
                 "customer",
                 "manufacturer",
                 "vendor",
@@ -62536,7 +62521,6 @@
                 "conditions_id",
                 "conditions_description",
                 "dt_journaled",
-                "commission",
                 "source_name",
                 "shipping"
               ],
@@ -64653,7 +64637,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "purchase"
               ],
               "view": "*",
@@ -68134,7 +68117,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "receipt",
                 "purchase_line",
                 "workorder_line",
@@ -73208,7 +73190,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "requisition"
               ],
               "view": "*",
@@ -79073,7 +79054,6 @@
                 "scripts",
                 "service_provider",
                 "tax_name",
-                "tax_rate_cost",
                 "tax_rate_on_shipping",
                 "tax_rate_sales"
               ],
@@ -79184,7 +79164,6 @@
                 "is_active",
                 "service_provider",
                 "tax_name",
-                "tax_rate_cost",
                 "tax_rate_on_shipping",
                 "tax_rate_sales"
               ],
@@ -86556,7 +86535,6 @@
                 "priority",
                 "dt_needed",
                 "ship_via",
-                "is_commission",
                 "customer",
                 "manufacturer",
                 "vendor",
@@ -86570,7 +86548,6 @@
                 "conditions_id",
                 "conditions_description",
                 "dt_journaled",
-                "commission",
                 "source_name",
                 "shipping"
               ],
@@ -88642,7 +88619,6 @@
                 "line_type",
                 "price_level",
                 "item_fk",
-                "commission",
                 "workorder"
               ],
               "view": "*",

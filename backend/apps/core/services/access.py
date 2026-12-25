@@ -474,7 +474,7 @@ def default_access(key: str) -> dict:
     if key == 'campaign':
         # Bill, 2026-11-28: "campaigns view everyone, edit sales, admin+".
         from apps.support.services.campaigns import access as campaign_access
-        return campaign_access()
+        return without_company_figures(key, campaign_access())[0]
     leaves = sorted(fl.model_leaves(key)['leaves'])
     full = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True, 'delete': True}
     agent = dict(full, delete=False)
@@ -502,7 +502,108 @@ def default_access(key: str) -> dict:
                                 if p in leaf_set or p.startswith('price.$user')]
         for role in portal_roles:
             roles[role] = dict(portal)
-    return {'sets': {'all': leaves}, 'roles': roles}
+    if key == 'ledger':
+        # An agent reads no one's receivables: with a ledger block it read every customer's
+        # aging (L2c-022; the w3 review, 2026-12-25).
+        roles.pop('agent')
+    return without_company_figures(key, {'sets': {'all': leaves}, 'roles': roles})[0]
+
+
+# ── The company's own figures stay inside (Q562, Q571, Q628; finding S2-001) ──────────────
+
+#: Buying documents: the cost on these is the vendor's own price to us, which the vendor (and
+#: whoever buys for us) reads. Margin and commission on them are still the company's.
+VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receipt_line',
+                                 'requisition', 'requisition_line'})
+FIGURE_KINDS = ('cost', 'margin', 'commission')
+DERIVED_SET = '_less_'
+
+
+def figure_kind(path: str) -> Optional[str]:
+    """'cost', 'margin' or 'commission' when a leaf path names one of the company's own figures
+    or lies under one (cost.unit, lines.totals.margin, stats.values.avg_margin_pct,
+    events.unit_cost, commission.reps); None otherwise. `costs` (shipping.costs.customer: what the
+    customer is charged for freight) is not our cost."""
+    for part in str(path).split('.'):
+        if 'margin' in part:
+            return 'margin'
+        if 'commission' in part:
+            return 'commission'
+        if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
+            return 'cost'
+    return None
+
+
+def figures_held_from(role: str, key: str) -> frozenset:
+    """The kinds of company figure a role may not view on a model. Employees: none (as shipped).
+    A rep or an agent: cost and margin (Q571, Q628; a rep still reads commission). Anyone else is
+    outside the company (customer, buyer, vendor, manufacturer, assignee, a guest, a role this
+    code does not know): cost, margin and commission (Q562). On a buying document the cost is the
+    vendor's price, so it is held from no one."""
+    if role in EMPLOYEE_ROLES:
+        return frozenset()
+    kinds = {'cost', 'margin'} if role in ('rep', 'agent') else set(FIGURE_KINDS)
+    if key in VENDOR_PRICE_MODELS:
+        kinds.discard('cost')
+    return frozenset(kinds)
+
+
+def without_company_figures(key: str, acc: dict) -> tuple:
+    """``(access, removed)``: a model's access dict with the company's figures taken out of the
+    view and edit lists of every role that may not view them; ``removed`` is {role: [leaves]}.
+
+    A set every one of its roles is held from alike is narrowed in place (customer_view). A set
+    shared with a role that keeps the figures ('all': admin and agent) is left, and the held role
+    is pointed at a narrowed copy named for what it lacks (all_less_cost_margin). Running it
+    again changes nothing."""
+    import copy
+    acc = copy.deepcopy(acc or {})
+    sets, roles = acc.get('sets') or {}, acc.get('roles') or {}
+    held = {role: figures_held_from(role, key) for role in roles}
+    users: dict = {}
+    for role, block in roles.items():
+        for kind in ('view', 'edit'):
+            for p in (block.get(kind) if isinstance(block, dict) else None) or []:
+                if isinstance(p, str) and p.startswith('@'):
+                    users.setdefault(p[1:], set()).add(role)
+    removed: dict = {}
+    renamed: dict = {}
+    for name, using in sorted(users.items()):
+        members = sets.get(name)
+        if not isinstance(members, list):
+            continue
+        for kinds in sorted({held[r] for r in using if held[r]}, key=sorted):
+            lost = [m for m in members if figure_kind(m) in kinds]
+            if not lost:
+                continue
+            alike = [r for r in using if held[r] == kinds]
+            if len(alike) == len(using):
+                sets[name] = [m for m in members if m not in lost]
+            else:
+                target = name + DERIVED_SET + '_'.join(k for k in FIGURE_KINDS if k in kinds)
+                sets[target] = [m for m in members if m not in lost]
+                renamed.update({(r, name): target for r in alike})
+            for r in alike:
+                removed.setdefault(r, set()).update(lost)
+    for role, block in roles.items():
+        if not isinstance(block, dict):
+            continue
+        for kind in ('view', 'edit'):
+            paths = block.get(kind)
+            if not isinstance(paths, list):
+                continue
+            kept = []
+            for p in paths:
+                if isinstance(p, str) and p.startswith('@'):
+                    kept.append('@' + renamed.get((role, p[1:]), p[1:]))
+                elif isinstance(p, str) and figure_kind(p) in held[role]:
+                    removed.setdefault(role, set()).add(p)
+                else:
+                    kept.append(p)
+            block[kind] = kept
+    if sets:
+        acc['sets'] = sets
+    return acc, {role: sorted(lost) for role, lost in removed.items()}
 
 
 def grown(key: str, acc: dict) -> tuple:
@@ -515,7 +616,13 @@ def grown(key: str, acc: dict) -> tuple:
     added = sorted(set(fl.model_leaves(key)['leaves']) - set(held))
     if not added:
         return acc, []
-    return {**acc, 'sets': {**acc['sets'], 'all': sorted({*held, *added})}}, added
+    sets = {**acc['sets'], 'all': sorted({*held, *added})}
+    # The narrowed copies of 'all' (without_company_figures) grow with it, less what they lack.
+    for name, members in acc['sets'].items():
+        if name.startswith('all' + DERIVED_SET) and isinstance(members, list):
+            lacks = set(name[len('all' + DERIVED_SET):].split('_'))
+            sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf) not in lacks)})
+    return {**acc, 'sets': sets}, added
 
 
 # ── Validation ──────────────────────────────────────────────────────────
