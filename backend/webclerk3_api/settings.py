@@ -65,8 +65,8 @@ if not DEBUG and SECRET_KEY == _SECRET_KEY_FALLBACK:
 # DEBUG guard by setting, not hostname (security audit M2, Bill 2026-11-29): DEBUG=True starts
 # only where DATA_SET_KIND says the data is not live (dev, demo, training). A hostname list missed
 # any production machine not named like one. DATA_SET_KIND defaults to live, so a server that
-# names nothing never runs DEBUG. Keeps the CF_ACCESS_DEV_EMAIL backdoor impossible in production
-# (security policy §3: "make the backdoor impossible, not just unlikely").
+# names nothing never runs DEBUG (security policy §3: "make the backdoor impossible, not just
+# unlikely").
 DEBUG_DATA_SET_KINDS = ('dev', 'demo', 'training')
 if DEBUG and config('DATA_SET_KIND', default='live').strip().lower() not in DEBUG_DATA_SET_KINDS:
     raise RuntimeError(
@@ -160,7 +160,6 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',  # keep this before any auth-dependent logic
     'common.middleware.ActorMiddleware',                         # request.actor, lazy: built after DRF auth
-    'common.middleware.CloudflareAccessMiddleware',             # CF email header → auto-login
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',   # sends X_FRAME_OPTIONS (audit M6)
     'common.middleware.HttpsEnforcementMiddleware',             # HTTPS-only on wcapi/sync

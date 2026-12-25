@@ -210,6 +210,7 @@ def check_platform() -> list:
                                f'WebClerk connects to PostgreSQL as {row[0]}, a superuser: a fault in WebClerk reaches every database.',
                                'Create a role that owns only the WebClerk databases and set LOCAL_DATABASE_USER to it.'))
     out += check_agent_logins()
+    out += check_guest_logins()
     return out
 
 
@@ -225,6 +226,17 @@ def check_agent_logins() -> list:
         return []
     return [finding('agent_superuser', 'high', f'{len(names)} agent login(s) are superusers: {", ".join(names)}.',
                     'Clear is_superuser on them; an agent works through its role.')]
+
+
+def check_guest_logins() -> list:
+    """A contact with role 'guest' was made by the Cloudflare sign-in, removed 2026-12-25 (Q625:
+    a guest is a visitor with no login row). None can sign in now; the rows are leftovers."""
+    from apps.core.models import Contact
+    n = Contact.objects.filter(role__iexact='guest').count()
+    if not n:
+        return []
+    return [finding('guest_login', 'medium', f'{n} contact(s) have the role guest, left by the removed Cloudflare sign-in.',
+                    'Run: manage.py remove_guest_logins (lists them), then with --apply.')]
 
 
 # ── doors ────────────────────────────────────────────────────────────────
