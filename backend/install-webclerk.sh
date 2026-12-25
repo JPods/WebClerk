@@ -212,6 +212,7 @@ if [ ! -f "$WC3_DIR/.env" ]; then
 else
     ok ".env exists"
 fi
+"$WC3_DIR/venv/bin/python" -I "$WC3_DIR/common/signing_key.py" "$WC3_DIR/.env"
 
 # ── Step 6: First-run setup ─────────────────────────────────────
 echo ""

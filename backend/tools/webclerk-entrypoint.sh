@@ -10,6 +10,12 @@ cd "$WC3_DIR"
 PY="${WC3_DIR}/venv/bin/python"
 [ -x "$PY" ] || PY="$(which python3)"
 
+# ── Signing key, before anything starts Django ─────────────────
+# In a container there is no .env: the key comes from the environment, and settings refuses without it.
+if [ -f "$WC3_DIR/.env" ]; then
+    "$PY" -I "$WC3_DIR/common/signing_key.py" "$WC3_DIR/.env"
+fi
+
 # ── Generate instance UUID if missing ──────────────────────────
 # Before the seeds: a Connection is stamped with the database that owns it as it is made.
 if [ -f "$WC3_DIR/.env" ] && ! grep -qE "^WC_INSTANCE_UUID=." "$WC3_DIR/.env" 2>/dev/null; then
@@ -61,17 +67,6 @@ else
     # Not first run — just apply any pending migrations
     echo "[webclerk] Applying pending migrations..."
     "$PY" manage.py migrate --no-input 2>/dev/null || true
-fi
-
-# ── Generate secret key if missing ──────────────────────────────
-if [ -f "$WC3_DIR/.env" ] && grep -q "change-me" "$WC3_DIR/.env" 2>/dev/null; then
-    NEW_KEY=$("$PY" -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())")
-    if [ "$(uname)" = "Darwin" ]; then
-        sed -i '' "s/change-me-generate-a-real-key/$NEW_KEY/" "$WC3_DIR/.env"
-    else
-        sed -i "s/change-me-generate-a-real-key/$NEW_KEY/" "$WC3_DIR/.env"
-    fi
-    echo "[webclerk] Generated secret key."
 fi
 
 # ── Start ───────────────────────────────────────────────────────

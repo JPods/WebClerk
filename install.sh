@@ -84,6 +84,9 @@ else
   echo "  .env already exists — skipping"
 fi
 
+# The key that signs every login, made here for this installation and never shown.
+venv/bin/python -I common/signing_key.py .env
+
 # Create database if it doesn't exist
 if psql -lqt 2>/dev/null | cut -d \| -f 1 | grep -qw commerce_expert; then
   echo "  Database 'commerce_expert' already exists"

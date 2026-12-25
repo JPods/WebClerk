@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from common.signing_key import new_key
+
 BACKEND = Path(__file__).resolve().parents[1]
 
 
 def _start(debug, kind):
-    env = {**os.environ, 'DEBUG': debug, 'SECRET_KEY': 'k' * 50, 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings'}
+    env = {**os.environ, 'DEBUG': debug, 'SECRET_KEY': new_key(), 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings'}
     env.pop('DATA_SET_KIND', None)
     if kind is not None:
         env['DATA_SET_KIND'] = kind

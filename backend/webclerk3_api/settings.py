@@ -6,6 +6,7 @@ import sentry_sdk
 from sentry_sdk.integrations.django import DjangoIntegration
 
 import common.decimals  # noqa: F401  sets the one rounding rule (half-up) for the process — readme 111
+from common import signing_key
 from common.this_database import redis_name, refuse_borrowed_folders
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -55,12 +56,13 @@ CLAMD_SOCKET = config('CLAMD_SOCKET', default='/tmp/clamd.sock')
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 os.chmod(WORK_DIR, 0o700)
 
-# Dev fallback only — production must set SECRET_KEY in .env or environment
-_SECRET_KEY_FALLBACK = 'insecure-dev-test-key'
-SECRET_KEY = config('SECRET_KEY', default=_SECRET_KEY_FALLBACK)
+# No default, in any mode: whoever knows this key can sign in as anyone (common/signing_key.py;
+# K1-01, 2026-12-25). A test run in a checkout with no .env makes a random one for itself.
+SECRET_KEY = config('SECRET_KEY', default='')
+if TESTING and not SECRET_KEY:
+    SECRET_KEY = signing_key.new_key()
+signing_key.checked(SECRET_KEY)
 DEBUG = config('DEBUG', default=False, cast=bool)
-if not DEBUG and SECRET_KEY == _SECRET_KEY_FALLBACK:
-    raise RuntimeError('SECRET_KEY not set — refusing to start in production with insecure fallback')
 
 # DEBUG guard by setting, not hostname (security audit M2, Bill 2026-11-29): DEBUG=True starts
 # only where DATA_SET_KIND says the data is not live (dev, demo, training). A hostname list missed

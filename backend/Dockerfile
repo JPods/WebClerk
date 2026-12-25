@@ -19,7 +19,8 @@ RUN pip install --no-cache-dir -r requirements.txt gunicorn
 COPY . .
 
 # Collect static files (React build should already be in media/static/)
-RUN SECRET_KEY=build-only python manage.py collectstatic --no-input 2>/dev/null || true  # secret-guard:allow — throwaway build key; collectstatic will not run without one
+# The key is random and used for this one step: collectstatic starts Django, which has no default key.
+RUN SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(64))')" python manage.py collectstatic --no-input
 
 # Entrypoint handles first-run detection
 RUN chmod +x /app/tools/webclerk-entrypoint.sh
