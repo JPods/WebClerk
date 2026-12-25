@@ -7,7 +7,7 @@ from django.urls import path
 from apps.core.views.cookie_token_refresh import CookieTokenRefreshView
 from apps.core.token_views import RoleTokenObtainPairView
 
-from apps.core.views.auth_views import AuthAcceptView, AuthResetView, AuthLoginView, AuthLogoutView, AuthMeView, AuthRegisterView
+from apps.core.views.auth_views import AuthAcceptView, AuthResetView, AuthLoginView, AuthLogoutView, AuthMeView, AuthSignUpView
 from apps.core.views.wcapi import (
     ModelNameListView,
     ModelDetailView,
@@ -42,8 +42,7 @@ from apps.core.views.hook_submit_view import HookSubmitView
 
 urlpatterns = [
     # ── Auth (no prefix — user-facing) ─────────────────────────────
-    path("wcapi/register/", AuthRegisterView.as_view(), name="api-auth-register"),
-    path("wcapi/signup/", AuthRegisterView.as_view(), name="api-auth-signup"),
+    path("wcapi/signup/", AuthSignUpView.as_view(), name="api-auth-signup"),
     path("wcapi/login/", AuthLoginView.as_view(), name="api-auth-login"),
     path("wcapi/accept/", AuthAcceptView.as_view(), name="api-auth-accept"),
     path("wcapi/reset/", AuthResetView.as_view(), name="api-auth-reset"),

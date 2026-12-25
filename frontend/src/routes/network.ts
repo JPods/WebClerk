@@ -47,12 +47,10 @@ class HTTPMethod {
 
 class AuthURL {
   // These paths assume AUTH_URL points to the backend ROOT (no trailing /api)
-  static readonly SIGNUP: string = "/wcapi/signup/";
   static readonly LOGIN: string = "/wcapi/login/";
   static readonly REFRESH_TOKEN: string = "/wcapi/token_refresh/";
   static readonly LOGOUT: string = "/wcapi/logout/";
   static readonly FORGOT_PASS: string = "/forgetPassword";
-  static readonly verifyEmail: string = "/verify-email/";
 }
 
 class PostLoginURL {

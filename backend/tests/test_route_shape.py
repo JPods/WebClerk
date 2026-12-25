@@ -21,7 +21,6 @@ OUT_OF_RULE = frozenset({
     'wcapi/me/',
     'wcapi/token/',
     'wcapi/token_refresh/',
-    'wcapi/register/',
     'wcapi/reset/',
     'wcapi/signup/',
     # A page for a person without a login; it names no record (docs/services/share_links.py).

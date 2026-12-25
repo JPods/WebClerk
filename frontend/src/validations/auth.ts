@@ -15,32 +15,3 @@ export const loginSchema = z.object({
 
 // Type for TypeScript
 export type LoginFormData = z.infer<typeof loginSchema>;
-
-// Register schema (extends login with additional fields)
-export const registerSchema = loginSchema.extend({
-    email:  z.string().min(1, 'Email is required'),
-    name_first: z.string().min(1, 'First name is required'),
-    name_last: z.string().min(1, 'Last name is required'),
-    confirmPassword: z.string().min(1, 'Please confirm your password'),
-  })
-  .refine(data => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ['confirmPassword'],
-});
-
-export type RegisterFormData = z.infer<typeof registerSchema>;
-
-export const emailVerifySchema = z.object({
-  email: z
-    .string()
-    .min(1, { message: 'Email is required' })
-    .email({ message: 'Invalid email address' }),
-
-  code: z
-    .string()
-    .min(8, { message: 'Code must be exactly 8 digits' })
-    .max(8, { message: 'Code must be exactly 8 digits' })
-    //.regex(/^\d{8}$/, { message: 'Code must be a 8-digit number' }),
-});
-
-export type EmailVerifyFormData = z.infer<typeof emailVerifySchema>;

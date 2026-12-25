@@ -15,6 +15,10 @@ theirs is revoked, so a session opened with the old password ends.
 Nothing here gives access. The role is set by whoever invites (serial~assign sets 'assignee');
 the invitation only lets the person at that mailbox choose a password for the contact that
 already exists. A contact that has a password is never invited; they ask for a reset themselves.
+
+A stranger who signs up (sign_up) gets the same link and nothing else: no password is taken and
+nobody is signed in until the link is used, so a login belongs to whoever reads that mailbox
+(Bill, 2026-12-25, Q564 and Q625: "to complete it they must sign in with email verification").
 """
 from __future__ import annotations
 
@@ -162,6 +166,73 @@ def request_reset(email: str) -> bool:
         return False
     logger.info('[RESET] link sent for contact %s', contact.pk)
     return True
+
+
+class MailNotSetUp(Exception):
+    """This installation cannot send a sign-up link now. ``why`` is a code, str() is for the visitor."""
+
+    def __init__(self, why: str, message: str):
+        super().__init__(message)
+        self.why = why
+
+
+def require_mail() -> None:
+    """Raise MailNotSetUp unless a sign-up link can leave this installation: live data, and one
+    active smtp Connection. Asked before anything is made, so a sign-up never half happens."""
+    from apps.sync.services.connections import ConnectionUnavailable, active_connection
+    from common import outbound_mail
+    now = outbound_mail.mode()
+    if now != outbound_mail.REAL:
+        raise MailNotSetUp('not_live_data', (
+            'This is not live data, so no sign-up email is sent from it and no account was made. '
+            'Ask whoever runs this server for a login.') if now == outbound_mail.DEMO else (
+            'This server is not sending email now, so no account was made. Ask whoever runs it.'))
+    try:
+        active_connection('smtp')
+    except ConnectionUnavailable:
+        raise MailNotSetUp('no_mail_connection', (
+            'This installation cannot send email yet, so it cannot confirm your address and no '
+            'account was made. Whoever runs it sets up the outbound mail Connection (smtp) first; '
+            'then sign up again.'))
+
+
+def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: str = '',
+            title: str = '') -> None:
+    """A stranger asks for an account: the address is emailed the link to choose a password.
+
+    Anyone may sign up, as on any e-commerce site, and becomes a customer of their own, with a
+    Customer org made for them, never one matched by name (Bill, 2026-10-30). The contact made
+    here has no password, so it is no login until the link is used. Returns nothing, and the
+    caller answers the same whatever happened: an address that already has a login is sent
+    nothing (they use "Forgot password?"), one of our own people is not invited this way, and a
+    customer's or vendor's person who has no password yet is sent the link again.
+    Raises MailNotSetUp, before making anything, when no link can be sent."""
+    from django.contrib.auth import get_user_model
+    from django.db import transaction
+    from apps.core.services import access
+    from apps.core.services.door import Actor
+    from apps.core.services.new import new_record
+    from apps.core.services.save import save_record
+    require_mail()
+    contact = get_user_model().objects.filter(email__iexact=email).order_by('pk').first()
+    if contact is None:
+        actor = Actor.system('wcapi')
+        name_first, name_last = name_first or 'User', name_last or 'Account'
+        with transaction.atomic():
+            org = new_record(actor, 'customer', {})
+            save_record(actor, {'company': company or f'{name_first} {name_last}', 'email': email},
+                        model_key='customer', record_id=org.obj_id)
+            made = new_record(actor, 'contact', {})
+            save_record(actor, {'email': email, 'name_first': name_first, 'name_last': name_last,
+                                'company': company, 'title': title, 'role': 'customer',
+                                'customer_id': org.obj_id},
+                        model_key='contact', record_id=made.obj_id)
+        contact = get_user_model().objects.get(pk=made.obj_id)
+    elif not contact.is_active or has_login(contact) or contact.role not in access.PORTAL_ROLES:
+        return
+    if not within_limits(contact, kind='signup'):
+        return
+    invite(contact, reason='Someone asked to open an account for this address.', then='your account')
 
 
 def _end_sessions(contact) -> None:

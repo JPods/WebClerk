@@ -64,13 +64,13 @@ KNOWN_PUBLIC = (
     'wcapi/login/',
     'wcapi/logout/',
     'wcapi/me/',
-    'wcapi/register/',
     # WCHQ only (WC_IS_HQ, else 404), rate-limited per address; subscribe asks for the token
     # registration returned and records no money (register_installation_view.py).
     'wcapi/register-installation/',
     'wcapi/register-installation/subscribe/',
     # A forgotten password: emails a link, answers the same to every address (invitation.py).
     'wcapi/reset/',
+    # A stranger asks for an account: emails a link, signs nobody in (invitation.sign_up).
     'wcapi/signup/',
     'wcapi/sync/bundle/<str:bundle_uuid>/status/',
     'wcapi/sync/bundle/callback/',
