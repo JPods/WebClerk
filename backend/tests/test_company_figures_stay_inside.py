@@ -15,6 +15,10 @@ BUNDLES = {'backend/init-bundle.json': BACKEND / 'init-bundle.json',
            'backend/demo-bundle.json': BACKEND / 'demo-bundle.json',
            'settings-bundle.json': BACKEND.parent / 'settings-bundle.json'}
 INSIDE = set(access.EMPLOYEE_ROLES)
+#: Q656 (Bill, 2026-12-25): "yes Alice can set costs, but should alert the user when she must."
+#: Written out here, not read from the code: the ruling names these.
+OPERATIONS = {'item', 'inventory_layer', 'workorder', 'workorder_line', 'bill_of_material', 'serial', 'pending'}
+SELL = {'quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line'}
 
 
 def _models(path):
@@ -40,9 +44,11 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
             may_not = {'cost', 'margin'} if role in ('rep', 'agent') else {'cost', 'margin', 'commission', 'process'}
             if key in access.VENDOR_PRICE_MODELS:
                 may_not = may_not - {'cost'}           # the vendor's own price to us
+            if role == 'agent' and key in OPERATIONS:
+                may_not = may_not - {'cost'}           # Q656: an agent sets cost in operations
             for kind in ('view', 'edit'):
                 reached += [f'{key}/{role}/{kind}: {leaf}' for leaf in _reached(acc, role, kind)
-                            if access.figure_kind(leaf) in may_not]
+                            if access.figure_kind(leaf, key) in may_not]
     assert not reached, reached[:20]
 
 
@@ -120,6 +126,47 @@ def test_a_new_installations_defaults_hold_the_same_rule():
     assert 'agent' not in access.default_access('ledger')['roles']
     assert 'lines.cost.unit' in _reached(access.default_access('purchase'), 'agent')    # buys for us
     assert 'lines.cost.unit' not in _reached(access.default_access('order'), 'agent')
+
+
+# ── Q656: an agent views and sets cost in operations, and nowhere else ────────────────────────
+# These replace the agent cases written to the stricter reading (no cost anywhere, db73d78e,
+# 0dfdb567), which the owner reversed on 2026-12-25.
+
+def test_the_rule_gives_an_agent_cost_in_operations_and_keeps_margin_from_it():
+    assert access.AGENT_COST_MODELS == OPERATIONS
+    for key in OPERATIONS:
+        assert access.figures_held_from('agent', key) == {'margin'}, key
+        assert access.figures_held_from('rep', key) == {'cost', 'margin'}, key          # a rep: unchanged
+    for key in SELL | {'customer', 'gl_journal', 'ledger', 'item_xref'}:
+        assert access.figures_held_from('agent', key) == {'cost', 'margin'}, key
+
+
+@pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
+def test_the_shipped_agent_views_and_edits_cost_in_operations_only(name):
+    models = dict(_models(BUNDLES[name]))
+    for key in OPERATIONS - {'pending'}:
+        cost = [leaf for leaf in models[key]['sets']['all'] if access.figure_kind(leaf, key) == 'cost']
+        assert cost, key
+        for kind in ('view', 'edit'):
+            reached = set(_reached(models[key], 'agent', kind))
+            assert set(cost) <= reached, (key, kind)                                  # edit needs view: both
+            assert not [leaf for leaf in reached if access.figure_kind(leaf) == 'margin'], (key, kind)
+    assert 'changes' in _reached(models['pending'], 'agent')
+    for key in SELL:
+        assert not [leaf for leaf in _reached(models[key], 'agent') if access.figure_kind(leaf) == 'cost'], key
+    assert 'debit' in _reached(models['gl_journal'], 'agent')        # Q658 is open: gl_journal is as it was
+
+
+def test_a_pendings_changes_carry_cost_so_a_rep_does_not_view_them_and_an_agent_does():
+    """pending.changes is one untyped leaf holding a stock move's unit_cost: the rule reads names,
+    so it is named (int1 review 4, as Q656 leaves it)."""
+    assert access.figure_kind('changes', 'pending') == 'cost' and access.figure_kind('changes', 'order') is None
+    acc = {'sets': {'all': ['id', 'changes', 'reason']},
+           'roles': {r: {'view': ['@all'], 'edit': [], 'scope': {}} for r in ('admin', 'agent', 'rep', 'vendor')}}
+    ruled, removed = access.as_ruled('pending', acc)
+    assert _reached(ruled, 'agent') == _reached(ruled, 'admin') == ['id', 'changes', 'reason']
+    assert _reached(ruled, 'rep') == _reached(ruled, 'vendor') == ['id', 'reason']
+    assert removed == {'rep': ['changes'], 'vendor': ['changes']}
 
 
 @pytest.mark.parametrize('name', BUNDLES)
@@ -280,7 +327,7 @@ def test_a_new_installs_defaults_and_the_migration_come_from_the_same_rule():
 
 
 @pytest.mark.django_db
-def test_the_item_list_a_rep_is_served_has_no_cost_column_and_an_admins_keeps_it():
+def test_the_item_list_a_rep_is_served_has_no_cost_column_and_an_admins_and_an_agents_keep_it():
     """One list per model ships, with cost.last on it. The list a role is served is cut to its view
     list, so a rep is offered no column that a filter would then refuse (S2-003, Q628)."""
     from apps.core.models import Contact, Setting
@@ -301,7 +348,8 @@ def test_the_item_list_a_rep_is_served_has_no_cost_column_and_an_admins_keeps_it
         return [name for name in _names(served['config']['layout'].get('list')) if access.figure_kind(name)]
 
     assert 'cost.last' in columns('admin')
-    assert columns('rep') == [] and columns('agent') == []
+    assert columns('rep') == []
+    assert 'cost.last' in columns('agent')              # Q656: was [] under the stricter reading
     access.clear_cache()
 
 

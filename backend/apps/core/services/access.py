@@ -515,16 +515,29 @@ VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receip
 #: What stays inside the company: three kinds of figure, and the staff's internal process comments.
 FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
 DERIVED_SET = '_less_'
+#: Operations, where an agent views and sets cost (Q656, Bill 2026-12-25: "yes Alice can set
+#: costs, but should alert the user when she must. Users need to fix their data"): stock, what is
+#: built and what it is built from. A Pending explains their stock moves and carries the same unit
+#: cost. Each cost an agent sets there is raised to the admins (services/cost_alert.py). Quotes,
+#: orders and invoices are not here: a cost typed on a sell line is still dropped (Q628).
+AGENT_COST_MODELS = frozenset({'item', 'inventory_layer', 'workorder', 'workorder_line',
+                               'bill_of_material', 'serial', 'pending'})
+#: Untyped leaves shown whole that carry a cost inside, where no leaf name can say so: a stock
+#: move's Pending holds unit_cost in `changes` (int1 review 4).
+OPAQUE_COST = {'pending': frozenset({'changes'})}
 
 
-def figure_kind(path: str) -> Optional[str]:
+def figure_kind(path: str, key: str = '') -> Optional[str]:
     """'cost', 'margin' or 'commission' when a leaf path names one of the company's own figures
     or lies under one (cost.unit, lines.totals.margin, stats.values.avg_margin_pct,
     events.unit_cost, commission.reps); profit is margin by another name (project.profit,
     profit_velocity). 'process' for the internal process comments at any depth
     (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
     which holds them. None otherwise. `costs` (shipping.costs.customer: what the customer is
-    charged for freight) is not our cost."""
+    charged for freight) is not our cost. ``key``, the model, adds the leaves OPAQUE_COST names
+    for it."""
+    if path in OPAQUE_COST.get(key, ()):
+        return 'cost'
     parts = str(path).split('.')
     for i, part in enumerate(parts):
         if 'margin' in part or 'profit' in part:
@@ -544,11 +557,12 @@ def figures_held_from(role: str, key: str) -> frozenset:
     keep the process comments is not ruled, so they do). Anyone else is outside the company
     (customer, buyer, vendor, manufacturer, assignee, a guest, a role this code does not know):
     cost, margin, commission and the internal process comments (Q562). On a buying document the
-    cost is the vendor's price, so it is held from no one."""
+    cost is the vendor's price, so it is held from no one. In operations (AGENT_COST_MODELS) an
+    agent views cost, and so may be given it to set (Q656); margin stays held."""
     if role in EMPLOYEE_ROLES:
         return frozenset()
     kinds = {'cost', 'margin'} if role in ('rep', 'agent') else set(FIGURE_KINDS)
-    if key in VENDOR_PRICE_MODELS:
+    if key in VENDOR_PRICE_MODELS or (role == 'agent' and key in AGENT_COST_MODELS):
         kinds.discard('cost')
     return frozenset(kinds)
 
@@ -578,7 +592,7 @@ def without_company_figures(key: str, acc: dict) -> tuple:
         if not isinstance(members, list):
             continue
         for kinds in sorted({held[r] for r in using if held[r]}, key=sorted):
-            lost = [m for m in members if figure_kind(m) in kinds]
+            lost = [m for m in members if figure_kind(m, key) in kinds]
             if not lost:
                 continue
             alike = [r for r in using if held[r] == kinds]
@@ -601,7 +615,7 @@ def without_company_figures(key: str, acc: dict) -> tuple:
             for p in paths:
                 if isinstance(p, str) and p.startswith('@'):
                     kept.append('@' + renamed.get((role, p[1:]), p[1:]))
-                elif isinstance(p, str) and figure_kind(p) in held[role]:
+                elif isinstance(p, str) and figure_kind(p, key) in held[role]:
                     removed.setdefault(role, set()).add(p)
                 else:
                     kept.append(p)
@@ -654,7 +668,7 @@ def grown(key: str, acc: dict) -> tuple:
     for name, members in acc['sets'].items():
         if name.startswith('all' + DERIVED_SET) and isinstance(members, list):
             lacks = set(name[len('all' + DERIVED_SET):].split('_'))
-            sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf) not in lacks)})
+            sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
 
 
