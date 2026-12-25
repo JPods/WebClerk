@@ -96,6 +96,12 @@ class ModelBehaviour:
     #: that counts. What is made in it inherits that party and lists the document in refs.links.
     MADE_IN_NEEDS: Tuple[str, ...] = ()
 
+    def rows_visible_to(self, actor, rows):
+        """The model's own row gate, after level, role and scope (record_serialize.visible_queryset): rows
+        of this model no field list can make safe for the reader are taken out here, so a list, a filter, a
+        search, an ordering and a command all miss them alike. The default takes none out."""
+        return rows
+
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)
         if callable(method):

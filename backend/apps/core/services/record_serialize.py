@@ -199,6 +199,8 @@ def visible_queryset(model_key: str, *, actor) -> Tuple[type[Model], QuerySet]:
     if any(f.name == 'security_level' for f in ModelCls._meta.concrete_fields):
         qs = qs.filter(access.level_q(actor))
     qs = qs.filter(inject_role_filters(actor, model_key))
+    from apps.core.services.behaviours import behaviour_for
+    qs = behaviour_for(model_key).rows_visible_to(actor, qs)
     # A person always reaches their own contact, role or none (Bill, 2026-09-23). What they
     # may change on it is still the edit enumeration and the contact account guard —
     # authority fields (role, is_superuser, security_level) stay refused.

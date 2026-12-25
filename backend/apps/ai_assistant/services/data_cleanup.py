@@ -42,6 +42,10 @@ SETTING_PURPOSE, SETTING_IDA = 'wc:feature', 'alice-data-cleanup'
 #: Who decides, until a proposal's values are checked against the role's right to see the target field
 #: (the review, section 3): the two roles that see every field of every record.
 DECIDING_ROLES = ('superuser', 'admin')
+#: Who is served a proposal at all (behaviours.AliceObservationBehaviour.rows_visible_to): the deciders, and
+#: the agent login, which reads the decisions to adapt the rules. A proposal carries its record's
+#: security_level, so the agent reads none for a record it may not see.
+READING_ROLES = DECIDING_ROLES + ('agent',)
 BATCH = 500
 
 #: rule -> what it does, in words that carry no value from the record.
@@ -123,6 +127,8 @@ def _row(model_key: str, record, change: dict) -> dict:
     also = f" Confirming also sets {', '.join(change['also'])}, as any save of the number does." if change['also'] else ''
     return {
         'category': CATEGORY, 'source': 'alice', 'status': PROPOSED,
+        # As protected as the record it copies: whoever may not see the record does not see this.
+        'security_level': record.security_level,
         'target_model': model_key, 'record_id': record.pk,
         'message': f"{model_key} {change['field']}: {METHODS[change['method']]}",
         'detail': f'Proposed by the nightly data cleanup. Nothing is changed until a person confirms it.{also}',

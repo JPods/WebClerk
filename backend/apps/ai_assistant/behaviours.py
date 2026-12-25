@@ -29,6 +29,14 @@ class AliceObservationBehaviour(ModelBehaviour):
     not a person confirming a row. Every other observation saves as before, but takes none of the four
     decision statuses."""
 
+    def rows_visible_to(self, actor, rows):
+        """A proposal copies a customer's phone or address into the row, so only the roles that read every
+        field of every record are served one (data_cleanup.READING_ROLES). Everyone else's list, filter,
+        search and ordering never touch them: a field list cannot do that, since a role granted `config`
+        whole would be handed the values and any role could probe them with a filter."""
+        from apps.ai_assistant.services.data_cleanup import CATEGORY, READING_ROLES
+        return rows if actor.role in READING_ROLES else rows.exclude(category=CATEGORY)
+
     def before_save(self, ctx: HookContext) -> None:
         from apps.ai_assistant.services.data_cleanup import CATEGORY, STATUSES
         from apps.core.services.door import Refused

@@ -8,8 +8,8 @@ Nothing is added but definition:
   as an edit; alice_observation~confirm and ~refuse write them.
 - a list layout named `cleanup` (/db/alice_observation?layout=cleanup): record, field, was, proposed, method.
 - config.cleanup.record is a record_link: the cell opens target_model / record_id in another tab.
-- the config.cleanup leaves join the set `all` and no named role's list: they hold a customer's values, so
-  only the roles that see every field see them.
+- the config.cleanup leaves join the set `all`, which superuser, admin and agent view, and no other role's
+  list: they hold a customer's values. No other role keeps the path `config` whole (with_readers).
 One stored search, "Proposed corrections", finds the open ones. The job's switch is one Setting,
 alice-data-cleanup, made here for every database: without it the job refuses to run.
 The layouts, the seed and the bundles say the same; tests/test_cleanup_console.py holds them together.
@@ -86,17 +86,48 @@ def with_console_layout(layout):
     return layout
 
 
-def with_leaves_in_all(access):
-    """Access whose set `all` holds the proposal's leaves. No role's own list is given any."""
+READERS = ('superuser', 'admin', 'agent')
+
+
+def _model_leaves():
+    """Every leaf of an observation, from the code that defines them."""
+    from apps.core.services import field_leaves
+    return sorted(field_leaves.model_leaves('alice_observation')['leaves'])
+
+
+def with_readers(access):
+    """Access in which superuser, admin and agent view the set `all`, which holds the proposal's leaves,
+    and no other role is given `config` whole.
+
+    An older definition has no sets and gives admin `view: '*'`, which grants nothing: the console showed
+    its rows with no values. It gave rep, sales and warehouse the path `config`, which hands over every
+    leaf under it: they keep config.amount, which is what 0099 meant them to see. Rows of category
+    correction are also withheld from every other role where rows are read (AliceObservationBehaviour)."""
     access = copy.deepcopy(access or {})
-    names = (access.get('sets') or {}).get('all')
-    if isinstance(names, list):
+    sets = access.setdefault('sets', {})
+    names = sets.get('all')
+    if not isinstance(names, list):
+        sets['all'] = _model_leaves()
+    else:
         missing = [leaf for leaf in LEAVES if leaf not in names]
         if missing:
             was_sorted = names == sorted(names)
             names.extend(missing)
             if was_sorted:
                 names.sort()
+    roles = access.setdefault('roles', {})
+    for role in READERS:
+        block = roles.get(role)
+        if not isinstance(block, dict):
+            roles[role] = {'edit': ['@all'], 'view': ['@all'], 'scope': {}, 'create': True,
+                           'delete': role != 'agent', 'edit_scope': {}}
+        elif not (isinstance(block.get('view'), list) and '@all' in block['view']):
+            block['view'] = ['@all']
+    for role, block in roles.items():
+        view = block.get('view') if isinstance(block, dict) else None
+        if role not in READERS and isinstance(view, list) and 'config' in view:
+            at = view.index('config')
+            view[at:at + 1] = [] if 'config.amount' in view else ['config.amount']
     return access
 
 
@@ -114,7 +145,7 @@ def with_console(config):
     if config.get('layout'):
         config['layout'] = with_console_layout(config['layout'])
     if config.get('access'):
-        config['access'] = with_leaves_in_all(config['access'])
+        config['access'] = with_readers(config['access'])
     config['behaviors'] = {**(config.get('behaviors') or {})}
     config['behaviors'].setdefault('config.cleanup.record', dict(LINK))
     return config

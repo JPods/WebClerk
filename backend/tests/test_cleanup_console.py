@@ -45,10 +45,10 @@ def _client(email='admin@example.com', **kw):
 
 
 def _definition(model, edit):
-    """Rewrite one model's definition, as an administrator's change to it would."""
+    """Put a definition in place as it is stored, however it got there: an older bundle's shape is one a
+    save today would refuse, and an import merges it in all the same."""
     setting = Setting.objects.get(purpose='wc:model', parent_model=model)
-    setting.config = edit(dict(setting.config or {}))
-    setting.save(update_fields=['config'])
+    Setting.objects.filter(pk=setting.pk).update(config=edit(dict(setting.config or {})))
     access.clear_cache()
     definition.clear()
 
@@ -323,17 +323,19 @@ def test_a_decided_row_is_final():
 @pytest.mark.django_db
 def test_an_agent_and_a_role_that_is_not_an_administrator_cannot_decide():
     typed = _typed()
+    Phone.objects.filter(pk=typed.phone.pk).update(security_level=1)     # a record the agent login may see
     tasks.data_cleanup_task()
     row = _proposal(typed.phone, 'number')
     # sales is granted everything an administrator has on both models: the decision is still not theirs
     for model in ('alice_observation', 'phone'):
         _definition(model, lambda config: {**config, 'access': {
             **config['access'], 'roles': {**config['access']['roles'], 'sales': dict(config['access']['roles']['admin'])}}})
-    for email, role in (('agent@example.com', 'agent'), ('sales@example.com', 'sales')):
-        client, _ = _client(email, role=role)
-        for command in ('confirm', 'refuse'):
-            reply = _decide(client, row, command)
-            assert (reply.status_code, reply.json()['error']['code']) == (403, 'decided_by_an_administrator'), role
+    agent, _ = _client('agent@example.com', role='agent')
+    sales, _ = _client('sales@example.com', role='sales')
+    for command in ('confirm', 'refuse'):
+        reply = _decide(agent, row, command)        # the agent reads the row, and may not decide it
+        assert (reply.status_code, reply.json()['error']['code']) == (403, 'decided_by_an_administrator')
+        assert _decide(sales, row, command).status_code == 404, 'the row is not there for any other role'
     row.refresh_from_db()
     assert row.status == 'proposed' and Phone.objects.get(pk=typed.phone.pk).number == '(217) 555-0100'
 
@@ -406,22 +408,103 @@ def test_the_console_lists_one_line_per_change_and_the_log_of_anomalies_lists_no
     assert [r['message'] for r in notes] == ['an anomaly']
 
 
+VALUES = ('(217)', '+12175550100', 'Springfield', 'illinois', '627011234', '62701-1234')
+OTHERS = ('rep', 'sales', 'warehouse', 'accounting', 'support', 'production', 'customer', 'vendor')
+
+
+def _reads(client, row):
+    """Every way a reader could reach a proposal's values: the list, the record, a filter on the value, a
+    search for it and an ordering by it."""
+    replies = [client.get('/wcapi/alice_observation/', query) for query in (
+        {}, {'category__in': 'correction'}, {'config__cleanup__was__startswith': '(217'},
+        {'config__cleanup__was__icontains': '555'}, {'config__cleanup__proposed__startswith': '+1217'},
+        {'q': '555'}, {'search': 'Springfield'}, {'ordering': 'config__cleanup__was'},
+        {'ordering': '-config__cleanup__proposed', 'category': 'correction'})]
+    replies.append(client.get(f'/wcapi/alice_observation/{row.pk}/'))
+    return replies
+
+
+def _leaked(reply):
+    """What a reply gives away: a value anywhere in it, a proposal among its rows, or any row at all for a
+    question about a value. The reply repeats the reader's own question back (`query`); that is theirs."""
+    if reply.status_code != 200:
+        return [v for v in VALUES if v in reply.content.decode()]
+    data = reply.json().get('data') or {}
+    listed = isinstance(data, dict) and 'results' in data
+    rows = data['results'] if listed else [r for r in [data.get('record', data)] if r]
+    asked = reply.request['QUERY_STRING']
+    text = json.dumps({k: v for k, v in data.items() if k != 'query'} if listed else data)
+    return ([v for v in VALUES if v in text] + (['cleanup'] if 'cleanup' in text else [])
+            + [r['id'] for r in rows if r.get('category') == 'correction']
+            + (['rows'] if rows and 'ordering' not in asked and [w for w in ('cleanup', '555', 'Springfield') if w in asked] else []))
+
+
 @pytest.mark.django_db
-def test_a_role_granted_the_list_is_not_given_the_customers_values():
+@pytest.mark.parametrize('bundle', ['backend/init-bundle.json', 'backend/demo-bundle.json',
+                                    'backend/settings-bundle.json', 'settings-bundle.json'])
+def test_with_each_shipped_definition_only_the_readers_reach_a_proposal(bundle):
+    typed = _typed()
+    Phone.objects.filter(pk=typed.phone.pk).update(security_level=1)
+    Address.objects.filter(pk=typed.address.pk).update(security_level=1)
+    data = json.loads((BACKEND.parent / bundle).read_text())
+    shipped, = [s['config'] for s in data['settings']
+                if s['purpose'] == 'wc:model' and s['parent_model'] == 'alice_observation']
+    _definition('alice_observation', lambda config: shipped)
+    assert tasks.data_cleanup_task()['proposed'] == 4
+    row = _proposal(typed.phone, 'number')
+
+    for role in OTHERS:
+        client, _ = _client(f'{role}@example.com', role=role)
+        for reply in _reads(client, row):
+            assert not _leaked(reply), (role, reply.request['QUERY_STRING'], reply.content[:300])
+        one, none = (client.get(f'/wcapi/alice_observation/{pk}/') for pk in (row.pk, 987654321))
+        assert (one.status_code, one.content) == (none.status_code, none.content), (role, 'as if it were not there')
+        assert _decide(client, row, 'confirm').status_code in (403, 404), role
+    assert Phone.objects.get(pk=typed.phone.pk).number == '(217) 555-0100'
+
+    for email, role in (('admin@example.com', 'admin'), ('agent@example.com', 'agent')):
+        client, _ = _client(email, role=role)
+        rows = client.get('/wcapi/alice_observation/', {'category__in': 'correction', 'status__in': 'proposed'}
+                          ).json()['data']['results']
+        assert sorted(r['config']['cleanup']['was'] for r in rows) == [
+            '(217) 555-0100', '627011234', 'Springfield ', 'illinois'], (bundle, role)
+        probe = client.get('/wcapi/alice_observation/', {'config__cleanup__was__startswith': '(217'})
+        assert [r['id'] for r in probe.json()['data']['results']] == [row.pk], (bundle, role)
+
+
+@pytest.mark.django_db
+def test_a_role_granted_config_whole_and_everything_else_still_reaches_no_proposal():
     typed = _typed()
     tasks.data_cleanup_task()
-    _definition('alice_observation', lambda config: {**change.with_console(config), 'access': {
-        **change.with_console(config)['access'], 'roles': {**config['access']['roles'], 'sales': {
-            'view': ['id', 'message', 'category', 'status', 'target_model', 'record_id'], 'edit': [], 'scope': {}}}}})
+    AliceObservation.objects.create(category='anomaly', message='an anomaly', security_level=1)
+    _definition('alice_observation', lambda config: {**config, 'access': {**config['access'], 'roles': {
+        **config['access']['roles'], 'sales': {**config['access']['roles']['admin'], 'view': ['@all', 'config']}}}})
     client, _ = _client('sales@example.com', role='sales')
-    reply = client.get('/wcapi/alice_observation/', {'category__in': 'correction'})
-    assert reply.status_code == 200, reply.content
-    rows = reply.json()['data']['results']
-    assert len(rows) == 4
-    text = json.dumps(rows)
-    assert 'cleanup' not in text
-    for value in ('555', '0100', 'Springfield', 'illinois', '62701'):
-        assert value not in text, value
+    row = _proposal(typed.phone, 'number')
+    for reply in _reads(client, row):
+        assert not _leaked(reply), (reply.request['QUERY_STRING'], reply.content[:300])
+    listed = client.get('/wcapi/alice_observation/').json()['data']['results']
+    assert [r['message'] for r in listed] == ['an anomaly'], 'every other observation is theirs as before'
+
+
+@pytest.mark.django_db
+def test_a_proposal_is_as_protected_as_its_record_so_the_agent_reads_none_it_may_not_see():
+    owner = Contact.objects.create(email='owner@example.com', name_first='Owner')
+    levels = {0: '(217) 555-0100', 1: '(217) 555-0111', 9: '(217) 555-0199'}       # unpublished, staff, top
+    phones = {level: Phone.objects.create(contact=owner, number=number, country_code='+1', security_level=level)
+              for level, number in levels.items()}
+    assert tasks.data_cleanup_task()['proposed'] == 3
+    assert {p.record_id: p.security_level for p in _proposals()} == {phone.pk: level for level, phone in phones.items()}
+
+    agent, _ = _client('agent@example.com', role='agent')
+    assert [r['id'] for r in agent.get('/wcapi/phone/').json()['data']['results']] == [phones[1].pk]
+    seen = agent.get('/wcapi/alice_observation/', {'category__in': 'correction'}).json()['data']['results']
+    assert [r['record_id'] for r in seen] == [phones[1].pk]
+    text = json.dumps(agent.get('/wcapi/alice_observation/', {'config__cleanup__was__icontains': '555'}).json())
+    assert '0111' in text and '0100' not in text and '0199' not in text
+    admin, _ = _client()
+    rows = admin.get('/wcapi/alice_observation/', {'category__in': 'correction'}).json()['data']['results']
+    assert sorted(r['record_id'] for r in rows) == sorted(p.pk for p in phones.values())
 
 
 @pytest.mark.django_db
@@ -464,11 +547,32 @@ def test_an_installed_definition_gains_the_console_once():
     assert new['behaviors']['config.cleanup.record'] == {
         'type': 'record_link', 'label': 'record', 'model_field': 'target_model', 'id_field': 'record_id'}
     assert set(change.LEAVES) <= set(new['access']['sets']['all'])
-    assert new['access']['roles'] == OLD['access']['roles'], 'no named role is given a customer value'
+    assert new['access']['roles']['sales'] == OLD['access']['roles']['sales'], 'no other role is given a value'
+    assert [new['access']['roles'][r]['view'] for r in ('superuser', 'admin', 'agent')] == [['@all']] * 3
+    assert new['access']['roles']['agent']['delete'] is False
     assert 'status' not in new['behaviors'], 'no screen offers a decision as an edit'
     assert change.with_console(new) == new, 'a second run changes nothing'
     assert not access.validate_access('alice_observation', {'sets': {'all': change.LEAVES},
                                                             'roles': {'admin': {'view': ['@all'], 'edit': []}}})
+
+
+def test_an_older_definition_gives_the_readers_the_set_all_and_no_one_else_config_whole():
+    """The demo and root bundles' shape: no sets, admin `view: '*'` (which grants nothing), and rep, sales and
+    warehouse given the path `config`, which would hand them every leaf under it."""
+    from apps.core.services import field_leaves
+    older = {'roles': {'admin': {'view': '*', 'edit': ['status', 'config']},
+                       'rep': {'view': ['id', 'message', 'config', 'status'], 'edit': []},
+                       'sales': {'view': ['id', 'config.amount', 'config', 'message'], 'edit': ['config']},
+                       'accounting': {'view': '*', 'edit': []}}}
+    new = change.with_readers(older)
+    assert new['sets']['all'] == sorted(field_leaves.model_leaves('alice_observation')['leaves'])
+    assert set(change.LEAVES) <= set(new['sets']['all'])
+    assert [new['roles'][r]['view'] for r in change.READERS] == [['@all']] * 3
+    assert new['roles']['admin']['edit'] == ['status', 'config'], 'what a role edits is not this change'
+    assert new['roles']['rep']['view'] == ['id', 'message', 'config.amount', 'status']
+    assert new['roles']['sales']['view'] == ['id', 'config.amount', 'message']
+    assert new['roles']['accounting'] == older['roles']['accounting']
+    assert change.with_readers(new) == new, 'a second run changes nothing'
 
 
 def test_the_bundles_the_layouts_and_the_seed_ship_the_same_console():
@@ -484,8 +588,15 @@ def test_the_bundles_the_layouts_and_the_seed_ship_the_same_console():
         assert categories is None and name == 'settings-bundle.json' or 'correction' in {o['value'] for o in categories}, name
         assert set(data_cleanup.STATUSES) <= {o['value'] for o in config['selectlists']['status']}, name
         assert not set(data_cleanup.STATUSES) & {o['value'] for o in config['behaviors']['status']['options']}, name
+        from apps.core.services import field_leaves
+        assert set(change.LEAVES) <= set(config['access']['sets']['all']), name
+        assert set(config['access']['sets']['all']) <= field_leaves.model_leaves('alice_observation')['leaves'], name
         for role, block in config['access']['roles'].items():
-            assert not [leaf for leaf in block.get('view', []) if leaf.startswith('config.cleanup')], (name, role)
+            if role in change.READERS:
+                assert block['view'] == ['@all'], (name, role)
+            else:                               # no leaf of a proposal, and not the path that holds them all
+                assert not [leaf for leaf in block.get('view', []) if leaf == 'config' or leaf.startswith('config.cleanup')], (name, role)
+        assert set(change.READERS) <= set(config['access']['roles']), name
         reports = data.get('reports') or (data.get('data') or {}).get('core.Report')
         if reports:
             search, = [r for r in reports if r['uuid'] == change.SEARCH['uuid']]
