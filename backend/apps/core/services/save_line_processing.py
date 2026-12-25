@@ -212,11 +212,11 @@ def _settle_new_line_item(line_obj, model_key: str) -> None:
 
 
 def _fill_unseen_cost(line_obj, line_data: dict, actor) -> None:
-    """A new line from someone who prices without seeing the cost (a rep, an agent: Q628) names
-    none, so the server puts the item's own on it. Without this their lines would cost nothing and
-    every margin on them would read 100%."""
-    from apps.products.services.price_resolver import PRICED_WITHOUT_COST, resolve_cost
-    if getattr(actor, 'role', None) not in PRICED_WITHOUT_COST or not line_obj.item_fk_id:
+    """A new line from someone who is not shown the cost (price_resolver.sees_cost_and_margin,
+    Q628) names none, so the server puts the item's own on it. Without this a sell line would cost
+    nothing and read 100% margin, and a purchase line would be saved at 0."""
+    from apps.products.services.price_resolver import resolve_cost, sees_cost_and_margin
+    if actor is None or not line_obj.item_fk_id or sees_cost_and_margin(actor)[0]:
         return
     sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
     if sent.get('unit') is None:

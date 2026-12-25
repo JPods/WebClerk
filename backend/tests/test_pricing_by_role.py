@@ -127,15 +127,40 @@ def test_each_answer_hides_the_cost_whoever_is_let_in(people, item):
     assert refused.value.status == 404
 
 
-@pytest.mark.parametrize('sent,held', [({}, 45.0), ({'cost': {'unit': 12}}, 12.0)])
-def test_a_line_priced_without_its_cost_is_saved_with_it(sent, held, people, item, model_defaults):
-    """An agent's new line sends no cost, having been shown none; the server puts the item's on it."""
+def _saved_line(user, model_key, sent, item, **header):
+    """A new document of theirs with one line of 2, saved through the door: (document, line, result)."""
     from apps.core.services.new import new_record
     from apps.core.services.save import save_record
-    from apps.transactions.models import Quote
-    agent = Actor(user=people['agent'], kind='user', source='wcapi')
-    quote = Quote.objects.get(pk=new_record(agent, 'quote', {}).obj_id)
-    save_record(agent, {'id': quote.pk, 'version': quote.version, 'lines': [
-        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 1},
-         'price': {'unit': 100}, **sent}]}, model_key='quote')
-    assert quote.lines.get().cost['unit'] == held
+    actor = Actor(user=user, kind='user', source='wcapi')
+    doc = new_record(actor, model_key, {}).obj
+    result = save_record(actor, {'id': doc.pk, 'version': doc.version, **header, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}, **sent}]},
+        model_key=model_key)
+    doc.refresh_from_db()
+    return doc, doc.lines.get(), result
+
+
+def _narrow(role, *models):
+    """The role edits these documents whole, and its item list leaves out three of the four costs."""
+    _grant('item', role, {'view': ['id', 'price.retail', 'cost.last']})
+    for model in models:
+        _grant(model, role, {'view': ['@all'], 'edit': ['@all'], 'create': True})
+
+
+@pytest.mark.parametrize('role', ['rep', 'agent', 'sales'])
+def test_a_sell_line_from_someone_not_shown_the_cost_is_saved_with_it(role, people, item, model_defaults):
+    """The stored cost and margin are right whoever typed the line; the sales role here has a narrowed
+    item list and is no rep or agent (it stored cost 0 and margin 100%)."""
+    if role != 'agent':
+        _narrow(role, 'quote')
+    doc, line, _ = _saved_line(people[role], 'quote', {'price': {'unit': 100}}, item)
+    assert line.cost['unit'] == 45.0
+    assert (float(line.totals['cost']), float(line.totals['margin'])) == (90.0, 110.0)
+
+
+@pytest.mark.parametrize('role', ['agent', 'sales'])
+def test_a_purchase_line_from_someone_not_shown_the_cost_is_not_saved_at_nothing(role, people, item, model_defaults):
+    if role != 'agent':
+        _narrow(role, 'purchase')
+    doc, line, _ = _saved_line(people[role], 'purchase', {}, item)
+    assert line.cost['unit'] == 45.0 and float(line.totals['amount']) == 90.0
