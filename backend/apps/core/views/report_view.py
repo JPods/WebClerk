@@ -122,11 +122,17 @@ class ReportDownloadView(APIView):
 
         from apps.core.services import report_use
         try:
-            from apps.core.services.render_report import render_report
+            from apps.core.services.render_report import ReportRefused, render_report
             result = render_report(
                 report_name, model_name, record_id, filters, fmt,
-                sample_data=sample_data,
+                sample_data=sample_data, actor=Actor.from_request(request),
             )
+        except ReportRefused as e:
+            report_use.record(report_use.report_named(report_name, model_name), request.user,
+                              output=fmt, model=model_name, ids=[], filters=filters, ok=False,
+                              reason=f'field not viewable: {", ".join(e.fields)}', key=report_name)
+            return api_response(success=False, status_code=403, message=str(e),
+                                error={"code": "field_not_viewable", "fields": e.fields})
         except ValueError as e:
             if not use_sample:
                 report_use.record(report_use.report_named(report_name, model_name), request.user,

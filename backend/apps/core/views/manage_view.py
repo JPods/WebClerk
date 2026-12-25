@@ -864,7 +864,7 @@ _ACTION_DISPATCH = {
     "send_agent_message": lambda p: __import__('apps.core.services.agent_bus', fromlist=['send_to_bus']).send_to_bus(p['_acted_by'], p['to'], p['subject'], p.get('body', ''), p.get('priority', 0), p.get('category'), p.get('context')),
     "check_agent_inbox": lambda p: __import__('apps.core.services.agent_bus', fromlist=['check_inbox']).check_inbox(p.get('agent', 'alice'), p.get('unread_only', True)),
     # ── Report Generation ──
-    "render_report": lambda p: __import__('apps.core.services.render_report', fromlist=['render_report_action']).render_report_action(p['report_name'], p['model_name'], p.get('record_id'), p.get('filters'), p.get('format', 'pdf')),
+    "render_report": lambda p: __import__('apps.core.services.render_report', fromlist=['render_report_action']).render_report_action(p['report_name'], p['model_name'], p.get('record_id'), p.get('filters'), p.get('format', 'pdf'), actor=_acting_actor(p)),
     "get_available_reports": lambda p: __import__('apps.core.services.render_report', fromlist=['get_available_reports']).get_available_reports(p.get('model_name')),
     # ── User Pattern Tracking (Alice coaching) ──
     "log_user_navigation": lambda p: __import__('apps.ai_assistant.services.user_patterns', fromlist=['log_user_navigation']).log_user_navigation(p['contact_id'], p['entries']),

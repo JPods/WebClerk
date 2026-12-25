@@ -143,4 +143,61 @@ def test_an_employee_runs_a_list(reports, orgs):
     _order(orgs[0])
     client, _ = _client('sales')
     _grant('order', 'sales', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
-    assert _run(client, confirmation, 'order').status_code == 200
+    assert _run(client, confirmation, 'order').status_code == 200          # a form of its own: no column printed
+
+
+# ── a list report is a list like any other (Q626; second look at w5, 2026-12-25) ─────────────
+
+@pytest.fixture
+def listing():
+    from apps.core.models import Report
+    return Report.objects.create(name='Customer list', target_model='customer', is_active=True, output_type='print')
+
+
+def _list(client, report, filters=None):
+    import json
+    params = {'report': report.name, 'model': 'customer', **({'filters': json.dumps(filters)} if filters else {})}
+    return client.get('/wcapi/report/run/', params)
+
+
+def _columns():
+    from apps.core.services.render_report import _list_columns
+    from apps.orgs.models import Customer
+    return _list_columns(Customer)
+
+
+def test_a_list_report_holds_only_the_rows_the_role_shows(listing, orgs, monkeypatch):
+    """The rows came from the whole table: an employee who lists none of them got them all."""
+    from apps.core.services import render_report as rr
+    printed = []
+    monkeypatch.setattr(rr, '_template_generic', lambda data, company, name: printed.append(
+        [r.pk for r in data.get('records', [])]) or '<html><body></body></html>')
+    mine, other = orgs
+    type(mine).objects.filter(pk__in=[mine.pk, other.pk]).update(security_level=1)
+    client, _ = _client('sales')
+    _grant('customer', 'sales', {'view': _columns(), 'edit': [], 'scope': {'id__in': [mine.pk]}})
+    assert _list(client, listing).status_code == 200
+    assert printed[-1] == [mine.pk]
+    admin, _ = _client('admin')
+    assert _list(admin, listing).status_code == 200
+    assert set(printed[-1]) >= {mine.pk, other.pk}
+
+
+def test_a_list_report_is_refused_to_a_role_that_may_not_view_a_column_it_prints(listing, orgs):
+    client, _ = _client('sales')
+    hidden = _columns()[-1]
+    _grant('customer', 'sales', {'view': [c for c in _columns() if c != hidden], 'edit': [], 'scope': {}})
+    reply = _list(client, listing)
+    assert reply.status_code == 403
+    error = reply.json()['error']
+    assert error['code'] == 'field_not_viewable' and error['fields'] == [hidden]
+    assert hidden in reply.json()['message']
+
+
+def test_a_list_report_is_not_filtered_on_a_field_the_role_may_not_view(listing, orgs):
+    """A filter on a hidden value answered with one row or none: the value, a piece at a time."""
+    client, _ = _client('sales')
+    _grant('customer', 'sales', {'view': _columns(), 'edit': [], 'scope': {}})
+    reply = _list(client, listing, {'config__cleanup__was__startswith': '5'})
+    assert reply.status_code == 403 and reply.json()['error']['fields'] == ['config.cleanup.was']
+    assert _list(client, listing, {'ida__startswith': 'zz'}).status_code == 200

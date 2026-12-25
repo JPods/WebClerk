@@ -292,25 +292,73 @@ def _load_single_record(model_name: str, record_id: int) -> Dict[str, Any]:
     return data
 
 
-def _load_list_data(model_name: str, filters: Optional[Dict] = None) -> List[Dict]:
-    """Load a list of records with optional filters."""
+class ReportRefused(Exception):
+    """A list report this caller may not run as asked: it would choose rows by, or print, a field
+    their role may not view (Q626: refused with the limit named, never printed with a blank)."""
+
+    def __init__(self, model_name: str, fields, use: str):
+        self.fields = sorted(set(fields))
+        self.model_name = model_name
+        named = ', '.join(self.fields)
+        super().__init__(f'This report is not available to your role: it would {use} {named} on '
+                         f'{model_name}, which your role may not view. An admin can add the field to '
+                         f"your role's view list.")
+
+
+#: Columns the generic list never prints.
+_LIST_SKIPS = frozenset({"ida", "id", "uuid", "metadata", "refs", "prefs", "actions", "comments", "is_archived",
+                         "dt_modified", "version", "security_level", "health_rating"})
+_LOOKUPS = frozenset({
+    "exact", "iexact", "contains", "icontains", "in", "gt", "gte", "lt", "lte", "startswith", "istartswith",
+    "endswith", "iendswith", "range", "isnull", "regex", "iregex", "has_key", "has_keys", "has_any_keys",
+    "contained_by", "overlap", "len", "date", "year", "month", "day"})
+
+
+def _list_columns(model_cls) -> List[str]:
+    """The columns the generic list prints for a model: ida, then its first stored columns."""
+    names = ["ida"]
+    for f in model_cls._meta.get_fields():
+        if f.name not in _LIST_SKIPS and hasattr(f, "column"):
+            names.append(f.name)
+    return names[:8]
+
+
+def _filter_path(key: str) -> str:
+    """The field path a filter key chooses rows by: its lookup left off, dotted."""
+    parts = [p for p in key.split("__")]
+    while len(parts) > 1 and parts[-1] in _LOOKUPS:
+        parts.pop()
+    return ".".join(parts)
+
+
+def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_columns: bool = True) -> List:
+    """The rows of a list report: those the caller's role shows them (visible_queryset), chosen
+    and printed only by fields the role may view. A report is a list like any other (Q626).
+    ``prints_columns``: the generic list will print the model's columns (a report with its own
+    text or form prints none of them)."""
+    from apps.core.services.field_projection import criteria_paths
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.views.wcapi import WCAPIGetView
     model_cls = _get_model_class(model_name)
     if not model_cls:
         raise ValueError(f"Unknown model: {model_name}")
+    if actor is None:
+        raise ValueError("A list report is run by someone: pass the actor")
 
-    qs = model_cls.objects.filter(is_active=True)
+    criteria = criteria_paths(actor, model_name)
+    may = lambda path: WCAPIGetView._may_choose_by(model_name, model_cls, path, criteria)
+    hidden = [_filter_path(key) for key in (filters or {}) if not may(_filter_path(key))]
+    if hidden:
+        raise ReportRefused(model_name, hidden, 'choose rows by')
+    printed = [name for name in (_list_columns(model_cls) if prints_columns else [])
+               if model_cls._meta.get_field(name).get_internal_type() != 'JSONField']   # a branch prints blank
+    hidden = [name for name in printed if not may(name)]
+    if hidden:
+        raise ReportRefused(model_name, hidden, 'print')
 
-    if filters:
-        for key, val in filters.items():
-            if key.startswith("dt_") and isinstance(val, str):
-                # Support date range filters like dt_created__gte
-                try:
-                    qs = qs.filter(**{key: val})
-                except Exception:
-                    pass
-            else:
-                qs = qs.filter(**{key: val})
-
+    qs = visible_queryset(model_name, actor=actor)[1].filter(is_active=True)
+    for key, val in (filters or {}).items():
+        qs = qs.filter(**{key: val})
     return list(qs[:5000])  # Safety cap
 
 
@@ -1156,16 +1204,7 @@ def _template_generic(data: Dict, company: Dict, report_name: str) -> str:
         sample = records[0] if records else None
         # Get field names from the first record
         if sample and hasattr(sample, '_meta'):
-            field_names = ["ida"]
-            for f in sample._meta.get_fields():
-                if f.name in ("ida", "id", "uuid", "metadata", "refs", "prefs",
-                              "actions", "comments", "is_archived",
-                              "dt_modified", "version", "security_level",
-                              "health_rating"):
-                    continue
-                if hasattr(f, "column"):
-                    field_names.append(f.name)
-            field_names = field_names[:8]  # Cap columns
+            field_names = _list_columns(type(sample))
         else:
             field_names = ["ida", "name", "status"]
 
@@ -1381,9 +1420,13 @@ def render_report(
     filters: Optional[Dict] = None,
     fmt: str = "pdf",
     sample_data: Optional[Dict] = None,
+    actor=None,
 ) -> Dict[str, Any]:
     """
     Render a report to PDF (or HTML).
+
+    ``actor`` is who runs it. A list run (no record) needs one: its rows and columns are the
+    actor's (ReportRefused when the report uses a field their role may not view).
 
     Parameters
     ----------
@@ -1429,11 +1472,12 @@ def render_report(
             raise ValueError("A customer's statement prints in the browser: use the customer's Statement report")
         data = _load_statement_data(record_id)
     elif template_key == "commission_report":
-        data = _load_commission_data(effective_model, record_id, filters)
+        data = _load_commission_data(effective_model, record_id, filters, actor)
     elif record_id:
         data = _load_single_record(effective_model, record_id)
     else:
-        records = _load_list_data(effective_model, filters)
+        generic = not (getattr(report_def, 'content', '') or '') and template_key not in _TEMPLATE_MAP
+        records = _load_list_data(effective_model, filters, actor, prints_columns=generic)
         data = {
             "records": records,
             "filters": filters or {},
@@ -1510,13 +1554,24 @@ def _load_statement_data(record_id: int) -> Dict[str, Any]:
 
 
 def _load_commission_data(model_name: str, record_id: Optional[int],
-                          filters: Optional[Dict]) -> Dict[str, Any]:
-    """Load invoices with commission data."""
+                          filters: Optional[Dict], actor) -> Dict[str, Any]:
+    """Invoices with commission data: those the caller's role shows them, and only for a role
+    that views what the report prints of them (Q626)."""
+    from apps.core.services.field_projection import criteria_paths
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.views.wcapi import WCAPIGetView
     Invoice = _get_model_class("invoice")
     if not Invoice:
         raise ValueError("Invoice model not found")
+    if actor is None:
+        raise ValueError("A commission report is run by someone: pass the actor")
+    criteria = criteria_paths(actor, "invoice")
+    hidden = [path for path in ("ida", "dt_created", "totals.total", "finance")
+              if not WCAPIGetView._may_choose_by("invoice", Invoice, path, criteria)]
+    if hidden:
+        raise ReportRefused("invoice", hidden, 'print')
 
-    qs = Invoice.objects.filter(is_active=True)
+    qs = visible_queryset("invoice", actor=actor)[1].filter(is_active=True)
     filters = filters or {}
 
     if record_id:
@@ -1579,13 +1634,14 @@ def render_report_action(
     record_id: Optional[int] = None,
     filters: Optional[Dict] = None,
     fmt: str = "pdf",
+    actor=None,
 ) -> Dict[str, Any]:
     """
     Manage-endpoint wrapper — returns metadata, not bytes.
 
     The actual PDF download goes through the report view endpoint.
     """
-    result = render_report(report_name, model_name, record_id, filters, fmt)
+    result = render_report(report_name, model_name, record_id, filters, fmt, actor=actor)
 
     if fmt == "html":
         return {
