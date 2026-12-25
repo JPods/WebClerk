@@ -155,10 +155,20 @@ class ParentQAView(APIView):
     }
     """
     # Staff roles (2026-11-29): any login read the QA answers of any record.
+    # And of those, the ones the caller's role shows them, on a parent it shows them (D2-03).
     permission_classes = [IsStaffRole]
 
     def get(self, request, parent_model, parent_id):
         template_name = request.query_params.get('template_name')
+        from apps.core.services.door import Actor
+        from apps.core.services.record_serialize import visible_queryset
+        actor = Actor.from_request(request)
+        try:
+            parent_seen = visible_queryset(parent_model, actor=actor)[1].filter(pk=int(parent_id)).exists()
+        except ValueError:                       # not a model
+            parent_seen = False
+        if not parent_seen:
+            return Response({'error': 'Record not found'}, status=status.HTTP_404_NOT_FOUND)
 
         try:
             service = QAService()
@@ -167,6 +177,9 @@ class ParentQAView(APIView):
                 parent_id=int(parent_id),
                 template_name=template_name
             )
+            seen = set(visible_queryset('question_answer', actor=actor)[1]
+                       .filter(pk__in=[r.pk for r in records]).values_list('pk', flat=True))
+            records = [r for r in records if r.pk in seen]
 
             serializer = QuestionAnswerSerializer(records, many=True)
             return Response({'records': serializer.data}, status=status.HTTP_200_OK)

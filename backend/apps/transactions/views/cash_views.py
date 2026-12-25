@@ -160,7 +160,10 @@ def checkout_pricing(request, invoice_id):
     Returns both cash and card totals so the checkout UI can display
     two cash options with the appropriate disclosure text.
     """
-    invoice = get_object_or_404(Invoice, pk=invoice_id)
+    # An invoice the caller's role does not show them answers like one that does not exist (D2-03).
+    from apps.core.services.door import Actor
+    invoice = get_object_or_404(
+        wcapi.visible_queryset('invoice', actor=Actor.from_request(request))[1], pk=invoice_id)
     totals = getattr(invoice, 'totals', None) or {}
     projection = compute_dual_pricing(totals)
     return Response({

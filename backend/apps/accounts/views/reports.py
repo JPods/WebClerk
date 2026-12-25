@@ -13,7 +13,15 @@ from common.api_responses import api_response
 from apps.accounts.services.aged_receivables import (
     aged_receivables_report,
     customer_statement,
+    readable_customer_ids,
 )
+from apps.core.services.door import Actor
+
+
+def _not_found(customer_id):
+    """A customer the caller may not read answers like one that does not exist."""
+    return api_response(success=False, status_code=404, message='Customer not found',
+                        error={'code': 'not_found', 'details': {'customer_id': customer_id}})
 
 
 class AgedReceivablesView(APIView):
@@ -22,6 +30,8 @@ class AgedReceivablesView(APIView):
     GET /wcapi/reports/aged_receivables/
     GET /wcapi/reports/aged_receivables/?customer_id=42
     GET /wcapi/reports/aged_receivables/?as_of=2026-07-31
+
+    Only the customers whose receivables the caller's role shows them (readable_customer_ids).
     """
     permission_classes = [IsStaffRole]
 
@@ -49,6 +59,13 @@ class AgedReceivablesView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+        readable = readable_customer_ids(Actor.from_request(request))
+        if readable is not None:
+            if customer_ids is None:
+                customer_ids = readable
+            elif customer_ids[0] not in readable:
+                return _not_found(customer_ids[0])
+
         try:
             report = aged_receivables_report(as_of_date=as_of, customer_ids=customer_ids)
         except ValueError as e:                 # names the company setting the report needs
@@ -67,6 +84,8 @@ class CustomerStatementView(APIView):
 
     GET /wcapi/reports/statement/<customer_id>/
     GET /wcapi/reports/statement/<customer_id>/?as_of=2026-07-31
+
+    For a customer whose receivables the caller's role shows them (readable_customer_ids).
     """
     permission_classes = [IsStaffRole]
 
@@ -90,6 +109,10 @@ class CustomerStatementView(APIView):
                 {'detail': 'Invalid customer_id.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        readable = readable_customer_ids(Actor.from_request(request))
+        if readable is not None and cid not in readable:
+            return _not_found(cid)
 
         try:
             report = customer_statement(cid, as_of_date=as_of)
