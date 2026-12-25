@@ -4,7 +4,6 @@ PDF report download endpoint.
 GET /wcapi/report/?report=Invoice&model=invoice&id=62
 GET /wcapi/report/?report=Statement&model=customer&id=15
 GET /wcapi/report/?report=Pick+/+Pull+Request&model=order&id=100&format=html
-GET /wcapi/report/?report=Invoice&model=invoice&sample=true&format=html
 
 Query params:
     report  — report name (matches reports.name)
@@ -12,13 +11,14 @@ Query params:
     id      — optional record id for single-record reports
     format  — 'pdf' (default) or 'html'
     filters — optional JSON-encoded filter dict for list reports
-    sample  — 'true' to use polished sample data instead of DB (parade onboarding)
+
+There is no sample-data mode here (removed 2026-12-25, D2-09: it joined the caller's `model`
+text into a file path, and no screen used it). The parade's previews are /wcapi/_parade_preview/.
 """
 from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 
 from django.http import HttpResponse
 from rest_framework.permissions import IsAuthenticated
@@ -27,8 +27,6 @@ from rest_framework.views import APIView
 from common.api_responses import api_response
 
 logger = logging.getLogger(__name__)
-
-SAMPLE_DATA_DIR = Path(__file__).resolve().parent.parent / "sample_data"
 
 
 class ReportDownloadView(APIView):
@@ -94,44 +92,16 @@ class ReportDownloadView(APIView):
             code_status, code, message = refused
             return api_response(success=False, status_code=code_status, message=message, error={"code": code})
 
-        # Load sample data if requested (parade onboarding)
-        use_sample = request.query_params.get("sample", "").lower() == "true"
-        sample_data = None
-        if use_sample:
-            # Primary: config.sample_data on the Report record itself
-            from apps.core.models import Report as ReportModel
-            report_obj = ReportModel.objects.filter(
-                name=report_name, target_model=model_name,
-                is_active=True, ).first()
-            if report_obj and isinstance(report_obj.config, dict):
-                sample_data = report_obj.config.get("sample_data")
-
-            # Fallback: filesystem sample data files
-            if not sample_data:
-                sample_file = SAMPLE_DATA_DIR / f"{model_name}.json"
-                if sample_file.exists():
-                    sample_data = json.loads(sample_file.read_text())
-                    sample_data.pop("_meta", None)
-
-            if not sample_data:
-                return api_response(
-                    success=False, status_code=404,
-                    message=f"No sample data for report: {report_name}",
-                    error={"code": "no_sample_data"},
-                )
-
         from apps.core.services import report_use
         try:
             from apps.core.services.render_report import render_report
             result = render_report(
                 report_name, model_name, record_id, filters, fmt,
-                sample_data=sample_data,
             )
         except ValueError as e:
-            if not use_sample:
-                report_use.record(report_use.report_named(report_name, model_name), request.user,
-                                  output=fmt, model=model_name, ids=[record_id] if record_id else [],
-                                  filters=filters, ok=False, reason=str(e), key=report_name)
+            report_use.record(report_use.report_named(report_name, model_name), request.user,
+                              output=fmt, model=model_name, ids=[record_id] if record_id else [],
+                              filters=filters, ok=False, reason=str(e), key=report_name)
             return api_response(
                 success=False,
                 status_code=404,
@@ -140,11 +110,10 @@ class ReportDownloadView(APIView):
             )
         except Exception as e:
             logger.exception("Report rendering failed: %s / %s", report_name, model_name)
-            if not use_sample:
-                report_use.record(report_use.report_named(report_name, model_name), request.user,
-                                  output=fmt, model=model_name, ids=[record_id] if record_id else [],
-                                  filters=filters, ok=False, reason=f'render failed: {type(e).__name__}',
-                                  key=report_name)
+            report_use.record(report_use.report_named(report_name, model_name), request.user,
+                              output=fmt, model=model_name, ids=[record_id] if record_id else [],
+                              filters=filters, ok=False, reason=f'render failed: {type(e).__name__}',
+                              key=report_name)
             return api_response(
                 success=False,
                 status_code=500,
@@ -152,12 +121,11 @@ class ReportDownloadView(APIView):
                 error={"code": "render_error"},
             )
 
-        # The record of use (services/report_use.py); sample data is not records and is not counted.
-        if not use_sample:
-            used = result.get("used") or {}
-            report_use.record(used.get("report"), request.user, output=fmt, model=used.get("model", model_name),
-                              count=used.get("count", 0), ids=used.get("ids", []), filters=filters,
-                              key=report_name)
+        # The record of use (services/report_use.py).
+        used = result.get("used") or {}
+        report_use.record(used.get("report"), request.user, output=fmt, model=used.get("model", model_name),
+                          count=used.get("count", 0), ids=used.get("ids", []), filters=filters,
+                          key=report_name)
 
         if fmt == "html":
             response = HttpResponse(result["html"], content_type="text/html")

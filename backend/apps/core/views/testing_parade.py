@@ -22,7 +22,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from django.conf import settings
-from rest_framework.permissions import IsAuthenticated
 
 from apps.core.permissions import IsAdminRole
 from rest_framework.response import Response
@@ -487,10 +486,15 @@ class TestParadeRunView(APIView):
 
 
 class TestParadeFeedbackView(APIView):
-    """POST /wcapi/_test_parade_feedback/ — save feedback on a test."""
-    permission_classes = [IsAuthenticated]
+    """POST /wcapi/_test_parade_feedback/ — save feedback on a test. Admin only, 404 unless
+    DEBUG, as the manifest and the run are."""
+    permission_classes = [IsAdminRole]
 
     def post(self, request):
+        refused = _not_a_developer_server()
+        if refused:
+            return refused
+
         test_id = request.data.get('test_id')  # "file::name"
         choice = request.data.get('feedback')
         notes = request.data.get('notes', '')
@@ -509,7 +513,7 @@ class TestParadeFeedbackView(APIView):
         feedback_map[test_id] = {
             'choice': choice,
             'notes': notes,
-            'reviewed_by': request.user.username if request.user else '',
+            'reviewed_by': request.user.email or '',
             'reviewed_at': datetime.now(timezone.utc).isoformat(),
         }
         _store_feedback(feedback_map)

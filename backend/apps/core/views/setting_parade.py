@@ -11,7 +11,6 @@ Three endpoints:
 import logging
 from datetime import datetime, timezone
 
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -287,7 +286,7 @@ class SettingParadePreviewView(APIView):
 # ── Feedback ─────────────────────────────────────────────────────────
 
 class SettingParadeFeedbackView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffRole]        # it writes on the Setting: company staff only
 
     def post(self, request):
         """Save parade feedback on a Setting record."""
@@ -304,9 +303,9 @@ class SettingParadeFeedbackView(APIView):
                 'error': f'feedback must be one of: {", ".join(valid_choices)}',
             }, status=400)
 
-        try:
-            s = Setting.objects.get(id=setting_id, is_active=True)
-        except Setting.DoesNotExist:
+        try:                                  # only a Setting the parade showed this person
+            s = _visible_settings(request).get(id=int(setting_id), is_active=True)
+        except (Setting.DoesNotExist, ValueError, TypeError):
             return Response({'error': f'Setting {setting_id} not found'}, status=404)
 
         # Store feedback in prefs.parade_feedback
@@ -314,7 +313,7 @@ class SettingParadeFeedbackView(APIView):
         prefs['parade_feedback'] = {
             'choice': choice,
             'notes': notes,
-            'reviewed_by': request.user.username if request.user else '',
+            'reviewed_by': request.user.email or '',
             'reviewed_at': datetime.now(timezone.utc).isoformat(),
         }
         s.prefs = prefs

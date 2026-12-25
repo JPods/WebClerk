@@ -21,8 +21,7 @@ not conflict), and no one's save changes it (ReportBehaviour puts the stored val
 "Not saved"). metadata.flow keeps the running use count Alice coaches from.
 
 Which runs count (the paths that hand output to a person):
-- GET /wcapi/report/run/ — a report rendered as PDF or HTML (not with sample=true: sample data
-  is not records);
+- GET /wcapi/report/run/ — a report rendered as PDF or HTML;
 - _manage render_report, execute_report, export_report;
 - _manage log_report_print — a document printed in the browser (TransactionPrint, UniversalPrint),
   which the server never renders; the browser says what it printed, the login says who.

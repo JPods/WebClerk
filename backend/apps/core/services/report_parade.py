@@ -13,7 +13,7 @@ Usage:
     The parade:
     1. Queries selected Report records (or all active if none specified)
     2. Groups them by business flow (Selling → Getting Paid → Buying → Catalog)
-    3. For each report, builds the render URL with sample=true
+    3. For each report that has sample data, builds the preview URL (/wcapi/_parade_preview/)
     4. Returns the parade manifest — Alice drives Chrome DevTools through it
 
 The parade does NOT drive Chrome itself — it produces the manifest.
@@ -180,7 +180,7 @@ def build_parade_manifest(
                 else "none"
             ),
             "render_url": (
-                f"{base_url}/wcapi/parade-preview/"
+                f"{base_url}/wcapi/_parade_preview/"
                 f"?report_id={report.id}"
             ) if has_sample else None,
             "feedback": None,  # Alice fills this during parade
