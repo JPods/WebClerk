@@ -7,7 +7,7 @@ Remaining = sum(difficulty × (100 - percent_complete)) for each action.
 
 Usage:
     from apps.core.services.action_burndown import calculate_burndown
-    data = calculate_burndown(project_id=50)
+    data = calculate_burndown(50, actor)
     # Returns: {
     #   "sprint": "MOA W31",
     #   "dt_start": 1785...,
@@ -26,18 +26,17 @@ import logging
 logger = logging.getLogger("core.burndown")
 
 
-def calculate_burndown(project_id: int) -> dict:
-    """Calculate burndown data for a sprint project."""
-    from apps.core.models.action import Action
-    from apps.transactions.models.project import Project
+def calculate_burndown(project_id: int, actor) -> dict:
+    """Calculate burndown data for a sprint project, from the project and the Actions ``actor``
+    may see (S2-008). A project the actor may not see answers like one that does not exist."""
+    from apps.core.services.record_serialize import visible_queryset
 
-    try:
-        project = Project.objects.get(id=project_id, is_active=True)
-    except Project.DoesNotExist:
+    project = visible_queryset('project', actor=actor)[1].filter(id=project_id, is_active=True).first()
+    if project is None:
         return {"error": f"Project {project_id} not found"}
 
     # Get all active actions for this project
-    actions = Action.objects.filter(
+    actions = visible_queryset('action', actor=actor)[1].filter(
         project_id=project_id,
         is_active=True,
         ).values(
