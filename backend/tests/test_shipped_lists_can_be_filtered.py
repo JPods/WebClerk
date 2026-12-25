@@ -91,3 +91,12 @@ def test_stored_lists_lose_the_columns_no_record_carries():
 
     setting.refresh_from_db()
     assert setting.config['layout']['list']['default']['columns'] == [{'field': 'ida'}, {'field': 'quantity.on_hand'}]
+
+
+def test_no_page_reads_actions_by_a_key_no_action_carries():
+    """The browser read its sprint list by metadata.quality_type, which no schema declares and
+    nothing writes: the door refused it and the page showed an empty list without a word."""
+    assert not any(leaf.startswith('metadata.quality_type') for leaf in fl.model_leaves('action')['leaves'])
+    pages = [p for ext in ('*.ts', '*.tsx') for p in (REPO / 'frontend' / 'src').rglob(ext)]
+    assert pages
+    assert [str(p.relative_to(REPO)) for p in pages if 'metadata__quality_type' in p.read_text()] == []

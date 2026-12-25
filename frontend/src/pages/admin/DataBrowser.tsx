@@ -200,25 +200,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     onOpenSelector: () => setShowReportsDialog(db.selectedId ? 'detail' : 'list'),
   });
 
-  // --- Sprint projects for Apply-to-Selection dropdown ---
-  const [sprintProjects, setSprintProjects] = useState<string[]>([]);
-  useEffect(() => {
-    (async () => {
-      try {
-        const { getRecords } = await import('@/api/wcapi');
-        // Filters go flat in the query string; a list is comma-separated (__in).
-        const res = await getRecords('action', {
-          metadata__quality_type: 'sprint',
-          status__in: 'open,in-progress',
-          limit: 100,
-          order_by: 'project_name',
-        });
-        const names = (res.results || []).map((r: any) => r.project_name).filter(Boolean);
-        setSprintProjects([...new Set(names)] as string[]);
-      } catch { /* sprints not available — dropdown will show empty */ }
-    })();
-  }, []);
-
   // --- Local UI state ---
   const [theme, setTheme] = useState<ThemeKey>(() => getUI<ThemeKey>('theme.active', 'dark'));
   // Theme is now unified via config.ui.theme.active
@@ -795,13 +776,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   <option value="status:complete">complete</option>
                   <option value="status:on-hold">on-hold</option>
                   <option value="status:cancelled">cancelled</option>
-                </optgroup>
-              )}
-              {sprintProjects.length > 0 && (
-                <optgroup label="project_name">
-                  {sprintProjects.map(p => (
-                    <option key={p} value={`project_name:${p}`}>{p}</option>
-                  ))}
                 </optgroup>
               )}
               <optgroup label="Custom">
