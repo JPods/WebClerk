@@ -1,0 +1,131 @@
+"""serial~assign tells a portal customer nothing about our contacts (review change 8).
+
+A customer placing a unit they hold typed an email address and was told that contact's id and
+role and why no invitation went; one of our own people's addresses got its own refusal; and the
+name we hold for the contact was written on the unit, where the customer reads it. The person
+needed no tie to that customer. Now the answer is the same whatever the address is.
+"""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from rest_framework.test import APIClient
+
+from apps.core.models import Action, Contact
+from tests.command_roles import login, result, run, shipped_access  # noqa: F401
+
+pytestmark = pytest.mark.django_db
+
+
+def _unit(customer, number):
+    from apps.products.models import Item, Serial
+    item = Item.objects.create(name='Pump', ida=f'PUMP-{number}')
+    sold = datetime.now(timezone.utc) - timedelta(days=30)
+    by = sold + timedelta(days=90)
+    serial = Serial.objects.create(
+        item_id=item.pk, item_ida=item.ida, serial_ida=f'SN-{number}', status='issued', security_level=1,
+        warranty={'days': 365, 'dt_start': by.isoformat(), 'dt_end': (by + timedelta(days=365)).isoformat(),
+                  'started_by': 'shelf-life',
+                  'shelf_life': {'days': 90, 'dt_start': sold.isoformat(), 'dt_end': by.isoformat()}})
+    serial.set_sale_links(customer=customer.pk)
+    serial.save()
+    return serial
+
+
+@pytest.fixture
+def portal(shipped_access):
+    from apps.orgs.models import Customer
+    customer = Customer.objects.create(company='Riverside', security_level=1)
+    buyer = Contact.objects.create(email='buyer@riverside.example', role='customer', customer_id=customer.pk,
+                                   security_level=1)
+    client = APIClient()
+    client.force_authenticate(user=buyer)
+    return customer, client
+
+
+def _strangers():
+    from apps.orgs.models import Vendor
+    supplier = Vendor.objects.create(company='A Supplier')
+    return {
+        'a vendor': Contact.objects.create(email='sam@supplier.example', role='vendor', vendor_id=supplier.pk,
+                                           name_first='Samuel', name_last='Stored-Name'),
+        'one of ours': Contact.objects.create(email='wendy@seller.example', role='warehouse', is_employee=True,
+                                              name_first='Wendy', name_last='Stored-Name'),
+        'nobody yet': None,
+    }
+
+
+def _place(client, serial, email):
+    return run(client, 'serial', serial.pk, 'assign', {'email': email, 'name_first': 'Typed', 'name_last': 'Name'})
+
+
+def test_the_answer_is_the_same_whether_or_not_the_address_is_a_contact(portal):
+    customer, client = portal
+    emails = {'a vendor': 'sam@supplier.example', 'one of ours': 'wendy@seller.example',
+              'nobody yet': 'new.person@example.com'}
+    strangers = _strangers()
+    answers = {}
+    for n, (who, email) in enumerate(emails.items()):
+        serial = _unit(customer, n)
+        response = _place(client, serial, email)
+        answer = result(response)
+        assert answer.pop('serial_id') == serial.pk
+        warranty = answer.pop('warranty')
+        assert set(warranty) == {'dt_start', 'dt_end'}                   # what their read of the unit shows
+        answers[who] = answer
+        said = response.content.decode()
+        assert 'Stored-Name' not in said and 'vendor' not in said and 'warehouse' not in said, who
+        known = strangers[who]
+        assert known is None or f'"contact_id": {known.pk}' not in said
+
+    assert answers['a vendor'] == answers['one of ours'] == answers['nobody yet'] == {'warranty_started': True}
+
+
+def test_the_unit_shows_the_name_typed_and_is_not_attached_to_a_stranger(portal):
+    customer, client = portal
+    vendor = _strangers()['a vendor']
+    serial = _unit(customer, 7)
+
+    result(_place(client, serial, 'sam@supplier.example'))
+
+    serial.refresh_from_db()
+    assert serial.site == {'contact': 'Typed Name'}                      # not 'Samuel Stored-Name', and no id
+    assert not serial.refs['links'].get('contact')
+    vendor.refresh_from_db()
+    assert vendor.role == 'vendor'                                       # nothing about them changed
+    read = client.get(f'/wcapi/serial/{serial.pk}/').json()['data']['record']
+    assert read['site'] == {'contact': 'Typed Name'}
+    asked = Action.objects.filter(refs__links__serial__contains=[{'id': serial.pk}])
+    assert asked.count() == 1 and f'contact {vendor.pk}' in asked.get().description['en']
+    assert not asked.get().refs['links'].get('customer')                 # staff's to read, not the portal's
+    assert client.get('/wcapi/action/').json()['data']['results'] == []
+
+
+def test_their_own_person_and_a_new_person_are_still_attached_and_invited(portal):
+    customer, client = portal
+    own = Contact.objects.create(email='olive@riverside.example', role='user', name_first='Olive',
+                                 name_last='Stored-Name',
+                                 refs={'links': {'customer': [{'id': customer.pk}]}})
+    first, second = _unit(customer, 8), _unit(customer, 9)
+
+    result(_place(client, first, 'olive@riverside.example'))
+    result(_place(client, second, 'new.person@example.com'))
+
+    first.refresh_from_db(); second.refresh_from_db(); own.refresh_from_db()
+    made = Contact.objects.get(email='new.person@example.com')
+    assert [l['id'] for l in first.refs['links']['contact']] == [own.pk] and own.role == 'assignee'
+    assert [l['id'] for l in second.refs['links']['contact']] == [made.pk] and made.role == 'assignee'
+    assert first.site == {'contact': 'Typed Name', 'contact_id': own.pk}
+    assert not Action.objects.filter(refs__links__serial__contains=[{'id': first.pk}]).exists()
+
+
+def test_staff_still_get_the_whole_answer(portal):
+    customer, _client = portal
+    vendor = _strangers()['a vendor']
+    serial = _unit(customer, 10)
+
+    answer = result(_place(login('support')[1], serial, 'sam@supplier.example'))
+
+    assert (answer['contact_id'], answer['role'], answer['invited'], answer['not_invited_because']) == (
+        vendor.pk, 'vendor', False, 'has_another_role')
+    serial.refresh_from_db()
+    assert serial.site['contact'] == 'Samuel Stored-Name'

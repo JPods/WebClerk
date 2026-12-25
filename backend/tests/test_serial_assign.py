@@ -53,8 +53,8 @@ def test_the_customer_places_the_unit_in_the_portal_and_the_warranty_starts(unit
                        email='owner@example.com', name_first='Olive', name_last='Owner')
     assert response.status_code == 200, response.content
     result = response.json()['data']['result']
-    contact = Contact.objects.get(pk=result['contact_id'])
-    assert result['contact_made'] and result['warranty_started']
+    contact = Contact.objects.get(email='owner@example.com')     # made here; the answer does not name it
+    assert result['warranty_started'] and 'contact_id' not in result
     assert contact.customer_id is None and not contact.is_employee
     assert [l['id'] for l in contact.refs['links']['customer']] == [customer.pk]
     serial.refresh_from_db()
@@ -90,9 +90,15 @@ def test_another_customers_portal_person_does_not_find_the_unit(unit):
 
 def test_the_unit_is_not_placed_with_one_of_our_people(unit):
     serial, customer = unit
-    Contact.objects.create(email='staff@example.com', role='warehouse', is_employee=True)
-    response = _assign(_client(role='customer', customer_id=customer.pk), serial, email='staff@example.com')
+    ours = Contact.objects.create(email='staff@example.com', role='warehouse', is_employee=True)
+    response = _assign(_client(role='warehouse'), serial, email='staff@example.com')
     assert response.status_code == 409 and 'not_a_customer_contact' in str(response.content)
+    # A portal person is not told the address is one of ours (tests/test_serial_assign_tells_nothing.py):
+    # the unit is not attached to it either.
+    portal = _assign(_client(role='customer', customer_id=customer.pk), serial, email='staff@example.com')
+    assert portal.status_code == 200, portal.content
+    serial.refresh_from_db()
+    assert not serial.refs['links'].get('contact') and ours.pk != serial.site.get('contact_id')
 
 
 def test_staff_place_a_unit_by_contact_id_and_a_portal_person_cannot(unit):
