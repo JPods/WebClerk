@@ -20,7 +20,7 @@ def listed():
 
 def _html(model, name='Labels', **where):
     apps.get_model('core', 'Report').objects.get_or_create(name=name, target_model=model, defaults={'is_active': True})
-    return rr.render_report(name, model, fmt='html', **where)['html']
+    return rr.render_report(name, model, fmt='html', actor=Actor.system('test'), **where)['html']
 
 
 def test_one_lookup_says_the_values_and_the_labels(listed):

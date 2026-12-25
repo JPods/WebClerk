@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from apps.core.services.door import Actor
+
 from apps.core.models.pending import Pending
 from apps.core.services.balance_checker import (
     check_document_settlement, check_orphan_applications)
@@ -172,6 +174,6 @@ def test_a_vendor_statement_lists_its_open_bills_not_invoices():
     vendor = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
     bill = Receipt.objects.create(vendor_id=vendor.pk, totals={'total': 80.0, 'balance': 80.0})
     stray = Invoice.objects.create(customer_id=vendor.pk, totals={'total': 5.0, 'balance': 5.0})
-    data = _load_statement_data(vendor.pk)
+    data = _load_statement_data(vendor.pk, Actor.system('test'))
     ids = {d.pk for d in data['invoices']}
     assert bill.pk in ids and not any(isinstance(d, Invoice) for d in data['invoices'])

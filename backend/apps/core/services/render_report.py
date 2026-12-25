@@ -1264,6 +1264,67 @@ _TEMPLATE_MAP = {
 }
 
 
+# What each layout prints of one record: the record's own paths, then its lines' (Q626: a role
+# that may not view one of them is refused the report, with the field named). Paths are written as
+# a role's view list writes them; {party} is the document's counterparty block (bill_to, vendor).
+# The loaders also read keys the models do not declare (item.number, item.name, physical.hs_code):
+# no list can name those, so _printed_paths leaves them out.
+_HEAD = ("ida", "dt_created")
+_PARTY = ("refs.links", "attention", "addresses.{party}.full_address")
+_SELL_TOTALS = ("totals.amount", "totals.tax", "totals.shipping", "totals.total")
+_ITEM = ("item.number", "item.ida", "item.name", "item.description")
+_SELL_LINES = _ITEM + ("quantity.active", "price.unit", "totals.amount")
+_LAYOUT_PRINTS = {
+    _template_invoice: (_HEAD + _PARTY + _SELL_TOTALS + ("totals.balance", "terms", "status", "phones.{party}.number",
+                                                         "emails.{party}.email", "conditions_description"), _SELL_LINES),
+    _template_pick_list: (_HEAD + ("refs.links",), _ITEM + ("item.bin", "quantity.remaining")),
+    _template_packing_slip: (_HEAD + _PARTY + ("status",), _ITEM + ("quantity.active",)),
+    _template_purchase_order: (_HEAD + _PARTY + ("terms", "conditions_description"),
+                               _ITEM + ("quantity.active", "cost.unit", "totals.cost")),
+    _template_order_confirmation: (_HEAD + _PARTY + _SELL_TOTALS + ("terms", "conditions_description"), _SELL_LINES),
+    _template_customs_proforma: (_HEAD + _PARTY + ("terms",), _SELL_LINES + (
+        "physical.hs_code", "physical.country_of_origin", "physical.weight")),
+    _template_generic: (_HEAD + ("status", "refs.links", "terms", "totals.total", "totals.balance"),
+                        ("line_number",) + _SELL_LINES),
+}
+#: A report with text of its own prints the record's number and date above it, and nothing else.
+_OWN_TEXT_PRINTS = (_HEAD, ())
+#: The Vendor Statement: the vendor, the bills we owe them and our last payments.
+_STATEMENT_PRINTS = {"vendor": ("ida", "company", "address_id"),
+                     "receipt": ("ida", "dt_created", "terms", "totals.total", "totals.balance"),
+                     "cash": ("ida", "dt_created", "amount")}
+
+
+def _printed_paths(model_name: str, record_paths, line_paths=()) -> List[str]:
+    """The declared paths as leaves (or branches) of this model: a line's path is the record's
+    lines.<path>, as a role's list on the document names it."""
+    from apps.core.services import access
+    from apps.core.services.field_leaves import model_leaves
+    from common.schemas.aspects import counterparty_role
+    key = access.model_key(model_name) or model_name
+    party = counterparty_role(key) or ""
+    leaves = model_leaves(key)["leaves"]
+    asked = [p.format(party=party) for p in record_paths] + [f"lines.{p}" for p in line_paths]
+    return [p for p in dict.fromkeys(asked) if p in leaves or any(leaf.startswith(f"{p}.") for leaf in leaves)]
+
+
+def _refuse_unviewed(model_name: str, actor, record_paths, line_paths=()) -> None:
+    """ReportRefused unless the caller's role views everything the layout prints of the record. The
+    check is the list read's (_may_choose_by), so a report and a list refuse the same fields."""
+    from apps.core.services.field_projection import criteria_paths
+    from apps.core.views.wcapi import WCAPIGetView
+    if actor is None:
+        raise ValueError("A report is run by someone: pass the actor")
+    model_cls = _get_model_class(model_name)
+    if not model_cls:
+        raise ValueError(f"Unknown model: {model_name}")
+    criteria = criteria_paths(actor, model_name)
+    hidden = [path for path in _printed_paths(model_name, record_paths, line_paths)
+              if not WCAPIGetView._may_choose_by(model_name, model_cls, path, criteria)]
+    if hidden:
+        raise ReportRefused(model_name, hidden, "print")
+
+
 def _resolve_template_key(report_name: str, report_data: Dict,
                           category: str) -> str:
     """Determine which built-in template to use."""
@@ -1421,8 +1482,9 @@ def render_report(
     """
     Render a report to PDF (or HTML).
 
-    ``actor`` is who runs it. A list run (no record) needs one: its rows and columns are the
-    actor's (ReportRefused when the report uses a field their role may not view).
+    ``actor`` is who runs it, and every run of stored records needs one: the rows are the
+    actor's, and a report that would choose rows by or print a field their role may not view is
+    refused (ReportRefused), for one record as for a list (Q626).
 
     Parameters
     ----------
@@ -1466,10 +1528,15 @@ def render_report(
     elif template_key == "statement" and record_id:
         if effective_model != "vendor":
             raise ValueError("A customer's statement prints in the browser: use the customer's Statement report")
-        data = _load_statement_data(record_id)
+        data = _load_statement_data(record_id, actor)
     elif template_key == "commission_report":
         data = _load_commission_data(effective_model, record_id, filters, actor)
     elif record_id:
+        if getattr(report_def, 'content', '') or '':
+            prints = _OWN_TEXT_PRINTS
+        else:
+            prints = _LAYOUT_PRINTS[_TEMPLATE_MAP.get(template_key, _template_generic)]
+        _refuse_unviewed(effective_model, actor, *prints)
         data = _load_single_record(effective_model, record_id)
     else:
         generic = not (getattr(report_def, 'content', '') or '') and template_key not in _TEMPLATE_MAP
@@ -1526,10 +1593,15 @@ def render_report(
     }
 
 
-def _load_statement_data(record_id: int) -> Dict[str, Any]:
-    """A vendor, the bills we owe them (receipts) and the last payments, for the Vendor Statement.
-    A customer's statement has one source, aged_receivables.customer_statement, and the browser draws it."""
+def _load_statement_data(record_id: int, actor) -> Dict[str, Any]:
+    """A vendor, the bills we owe them (receipts) and the last payments, for the Vendor Statement:
+    the rows the caller's role shows them, and only for a role that views what it prints of each
+    (Q626). A customer's statement has one source, aged_receivables.customer_statement, and the
+    browser draws it."""
+    from apps.core.services.record_serialize import visible_queryset
     from common.json_lookups import totals_balance
+    for model_name, paths in _STATEMENT_PRINTS.items():
+        _refuse_unviewed(model_name, actor, paths)
     vendor = _get_model_class("vendor").objects.filter(id=record_id).first()
     if not vendor:
         raise ValueError(f"vendor id={record_id} not found")
@@ -1540,11 +1612,11 @@ def _load_statement_data(record_id: int) -> Dict[str, Any]:
         "contact_name": getattr(vendor, "name", "") or vendor.ida or "",
         "address_full": vendor.address_full or "",
         "invoices": list(
-            _get_model_class("receipt").objects.filter(**owed)
+            visible_queryset("receipt", actor=actor)[1].filter(**owed)
             .annotate(_balance=totals_balance())
             .exclude(_balance=0).exclude(_balance=None)
             .order_by("dt_created")[:500]),
-        "cash_entries": list(_get_model_class("cash").objects.filter(**owed).order_by("-dt_created")[:20]),
+        "cash_entries": list(visible_queryset("cash", actor=actor)[1].filter(**owed).order_by("-dt_created")[:20]),
         "as_of_date": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d"),
     }
 
