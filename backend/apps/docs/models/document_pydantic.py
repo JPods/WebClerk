@@ -132,7 +132,7 @@ class AthenaCheckpoint(BaseModel):
 
 class DocumentQuarantine(BaseModel):
     """Upload quarantine state (document_sanitizer.default_quarantine)."""
-    status: str = 'pending'                 # pending | sanitized | cleared | failed
+    status: str = 'pending'                 # pending | sanitized | cleared | failed | rejected
     sanitized: bool = False
     sanitized_at: Optional[int] = None      # epoch ms
     alice_cleared: bool = False
@@ -147,6 +147,27 @@ class DocumentQuarantine(BaseModel):
     virus_scan: str = ''                    # clean | infected | not_run
     reason: str = ''                        # why it is waiting or was refused
     released_at: Optional[int] = None       # epoch ms: moved to permanent storage
+    uploaded_by: Optional[int] = None       # contact id (upload_view)
+    legacy: Optional[bool] = None           # written before quarantine, checked in place (athena_pass)
+    athena_checks: list[str] = Field(default_factory=list)      # document_commands.clear
+    cleared_from: Optional[str] = None
+    rejected_by: Optional[int] = None       # contact id (document_commands.reject)
+    rejected_at: Optional[int] = None       # epoch ms
+    stamp: Optional[dict] = None            # Athena's signature (document_stamp.sign)
+    stamp_failed: Optional[str] = None      # document_stamp.hold_again
+    stamp_failures: list[dict] = Field(default_factory=list)
+    hq_reported: list[str] = Field(default_factory=list)        # rules told to HQ (athena_network)
+
+    class Config:
+        extra = 'forbid'
+
+
+class DocumentUpload(BaseModel):
+    """Who sent the file and when (upload_policy.stamp_upload)."""
+    contact_id: Optional[int] = None
+    role: Optional[str] = None
+    portal: bool = False
+    dt: Optional[int] = None                # epoch ms
 
     class Config:
         extra = 'forbid'
@@ -184,6 +205,7 @@ class DocumentConfig(ConfigBase):
 
     # -- uploads (docs/views/upload_view.py, docs/services/document_sanitizer.py) --
     quarantine: Optional[DocumentQuarantine] = None
+    upload: Optional[DocumentUpload] = None
     inline_encoding: Optional[str] = None   # zlib+base64
     inline_content_b64: Optional[str] = None
     inline_size_bytes: Optional[int] = None
