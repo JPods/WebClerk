@@ -1550,13 +1550,23 @@ class ModelDetailView(APIView):
             return Response({"detail": "invalid model"}, status=status.HTTP_400_BAD_REQUEST)
 
         from apps.core.services.definition import period_field as _period_field
+        # The columns the caller's role may view, not the model's (D1-05): a column is named
+        # when the role's view list names it or a leaf inside it. A role with no view list on
+        # the model gets no names.
+        from apps.core.services.door import Actor
+        from apps.core.services.field_projection import _reachable
+        from apps.core.services.role_filter import get_allowed_fields
+        actor = Actor.from_request(request)
+        allowed = set(get_allowed_fields(actor, model_key, mode="view"))
         fields = []
         for f in ModelCls._meta.fields:
-            fields.append({"name": f.name, "type": f.__class__.__name__})
-        # Calculated fields (config.calculated) are columns a list can name like any other.
+            if _reachable(f.name, allowed) or _reachable(f.attname, allowed):
+                fields.append({"name": f.name, "type": f.__class__.__name__})
+        # Calculated fields (config.calculated) are columns a list can name like any other,
+        # for a role that may see what they are worked out from.
         from apps.core.services import calculated
         for name, spec in calculated.defined(model_key).items():
-            if calculated.problem(ModelCls, name, spec) is None:
+            if calculated.problem(ModelCls, name, spec) is None and calculated._may_see(actor, ModelCls, spec):
                 fields.append({"name": name, "type": "Calculated", "calculated": spec})
 
         return Response(
