@@ -164,3 +164,43 @@ def test_a_purchase_line_from_someone_not_shown_the_cost_is_not_saved_at_nothing
         _narrow(role, 'purchase')
     doc, line, _ = _saved_line(people[role], 'purchase', {}, item)
     assert line.cost['unit'] == 45.0 and float(line.totals['amount']) == 90.0
+
+
+@pytest.mark.parametrize('cost', [0, 12])
+@pytest.mark.parametrize('role', ['rep', 'agent', 'sales'])
+def test_a_cost_sent_by_someone_not_shown_it_is_ignored_on_a_sell_line(role, cost, people, item, model_defaults):
+    """New line or saved line, zero or not: the server's cost stands, and the save says so."""
+    from apps.core.services.save import save_record
+    if role != 'agent':
+        _narrow(role, 'quote')
+    doc, line, result = _saved_line(people[role], 'quote', {'price': {'unit': 100}, 'cost': {'unit': cost}}, item)
+    assert line.cost['unit'] == 45.0 and float(line.totals['margin']) == 110.0
+    assert any('Not saved: the cost' in str(m) for m in result.messages)
+    # A cost an employee who sees it put on the line stays when this person saves the line again.
+    employee = Actor(user=people['admin'], kind='user', source='wcapi')
+    save_record(employee, {'id': doc.pk, 'lines': [
+        {'id': line.pk, '_dirty': True, 'cost': {'unit': 30}}]}, model_key='quote')
+    save_record(Actor(user=people[role], kind='user', source='wcapi'), {'id': doc.pk, 'lines': [
+        {'id': line.pk, '_dirty': True, 'quantity': {'active': 3}, 'cost': {'unit': cost}}]}, model_key='quote')
+    line.refresh_from_db()
+    assert (line.cost['unit'], line.quantity['active']) == (30, 3)
+
+
+def test_an_employee_who_sees_the_cost_still_sets_it(people, item, model_defaults):
+    _, line, result = _saved_line(people['admin'], 'quote', {'price': {'unit': 100}, 'cost': {'unit': 12}}, item)
+    assert line.cost['unit'] == 12 and not any('Not saved: the cost' in str(m) for m in result.messages)
+
+
+def test_an_agent_still_types_the_vendors_price_on_a_purchase(people, item, model_defaults):
+    _, line, _ = _saved_line(people['agent'], 'purchase', {'cost': {'unit': 12}}, item)
+    assert line.cost['unit'] == 12
+
+
+def test_a_conversion_by_someone_not_shown_the_cost_carries_the_lines_own(people, item, model_defaults):
+    """The lines a conversion builds are the server's, not the caller's: a cost an employee set goes on."""
+    from apps.core.services.verbs import run_command
+    from apps.transactions.models import Order
+    doc, line, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100}, 'cost': {'unit': 30}},
+                               item, customer_id=people['mine'].pk)
+    run_command(Actor(user=people['agent'], kind='user', source='wcapi'), 'to_order', 'quote', doc.pk, {})
+    assert Order.objects.get().lines.get().cost['unit'] == 30

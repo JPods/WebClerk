@@ -860,6 +860,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     """Authorize, assign, before, persist, flush, after — inside one unit of work."""
     data = _wrap_i18n(model_cls, data, actor_language(actor))
     data = _authorize(actor, obj, model_cls, model_key, data, is_update)
+    from apps.core.services.save_line_processing import drop_unseen_cost
+    cost_dropped = drop_unseen_cost(actor, model_key, data)
     if server_set:
         data.update(copy.deepcopy(server_set))
     _results_are_computed(model_key, data)
@@ -878,6 +880,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     not_saved = not_saved_message(actor, obj)
     if not_saved:
         ctx.messages.append(not_saved)
+    if cost_dropped:
+        ctx.messages.append(cost_dropped)
     verbs.before(ctx)
     # A record's own action links save as the actions' display summaries (action_summary).
     from apps.core.services import action_summary
