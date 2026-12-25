@@ -7,7 +7,7 @@ import json
 import pytest
 from django.test import Client
 from django.contrib.auth import get_user_model
-from tests.utils import assert_envelope, wcapi_save, wcapi_get
+from tests.utils import assert_envelope, wcapi_save, wcapi_get, sign_in
 
 User = get_user_model()
 
@@ -24,7 +24,7 @@ def admin_client():
         is_superuser=True,
     )
     c = Client()
-    assert c.login(email="pilot-admin@example.com", password="pw12345")
+    assert sign_in(c, "pilot-admin@example.com")
     return c
 
 

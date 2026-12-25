@@ -7,6 +7,7 @@ import pytest
 
 from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -44,7 +45,7 @@ def test_real_fields_and_signals_still_save():
 def test_a_client_naming_the_model_in_the_body_is_refused_at_the_rest_view(client, django_user_model):
     user = django_user_model.objects.create(email='unknown.keys@example.com', is_superuser=True,
                                             is_staff=True)
-    client.force_login(user)
+    sign_in(client, user)
     r = client.post('/wcapi/action/', {'model_name': 'action', 'action': {'en': 'x'}},
                     content_type='application/json')
     assert r.status_code in (400, 401)
@@ -68,7 +69,7 @@ def test_a_data_wrapper_sent_to_the_rest_route_is_coached_not_a_500(client, djan
     from apps.products.models import Item
     admin = django_user_model.objects.create_user(email='wrap@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     from apps.products.models import BillOfMaterial
     parent, child = Item.objects.create(name='P'), Item.objects.create(name='C')
     wrapped = {'data': {'parent_item_id': parent.pk, 'child_item_id': child.pk, 'quantity': '2'}}

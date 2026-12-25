@@ -4,6 +4,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from apps.transactions.models.project import Project
+from tests.utils import sign_in
 
 
 pytestmark = pytest.mark.django_db
@@ -24,7 +25,7 @@ def _create_user(role: str = "support"):
 
 def test_generate_kanban_projects_snaps_to_wednesday(client):
     user = _create_user("admin")  # generate_kanban_projects is an admin tool (row 9, 2026-11-29)
-    client.force_login(user)
+    sign_in(client, user)
 
     resp = client.post(
         "/wcapi/_manage/",

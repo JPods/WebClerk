@@ -19,6 +19,7 @@ from apps.core.models.report import Report
 from apps.core.services import installation_init
 from apps.core.services.report_registry import (
     REPORT_PURPOSE_EXECUTABLE, SHIPPED_REPORTS, list_executable_reports)
+from tests.utils import sign_in
 
 # Generated per run — no password literal in the repository.
 TEST_PASSWORD = secrets.token_urlsafe(16)
@@ -49,7 +50,7 @@ def _manage(client, action, params=None):
 
 def test_every_registered_report_executes(client):
     """The registry lists them; each one runs and answers the envelope."""
-    client.force_login(_staff())
+    sign_in(client, _staff())
 
     listing = _manage(client, "get_report_registry")
     assert listing.status_code == 200

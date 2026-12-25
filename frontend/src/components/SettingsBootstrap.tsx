@@ -8,6 +8,7 @@
  * Settings are the operating system — running without them is undefined behavior.
  */
 import { useEffect, useState, useCallback, useRef } from 'react';
+import apiClient from "@/api/axios";
 
 interface HealthReport {
   healthy: boolean;
@@ -41,9 +42,9 @@ export function SettingsBootstrap({ children }: Props) {
     setChecking(true);
     setError(null);
     try {
-      const res = await fetch('/wcapi/_settings_health/');
-      if (!res.ok) throw new Error(`Health check failed: ${res.status}`);
-      const json = await res.json();
+      const res = await apiClient.get('/wcapi/_settings_health/', { validateStatus: () => true });
+      if (res.status < 200 || res.status >= 300) throw new Error(`Health check failed: ${res.status}`);
+      const json = res.data;
       const data: HealthReport = json?.data ?? json;
       setReport(data);
     } catch (e: any) {
@@ -64,12 +65,8 @@ export function SettingsBootstrap({ children }: Props) {
     try {
       const text = await file.text();
       const bundle = JSON.parse(text);
-      const res = await fetch('/wcapi/_settings_bootstrap/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bundle),
-      });
-      const data: BootstrapResult = await res.json();
+      const res = await apiClient.post('/wcapi/_settings_bootstrap/', bundle, { validateStatus: (s) => s !== 401 });
+      const data: BootstrapResult = res.data?.data ?? res.data;
       setImportResult(data);
       if (data.health) setReport(data.health);
     } catch (e: any) {
@@ -89,12 +86,8 @@ export function SettingsBootstrap({ children }: Props) {
     setImportResult(null);
     setError(null);
     try {
-      const res = await fetch('/wcapi/_settings_fetch_hq/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ athena_token: athenaToken.trim() }),
-      });
-      const data: BootstrapResult = await res.json();
+      const res = await apiClient.post('/wcapi/_settings_fetch_hq/', { athena_token: athenaToken.trim() }, { validateStatus: (s) => s !== 401 });
+      const data: BootstrapResult = res.data?.data ?? res.data;
       setImportResult(data);
       if (data.health) setReport(data.health);
     } catch (e: any) {

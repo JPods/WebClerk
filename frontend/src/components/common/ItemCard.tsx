@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { FaExternalLinkAlt } from 'react-icons/fa';
 import { useWindowManager } from '@/context/WindowManagerContext';
+import apiClient from "@/api/axios";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -76,16 +77,16 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
     // Try IDA first, then fall back to SKU search
     const tryFetch = async () => {
       // 1. Try by IDA
-      const r1 = await fetch(`/wcapi/item/?ida=${encodeURIComponent(ida)}`);
-      if (r1.ok) {
-        const d1 = await r1.json();
+      const r1 = await apiClient.get(`/wcapi/item/?ida=${encodeURIComponent(ida)}`, { validateStatus: () => true });
+      if (r1.status >= 200 && r1.status < 300) {
+        const d1 = r1.data;
         const rec = d1?.data?.results?.[0] || d1?.record || (d1?.id ? d1 : null);
         if (rec) return rec;
       }
       // 2. Fall back to SKU search
-      const r2 = await fetch(`/wcapi/item/?search=${encodeURIComponent(ida)}`);
-      if (r2.ok) {
-        const d2 = await r2.json();
+      const r2 = await apiClient.get(`/wcapi/item/?search=${encodeURIComponent(ida)}`, { validateStatus: () => true });
+      if (r2.status >= 200 && r2.status < 300) {
+        const d2 = r2.data;
         const rec = d2?.data?.results?.[0];
         if (rec) return rec;
       }

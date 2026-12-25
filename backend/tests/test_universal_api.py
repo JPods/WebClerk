@@ -3,7 +3,7 @@ from django.test import TestCase, Client
 from django.contrib.auth import get_user_model
 from apps.core.models import Contact
 from .utils import assert_envelope
-from tests.utils import wcapi_save, wcapi_get
+from tests.utils import wcapi_save, wcapi_get, sign_in
 
 User = get_user_model()
 
@@ -27,7 +27,7 @@ class UniversalAPITestCase(TestCase):
             name_last='Contact',
             company='Test Company'
         )
-        self.client.login(email='test@example.com', password='testpass123')
+        sign_in(self.client, 'test@example.com')
 
     # Helper methods
     def universal_query(self, model_key, **extra):

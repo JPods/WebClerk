@@ -17,10 +17,8 @@ from django.utils import timezone
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
-from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from apps.docs.models import Document
 from common.models import default_document_metadata
@@ -139,7 +137,6 @@ def _serialize_document(doc: Document) -> Dict[str, Any]:
 
 
 class DocumentUploadView(APIView):
-    authentication_classes = [JWTAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser)
 
@@ -371,7 +368,6 @@ def file_response(doc):
 
 
 class DocumentDownloadView(APIView):
-    authentication_classes = [JWTAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request, document_id: int):
@@ -399,7 +395,6 @@ class DocumentDownloadView(APIView):
 
 
 class DocumentDeleteView(APIView):
-    authentication_classes = [JWTAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, document_id: int):

@@ -1,4 +1,4 @@
-from django.contrib.auth import authenticate, login, logout, get_user_model
+from django.contrib.auth import authenticate, get_user_model
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django.core.exceptions import ValidationError
@@ -23,7 +23,7 @@ User = get_user_model()
 @method_decorator(csrf_exempt, name="dispatch")  # ensure Django CSRF middleware skips this view
 class AuthLoginView(APIView):
     permission_classes = [permissions.AllowAny]
-    authentication_classes: tuple[type[BaseAuthentication], ...] = ()  # disable SessionAuthentication (no CSRF)
+    authentication_classes: tuple[type[BaseAuthentication], ...] = ()
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'
 
@@ -49,12 +49,8 @@ class AuthLoginView(APIView):
                 error={"code": "invalid_credentials", "details": None},
             )
 
-        # Optional: create a session for browser clients; ignore errors in API contexts
-        try:
-            login(request, user)
-        except Exception:
-            pass
-
+        # No Django session is opened: the sign-in tokens alone keep a person signed in, so the
+        # 24-hour limit and "logout cancels every device" hold (Bill, 2026-12-25, Q563; S1-001).
         # Issue JWT tokens with role + Athena validation key
         import secrets
         refresh = RefreshToken.for_user(user)
@@ -136,11 +132,6 @@ class AuthLogoutView(APIView):
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
 
     def post(self, request):
-        try:
-            logout(request)
-        except Exception:
-            # Ignore backend/session logout errors to keep response deterministic
-            pass
         # Revoke: the refresh token presented (cookie, or body for mobile) names the user, and
         # every outstanding refresh token of theirs is blacklisted, so one stolen earlier cannot
         # keep minting access (security audit M11, 2026-11-29). Signing out signs out every

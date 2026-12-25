@@ -322,9 +322,11 @@ AUTH_PASSWORD_VALIDATORS = [
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
     "DEFAULT_PARSER_CLASSES": ("rest_framework.parsers.JSONParser",),
+    # One way to sign in to the API: the sign-in token (Bill, 2026-12-25, Q563; S1-001). A Django
+    # session never authenticates an API route; the Django admin, when switched on
+    # (ADMIN_ENABLED), keeps its own session for /admin/ only.
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "apps.core.auth.RoleValidatingJWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -635,7 +637,7 @@ SECURE_REDIRECT_EXEMPT = [r'^wcapi/ai/device-status/$', r'^wcapi/health/$', r'^w
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # SAMEORIGIN, not DENY (security audit M6, 2026-11-29): the app frames its own pages — the admin
-# dashboard frames admin changelists, the report parade frames /wcapi/parade-preview/, and the
+# dashboard frames admin changelists, the report parade frames a preview page it fetched itself, and the
 # parade form and list tools frame the app's routes. Other sites still may not frame it. The
 # setting sent nothing until XFrameOptionsMiddleware was added to MIDDLEWARE.
 X_FRAME_OPTIONS = 'SAMEORIGIN'
@@ -648,7 +650,6 @@ LANGUAGES = [
 
 # --- WCAPI config ---
 WCAPI_OPEN_READ = os.getenv('WCAPI_OPEN_READ', '0') == '1'
-WCAPI_JWT_ONLY = os.getenv('WCAPI_JWT_ONLY', '0') == '1'
 WCAPI_OPT_IN_ONLY = True           # prod: only models explicitly enabled
 
 def _env_list(name: str):

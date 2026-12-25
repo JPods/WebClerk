@@ -20,7 +20,7 @@ from decimal import Decimal
 
 import pytest
 
-from tests.utils import received_receipt_line
+from tests.utils import received_receipt_line, sign_in
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -64,7 +64,7 @@ def filer(django_user_model):
 
 @pytest.fixture
 def filer_client(client, filer):
-    client.force_login(filer)
+    sign_in(client, filer)
     return client
 
 
@@ -419,7 +419,7 @@ def test_approve_then_pay(filer, filer_client, classes, client, django_user_mode
     assert e.value.code == 'sting_self_approval'
     reviewer = django_user_model.objects.create_user(email='reviewer@sting.test', password='x',
                                                      username='', role='admin')
-    client.force_login(reviewer)
+    sign_in(client, reviewer)
     r = client.post('/wcapi/_manage/', {'action': 'approve_small_sting',
                                         'params': {'receipt_id': out['receipt_id'], 'note': 'CCTV confirms'}},
                     content_type='application/json')
@@ -499,7 +499,7 @@ def test_a_portal_user_cannot_approve_or_reject(filer, classes, django_user_mode
         with pytest.raises(Refused) as e:
             review(_actor(customer), action_id=out['action_id'], **kw)
         assert e.value.code == 'sting_reviewer'
-    client.force_login(customer)
+    sign_in(client, customer)
     r = client.post('/wcapi/_manage/', {'action': 'approve_small_sting',
                                         'params': {'action_id': out['action_id']}},
                     content_type='application/json')

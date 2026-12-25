@@ -4,6 +4,7 @@ receiving a bundle imports nothing; the dev tools need a signed-in superuser."""
 import pytest
 
 from apps.sync.models import Bundle, Connection
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -19,7 +20,7 @@ def test_the_record_api_never_returns_the_key(client, django_user_model):
     conn = _conn(config={'endpoint': 'https://partner.example/wcapi/sync/receive/'})
     boss = django_user_model.objects.create_user(email='boss@wc.test', password='x', username='',
                                                  is_superuser=True, role='admin')
-    client.force_login(boss)
+    sign_in(client, boss)
     body = client.get(f'/wcapi/connection/{conn.pk}/').content.decode()
     assert 'k-xxxx' not in body and 'sync_key' not in body
 

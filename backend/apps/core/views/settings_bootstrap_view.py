@@ -1,30 +1,22 @@
 """Settings bootstrap API — health check + import/fetch endpoints.
 
 Three endpoints:
-    GET  /wcapi/settings-health/     — run health check, return report (staff only)
-    POST /wcapi/settings-bootstrap/  — import a settings bundle (staff only)
-    POST /wcapi/settings-fetch-hq/   — fetch from webclerk.com (requires Athena token, staff only)
+    GET  /wcapi/_settings_health/     — run health check, return report (public)
+    POST /wcapi/_settings_bootstrap/  — import a settings bundle (an admin)
+    POST /wcapi/_settings_fetch_hq/   — fetch from webclerk.com (requires Athena token, an admin)
+
+The two writes sign in as every API route does, by the sign-in token (Bill, 2026-12-25, Q563:
+no browser session). Until then they asked for a Django session and the is_staff flag.
 """
-import json
 import logging
 
 from django.http import JsonResponse
 from django.views import View
-from django.contrib.auth.decorators import login_required
-from django.utils.decorators import method_decorator
+from rest_framework.views import APIView
+
+from apps.core.permissions import IsAdminRole
 
 logger = logging.getLogger(__name__)
-
-
-def _staff_required(view_func):
-    """Combined login_required + is_staff check."""
-    from functools import wraps
-    @wraps(view_func)
-    def wrapper(request, *args, **kwargs):
-        if not request.user.is_authenticated or not request.user.is_staff:
-            return JsonResponse({'success': False, 'error': 'Staff access required'}, status=403)
-        return view_func(request, *args, **kwargs)
-    return wrapper
 
 
 class SettingsHealthView(View):
@@ -41,22 +33,16 @@ class SettingsHealthView(View):
         return JsonResponse(report)
 
 
-@method_decorator([login_required, _staff_required], name='dispatch')
-class SettingsBootstrapView(View):
+class SettingsBootstrapView(APIView):
     """POST /wcapi/settings-bootstrap/ — import a settings bundle.
 
     Body: JSON settings bundle (list of Setting records with UUIDs).
     Source: git pull → file upload → POST here.
     """
+    permission_classes = [IsAdminRole]
 
     def post(self, request):
-        try:
-            body = json.loads(request.body)
-        except (json.JSONDecodeError, ValueError) as e:
-            return JsonResponse(
-                {'success': False, 'error': f'Invalid JSON: {e}'},
-                status=400,
-            )
+        body = request.data
 
         from apps.core.services import bundle_import
         result = bundle_import.run('settings', body, source='upload', load='settings')
@@ -70,29 +56,22 @@ class SettingsBootstrapView(View):
         return JsonResponse(result, status=status)
 
 
-@method_decorator([login_required, _staff_required], name='dispatch')
-class SettingsFetchHqView(View):
+class SettingsFetchHqView(APIView):
     """POST /wcapi/settings-fetch-hq/ — fetch from webclerk.com.
 
     Body: {"athena_token": "..."}
     webclerk.com IS the path — hardcoded, not configurable.
-    No token = 401.
+    No token = 400.
     """
+    permission_classes = [IsAdminRole]
 
     def post(self, request):
-        try:
-            body = json.loads(request.body)
-        except (json.JSONDecodeError, ValueError):
-            return JsonResponse(
-                {'success': False, 'error': 'Invalid JSON'},
-                status=400,
-            )
-
-        athena_token = body.get('athena_token', '').strip()
+        body = request.data if isinstance(request.data, dict) else {}
+        athena_token = str(body.get('athena_token') or '').strip()
         if not athena_token:
             return JsonResponse(
                 {'success': False, 'error': 'Athena token required'},
-                status=401,
+                status=400,
             )
 
         from apps.core.services.setting_bootstrap import fetch_from_wchq

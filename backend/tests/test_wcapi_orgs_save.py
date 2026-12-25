@@ -8,7 +8,7 @@ import pytest
 from django.test import Client
 from django.contrib.auth import get_user_model
 from apps.orgs.models import OrgBase, OrgType
-from tests.utils import assert_envelope
+from tests.utils import assert_envelope, sign_in
 from tests.utils import wcapi_save
 
 User = get_user_model()
@@ -21,7 +21,7 @@ def test_wcapi_save_create_org():
     # org_display_name_not_empty constraint — reported as "Integrity error". The
     # requirement worth keeping is that a create lands, not that anyone may make one.
     user = User.objects.create_superuser(email='saveorg@example.com', password=TEST_PASSWORD)
-    c = Client(); assert c.login(email='saveorg@example.com', password=TEST_PASSWORD)
+    c = Client(); assert sign_in(c, 'saveorg@example.com')
     payload = {
         'model_name': 'customer',
         'company': 'Save Created Co',
@@ -39,7 +39,7 @@ def test_wcapi_save_update_org_with_version():
     # and the rename was being ignored while the response still said success. The
     # requirement worth keeping is that an update honours the version it was given.
     user = User.objects.create_superuser(email='saveorg2@example.com', password=TEST_PASSWORD)
-    c = Client(); assert c.login(email='saveorg2@example.com', password=TEST_PASSWORD)
+    c = Client(); assert sign_in(c, 'saveorg2@example.com')
     org = OrgBase.objects.create(org_type=OrgType.CUSTOMER, company='Update Co', status='active')
     v = org.version
     payload = {

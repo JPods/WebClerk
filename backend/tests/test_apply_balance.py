@@ -11,6 +11,7 @@ from apps.core.models.pending import Pending
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Cash, Invoice, InvoiceLine
 from apps.transactions.services.pricing.totals_compute import recalculate_totals
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -19,7 +20,7 @@ pytestmark = pytest.mark.django_db
 def admin_client(client, django_user_model):
     admin = django_user_model.objects.create_user(email='apply-admin@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     return client
 
 

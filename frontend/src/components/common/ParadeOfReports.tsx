@@ -14,12 +14,14 @@
  * LastChecked: 2026-08-12 | WhereUsed: ReportsDialog, Router | WhoCreated: Bill+Claude
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import apiClient from '@/api/axios';
 import { manageAction } from '@/api/wcapi';
 import './ParadeOfReports.css';
 
-/** The parade frames the server's preview page. render_url is absolute (Alice opens it in
- *  Chrome); framed, it must be this page's own origin, since the server sends
- *  X-Frame-Options: SAMEORIGIN (audit M6). The path rides the dev proxy and the same host. */
+/** The parade shows the server's preview page. render_url is absolute; the page is fetched by
+ *  the application with the sign-in token and put in the frame, because a frame's own request
+ *  carries no token and no browser session signs anyone in (Bill, 2026-12-25, Q563). The path
+ *  rides the dev proxy and the same host. */
 function sameOriginPath(url: string | null | undefined): string {
   if (!url) return '';
   try {
@@ -143,6 +145,19 @@ export function ParadeOfReports({ open, onClose, fontSize }: Props) {
   }
 
   const currentReport = parading ? paradeReports[currentIndex] : null;
+
+  // ── The current report's preview page, fetched with the sign-in token ──
+  const [previewHtml, setPreviewHtml] = useState('');
+  const previewPath = sameOriginPath(currentReport?.render_url);
+  useEffect(() => {
+    setPreviewHtml('');
+    if (!previewPath) return;
+    let stale = false;
+    apiClient.get(previewPath, { responseType: 'text' })
+      .then((res) => { if (!stale) setPreviewHtml(String(res.data ?? '')); })
+      .catch((e: any) => { if (!stale) setError(e?.response?.data?.message || e?.message || 'The preview did not load'); });
+    return () => { stale = true; };
+  }, [previewPath]);
 
   // ── Toggle selection ──
   const toggleReport = useCallback((id: number) => {
@@ -325,7 +340,7 @@ export function ParadeOfReports({ open, onClose, fontSize }: Props) {
             <>
               <iframe
                 ref={iframeRef}
-                src={sameOriginPath(currentReport.render_url)}
+                srcDoc={previewHtml}
                 className="por-preview"
                 title={currentReport.name}
               />

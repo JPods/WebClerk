@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { getUI, setUI } from '@/utils/contactUI';
 import { formatDt } from '@/utils/fieldFormatters';
 import './JsonViewer.css';
+import apiClient from "@/api/axios";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -185,8 +186,8 @@ const JsonViewer: React.FC = () => {
   const fetchData = useCallback((model: string, id: string, field: string) => {
     if (!model || !id) return;
     setTitle(`${model} #${id}${field ? ` · ${field}` : ''}`);
-    fetch(`/wcapi/${model}/${id}/`)
-      .then(r => r.json())
+    apiClient.get(`/wcapi/${model}/${id}/`)
+      .then(r => r.data)
       .then(resp => {
         const record = resp?.data?.record || resp?.record || resp?.data || resp;
         setData(field ? (record[field] ?? record) : record);

@@ -9,7 +9,7 @@ from django.contrib.messages.storage.fallback import FallbackStorage
 from apps.core.models.setting import Setting
 from apps.transactions.services.validate_status import validate_transition
 from tests.conftest import make_setting
-from tests.utils import wcapi_save, wcapi_get
+from tests.utils import wcapi_save, wcapi_get, sign_in
 
 User = get_user_model()
 
@@ -28,7 +28,7 @@ class WorkOrderPhase1Tests(TestCase):
                                config={'USER': {'view': ['id','ida','status'], 'edit': ['id','status']}})
         make_setting(purpose='wc:view_edit', parent_model='workorder_line', is_active=True,
                                config={'USER': {'view': ['id','workorder_id','status'], 'edit': ['id','status']}})
-        self.client.login(email='wo@example.com', password='testpass123')
+        sign_in(self.client, 'wo@example.com')
         self.wo = WorkOrder.objects.create(ida='WO-1001', status='planned')
         self.line = WorkOrderLine.objects.create(workorder=self.wo, status='planned')
 

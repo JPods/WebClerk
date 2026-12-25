@@ -16,6 +16,7 @@ from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.delete import delete_record
 from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -424,7 +425,7 @@ def test_the_rest_channel_reads_through_the_verb(client, django_user_model):
     item = Item.objects.create(ida='t-verb-rest', name='Rest', security_level=1)
     admin = django_user_model.objects.create_user(email='rest-admin@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     register('item', Stamper())
     try:
         resp = client.get(f'/wcapi/item/{item.pk}/')

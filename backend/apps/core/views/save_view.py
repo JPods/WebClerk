@@ -202,8 +202,7 @@ def _contact_account_denial(user, obj, data, is_update):
 
 @allow_write
 class SaveWcapiView(APIView):
-    # CSRF enforced by DRF's SessionAuthentication for cookie-based requests.
-    # JWT Bearer requests skip CSRF automatically (not browser-forwardable).
+    # Signed in by the Bearer token only; no cookie authenticates a save, so no CSRF applies.
 
     # NOTE: _perform_save() was removed 2026-02-21 — it was dead code (never
     # called) that duplicated the line-processing + pending-creation logic
@@ -226,16 +225,10 @@ class SaveWcapiView(APIView):
         # Enhanced logging for debugging
         console_logger.debug(f"[SAVE_VIEW] Starting save operation for request ID: {getattr(request, 'request_id', 'unknown')}")
 
-        # Auth: allow session or JWT; env flag WCAPI_JWT_ONLY can enforce JWT-only.
-        require_jwt = getattr(settings, 'WCAPI_JWT_ONLY', False)
-        is_jwt = request.META.get('HTTP_AUTHORIZATION', '').startswith('Bearer ')
+        # Auth: the sign-in token only (settings.REST_FRAMEWORK; Q563, 2026-12-25).
         if not request.user.is_authenticated:
             console_logger.error(f"[SAVE_VIEW] Authentication failed for user: {getattr(request.user, 'id', 'unknown')}")
             return api_response(success=False, status_code=401, message='Authentication required', error={'code':'not_authenticated','details':'Authentication required'})
-        if require_jwt and not is_jwt:
-            console_logger.error(f"[SAVE_VIEW] JWT required but not found")
-            # QQQ Check for expired token?
-            return api_response(success=False, status_code=401, message='JWT Bearer token required', error={'code':'jwt_required','details':'JWT Bearer token required'})
         
         console_logger.info(f"[SAVE_VIEW] Authentication passed for user: {getattr(request.user, 'id', 'unknown')}")
 

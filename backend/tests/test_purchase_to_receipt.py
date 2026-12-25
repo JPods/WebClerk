@@ -15,6 +15,7 @@ from apps.core.models.pending import Pending
 from apps.orgs.models import Vendor
 from apps.products.models import Item, Warehouse
 from apps.transactions.models import Purchase, PurchaseLine, Receipt, ReceiptLine
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -25,7 +26,7 @@ PO_COST = {'unit': 4.0, 'freight': 0.5, 'discount_percent': 10, 'precision': 2}
 def admin_client(client, django_user_model):
     admin = django_user_model.objects.create_user(email='receive@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     return client
 
 
@@ -295,7 +296,7 @@ def test_a_role_that_may_not_change_purchases_is_refused(client, django_user_mod
     po, (pa,) = _po((a, 10, PO_COST))
     customer = django_user_model.objects.create_user(email='portal@test.com', password='x',
                                                      username='', role='customer')
-    client.force_login(customer)
+    sign_in(client, customer)
     r = _convert(client, po.pk)
     assert r.status_code in (403, 404), r.content
     assert not Receipt.objects.exists()
