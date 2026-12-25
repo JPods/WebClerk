@@ -32,6 +32,11 @@ from common.api_responses import api_response
 #: A filter so prefixed leaves out the records it matches.
 EXCLUDE = 'exclude__'
 JSON_KEY = re.compile(r'^[A-Za-z0-9_]{1,40}$')
+#: Words of the list request itself, never read as filters on a field.
+QUERY_WORDS = frozenset({'model_name', 'model', 'id', 'fields', 'limit', 'offset', 'page', 'page_size',
+                         'q', 'search', 'keyword', 'search_fields', 'saved_search', 'saved_search_name',
+                         'saved_search_id', 'search_id', 'order_by', 'ordering', 'sort',
+                         'format', 'raw', 'include_resolved'})
 
 
 def _json_scalar(value: Any) -> Any:
@@ -696,10 +701,7 @@ class WCAPIGetView(APIView):
             if negated:
                 key = key[len(EXCLUDE):]
             # Skip reserved parameters
-            if key in {'model_name', 'model', 'id', 'fields', 'limit', 'offset', 'page', 'page_size',
-                    'q', 'search', 'keyword', 'search_fields', 'saved_search', 'saved_search_name',
-                    'saved_search_id', 'search_id', 'order_by', 'ordering', 'sort',
-                    'format', 'raw', 'include_resolved'} and not negated:
+            if key in QUERY_WORDS and not negated:
                 continue
             if key in reserved_keys:
                 continue

@@ -123,6 +123,7 @@ class ReportDownloadView(APIView):
         from apps.core.services import report_use
         try:
             from apps.core.services.render_report import ReportRefused, render_report
+            from apps.core.views.wcapi import RefusedFilterError, UnknownFilterError
             result = render_report(
                 report_name, model_name, record_id, filters, fmt,
                 sample_data=sample_data, actor=Actor.from_request(request),
@@ -133,6 +134,13 @@ class ReportDownloadView(APIView):
                               reason=f'field not viewable: {", ".join(e.fields)}', key=report_name)
             return api_response(success=False, status_code=403, message=str(e),
                                 error={"code": "field_not_viewable", "fields": e.fields})
+        except (UnknownFilterError, RefusedFilterError) as e:
+            # A filter the list read would not take either: named, with the same coaching (400).
+            report_use.record(report_use.report_named(report_name, model_name), request.user,
+                              output=fmt, model=model_name, ids=[], filters=filters, ok=False,
+                              reason='filter not applied', key=report_name)
+            return api_response(success=False, status_code=400, message=str(e),
+                                error={"code": "invalid_filters"})
         except ValueError as e:
             if not use_sample:
                 report_use.record(report_use.report_named(report_name, model_name), request.user,

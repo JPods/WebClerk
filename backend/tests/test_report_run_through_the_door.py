@@ -199,5 +199,84 @@ def test_a_list_report_is_not_filtered_on_a_field_the_role_may_not_view(listing,
     client, _ = _client('sales')
     _grant('customer', 'sales', {'view': _columns(), 'edit': [], 'scope': {}})
     reply = _list(client, listing, {'config__cleanup__was__startswith': '5'})
-    assert reply.status_code == 403 and reply.json()['error']['fields'] == ['config.cleanup.was']
+    # named as it was asked, as the list read names it: the two share one parser (int1 review, change 1)
+    assert reply.status_code == 403 and reply.json()['error']['fields'] == ['config__cleanup__was__startswith']
     assert _list(client, listing, {'ida__startswith': 'zz'}).status_code == 200
+
+
+# ── a report's filter is read by the list read's parser: no second reading (int1 review, change 1) ──
+
+@pytest.fixture
+def order_listing():
+    from apps.core.models import Report
+    return Report.objects.create(name='Order list', target_model='order', is_active=True, output_type='print')
+
+
+def _order_list(client, report, filters):
+    import json
+    return client.get('/wcapi/report/run/', {'report': report.name, 'model': 'order', 'filters': json.dumps(filters)})
+
+
+def _order_columns():
+    from apps.core.services.render_report import _list_columns
+    from apps.transactions.models import Order
+    return _list_columns(Order)
+
+
+@pytest.mark.parametrize('role', ['sales', 'admin', 'superuser'])
+@pytest.mark.parametrize('link', ['contact', 'contact_id'])
+def test_a_list_report_follows_no_link_to_another_records_fields(order_listing, orgs, role, link):
+    """A link column the role views let a filter go on through it to the linked contact's fields,
+    which the role's list on order says nothing about: rows printed or not told the value."""
+    someone = Contact.objects.create(email='linked@example.fake', name_first='Linked')
+    from apps.transactions.models import Order
+    Order.objects.create(customer_id=orgs[0].pk, contact_id=someone.pk, security_level=1)
+    if role == 'superuser':
+        client, _ = _client('admin', is_superuser=True)
+    else:
+        client, _ = _client(role)
+    if role == 'sales':
+        _grant('order', 'sales', {'view': _order_columns() + ['contact'], 'edit': [], 'scope': {}})
+    reply = _order_list(client, order_listing, {f'{link}__name_first__startswith': 'L'})
+    assert reply.status_code == 400 and reply.json()['error']['code'] == 'invalid_filters', reply.content
+    # the link itself is the order's own column: still a filter
+    assert _order_list(client, order_listing, {link: someone.pk}).status_code == 200
+
+
+@pytest.mark.parametrize('role', ['admin', 'superuser'])
+def test_no_one_chooses_rows_by_a_secret_column(role):
+    """The one list of secret columns (secret_columns.py) is refused as a filter for everyone."""
+    from apps.core.models import Report
+    from apps.core.services import secret_columns
+    assert 'password' in secret_columns.withheld_columns(Contact)
+    report = Report.objects.create(name='Contact list', target_model='contact', is_active=True,
+                                   output_type='print', content='Our contacts')
+    client, _ = _client('admin', is_superuser=(role == 'superuser'))
+    import json
+    reply = client.get('/wcapi/report/run/', {'report': report.name, 'model': 'contact',
+                                              'filters': json.dumps({'password__isnull': False})})
+    assert reply.status_code == 403 and reply.json()['error']['code'] == 'field_not_viewable'
+
+
+def test_a_secret_column_of_any_model_is_never_a_row_choice():
+    """is_never_served reads the one list: a Connection's stored keys are no filter, for our own code either."""
+    from apps.core.services.record_serialize import is_never_served
+    from apps.core.views.wcapi import WCAPIGetView
+    from apps.sync.models import Connection
+    assert is_never_served('connection', 'encryption') and is_never_served('connection', 'encryption.anything')
+    assert not WCAPIGetView._may_choose_by('connection', Connection, 'encryption.anything', None)
+    assert not is_never_served('connection', 'name')
+
+
+def test_a_word_of_the_list_request_is_not_dropped_from_a_reports_filters(listing, orgs):
+    """`id` and `search` are the list read's own words: as a report filter they were skipped, and
+    the report printed every row."""
+    client, _ = _client('admin')
+    reply = _list(client, listing, {'id': orgs[0].pk})
+    assert reply.status_code == 400 and reply.json()['error']['code'] == 'invalid_filters'
+
+
+def test_a_misspelt_report_filter_is_coached_not_a_server_error(listing, orgs):
+    client, _ = _client('admin')
+    reply = _list(client, listing, {'compny__icontains': 'x'})
+    assert reply.status_code == 400 and 'company' in reply.json()['message']

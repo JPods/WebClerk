@@ -31,6 +31,7 @@ from django.db.models import Q
 from django.utils.html import conditional_escape
 
 from apps.core.services import select_lists
+from apps.core.services.door import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -292,26 +293,24 @@ def _load_single_record(model_name: str, record_id: int) -> Dict[str, Any]:
     return data
 
 
-class ReportRefused(Exception):
-    """A list report this caller may not run as asked: it would choose rows by, or print, a field
-    their role may not view (Q626: refused with the limit named, never printed with a blank)."""
+class ReportRefused(Refused):
+    """A report this caller may not run as asked: it would choose rows by, or print, a field
+    their role may not view (Q626: refused with the limit named, never printed with a blank).
+    A door's refusal (403 field_not_viewable), so every caller answers it the same way."""
 
     def __init__(self, model_name: str, fields, use: str):
         self.fields = sorted(set(fields))
         self.model_name = model_name
         named = ', '.join(self.fields)
-        super().__init__(f'This report is not available to your role: it would {use} {named} on '
+        super().__init__(403, 'field_not_viewable',
+                         f'This report is not available to your role: it would {use} {named} on '
                          f'{model_name}, which your role may not view. An admin can add the field to '
-                         f"your role's view list.")
+                         f"your role's view list.", extra={'fields': self.fields})
 
 
 #: Columns the generic list never prints.
 _LIST_SKIPS = frozenset({"ida", "id", "uuid", "metadata", "refs", "prefs", "actions", "comments", "is_archived",
                          "dt_modified", "version", "security_level", "health_rating"})
-_LOOKUPS = frozenset({
-    "exact", "iexact", "contains", "icontains", "in", "gt", "gte", "lt", "lte", "startswith", "istartswith",
-    "endswith", "iendswith", "range", "isnull", "regex", "iregex", "has_key", "has_keys", "has_any_keys",
-    "contained_by", "overlap", "len", "date", "year", "month", "day"})
 
 
 def _list_columns(model_cls) -> List[str]:
@@ -323,14 +322,6 @@ def _list_columns(model_cls) -> List[str]:
     return names[:8]
 
 
-def _filter_path(key: str) -> str:
-    """The field path a filter key chooses rows by: its lookup left off, dotted."""
-    parts = [p for p in key.split("__")]
-    while len(parts) > 1 and parts[-1] in _LOOKUPS:
-        parts.pop()
-    return ".".join(parts)
-
-
 def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_columns: bool = True) -> List:
     """The rows of a list report: those the caller's role shows them (visible_queryset), chosen
     and printed only by fields the role may view. A report is a list like any other (Q626).
@@ -338,7 +329,7 @@ def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_colu
     text or form prints none of them)."""
     from apps.core.services.field_projection import criteria_paths
     from apps.core.services.record_serialize import visible_queryset
-    from apps.core.views.wcapi import WCAPIGetView
+    from apps.core.views.wcapi import NotViewableError, QUERY_WORDS, UnknownFilterError, WCAPIGetView
     model_cls = _get_model_class(model_name)
     if not model_cls:
         raise ValueError(f"Unknown model: {model_name}")
@@ -346,19 +337,24 @@ def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_colu
         raise ValueError("A list report is run by someone: pass the actor")
 
     criteria = criteria_paths(actor, model_name)
-    may = lambda path: WCAPIGetView._may_choose_by(model_name, model_cls, path, criteria)
-    hidden = [_filter_path(key) for key in (filters or {}) if not may(_filter_path(key))]
-    if hidden:
-        raise ReportRefused(model_name, hidden, 'choose rows by')
+    # The list read's own parser and check (wcapi._parse_filters): one reading of a filter key.
+    # It follows no link to another record's fields, and names what a role may not view.
+    door = WCAPIGetView()
+    asked = filters or {}
+    not_filters = sorted(set(asked) & QUERY_WORDS)
+    if not_filters:
+        raise UnknownFilterError(model_name, not_filters, {f.name for f in model_cls._meta.get_fields()})
+    try:
+        parsed = door._parse_filters(asked, model_name, model_cls, criteria)
+    except NotViewableError as e:
+        raise ReportRefused(model_name, e.keys, 'choose rows by') from e
     printed = [name for name in (_list_columns(model_cls) if prints_columns else [])
                if model_cls._meta.get_field(name).get_internal_type() != 'JSONField']   # a branch prints blank
-    hidden = [name for name in printed if not may(name)]
+    hidden = [name for name in printed if not door._may_choose_by(model_name, model_cls, name, criteria)]
     if hidden:
         raise ReportRefused(model_name, hidden, 'print')
 
-    qs = visible_queryset(model_name, actor=actor)[1].filter(is_active=True)
-    for key, val in (filters or {}).items():
-        qs = qs.filter(**{key: val})
+    qs = door._apply_filters(visible_queryset(model_name, actor=actor)[1].filter(is_active=True), parsed, model_name)
     return list(qs[:5000])  # Safety cap
 
 
