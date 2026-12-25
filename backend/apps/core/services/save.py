@@ -41,7 +41,6 @@ from typing import Any, Dict, List, Optional, Type, cast
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models, transaction
-from django.forms.models import model_to_dict
 
 from common.models import JsonTooLarge
 
@@ -770,13 +769,9 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
 
     messages = list(ctx.messages)
 
-    try:
-        from apps.core.services.record_serialize import NEVER_SERVED
-        record = model_to_dict(obj, fields=[f.name for f in obj._meta.concrete_fields
-                                            if f.name not in NEVER_SERVED])
-    except Exception as e:  # noqa: BLE001
-        console_logger.warning("[SAVE] Error generating record dict: %s", e)
-        record = {'id': getattr(obj, 'id', None)}
+    # What the caller is told of the record is what a read would tell them (L9-001).
+    from apps.core.services.field_projection import written_record
+    record = written_record(actor, model_key, obj)
 
     result = SaveResult(
         obj=obj, obj_id=getattr(obj, 'id', None), model_key=model_key, created=created,

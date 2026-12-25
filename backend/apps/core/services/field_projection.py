@@ -104,6 +104,25 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
     return out
 
 
+def written_record(actor, model_name: str, obj) -> dict:
+    """The record as the answer to a write carries it (a save, a command): its stored columns,
+    through the same projection as a read.
+
+    The answer was built apart from the read and knew no role, so anyone who could get a save
+    through received every column of the record (L9-001). Our own code, which is not a caller,
+    gets the columns whole, less what no answer ever carries.
+    """
+    from django.forms.models import model_to_dict
+    from apps.core.services.door import as_actor
+    from apps.core.services.record_serialize import NEVER_SERVED, strip_never_served
+    actor = as_actor(actor)
+    data = strip_never_served(model_name, model_to_dict(
+        obj, fields=[f.name for f in obj._meta.concrete_fields if f.name not in NEVER_SERVED]))
+    if not actor.is_guarded:
+        return data
+    return filter_response_data(actor, model_name, data)
+
+
 # =============================================================================
 # Read criteria: what a caller may filter, search and order on
 # =============================================================================

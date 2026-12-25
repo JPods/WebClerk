@@ -157,12 +157,11 @@ def _command_response(actor, command, model_name, record_id, payload):
     data = {'result': result}
     if record_id is not None:
         # After the commit, and after anything the command did then (a gateway's answer).
-        from django.forms.models import model_to_dict
+        # The record as a read would show it to this caller (L9-001, L9-002).
         from apps.core.services.door import resolve_model
+        from apps.core.services.field_projection import written_record
         model_cls = resolve_model(model_name)[0]
         obj = model_cls.objects.filter(pk=record_id).first()
         if obj is not None:
-            from apps.core.services.record_serialize import NEVER_SERVED
-            data['record'] = model_to_dict(obj, fields=[f.name for f in obj._meta.concrete_fields
-                                                        if f.name not in NEVER_SERVED])
+            data['record'] = written_record(actor, model_name, obj)
     return api_response(data=data)
