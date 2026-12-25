@@ -49,7 +49,7 @@ ALLOWED_NESTED_KEYS = {
 #    'some_special_table': custom_save_function,
     # ...
 #}
-from common.json_path import get_nested_value, set_nested_value, delete_nested_value
+from common.json_path import set_nested_value, delete_nested_value
 
 
 def coerce_int(value):

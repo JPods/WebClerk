@@ -1,145 +1,17 @@
-"""Template field resolver — resolves {{model.field}} placeholders against live records.
+"""Template field discovery — the fields a {{model.field}} placeholder may name.
 
-Two functions:
-  resolve_template(template_str, context_dict) → resolved string
+One function:
   get_template_fields(model_name) → available fields + related models
-
-Used by: letters, emails, labels, external integrations, Alice.
-All through one resolution path.
 """
-import re
-import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
 
 from django.db import models as dj_models
-from common.json_path import get_nested_value as _deep_get
-
-logger = logging.getLogger(__name__)
-
-# Match {{model.field}} or {{model.field.subfield}}
-PLACEHOLDER_RE = re.compile(r'\{\{(\w+(?:\.\w+)*)\}\}')
 
 
 def _get_model_class(model_name: str):
     """Resolve model class from slug via model registry."""
     from apps.core.constants.model_registry import get_model
     return get_model(model_name)
-
-
-def _format_value(value: Any) -> str:
-    """Format a value for display in resolved text."""
-    if value is None:
-        return ''
-    if isinstance(value, bool):
-        return 'Yes' if value else 'No'
-    if isinstance(value, float):
-        # Currency-like formatting for common money fields
-        if abs(value) >= 0.01:
-            return f'{value:,.2f}'
-        return str(value)
-    if isinstance(value, dict):
-        # For JSON fields, try common display patterns
-        if 'en' in value:
-            return str(value['en'])
-        if 'display_name' in value:
-            return str(value['display_name'])
-        return str(value)
-    if isinstance(value, list):
-        return ', '.join(str(v) for v in value)
-    return str(value)
-
-
-def resolve_template(template_str: str, context: Dict[str, Any]) -> Dict[str, Any]:
-    """Resolve {{model.field}} placeholders in a template string.
-
-    Args:
-        template_str: Text with {{model.field.subfield}} placeholders.
-        context: {"model_name": record_id_or_dict, ...}
-            e.g. {"order": 29, "contact": 41}
-            or   {"order": {"ida": "1029-so", ...}}  (pre-loaded dict)
-
-    Returns:
-        {
-            "resolved": "Dear Bill, ...",
-            "fields_used": ["contact.name_first", "order.ida"],
-            "fields_missing": ["order.ship_date"],
-            "context_models": ["order", "contact"]
-        }
-    """
-    # Load records for each model in context
-    records: Dict[str, Any] = {}
-    for model_name, ref in context.items():
-        if isinstance(ref, dict):
-            # Already a dict — use directly
-            records[model_name] = ref
-        elif isinstance(ref, int) or (isinstance(ref, str) and ref.isdigit()):
-            # Load from database
-            model_cls = _get_model_class(model_name)
-            if model_cls:
-                try:
-                    records[model_name] = model_cls.objects.get(pk=int(ref))
-                except model_cls.DoesNotExist:
-                    records[model_name] = None
-            else:
-                records[model_name] = None
-        else:
-            records[model_name] = None
-
-    # Also load related records automatically (customer from order, etc.)
-    for model_name, record in list(records.items()):
-        if record is None:
-            continue
-        # Auto-resolve common FKs if not already in context
-        for fk_name in ['customer', 'vendor', 'contact', 'manufacturer']:
-            if fk_name not in records:
-                fk_id = None
-                if isinstance(record, dict):
-                    fk_id = record.get(f'{fk_name}_id') or record.get(fk_name)
-                else:
-                    fk_id = getattr(record, f'{fk_name}_id', None)
-                if fk_id and isinstance(fk_id, (int, str)):
-                    fk_cls = _get_model_class(fk_name)
-                    if fk_cls:
-                        try:
-                            records[fk_name] = fk_cls.objects.get(pk=int(fk_id))
-                        except Exception:
-                            pass
-
-    fields_used = []
-    fields_missing = []
-
-    def replacer(match):
-        full_path = match.group(1)
-        parts = full_path.split('.', 1)
-        model_name = parts[0]
-        field_path = parts[1] if len(parts) > 1 else None
-
-        record = records.get(model_name)
-        if record is None:
-            fields_missing.append(full_path)
-            return match.group(0)  # Leave placeholder as-is
-
-        if field_path is None:
-            # Just {{model}} — use string representation
-            val = str(record)
-        else:
-            val = _deep_get(record, field_path)
-
-        if val is None:
-            fields_missing.append(full_path)
-            return match.group(0)
-
-        fields_used.append(full_path)
-        return _format_value(val)
-
-    resolved = PLACEHOLDER_RE.sub(replacer, template_str)
-
-    return {
-        'resolved': resolved,
-        'fields_used': fields_used,
-        'fields_missing': fields_missing,
-        'context_models': list(records.keys()),
-    }
 
 
 def get_template_fields(model_name: str) -> Dict[str, Any]:

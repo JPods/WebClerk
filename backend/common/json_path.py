@@ -19,7 +19,9 @@ def get_nested_value(obj: Any, path: str, *, default: Any = None) -> Any:
     """Get a nested value using dot notation.
 
     Works on dicts, Django model instances, or any mix.
-    For FK fields that are callable (related managers), calls them.
+    It reads; it never calls. A part that names something callable (a method,
+    a related manager, a class) cannot be followed, and neither can a part
+    that begins with an underscore: both return *default*.
 
     Args:
         obj:     Source object or dict.
@@ -36,7 +38,7 @@ def get_nested_value(obj: Any, path: str, *, default: Any = None) -> Any:
     current = obj
 
     for part in parts:
-        if current is None:
+        if current is None or part.startswith("_"):
             return default
         if isinstance(current, dict):
             if part in current:
@@ -44,16 +46,11 @@ def get_nested_value(obj: Any, path: str, *, default: Any = None) -> Any:
             else:
                 return default
         elif hasattr(current, part):
-            val = getattr(current, part)
-            # FK / related-manager: call if callable and not a plain string
-            if callable(val) and not isinstance(val, str):
-                try:
-                    current = val()
-                except Exception:
-                    return default
-            else:
-                current = val
+            current = getattr(current, part)
         else:
+            return default
+        # The path text can come from a request: a callable is never run.
+        if callable(current):
             return default
 
     return current

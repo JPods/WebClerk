@@ -64,7 +64,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/_qa_groups/',
     'wcapi/_refs_mismatch/',
     'wcapi/_report_fields/',
-    'wcapi/_resolve_template/',
     'wcapi/_sample_data/',
     'wcapi/_save_search/',
     'wcapi/_search_presets/',

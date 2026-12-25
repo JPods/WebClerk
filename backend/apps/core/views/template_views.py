@@ -1,68 +1,22 @@
-"""Template resolution API — resolves {{model.field}} placeholders and discovers fields.
+"""Template fields API — discovers the fields a template may name.
 
-Endpoints:
-  POST /wcapi/resolve-template/  — resolve placeholders against live records
-  GET  /wcapi/template-fields/   — discover available fields per model
+Endpoint:
+  GET /wcapi/_template_fields/  — discover available fields per model
 """
 import logging
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from apps.core.services.format_template import resolve_template, get_template_fields
+from apps.core.services.format_template import get_template_fields
 
 logger = logging.getLogger(__name__)
-
-
-class ResolveTemplateView(APIView):
-    """Resolve {{model.field}} placeholders in a template string.
-
-    POST /wcapi/resolve-template/
-    {
-        "template": "Dear {{contact.name_first}}, your order {{order.ida}} totals {{order.totals.total}}.",
-        "context": {"order": 29, "contact": 41}
-    }
-
-    Returns:
-    {
-        "resolved": "Dear Bill, your order 1029-so totals 450.00.",
-        "fields_used": ["contact.name_first", "order.ida", "order.totals.total"],
-        "fields_missing": [],
-        "context_models": ["order", "contact", "customer"]
-    }
-    """
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        template_str = request.data.get('template', '')
-        context = request.data.get('context', {})
-
-        if not template_str:
-            return Response({
-                'status': 'fail',
-                'message': 'template is required',
-                'data': None,
-            }, status=400)
-
-        if not isinstance(context, dict):
-            return Response({
-                'status': 'fail',
-                'message': 'context must be a dict mapping model names to record IDs',
-                'data': None,
-            }, status=400)
-
-        result = resolve_template(template_str, context)
-
-        return Response({
-            'status': 'success',
-            'data': result,
-        })
 
 
 class TemplateFieldsView(APIView):
     """Discover available template fields for a model.
 
-    GET /wcapi/template-fields/?model=order
+    GET /wcapi/_template_fields/?model=order
 
     Returns fields, JSON subfields, related models, and example placeholders.
     """

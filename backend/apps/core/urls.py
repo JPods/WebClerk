@@ -51,7 +51,7 @@ from apps.core.views.bootstrap_view import BootstrapView
 from apps.core.views.refs_mismatch_view import RefsMismatchView
 from apps.core.views.permissions import UserPermissionsView, ModelPermissionsView
 from apps.core.views.image_view import ImageView
-from apps.core.views.template_views import ResolveTemplateView, TemplateFieldsView
+from apps.core.views.template_views import TemplateFieldsView
 from apps.core.views.sample_data_view import SampleDataView
 from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView, ParadeFeedbackView
 from apps.core.views.setting_parade import SettingParadeManifestView, SettingParadePreviewView, SettingParadeFeedbackView
@@ -130,7 +130,6 @@ urlpatterns = [
     path("wcapi/_test_parade_run/", TestParadeRunView.as_view(), name="wcapi-test-parade-run"),
     path("wcapi/_test_parade_feedback/", TestParadeFeedbackView.as_view(), name="wcapi-test-parade-feedback"),
     # Template resolution
-    path("wcapi/_resolve_template/", ResolveTemplateView.as_view(), name="wcapi-resolve-template"),
     path("wcapi/_template_fields/", TemplateFieldsView.as_view(), name="wcapi-template-fields"),
     # RBAC Permissions
     path("wcapi/_permissions/", UserPermissionsView.as_view(), name="wcapi-permissions"),
