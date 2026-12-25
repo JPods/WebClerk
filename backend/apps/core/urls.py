@@ -52,7 +52,6 @@ from apps.core.views.refs_mismatch_view import RefsMismatchView
 from apps.core.views.permissions import UserPermissionsView, ModelPermissionsView
 from apps.core.views.image_view import ImageView
 from apps.core.views.template_views import TemplateFieldsView
-from apps.core.views.sample_data_view import SampleDataView
 from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView, ParadeFeedbackView
 from apps.core.views.setting_parade import SettingParadeManifestView, SettingParadePreviewView, SettingParadeFeedbackView
 from apps.core.views.testing_parade import TestParadeManifestView, TestParadeRunView, TestParadeFeedbackView
@@ -111,8 +110,7 @@ urlpatterns = [
     # Dev tools
     # Refs mismatch audit
     path("wcapi/_refs_mismatch/", RefsMismatchView.as_view(), name="refs-mismatch"),
-    # Sample data + parade
-    path("wcapi/_sample_data/", SampleDataView.as_view(), name="wcapi-sample-data"),
+    # Report parade
     path("wcapi/_parade_preview/", ParadePreviewView.as_view(), name="wcapi-parade-preview"),
     path("wcapi/_parade_manifest/", ParadeManifestView.as_view(), name="wcapi-parade-manifest"),
     path("wcapi/_parade_feedback/", ParadeFeedbackView.as_view(), name="wcapi-parade-feedback"),
