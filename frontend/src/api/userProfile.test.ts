@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const createRecord = vi.fn(async (..._args: unknown[]) => ({ id: 1 }));
+const createRecord = vi.fn<(...args: unknown[]) => Promise<{ id: number }>>(async () => ({ id: 1 }));
 vi.mock('./wcapi', () => ({ createRecord: (...args: unknown[]) => createRecord(...args) }));
 vi.mock('./axios', () => ({ default: {}, notionClient: {} }));
 
