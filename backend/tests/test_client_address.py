@@ -88,3 +88,52 @@ def test_the_shipped_nginx_file_reports_only_the_address_it_saw():
     lines = [line.strip() for line in conf.splitlines() if not line.strip().startswith('#')]
     assert 'proxy_set_header   X-Forwarded-For   $remote_addr;' in lines
     assert not [line for line in lines if '$proxy_add_x_forwarded_for' in line]
+
+
+# ── The setting is required, and the direct layouts say 0 (review of fix/w8, change 5) ──
+
+def test_a_server_does_not_start_without_the_setting_and_is_told_what_to_write():
+    from common.trusted_proxy import hops_from
+    for missing in (None, '', '   '):
+        with pytest.raises(RuntimeError) as refused:
+            hops_from(missing)
+        assert 'TRUSTED_PROXY_HOPS=0' in str(refused.value) and 'TRUSTED_PROXY_HOPS=1' in str(refused.value)
+    for wrong in ('-1', 'one', '1.5'):
+        with pytest.raises(RuntimeError):
+            hops_from(wrong)
+    assert [hops_from(t) for t in ('0', '1', ' 2 ')] == [0, 1, 2]
+
+
+def test_settings_reads_it_with_no_default_outside_a_test_run():
+    from pathlib import Path
+    from django.conf import settings
+    source = (Path(settings.BASE_DIR) / 'webclerk3_api' / 'settings.py').read_text()
+    assert "_hops_from(config('TRUSTED_PROXY_HOPS', default='1' if TESTING else ''))" in source
+    assert "config('TRUSTED_PROXY_HOPS', default=1" not in source
+
+
+def test_the_layouts_that_reach_the_server_directly_write_zero():
+    """The installer's runserver on 0.0.0.0:8000 and the Docker gunicorn have no proxy of ours in
+    front; with 1 there, a caller chose its own address and no sign-in limit held."""
+    from pathlib import Path
+    from django.conf import settings
+    backend = Path(settings.BASE_DIR)
+    assert "TRUSTED_PROXY_HOPS=0" in (backend / 'install-webclerk.sh').read_text()
+    assert "\nTRUSTED_PROXY_HOPS=0\n" in (backend.parent / 'install.sh').read_text()
+    assert "ENV TRUSTED_PROXY_HOPS=0" in (backend / 'Dockerfile').read_text()
+    assert (backend / 'docker-compose.yml').read_text().count('TRUSTED_PROXY_HOPS: "0"') == 2
+    # the hosted layout: the template says 1 and the service binds gunicorn to this machine only
+    assert "\nTRUSTED_PROXY_HOPS=1\n" in (backend / '.env.template').read_text()
+    assert '--bind 127.0.0.1:8000' in (backend / 'tools/deploy/systemd/webclerk3-gunicorn.service').read_text()
+
+
+def test_at_zero_a_changing_header_does_not_escape_the_sign_in_limit(db):
+    from django.core.cache import cache
+    from rest_framework.test import APIClient
+    cache.clear()
+    with _hops(0):
+        codes = [APIClient().post('/wcapi/login/', {'email': 'nobody@example.com', 'password': 'not-it'},
+                                  format='json', HTTP_X_FORWARDED_FOR=f'198.51.100.{n}').status_code
+                 for n in range(1, 13)]
+    cache.clear()
+    assert codes[:10] == [401] * 10 and codes[10:] == [429, 429]

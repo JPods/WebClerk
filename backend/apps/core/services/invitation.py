@@ -6,7 +6,8 @@ their serial number(s) and any associated actions."
 
 The link carries the contact's id and a token. The token is Django's password-reset token:
 it is made from the contact's password hash and last login, so it works once (setting the
-password changes the hash), and it expires after settings.PASSWORD_RESET_TIMEOUT.
+password changes the hash), it dies when the person signs in (the sign-in route writes
+last_login), and it expires after settings.PASSWORD_RESET_TIMEOUT.
 
 A forgotten password uses the same link (Bill, 2026-12-01: "Please fix this"): request_reset
 emails one to a contact who has a password, and the link sets a new one. Every refresh token of
@@ -52,20 +53,55 @@ PER_SENDER_PER_DAY = 20
 OWN_PEOPLE_ROLES = tuple(r for r in STAFF_ROLES if r not in ('superuser', 'agent'))
 
 
-def within_limits(contact, sender_id=None, kind: str = 'invite') -> bool:
-    """Count this link against the day's limits; False when one is reached."""
+def _count(keys) -> bool:
+    """Count one more against each (key, limit) of the UTC day; False, counting nothing, when one is reached."""
     from datetime import datetime, timezone
     from django.core.cache import cache
     day = datetime.now(timezone.utc).strftime('%Y%m%d')
-    keys = [(f'{kind}:contact:{contact.pk}:{day}', PER_CONTACT_PER_DAY)]
-    if sender_id:
-        keys.append((f'invite:sender:{sender_id}:{day}', PER_SENDER_PER_DAY))
+    keys = [(f'{key}:{day}', limit) for key, limit in keys]
     if any((cache.get(key) or 0) >= limit for key, limit in keys):
         return False
     for key, _limit in keys:
         cache.add(key, 0, 86400)
         cache.incr(key)
     return True
+
+
+def within_limits(contact, sender_id=None, kind: str = 'invite') -> bool:
+    """Count this link against the day's limits; False when one is reached."""
+    keys = [(f'{kind}:contact:{contact.pk}', PER_CONTACT_PER_DAY)]
+    if sender_id:
+        keys.append((f'invite:sender:{sender_id}', PER_SENDER_PER_DAY))
+    return _count(keys)
+
+
+#: Sign-up sends mail from our server to an address a stranger typed, and makes a contact and a
+#: Customer org for a new one. One visitor address may ask this many times a UTC day (the public
+#: inquiry allows 5 mails an hour), and one target address is asked about PER_CONTACT_PER_DAY times.
+#: Both are counted from what the visitor sent, before any record is looked up.
+SIGN_UP_PER_VISITOR_PER_DAY = 5
+#: The text a sign-up may carry, each no longer than the contact's own field.
+SIGN_UP_TEXT = ('name_first', 'name_last', 'company', 'title')
+EMAIL_MAX = 254
+
+
+def sign_up_text_limits() -> dict:
+    from django.contrib.auth import get_user_model
+    meta = get_user_model()._meta
+    return {name: meta.get_field(name).max_length for name in SIGN_UP_TEXT}
+
+
+def visitor_may_sign_up(visitor_address: str) -> bool:
+    """Count one sign-up against the visitor's address; False when the day's are used up."""
+    return _count([(f'signup:visitor:{visitor_address}', SIGN_UP_PER_VISITOR_PER_DAY)])
+
+
+def address_may_be_asked(email: str) -> bool:
+    """Count one sign-up against the address typed; False when the day's are used up. Keyed on
+    the address itself, not on a contact, so it reads no record."""
+    import hashlib
+    digest = hashlib.sha256(email.strip().lower().encode()).hexdigest()
+    return _count([(f'signup:address:{digest}', PER_CONTACT_PER_DAY)])
 
 
 def has_login(contact) -> bool:
@@ -308,9 +344,11 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
     Anyone may sign up, as on any e-commerce site, and becomes a customer of their own, with a
     Customer org made for them, never one matched by name (Bill, 2026-10-30). The contact made
     here has no password, so it is no login until the link is used. Returns nothing, and the
-    caller answers the same whatever happened: an address that already has a login is sent
-    nothing (they use "Forgot password?"), one of our own people is not invited this way, and a
-    customer's or vendor's person who has no password yet is sent the link again.
+    caller answers the same whatever happened: an address that already has a login is sent the
+    link to choose a new password (request_reset), so "a link is on its way" is true for them;
+    a contact with no login whose role is not a portal role (one of our own people, or the
+    default 'user' an inquiry leaves) is sent nothing, since whoever gives the role invites; and
+    a customer's or vendor's person who has no password yet is sent the link again.
     Raises MailNotSetUp, before making anything, when no link can be sent."""
     from django.contrib.auth import get_user_model
     from django.db import transaction
@@ -333,9 +371,14 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
                                 'customer_id': org.obj_id},
                         model_key='contact', record_id=made.obj_id)
         contact = get_user_model().objects.get(pk=made.obj_id)
-    elif not contact.is_active or has_login(contact) or contact.role not in access.PORTAL_ROLES:
+    elif not contact.is_active:
         return
-    if not within_limits(contact, kind='signup'):
+    elif has_login(contact):
+        # They have a login already, whatever their role: the link that is "on its way" is the one
+        # to choose a new password, as "Forgot password?" sends (its own limit a day applies).
+        request_reset(email)
+        return
+    elif contact.role not in access.PORTAL_ROLES:
         return
     invite(contact, reason='Someone asked to open an account for this address.', then='your account')
 

@@ -3,7 +3,7 @@
 One rule (S1-002, 2026-12-25). The address is the one the trusted proxy in front of WebClerk
 reports, never a header the caller can write:
 
-- settings.TRUSTED_PROXY_HOPS (env TRUSTED_PROXY_HOPS, default 1) says how many proxies of ours
+- settings.TRUSTED_PROXY_HOPS (env TRUSTED_PROXY_HOPS, required: common/trusted_proxy.py) says how many proxies of ours
   stand between the visitor and gunicorn. Each one must add the address it saw to the end of
   X-Forwarded-For (the shipped nginx file sets the header to exactly that address).
 - The address is read that many entries from the END of X-Forwarded-For. Whatever the caller

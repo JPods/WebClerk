@@ -320,12 +320,13 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # How many proxies of ours stand between a visitor and gunicorn (S1-002). 1: the shipped nginx
-# file, which reports the address it saw in X-Forwarded-For. 2: one more in front that adds to the
-# header and that nginx does not unwrap. 0: gunicorn is reached directly; the header is ignored.
-# Every rate limit, ban and log line reads the visitor's address by this (common/client_address.py).
-TRUSTED_PROXY_HOPS = config('TRUSTED_PROXY_HOPS', default=1, cast=int)
-if TRUSTED_PROXY_HOPS < 0:
-    raise RuntimeError('TRUSTED_PROXY_HOPS is the number of trusted proxies in front: 0 or more')
+# file, which reports the address it saw in X-Forwarded-For. 0: gunicorn or runserver is reached
+# directly; the header is ignored. Every rate limit, ban and log line reads the visitor's address
+# by this (common/client_address.py). Required: there is no default that would trust a header
+# nobody of ours set, and the server does not start without it (common/trusted_proxy.py). A test
+# run is no server; it uses 1 unless the environment says otherwise.
+from common.trusted_proxy import hops_from as _hops_from  # noqa: E402
+TRUSTED_PROXY_HOPS = _hops_from(config('TRUSTED_PROXY_HOPS', default='1' if TESTING else ''))
 
 REST_FRAMEWORK = {
     "NUM_PROXIES": TRUSTED_PROXY_HOPS,

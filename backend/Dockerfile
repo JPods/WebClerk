@@ -24,6 +24,10 @@ RUN SECRET_KEY=build-only python manage.py collectstatic --no-input 2>/dev/null 
 # Entrypoint handles first-run detection
 RUN chmod +x /app/tools/webclerk-entrypoint.sh
 
+# gunicorn is reached directly on 8000 (see CMD): no proxy of ours is in front, so
+# X-Forwarded-For is not believed. Put the shipped nginx file in front and set this to 1.
+ENV TRUSTED_PROXY_HOPS=0
+
 EXPOSE 8000
 
 ENTRYPOINT ["/app/tools/webclerk-entrypoint.sh"]

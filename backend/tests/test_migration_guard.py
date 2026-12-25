@@ -10,6 +10,7 @@ PRE-PRODUCTION NOTE:
     Once we cut a production release, migration history becomes immutable
     and these tests can be tightened.
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = [pytest.mark.smoke, pytest.mark.fast]
 
 
+#: manage.py is a server start: it needs the line an installation's .env carries (settings.py,
+#: TRUSTED_PROXY_HOPS has no default). Given here so the check does not depend on this machine's .env.
+_ENV = {**os.environ, 'TRUSTED_PROXY_HOPS': '0'}
+
+
 @pytest.mark.django_db
 def test_no_migration_conflicts():
     """Verify no conflicting migrations exist (duplicate leaf nodes).
@@ -31,7 +37,7 @@ def test_no_migration_conflicts():
     """
     result = subprocess.run(
         [sys.executable, 'manage.py', 'showmigrations', '--plan'],
-        capture_output=True, text=True, cwd=str(ROOT),
+        capture_output=True, text=True, cwd=str(ROOT), env=_ENV,
     )
     assert result.returncode == 0, (
         f"Migration conflict detected:\n{result.stderr}\n{result.stdout}"
@@ -46,7 +52,7 @@ def test_no_pending_migrations():
     """
     result = subprocess.run(
         [sys.executable, 'manage.py', 'makemigrations', '--check', '--dry-run'],
-        capture_output=True, text=True, cwd=str(ROOT),
+        capture_output=True, text=True, cwd=str(ROOT), env=_ENV,
     )
     assert result.returncode == 0, (
         f"Pending model changes need migrations:\n{result.stdout}\n{result.stderr}"

@@ -9,8 +9,9 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[1]
 
 
-def _start(debug, kind):
-    env = {**os.environ, 'DEBUG': debug, 'SECRET_KEY': 'k' * 50, 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings'}
+def _start(debug, kind, **more):
+    env = {**os.environ, 'DEBUG': debug, 'SECRET_KEY': 'k' * 50, 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings',
+           'TRUSTED_PROXY_HOPS': '0', **more}
     env.pop('DATA_SET_KIND', None)
     if kind is not None:
         env['DATA_SET_KIND'] = kind
@@ -32,3 +33,14 @@ def test_debug_on_dev_demo_or_training_data_starts(kind):
 
 def test_no_debug_on_live_starts():
     assert _start('False', 'live').returncode == 0
+
+
+@pytest.mark.parametrize('value', ['', '-1', 'one'])
+def test_without_trusted_proxy_hops_the_server_refuses_to_start(value):
+    """Review of fix/w8, change 5: no default that trusts a header nobody of ours set. An empty
+    value in the environment stands for a missing line (it outranks any .env on this machine)."""
+    result = _start('False', 'live', TRUSTED_PROXY_HOPS=value)
+    assert result.returncode != 0
+    assert 'TRUSTED_PROXY_HOPS' in result.stderr
+    if not value:
+        assert 'will not start' in result.stderr and 'TRUSTED_PROXY_HOPS=0' in result.stderr
