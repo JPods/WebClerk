@@ -24,9 +24,12 @@ from django.db import migrations
 #: The list every definition was seeded with (select_lists.SOURCE_NAMES until this migration).
 SEEDED = ('direct', 'referral', 'social_media', 'website', 'trade_show', 'cold_call',
           'email_campaign', 'repeat', 'partner', 'other')
-#: Values our own code writes (inquiry_view, jpods invoice_service, sync_agent_logins): code that
-#: writes a value off the list is refused, so each is a campaign from the start.
-CODE_WRITES = ('web inquiry', 'jpods', 'instance agent')
+#: Values our own code writes (inquiry_view, sync_agent_logins): code that writes a value off the
+#: list is refused, so each is a campaign from the start.
+#: 'jpods' was here until 2026-12-25, for the JPods app's invoices; that app left WebClerk (Q643),
+#: so a new install no longer gets a jpods campaign. A database that already ran this migration
+#: keeps its row, and one that stores the value on a record still gets it (_values_in_use).
+CODE_WRITES = ('web inquiry', 'instance agent')
 FIELD = 'source_name'
 NOT_ATTRIBUTION = ('itemxref',)
 DEFINITION = Path(__file__).with_name('0081_campaign_definition.json')
