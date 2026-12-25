@@ -310,6 +310,8 @@ def test_a_forgotten_password_when_the_two_disagree(settings):
 
 def test_an_invitation_on_demo_data(demo_data):
     guest = Contact.objects.create(email='guest@customer.test', role='customer')
+    from apps.sync.models import Connection
+    Connection.objects.create(type='api', status='active', name='Outbound mail', config={'channel': 'smtp'})
     invite = lambda who: _client(who).post(f'/wcapi/contact/{guest.pk}/invite/', {}, format='json')  # noqa: E731
     held = invite(_person())
     assert held.status_code == 200 and held.json()['data']['result']['why'] == 'no_demo_address'

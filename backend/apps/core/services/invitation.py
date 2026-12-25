@@ -16,6 +16,18 @@ Nothing here gives access. The role is set by whoever invites (serial~assign set
 the invitation only lets the person at that mailbox choose a password for the contact that
 already exists. A contact that has a password is never invited; they ask for a reset themselves.
 
+One of our own people gets their first login the same way (Bill, 2026-12-25, Q649: "the admin
+enters name, email and role; the person sets a password from the link"): an admin makes the
+contact through the door, then runs contact~invite on it. Only an admin invites an employee, a
+rep or another admin; a superuser and an agent login are never made by invitation.
+contact~invite makes every earlier unused link of that contact dead, so the newest is the only
+one; contact~uninvite withdraws it. Neither needs a field: the token is made from the password
+hash, and a contact with no password is given a new unusable one, which is a new hash.
+
+With no smtp Connection nothing is emailed and nobody is told it was. An admin is answered with
+the link itself, to hand over (as manage.py add_administrator prints one on a new install);
+anyone else is refused and told to ask an admin. The record's process comment says who and when.
+
 A stranger who signs up (sign_up) gets the same link and nothing else: no password is taken and
 nobody is signed in until the link is used, so a login belongs to whoever reads that mailbox
 (Bill, 2026-12-25, Q564 and Q625: "to complete it they must sign in with email verification").
@@ -25,6 +37,8 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
+from apps.core.services.access import STAFF_ROLES
+
 logger = logging.getLogger(__name__)
 
 PATH = '/accept'
@@ -33,6 +47,9 @@ PATH = '/accept'
 #: invitations one person may cause per UTC day.
 PER_CONTACT_PER_DAY = 3
 PER_SENDER_PER_DAY = 20
+#: Our own people, who get a first login by an admin's invitation (Q649): the staff roles a
+#: person holds. Not superuser (made by whoever runs the server) and not agent (a program's login).
+OWN_PEOPLE_ROLES = tuple(r for r in STAFF_ROLES if r not in ('superuser', 'agent'))
 
 
 def within_limits(contact, sender_id=None, kind: str = 'invite') -> bool:
@@ -98,37 +115,128 @@ def invite(contact, *, reason: str = '', then: str = 'see your units and any cla
     return {'sent': True, 'why': ''}
 
 
-def invite_command(ctx) -> dict:
-    """contact~invite: an employee sends a customer's or vendor's person the link to choose a
-    password (Bill, 2026-12-01: "the assignee receives a confirming email to create the account";
-    until 2026-12-04 only placing a unit sent one, so a customer's own person had no way in).
+def has_mail_connection() -> bool:
+    """One active Connection with channel smtp is this database's own: a link can be emailed."""
+    from apps.sync.services.connections import ConnectionUnavailable, active_connection
+    try:
+        active_connection('smtp')
+    except ConnectionUnavailable:
+        return False
+    return True
 
-    Only for a contact whose role is a portal role and who has no password yet. One of our own
-    people is not invited this way. {} -> {sent, why}."""
+
+def _days() -> int:
+    from django.conf import settings
+    return max(1, int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 259200)) // 86400)
+
+
+def _may_invite(ctx) -> None:
+    """Refuse unless this actor may give this contact a way to choose a password.
+
+    A customer's or vendor's person: any employee who may change contacts (the command gate).
+    One of our own people (an employee role, admin, rep): an admin only, by their own role, never
+    an act-as. A superuser and an agent login: nobody, here."""
     from apps.core.services import access
     from apps.core.services.door import Refused
     contact = ctx.obj
-    if contact.role not in access.PORTAL_ROLES:
-        raise Refused(409, 'not_a_portal_role',
-                      'An invitation is for a customer\'s or vendor\'s person. Give this contact one of '
-                      f'these roles first: {", ".join(access.PORTAL_ROLES)}.',
-                      {'role': contact.role, 'roles': list(access.PORTAL_ROLES)})
+    if contact.is_superuser or contact.role == 'superuser':
+        raise Refused(409, 'superuser_not_invited', 'A superuser is not made or given a password by '
+                      'invitation. Whoever runs the server does that.')
+    if contact.role in access.PORTAL_ROLES:
+        return
+    if contact.role not in OWN_PEOPLE_ROLES:
+        raise Refused(409, 'no_login_role',
+                      'This contact has no role that signs in. Give it a role first: one of our own '
+                      f'people is {", ".join(OWN_PEOPLE_ROLES)}; a customer\'s or vendor\'s person is '
+                      f'{", ".join(access.PORTAL_ROLES)}.',
+                      {'role': contact.role, 'roles': list(OWN_PEOPLE_ROLES + access.PORTAL_ROLES)})
+    if not access.is_admin(ctx.actor):
+        raise Refused(403, 'admin_only', f'Only an admin invites one of our own people ({contact.role}). '
+                      'Ask an admin to run Invite on this contact.', {'role': contact.role})
+
+
+def _kill_links(contact) -> None:
+    """Every link made so far for a contact with no password stops working: a new unusable
+    password is a new hash, and the token is made from the hash."""
+    contact.set_unusable_password()
+    contact.save(update_fields=['password'])
+
+
+def invite_command(ctx) -> dict:
+    """contact~invite: the contact is sent the link to choose a password (Bill, 2026-12-01: "the
+    assignee receives a confirming email to create the account"; 2026-12-25, Q649, for our own
+    people). Who may: _may_invite. Only for a contact with no password yet. Run again when the
+    link has expired: the earlier link stops working and a new one goes out.
+
+    {} -> {sent, why}; and for an admin when there is no smtp Connection, {link, link_note}."""
+    from apps.core.services import access
+    from apps.core.services.door import Refused
+    contact = ctx.obj
+    _may_invite(ctx)
     if has_login(contact):
         raise Refused(409, 'has_login', 'This contact already has a password. They can use '
                       '"Forgot password?" on the sign-in page.', {'command': 'reset'})
+    if not contact.is_active:
+        raise Refused(409, 'inactive', 'This contact is not active, so it cannot sign in. Make it '
+                      'active first.')
     if not contact.email:
         raise Refused(409, 'no_email', 'This contact has no email address to send the link to.')
+    mail = has_mail_connection()
+    if not mail and not access.is_admin(ctx.actor):
+        raise Refused(503, 'no_mail_connection',
+                      'This installation cannot send email yet (no active Connection with channel '
+                      'smtp), so no invitation was sent. Ask an admin: an admin who runs Invite is '
+                      'given the link to hand over.')
     sender = getattr(getattr(ctx.actor, 'user', None), 'pk', None)
     if not within_limits(contact, sender_id=sender):
         raise Refused(429, 'invite_limit', f'{PER_CONTACT_PER_DAY} links a day go to one contact, and '
                       f'{PER_SENDER_PER_DAY} a day are sent by one person. Try again tomorrow.')
+    _kill_links(contact)
+    answer = {'contact_id': contact.pk, 'email': contact.email}
+    if not mail:
+        name = ' '.join(n for n in (contact.name_first, contact.name_last) if n) or contact.email
+        note = (f'NOT EMAILED: this installation has no mail Connection (smtp). This is the one-time '
+                f'link for {name} ({contact.role}). Hand it to them yourself, and to nobody else: '
+                f'whoever opens it chooses the password for this login. It works once, for {_days()} '
+                f'days. Run Invite again for a new one, or Withdraw invitation to stop it.')
+        logger.warning('[INVITE] no smtp Connection: link for contact %s (%s) handed to admin %s',
+                       contact.pk, contact.role, sender)
+        return {**answer, 'sent': False, 'why': 'no_mail_connection', 'link': link_for(contact),
+                'link_note': note,
+                'messages': ['Not emailed: there is no mail Connection. The link was shown to you to hand over'],
+                'process_note': 'contact~invite: not emailed (no smtp Connection); the one-time link '
+                                'was given to this admin to hand over'}
     out = invite(contact, then='your account')
-    return {'contact_id': contact.pk, 'email': contact.email, **out}
+    if out['why'] == 'send_failed':
+        raise Refused(502, 'send_failed', 'The mail server did not take the invitation, so nothing '
+                      'was sent. Check the mail Connection (smtp), then run Invite again.')
+    return {**answer, **out,
+            'messages': [f'The link was emailed to {contact.email}' if out['sent'] else f'Not sent ({out["why"]})'],
+            'process_note': (f'contact~invite: link emailed to {contact.email}' if out['sent']
+                             else f'contact~invite: not sent ({out["why"]})')}
+
+
+def uninvite_command(ctx) -> dict:
+    """contact~uninvite: an invitation not yet used is withdrawn; its link stops working. The same
+    people may as may invite this contact. {} -> {withdrawn}."""
+    from apps.core.services.door import Refused
+    contact = ctx.obj
+    _may_invite(ctx)
+    if has_login(contact):
+        raise Refused(409, 'has_login', 'There is no unused invitation to withdraw: this contact has '
+                      'already chosen a password.')
+    _kill_links(contact)
+    logger.info('[INVITE] withdrawn for contact %s by %s', contact.pk,
+                getattr(getattr(ctx.actor, 'user', None), 'pk', None))
+    return {'contact_id': contact.pk, 'withdrawn': True,
+            'messages': ['No link sent to this contact works now'],
+            'process_note': 'contact~uninvite: any unused invitation link no longer works'}
 
 
 def register() -> None:
     from apps.core.services.verbs import register_command
     register_command('contact', 'invite', invite_command)
+    register_command('contact', 'uninvite', uninvite_command)
 
 
 def request_reset(email: str) -> bool:
@@ -179,7 +287,6 @@ class MailNotSetUp(Exception):
 def require_mail() -> None:
     """Raise MailNotSetUp unless a sign-up link can leave this installation: live data, and one
     active smtp Connection. Asked before anything is made, so a sign-up never half happens."""
-    from apps.sync.services.connections import ConnectionUnavailable, active_connection
     from common import outbound_mail
     now = outbound_mail.mode()
     if now != outbound_mail.REAL:
@@ -187,9 +294,7 @@ def require_mail() -> None:
             'This is not live data, so no sign-up email is sent from it and no account was made. '
             'Ask whoever runs this server for a login.') if now == outbound_mail.DEMO else (
             'This server is not sending email now, so no account was made. Ask whoever runs it.'))
-    try:
-        active_connection('smtp')
-    except ConnectionUnavailable:
+    if not has_mail_connection():
         raise MailNotSetUp('no_mail_connection', (
             'This installation cannot send email yet, so it cannot confirm your address and no '
             'account was made. Whoever runs it sets up the outbound mail Connection (smtp) first; '

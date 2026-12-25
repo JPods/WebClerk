@@ -141,6 +141,8 @@ def test_turned_off_the_save_stands_and_the_person_is_told_and_can_send_once(tur
 
 def test_it_never_stops_mail_a_person_asked_for(turned_off, ann):
     guest = Contact.objects.create(email='guest@customer.test', role='customer')
+    from apps.sync.models import Connection
+    Connection.objects.create(type='api', status='active', name='Outbound mail', config={'channel': 'smtp'})
     assert _do(ann, 'invite', of=guest).json()['data']['result']['sent'] is True
     APIClient().post('/wcapi/reset/', {'email': ann.email}, format='json')
     assert [m.to for m in mail.outbox] == [['guest@customer.test'], [ann.email]]
