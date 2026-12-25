@@ -297,7 +297,10 @@ def add_time_to_order(ctx) -> Dict[str, Any]:
         raise Refused(400, 'time_entries_needed', 'Choose the hours to put on this order.', {})
     if ctx.obj.dt_journaled:
         raise Refused(409, 'order_journalized', 'This order is journalized and takes no more hours.', {})
-    entries = list(_for_order(ctx.obj).filter(pk__in=ids).select_related('item', 'order_line')
+    from apps.core.services.verbs import changeable
+    entries = list(_for_order(ctx.obj).filter(pk__in=ids)
+                   .filter(pk__in=changeable(ctx.actor, 'time_entry').values('pk'))
+                   .select_related('item', 'order_line')
                    .select_for_update(of=('self',)).order_by('dt_begin', 'id'))
     if len(entries) != len(ids):
         raise Refused(409, 'time_elsewhere', 'Some of those hours are not approved, are already applied, or are '
@@ -326,7 +329,6 @@ def add_time(ctx) -> Dict[str, Any]:
     from apps.core.services.save import save_record
     from apps.products.models import Item
     from apps.products.services.price_resolver import flag_below_margin, resolve_price
-    from apps.transactions.models import TimeEntry
     invoice, data = ctx.obj, ctx.data or {}
     if invoice.dt_journaled:
         raise Refused(409, 'invoice_journalized', 'This invoice is journalized and takes no more lines. '
@@ -338,8 +340,9 @@ def add_time(ctx) -> Dict[str, Any]:
         raise Refused(400, 'time_entries_needed', 'Name the hours by their ids: entries, and item.', {})
     if not ids:
         raise Refused(400, 'time_entries_needed', 'Choose the hours to put on this invoice.', {})
-    entries = list(TimeEntry.objects.select_for_update(of=('self',)).select_related('order_line__item_fk')
-                   .filter(pk__in=ids).order_by('dt_begin', 'id'))
+    from apps.core.services.verbs import changeable
+    entries = list(changeable(ctx.actor, 'time_entry').select_for_update(of=('self',))
+                   .select_related('order_line__item_fk').filter(pk__in=ids).order_by('dt_begin', 'id'))
     if len(entries) != len(ids):
         raise Refused(404, 'time_entry_not_found', 'Some of those hours are no longer there. Read the list again.',
                       {'entries': [{'id': i} for i in sorted(set(ids) - {e.pk for e in entries})]})
@@ -420,11 +423,8 @@ def apply_time(ctx) -> Dict[str, Any]:
     left as it was: approving is an admin's, and separate. The line's quantity is not changed: the
     person sets what the customer is charged, and the week shows the difference."""
     from apps.core.services.door import Refused
-    from apps.core.services.role_filter import get_user_filter_config
-    from apps.transactions.models import TimeEntry
+    from apps.core.services.verbs import changeable
     invoice, data = ctx.obj, ctx.data or {}
-    if ctx.actor.is_guarded and not (get_user_filter_config(ctx.actor, 'time_entry') or {}).get('edit'):
-        raise Refused(403, 'apply_needs_time_edit', 'Hours are applied by someone whose role may edit time entries.', {})
     try:
         ids = sorted({int(i) for i in data.get('entries') or []})
         line_id = int(data.get('line') or 0)
@@ -433,7 +433,7 @@ def apply_time(ctx) -> Dict[str, Any]:
     line = invoice.lines.filter(pk=line_id).first()
     if not ids or line is None:
         raise Refused(400, 'apply_needs', 'Name the hours (entries) and a line of this invoice (line).', {'line': line_id})
-    entries = list(TimeEntry.objects.select_for_update(of=('self',)).filter(pk__in=ids))
+    entries = list(changeable(ctx.actor, 'time_entry').select_for_update(of=('self',)).filter(pk__in=ids))
     if len(entries) != len(ids):
         raise Refused(404, 'time_entry_not_found', 'Some of those hours are no longer there.', {})
     billed = [e.pk for e in entries if e.invoice_line_id]
@@ -588,13 +588,26 @@ def hours_lines(order_id: int) -> set:
 
 
 def register_time_billing() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
+    # One hour as _listed gives it: a time entry. The names beside its ids are of what the ids
+    # name, so each leaves with the id's leaf. An employee's hours, rate and notes went to a rep,
+    # who reads no time entry (review change 6).
+    shows = {'person': 'contact_id', 'project': 'project_id', 'action': 'action_id', 'item': 'item_id',
+             'order': 'order_line_id', 'order_id': 'order_line_id', 'invoice': 'invoice_id',
+             'is_applied': 'dt_applied', 'destination': 'customer_id'}
+    waiting = Holds('time_entry', by='id', needed=True, shows=shows)
+    # Hours aimed at the customer's other documents: only those documents the caller may open.
+    elsewhere = Holds('time_entry', by='id', shows=shows, names={'order_id': 'order', 'invoice_id': 'invoice'})
     register_command('order', 'time_line', time_line, admit=_may_edit_time)
-    register_command('order', 'time_waiting', time_waiting)
-    register_command('order', 'add_time', add_time_to_order)
-    register_command('invoice', 'time_waiting', time_waiting)
-    register_command('invoice', 'add_time', add_time)
-    register_command('invoice', 'apply_time', apply_time)
+    register_command('order', 'time_waiting', time_waiting, holds={'entries': waiting, 'elsewhere': elsewhere})
+    # Add Time bills hours the caller chose: theirs to change by a save, or not theirs to apply.
+    register_command('order', 'add_time', add_time_to_order, says=('entries', 'hours', 'lines', 'messages'),
+                     writes=('time_entry',))
+    register_command('invoice', 'time_waiting', time_waiting, holds={'entries': waiting, 'elsewhere': elsewhere})
+    register_command('invoice', 'add_time', add_time, says=('entries', 'hours', 'lines', 'messages'),
+                     writes=('time_entry',))
+    register_command('invoice', 'apply_time', apply_time, says=('line', 'entries', 'hours'),
+                     writes=('time_entry',))
 
 
 def release(invoice_line_id: int) -> int:
