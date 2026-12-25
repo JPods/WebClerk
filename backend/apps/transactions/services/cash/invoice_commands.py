@@ -66,7 +66,11 @@ def _rule_oldest(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
     remaining = _balance(invoice)
     sign = -1 if remaining < 0 else 1           # a credit memo takes cash paid out
     applied = []
-    ids = list(Cash.objects.filter(customer_id=invoice.customer_id, **{f"available__{'lt' if sign < 0 else 'gt'}": 0})
+    # The customer's payments this caller could change by a save, and no other (review change 2:
+    # the rule picked every payment of the customer, whoever asked).
+    from apps.core.services.verbs import changeable
+    ids = list(changeable(ctx.actor, 'cash')
+               .filter(customer_id=invoice.customer_id, **{f"available__{'lt' if sign < 0 else 'gt'}": 0})
                .values_list('pk', flat=True))
     # Locked in pk order (one order for every caller), then used oldest first.
     funds = list(Cash.objects.select_for_update().filter(pk__in=ids).order_by('pk'))
@@ -117,17 +121,12 @@ def _rule_cash(ctx, doc, acted_by) -> List[Dict[str, Any]]:
 
 
 def _may_use_cash(actor, cash_id: int) -> None:
-    """Naming a payment moves a Cash record: the actor must see it and may edit Cash (the
-    invoice edit that run_command checked is not enough — Fable). A guarded actor naming a
-    payment it cannot see gets 404, never another party's details."""
-    if not getattr(actor, 'is_guarded', False):
-        return
-    from apps.core.services.record_serialize import visible_queryset
-    from apps.core.services.role_filter import get_user_filter_config
-    if not visible_queryset('cash', actor=actor)[1].filter(pk=cash_id).exists():
+    """Naming a payment moves a Cash record: it must be one the actor could change by a save.
+    That the role edits Cash at all is the door's check (the registration's ``writes``); a
+    payment outside the actor's rows answers 404, never another party's details."""
+    from apps.core.services.verbs import changeable
+    if not changeable(actor, 'cash').filter(pk=cash_id).exists():
         raise Refused(404, 'not_found', 'Payment not found', {'cash_id': cash_id})
-    if not (get_user_filter_config(actor, 'cash') or {}).get('edit'):
-        raise Refused(403, 'edit_not_permitted', 'Your role may not apply payments.', 'cash')
 
 
 _RULE_FNS = {'oldest': _rule_oldest, 'cash': _rule_cash}
@@ -278,8 +277,12 @@ def add_cash(ctx) -> Dict[str, Any]:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
-    register_command('invoice', 'apply_balance', apply_balance)
-    register_command('receipt', 'apply_balance', apply_balance)
+    from apps.core.services.verbs import Holds, register_command
+    money = {key: f'totals.{key}' for key in ('received', 'paid', 'balance', 'cash_state')}
+    # One application: of a payment the caller may read, or it is left out of the answer.
+    application = Holds('cash', by='cash_id', shows={'amount': 'amount'}, says=('state', 'reason'))
+    for model_key in ('invoice', 'receipt'):
+        register_command(model_key, 'apply_balance', apply_balance, says=('rule',), shows=money,
+                         holds={'applied': application}, writes=('cash',))
     for model_key in ADD_CASH_SIDES:
         register_command(model_key, 'add_cash', add_cash)
