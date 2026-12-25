@@ -4,6 +4,10 @@ Export all model data to JSON files — one file per model.
 Daily rolling backup managed by Alice. Disk space is cheap;
 losing data is not. 7-day rolling window, one directory per day.
 
+Only this server's own account can open what is written: folders 700, files 600. The JSON files
+leave out password hashes and the credentials Connections hold (D3-05); the pg_dump beside them
+is the whole database, for a restore.
+
 Usage:
     python manage.py export_data              # today's export
     python manage.py export_data --prune      # export + prune old
@@ -15,12 +19,26 @@ import shutil
 from datetime import datetime, timezone, timedelta
 
 from django.conf import settings as django_settings
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.management.base import BaseCommand
 from django.apps import apps
 from django.core import serializers
 from django.db import connection
 
 EXPORT_KEEP_DAYS = 7
+
+
+def withheld(model) -> set:
+    """The columns of a model that are secrets, never written in a readable file: a login's password
+    hash, and every field field_leaves.NEVER_EXPOSED names. A proxy shares its model's."""
+    from apps.core.services.field_leaves import NEVER_EXPOSED, resolve_model
+    concrete = model._meta.concrete_model
+    out = {'password'} if issubclass(concrete, AbstractBaseUser) else set()
+    for name in NEVER_EXPOSED:
+        key, field = name.rsplit('.', 1)
+        if resolve_model(key)._meta.concrete_model is concrete:
+            out.add(field)
+    return out
 
 
 class Command(BaseCommand):
@@ -31,12 +49,22 @@ class Command(BaseCommand):
         parser.add_argument('--prune', action='store_true', help='Prune exports older than 7 days')
 
     def handle(self, *args, **options):
+        before = os.umask(0o077)          # every folder, file and the dump: this account only
+        try:
+            self._export(options)
+        finally:
+            os.umask(before)
+
+    def _export(self, options):
         data_dir = getattr(django_settings, 'DATA_DIR', None)
         base = str(data_dir) if data_dir else os.path.join(os.getcwd(), 'data')
         exports_root = os.path.join(base, 'exports')
 
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         target_dir = options.get('dir') or os.path.join(exports_root, today)
+        if not options.get('dir'):
+            os.makedirs(exports_root, exist_ok=True)
+            os.chmod(exports_root, 0o700)     # one made before this rule is closed too
         os.makedirs(target_dir, exist_ok=True)
 
         models = apps.get_models()
@@ -48,7 +76,10 @@ class Command(BaseCommand):
             filepath = os.path.join(target_dir, f"{model_name}.json")
 
             try:
-                data = serializers.serialize('json', model.objects.all(), indent=2)
+                secret = withheld(model)
+                fields = ([f.name for f in (*model._meta.concrete_fields, *model._meta.many_to_many)
+                           if f.name not in secret] if secret else None)
+                data = serializers.serialize('json', model.objects.all(), indent=2, fields=fields)
                 with open(filepath, 'w', encoding='utf-8') as f:
                     f.write(data)
                 exported += 1
