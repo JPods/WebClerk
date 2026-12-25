@@ -26,7 +26,7 @@ logger = logging.getLogger("secret_guard")
 
 SCANNED_METHODS = {"POST", "PUT", "PATCH"}
 EXEMPT_PATH_PARTS = ("/token", "login", "password", "/logout")
-CREDENTIAL_DOOR = re.compile(r"^/wcapi/connection/\d+/athena_token/$")
+CREDENTIAL_DOOR = re.compile(r"/wcapi/connection/[0-9]+/athena_token/")      # fullmatch
 PASSWORD_FORM_KEYS = {
     "password", "password1", "password2", "new_password", "new_password1", "new_password2",
     "old_password", "current_password", "confirm_password", "password_confirm",
@@ -47,7 +47,7 @@ class SecretGuardMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if (request.method in SCANNED_METHODS and not CREDENTIAL_DOOR.match(request.path)
+        if (request.method in SCANNED_METHODS and not CREDENTIAL_DOOR.fullmatch(request.path)
                 and not any(p in request.path.lower() for p in EXEMPT_PATH_PARTS)):
             blocked = self._check(request)
             if blocked is not None:
