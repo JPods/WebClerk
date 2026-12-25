@@ -37,6 +37,7 @@ class AliceObservation(BaseModel):
         ('escalation', 'Escalation to Claude'),
         ('pii-correction', 'PII Correction'),
         ('bill-question', 'Question for Bill'),
+        ('correction', 'Proposed Correction'),   # services/data_cleanup.py: confirmed or refused by a person
     ]
     SOURCE_CHOICES = [
         ('alice', 'Alice (local)'),

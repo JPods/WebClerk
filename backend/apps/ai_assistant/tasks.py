@@ -130,11 +130,11 @@ def schema_drift_task(use_llm: bool = False) -> dict:
 
 @shared_task
 def data_cleanup_task() -> dict:
-    """The nightly cleanup changes no record by itself (Bill, 2026-12-25, Q630 and Q640; L7b-001).
-    The writer that rewrote Address and Phone rows is removed; until the job proposes its changes
-    for a person to confirm, it does nothing and says so."""
-    logger.info("Data cleanup: nothing written (Q640: a person confirms each change)")
-    return {"skipped": "writes_nothing"}
+    """Nightly: propose corrections to phone and address records. It changes no record (Bill, 2026-12-25,
+    Q630 and Q640; L7b-001): each proposal waits in the cleanup console for a person to confirm or refuse
+    (services/data_cleanup.py). Switched by the Setting alice-data-cleanup; one Log row a run."""
+    from apps.ai_assistant.services.data_cleanup import propose_all
+    return propose_all()
 
 
 # ─── 5B: JSON Envelope Optimization ───────────────────────────────────

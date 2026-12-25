@@ -199,7 +199,7 @@ class Command(BaseCommand):
         return result
 
     def _run_cleanup(self):
-        """The one job the nightly beat entry runs: it writes no Address or Phone field (Q640)."""
+        """The job the nightly beat entry runs: it proposes corrections and writes no Address or Phone field (Q640)."""
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5C: Data Cleanup"))
 
         from apps.ai_assistant.tasks import data_cleanup_task

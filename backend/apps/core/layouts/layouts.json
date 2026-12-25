@@ -1756,6 +1756,60 @@
       "visible": true
      }
     ]
+   },
+   "cleanup": {
+    "form": "default",
+    "detail": "default",
+    "columns": [
+     {
+      "field": "config.cleanup.record",
+      "label": "record",
+      "width": 110,
+      "visible": true
+     },
+     {
+      "field": "target_model",
+      "label": "target_model",
+      "width": 100,
+      "visible": true
+     },
+     {
+      "field": "config.cleanup.field",
+      "label": "field",
+      "width": 100,
+      "visible": true
+     },
+     {
+      "field": "config.cleanup.was",
+      "label": "was",
+      "width": 180,
+      "visible": true
+     },
+     {
+      "field": "config.cleanup.proposed",
+      "label": "proposed",
+      "width": 180,
+      "visible": true
+     },
+     {
+      "field": "config.cleanup.method",
+      "label": "method",
+      "width": 150,
+      "visible": true
+     },
+     {
+      "field": "status",
+      "label": "status",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "field": "dt_created",
+      "label": "dt_created",
+      "width": 90,
+      "visible": true
+     }
+    ]
    }
   },
   "tabs": [
