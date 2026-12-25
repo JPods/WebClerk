@@ -14,16 +14,19 @@ from common.signing_key import new_key
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
-INSTALLERS = ['install.sh', 'backend/install-webclerk.sh', 'backend/tools/webclerk-entrypoint.sh']
 
 
-def _code(script):
-    """The script without its comment lines."""
-    return '\n'.join(x for x in (REPO / script).read_text().splitlines() if not x.lstrip().startswith('#'))
+def _code():
+    """install.sh without its comment lines."""
+    return '\n'.join(x for x in (REPO / 'install.sh').read_text().splitlines() if not x.lstrip().startswith('#'))
+
+
+def _function(name):
+    return re.search(rf'^{name}\(\) \{{\n.*?^\}}', (REPO / 'install.sh').read_text(), re.S | re.M).group(0)
 
 
 def _write_env(folder, kind, portal):
-    writer = re.search(r'^write_env\(\) \{\n.*?^\}', (REPO / 'install.sh').read_text(), re.S | re.M).group(0)
+    writer = _function('write_env')
     return subprocess.run(['bash', '-c', f'set -euo pipefail\n{writer}\nwrite_env "$1" "$2"', 'bash', kind, portal],
                           cwd=folder, capture_output=True, text=True, timeout=60)
 
@@ -66,24 +69,58 @@ def test_the_template_starts_too():
     assert _starts(values).returncode == 0
 
 
-@pytest.mark.parametrize('script', INSTALLERS)
-def test_no_step_hides_its_failure(script):
-    text = _code(script)
-    assert re.search(r'^set -\S*e', text, re.M)
+@pytest.mark.parametrize('kind', ['live', 'demo'])
+def test_the_screens_are_told_the_kind_that_was_answered(tmp_path, kind):
+    """frontend/.env is tracked and says live, so a demo install showed itself as live."""
+    subprocess.run(['bash', '-c', f'set -euo pipefail\n{_function("write_frontend_kind")}\nwrite_frontend_kind "$1"',
+                    'bash', kind], cwd=tmp_path, check=True, timeout=60)
+    assert f"VITE_DATA_SET_KIND='{kind}'\n" in (tmp_path / '.env.local').read_text()
+    text = _code()
+    assert 's/^DATA_SET_KIND=//p' in text and 'write_frontend_kind "$KIND"' in text
+    assert "VITE_DATA_SET_KIND='live'" not in text
+
+
+def test_there_is_one_installer():
+    """The second looked for a repository that no longer exists and said installed with no screens built."""
+    others = [p.name for folder in (REPO, BACKEND, BACKEND / 'tools') for p in folder.glob('*.sh')
+              if re.search(r'install-webclerk|entrypoint', p.name)]
+    assert others == []
+
+
+def test_no_step_hides_its_failure():
+    text = _code()
+    assert re.search(r'^set -Eeuo pipefail', text, re.M), 'a failure on the left of a pipe stops it too'
     for line in text.splitlines():
-        if 'manage.py' in line or 'npm ' in line or 'pip"? install' in line:
-            assert '| tail' not in line and '|| true' not in line and '2>/dev/null' not in line, line
-    subprocess.run(['bash', '-n', str(REPO / script)], check=True, timeout=60)
+        if re.search(r'manage\.py|npm |pip install|psql -d|createdb', line):
+            assert not re.search(r'\| tail|\|\| true|2>/dev/null', line), line
+    subprocess.run(['bash', '-n', str(REPO / 'install.sh')], check=True, timeout=60)
 
 
-@pytest.mark.parametrize('script,done', [('install.sh', 'installed successfully'),
-                                         ('backend/install-webclerk.sh', 'WebClerk3 installed!')])
-def test_success_is_said_only_after_the_check(script, done):
-    text = _code(script)
-    assert 'pipefail' in text, 'a failure on the left of a pipe stops it too'
-    assert text.index('manage.py check') < text.index(done)
+def test_success_is_said_only_after_the_screens_are_built_and_the_check_passes():
+    text = _code()
+    done = text.index('installed successfully')
+    assert text.index('npm run build') < text.index('manage.py check') < done
 
 
-@pytest.mark.parametrize('script', INSTALLERS)
-def test_no_installer_opens_the_development_server_to_the_network(script):
-    assert '0.0.0.0' not in _code(script)
+def test_it_opens_no_server_to_the_network():
+    assert '0.0.0.0' not in _code()
+
+
+@pytest.mark.django_db
+def test_the_commands_that_fill_a_new_database_do():
+    """The two the installer runs, on a database emptied of what the test set-up puts in it."""
+    from django.core.management import call_command
+
+    from apps.accounts.models import Term
+    from apps.core.models import Setting
+    from apps.core.services import access
+    from apps.core.services.definition_scan import scan
+    commands = re.findall(r'manage\.py (seed_\w+|unpack_\w+)', _code())
+    assert commands == ['seed_freshstart', 'unpack_init_bundle']
+    Term.objects.all().delete()
+    Setting.objects.all()._raw_delete('default')
+    access.clear_cache()
+    for command in commands:
+        call_command(command, verbosity=0)
+    assert Setting.objects.filter(purpose='wc:company_profile').exists()
+    assert scan() == {'refused': [], 'no_list': [], 'no_model': [], 'stale': [], 'inline': []}

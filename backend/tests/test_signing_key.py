@@ -92,9 +92,6 @@ def test_a_weak_key_someone_chose_is_not_replaced_silently(tmp_path):
     assert env_file.read_text() == _line(chosen)
 
 
-@pytest.mark.parametrize('script', ['install.sh', 'backend/install-webclerk.sh', 'backend/tools/webclerk-entrypoint.sh'])
-def test_every_installer_makes_the_key_before_it_starts_django(script):
-    text = '\n'.join(line for line in (REPO / script).read_text().splitlines() if not line.lstrip().startswith('#'))
-    made = text.index('common/signing_key.py')
-    first = min(i for i in (text.find('manage.py'), text.find('django.setup')) if i >= 0)
-    assert made < first
+def test_the_installer_makes_the_key_before_it_starts_django():
+    text = '\n'.join(x for x in (REPO / 'install.sh').read_text().splitlines() if not x.lstrip().startswith('#'))
+    assert text.index('common/signing_key.py') < text.index('manage.py')

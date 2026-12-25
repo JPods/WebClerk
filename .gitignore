@@ -36,6 +36,9 @@ frontend/dist/
 .pytest_cache/
 **/.claude/settings.local.json
 
+# install.sh: a new database not yet filled
+backend/.install-unfinished
+
 # ── macOS / iCloud ─────────────────────────────────────────────────────
 .DS_Store
 * 2.*
