@@ -37,7 +37,7 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
         for role in acc.get('roles') or {}:
             if role in INSIDE:
                 continue
-            may_not = {'cost', 'margin'} if role in ('rep', 'agent') else {'cost', 'margin', 'commission'}
+            may_not = {'cost', 'margin'} if role in ('rep', 'agent') else {'cost', 'margin', 'commission', 'process'}
             if key in access.VENDOR_PRICE_MODELS:
                 may_not = may_not - {'cost'}           # the vendor's own price to us
             for kind in ('view', 'edit'):
@@ -54,6 +54,37 @@ def test_the_rule_knows_a_figure_by_its_name_wherever_it_sits():
     assert [kind(p) for p in ('commission.total', 'lines.commission.reps', 'is_commission',
                               'financial.rep.commissions.ytd')] == ['commission'] * 4
     assert [kind(p) for p in ('price.unit', 'totals.total', 'shipping.costs.customer', 'ida')] == [None] * 4
+    # Q562 also names the internal process comments; profit is margin by another name (int1 review 3)
+    assert [kind(p) for p in ('comments.process.mgs', 'lines.comments.process.user', 'comments.process',
+                              'comments', 'lines.comments')] == ['process'] * 5
+    assert [kind(p) for p in ('comments.public.mgs', 'comments.partner.user', 'process', 'config.process')] == [None] * 4
+    assert [kind(p) for p in ('profit', 'profit_velocity', 'stats.profit_ytd')] == ['margin'] * 3
+
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_no_shipped_role_outside_the_company_reads_the_staffs_process_comments_or_profit(name):
+    """A customer opened their own invoice and read the staff's internal notes: every command
+    writes a line there. A vendor viewed a project's profit (Q562; int1 review 3)."""
+    outside = lambda role: role not in INSIDE and role not in ('rep', 'agent')
+    reached = [f'{key}/{role}: {leaf}' for key, acc in _models(BUNDLES[name]) for role in acc.get('roles') or {}
+               for kind in ('view', 'edit') for leaf in _reached(acc, role, kind)
+               if (outside(role) and ('comments.process' in leaf or leaf.split('.')[-1] == 'comments'))
+               or (role not in INSIDE and 'profit' in leaf)]
+    assert not reached, reached[:20]
+
+
+def test_a_customer_keeps_the_public_comments_and_a_rep_keeps_the_process_ones():
+    acc = {'sets': {'customer_view': ['ida', 'comments.public.mgs', 'comments.process.mgs', 'lines.comments.process.mgs']},
+           'roles': {'customer': {'view': ['@customer_view'], 'edit': []},
+                     'vendor': {'view': ['ida', 'comments.process.user', 'profit'], 'edit': []},
+                     'rep': {'view': ['ida', 'comments.process.mgs', 'profit'], 'edit': []},
+                     'sales': {'view': ['ida', 'comments.process.mgs', 'profit'], 'edit': []}}}
+    narrowed, removed = access.without_company_figures('project', acc)
+    assert _reached(narrowed, 'customer') == ['ida', 'comments.public.mgs']
+    assert _reached(narrowed, 'vendor') == ['ida']
+    assert _reached(narrowed, 'rep') == ['ida', 'comments.process.mgs']          # not ruled for a rep: left
+    assert narrowed['roles']['sales'] == acc['roles']['sales']
+    assert removed['vendor'] == ['comments.process.user', 'profit'] and removed['rep'] == ['profit']
 
 
 def test_employees_are_left_as_shipped_and_a_rep_keeps_commission():

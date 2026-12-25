@@ -516,31 +516,39 @@ def default_access(key: str) -> dict:
 #: whoever buys for us) reads. Margin and commission on them are still the company's.
 VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receipt_line',
                                  'requisition', 'requisition_line'})
-FIGURE_KINDS = ('cost', 'margin', 'commission')
+#: What stays inside the company: three kinds of figure, and the staff's internal process comments.
+FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
 DERIVED_SET = '_less_'
 
 
 def figure_kind(path: str) -> Optional[str]:
     """'cost', 'margin' or 'commission' when a leaf path names one of the company's own figures
     or lies under one (cost.unit, lines.totals.margin, stats.values.avg_margin_pct,
-    events.unit_cost, commission.reps); None otherwise. `costs` (shipping.costs.customer: what the
-    customer is charged for freight) is not our cost."""
-    for part in str(path).split('.'):
-        if 'margin' in part:
+    events.unit_cost, commission.reps); profit is margin by another name (project.profit,
+    profit_velocity). 'process' for the internal process comments at any depth
+    (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
+    which holds them. None otherwise. `costs` (shipping.costs.customer: what the customer is
+    charged for freight) is not our cost."""
+    parts = str(path).split('.')
+    for i, part in enumerate(parts):
+        if 'margin' in part or 'profit' in part:
             return 'margin'
         if 'commission' in part:
             return 'commission'
         if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
             return 'cost'
+        if part == 'comments' and parts[i + 1:i + 2] in ([], ['process']):
+            return 'process'
     return None
 
 
 def figures_held_from(role: str, key: str) -> frozenset:
-    """The kinds of company figure a role may not view on a model. Employees: none (as shipped).
-    A rep or an agent: cost and margin (Q571, Q628; a rep still reads commission). Anyone else is
-    outside the company (customer, buyer, vendor, manufacturer, assignee, a guest, a role this
-    code does not know): cost, margin and commission (Q562). On a buying document the cost is the
-    vendor's price, so it is held from no one."""
+    """The kinds (FIGURE_KINDS) a role may not view on a model. Employees: none (as shipped).
+    A rep or an agent: cost and margin (Q571, Q628; a rep still reads commission; whether they
+    keep the process comments is not ruled, so they do). Anyone else is outside the company
+    (customer, buyer, vendor, manufacturer, assignee, a guest, a role this code does not know):
+    cost, margin, commission and the internal process comments (Q562). On a buying document the
+    cost is the vendor's price, so it is held from no one."""
     if role in EMPLOYEE_ROLES:
         return frozenset()
     kinds = {'cost', 'margin'} if role in ('rep', 'agent') else set(FIGURE_KINDS)
