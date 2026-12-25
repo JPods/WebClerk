@@ -238,9 +238,11 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
     Anyone may sign up, as on any e-commerce site, and becomes a customer of their own, with a
     Customer org made for them, never one matched by name (Bill, 2026-10-30). The contact made
     here has no password, so it is no login until the link is used. Returns nothing, and the
-    caller answers the same whatever happened: an address that already has a login is sent
-    nothing (they use "Forgot password?"), one of our own people is not invited this way, and a
-    customer's or vendor's person who has no password yet is sent the link again.
+    caller answers the same whatever happened: an address that already has a login is sent the
+    link to choose a new password (request_reset), so "a link is on its way" is true for them;
+    a contact with no login whose role is not a portal role (one of our own people, or the
+    default 'user' an inquiry leaves) is sent nothing, since whoever gives the role invites; and
+    a customer's or vendor's person who has no password yet is sent the link again.
     Raises MailNotSetUp, before making anything, when no link can be sent."""
     from django.contrib.auth import get_user_model
     from django.db import transaction
@@ -263,7 +265,14 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
                                 'customer_id': org.obj_id},
                         model_key='contact', record_id=made.obj_id)
         contact = get_user_model().objects.get(pk=made.obj_id)
-    elif not contact.is_active or has_login(contact) or contact.role not in access.PORTAL_ROLES:
+    elif not contact.is_active:
+        return
+    elif has_login(contact):
+        # They have a login already, whatever their role: the link that is "on its way" is the one
+        # to choose a new password, as "Forgot password?" sends (its own limit a day applies).
+        request_reset(email)
+        return
+    elif contact.role not in access.PORTAL_ROLES:
         return
     invite(contact, reason='Someone asked to open an account for this address.', then='your account')
 

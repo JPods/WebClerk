@@ -87,7 +87,9 @@ def test_the_answer_is_the_same_for_an_address_already_known(mail_set_up):
         assert answer.status_code == 202 and answer.json()['message'] == SAME and answer.json()['data'] is None
     assert Contact.objects.count() == before
     assert not Contact.objects.filter(name_first='Changed').exists()    # a stranger rewrites nothing
-    assert [m.to for m in mail.outbox] == [['invited@example.com']]     # only who may choose a password
+    # who has a login gets the link to choose a new password, once for the two spellings' two
+    # askings; who may choose a first one gets the invitation; nobody else is sent anything
+    assert sorted(m.to[0] for m in mail.outbox) == ['has@example.com', 'has@example.com', 'invited@example.com']
 
 
 def test_no_mail_connection_says_so_and_makes_nothing():
@@ -194,3 +196,31 @@ def test_one_visitor_address_cannot_mail_strangers_all_day(mail_set_up):
     # the limit answers a known address just as it answers an unknown one
     Contact.objects.create(email='known-late@example.com', role='customer')
     assert _sign_up('known-late@example.com').json() == answers[-1].json()
+
+
+@pytest.mark.parametrize('role', ['user', 'customer', 'warehouse'])
+def test_who_has_a_login_and_signs_up_gets_the_link_they_were_told_of(mail_set_up, role):
+    """Review of fix/w8, owner question 3: a contact with role `user` was told a link was coming
+    and was sent none."""
+    person = Contact.objects.create(email='already@example.com', role=role)
+    old = secrets.token_urlsafe(16)
+    person.set_password(old)
+    person.save()
+    answer = _sign_up('Already@example.com')
+    assert answer.status_code == 202 and answer.json()['message'] == SAME
+    assert [m.to for m in mail.outbox] == [['already@example.com']]
+    assert 'new password' in mail.outbox[0].body
+    contact_id, token = _link()
+    assert contact_id == person.pk
+    person.refresh_from_db()
+    assert person.role == role and person.check_password(old)        # nothing changes until the link is used
+
+
+@pytest.mark.parametrize('role', ['user', 'warehouse'])
+def test_who_has_no_login_and_no_portal_role_gets_the_same_answer_and_nothing_else(mail_set_up, role):
+    person = Contact.objects.create(email='lead@example.com', role=role)
+    answer = _sign_up('lead@example.com', name_first='Changed')
+    assert answer.status_code == 202 and answer.json()['message'] == SAME
+    person.refresh_from_db()
+    assert not mail.outbox and person.role == role and person.name_first != 'Changed'
+    assert not invitation.has_login(person)
