@@ -204,3 +204,61 @@ def test_a_conversion_by_someone_not_shown_the_cost_carries_the_lines_own(people
                                item, customer_id=people['mine'].pk)
     run_command(Actor(user=people['agent'], kind='user', source='wcapi'), 'to_order', 'quote', doc.pk, {})
     assert Order.objects.get().lines.get().cost['unit'] == 30
+
+
+@pytest.mark.parametrize('role', ['admin', 'agent', 'rep', 'sales'])
+def test_a_clone_carries_the_source_lines_cost_whoever_makes_it(role, people, item, model_defaults):
+    """The cost on a source line is the server's copy, not a figure the caller typed: it stands, the
+    margin is the same for everyone, and nobody is told a cost they never sent was not saved. (An
+    agent's clone stored today's item cost, 45, where an admin's stored the line's 30.)"""
+    from apps.core.services.record_clone import clone
+    if role in ('rep', 'sales'):
+        _narrow(role, 'quote')
+    if role == 'rep':
+        _grant('quote', 'rep', {'view': ['@all'], 'edit': ['@all'], 'create': True, 'scope': {}})
+    source, line, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100, 'is_fixed': True},
+                                                              'cost': {'unit': 30}}, item,
+                                  customer_id=people['mine'].pk)
+    result = clone(Actor(user=people[role], kind='user', source='wcapi'), 'quote', source)
+    copy = type(source).objects.get(pk=result['clone_id'])
+    made = copy.lines.get()
+    assert made.cost['unit'] == 30
+    assert (float(made.totals['cost']), float(made.totals['margin'])) == (60.0, 140.0)
+    assert float(copy.totals['margin']) == 140.0
+    assert not any('Not saved: the cost' in str(m) for m in result['messages'])
+    assert not any(str(name).startswith('lines.cost') for name in result['not_saved'])
+
+
+@pytest.mark.parametrize('role', ['admin', 'agent', 'rep', 'sales'])
+def test_a_clone_carries_the_source_lines_cost_whoever_makes_it(role, people, item, model_defaults):
+    """The cost on a source line is the server's copy, not a figure the caller typed: it stands, the
+    margin is the same for everyone, and nobody is told a cost they never sent was not saved. (An
+    agent's clone stored today's item cost, 45, where an admin's stored the line's 30.)"""
+    from apps.core.services.record_clone import clone
+    if role in ('rep', 'sales'):
+        _narrow(role, 'quote')
+    source, line, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100, 'is_fixed': True},
+                                                              'cost': {'unit': 30}}, item,
+                                  customer_id=people['mine'].pk)
+    result = clone(Actor(user=people[role], kind='user', source='wcapi'), 'quote', source)
+    copy = type(source).objects.get(pk=result['clone_id'])
+    made = copy.lines.get()
+    assert made.cost['unit'] == 30
+    assert (float(made.totals['cost']), float(made.totals['margin'])) == (60.0, 140.0)
+    assert float(copy.totals['margin']) == 140.0
+    assert not any('Not saved: the cost' in str(m) for m in result['messages'])
+
+
+def test_a_cost_typed_on_a_clones_lines_later_is_still_the_callers(people, item, model_defaults):
+    """Only the clone's own save carries the server's cost: the agent's next save is judged as ever."""
+    from apps.core.services.record_clone import clone
+    from apps.core.services.save import save_record
+    source, _, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100, 'is_fixed': True},
+                                                           'cost': {'unit': 30}}, item, customer_id=people['mine'].pk)
+    agent = Actor(user=people['agent'], kind='user', source='wcapi')
+    copy = type(source).objects.get(pk=clone(agent, 'quote', source)['clone_id'])
+    line = copy.lines.get()
+    result = save_record(agent, {'id': copy.pk, 'lines': [{'id': line.pk, '_dirty': True, 'cost': {'unit': 1}}]},
+                         model_key='quote')
+    line.refresh_from_db()
+    assert line.cost['unit'] == 30 and any('Not saved: the cost' in str(m) for m in result.messages)

@@ -391,7 +391,9 @@ def add_time(ctx) -> Dict[str, Any]:
             line.update(price={'unit': float(quote.price)}, cost={'unit': float(quote.unit_cost or 0)})
         lines.append(line)
     before = set(invoice.lines.values_list('pk', flat=True))
-    result = save_record(ctx.actor, {'model_name': 'invoice', 'id': invoice.pk, 'lines': lines})
+    # The lines are built here, cost included: nobody typed it, so nobody is told it was not saved.
+    result = save_record(ctx.actor, {'model_name': 'invoice', 'id': invoice.pk, 'lines': lines},
+                         lines_cost_is_servers=True)
     made = list(result.obj.lines.exclude(pk__in=before).order_by('pk'))
     by_key = {}
     for line in made:

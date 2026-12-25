@@ -288,6 +288,22 @@ def test_ready_hours_go_straight_on_an_invoice_once(steve, task, direct, chart_o
     _refused('invoice_journalized', _add, steve, invoice, ids[2:3], item=senior.pk)
 
 
+def test_an_agent_who_bills_hours_is_not_told_a_cost_was_not_saved(steve, direct):
+    """Add Time builds the line, cost included. An agent is not shown cost, and was told "Not saved:
+    the cost sent on the lines", a cost they never sent. The stored cost is the same as an admin's."""
+    from apps.core.models import Contact
+    invoice, ids, senior = direct['invoice'], direct['ids'], direct['senior']
+    Invoice.objects.filter(pk=invoice.pk).update(security_level=1)
+    agent = Contact.objects.create(email='agent@example.com', role='agent', is_staff=True)
+    done = _add(agent, invoice, ids[:1])
+    assert not any('Not saved' in str(m) for m in done['messages']), done['messages']
+    theirs = invoice.lines.get()
+    assert theirs.cost['unit'] == 60 and float(theirs.totals['cost']) == 120.0
+    done = _add(steve, invoice, ids[1:2])
+    mine = invoice.lines.exclude(pk=theirs.pk).get()
+    assert mine.cost['unit'] == theirs.cost['unit']
+
+
 def test_hours_on_an_invoice_are_at_the_customers_price(steve, direct):
     Invoice.objects.filter(pk=direct['invoice'].pk).update(price_level='wholesale')
     _add(steve, direct['invoice'], direct['ids'][:2])

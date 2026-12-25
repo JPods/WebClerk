@@ -752,7 +752,8 @@ def _changed(obj, snapshot: Dict[str, Any]) -> frozenset:
 @transaction.atomic
 def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
                 record_id=None, expected_version=None,
-                server_set: Optional[Dict[str, Any]] = None, new: bool = False) -> SaveResult:
+                server_set: Optional[Dict[str, Any]] = None, new: bool = False,
+                lines_cost_is_servers: bool = False) -> SaveResult:
     """Write one record. The only path that does.
 
     ``data`` is the payload as the caller holds it (already parsed; dot-paths and the
@@ -763,6 +764,11 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
     header built from its source (lineage, tax setup, commission, discount). It is merged
     after the role's field filter, so a role that may not type those fields still carries
     them forward; everything else (create rights, scope, hooks) is still the actor's.
+
+    ``lines_cost_is_servers``: the cost on this payload's lines was put there by the server's own
+    code (a clone copies its source lines, Add Time prices the hours), not typed by the caller, so
+    it stands for a caller who is not shown cost (drop_unseen_cost takes only what a caller typed).
+    Everything else about the lines is still judged as the actor's.
 
     ``new`` is the `new` verb's: the record is saved empty and marked ``config.is_new``
     (see ``_mark_new``). Only ``verbs.VERBS['new']`` passes it.
@@ -791,7 +797,8 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
         data = {k: v for k, v in data.items() if k not in server_set}
     with unit_of_work():
         ctx = _write(actor, obj, model_cls, model_key, norm_key,
-                                    data, is_update, server_set=server_set, new=new)
+                                    data, is_update, server_set=server_set, new=new,
+                                    lines_cost_is_servers=lines_cost_is_servers)
     # Derived work — a document's totals — happened once, on the way out of the unit, so
     # what is read back here is what the caller will be told.
     obj.refresh_from_db()
@@ -880,12 +887,13 @@ def _mark_new(obj, model_key: str, data: dict, new: bool) -> None:
 
 
 def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: dict,
-           is_update: bool, server_set: Optional[Dict[str, Any]] = None, new: bool = False):
+           is_update: bool, server_set: Optional[Dict[str, Any]] = None, new: bool = False,
+           lines_cost_is_servers: bool = False):
     """Authorize, assign, before, persist, flush, after — inside one unit of work."""
     data = _wrap_i18n(model_cls, data, actor_language(actor))
     data = _authorize(actor, obj, model_cls, model_key, data, is_update)
     from apps.core.services.save_line_processing import drop_unseen_cost
-    cost_dropped = drop_unseen_cost(actor, model_key, data)
+    cost_dropped = '' if lines_cost_is_servers else drop_unseen_cost(actor, model_key, data)
     if server_set:
         data.update(copy.deepcopy(server_set))
     _results_are_computed(model_key, data)

@@ -194,8 +194,12 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         payload = {k: v for k, v in values.items() if k not in requires}
         if lines:
             payload['lines'] = lines
+        # The lines' cost is the server's copy of the source's, not a figure the caller typed: it
+        # stands whoever clones. A portal login's lines are priced by the door, as their own are.
+        from apps.core.services import access
         result = save_record(actor, payload, model_key=model_key, record_id=record_id,
-                             expected_version=obj.version, server_set={'refs': refs})
+                             expected_version=obj.version, server_set={'refs': refs},
+                             lines_cost_is_servers=not access.is_portal(actor))
         obj.refresh_from_db()
         not_saved = set(getattr(result.obj, '_not_saved', None) or []) | set(offered_out)
         source_had = _values(source, SKIP_FIELDS)
