@@ -127,9 +127,11 @@ def receivables(world):
         **company.config.get('receivables', {}), 'finance_charge_pct': 1.5,
         'finance_charge_grace_days': 10, 'finance_charge_minimum': 1, 'finance_charge_term': 'N30'}}
     company.save()
+    from decimal import Decimal
+    from apps.accounts.services.terms_ledger import create_ledger_records
     for org, value in ((world['mine'], 100), (world['theirs'], 700)):
-        Ledger.objects.create(source='AR', org_id=org.pk, model_name='invoice', parent_id=1,
-                              value_original=value, value_available=value, security_level=1)
+        invoice = Invoice.objects.create(customer_id=org.pk, security_level=1, totals={'total': value})
+        assert create_ledger_records(invoice, Decimal(value), None)      # rows as the writer stores them
     return world
 
 
@@ -163,3 +165,43 @@ def test_an_admin_still_reads_every_customers_receivables(receivables):
     world, admin = receivables, _client(receivables['admin'])
     assert _customers(admin.get('/wcapi/reports/aged_receivables/')) == {world['mine'].pk, world['theirs'].pk}
     assert _customers(admin.get(f'/wcapi/reports/statement/{world["theirs"].pk}/')) == {world['theirs'].pk}
+
+
+def test_an_accounting_login_reads_every_customers_receivables(receivables):
+    world = receivables
+    for model_key in ('customer', 'ledger'):          # as the shipped lists give an employee: every row
+        _grant(model_key, 'accounting', {'view': ['id'], 'edit': [], 'scope': {}, 'create': False, 'delete': False})
+    access.clear_cache()
+    books = _client(Contact.objects.create(email='books@seller.example', role='accounting'))
+    assert _customers(books.get('/wcapi/reports/aged_receivables/')) == {world['mine'].pk, world['theirs'].pk}
+    assert _customers(books.get(f'/wcapi/reports/statement/{world["theirs"].pk}/')) == {world['theirs'].pk}
+
+
+def test_a_ledger_row_is_stored_at_its_partys_level(world):
+    from decimal import Decimal
+    from apps.accounts.services.terms_ledger import create_ledger_records, record_cash
+    held = OrgBase.objects.create(company='Initech', org_type='customer', security_level=3)
+    for org in (world['mine'], held):
+        invoice = Invoice.objects.create(customer_id=org.pk, security_level=1, totals={'total': 10})
+        owed = create_ledger_records(invoice, Decimal(10), None)
+        paid = record_cash(invoice, Decimal(4), None)
+        assert {row.security_level for row in (*owed, paid)} == {org.security_level}
+
+
+def test_stored_rows_are_given_their_partys_level_once():
+    import importlib
+    from django.apps import apps
+    migration = importlib.import_module('apps.accounts.migrations.0027_ledger_rows_take_their_partys_level')
+    held = OrgBase.objects.create(company='Initech', org_type='customer', security_level=3)
+    payee = Contact.objects.create(email='filer@seller.example', role='sales', security_level=2)
+    of_org = Ledger.objects.create(source='AR', org_id=held.pk, value_original=1, value_available=1)
+    of_person = Ledger.objects.create(source='AP', contact_id=payee.pk, value_original=1, value_available=1)
+    of_no_one = Ledger.objects.create(source='AR', value_original=1, value_available=1)
+    set_by_hand = Ledger.objects.create(source='AR', org_id=held.pk, value_original=1, value_available=1,
+                                        security_level=5)
+    assert of_org.security_level == 0
+
+    migration.forward(apps, None)
+
+    levels = dict(Ledger.objects.values_list('pk', 'security_level'))
+    assert [levels[r.pk] for r in (of_org, of_person, of_no_one, set_by_hand)] == [3, 2, 1, 5]
