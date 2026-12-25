@@ -97,8 +97,8 @@ function UserInfoCard() {
               patchUserProfile(userProfile),
               // The form holds only rows being added (it never loads the saved ones): post the
               // filled rows once, then clear them, so a second save adds nothing twice.
-              Promise.all(data.phoneNumbers.filter((p: any) => p.number?.trim()).map((p: any) => postPhone(p))),
-              Promise.all(data.emails.filter((e: any) => e.email?.trim()).map((e: any) => postEmail(e))),
+              Promise.all(data.phoneNumbers.filter((p: any) => p.number?.trim()).map((p: any) => postPhone(user?.id, p))),
+              Promise.all(data.emails.filter((e: any) => e.email?.trim()).map((e: any) => postEmail(user?.id, e))),
            ]);
            
            setValue('phoneNumbers', [{ format: "", country_code: "", number: "" }]);

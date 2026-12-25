@@ -34,3 +34,21 @@ def test_a_record_saved_for_a_customer_is_not_linked_to_the_clerk(kind):
     assert [e['id'] for e in owner.refs['links'][kind]][-1] == record_id, 'the owner lists it'
     record = again.json()['data']['record']
     assert clerk.pk not in [e.get('id') for e in (record.get('refs') or {}).get('links', {}).get('contact', [])]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('kind', ['phone', 'email'])
+def test_a_persons_own_record_from_the_profile_page_is_theirs_because_it_names_them(kind):
+    """/profile sends contact_id, the signed-in person (frontend api/userProfile.ts). Sent without it,
+    the record is nobody's: nothing guesses an owner from who saved."""
+    me = Contact.objects.create(email='me@example.com', name_first='Me', role='admin', is_staff=True)
+    client = APIClient()
+    client.force_authenticate(user=me)
+    made = wcapi_save(client, {'model_name': kind, 'contact_id': me.pk, **VALUES[kind]}, format='json')
+    assert made.status_code == 200, made.content
+    me.refresh_from_db()
+    assert made.json()['data']['id'] in [e['id'] for e in me.refs['links'][kind]]
+    loose = wcapi_save(client, {'model_name': kind, **EDITS[kind]}, format='json')
+    if loose.status_code == 200:
+        me.refresh_from_db()
+        assert loose.json()['data']['id'] not in [e['id'] for e in me.refs['links'][kind]]
