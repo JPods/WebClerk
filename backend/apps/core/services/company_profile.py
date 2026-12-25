@@ -28,3 +28,18 @@ def company_config(section: str) -> dict:
     out = out if isinstance(out, dict) else {}
     cache_service.set(key, out, ttl=0)
     return out
+
+
+def public_catalogue_on() -> bool:
+    """The public catalogue is switched on: ``config.webserving.public_search`` is true (Bill,
+    2026-12-25, Q645: it ships off; missing, or anything but true, is off). One switch for
+    everything a visitor with no login is shown of the items: the search (apps/webserving), the
+    read of items (GET /wcapi/item/) and an item's picture (/wcapi/_image/).
+
+    Read from the database each time, not through ``company_config``: that is cached per
+    process, and a door turned off must be shut in every worker at once."""
+    from apps.core.models import Setting
+    company = Setting.objects.filter(purpose='wc:company_profile', is_active=True).only('config').first()
+    config = company.config if company and isinstance(company.config, dict) else {}
+    section = config.get('webserving')
+    return isinstance(section, dict) and section.get('public_search') is True

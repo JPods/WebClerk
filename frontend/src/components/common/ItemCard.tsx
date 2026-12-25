@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { FaExternalLinkAlt } from 'react-icons/fa';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import apiClient from "@/api/axios";
+import ItemImage from './ItemImage';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -66,7 +67,6 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
 
   // Use fetched item's IDA for image (the passed ida might be a SKU)
   const imgIda = item?.ida || ida;
-  const imgUrl = `/wcapi/_image/item/${encodeURIComponent(imgIda)}/md.jpg`;
 
   // ── Fetch item data ──
   useEffect(() => {
@@ -209,11 +209,11 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
       <div style={{ display: 'flex', padding: 12, gap: 12 }}>
         {/* Image */}
         <div style={{ flexShrink: 0, width: 120, height: 120 }}>
-          <img
-            src={imgUrl}
+          <ItemImage
+            ida={imgIda}
+            size="md"
             alt={ida}
             style={{ width: 120, height: 120, objectFit: 'contain', borderRadius: 4, background: '#f8f9fa' }}
-            onError={(e) => { const img = e.target as HTMLImageElement; img.onerror = null; img.src = '/images/no-image.svg'; }}
           />
         </div>
 

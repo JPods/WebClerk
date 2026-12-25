@@ -11,6 +11,7 @@ import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import React from 'react';
 import type { DbColumnDef } from './DbColumns';
 import { cellAlign, fieldLabel, formatCell, valueAt } from './cellFormat';
+import ItemImage from '@/components/common/ItemImage';
 
 // ── Thumbnails ────────────────────────────────────────────────────────
 // A column spec of { field: "ida_item", format: "image" } renders the item's
@@ -20,19 +21,15 @@ import { cellAlign, fieldLabel, formatCell, valueAt } from './cellFormat';
 const IMAGE_SIZE = 28;
 
 function thumbnail(ida: string): React.ReactNode {
-  return React.createElement('img', {
-    src: `/wcapi/_image/item/${encodeURIComponent(ida)}/tn.jpg`,
-    alt: '',
+  return React.createElement(ItemImage, {
+    ida,
+    size: 'tn',
+    missing: 'hidden',
     loading: 'lazy',
     width: IMAGE_SIZE,
     height: IMAGE_SIZE,
     style: { width: IMAGE_SIZE, height: IMAGE_SIZE, objectFit: 'contain',
              borderRadius: 3, display: 'block' },
-    // the endpoint answers with a placeholder rather than 404, so this only
-    // fires if the server is unreachable
-    onError: (e: React.SyntheticEvent<HTMLImageElement>) => {
-      (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-    },
   });
 }
 

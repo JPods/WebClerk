@@ -17,6 +17,7 @@ import { fetchGatewayConfig } from '../../apps/transactions/models/cash/services
 import { Modal } from '@/components/ui/modal';
 import RecordFiles from './RecordFiles';
 import PublicRecord from './PublicRecord';
+import ItemImage from '@/components/common/ItemImage';
 
 type Rec = Record<string, any>;
 type Tab = 'home' | 'order' | 'invoices' | 'units' | 'support' | 'account';
@@ -31,7 +32,6 @@ const CONTACT_FIELDS: Array<[string, string]> = [
 
 const money = (n?: number | string) => formatCurrency(n ?? 0) || '$0.00';
 const when = (r: Rec) => formatDate(typeof r.dt_created === 'number' ? r.dt_created : Date.parse(r.dt_created));
-const imageUrl = (ida: string, size: 'tn' | 'md') => `/wcapi/_image/item/${encodeURIComponent(ida)}/${size}.jpg`;
 /** The one price a customer is shown: their level's (the server sends only that one). */
 const unitPrice = (item: Rec): number | undefined => {
   const price = item.price || {};
@@ -119,8 +119,7 @@ const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
         <div className="wc-console-grid">
           {items.map((item) => (
             <div key={item.id} className="wc-console-item">
-              <img src={imageUrl(item.ida, 'md')} alt={item.name || item.ida}
-                   onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+              <ItemImage ida={item.ida} size="md" alt={item.name || item.ida} missing="hidden" />
               <div className="wc-console-item-name">{item.name || item.ida}</div>
               <div className="wc-console-item-sku">{item.sku || item.ida}</div>
               <div className="wc-console-item-price">{unitPrice(item) !== undefined ? money(unitPrice(item)) : 'Price on request'}</div>
@@ -136,7 +135,7 @@ const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
           <>
             {lines.map(({ item, qty }) => (
               <div key={item.id} className="wc-console-cart-line">
-                <img src={imageUrl(item.ida, 'tn')} alt="" onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                <ItemImage ida={item.ida} size="tn" missing="hidden" />
                 <span>{item.name || item.ida}</span>
                 <input type="number" min={0} value={qty} aria-label={`Quantity of ${item.name || item.ida}`}
                        onChange={(e) => setQty(item.id, parseInt(e.target.value, 10) || 0)} />

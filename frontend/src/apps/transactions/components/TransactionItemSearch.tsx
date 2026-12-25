@@ -12,6 +12,7 @@ import { useItemCard } from "@/components/common/ItemCard";
 import { DbColumns, type DbColumnDef } from "@/apps/common/components/panels/DbColumns";
 import { formatCell } from "@/apps/common/components/panels/cellFormat";
 import { priceLines, type LineFigures, type LinePricingContext } from "../services/linePricing";
+import ItemImage from '@/components/common/ItemImage';
 
 // Generic item search result - supports various field naming conventions
 export interface ItemSearchResult {
@@ -259,9 +260,7 @@ export function TransactionItemSearch({
         );
       } },
     { key: 'image', label: '', width: 44, render: (item) => resolveItemCode(item) ? (
-        <img src={`/wcapi/_image/item/${encodeURIComponent(resolveItemCode(item))}/tn.jpg`} alt=""
-          className="w-8 h-8 rounded object-cover" loading="lazy"
-          onError={(e) => { const img = e.target as HTMLImageElement; img.onerror = null; img.src = '/images/no-image.svg'; }} />
+        <ItemImage ida={resolveItemCode(item)} size="tn" className="w-8 h-8 rounded object-cover" loading="lazy" />
       ) : null },
     { key: 'item', label: 'Item', width: 120, render: (item) => (
         <span className="cursor-pointer hover:underline" style={{ color: 'var(--db-accent, #0d6efd)' }}

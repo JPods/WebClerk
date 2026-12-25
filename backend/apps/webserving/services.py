@@ -1,7 +1,9 @@
 """The public catalogue search: this company's own published items, for a visitor with no login.
 
 Off as shipped. The company turns it on in the company profile: ``config.webserving.public_search``
-= true (Bill, 2026-12-25, Q645). Missing, or anything but true, is off.
+= true (Bill, 2026-12-25, Q645). Missing, or anything but true, is off. The switch is read in
+one place, ``core/services/company_profile.public_catalogue_on``, and shuts the stranger's read of
+items and of their pictures too.
 
 It reads through the get verb as the anonymous visitor, so the rows are active items published at
 the public level and the fields are ``access.PUBLIC_READ``. No Setting layout chooses a column and
@@ -17,16 +19,6 @@ import uuid
 logger = logging.getLogger(__name__)
 
 RESULT_LIMIT = 10
-
-
-def public_search_enabled() -> bool:
-    """Read from the database each time: ``company_config`` is cached per process, and a door
-    turned off must be shut in every worker at once."""
-    from apps.core.models import Setting
-    company = Setting.objects.filter(purpose='wc:company_profile', is_active=True).only('config').first()
-    config = company.config if company and isinstance(company.config, dict) else {}
-    section = config.get('webserving')
-    return isinstance(section, dict) and section.get('public_search') is True
 
 
 def search_catalogue(query: str, lat: float, lng: float, radius_miles: float) -> dict:

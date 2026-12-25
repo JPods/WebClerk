@@ -36,6 +36,7 @@ import { JsonSchemaTree } from '../../components/widgets/JsonSchemaTree';
 import { themes, type ThemeKey } from './dbThemes';
 import { APP_DETAIL_ROUTES, APP_DETAIL_COMPONENTS, FORM_FOR_ANY_MODEL } from './dbRoutes';
 import './DataBrowser.css';
+import ItemImage from '@/components/common/ItemImage';
 
 // ---------------------------------------------------------------------------
 // Extracted components — each in its own file in this directory:
@@ -519,12 +520,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         cell: (row: any) => {
           const ida = row.ida || row.ida_item || '';
           if (!ida) return null;
-          return React.createElement('img', {
-            src: `/wcapi/_image/item/${encodeURIComponent(ida)}/tn.jpg`,
-            alt: '',
+          return React.createElement(ItemImage, {
+            ida,
+            size: 'tn',
             style: { width: 28, height: 28, objectFit: 'cover', borderRadius: 3 },
             loading: 'lazy',
-            onError: (e: any) => { e.target.onerror = null; e.target.src = '/images/no-image.svg'; },
           });
         },
       },
@@ -1138,11 +1138,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               {/* Item image — upper right in admin detail */}
               {detailModel === 'item' && db.selectedRecord.ida && (
                 <div style={{ float: 'right', margin: '0 0 8px 12px' }}>
-                  <img
-                    src={`/wcapi/_image/item/${encodeURIComponent(String(db.selectedRecord.ida))}/md.jpg`}
+                  <ItemImage
+                    ida={String(db.selectedRecord.ida)}
+                    size="md"
                     alt={String(db.selectedRecord.ida)}
                     style={{ maxWidth: 200, maxHeight: 200, objectFit: 'contain', borderRadius: 4, display: 'block' }}
-                    onError={(e) => { const img = e.target as HTMLImageElement; img.onerror = null; img.src = '/images/no-image.svg'; }}
                   />
                 </div>
               )}

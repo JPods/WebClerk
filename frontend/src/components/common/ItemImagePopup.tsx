@@ -2,11 +2,12 @@
 /**
  * ItemImagePopup — Cmd-click image preview for item codes.
  *
- * Shows the md-size image from /wcapi/_image/item/{ida}/md.jpg
+ * Shows the md-size image (ItemImage)
  * in a floating popup. Dismisses on click-outside, Escape, or scroll.
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import ItemImage from './ItemImage';
 
 interface ItemImagePopupProps {
   ida: string;
@@ -16,7 +17,6 @@ interface ItemImagePopupProps {
 
 const ItemImagePopup: React.FC<ItemImagePopupProps> = ({ ida, anchorRect, onClose }) => {
   const ref = useRef<HTMLDivElement>(null);
-  const imgUrl = `/wcapi/_image/item/${encodeURIComponent(ida)}/md.jpg`;
 
   // Position: below-right of anchor, clamped to viewport
   const style: React.CSSProperties = {
@@ -52,11 +52,11 @@ const ItemImagePopup: React.FC<ItemImagePopupProps> = ({ ida, anchorRect, onClos
 
   return createPortal(
     <div ref={ref} style={style}>
-      <img
-        src={imgUrl}
+      <ItemImage
+        ida={ida}
+        size="md"
         alt={ida}
         style={{ maxWidth: 252, maxHeight: 252, objectFit: 'contain', display: 'block', borderRadius: 4 }}
-        onError={(e) => { const img = e.target as HTMLImageElement; img.onerror = null; img.src = '/images/no-image.svg'; }}
       />
     </div>,
     document.body,

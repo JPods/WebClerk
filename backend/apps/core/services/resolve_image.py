@@ -46,7 +46,19 @@ def get_image_root() -> Path:
 IMAGE_MODELS = ('item',)
 
 
-def resolve_image(model_name: str, ida: str, size: str = 'tn') -> dict:
+def may_see(actor, model_name: str, ida: str) -> bool:
+    """The asker may see this item: it is among the rows the read channel shows them. A visitor
+    with no login sees a published item, and only while the public catalogue is switched on
+    (Q645); a signed-in person sees what their role and scope show."""
+    from apps.core.services.company_profile import public_catalogue_on
+    from apps.core.services.record_serialize import visible_queryset
+    if actor.kind == 'public' and not public_catalogue_on():
+        return False
+    _cls, rows = visible_queryset(model_name, actor=actor)
+    return rows.filter(ida=ida).exists()
+
+
+def resolve_image(actor, model_name: str, ida: str, size: str = 'tn') -> dict:
     """
     Resolve an image through the three-source pipeline: local file, remote library, placeholder.
 
@@ -56,7 +68,8 @@ def resolve_image(model_name: str, ida: str, size: str = 'tn') -> dict:
 
     A remote library is asked only for an item that exists, so the path parts are a real ida,
     not the caller's choice; an ida that names no item gets the same placeholder as an item with
-    no image, so the route does not say which idas exist.
+    no image, so the route does not say which idas exist. An item the asker may not see
+    (``may_see``) gets that placeholder too: its picture is not served, no library is asked.
 
     Returns {found: bool, path: str|None, bytes: bytes|None, source: str}
     """
@@ -67,31 +80,22 @@ def resolve_image(model_name: str, ida: str, size: str = 'tn') -> dict:
 
     filename = f'{size}.jpg'
 
+    if not may_see(actor, model_name, ida):
+        return _generate_placeholder(model_name, ida, size)
+
     # 1. Local library
     local = _check_local(model_name, ida, filename)
     if local:
         return local
 
-    # 2. Remote library (Connection-based), for an item that exists
-    Model = _resolve_model(model_name)
-    if Model is not None and Model._base_manager.filter(ida=ida).exists():
-        remote = _check_remote_library(model_name, ida, filename)
-        if remote:
-            _cache_locally(model_name, ida, filename, remote['bytes'])
-            return remote
+    # 2. Remote library (Connection-based); the item exists, since the asker may see it
+    remote = _check_remote_library(model_name, ida, filename)
+    if remote:
+        _cache_locally(model_name, ida, filename, remote['bytes'])
+        return remote
 
     # 3. Placeholder
     return _generate_placeholder(model_name, ida, size)
-
-
-def _resolve_model(model_name: str):
-    """Find the Django model class by name — works for any model in the registry."""
-    from django.apps import apps
-    model_lower = model_name.lower()
-    for model in apps.get_models():
-        if model.__name__.lower() == model_lower:
-            return model
-    return None
 
 
 def _check_local(model_name: str, ida: str, filename: str) -> dict | None:

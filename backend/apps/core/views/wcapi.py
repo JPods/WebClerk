@@ -163,12 +163,14 @@ class WCAPIGetView(APIView):
     permission_classes = [AllowAny]
 
     def _public(self, request, model_key: str, record_id) -> Response:
-        """An anonymous read: published rows of a public model, projected to public leaves."""
+        """An anonymous read: published rows of a public model, projected to public leaves.
+        Only while the company has the public catalogue switched on (Q645: it ships off)."""
         from apps.core.services import access
+        from apps.core.services.company_profile import public_catalogue_on
         from apps.core.services.field_projection import filter_data_by_fields
 
         fields = access.public_fields(model_key)
-        if not fields:
+        if not fields or not public_catalogue_on():
             return Response({"detail": "Authentication credentials were not provided."},
                             status=status.HTTP_401_UNAUTHORIZED)
         ModelCls, qs = services.visible_queryset(model_key, actor=Actor.from_request(request))

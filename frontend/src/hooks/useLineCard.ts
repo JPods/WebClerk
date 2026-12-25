@@ -24,6 +24,7 @@ import { useItemImagePopup } from '@/components/common/ItemImagePopup';
 import { useItemCard } from '@/components/common/ItemCard';
 import { formatCell } from '@/apps/common/components/panels/cellFormat';
 import { useFormatting } from '@/context/FormattingContext';
+import ItemImage from '@/components/common/ItemImage';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -109,7 +110,7 @@ export function lineItemId(line: any): number {
 function flattenLine(line: any, idx: number): any {
   const lineRecord = line as unknown as Record<string, unknown>;
   const itemCode = String(lineRecord.ida_item ?? line.item?.ida_item ?? "--");
-  const tnUrl = itemCode && itemCode !== '--' ? `/wcapi/_image/item/${encodeURIComponent(itemCode)}/tn.jpg` : '';
+  const imageIda = itemCode && itemCode !== '--' ? itemCode : '';
   const description = String(lineRecord.description ?? line.item?.description ?? "--");
   const qty = Number(lineRecord.qty ?? line.quantity?.active ?? 0);
   const remaining = Number(line.quantity?.remaining ?? 0);
@@ -143,7 +144,7 @@ function flattenLine(line: any, idx: number): any {
     _idx: idx,
     _line: line,
     _removed: isRemoved,
-    tn_url: tnUrl,
+    image_ida: imageIda,
     item_code: itemCode,
     description,
     qty: isRemoved ? 0 : qty,
@@ -305,16 +306,15 @@ export function useLineCard(options: UseLineCardOptions) {
 
     cols.push({
       name: '',
-      field: 'tn_url',
+      field: 'image_ida',
       width: '36px',
       sortable: false,
-      cell: (row: any) => row.tn_url
-        ? React.createElement('img', {
-            src: row.tn_url,
-            alt: '',
+      cell: (row: any) => row.image_ida
+        ? React.createElement(ItemImage, {
+            ida: row.image_ida,
+            size: 'tn',
             style: { width: 28, height: 28, objectFit: 'cover', borderRadius: 3 },
             loading: 'lazy',
-            onError: (e: any) => { e.target.onerror = null; e.target.src = '/images/no-image.svg'; },
           })
         : null,
     });

@@ -18,8 +18,13 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def item(tmp_path, settings):
     settings.MEDIA_ROOT = tmp_path
+    from apps.core.models import Setting
     from apps.products.models import Item
-    return Item.objects.create(name='Widget', ida='W-1', metadata={'keep': 1})
+    # A visitor is shown a published item's picture while the public catalogue is on (Q645).
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'webserving': {'public_search': True}}
+    company.save()
+    return Item.objects.create(name='Widget', ida='W-1', metadata={'keep': 1}, security_level=1)
 
 
 def _library():
@@ -60,7 +65,7 @@ def test_an_unknown_ida_looks_like_an_item_without_an_image_and_asks_no_library(
 
 def test_the_library_url_quotes_the_ida_and_follows_no_redirect(item):
     from apps.products.models import Item
-    Item.objects.create(name='Odd', ida='A B?x')
+    Item.objects.create(name='Odd', ida='A B?x', security_level=1)
     _library()
     with mock.patch('requests.get', return_value=_png_response()) as get:
         Client().get('/wcapi/_image/item/A%20B%3Fx/md.jpg')

@@ -26,6 +26,7 @@ import { useFormatting } from '@/context/FormattingContext';
 import { everyRecord } from '@/api/everyRecord';
 import { refusedFrom } from '@/api/wcapi';
 import LineSerialsDialog, { isSerialDocument, itemIsSerialized, serialsNotYet, type LineSerialsResult } from './LineSerialsDialog';
+import ItemImage from '@/components/common/ItemImage';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -559,11 +560,10 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
                 borderRadius: 6, background: 'var(--wc-surface, #fff)', cursor: 'pointer',
                 overflow: 'hidden', transition: 'border-color 0.15s',
               }}>
-              <img
-                src={r.tn_url ? r.tn_url.replace('/tn.jpg', '/md.jpg') : '/images/no-image.svg'}
-                alt=""
+              <ItemImage
+                ida={r.image_ida}
+                size="md"
                 style={{ width: '100%', height: 140, objectFit: 'contain', background: '#f8f9fa', borderBottom: '1px solid var(--wc-border, #dee2e6)' }}
-                onError={(e: any) => { e.target.onerror = null; e.target.src = '/images/no-image.svg'; }}
               />
               <div style={{ padding: '6px 8px', fontSize: 'inherit' }}>
                 <div style={{ fontWeight: 600, fontSize: '0.9em' }}>{r.item_code}</div>
@@ -624,11 +624,10 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
       </div>
       {selectedRec && (
         <div style={{ flex: '0 0 240px', borderLeft: '1px solid var(--wc-border, #dee2e6)', background: 'var(--wc-surface, #fff)', padding: 8, overflow: 'auto' }}>
-          <img
-            src={selectedRec.tn_url ? selectedRec.tn_url.replace('/tn.jpg', '/md.jpg') : '/images/no-image.svg'}
-            alt=""
+          <ItemImage
+            ida={selectedRec.image_ida}
+            size="md"
             style={{ width: '100%', maxHeight: 200, objectFit: 'contain', borderRadius: 4, background: '#f8f9fa', marginBottom: 8 }}
-            onError={(e: any) => { e.target.onerror = null; e.target.src = '/images/no-image.svg'; }}
           />
           <div style={{ fontSize: '0.9em' }}>
             <div style={{ fontWeight: 700 }}>{selectedRec.item_code}</div>
