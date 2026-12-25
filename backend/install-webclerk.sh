@@ -17,7 +17,8 @@
 #   8. Writes run-webclerk.sh convenience script
 #
 # The result: a working WebClerk3 at http://localhost:8000
-set -e
+set -Eeuo pipefail
+trap 'echo "" >&2; echo "INSTALL STOPPED at install-webclerk.sh line $LINENO. The error is above." >&2' ERR
 
 echo ""
 echo "╔══════════════════════════════════════════╗"
@@ -141,7 +142,7 @@ echo "Setting up database..."
 DB_NAME="commerce_expert"
 DB_USER="$(whoami)"
 
-if psql -lqt | cut -d \| -f 1 | grep -qw "$DB_NAME"; then
+if [ "$(psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'")" = "1" ]; then
     ok "Database '$DB_NAME' exists"
 else
     createdb "$DB_NAME" 2>/dev/null && ok "Created database '$DB_NAME'" || {
@@ -185,8 +186,8 @@ fi
 
 if [ -n "$R25_DIR" ]; then
     cd "$R25_DIR"
-    npm ci --silent 2>/dev/null
-    npm run build 2>/dev/null
+    npm ci --no-audit --no-fund
+    npm run build
     ok "React frontend built"
     cd "$WC3_DIR"
 else
@@ -201,13 +202,11 @@ echo "Configuring environment..."
 if [ ! -f "$WC3_DIR/.env" ]; then
     cp "$WC3_DIR/.env.template" "$WC3_DIR/.env"
     chmod 600 "$WC3_DIR/.env"   # owner only
-    # Set DB user to current user
-    if [ "$OS" = "Darwin" ]; then
-        sed -i '' "s/LOCAL_DATABASE_USER=postgres/LOCAL_DATABASE_USER=$DB_USER/" "$WC3_DIR/.env"
-        sed -i '' "s/LOCAL_DATABASE_PASS=/LOCAL_DATABASE_PASS=/" "$WC3_DIR/.env"
-    else
-        sed -i "s/LOCAL_DATABASE_USER=postgres/LOCAL_DATABASE_USER=$DB_USER/" "$WC3_DIR/.env"
-    fi
+    # This installer loads the sample company and runs on this computer: demo data, so DEBUG may be on.
+    # (-i.bak and rm: the one form both sed families accept)
+    sed -i.bak -e "s/^LOCAL_DATABASE_USER=.*/LOCAL_DATABASE_USER=$DB_USER/" \
+        -e "s/^DATA_SET_KIND=.*/DATA_SET_KIND=demo/" -e "s/^DEBUG=.*/DEBUG=True/" "$WC3_DIR/.env"
+    rm "$WC3_DIR/.env.bak"
     ok "Created .env from template"
 else
     ok ".env exists"
@@ -222,7 +221,7 @@ export LOAD_DEMO_DATA=1
 bash "$WC3_DIR/tools/webclerk-entrypoint.sh" echo "setup complete"
 
 # ── Step 7: Collect static files ────────────────────────────────
-"$WC3_DIR/venv/bin/python" manage.py collectstatic --no-input -q 2>/dev/null || true
+"$WC3_DIR/venv/bin/python" manage.py collectstatic --no-input -v 0
 ok "Static files collected"
 
 # ── Step 8: Write run script ────────────────────────────────────
@@ -232,9 +231,11 @@ cat > "$WC3_DIR/run-webclerk.sh" << 'RUNEOF'
 cd "$(dirname "${BASH_SOURCE[0]}")"
 echo "Starting WebClerk3 at http://localhost:8000"
 echo "Press Ctrl+C to stop."
-./venv/bin/python manage.py runserver 0.0.0.0:8000
+./venv/bin/python manage.py runserver 127.0.0.1:8000
 RUNEOF
 chmod +x "$WC3_DIR/run-webclerk.sh"
+
+"$WC3_DIR/venv/bin/python" manage.py check
 
 # ── Done ────────────────────────────────────────────────────────
 echo ""

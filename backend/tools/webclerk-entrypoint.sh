@@ -66,7 +66,7 @@ if [ "$NEEDS_MIGRATE" = "yes" ]; then
 else
     # Not first run — just apply any pending migrations
     echo "[webclerk] Applying pending migrations..."
-    "$PY" manage.py migrate --no-input 2>/dev/null || true
+    "$PY" manage.py migrate --no-input
 fi
 
 # ── Start ───────────────────────────────────────────────────────
@@ -75,5 +75,5 @@ if [ $# -gt 0 ]; then
     exec "$@"
 else
     echo "[webclerk] Starting server at http://localhost:8000"
-    exec "$PY" manage.py runserver 0.0.0.0:8000
+    exec "$PY" manage.py runserver 127.0.0.1:8000   # Django's development server: this computer only
 fi
