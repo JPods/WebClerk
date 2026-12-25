@@ -104,6 +104,94 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
     return out
 
 
+def written_record(actor, model_name: str, obj) -> dict:
+    """The record as the answer to a write carries it (a save, a command): its stored columns,
+    through the same projection as a read.
+
+    The answer was built apart from the read and knew no role, so anyone who could get a save
+    through received every column of the record (L9-001). Our own code, which is not a caller,
+    gets the columns whole, less what no answer ever carries.
+    """
+    from django.forms.models import model_to_dict
+    from apps.core.services.door import as_actor
+    from apps.core.services.record_serialize import NEVER_SERVED, strip_never_served
+    actor = as_actor(actor)
+    data = strip_never_served(model_name, model_to_dict(
+        obj, fields=[f.name for f in obj._meta.concrete_fields if f.name not in NEVER_SERVED]))
+    if not actor.is_guarded:
+        return data
+    return filter_response_data(actor, model_name, data)
+
+
+def command_answer(actor, model_name: str, result):
+    """What a command hands back, as the answer to its caller carries it.
+
+    A command builds its own result, and where a key of it names a column of the command's
+    model the value is that record's: it leaves as a read would let it, so a secret
+    (connection.encryption is a leaf of no role) or a leaf the role's view list holds back is
+    not handed out by a command that happens to return it. A structured value is projected
+    leaf by leaf; a plain value under a structured column (a line's quantity as one number) is
+    the command's summary of it and goes to a role that views a leaf of that column. A key
+    that names no column is the command's own word (a count, a message) and passes. Our own
+    code is not a caller.
+    """
+    from apps.core.services.door import as_actor, resolve_model
+    from apps.core.services.record_serialize import NEVER_SERVED
+    actor = as_actor(actor)
+    if not isinstance(result, dict) or not actor.is_guarded:
+        return result
+    model_cls, model_key, _norm = resolve_model(model_name)
+    columns = {n for f in model_cls._meta.concrete_fields for n in (f.name, f.attname)}
+    held = {k: v for k, v in result.items() if k in columns and k not in NEVER_SERVED}
+    if not held:
+        return {k: v for k, v in result.items() if k not in columns}
+    shown = filter_response_data(actor, model_key, dict(held))
+    viewed = set(get_allowed_fields(actor, model_key, mode="view") or ())
+    for name, value in held.items():
+        if name not in shown and not isinstance(value, (dict, list)) and _reachable(name, viewed):
+            shown[name] = value
+    return {k: shown.get(k, v) for k, v in result.items()
+            if k not in columns or k in shown}
+
+
+# =============================================================================
+# Read criteria: what a caller may filter, search and order on
+# =============================================================================
+
+def criteria_paths(actor, model_name: str) -> Optional[frozenset]:
+    """The paths this actor may name in a filter, a search field or an ordering.
+
+    A row that comes back, or its place in the list, says something about the value it was
+    chosen by, so a caller chooses rows only by what the caller may read (S2-003): the leaves of
+    the role's view list and nothing else. The fields the role's own row scope is written on are
+    not an exception: a link list under refs can name another party, and a filter on it told a
+    right guess of that party from a wrong one. None: nothing is held back, which is our own code and a
+    role on an open-read model, as in filter_response_data.
+    """
+    from apps.core.services import access
+    from apps.core.services.door import as_actor
+    actor = as_actor(actor)
+    if not actor.is_guarded:
+        return None
+    if actor.kind == 'public':
+        return frozenset(access.public_fields(model_name))
+    if access.is_open_read(model_name):
+        return None if actor.role else frozenset()
+    paths = set(get_allowed_fields(actor, model_name, mode="view"))
+    if access.model_key(model_name) == 'contact' and actor.user_id:
+        paths.add('id')            # a person always reaches their own contact, by its id (visible_queryset)
+    return frozenset(paths)
+
+
+def in_criteria(path: str, allowed: Optional[frozenset]) -> bool:
+    """May a dotted path be named: it is a listed path, or lies under one that is served whole
+    (refs.links is listed as one path, with no leaves beneath)."""
+    if allowed is None:
+        return True
+    parts = path.split('.')
+    return any('.'.join(parts[:i]) in allowed for i in range(1, len(parts) + 1))
+
+
 def _computed_from(model_name: str) -> dict:
     from apps.core.services import access
     from apps.core.utils import registry

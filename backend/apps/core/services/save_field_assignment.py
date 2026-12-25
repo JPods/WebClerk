@@ -21,7 +21,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 
 from common.json_path import delete_nested_value
-from apps.core.services.json_ops import deep_merge
+from apps.core.services.json_ops import PathRefused, deep_merge, parse_path
 from common.models import json_depth_cap, save_field_cap
 
 console_logger = logging.getLogger('console')
@@ -242,6 +242,14 @@ def assign_fields(
         if field in SKIP_FIELDS or field in m2m_field_names or field.startswith('_'):
             continue
 
+        # One reading of the key, the same the door judged it by (json_ops.parse_path): a field
+        # name, or a dotted path into a JSON field. Anything else is refused, never guessed at.
+        try:
+            is_path = len(parse_path(field)) > 1
+        except PathRefused as e:
+            unknown_fields.append(f"{field[:60]}: {e}")
+            continue
+
         # Normalize to operation envelope
         field_data = _normalize_envelope(field_data)
 
@@ -256,6 +264,9 @@ def assign_fields(
             continue
 
         if mode == 'delete':
+            if is_path and field.split('.', 1)[0] not in json_field_names:
+                unknown_fields.append(f"{field[:60]}: a dotted path reaches inside a JSON field only")
+                continue
             _delete_field(obj, field)
             continue
 
@@ -278,7 +289,7 @@ def assign_fields(
                 continue
 
         try:
-            if '.' in field or '[' in field:
+            if is_path:
                 # Guard: reject paths deeper than MAX_DOT_PATH_DEPTH
                 _parts = field.split('.')
                 if len(_parts) > MAX_DOT_PATH_DEPTH:

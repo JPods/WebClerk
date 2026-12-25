@@ -218,6 +218,25 @@ def compute_schedule(invoice_dt: datetime, total: Decimal, term) -> List[Schedul
     return entries
 
 
+def party_level(org_id=None, contact_id=None) -> int:
+    """The security level a ledger row is stored at: that of the customer or vendor it is owed
+    by or to, or of the person paid when it names no org.
+
+    The writers set no level, so every row was stored at 0, which only an admin reads: once the
+    receivables reports read rows as the caller's role shows them, every other employee saw
+    nothing owed (L2c-022). A row that names no party is stored as any new record is.
+    """
+    from django.apps import apps as dj_apps
+    from apps.core.services.access import new_record_level
+    for label, pk in (('orgs.OrgBase', org_id), ('core.Contact', contact_id)):
+        if pk:
+            level = (dj_apps.get_model(label).objects.filter(pk=pk)
+                     .values_list('security_level', flat=True).first())
+            if level is not None:
+                return int(level)
+    return new_record_level('ledger')
+
+
 def create_ledger_records(invoice_id, total: Decimal, term, strategy: str = 'records'):
     """
     Create ledgers for an invoice based on a term.
@@ -321,6 +340,7 @@ def create_ledger_records(invoice_id, total: Decimal, term, strategy: str = 'rec
             value_original=float(value),           # Initial amount (immutable)
             value_available=float(value),          # Current unpaid (mutable)
             refs=refs,                             # Additional metadata
+            security_level=party_level(org_id),
         )
         obj.save()
         created.append(obj)
@@ -573,6 +593,7 @@ def apply_terms_for_payable(receipt, total=None, replace: bool = True):
             parent_id=receipt.pk,
             org_id=vendor_id,
             contact_id=contact_id,
+            security_level=party_level(vendor_id, contact_id),
             value_original=float(value),
             value_available=float(value),
             refs={'links': {'parent': {'model': 'receipt', 'id': receipt.pk},
@@ -789,6 +810,7 @@ def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None
         value_available=float(sign * val),         # Current unapplied (tracks applications)
         refs=refs,                                 # Additional metadata
         gl_account=gl_account_id,                  # GL account for FX variance
+        security_level=party_level(org_id, contact_id),
     )
     obj.save()
     return obj

@@ -47,6 +47,28 @@ PAYMENT_RECEIVED, PAID_TO_CUSTOMER, CREDIT_MEMO = 'Payment received', 'Paid to c
 NO_DOCUMENT = '(no document)'
 
 
+def readable_customer_ids(actor) -> Optional[list]:
+    """The customers whose receivables ``actor`` may read: None for every customer, else their ids.
+
+    Receivables are ledger rows by customer, so the reader must be shown both by their role
+    (visible_queryset): a role with no block on the ledger reads no one's, and a role that is
+    shown only some customers (a rep's own) reads only theirs (L2c-022). A role from which no
+    customer and no ledger row is held back reads the whole ledger, as before, the rows that
+    name no customer among them.
+    """
+    from apps.core.services.record_serialize import get_queryset, visible_queryset
+    customers = visible_queryset('customer', actor=actor)[1]
+    ledgers = visible_queryset('ledger', actor=actor)[1]
+    holds_back_customers = get_queryset('customer', actor=actor)[1].exclude(pk__in=customers.values('pk')).exists()
+    holds_back_ledgers = get_queryset('ledger', actor=actor)[1].exclude(pk__in=ledgers.values('pk')).exists()
+    if not holds_back_customers and not holds_back_ledgers:
+        return None
+    ids = set(customers.values_list('pk', flat=True))
+    if holds_back_ledgers:
+        ids &= set(ledgers.filter(org_id__in=ids).values_list('org_id', flat=True))
+    return sorted(ids)
+
+
 def unapplied_payments(customer_ids: Optional[list] = None) -> list:
     """Each payment with money still available, shaped as a ledger row: one received is negative, for it
     lowers what is owed; one we paid the customer is positive, for it raises it.
@@ -63,7 +85,7 @@ def unapplied_payments(customer_ids: Optional[list] = None) -> list:
         if account is None or account[0] != 'AR':
             continue
         org_id = account[1]
-        if customer_ids and org_id not in customer_ids:
+        if customer_ids is not None and org_id not in customer_ids:
             continue
         rows.append({'org_id': org_id, 'model_name': 'cash', 'parent_id': cash.pk, 'dt_due': None,
                      'value_original': -cash.amount, 'value_available': -cash.available})
@@ -202,7 +224,7 @@ def aged_receivables_report(
         value_available__isnull=False,
     ).exclude(value_available=0).exclude(model_name='cash')       # payments: unapplied_payments
 
-    if customer_ids:
+    if customer_ids is not None:               # an empty list is a limit too: no customer
         ledger_qs = ledger_qs.filter(org_id__in=customer_ids)
 
     # Group ledgers by org

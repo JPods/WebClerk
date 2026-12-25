@@ -149,21 +149,21 @@ def _build_fts_query(
     if combined_sq is None:
         return qs
 
-    # Apply FTS filter + ranking
-    qs = qs.annotate(
-        search_vector=vector,
-        search_rank=SearchRank(vector, combined_sq),
-    ).filter(search_vector=combined_sq)
-
-    # Also include refs.keywords matches (icontains — FTS can't index JSON)
-    # Use alphanum-stripped value so "555-1234" matches stored "5551234"
+    # FTS matches, or refs.keywords matches (icontains: FTS cannot index JSON; the
+    # alphanum-stripped value, so "555-1234" matches stored "5551234"). Both are one filter on
+    # the rows the caller was given: that is where the reader's role, scope and level already
+    # are. A union with a fresh query of the table answered with rows outside them (S2-024).
+    matched = models.Q(search_vector=combined_sq)
     if has_refs:
         refs_q = models.Q()
         for frag in fragments:
             kw = frag.value_alphanum or frag.value
             refs_q &= models.Q(refs__keywords__icontains=kw)
-        # Union: FTS results OR keyword matches
-        qs = qs | qs.model.objects.filter(refs_q)
+        matched |= refs_q
+    qs = qs.annotate(
+        search_vector=vector,
+        search_rank=SearchRank(vector, combined_sq),
+    ).filter(matched)
 
     # Order by rank (best matches first), then by dt_created
     qs = qs.order_by('-search_rank')

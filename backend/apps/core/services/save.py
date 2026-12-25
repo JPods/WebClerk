@@ -41,7 +41,6 @@ from typing import Any, Dict, List, Optional, Type, cast
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models, transaction
-from django.forms.models import model_to_dict
 
 from common.models import JsonTooLarge
 
@@ -293,13 +292,25 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
         return data, []
     data = dict(data)
     changed = []
+    # A key is matched by the plain path it names: a selector inside it does not hide the leaf.
+    plain = {k: _plain_key(k, model_key) for k in data
+             if isinstance(k, str) and not k.startswith('_') and ('.' in k or '[' in k)}
+
+    def beneath(path: str) -> list:
+        return [k for k, named in plain.items()
+                if k in data and k != path and (named == path or named.startswith(f'{path}.'))]
+
+    def differs(key: str, path: str, stored, value) -> bool:
+        """A key with a selector names one element of a list: sent at all, it is a change."""
+        return '[' in key or _leaf_value(stored, key[len(path) + 1:]) != value
+
     for path in paths:
         if '.' not in path:                        # a whole field, and every leaf beneath it
             stored = getattr(obj, path, None)
-            for key in [k for k in data if isinstance(k, str) and (k == path or k.startswith(f'{path}.'))]:
-                value = data.pop(key)
-                compare = stored if key == path else _leaf_value(stored, key[len(path) + 1:])
-                if value != compare:
+            if path in data and data.pop(path) != stored:
+                changed.append(path)
+            for key in beneath(path):
+                if differs(key, path, stored, data.pop(key)):
                     changed.append(key)
             continue
         top, leaf = path.split('.', 1)
@@ -311,10 +322,8 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
             branch = dict(data[top])
             sent, found = branch.pop(leaf), True
             data[top] = branch
-        deeper = [k for k in data if isinstance(k, str) and k.startswith(f'{path}.')]
-        for key in deeper:                         # config.quarantine.sanitized and the like
-            value = data.pop(key)
-            if _leaf_value(stored, key[len(path) + 1:]) != value:
+        for key in beneath(path):                  # config.quarantine.sanitized and the like
+            if differs(key, path, stored, data.pop(key)):
                 changed.append(key)
         if found and sent != stored:
             changed.append(path)
@@ -484,7 +493,11 @@ def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
             continue
         if key.startswith('_') or key in PASSTHROUGH_KEYS:
             kept[key] = value
-        elif key in SYSTEM_DT_FIELDS and key in field_names:
+            continue
+        # Every list below knows a leaf by its plain dotted path, so that is what a key is judged
+        # by: the same reading the assignment makes (L9-020). A key with one part is that part.
+        plain = _plain_key(key, model_key)
+        if key in SYSTEM_DT_FIELDS and key in field_names:
             # A system stamp is written only by its event, for every role (Bill, 2026-09-28),
             # unless a superuser unlocks it for this save (Bill, 2026-09-29). An echo of the
             # stored value changes nothing and is left out; any other change is refused.
@@ -509,24 +522,24 @@ def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
             kept[key] = value
         elif key in SYSTEM_ONLY_FIELDS and not admin:
             denied.append(key)
-        elif isinstance(value, dict) and not (key in allowed):
-            leaves = filter_data_by_fields({key: value}, allowed).get(key)
+        elif isinstance(value, dict) and not (plain in allowed):
+            leaves = filter_data_by_fields({plain: value}, allowed).get(plain)
             if leaves:
                 kept[key] = leaves
             if leaves != value:
                 denied.append(key)
-        elif (isinstance(value, list) and key not in allowed
-              and any(a.startswith(f'{key}.') for a in allowed)):
+        elif (isinstance(value, list) and plain not in allowed
+              and any(a.startswith(f'{plain}.') for a in allowed)):
             # A list of objects (domains) enumerates as its element's leaves
             # (domains.domain): each element keeps what the list names, as a line does.
-            rows = [filter_data_by_fields({key: row}, allowed).get(key) or {}
+            rows = [filter_data_by_fields({plain: row}, allowed).get(plain) or {}
                     if isinstance(row, dict) else row for row in value]
             kept[key] = rows
             if rows != value:
                 denied.append(key)
-        elif key in allowed or f'{key}_id' in allowed:
+        elif plain in allowed or f'{plain}_id' in allowed:
             kept[key] = value
-        elif '.' in key and any(key.startswith(f'{p}.') for p in open_allowed):
+        elif '.' in plain and any(plain.startswith(f'{p}.') for p in open_allowed):
             # Under an allowed open map or opaque leaf (refs.links → refs.links.action), or a
             # whole field a superuser may change: no leaves are listed beneath any of them. Ignoring these dropped
             # every panel's link write with a 200 (Bill, 2026-10-31).
@@ -534,6 +547,17 @@ def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
         else:
             denied.append(key)
     return kept, denied
+
+
+def _plain_key(key: str, model_key: str) -> str:
+    """The plain dotted path a payload key names (json_ops.plain_path), or the refusal of a key
+    the one parser does not understand."""
+    from apps.core.services.json_ops import PathRefused, plain_path
+    try:
+        return plain_path(key)
+    except PathRefused as e:
+        detail = f'{key[:60]}: {e}'
+        raise Refused(400, 'unknown_field', f'Not fields of {model_key}: {detail}', [detail])
 
 
 # ── phase 3: assign and validate ──────────────────────────────────────
@@ -774,13 +798,9 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
 
     messages = list(ctx.messages)
 
-    try:
-        from apps.core.services.record_serialize import NEVER_SERVED
-        record = model_to_dict(obj, fields=[f.name for f in obj._meta.concrete_fields
-                                            if f.name not in NEVER_SERVED])
-    except Exception as e:  # noqa: BLE001
-        console_logger.warning("[SAVE] Error generating record dict: %s", e)
-        record = {'id': getattr(obj, 'id', None)}
+    # What the caller is told of the record is what a read would tell them (L9-001).
+    from apps.core.services.field_projection import written_record
+    record = written_record(actor, model_key, obj)
 
     result = SaveResult(
         obj=obj, obj_id=getattr(obj, 'id', None), model_key=model_key, created=created,

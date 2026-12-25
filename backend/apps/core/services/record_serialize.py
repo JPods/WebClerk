@@ -36,6 +36,16 @@ def strip_never_served(model_name: str, data):
     return data
 
 
+def is_never_served(model_name: str, path: str) -> bool:
+    """Is a dotted path one no answer carries (NEVER_SERVED, NEVER_SERVED_LEAVES), or beneath one?
+    What is never served is never filtered, searched or ordered on either, by anyone."""
+    from apps.core.services import access
+    if path.split('.', 1)[0] in NEVER_SERVED:
+        return True
+    kept = NEVER_SERVED_LEAVES.get(access.model_key(model_name) or model_name, ())
+    return any(path == leaf or path.startswith(f'{leaf}.') for leaf in kept)
+
+
 def to_dict(obj: Model, *, allow: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     data = _to_dict(obj, allow=allow)
     for name in NEVER_SERVED:

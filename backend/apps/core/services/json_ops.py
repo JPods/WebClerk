@@ -61,58 +61,43 @@ def apply_json_op(target, path: str, mode: str, value=None, key: str = None) -> 
 
     Returns:
         True if the operation changed something, False otherwise.
-    """
-    if not path:
-        return False
 
-    parts = _parse_path(path)
-    if not parts:
-        return False
+    Raises PathRefused (a ValueError) for a path parse_path does not understand, a path with
+    nothing after the field, and on a record a first part that is not one of its JSON fields.
+    """
+    parts = parse_path(path)
 
     if len(parts) > MAX_PATH_DEPTH:
-        logger.warning(
-            "[JSON_OPS] Path depth %d exceeds max %d: %s",
-            len(parts), MAX_PATH_DEPTH, path[:80],
-        )
-        return False
+        raise PathRefused(f'a path has at most {MAX_PATH_DEPTH} parts')
 
     # Split into root field (on the model) and remaining path (inside the JSON)
     root_field = parts[0]['key']
     json_path = parts[1:]
+    if not json_path:
+        # A field alone is assigned as a field, with that path's coercion and checks.
+        raise PathRefused('a path names something inside a JSON field, not the field itself')
 
-    # A dot-path may only reach a JSON envelope field. Anything starting with "_"
-    # reaches Python internals: "__dict__.is_superuser" walked straight into the
-    # instance dict and setattr'd it back, escalating any authenticated user to
-    # superuser and overwriting any password hash — past both the contact guard and
-    # the write policy, because neither matched the key string.
-    # (Found by adversarial review 2026-09-15 and reproduced.)
-    if any(str(part.get('key', '')).startswith('_') for part in parts):
-        logger.warning("[JSON_OPS] refused private/dunder path: %s", path)
-        return False
-
-    # Get the root JSON value
+    # A dot-path may only reach a JSON envelope field of the record.
     if isinstance(target, dict):
         root_val = target.get(root_field)
-    elif hasattr(target, root_field):
-        root_val = getattr(target, root_field)
     else:
-        return False
+        from django.core.exceptions import FieldDoesNotExist
+        from django.db import models
+        try:
+            field = target._meta.get_field(root_field)
+        except FieldDoesNotExist:
+            field = None
+        if not isinstance(field, models.JSONField):
+            raise PathRefused(f'{root_field} is not a JSON field: a dotted path reaches inside '
+                              f'a JSON field only')
+        root_val = getattr(target, root_field)
 
     # Ensure root is a mutable copy (Django JSONField returns a new dict each time,
     # but we need to set it back after modification)
     if root_val is None:
-        root_val = {} if json_path else None
+        root_val = {}
     elif isinstance(root_val, (dict, list)):
         root_val = copy.deepcopy(root_val)
-
-    if not json_path:
-        # Operating on the root field itself
-        new_val = _apply_at_node(root_val, mode, value, key)
-        if isinstance(target, dict):
-            target[root_field] = new_val
-        else:
-            setattr(target, root_field, new_val)
-        return True
 
     # Walk the path to the parent of the leaf
     node = root_val
@@ -217,24 +202,60 @@ def _apply_at_node(current, mode, value, key):
     return current
 
 
-def _parse_path(path: str) -> list:
-    """Parse a dot-path with optional array selectors.
+class PathRefused(ValueError):
+    """A payload key the one parser does not understand, or a path that reaches where a path
+    may not. Refused with what is wrong, never read as something else."""
 
-    "data.views[name=Bill].list" ->
+
+_SELECTOR = re.compile(r'^([^\[\]=]+)\[(\w+)=([^\[\]]+)\]$')
+
+
+def parse_path(path: str) -> list:
+    """The one reading of a payload key, for the door's judgement and for the assignment alike.
+
+    "config.views[name=Bill].list" ->
     [
-        {"key": "data"},
+        {"key": "config"},
         {"key": "views", "selector": ("name", "Bill")},
         {"key": "list"},
     ]
+
+    The first part names a field of the record; the parts after it walk inside that field's
+    JSON. A selector picks one element of a list inside the JSON, so it is never on the first
+    part: a key that named a column and a selector and nothing more was taken by the edit list
+    for no field at all and by the assignment for a path, and set the column whole past every
+    guard that reads a key by its name (L9-020). What is not understood is refused:
+    an empty part, a bracket that is not a whole ``name[key=value]``, a selector on the first
+    part, a part that begins with an underscore.
     """
+    if not isinstance(path, str) or not path:
+        raise PathRefused('a key is a field name, or a dotted path into a JSON field')
     parts = []
-    for segment in path.split('.'):
-        m = re.match(r'^(\w+)\[(\w+)=(.+)\]$', segment)
-        if m:
-            parts.append({'key': m.group(1), 'selector': (m.group(2), m.group(3))})
+    for index, segment in enumerate(path.split('.')):
+        if not segment:
+            raise PathRefused('a dotted path has no empty part')
+        if '[' in segment or ']' in segment:
+            m = _SELECTOR.match(segment)
+            if not m:
+                raise PathRefused('a selector is written list[key=value]')
+            if index == 0:
+                raise PathRefused('a selector picks an element of a list inside a JSON field; '
+                                  'it cannot follow the field itself')
+            part = {'key': m.group(1), 'selector': (m.group(2), m.group(3))}
         else:
-            parts.append({'key': segment})
+            part = {'key': segment}
+        if part['key'].startswith('_'):
+            # "__dict__.is_superuser" walked into the instance dict and setattr'd it back
+            # (adversarial review 2026-09-15).
+            raise PathRefused('no part of a path begins with an underscore')
+        parts.append(part)
     return parts
+
+
+def plain_path(path: str) -> str:
+    """The dotted path a key names, selectors left out: the name every list (edit, server-kept,
+    system) knows it by. An element of a list shares the list's path."""
+    return '.'.join(part['key'] for part in parse_path(path))
 
 
 def _get_child(node, key):

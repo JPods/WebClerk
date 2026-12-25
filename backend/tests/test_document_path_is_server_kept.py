@@ -78,4 +78,7 @@ def test_a_bundles_payload_path_is_server_kept():
     out = save_record(Actor(user=admin, kind='user'), {'config': {'payload_path': '../secrets.json'}},
                       model_key='sync_bundle', record_id=bundle.pk, expected_version=bundle.version)
     bundle.refresh_from_db()
-    assert bundle.config['payload_path'] == 'bundles/push/item/1.json' and 'payload_path' in str(out)
+    assert bundle.config['payload_path'] == 'bundles/push/item/1.json'
+    # Said, in the message. The answer's record is projected as a read is (L9-001), and no role's
+    # view list names config.payload_path, so the record no longer repeats it.
+    assert any('Not saved: config' in m for m in out.messages)

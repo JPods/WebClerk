@@ -154,15 +154,15 @@ def _command_response(actor, command, model_name, record_id, payload):
     except Refused as refused:
         return api_response(success=False, status_code=refused.status,
                             message=refused.message, error=refused.as_error())
-    data = {'result': result}
+    from apps.core.services.field_projection import command_answer
+    data = {'result': command_answer(actor, model_name, result)}
     if record_id is not None:
         # After the commit, and after anything the command did then (a gateway's answer).
-        from django.forms.models import model_to_dict
+        # The record as a read would show it to this caller (L9-001, L9-002).
         from apps.core.services.door import resolve_model
+        from apps.core.services.field_projection import written_record
         model_cls = resolve_model(model_name)[0]
         obj = model_cls.objects.filter(pk=record_id).first()
         if obj is not None:
-            from apps.core.services.record_serialize import NEVER_SERVED
-            data['record'] = model_to_dict(obj, fields=[f.name for f in obj._meta.concrete_fields
-                                                        if f.name not in NEVER_SERVED])
+            data['record'] = written_record(actor, model_name, obj)
     return api_response(data=data)

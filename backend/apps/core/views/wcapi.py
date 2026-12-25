@@ -20,7 +20,7 @@ from apps.core.services import access, list_order
 from apps.core.services import record_serialize as services
 from apps.core.services.door import Actor
 from apps.core.constants.filter_operators import ALLOWED_LOOKUPS, TEXT_LOOKUPS
-from apps.core.services.field_projection import filter_response_data
+from apps.core.services.field_projection import criteria_paths, filter_response_data, in_criteria
 from apps.core.utils.registry import resolve, get as get_registry_config
 from common.api_responses import api_response
 
@@ -109,6 +109,25 @@ class UnknownFilterError(ValueError):
             elif filterable:
                 hints.append(f"Fields you can filter include: {', '.join(filterable[:8])}.")
         return hints
+
+
+class NotViewableError(ValueError):
+    """A filter, a search field or an ordering names a field the caller's role may not view.
+
+    Which rows come back, and in what order, says something about the value they were chosen
+    by: a hidden value could be read one comparison at a time (S2-003). Refused by name, never
+    skipped: a skipped filter answers with more rows than were asked for.
+    """
+
+    def __init__(self, model_key: str, names, use: str):
+        safe = UnknownFilterError.SAFE_NAME
+        self.keys = list(dict.fromkeys(n if safe.match(str(n)) else '<invalid>' for n in names))
+        self.model_key = model_key
+        it = 'it' if len(self.keys) == 1 else 'them'
+        super().__init__(
+            f"{model_key}: cannot {use} {', '.join(repr(k) for k in self.keys)}: your role may "
+            f"not view {it}. Filter, search and order on the fields your role can see on a "
+            f"{model_key}; an admin sets which those are.")
 
 
 class RefusedFilterError(ValueError):
@@ -578,10 +597,15 @@ class WCAPIGetView(APIView):
         request,
         saved_data: Dict[str, Any],
         ModelCls,
+        model_key: str,
+        criteria,
     ) -> tuple[Dict[str, Any], Set[str]]:
         specs = self._request_filter_specs(saved_data, ModelCls)
         if not specs:
             return {}, set()
+        asked = [spec["field"] for name, spec in specs.items()
+                 if request.query_params.get(name) not in (None, "")]
+        self._viewable_or_refuse(model_key, ModelCls, asked, criteria, 'filter on')
 
         field_types = self._field_types(ModelCls)
         filters: Dict[str, Any] = {}
@@ -605,7 +629,8 @@ class WCAPIGetView(APIView):
             return candidate or None
         return None
 
-    def _parse_filters(self, params, model_key: str, ModelCls, reserved_keys: Optional[Set[str]] = None) -> Dict[str, Any]:
+    def _parse_filters(self, params, model_key: str, ModelCls, criteria,
+                       reserved_keys: Optional[Set[str]] = None) -> Dict[str, Any]:
         """
         Parse and validate filter parameters: the query string's, or a saved search's filters.
         
@@ -614,10 +639,14 @@ class WCAPIGetView(APIView):
         - Field comparisons: ?created_after=2025-01-01&amount__gte=100
         - Negation: ?status__ne=canceled
         
+        ``criteria`` is what the caller may choose rows by (field_projection.criteria_paths):
+        a filter on anything else is refused by name (NotViewableError).
+
         Returns dict of filters safe to apply to queryset.
         """
         filters = {}
         unknown: List[str] = []
+        hidden: List[str] = []
         field_names = {f.name for f in ModelCls._meta.get_fields()}
         field_types = self._field_types(ModelCls)
         reserved_keys = reserved_keys or set()
@@ -675,12 +704,17 @@ class WCAPIGetView(APIView):
             if field_base not in field_names:
                 unknown.append(asked)
                 continue
-            
+            is_json = field_types.get(field_base) == 'JSONField'
+            if not (is_json and '__' in key) and not self._may_choose_by(
+                    model_key, ModelCls, field_base, criteria):
+                hidden.append(asked)
+                continue
+
             # Support common lookup formats
             lookup_type = 'exact'
             if '__' in key:
                 parts = key.split('__')[1:]
-                if field_types.get(field_base) == 'JSONField':
+                if is_json:
                     # A JSON envelope is filterable by key path: quantity__active,
                     # totals__cash_state, item__item_id, quantity__active__gte.
                     if parts and parts[-1] in ALLOWED_LOOKUPS:
@@ -689,6 +723,11 @@ class WCAPIGetView(APIView):
                         lookup_type, path = 'exact', parts
                     if not path or not all(JSON_KEY.match(part) for part in path):
                         unknown.append(asked)
+                        continue
+                    # An element of a list shares the list's path: an index is no part of it.
+                    leaf = '.'.join([field_base] + [part for part in path if not part.isdigit()])
+                    if not self._may_choose_by(model_key, ModelCls, leaf, criteria):
+                        hidden.append(asked)
                         continue
                     if lookup_type == 'in':
                         add(key, self._coerce_filter_value('', value, 'in'))
@@ -735,8 +774,40 @@ class WCAPIGetView(APIView):
             raise UnknownFilterError(model_key, unknown, field_names, ALLOWED_LOOKUPS,
                                      filterable=filterable)
 
+        if hidden:
+            raise NotViewableError(model_key, hidden, 'filter on')
+
         logger.info(f"[_parse_filters] Parsed filters: {filters}")
         return filters
+
+    @staticmethod
+    def _may_choose_by(model_key: str, ModelCls, path: str, criteria) -> bool:
+        """May the caller choose rows by this path: a column by either of its names (customer,
+        customer_id), a value inside a JSON field by its dotted path, or a whole branch of one
+        (comments.process, as a list column names it) when the model declares leaves beneath it
+        and the caller may choose by every one of them. A branch with no declared leaf
+        (connection.encryption) is no one's. Never what no answer carries."""
+        if services.is_never_served(model_key, path):
+            return False
+        names = {path}
+        if '.' not in path:
+            try:
+                field = ModelCls._meta.get_field(path)
+            except Exception:  # noqa: BLE001 - not a field of the model: no second name
+                field = None
+            names |= {n for n in (getattr(field, 'name', None), getattr(field, 'attname', None)) if n}
+        if criteria is None or any(in_criteria(name, criteria) for name in names):
+            return True
+        from apps.core.services.field_leaves import model_leaves
+        beneath = [leaf for leaf in model_leaves(model_key)['leaves'] if leaf.startswith(f'{path}.')]
+        return bool(beneath) and all(in_criteria(leaf, criteria) for leaf in beneath)
+
+    def _viewable_or_refuse(self, model_key: str, ModelCls, names, criteria, use: str) -> None:
+        """Refuse, by name, the columns of ``names`` the caller may not choose rows by."""
+        hidden = [name for name in (str(n).lstrip('-') for n in names)
+                  if not self._may_choose_by(model_key, ModelCls, name, criteria)]
+        if hidden:
+            raise NotViewableError(model_key, hidden, use)
 
 
     def _validate_search_fields(self, ModelCls, raw_fields: Any) -> List[str]:
@@ -839,6 +910,7 @@ class WCAPIGetView(APIView):
         search_query: str,
         model_key: str,
         ModelCls,
+        criteria,
         search_fields_override: Optional[List[str]] = None,
     ) -> Any:
         """
@@ -850,7 +922,9 @@ class WCAPIGetView(APIView):
         - ``refs.keywords`` always searched with ``icontains``
 
         Uses registry config to determine which fields are searchable.
-        Falls back to common fields if not configured.
+        Falls back to common fields if not configured. The model's own search fields, and its
+        keywords, are searched only where the caller may view them (``criteria``): a word found
+        in a field the caller cannot read would say what that field holds.
         """
         if not search_query:
             return qs
@@ -879,10 +953,17 @@ class WCAPIGetView(APIView):
         if not search_fields:
             return qs
 
+        if not search_fields_override:      # the caller's own were judged, and refused by name
+            search_fields = [f for f in search_fields
+                             if self._may_choose_by(model_key, ModelCls, f, criteria)]
+        keywords = self._may_choose_by(model_key, ModelCls, 'refs.keywords', criteria)
+        if not search_fields and not keywords:
+            return qs.none()                # nothing this caller may read holds the word
+
         try:
             return build_fragment_query(
                 qs, search_query, search_fields, ModelCls,
-                include_refs_keywords=True,
+                include_refs_keywords=keywords,
             )
         except Exception:
             return qs
@@ -1116,7 +1197,10 @@ class WCAPIGetView(APIView):
         # List retrieval with filters, search, and pagination. visible_queryset applies the
         # role filter (RBAC query scoping, readmes/wcapi-query-scoping.md): an external user
         # sees only rows belonging to their org(s).
-        ModelCls, qs = services.visible_queryset(model_key, actor=Actor.from_request(request))
+        actor = Actor.from_request(request)
+        ModelCls, qs = services.visible_queryset(model_key, actor=actor)
+        # What this caller may choose rows by: their view list and their own scope's fields.
+        criteria = criteria_paths(actor, model_key)
 
         saved_search = None
         try:
@@ -1148,10 +1232,8 @@ class WCAPIGetView(APIView):
             saved_data = {}
 
         request_keyword = self._saved_request_keyword(request, saved_data)
-        saved_request_filters, consumed_filter_params = self._saved_request_filters(request, saved_data, ModelCls)
         relative_filters = self._resolve_relative_period(saved_data.get("relative_period"))
-        
-        # Apply search first (before filters for better performance with indexes)
+
         search_query = self._parse_search(request, model_key, ModelCls)
         if not search_query and request_keyword:
             search_query = request_keyword
@@ -1160,27 +1242,43 @@ class WCAPIGetView(APIView):
             if candidate:
                 search_query = candidate
 
-        request_search_fields = self._parse_search_fields(request, ModelCls)
-        saved_search_fields = self._validate_search_fields(ModelCls, saved_data.get("search_fields"))
-        effective_search_fields = request_search_fields or saved_search_fields
-
-        if search_query:
-            qs = self._apply_search(
-                qs,
-                search_query,
-                model_key,
-                ModelCls,
-                search_fields_override=effective_search_fields,
-            )
-        
-        # Parse and apply filters
+        # Everything the rows are chosen and ordered by is read and judged before any of it is
+        # applied: the caller's own criteria and a saved search's alike.
         try:
+            saved_request_filters, consumed_filter_params = self._saved_request_filters(
+                request, saved_data, ModelCls, model_key, criteria)
+            period = saved_data.get("relative_period")
+            if relative_filters and isinstance(period, dict):
+                self._viewable_or_refuse(model_key, ModelCls, [str(period.get("field") or "").strip()],
+                                         criteria, 'filter on')
+
+            request_search_fields = self._parse_search_fields(request, ModelCls)
+            saved_search_fields = self._validate_search_fields(ModelCls, saved_data.get("search_fields"))
+            effective_search_fields = request_search_fields or saved_search_fields
+            self._viewable_or_refuse(model_key, ModelCls, effective_search_fields, criteria, 'search in')
+
+            # What was asked, else config.orderby, else sequence, else newest (services/list_order).
+            ordering = self._parse_ordering(request, model_key, ModelCls)
+            if not ordering and isinstance(saved_data.get("ordering"), str):
+                ordering = self._validate_ordering(saved_data.get("ordering"), ModelCls)
+            self._viewable_or_refuse(model_key, ModelCls, ordering or [], criteria, 'order by')
+
             # The saved search's own parameters (its keyword and request filters) are not fields.
             keyword_param = saved_data.get("request_keyword")
             reserved = consumed_filter_params | ({keyword_param} if isinstance(keyword_param, str) else set())
-            filters = self._parse_filters(request.query_params, model_key, ModelCls, reserved_keys=reserved)
+            filters = self._parse_filters(request.query_params, model_key, ModelCls, criteria,
+                                          reserved_keys=reserved)
             saved = saved_data.get("filters")
-            saved_filters = self._parse_filters(saved, model_key, ModelCls) if isinstance(saved, dict) else {}
+            saved_filters = (self._parse_filters(saved, model_key, ModelCls, criteria)
+                             if isinstance(saved, dict) else {})
+        except NotViewableError as e:
+            return api_response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
+                error={"code": "field_not_viewable",
+                       "details": {"model_name": model_key, "fields": e.keys}},
+            )
         except UnknownFilterError as e:
             # Alice tracks rejected filters and recommends the fix; repeats escalate
             # to WC_HQ, then to Bill (apps/ai_assistant/services/filter_coach.py).
@@ -1197,6 +1295,18 @@ class WCAPIGetView(APIView):
                 error={"code": "unknown_filter",
                        "details": {"model_name": model_key, "fields": e.keys}},
             )
+
+        # Search first (before filters for better performance with indexes)
+        if search_query:
+            qs = self._apply_search(
+                qs,
+                search_query,
+                model_key,
+                ModelCls,
+                criteria,
+                search_fields_override=effective_search_fields,
+            )
+
         explicit_filter_keys = set(filters.keys())
         for key, value in saved_filters.items():
             filters.setdefault(key, value)
@@ -1219,11 +1329,7 @@ class WCAPIGetView(APIView):
         # Get total count before pagination
         total_count = qs.count()
         
-        # Parse and apply ordering
-        # What was asked, else config.orderby, else sequence, else newest (services/list_order).
-        ordering = self._parse_ordering(request, model_key, ModelCls)
-        if not ordering and isinstance(saved_data.get("ordering"), str):
-            ordering = self._validate_ordering(saved_data.get("ordering"), ModelCls)
+        # The order that was judged above.
         qs = qs.order_by(*list_order.order(model_key, ModelCls, ordering))
         
         # Parse pagination
