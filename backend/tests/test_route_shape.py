@@ -45,7 +45,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/_bootstrap/',
     'wcapi/_burndown/<int:project_id>/',
     'wcapi/_component_parade/',
-    'wcapi/_component_parade_preview/',
     'wcapi/_image/<str:model_name>/<str:ida>/<str:size>',
     'wcapi/_inquiry/',
     'wcapi/_inquiry/start/',

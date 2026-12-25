@@ -56,7 +56,7 @@ from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifes
 from apps.core.views.setting_parade import SettingParadeManifestView, SettingParadePreviewView, SettingParadeFeedbackView
 from apps.core.views.testing_parade import TestParadeManifestView, TestParadeRunView, TestParadeFeedbackView
 from apps.core.views.layout_parade import LayoutParadeView
-from apps.core.views.component_parade import ComponentParadeView, ComponentParadePreviewView
+from apps.core.views.component_parade import ComponentParadeView
 from apps.core.views.system_dispatch import SystemDispatchView
 from apps.core.views.init_bundle_view import InitBundleView, NamedBundleView
 from apps.core.views.register_installation_view import RegisterInstallationView, SubscriptionView
@@ -122,7 +122,6 @@ urlpatterns = [
     path("wcapi/_layout_parade/", LayoutParadeView.as_view(), name="wcapi-layout-parade"),
     # Component parade
     path("wcapi/_component_parade/", ComponentParadeView.as_view(), name="wcapi-component-parade"),
-    path("wcapi/_component_parade_preview/", ComponentParadePreviewView.as_view(), name="wcapi-component-parade-preview"),
     # Test parade
     path("wcapi/_test_parade_manifest/", TestParadeManifestView.as_view(), name="wcapi-test-parade-manifest"),
     path("wcapi/_test_parade_run/", TestParadeRunView.as_view(), name="wcapi-test-parade-run"),
