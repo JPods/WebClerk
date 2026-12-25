@@ -112,7 +112,7 @@ def _echoing(*names):
     """A command that hands back the named columns of its record, and one word of its own."""
     def base(ctx):
         return {**{name: getattr(ctx.obj, name) for name in names}, 'checked': 1}
-    return {'base': base, 'needs_record': True, 'public': False, 'admit': None}
+    return {'base': base, 'needs_record': True, 'public': False, 'admit': None, 'reads': ()}
 
 
 def test_a_commands_own_result_holds_no_leaf_the_customers_read_hides(world, monkeypatch):
@@ -149,7 +149,7 @@ def test_a_commands_one_number_for_a_structured_column_goes_to_a_role_that_views
     from apps.core.services.verbs import COMMANDS
     base = lambda ctx: {'metadata': 2, 'checked': 1}  # noqa: E731
     monkeypatch.setitem(COMMANDS, ('action', 'comment'),
-                        {'base': base, 'needs_record': True, 'public': False, 'admit': None})
+                        {'base': base, 'needs_record': True, 'public': False, 'admit': None, 'reads': ()})
     action = Action.objects.create(security_level=1, contact_id=world['me'].pk,
                                    refs={'links': {'customer': [{'id': world['mine'].pk}]}})
     boss = django_user_model.objects.create_user(email='boss@wc.test', password='x', username='',
