@@ -22,7 +22,7 @@ from django.conf import settings as django_settings
 from django.core.management.base import BaseCommand
 from django.apps import apps
 from django.core import serializers
-from django.db import connection
+from django.db import connection, router, transaction
 
 from apps.core.services.secret_columns import is_withheld_table, withheld_columns
 
@@ -67,7 +67,9 @@ class Command(BaseCommand):
                 secret = withheld_columns(model)
                 fields = ([f.name for f in (*model._meta.concrete_fields, *model._meta.many_to_many)
                            if f.name not in secret] if secret else None)
-                data = serializers.serialize('json', model.objects.all(), indent=2, fields=fields)
+                # Its own savepoint: a table that is not there fails alone, not every table after it.
+                with transaction.atomic(using=router.db_for_read(model)):
+                    data = serializers.serialize('json', model.objects.all(), indent=2, fields=fields)
                 with open(filepath, 'w', encoding='utf-8') as f:
                     f.write(data)
                 exported += 1

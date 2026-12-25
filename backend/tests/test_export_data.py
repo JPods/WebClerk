@@ -17,6 +17,12 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def exported(tmp_path, settings, monkeypatch, django_user_model):
+    # A model with no table (this one is registered for good once its test file is imported): its
+    # failure is its own. In a whole-suite run it stopped every table after it from being written.
+    import tests.test_base_model_pydantic  # noqa: F401
+    # A model with no table (this one is registered for good once its test file is imported): its
+    # failure is its own. In a whole-suite run it stopped every table after it from being written.
+    import tests.test_base_model_pydantic  # noqa: F401
     monkeypatch.setattr(export_data.Command, '_pg_dump', lambda self, target_dir: None)
     settings.DATA_DIR = tmp_path
     root = tmp_path / 'exports'
