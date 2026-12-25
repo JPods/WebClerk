@@ -37286,16 +37286,6 @@
                   "visible": true
                 },
                 {
-                  "field": "parent_model",
-                  "label": "parent_model",
-                  "visible": true
-                },
-                {
-                  "field": "parent_id",
-                  "label": "parent_id",
-                  "visible": true
-                },
-                {
                   "field": "lot",
                   "label": "lot",
                   "visible": true
@@ -42421,13 +42411,6 @@
                 },
                 {
                   "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
-                  "visible": true
-                },
-                {
-                  "align": "right",
                   "field": "price.unit",
                   "label": ".unit",
                   "width": 80,
@@ -44480,19 +44463,7 @@
                 },
                 {
                   "align": "left",
-                  "field": "quantity.on_order",
-                  "width": 120,
-                  "visible": true
-                },
-                {
-                  "align": "left",
                   "field": "quantity.on_po",
-                  "width": 120,
-                  "visible": true
-                },
-                {
-                  "align": "left",
-                  "field": "quantity.committed",
                   "width": 120,
                   "visible": true
                 },
@@ -56171,13 +56142,6 @@
                 },
                 {
                   "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
-                  "visible": true
-                },
-                {
-                  "align": "right",
                   "field": "price.unit",
                   "label": ".unit",
                   "width": 80,
@@ -66036,13 +66000,6 @@
                 },
                 {
                   "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
-                  "visible": true
-                },
-                {
-                  "align": "right",
                   "field": "price.unit",
                   "label": ".unit",
                   "width": 80,
@@ -70229,13 +70186,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -74638,13 +74588,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -80263,13 +80206,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -97601,13 +97537,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {

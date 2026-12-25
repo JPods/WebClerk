@@ -37062,18 +37062,6 @@
                   "visible": true
                 },
                 {
-                  "field": "company.email",
-                  "label": "email",
-                  "width": 160,
-                  "visible": true
-                },
-                {
-                  "field": "company.phone",
-                  "label": "phone",
-                  "width": 110,
-                  "visible": true
-                },
-                {
                   "align": "right",
                   "field": "totals.balance",
                   "label": "balance",
@@ -38898,13 +38886,6 @@
                 },
                 {
                   "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
-                  "visible": true
-                },
-                {
-                  "align": "right",
                   "field": "price.unit",
                   "label": ".unit",
                   "width": 80,
@@ -40515,19 +40496,7 @@
             },
             {
               "align": "left",
-              "field": "quantity.on_order",
-              "width": 120,
-              "visible": true
-            },
-            {
-              "align": "left",
               "field": "quantity.on_po",
-              "width": 120,
-              "visible": true
-            },
-            {
-              "align": "left",
-              "field": "quantity.committed",
               "width": 120,
               "visible": true
             },
@@ -49469,18 +49438,6 @@
                   "visible": true
                 },
                 {
-                  "field": "company.email",
-                  "label": "email",
-                  "width": 160,
-                  "visible": true
-                },
-                {
-                  "field": "company.phone",
-                  "label": "phone",
-                  "width": 110,
-                  "visible": true
-                },
-                {
                   "align": "right",
                   "field": "totals.balance",
                   "label": "balance",
@@ -51288,13 +51245,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -62922,18 +62872,6 @@
                   "visible": true
                 },
                 {
-                  "field": "company.email",
-                  "label": "email",
-                  "width": 160,
-                  "visible": true
-                },
-                {
-                  "field": "company.phone",
-                  "label": "phone",
-                  "width": 110,
-                  "visible": true
-                },
-                {
                   "align": "right",
                   "field": "totals.balance",
                   "label": "balance",
@@ -64738,13 +64676,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -68265,13 +68196,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -73307,13 +73231,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {
@@ -86951,18 +86868,6 @@
                   "visible": true
                 },
                 {
-                  "field": "company.email",
-                  "label": "email",
-                  "width": 160,
-                  "visible": true
-                },
-                {
-                  "field": "company.phone",
-                  "label": "phone",
-                  "width": 110,
-                  "visible": true
-                },
-                {
                   "align": "right",
                   "field": "totals.balance",
                   "label": "balance",
@@ -88760,13 +88665,6 @@
                   "field": "description",
                   "label": "description",
                   "width": 200,
-                  "visible": true
-                },
-                {
-                  "align": "right",
-                  "field": "quantity.ordered",
-                  "label": ".ordered",
-                  "width": 70,
                   "visible": true
                 },
                 {

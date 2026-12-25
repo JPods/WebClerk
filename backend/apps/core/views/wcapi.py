@@ -783,7 +783,10 @@ class WCAPIGetView(APIView):
     @staticmethod
     def _may_choose_by(model_key: str, ModelCls, path: str, criteria) -> bool:
         """May the caller choose rows by this path: a column by either of its names (customer,
-        customer_id), a value inside a JSON field by its dotted path. Never what no answer carries."""
+        customer_id), a value inside a JSON field by its dotted path, or a whole branch of one
+        (comments.process, as a list column names it) when the model declares leaves beneath it
+        and the caller may choose by every one of them. A branch with no declared leaf
+        (connection.encryption) is no one's. Never what no answer carries."""
         if services.is_never_served(model_key, path):
             return False
         names = {path}
@@ -793,7 +796,11 @@ class WCAPIGetView(APIView):
             except Exception:  # noqa: BLE001 - not a field of the model: no second name
                 field = None
             names |= {n for n in (getattr(field, 'name', None), getattr(field, 'attname', None)) if n}
-        return any(in_criteria(name, criteria) for name in names)
+        if criteria is None or any(in_criteria(name, criteria) for name in names):
+            return True
+        from apps.core.services.field_leaves import model_leaves
+        beneath = [leaf for leaf in model_leaves(model_key)['leaves'] if leaf.startswith(f'{path}.')]
+        return bool(beneath) and all(in_criteria(leaf, criteria) for leaf in beneath)
 
     def _viewable_or_refuse(self, model_key: str, ModelCls, names, criteria, use: str) -> None:
         """Refuse, by name, the columns of ``names`` the caller may not choose rows by."""
