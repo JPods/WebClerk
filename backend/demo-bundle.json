@@ -12149,7 +12149,7 @@
                 "dt_last_used",
                 "purpose",
                 "status",
-                "config",
+                "config.amount",
                 "is_deleted",
                 "is_archived",
                 "metadata",
@@ -12205,7 +12205,9 @@
                 "resolution",
                 "dedup_key"
               ],
-              "view": "*",
+              "view": [
+                "@all"
+              ],
               "create": true,
               "delete": true
             },
@@ -12245,7 +12247,7 @@
                 "dt_last_used",
                 "purpose",
                 "status",
-                "config",
+                "config.amount",
                 "is_deleted",
                 "is_archived",
                 "metadata",
@@ -12328,7 +12330,7 @@
                 "dt_last_used",
                 "purpose",
                 "status",
-                "config",
+                "config.amount",
                 "is_deleted",
                 "is_archived",
                 "metadata",
@@ -12360,6 +12362,30 @@
               "view": "*",
               "create": false,
               "delete": false
+            },
+            "superuser": {
+              "edit": [
+                "@all"
+              ],
+              "view": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": true,
+              "edit_scope": {}
+            },
+            "agent": {
+              "edit": [
+                "@all"
+              ],
+              "view": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": false,
+              "edit_scope": {}
             }
           },
           "publish": {
@@ -12383,7 +12409,145 @@
               "email"
             ]
           },
-          "query_scope": {}
+          "query_scope": {},
+          "sets": {
+            "all": [
+              "acknowledged",
+              "acknowledged_by",
+              "acknowledged_by_id",
+              "actions.extra",
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "category",
+              "comments.partner.key",
+              "comments.partner.mgs",
+              "comments.partner.source",
+              "comments.partner.time",
+              "comments.partner.user",
+              "comments.partner.user_id",
+              "comments.process.key",
+              "comments.process.mgs",
+              "comments.process.source",
+              "comments.process.time",
+              "comments.process.user",
+              "comments.process.user_id",
+              "comments.public.key",
+              "comments.public.mgs",
+              "comments.public.source",
+              "comments.public.time",
+              "comments.public.user",
+              "comments.public.user_id",
+              "config.amount",
+              "config.cleanup.applied",
+              "config.cleanup.field",
+              "config.cleanup.found",
+              "config.cleanup.masked.proposed",
+              "config.cleanup.masked.was",
+              "config.cleanup.method",
+              "config.cleanup.proposed",
+              "config.cleanup.record",
+              "config.cleanup.was",
+              "config.is_new",
+              "contact",
+              "contact_id",
+              "dedup_key",
+              "detail",
+              "dt_acknowledged",
+              "dt_approved",
+              "dt_created",
+              "dt_last_used",
+              "dt_modified",
+              "health_rating",
+              "id",
+              "ida",
+              "is_active",
+              "is_archived",
+              "message",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.details",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.documents",
+              "metadata.erosions",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.flow",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.original",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.publish",
+              "metadata.resources",
+              "metadata.security",
+              "metadata.small_stings",
+              "metadata.source",
+              "metadata.temp",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "metadata.versioning.size_activity",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.filters",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.relative_period",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "priority",
+              "purpose",
+              "record_id",
+              "refs.demo_source",
+              "refs.keywords",
+              "refs.links",
+              "refs.source.id",
+              "refs.source.order_line_id",
+              "refs.source.purchase_line_id",
+              "refs.source.quote_line_id",
+              "refs.source.type",
+              "refs.tags",
+              "resolution",
+              "resolved",
+              "security_level",
+              "source",
+              "status",
+              "target_model",
+              "times_used",
+              "uuid",
+              "version"
+            ]
+          }
         },
         "layout": {
           "card": {
@@ -12730,6 +12894,60 @@
                   "visible": true
                 }
               ]
+            },
+            "cleanup": {
+              "form": "default",
+              "detail": "default",
+              "columns": [
+                {
+                  "field": "config.cleanup.record",
+                  "label": "record",
+                  "width": 110,
+                  "visible": true
+                },
+                {
+                  "field": "target_model",
+                  "label": "target_model",
+                  "width": 100,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.field",
+                  "label": "field",
+                  "width": 100,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.was",
+                  "label": "was",
+                  "width": 180,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.proposed",
+                  "label": "proposed",
+                  "width": 180,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.method",
+                  "label": "method",
+                  "width": 150,
+                  "visible": true
+                },
+                {
+                  "field": "status",
+                  "label": "status",
+                  "width": 90,
+                  "visible": true
+                },
+                {
+                  "field": "dt_created",
+                  "label": "dt_created",
+                  "width": 90,
+                  "visible": true
+                }
+              ]
             }
           },
           "tabs": [
@@ -13040,6 +13258,12 @@
           "dt_completed": {
             "type": "date",
             "label": "dt completed"
+          },
+          "config.cleanup.record": {
+            "type": "record_link",
+            "label": "record",
+            "model_field": "target_model",
+            "id_field": "record_id"
           }
         },
         "enrichment": {},
@@ -13082,6 +13306,22 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "Proposed",
+              "value": "proposed"
+            },
+            {
+              "label": "Confirmed",
+              "value": "confirmed"
+            },
+            {
+              "label": "Refused",
+              "value": "refused"
+            },
+            {
+              "label": "Stale",
+              "value": "stale"
             }
           ],
           "purpose": [
@@ -13146,6 +13386,10 @@
             {
               "label": "Response grade",
               "value": "response-grade"
+            },
+            {
+              "label": "Proposed Correction",
+              "value": "correction"
             }
           ],
           "priority": [
@@ -381816,6 +382060,83 @@
               "lookup": "icontains",
               "operatorKey": "not_contains",
               "value": "select_unlisted",
+              "combine": "AND",
+              "valueType": "text"
+            }
+          ]
+        },
+        "editor_type": "plain",
+        "content": "",
+        "script_before": "",
+        "script_during": "",
+        "script_after": ""
+      },
+      {
+        "id": 543,
+        "uuid": "8f3b1d6a-2c47-4e0b-9d1e-6a5c0b7e4f21",
+        "ida": "search-proposed-corrections",
+        "dt_created": 1786740000374,
+        "dt_modified": 1786740000374,
+        "version": 1,
+        "is_active": true,
+        "security_level": 0,
+        "dt_approved": 0,
+        "times_used": 0,
+        "dt_last_used": 0,
+        "purpose": "search-stored",
+        "status": "",
+        "is_deleted": false,
+        "is_archived": false,
+        "metadata": {
+          "foundational": true
+        },
+        "refs": {},
+        "prefs": {
+          "tags": [],
+          "pinned": false,
+          "search": [],
+          "userdefined": {}
+        },
+        "actions": {},
+        "comments": {
+          "general": {
+            "public": [],
+            "foreign": [],
+            "process": []
+          },
+          "records": {}
+        },
+        "health_rating": 65,
+        "name": "Proposed corrections",
+        "description": "The data cleanup: each change Alice proposes and nobody has confirmed or refused yet.",
+        "target_model": "alice_observation",
+        "record_id": null,
+        "output_type": "search",
+        "category": "search",
+        "role_required": null,
+        "sort_order": 0,
+        "explanation": "",
+        "paths": {},
+        "config": {
+          "filters": {
+            "category": "correction",
+            "status": "proposed"
+          },
+          "ordering": "-dt_created",
+          "rules": [
+            {
+              "field": "category",
+              "lookup": "exact",
+              "operatorKey": "eq",
+              "value": "correction",
+              "combine": "",
+              "valueType": "text"
+            },
+            {
+              "field": "status",
+              "lookup": "exact",
+              "operatorKey": "eq",
+              "value": "proposed",
               "combine": "AND",
               "valueType": "text"
             }

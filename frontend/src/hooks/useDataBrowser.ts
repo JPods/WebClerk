@@ -10,7 +10,8 @@ import { BASELINE_DATE } from '@/utils/baselineDate';
 import { SHIPPED_FORMATTING, companyFormatting, formattingOf, type Formatting } from '@/utils/formatting';
 import { fieldBehaviorsOf } from '@/utils/fieldBehaviorsOf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { showToast } from '@/store/slices/toastSlice';
 import type { RootState } from '@/store';
 import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
 import { useWindowPath } from '@/context/WindowPathContext';
@@ -214,8 +215,10 @@ export type SortSpec = { field: string; direction: 'asc' | 'desc' } | null;
  * Old format has layout.list as a flat array:
  *   { list: [...], detail: [...], views: [...] }
  *
+ * `named` is a list layout asked for by name (the URL's ?layout=): it is shown when the definition has it,
+ * and the definition's own active layout otherwise.
  */
-function namedLayoutToWorkbench(layout: any): WorkbenchFieldsSetting | null {
+export function namedLayoutToWorkbench(layout: any, named?: string | null): WorkbenchFieldsSetting | null {
   if (!layout || typeof layout !== 'object') return null;
 
   // Flat format — layout.list is an array (or missing)
@@ -225,8 +228,8 @@ function namedLayoutToWorkbench(layout: any): WorkbenchFieldsSetting | null {
 
   // Named format — layout.list is a dict of named layouts
   const active = layout.active || { list: 'default' };
-  const activeName = active.list || 'default';
   const namedList: Record<string, any> = layout.list || {};
+  const activeName = named && namedList[named] ? named : active.list || 'default';
   const namedDetail: Record<string, any> = layout.detail || {};
 
   // Resolve active list layout
@@ -338,8 +341,15 @@ export function columnFilterParams(
   return out;
 }
 
+/** What a person is told when a save is asked for while the list shows the layout its link named. */
+export function urlLayoutSaveRefusal(name: string): string {
+  return `Not saved: this list shows the layout "${name}" its link named, and a change made here would `
+    + 'replace the list everyone starts from. Open the list without layout= in the address to change or save layouts.';
+}
+
 export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, extraFilters?: Record<string, unknown>) {
   const authUser = useSelector((s: RootState) => s.auth?.user);
+  const dispatch = useDispatch();
   const isSuperuser = !!(authUser?.is_superuser);
   const [searchParams, setSearchParams] = useSearchParams();
   const routeParams = useParams<{ model?: string }>();
@@ -371,6 +381,13 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     });
     urlFiltersRef.current = filters;
   }
+
+  // A list layout named in the URL (?layout=cleanup), read at mount for the model the URL names. It is
+  // shown and never saved: persistSetting writes the model's default list for everyone, and a link
+  // must not rewrite that (shownUrlLayout holds the model while the named layout is on screen). A save
+  // asked for meanwhile is refused out loud (layoutSaveRefused), never dropped.
+  const urlLayoutRef = useRef<{ model: string; name: string } | null | undefined>(undefined);
+  const shownUrlLayout = useRef<string | null>(null);
 
   // The field From/To filters for this model (its definition's config.period_field).
   const [periodField, setPeriodField] = useState('dt_created');
@@ -486,6 +503,10 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const rawPathname = window.location.pathname.split('/').filter(Boolean)[0] || '';
   const pathnameModel = ROUTE_PATHS.has(rawPathname) ? '' : rawPathname;
   const modelParam = routeParams.model || searchParams.get('model') || pathnameModel || defaultModel || '';
+  if (urlLayoutRef.current === undefined) {
+    const name = new URLSearchParams(window.location.search).get('layout');
+    urlLayoutRef.current = name ? { model: modelParam, name } : null;
+  }
 
   const modelLabel = useMemo(() => {
     if (!selectedModel) return 'Select model';
@@ -760,8 +781,11 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         setModelFormatting(formattingOf(modelRec?.config, company));
         wsId = modelRec?.id ?? null;
         const layout = modelRec?.config?.layout;
+        const asked = urlLayoutRef.current?.model === selectedModel ? urlLayoutRef.current.name : null;
+        const named = asked && layout?.list && !Array.isArray(layout.list) && layout.list[asked] ? asked : null;
+        shownUrlLayout.current = named ? selectedModel : null;
         if (layout) {
-          const converted = namedLayoutToWorkbench(layout);
+          const converted = namedLayoutToWorkbench(layout, named);
           if (converted && (converted.list?.length || converted.detail?.length)) {
             ws = converted;
           }
@@ -960,7 +984,16 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
 
   const updateField = useCallback((f: string, v: unknown) => { setSelectedRecord((p) => p ? { ...p, [f]: v } : p); setIsDirty(true); }, []);
 
+  /** True, with the reason on screen, when `model` shows the layout its link named: nothing is saved then. */
+  const layoutSaveRefused = useCallback((model: string): boolean => {
+    if (shownUrlLayout.current !== model) return false;
+    dispatch(showToast({ type: 'error', message: urlLayoutSaveRefusal(urlLayoutRef.current?.name || '') }));
+    return true;
+  }, [dispatch]);
+
   const persistSetting = useCallback(async (model: string, next: WorkbenchFieldsSetting) => {
+    // The list on screen is the one the URL named: a column moved here is not the model's default.
+    if (layoutSaveRefused(model)) return;
     const settingId = workbenchSettingIdMap.current[model];
     const listPreview = (next.list || []).slice(0, 4).map(f => typeof f === 'string' ? f : f.field);
     console.log('[DB] persistSetting', model, 'settingId:', settingId, 'list:', listPreview, 'views:', (next.views || []).map(v => v.name));
@@ -1029,7 +1062,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         return;
       }
     }
-  }, [isSuperuser]);
+  }, [isSuperuser, layoutSaveRefused]);
 
   const toggleField = useCallback(async (kind: 'list' | 'detail', field: string) => {
     if (!selectedModel) return;
@@ -1154,6 +1187,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
 
   const saveView = useCallback(async (name: string, fields?: (string | FieldSpec)[], mode?: 'list' | 'detail', dialogWidths?: Record<string, number>) => {
     if (!selectedModel || !name.trim()) return;
+    if (layoutSaveRefused(selectedModel)) return;     // before the screen claims a layout was saved
     if (PROTECTED_VIEWS.includes(name.trim().toLowerCase())) {
       alert(`"${name}" is a system layout and cannot be overwritten.`);
       return;
@@ -1182,7 +1216,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     setWorkbenchSetting(next); setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     setActiveViewName(name.trim());
     await persistSetting(selectedModel, next);
-  }, [selectedModel, workbenchSetting, colWidths, persistSetting, isSuperuser, schemaFormats]);
+  }, [selectedModel, workbenchSetting, colWidths, persistSetting, isSuperuser, schemaFormats, layoutSaveRefused]);
 
   const loadView = useCallback(async (v: NamedView) => {
     if (!selectedModel) return;
@@ -1191,9 +1225,9 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     setWorkbenchSetting(next);
     setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     setColWidths(v.listWidths || {}); setActiveViewName(v.name);
-    // Persist so the active layout survives reload
-    await persistSetting(selectedModel, next);
-  }, [selectedModel, workbenchSetting, persistSetting]);
+    // Shown, not saved. Saving here wrote the view's columns over config.layout.list.default.columns,
+    // the list every user of the model starts from, each time a superuser looked at a layout.
+  }, [selectedModel, workbenchSetting]);
 
   // Reset layout — load the 'initial' or 'alice_guess' view as a baseline
   const resetLayout = useCallback(async () => {
@@ -1213,13 +1247,13 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   }, [selectedModel, workbenchSetting, persistSetting]);
 
   const deleteView = useCallback(async (name: string) => {
-    if (!selectedModel || !confirm(`Delete layout "${name}"?`)) return;
+    if (!selectedModel || layoutSaveRefused(selectedModel) || !confirm(`Delete layout "${name}"?`)) return;
     const cur = workbenchSetting ?? { list: [], detail: [] };
     const next: WorkbenchFieldsSetting = { ...cur, views: (cur.views || []).filter((v) => v.name !== name) };
     setWorkbenchSetting(next); setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     if (activeViewName === name) setActiveViewName(null);
     await persistSetting(selectedModel, next);
-  }, [selectedModel, workbenchSetting, activeViewName, persistSetting]);
+  }, [selectedModel, workbenchSetting, activeViewName, persistSetting, layoutSaveRefused]);
 
   // Row selection
   const toggleRow = useCallback((id: number) => setSelectedRowIds((p) => { const n = new Set(p); if (n.has(id)) { n.delete(id); } else { n.add(id); } return n; }), []);

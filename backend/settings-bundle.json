@@ -12240,6 +12240,15 @@
               "comments.public.user",
               "comments.public.user_id",
               "config.amount",
+              "config.cleanup.applied",
+              "config.cleanup.field",
+              "config.cleanup.found",
+              "config.cleanup.masked.proposed",
+              "config.cleanup.masked.was",
+              "config.cleanup.method",
+              "config.cleanup.proposed",
+              "config.cleanup.record",
+              "config.cleanup.was",
               "config.is_new",
               "contact",
               "contact_id",
@@ -12742,6 +12751,60 @@
                   "visible": true
                 }
               ]
+            },
+            "cleanup": {
+              "form": "default",
+              "detail": "default",
+              "columns": [
+                {
+                  "field": "config.cleanup.record",
+                  "label": "record",
+                  "width": 110,
+                  "visible": true
+                },
+                {
+                  "field": "target_model",
+                  "label": "target_model",
+                  "width": 100,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.field",
+                  "label": "field",
+                  "width": 100,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.was",
+                  "label": "was",
+                  "width": 180,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.proposed",
+                  "label": "proposed",
+                  "width": 180,
+                  "visible": true
+                },
+                {
+                  "field": "config.cleanup.method",
+                  "label": "method",
+                  "width": 150,
+                  "visible": true
+                },
+                {
+                  "field": "status",
+                  "label": "status",
+                  "width": 90,
+                  "visible": true
+                },
+                {
+                  "field": "dt_created",
+                  "label": "dt_created",
+                  "width": 90,
+                  "visible": true
+                }
+              ]
             }
           },
           "tabs": [
@@ -13048,6 +13111,12 @@
           "dt_completed": {
             "type": "date",
             "label": "dt completed"
+          },
+          "config.cleanup.record": {
+            "type": "record_link",
+            "label": "record",
+            "model_field": "target_model",
+            "id_field": "record_id"
           }
         },
         "enrichment": {},
@@ -13090,6 +13159,22 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "Proposed",
+              "value": "proposed"
+            },
+            {
+              "label": "Confirmed",
+              "value": "confirmed"
+            },
+            {
+              "label": "Refused",
+              "value": "refused"
+            },
+            {
+              "label": "Stale",
+              "value": "stale"
             }
           ],
           "purpose": [
@@ -13154,6 +13239,10 @@
             {
               "label": "Response grade",
               "value": "response-grade"
+            },
+            {
+              "label": "Proposed Correction",
+              "value": "correction"
             }
           ],
           "priority": [

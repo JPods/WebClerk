@@ -96,6 +96,12 @@ class ModelBehaviour:
     #: that counts. What is made in it inherits that party and lists the document in refs.links.
     MADE_IN_NEEDS: Tuple[str, ...] = ()
 
+    def rows_visible_to(self, actor, rows):
+        """The model's own row gate, after level, role and scope (record_serialize.visible_queryset): rows
+        of this model no field list can make safe for the reader are taken out here, so a list, a filter, a
+        search, an ordering and a command all miss them alike. The default takes none out."""
+        return rows
+
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)
         if callable(method):
@@ -378,45 +384,7 @@ class ActionBehaviour(ModelBehaviour):
             console_logger.error("[SAVE] Failed to cascade reschedule children: %s", e)
 
 
-class CommunicationBehaviour(ModelBehaviour):
-    """An email, phone, address or domain saved by a contact links back to them."""
-
-    def after_save(self, ctx: HookContext) -> None:
-        from apps.core.models import Contact
-        from apps.core.services.save_contact_linking import (link_comm_to_contact,
-                                                             link_obj_to_contact)
-        from common.denorm_registry import get_denorm_fields
-
-        user = ctx.user
-        if user is None or not getattr(user, 'is_authenticated', False):
-            return
-        contact = Contact.objects.filter(pk=getattr(user, 'pk', None)).first()
-        if not contact:
-            return
-
-        bucket = ctx.model_key.lower()
-        fields = get_denorm_fields(bucket)
-        ctx.linked = link_comm_to_contact(ctx.obj, contact, bucket, fields)
-
-        if not getattr(contact, '_refs_pending_save', False):
-            return
-        try:
-            contact.save(update_fields=['refs', 'version', 'dt_modified'])
-            contact.refresh_from_db()
-            if link_obj_to_contact(ctx.obj, contact):
-                ctx.obj.save(update_fields=['refs', 'version', 'dt_modified'])
-            from common.refs.links import ensure_bidirectional
-            ensure_bidirectional(contact, ctx.obj, kind='contact')
-        except Exception as e:  # noqa: BLE001
-            console_logger.error("[SAVE] Error saving deferred contact refs: %s", e)
-        finally:
-            try:
-                delattr(contact, '_refs_pending_save')
-            except Exception:  # noqa: BLE001
-                pass
-
-
-class DomainBehaviour(CommunicationBehaviour):
+class DomainBehaviour(ModelBehaviour):
     """A domain added to a contact starts with the domain of the contact's email, gmail.com
     included, for the person to keep or change (Bill, 2026-12-12: "I do like the idea of auto
     filling it on opening the add record, even if it is gmail"). Nothing makes a domain from an
@@ -431,7 +399,7 @@ class DomainBehaviour(CommunicationBehaviour):
             obj.path = email.split('@')[1]
 
 
-class PhoneBehaviour(CommunicationBehaviour):
+class PhoneBehaviour(ModelBehaviour):
     """A phone number shorter than four digits is refused (moved from Phone.pre_save_hook).
     What is typed is repaired, not refused, when it can be read (Bill, 2026-12-11):
     "6124144211" and "+1612.414.4211" both save as +16124144211 with country code +1, and a
@@ -535,8 +503,6 @@ def _register_defaults() -> None:
     register('pending', PendingBehaviour())
     register('report', ReportBehaviour())
     register('action', ActionBehaviour())
-    for comm in ('email', 'address'):
-        register(comm, CommunicationBehaviour())
     register('domain', DomainBehaviour())
     register('phone', PhoneBehaviour())
     register('touch', TouchBehaviour())

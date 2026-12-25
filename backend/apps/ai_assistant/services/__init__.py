@@ -4,7 +4,6 @@
 # Available services:
 #   from apps.ai_assistant.services.health_scorer import HealthScorer
 #   from apps.ai_assistant.services.watch_schemas import SchemaDriftDetector
-#   from apps.ai_assistant.services.data_parser import DataParser
 #   from apps.ai_assistant.services.json_optimizer import JSONOptimizer
 #   from apps.ai_assistant.services.margin_tracker import MarginTracker
 #   from apps.ai_assistant.services.watch_layouts import LayoutDriftDetector

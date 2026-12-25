@@ -155,6 +155,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'clocks': _command('clocks'),               # contact~clocks: one's own running clocks; writes nothing
     # A person's week (transactions/services/time_sheet.py)
     'week': _command('week'),                   # time_sheet~week: what My Week shows; writes nothing
+    # A correction Alice proposed (ai_assistant/services/data_cleanup.py; Bill, 2026-12-25, Q640)
+    'confirm': _command('confirm'),             # alice_observation~confirm: the proposed value saved, through the door
+    'refuse': _command('refuse'),               # alice_observation~refuse: nothing written, not proposed again
 }
 
 #: Which model answers which command, and the base service that does it. A command is

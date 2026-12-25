@@ -28,10 +28,10 @@ def test_phone_pre_and_post_hooks_success(monkeypatch):
     assert resp.status_code == 200, resp.content
     data = assert_envelope(resp.json(), expect_status='success')
     phone = Phone.objects.get(number='5551234')
-    # The after hook (CommunicationBehaviour) links the phone to the person who saved it.
+    # A phone saved with no contact is nobody's: it is not linked to the person who typed it (L1-001).
     user.refresh_from_db()
-    linked = ((user.refs or {}).get('links') or {}).get('phone') or []
-    assert any(isinstance(l, dict) and l.get('id') == phone.pk for l in linked), user.refs
+    assert phone.contact_id is None and not (phone.refs or {}).get('links', {}).get('contact')
+    assert not ((user.refs or {}).get('links') or {}).get('phone'), user.refs
 
 @pytest.mark.django_db
 @pytest.mark.hooks

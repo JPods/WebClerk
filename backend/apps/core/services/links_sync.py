@@ -17,7 +17,7 @@ A declared field an element does not carry is not added.
 Kept at save, not here: refs.links.action (the action summaries, action_summary.py), an org following
 its primary contact (orgs contact_linking.follow_contact), attention on a phone, email, address,
 domain or touch (communications attention.py), and a contact's own links to its communication
-records (CommunicationBehaviour). Stored orgs.refs.links.contact is a dead copy (the org's GET serves
+records (Contact.rebuild_communication_cache, the one writer; L1-001). Stored orgs.refs.links.contact is a dead copy (the org's GET serves
 its own, contact_linking.served_contact_links): left, and counted by the audit (DEAD_COPIES).
 
 The stack: a Pending, purpose links-refresh, naming the ORIGINAL (model_name, record_id) and the

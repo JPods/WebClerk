@@ -69,8 +69,10 @@ class Command(BaseCommand):
                 'id', 'ida', 'uuid', 'config', 'metadata', 'status',
                 'dt_created', 'dt_modified',
             )
+            # A proposed correction holds a customer's values: they leave masked (data_cleanup.exported).
+            from apps.ai_assistant.services.data_cleanup import exported
             export['observations'] = [
-                {k: (str(v) if k == 'uuid' else v) for k, v in obs.items()}
+                {k: (str(v) if k == 'uuid' else exported(v) if k == 'config' else v) for k, v in obs.items()}
                 for obs in observations
             ]
             self.stdout.write(f"  Observations: {len(export['observations'])}")

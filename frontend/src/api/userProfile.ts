@@ -19,7 +19,16 @@ export const patchUserProfile = async (data:any) => {
   }  
 };
 
-export const postPhone = (data: Record<string, any>) => createRecord('phone', data);
+/** A person's own phone or email, added on /profile. The owner is named: nothing links a record to
+ *  whoever saved it (L1-001), so one sent without `contact_id` would belong to nobody. */
+const ownedBy = (ownerId: string | number | null | undefined, data: Record<string, any>) => {
+  const id = Number(ownerId);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Not saved: nobody is signed in to own this record.');
+  return { ...data, contact_id: id };
+};
+
+export const postPhone = (ownerId: string | number | null | undefined, data: Record<string, any>) =>
+  createRecord('phone', ownedBy(ownerId, data));
 
 export const getPhone = async (id:any = '') => {
   const url = PostLoginURL.record('phone', id);
@@ -32,7 +41,8 @@ export const getPhone = async (id:any = '') => {
   }  
 };
 
-export const postEmail = (data: Record<string, any>) => createRecord('email', data);
+export const postEmail = (ownerId: string | number | null | undefined, data: Record<string, any>) =>
+  createRecord('email', ownedBy(ownerId, data));
 
 export const getEmail = async (id:any = '') => {
   const url = PostLoginURL.record('email', id);

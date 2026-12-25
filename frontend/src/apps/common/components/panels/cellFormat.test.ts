@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCell } from './cellFormat';
+import { formatCell, recordLinkHref } from './cellFormat';
 
 describe('formatCell — money keeps its cents', () => {
   it('a column saved as currency shows .00 even when the behavior typed it number', () => {
@@ -15,5 +15,35 @@ describe('formatCell — money keeps its cents', () => {
     // a line's columns have short names, and the company's qty_precision is the fewest shown
     expect(formatCell(32.5, 'remaining', { type: 'number', precision: 0, quantity: true })).toBe('32.5');
     expect(formatCell(7.5, 'qty', { type: 'number', precision: 2, quantity: true })).toBe('7.50');
+  });
+});
+
+describe('recordLinkHref — a record_link cell opens the record its row names', () => {
+  const link = { type: 'record_link', model_field: 'target_model', id_field: 'record_id' };
+  it('leads to the record alone in its list, opened', () => {
+    expect(recordLinkHref({ target_model: 'phone', record_id: 12 }, link)).toBe('/db/phone?id__in=12&id=12');
+    expect(recordLinkHref({ target_model: 'address', record_id: '7' }, link)).toBe('/db/address?id__in=7&id=7');
+  });
+  it('reads the model and the id down a path, for any layout', () => {
+    const nested = { type: 'record_link', model_field: 'config.about.model', id_field: 'config.about.id' };
+    expect(recordLinkHref({ config: { about: { model: 'order_line', id: 3 } } }, nested)).toBe('/db/order_line?id__in=3&id=3');
+  });
+  it('keeps to the base path the app is served under', () => {
+    expect(recordLinkHref({ target_model: 'phone', record_id: 12 }, link, '/wc')).toBe('/wc/db/phone?id__in=12&id=12');
+    expect(recordLinkHref({ target_model: 'phone', record_id: 12 }, link, '/wc/')).toBe('/wc/db/phone?id__in=12&id=12');
+  });
+  it('is no link when the row names no record, or the behavior is not a record_link', () => {
+    expect(recordLinkHref({ target_model: '', record_id: 12 }, link)).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: null }, link)).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: 0 }, link)).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: 12 }, { type: 'text' })).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: 12 }, { type: 'record_link' })).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: 12 }, undefined)).toBeNull();
+  });
+  it('puts nothing but a model key and a whole number in the address', () => {
+    expect(recordLinkHref({ target_model: '../admin', record_id: 12 }, link)).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone?x=1', record_id: 12 }, link)).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: '12&x=1' }, link)).toBeNull();
+    expect(recordLinkHref({ target_model: 'phone', record_id: 1.5 }, link)).toBeNull();
   });
 });

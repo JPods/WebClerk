@@ -21,7 +21,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { parseFragments, matchesFragments } from '@/utils/searchFragments';
 import { DbColumnsTable, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
-import { cellAlign, cellTitle, fieldLabel, footerKind, formatCell, headerStyle, valueAt, type FooterKind } from '@/apps/common/components/panels/cellFormat';
+import { cellAlign, cellTitle, fieldLabel, footerKind, formatCell, headerStyle, recordLinkHref, valueAt, type FooterKind } from '@/apps/common/components/panels/cellFormat';
 
 // ---------------------------------------------------------------------------
 // Universal dt formatter — stored GMT epoch ms, displayed local
@@ -701,7 +701,15 @@ export default function DataGrid(props: DataGridProps) {
       headerStyle: headerStyle(fieldBehaviors[f]?.type),
       render: rich?.cell
         ? (rec: any) => rich.cell!(rec)
-        : (rec: any) => formatCell(rich?.selector ? rich.selector(rec) : valueAt(rec, f), f, cellType(f), formatting),
+        : (rec: any) => {
+          const text = formatCell(rich?.selector ? rich.selector(rec) : valueAt(rec, f), f, cellType(f), formatting);
+          // A record_link column opens the record its row names in another tab (any layout; cellFormat).
+          const href = recordLinkHref(rec, fieldBehaviors[f], import.meta.env.VITE_BASE_PATH || '/');
+          return href
+            ? <a href={href} target="_blank" rel="noopener noreferrer" title="Open the record in another tab"
+                 onClick={(e) => e.stopPropagation()}>{text || href}</a>
+            : text;
+        },
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [columns, richColMap, fieldSpecs, fieldBehaviors, effectiveColWidths, records]);

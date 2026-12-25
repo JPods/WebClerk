@@ -129,6 +129,23 @@ SEARCH_PRESETS = [
             ],
         },
     },
+    {
+        # The cleanup console (migration 0103): the corrections Alice proposed that nobody has decided.
+        'ida': 'search-proposed-corrections',
+        'name': 'Proposed corrections',
+        'description': 'The data cleanup: each change Alice proposes and nobody has confirmed or refused yet.',
+        'target_model': 'alice_observation',
+        'config': {
+            'filters': {'category': 'correction', 'status': 'proposed'},
+            'ordering': '-dt_created',
+            'rules': [
+                {'field': 'category', 'lookup': 'exact', 'operatorKey': 'eq', 'value': 'correction',
+                 'combine': '', 'valueType': 'text'},
+                {'field': 'status', 'lookup': 'exact', 'operatorKey': 'eq', 'value': 'proposed',
+                 'combine': 'AND', 'valueType': 'text'},
+            ],
+        },
+    },
 ]
 
 

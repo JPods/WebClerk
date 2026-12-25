@@ -10,3 +10,5 @@ class AiAssistantConfig(AppConfig):
     def ready(self):
         from . import behaviours
         behaviours.register_all()
+        from .services import data_cleanup
+        data_cleanup.register()
