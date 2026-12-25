@@ -26,6 +26,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand
 
 from apps.core.models.setting import Setting
+from apps.core.services.demo_bundle import sanitize_contact
 
 
 # Models to export — order matters for import (dependencies first)
@@ -157,6 +158,8 @@ class Command(BaseCommand):
             # Find demo records by refs.source tag
             qs = Model.objects.filter(refs__source=demo_source)
             records = [_serialize_record(obj) for obj in qs]
+            if key == 'contact':
+                records = [sanitize_contact(row) for row in records]
             bundle['data'][key] = records
             total_data += len(records)
             self.stdout.write(f"  {key}: {len(records)} records")

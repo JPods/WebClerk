@@ -34,3 +34,11 @@ def test_password_forms_and_login_are_exempt():
 
 def test_alice_chat_is_scanned():
     assert _post("/ai/ask/", {"question": "my postgres is postgres://u:Summer2026@db:5432/x"}).status_code == 422
+
+
+def test_the_wchq_token_door_is_exempt_by_its_exact_path_only():
+    body = {"token": "ab12" * 16}
+    assert _post("/wcapi/connection/7/athena_token/", body).content == b"stored"
+    for path in ("/wcapi/connection/7/athena_token/%0A", "/wcapi/connection/%D9%A7/athena_token/",
+                 "/wcapi/connection/7/athena_token", "/wcapi/connection/7/athena_token/x/", "/wcapi/setting/7/athena_token/"):
+        assert _post(path, body).status_code == 422, path

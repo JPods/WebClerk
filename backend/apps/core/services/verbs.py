@@ -139,6 +139,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'release': _command('release'),
     'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
     'from_contact': _command('from_contact'),
+    'athena_token': _command('athena_token'),   # connection~athena_token: keep WC_HQ's token where no read shows it
     # A flight-simulator exercise, on demo data only (services/exercise.py)
     'start': _command('start'),                 # setting~start: make the exercise's record
     # The clock on an action: it writes time entries (services/action_clock.py)

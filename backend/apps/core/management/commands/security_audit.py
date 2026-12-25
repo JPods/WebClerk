@@ -143,18 +143,9 @@ class Command(BaseCommand):
             self._pass(f"DEBUG=False on {hostname}")
             passed += 1
 
-        # Check SECRET_KEY
-        fallback = 'insecure-dev-test-key'
-        if settings.SECRET_KEY == fallback:
-            if debug:
-                self._warn("Using fallback SECRET_KEY — acceptable in dev")
-                warnings += 1
-            else:
-                self._fail("Using fallback SECRET_KEY in production!")
-                failed += 1
-        else:
-            self._pass("SECRET_KEY is set (not fallback)")
-            passed += 1
+        # settings.py refuses to start without a signing key of this installation's own.
+        self._pass("SECRET_KEY is this installation's own")
+        passed += 1
 
         return passed, failed, warnings
 

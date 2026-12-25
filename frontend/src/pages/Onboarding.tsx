@@ -7,11 +7,13 @@
  *   3. Choose your plan (community, or subscribe at $9 per staff user a month)
  *
  * On submit: POST to webclerk.com/wcapi/register-installation/
- * Receives Athena token, stores it in local Connection record.
+ * Receives the Athena token and hands it to the server, which keeps it on the WC_HQ Connection
+ * (connection~athena_token) where no login can read it. It is never saved in a Setting.
  */
 import { useState } from "react";
 import axios from "axios";
-import { getRecords, saveRecord, createRecord } from "@/api/wcapi";
+import apiClient from "@/api/axios";
+import { getRecords, recordPath, saveRecord, createRecord } from "@/api/wcapi";
 
 const WCHQ_URL = "https://webclerk.com";
 
@@ -56,7 +58,7 @@ const PAIN_OPTIONS = [
 const Onboarding: React.FC = () => {
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ token?: string; error?: string } | null>(null);
+  const [result, setResult] = useState<{ error?: string } | null>(null);
   const [form, setForm] = useState<FormData>({
     name_first: "",
     name_last: "",
@@ -110,15 +112,23 @@ const Onboarding: React.FC = () => {
         staff_count: 0,  // Alice will count on first run
       };
 
+      // Where the token will be kept, found before registering: WC_HQ answers with it once.
+      const connections = await getRecords("connection", { ida: "wchq-conn-upstream", limit: 1 });
+      const connectionId = (connections?.results || [])[0]?.id;
+      if (!connectionId) {
+        throw new Error("Sign in as an administrator first. If you are, this installation has no "
+          + "WC_HQ Connection (wchq-conn-upstream): run manage.py seed_connections.");
+      }
+
       // Register with WCHQ
       const resp = await axios.post(`${WCHQ_URL}/wcapi/register-installation/`, payload);
 
-      // Store the Athena token and the subscription on the WCHQ connection Setting
-      // (ida wchq-connection, seeded by seed_wchq_settings; the backend reads it by ida).
+      await apiClient.post(`${recordPath("connection", connectionId)}athena_token/`, { token: resp.data.token });
+
+      // The subscription goes on the WCHQ connection Setting (ida wchq-connection, seeded by
+      // seed_wchq_settings; the backend reads it by ida). Every login reads Settings: no token here.
       // It is saved when it exists; else made, then these values are its first save.
-      const token = resp.data.token;
       const config = {
-        athena_token: token,
         installation_id,
         subscribed: form.subscribed,
         dt_registered: resp.data.dt_registered,
@@ -138,7 +148,7 @@ const Onboarding: React.FC = () => {
         });
       }
 
-      setResult({ token: token.slice(0, 12) + "..." });
+      setResult({});
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed";
       setResult({ error: msg });
@@ -165,10 +175,10 @@ const Onboarding: React.FC = () => {
           <>
             <h2 className="text-xl font-semibold text-green-600 mb-4">Welcome to WebClerk</h2>
             <p className="text-gray-700 mb-2">
-              Your installation is registered. Athena token: <code className="bg-gray-100 px-2 py-1 rounded">{result.token}</code>
+              Your installation is registered.
             </p>
             <p className="text-gray-500 text-sm mb-6">
-              This token connects your installation to WebClerk HQ for settings sync, Alice AI, and support.
+              WebClerk HQ knows this installation, for settings sync, Alice AI, and support.
             </p>
             <a
               href="/dashboard"
