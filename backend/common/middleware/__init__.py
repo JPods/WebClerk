@@ -5,6 +5,7 @@ All middleware classes are importable from ``common.middleware`` exactly
 as before; only the internal layout has changed.
 
 Active middleware (listed in settings.MIDDLEWARE):
+  - ContentPolicyMiddleware    — Content-Security-Policy on every answer
   - RequestLogMiddleware       — request/response logging + X-Request-ID
   - AutoEnvelopeMiddleware     — wraps JSON responses in ApiEnvelope
   - ExceptionAsJsonMiddleware  — converts unhandled exceptions to JSON
@@ -15,6 +16,7 @@ Shared helpers are in ``common.middleware.helpers``.
 """
 
 from common.middleware.actor import ActorMiddleware
+from common.middleware.content_policy import ContentPolicyMiddleware
 from common.middleware.door_list import DoorListMiddleware
 from common.middleware.logging import RequestLogMiddleware
 from common.middleware.envelope import AutoEnvelopeMiddleware
@@ -29,6 +31,7 @@ from common.middleware.helpers import ENVELOPE_SKIPS  # noqa: F401 – used by t
 
 __all__ = [
     "ActorMiddleware",
+    "ContentPolicyMiddleware",
     "DoorListMiddleware",
     "RequestLogMiddleware",
     "AutoEnvelopeMiddleware",

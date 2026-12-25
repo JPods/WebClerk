@@ -27,8 +27,6 @@ from apps.docs.views.upload_view import FileRefused, file_response, log_download
 
 GONE = 'This link is no longer available.'
 GONE_MORE = 'Ask the person who sent it for a new one.'
-#: A stored SVG shown as a page of its own may draw, and nothing else (as for the company's logos).
-SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
 
 _STYLE = ('body{font:17px/1.5 system-ui,sans-serif;margin:15vh auto;max-width:26rem;padding:0 1rem;'
           'text-align:center;color:#212529;background:#fff}button{font:inherit;padding:.6rem 2rem;'
@@ -130,6 +128,4 @@ class SharedDocumentView(APIView):
             log_download(request, doc, False, 'link_closed', link_id=link.pk)
             return gone()
         log_download(request, doc, True, link_id=link.pk)
-        if (doc.mime_type or '').lower() == 'image/svg+xml':
-            response['Content-Security-Policy'] = SVG_CSP
         return _guard(response)

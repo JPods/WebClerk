@@ -9,10 +9,13 @@ import { openUniversalPrint } from './UniversalPrint';
 
 const print = vi.fn();
 let wrote = '';
+let page: Document;
 beforeEach(() => {
   vi.useFakeTimers(); print.mockReset(); wrote = '';
   vi.spyOn(window, 'open').mockReturnValue({ print,
-    document: { open: () => { wrote = ''; }, write: (h: string) => { wrote += h; }, close: () => {} } } as any);
+    document: { open: () => { wrote = ''; }, write: (h: string) => { wrote += h; },
+      close: () => { page = new DOMParser().parseFromString(wrote, 'text/html'); },
+      querySelector: (s: string) => page.querySelector(s), querySelectorAll: (s: string) => page.querySelectorAll(s) } } as any);
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const form = (field: string) => ({ model: 'order', title: 'Slip', sections: [
@@ -40,4 +43,14 @@ it('shows an error thrown while drawing the form', async () => {
 it('a blocked window is an error, not silence', async () => {
   vi.mocked(window.open).mockReturnValue(null);
   await expect(go(form('item.description'))).rejects.toThrow('blocked the print window');
+});
+it('the page holds no script or handler; its button and its logo are wired from here', async () => {
+  await go({ ...form('item.description'), sections: [{ type: 'company_header' }, ...form('item.description').sections] });
+  expect(wrote).not.toMatch(/<script|\son\w+=/i);
+  print.mockClear();
+  page.querySelector<HTMLButtonElement>('.up-print-btn')!.click();
+  expect(print).toHaveBeenCalledTimes(1);
+  const logo = page.querySelector<HTMLImageElement>('.up-logo')!;
+  logo.dispatchEvent(new Event('error'));
+  expect(logo.style.display).toBe('none');
 });

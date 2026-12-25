@@ -11,43 +11,15 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
-from decimal import Decimal
 
 from django.http import HttpResponse
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+# One set of value formatters for every page the server draws; each escapes what it is given.
+from apps.core.services.render_report import _date_str, _money, _qty, _safe, _safe_lines
+
 logger = logging.getLogger(__name__)
-
-
-def _money(val) -> str:
-    try:
-        v = Decimal(str(val))
-        return f"${v:,.2f}"
-    except Exception:
-        return str(val) if val is not None else ""
-
-
-def _qty(val) -> str:
-    try:
-        v = Decimal(str(val))
-        return str(int(v)) if v == int(v) else f"{v:,.2f}"
-    except Exception:
-        return str(val) if val is not None else ""
-
-
-def _date(epoch_ms) -> str:
-    if not epoch_ms:
-        return ""
-    try:
-        return datetime.fromtimestamp(int(epoch_ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
-    except Exception:
-        return str(epoch_ms)
-
-
-def _safe(val, default="") -> str:
-    return str(val) if val is not None else default
 
 
 def _resolve(data: dict, field_path: str) -> str:
@@ -106,7 +78,7 @@ def _render_raw_html(report, config: dict, sample: dict) -> str:
               else f"template pointer \u2192 {config.get('template')}" if config.get("template")
               else "no layout")
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
-    <title>{report.name} — sample data</title>
+    <title>{_safe(report.name)} — sample data</title>
     <style>
       body {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
               margin: 0; padding: 1.5em; background: #1B2631; color: #EAECEE;
@@ -118,8 +90,8 @@ def _render_raw_html(report, config: dict, sample: dict) -> str:
       pre {{ margin: 0; white-space: pre-wrap; word-break: break-word; }}
       .k {{ color: #7FB3D5; }} .s {{ color: #A9DFBF; }} .n {{ color: #F7DC6F; }}
     </style></head><body>
-    <h1>{report.name}</h1>
-    <div class="meta">{report.target_model or '—'} · {report.category or 'report'} · {layout}</div>
+    <h1>{_safe(report.name)}</h1>
+    <div class="meta">{_safe(report.target_model or '—')} · {_safe(report.category or 'report')} · {_safe(layout)}</div>
     <pre>{_colorize_json(json.dumps(sample, indent=2))}</pre>
     </body></html>"""
 
@@ -143,7 +115,7 @@ def _render_letter_html(report, config: dict, sample: dict) -> str:
     body = _fill_tokens(config.get('body') or '', sample)
     channel = config.get('channel') or 'letter'
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
-    <title>{report.name} — Preview</title>
+    <title>{_safe(report.name)} — Preview</title>
     <style>
       body {{ font-family: Georgia, serif; max-width: 6.5in; margin: 0 auto;
               padding: 0.75in 0.5in; color: #222; line-height: 1.5; }}
@@ -153,9 +125,9 @@ def _render_letter_html(report, config: dict, sample: dict) -> str:
       .body {{ white-space: pre-wrap; }}
       .gap {{ background: #FDEDEC; }}
     </style></head><body>
-    <div class="kind">{channel} · {report.category or 'letter'}</div>
-    <h1>{subject}</h1>
-    <div class="body">{body}</div>
+    <div class="kind">{_safe(channel)} · {_safe(report.category or 'letter')}</div>
+    <h1>{_safe(subject)}</h1>
+    <div class="body">{_safe(body)}</div>
     </body></html>"""
 
 
@@ -166,16 +138,16 @@ def _render_no_layout_html(report, config: dict, sample: dict) -> str:
     pointer = config.get('template')
     if pointer:
         what = (f'This report points at a template named '
-                f'<code>{pointer}</code>, and nothing defines it. '
+                f'<code>{_safe(pointer)}</code>, and nothing defines it. '
                 'The layout has not been built yet.')
     elif config.get('action'):
-        what = (f'This is an operation (<code>{config.get("action")}</code>), '
+        what = (f'This is an operation (<code>{_safe(config.get("action"))}</code>), '
                 'not a printed document.')
     else:
         what = 'This report has no layout and no template pointer — it is an empty shell.'
 
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
-    <title>{report.name} — No layout</title>
+    <title>{_safe(report.name)} — No layout</title>
     <style>
       body {{ font-family: Helvetica, Arial, sans-serif; max-width: 42em;
               margin: 0 auto; padding: 2.5em 1.5em; color: #222; }}
@@ -189,11 +161,11 @@ def _render_no_layout_html(report, config: dict, sample: dict) -> str:
       pre {{ background: #F8F9F9; padding: 1em; overflow-x: auto;
              font-size: 12px; line-height: 1.45; }}
     </style></head><body>
-    <h1>{report.name}</h1>
-    <div class="meta">{report.target_model or '—'} · {report.category or 'report'}</div>
+    <h1>{_safe(report.name)}</h1>
+    <div class="meta">{_safe(report.target_model or '—')} · {_safe(report.category or 'report')}</div>
     <div class="note"><strong>No layout to show.</strong><br>{what}</div>
     <details><summary>Sample data this report would print from</summary>
-    <pre>{json.dumps(sample, indent=2)}</pre></details>
+    <pre>{_safe(json.dumps(sample, indent=2))}</pre></details>
     </body></html>"""
 
 
@@ -218,14 +190,14 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
         if stype == "company_header":
             logo_url = _get_company_logo_url()
             logo_html = (
-                f'<img src="{logo_url}" alt="" style="height:48px; opacity:0.9" onerror="this.style.display=\'none\'">'
+                f'<img src="{_safe(logo_url)}" alt="" style="height:48px; opacity:0.9">'
                 if logo_url else ""
             )
             sections_html.append(f"""
             <div class="company-header">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start">
                     <div>
-                        <h1>{title}</h1>
+                        <h1>{_safe(title)}</h1>
                         <div class="meta-label">Sample Data — Report Parade Preview</div>
                     </div>
                     {logo_html}
@@ -241,12 +213,12 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                     if val:
                         fmt = f.get("format", "")
                         if fmt == "date" and str(val).isdigit():
-                            val = _date(val)
+                            val = _date_str(val)
                         elif fmt == "currency":
                             val = _money(val)
-                        val_display = val.replace("\n", "<br>")
-                        fields_html += f'<div><span class="meta-label">{f.get("label", "")}:</span> {val_display}</div>'
-                cols_html += f'<div class="addr-col"><div class="addr-title">{col.get("title", "")}</div>{fields_html}</div>'
+                        val_display = _safe_lines(val)
+                        fields_html += f'<div><span class="meta-label">{_safe(f.get("label", ""))}:</span> {val_display}</div>'
+                cols_html += f'<div class="addr-col"><div class="addr-title">{_safe(col.get("title", ""))}</div>{fields_html}</div>'
             sections_html.append(f'<div class="addr-row">{cols_html}</div>')
 
         elif stype == "meta_row":
@@ -255,16 +227,16 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                 val = _resolve(sample, f["field"])
                 fmt = f.get("format", "")
                 if fmt == "date":
-                    val = _date(val) if val and str(val).isdigit() else val
+                    val = _date_str(val) if val and str(val).isdigit() else val
                 elif fmt == "currency":
                     val = _money(val)
-                cells += f'<td><span class="meta-label">{f.get("label", "")}:</span> {val}</td>'
+                cells += f'<td><span class="meta-label">{_safe(f.get("label", ""))}:</span> {val}</td>'
             sections_html.append(f'<table class="meta-table"><tr>{cells}</tr></table>')
 
         elif stype == "line_items":
             columns = section.get("columns", [])
             thead = "<tr>" + "".join(
-                f'<th style="width:{c.get("width","auto")}; text-align:{c.get("align","left")}">{c.get("label","")}</th>'
+                f'<th style="width:{_safe(c.get("width","auto"))}; text-align:{_safe(c.get("align","left"))}">{_safe(c.get("label",""))}</th>'
                 for c in columns
             ) + "</tr>"
             rows = ""
@@ -283,7 +255,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                         except (ValueError, TypeError):
                             pass
                     align = c.get("align", "left")
-                    cells += f'<td style="text-align:{align}">{val}</td>'
+                    cells += f'<td style="text-align:{_safe(align)}">{val}</td>'
                 rows += f"<tr>{cells}</tr>"
             sections_html.append(f"""
             <table class="line-items">
@@ -296,14 +268,14 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
             for f in section.get("fields", []):
                 val = _resolve(sample, f["field"])
                 if val:
-                    fields_html += f'<div style="margin:6px 0"><span class="meta-label">{f.get("label", "")}:</span> {val}</div>'
+                    fields_html += f'<div style="margin:6px 0"><span class="meta-label">{_safe(f.get("label", ""))}:</span> {val}</div>'
             if fields_html:
                 sections_html.append(f'<div class="detail-fields" style="margin:12px 0; padding:12px; background:#fafafa; border-radius:4px">{fields_html}</div>')
 
         elif stype == "data_table":
             columns = section.get("columns", [])
             thead = "<tr>" + "".join(
-                f'<th style="width:{c.get("width","auto")}; text-align:{c.get("align","left")}">{c.get("label","")}</th>'
+                f'<th style="width:{_safe(c.get("width","auto"))}; text-align:{_safe(c.get("align","left"))}">{_safe(c.get("label",""))}</th>'
                 for c in columns
             ) + "</tr>"
             # Group by field if specified
@@ -319,7 +291,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
             rows = ""
             for group_name, group_rows in groups.items():
                 if group_name and section.get("group_label"):
-                    rows += f'<tr><td colspan="{len(columns)}" style="background:#e8e8e8; font-weight:700; padding:6px 10px">{section["group_label"]}: {group_name}</td></tr>'
+                    rows += f'<tr><td colspan="{len(columns)}" style="background:#e8e8e8; font-weight:700; padding:6px 10px">{_safe(section["group_label"])}: {_safe(group_name)}</td></tr>'
                 for ln in group_rows:
                     cells = ""
                     for c in columns:
@@ -330,7 +302,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                         elif fmt == "number":
                             val = _qty(val)
                         align = c.get("align", "left")
-                        cells += f'<td style="text-align:{align}">{val}</td>'
+                        cells += f'<td style="text-align:{_safe(align)}">{val}</td>'
                     rows += f"<tr>{cells}</tr>"
                 if group_name and section.get("group_subtotals"):
                     subtotals = ""
@@ -338,7 +310,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                         fmt = c.get("format", "")
                         if fmt == "currency":
                             total = sum(float(_resolve(r, c["field"]) or 0) for r in group_rows)
-                            subtotals += f'<td style="text-align:{c.get("align","right")}; font-weight:700; border-top:1px solid #999">{_money(total)}</td>'
+                            subtotals += f'<td style="text-align:{_safe(c.get("align","right"))}; font-weight:700; border-top:1px solid #999">{_money(total)}</td>'
                         elif c == columns[0]:
                             subtotals += f'<td style="font-weight:700; border-top:1px solid #999">Subtotal</td>'
                         else:
@@ -351,7 +323,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                     fmt = c.get("format", "")
                     if fmt == "currency":
                         total = sum(float(_resolve(r, c["field"]) or 0) for r in rows_data)
-                        grand += f'<td style="text-align:{c.get("align","right")}; font-weight:700; border-top:2px solid #333">{_money(total)}</td>'
+                        grand += f'<td style="text-align:{_safe(c.get("align","right"))}; font-weight:700; border-top:2px solid #333">{_money(total)}</td>'
                     elif c == columns[0]:
                         grand += f'<td style="font-weight:700; border-top:2px solid #333">Grand Total</td>'
                     else:
@@ -368,7 +340,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
             val = _resolve(sample, source)
             if val:
                 label = section.get("label", "Comments")
-                sections_html.append(f'<div class="comments"><strong>{label}:</strong> {val}</div>')
+                sections_html.append(f'<div class="comments"><strong>{_safe(label)}:</strong> {val}</div>')
 
         elif stype == "totals":
             left = section.get("left_text", "")
@@ -379,8 +351,8 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
                 if fmt == "currency":
                     val = _money(val)
                 bold = "font-weight:700;" if r.get("bold") or r.get("style") == "bold" else ""
-                rows += f'<tr style="{bold}"><td>{r.get("label","")}</td><td class="r">{val}</td></tr>'
-            left_html = f'<div class="totals-left">{left}</div>' if left else ""
+                rows += f'<tr style="{bold}"><td>{_safe(r.get("label",""))}</td><td class="r">{val}</td></tr>'
+            left_html = f'<div class="totals-left">{_safe(left)}</div>' if left else ""
             sections_html.append(f"""
             <div class="totals-section">
                 {left_html}
@@ -396,17 +368,17 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
             preamble = section.get("preamble", "")
             blocks = ""
             for b in section.get("blocks", []):
-                lines = "".join(f'<div class="sig-line">{l}</div>' for l in b.get("lines", []))
-                blocks += f'<div class="sig-block"><div class="sig-label">{b.get("label","")}</div>{lines}</div>'
+                lines = "".join(f'<div class="sig-line">{_safe(l)}</div>' for l in b.get("lines", []))
+                blocks += f'<div class="sig-block"><div class="sig-label">{_safe(b.get("label",""))}</div>{lines}</div>'
             sections_html.append(f"""
             <div class="signature">
-                <p class="sig-preamble">{preamble}</p>
+                <p class="sig-preamble">{_safe(preamble)}</p>
                 <div class="sig-blocks">{blocks}</div>
             </div>""")
 
         elif stype == "footer":
             cells = " | ".join(
-                f'{f.get("label","")}: {_resolve(sample, f["field"])}'
+                f'{_safe(f.get("label",""))}: {_resolve(sample, f["field"])}'
                 for f in section.get("fields", [])
             )
             sections_html.append(f'<div class="footer">{cells}</div>')
@@ -416,7 +388,7 @@ def _render_sample_html(report_name: str, model_name: str, sample: dict, form: d
     return f"""<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8">
-<title>{title} — Parade Preview</title>
+<title>{_safe(title)} — Parade Preview</title>
 <style>
 @page {{ size: letter; margin: 0.75in 0.6in; }}
 body {{ font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 11pt;

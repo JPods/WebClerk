@@ -54,11 +54,10 @@ def admit_legacy(doc) -> str:
     import os
     import tempfile
     from apps.docs.services.document_sanitizer import check_file, default_quarantine
-    from apps.docs.views.upload_view import _decode_inline_content, document_file
-    path = document_file(doc)
+    from apps.docs.views.upload_view import stored_content
+    path, content = stored_content(doc)
     temp = None
-    if not (path and os.path.exists(path)):
-        content = _decode_inline_content(doc)
+    if not path:
         handle, temp = tempfile.mkstemp()
         with os.fdopen(handle, 'wb') as f:
             f.write(content or b'')

@@ -15,7 +15,7 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { partyColumns } from './printLayoutTypes';
 import type { PrintLayout, PrintLayoutSection, PrintField } from './printLayoutTypes';
-import { generatePrintHtml } from './UniversalPrint';
+import { generatePrintHtml, wirePrintPage } from './UniversalPrint';
 import { generateFormSvg, downloadSvg } from './SvgFormGenerator';
 import type { ReportRecord } from '../common/ReportsDialog';
 import { useModelBehaviors } from '@/hooks/useModelBehaviors';
@@ -669,6 +669,7 @@ const PrintLayoutDesigner: React.FC<PrintLayoutDesignerProps> = ({
           <div className="pld-preview-body">
             <iframe
               srcDoc={previewHtml}
+              onLoad={(e) => { const w = e.currentTarget.contentWindow; if (w) wirePrintPage(w); }}
               className="pld-preview-iframe"
               style={{
                 width: paper === 'a4' ? 595 : 612,

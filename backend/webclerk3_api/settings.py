@@ -151,6 +151,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'common.middleware.DoorListMiddleware',                     # a path that is not a named door gets an empty 404
+    'common.middleware.ContentPolicyMiddleware',                # Content-Security-Policy on every answer
     "apps.core.utils.middleware.JSONOnlyMiddleware",
     'corsheaders.middleware.CorsMiddleware',
     'common.middleware.EnsureRenderedMiddleware',
@@ -365,12 +366,6 @@ SIMPLE_JWT = {
     'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
-
-# Spectacular (OpenAPI) Configuration
-CSP_DEFAULT_SRC = ("'self'", "cdn.jsdelivr.net")
-CSP_SCRIPT_SRC  = ("'self'", "cdn.jsdelivr.net")
-CSP_STYLE_SRC   = ("'self'", "'unsafe-inline'", "cdn.jsdelivr.net")
-CSP_IMG_SRC     = ("'self'", "data:", "cdn.jsdelivr.net")
 
 
 # Email configuration. Every email goes through common/outbound_mail.py, which on demo data sends

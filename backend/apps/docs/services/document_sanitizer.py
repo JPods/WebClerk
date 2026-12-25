@@ -11,12 +11,14 @@ permanent storage (uploads/document/YYYY/MM/, path.storage = 'local') only when:
 The checks are plain code, the same answer every time:
     - a virus scan (ClamAV), when the scanner is running;
     - executables are refused by their first bytes, whatever they are named;
-    - images are re-encoded (what is not an image fails); SVG has scripts removed;
+    - images are re-encoded (what is not an image fails);
     - a PDF must be a PDF, and one that carries JavaScript, a launch action or an
       embedded file is refused.
 
-A scanner that is not running is not a pass. Images and SVG are made safe by their own
-check; every other type waits in quarantine (status 'pending') until a scan can run.
+A scanner that is not running is not a pass. Images are made safe by their own check; every
+other type, SVG included, waits in quarantine (status 'pending') until a scan can run.
+An SVG is not cleaned: it is stored as sent and only ever handed over as a download
+(upload_view.INLINE_TYPES), so what it carries never runs here.
 `manage.py quarantine --recheck` runs the checks again on what is waiting.
 
 State lives in document.config.quarantine:
@@ -107,40 +109,6 @@ def held_reason(doc) -> str:
            'refused': 'Refused by the checks.'}.get(state, '')
     found = q.get('reason') or '; '.join(q.get('threats_found') or [])
     return f'{why} {found}'.strip()
-
-
-def sanitize_svg(content: bytes) -> tuple[bytes, list[str]]:
-    """Strip scripts, event handlers, foreignObject from SVG.
-
-    Returns (cleaned_bytes, list_of_threats_found).
-    """
-    threats = []
-    text = content.decode("utf-8", errors="replace")
-
-    # Remove <script> blocks
-    cleaned, n = re.subn(r"<script[\s\S]*?</script>", "", text, flags=re.IGNORECASE)
-    if n:
-        threats.append(f"removed {n} script element(s)")
-
-    # Remove <foreignObject> blocks
-    cleaned, n = re.subn(r"<foreignObject[\s\S]*?</foreignObject>", "", cleaned, flags=re.IGNORECASE)
-    if n:
-        threats.append(f"removed {n} foreignObject element(s)")
-
-    # Remove event handler attributes (on*)
-    cleaned, n = re.subn(r'\s+on\w+\s*=\s*"[^"]*"', "", cleaned, flags=re.IGNORECASE)
-    if n:
-        threats.append(f"removed {n} event handler attribute(s)")
-    cleaned, n = re.subn(r"\s+on\w+\s*=\s*'[^']*'", "", cleaned, flags=re.IGNORECASE)
-    if n:
-        threats.append(f"removed {n} event handler attribute(s) (single-quoted)")
-
-    # Remove javascript: URIs
-    cleaned, n = re.subn(r'(href|xlink:href)\s*=\s*"javascript:[^"]*"', r'\1=""', cleaned, flags=re.IGNORECASE)
-    if n:
-        threats.append(f"removed {n} javascript: URI(s)")
-
-    return cleaned.encode("utf-8"), threats
 
 
 class CheckFailed(Exception):
@@ -251,14 +219,7 @@ def check_file(file_path: str, mime: str) -> tuple[str, list[str], list[str], st
     try:
         refuse_executable(file_path)
         type_checked = True
-        if "svg" in mime:
-            with open(file_path, "rb") as f:
-                cleaned, svg_notes = sanitize_svg(f.read())
-            with open(file_path, "wb") as f:
-                f.write(cleaned)
-            findings.extend(svg_notes)
-            actions.append("sanitized-svg")
-        elif mime in IMAGE_TYPES:
+        if mime in IMAGE_TYPES:
             findings.extend(sanitize_image(file_path, mime))
             actions.append("re-encoded-image")
         elif mime == "application/pdf":
@@ -309,28 +270,14 @@ def sanitize_document(doc, file_path: str | None = None) -> dict:
         from apps.docs.views.upload_view import document_file
         file_path = document_file(doc)
 
-    # A drawing held in the record itself, not on disk
-    inline_content = config.get("inline_content_b64")
-    inline_notes = []
-    if inline_content and "svg" in mime:
-        import base64
-        import zlib
-        compressed = base64.b64decode(inline_content.encode("ascii"))
-        raw = zlib.decompress(compressed) if config.get("inline_encoding") == "zlib+base64" else compressed
-        cleaned, inline_notes = sanitize_svg(raw)
-        config["inline_content_b64"] = base64.b64encode(zlib.compress(cleaned, level=9)).decode("ascii")
-
     from apps.docs.services.athena_network import KNOWN_BAD_REASON, is_known_bad
     if is_known_bad(doc.checksum):
         # HQ's signed list of files known to be bad (the owner accepts blocklist updates).
         verdict, findings, actions, scan = "fail", [KNOWN_BAD_REASON], [], "not_run"
     elif file_path and os.path.exists(file_path):
         verdict, findings, actions, scan = check_file(file_path, mime)
-    elif inline_content and "svg" in mime:
-        verdict, findings, actions, scan = "pass", [], ["sanitized_inline_svg"], "not_run"
     else:
         verdict, findings, actions, scan = "fail", ["the uploaded file is not in quarantine"], [], "not_run"
-    findings = inline_notes + findings
 
     q.update(threats_found=findings, actions_taken=actions, virus_scan=scan)
     if verdict == "fail":

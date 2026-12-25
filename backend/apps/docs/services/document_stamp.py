@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
 import time
 from typing import Optional, Tuple
 
@@ -50,15 +49,14 @@ def _instance() -> str:
 
 def stored_sha256(doc) -> Optional[str]:
     """sha256 of the document's stored bytes (its file, else its inline content); None if unreadable."""
-    from apps.docs.views.upload_view import _decode_inline_content, document_file
-    path = document_file(doc)
+    from apps.docs.views.upload_view import stored_content
+    path, inline = stored_content(doc)
     hasher = hashlib.sha256()
-    if path and os.path.exists(path):
+    if path:
         with open(path, 'rb') as f:
             for chunk in iter(lambda: f.read(65536), b''):
                 hasher.update(chunk)
         return hasher.hexdigest()
-    inline = _decode_inline_content(doc)
     if inline is not None:
         hasher.update(inline)
         return hasher.hexdigest()
@@ -135,7 +133,7 @@ def file_kind(doc) -> str:
     'no_file': a text record (a readme pointer, or nothing) with no bytes to serve."""
     import os
     from django.conf import settings
-    from apps.docs.views.upload_view import _decode_inline_content, document_file, servable_file
+    from apps.docs.views.upload_view import document_file, servable_file
     config = doc.config if isinstance(doc.config, dict) else {}
     if config.get('inline_content_b64'):
         return FILE

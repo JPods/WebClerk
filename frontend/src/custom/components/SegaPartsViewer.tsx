@@ -19,6 +19,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getRecords } from '../../api/wcapi';
 import { formatCurrency } from '@/utils/stringUtils';
+import { svgDrawing } from '@/utils/svgDrawing';
 
 interface PartMapping {
   /** SVG element ID or data-part value */
@@ -85,47 +86,16 @@ const SegaPartsViewer: React.FC<SegaPartsViewerProps> = ({
     }
   }, [mappingKey, propMappings]);
 
-  // Load SVG from URL — sanitize before insertion
+  // Load the SVG; only what svgDrawing lets through reaches the page
   useEffect(() => {
-    const sanitizeSvg = (raw: string): string => {
-      const parser = new DOMParser();
-      const xmlDoc = parser.parseFromString(raw, 'image/svg+xml');
-      // Remove script elements
-      xmlDoc.querySelectorAll('script').forEach(el => el.remove());
-      // Remove foreignObject elements (can embed arbitrary HTML)
-      xmlDoc.querySelectorAll('foreignObject').forEach(el => el.remove());
-      // Remove event handler attributes from all elements
-      const allEls = xmlDoc.querySelectorAll('*');
-      allEls.forEach(el => {
-        const attrs = Array.from(el.attributes);
-        attrs.forEach(attr => {
-          if (attr.name.startsWith('on') || attr.name === 'href' && attr.value.startsWith('javascript:')) {
-            el.removeAttribute(attr.name);
-          }
-        });
-        // Remove xlink:href with javascript:
-        const xlink = el.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-        if (xlink && xlink.startsWith('javascript:')) {
-          el.removeAttributeNS('http://www.w3.org/1999/xlink', 'href');
-        }
-      });
-      const svgEl = xmlDoc.querySelector('svg');
-      return svgEl ? svgEl.outerHTML : '';
-    };
-
-    if (svgUrl && svgContainerRef.current) {
-      fetch(svgUrl)
-        .then(r => r.text())
-        .then(text => {
-          if (svgContainerRef.current) {
-            svgContainerRef.current.innerHTML = sanitizeSvg(text);
-            setSvgLoaded(true);
-          }
-        });
-    } else if (svgContent && svgContainerRef.current) {
-      svgContainerRef.current.innerHTML = sanitizeSvg(svgContent);
+    const show = (raw: string) => {
+      const drawing = svgDrawing(raw);
+      if (!drawing || !svgContainerRef.current) return;
+      svgContainerRef.current.replaceChildren(drawing);
       setSvgLoaded(true);
-    }
+    };
+    if (svgUrl) fetch(svgUrl).then(r => r.text()).then(show);
+    else if (svgContent) show(svgContent);
   }, [svgUrl, svgContent]);
 
   // Attach click/hover handlers to SVG regions

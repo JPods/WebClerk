@@ -3,6 +3,7 @@
  * Handles: label rendering, error display, span2 layout, disabled state,
  * Shift-for-Help on all labels, Cmd+Shift+click for behavior override (admin).
  */
+import { safeHref } from '@/utils/safeHref';
 import React, { useState } from 'react';
 import type { WidgetProps } from '@/components/widgets/types';
 import { openFieldHelp } from '../common/HelpMenu';
@@ -18,7 +19,8 @@ interface BaseFieldRenderProps {
   children: React.ReactNode;
 }
 
-export default function BaseField({ props, labelColor = 'default', labelSuffix, labelHref, labelOnClick, model: modelOverride, children }: BaseFieldRenderProps) {
+export default function BaseField({ props, labelColor = 'default', labelSuffix, labelHref: storedHref, labelOnClick, model: modelOverride, children }: BaseFieldRenderProps) {
+  const labelHref = safeHref(storedHref);
   const { name, label, error, className, span2, model: propsModel } = props;
   const displayLabel = label || name;
   const model = modelOverride || propsModel;

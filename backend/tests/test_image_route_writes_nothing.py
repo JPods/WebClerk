@@ -67,3 +67,10 @@ def test_the_library_url_quotes_the_ida_and_follows_no_redirect(item):
     url = get.call_args.args[0]
     assert url == 'https://lib.example/images/item/A%20B%3Fx/md.jpg'
     assert get.call_args.kwargs.get('allow_redirects') is False
+
+
+@pytest.mark.parametrize('address', ['/wcapi/_image/item/W-1/<b>marker', '/wcapi/_image/<b>marker/W-1/tn.jpg'])
+def test_a_refusal_that_repeats_the_address_is_plain_text(address):
+    response = Client().get(address)
+    assert response.status_code == 404 and '<b>marker' in response.content.decode()
+    assert response['Content-Type'].startswith('text/plain') and response['X-Content-Type-Options'] == 'nosniff'

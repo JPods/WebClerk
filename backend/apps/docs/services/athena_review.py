@@ -1,8 +1,8 @@
 """Athena's review of an uploaded document: three checks the sanitizer does not make (Bill, 2026-11-29).
 
 Bill ruled out a clearance that is review in name only. The sanitizer (document_sanitizer) already
-scans with ClamAV, refuses executables by their first bytes, re-encodes images, strips SVG
-scripts, and refuses a PDF whose uncompressed text carries /JS, /JavaScript, /Launch or
+scans with ClamAV, refuses executables by their first bytes, re-encodes images, and
+refuses a PDF whose uncompressed text carries /JS, /JavaScript, /Launch or
 /EmbeddedFile. Athena adds what it does not:
 
 1. PDF object streams. The sanitizer's stated limit is that markers inside compressed streams are
@@ -136,13 +136,10 @@ def check_type(content: bytes, mime: str, name: str, purpose: str) -> List[str]:
 
 def review(doc, file_path: Optional[str] = None) -> Review:
     """Run Athena's three checks on a document's stored file. Not readable is not a pass."""
-    from apps.docs.views.upload_view import _decode_inline_content, document_file
-    content = None
-    path = file_path or document_file(doc)
-    if path and os.path.exists(path):
+    from apps.docs.views.upload_view import stored_content
+    path, content = (file_path, None) if file_path else stored_content(doc)
+    if path:
         content = _read(path)
-    if content is None:
-        content = _decode_inline_content(doc)
     if content is None:
         return Review(False, ['the file could not be read, so it was not reviewed'], [])
     mime = (doc.mime_type or '').lower()

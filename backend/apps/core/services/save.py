@@ -254,7 +254,11 @@ SERVER_KEPT_LEAVES = {
     # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the
     # download served it (2026-11-29). A whole field: every leaf beneath it is kept.
     # The download count and its who-and-when are the download's to write (2026-11-29).
-    'document': ('path', 'config.quarantine', 'count_accessed', 'metadata.history'),
+    # What the file is and the bytes held in the record: the upload writes them, Athena clears them,
+    # and the download goes by them (L7c-016, L7c-017). config.upload is who sent it, which the
+    # portal's limits count.
+    'document': ('path', 'config.quarantine', 'count_accessed', 'metadata.history', 'mime_type',
+                 'config.inline_content_b64', 'config.inline_encoding', 'config.inline_size_bytes', 'config.upload'),
     # Where a bundle's payload lies (bundle_storage writes it): an admin could otherwise aim it at
     # another JSON file under WORK_DIR and have it imported, or sent to a partner (2026-11-29).
     'sync_bundle': ('config.payload_path',),

@@ -20,6 +20,7 @@ import ToolbarIcon from './ToolbarIcon';
 import { TB } from './toolbarActions';
 import { WorkflowSelect } from './WorkflowSelect';
 import { manageAction } from '@/api/wcapi';
+import { safeHref } from '@/utils/safeHref';
 import { DollarSign } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -108,7 +109,9 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
 
     // URL-type report — opens a page
     if (config.action === 'open_url' && config.url) {
-      window.open(config.url as string, '_blank');
+      const url = safeHref(config.url);
+      if (url) window.open(url, '_blank');
+      else dispatch(showToast({ message: `${report.name} names an address that is not a web page: ${config.url}`, type: 'error' }));
       return;
     }
 

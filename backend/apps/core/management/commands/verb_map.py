@@ -139,6 +139,6 @@ class Command(BaseCommand):
                 doc = Document.objects.get(pk=pk)
             save_record(actor, {'id': doc.pk, 'version': doc.version, 'name': DOCUMENT_NAME, 'body': text,
                                 'description': 'Every verb: its model~verb name, its address, and what it does. Made by manage.py verb_map.',
-                                'status': 'active', 'confidential': 'internal', 'security_level': 1,
-                                'mime_type': 'text/markdown'}, model_key='document')
+                                'status': 'active', 'confidential': 'internal', 'security_level': 1},
+                        model_key='document', server_set={'mime_type': 'text/markdown'})
         self.stdout.write(self.style.SUCCESS(f'Wrote document {doc.pk}: {DOCUMENT_NAME}'))

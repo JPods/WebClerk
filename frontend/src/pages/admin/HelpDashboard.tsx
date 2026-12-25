@@ -8,6 +8,7 @@
  * Opens in its own window from the Help button.
  * Route: /help?context=invoice&model=invoice&field=total
  */
+import { safeHref } from '@/utils/safeHref';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getRecords, createRecord, newRecord } from '@/api/wcapi';
@@ -194,8 +195,8 @@ export default function HelpDashboard() {
             source === 'local' ? 'bg-green-100 text-green-700' : source === 'wchq' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'
           }`}>{source}</span>
           <span className="text-sm font-medium text-gray-800 dark:text-gray-200 flex-1">{title}</span>
-          {(item as any).url && (
-            <a href={(item as any).url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+          {safeHref((item as any).url) && (
+            <a href={safeHref((item as any).url)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
               className="text-[10px] text-blue-500 hover:underline">Open ↗</a>
           )}
         </summary>

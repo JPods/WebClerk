@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 
 from django.apps import apps as django_apps
 from django.db.models import Q
+from django.utils.html import conditional_escape
 
 from apps.core.services import select_lists
 
@@ -44,7 +45,7 @@ def _money(val) -> str:
         v = Decimal(str(val))
         return f"${v:,.2f}"
     except Exception:
-        return str(val) if val is not None else ""
+        return _safe(val)
 
 
 def _qty(val) -> str:
@@ -54,7 +55,7 @@ def _qty(val) -> str:
             return str(int(v))
         return f"{v:,.2f}"
     except Exception:
-        return str(val) if val is not None else ""
+        return _safe(val)
 
 
 def _date_str(epoch_ms) -> str:
@@ -65,13 +66,32 @@ def _date_str(epoch_ms) -> str:
         ts = int(epoch_ms) / 1000
         return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
     except Exception:
-        return str(epoch_ms)
+        return _safe(epoch_ms)
 
 
 def _safe(val, default="") -> str:
+    """A stored value as HTML text. The one place a value becomes markup's text, for every layout
+    here and in parade_preview_view (S2-104): a value set in a page any other way is a defect.
+    Escaping twice is harmless: what comes out is marked safe and passes through unchanged."""
     if val is None:
         return default
-    return str(val)
+    return conditional_escape(val if isinstance(val, str) else str(val))
+
+
+def _safe_lines(val) -> str:
+    """A stored value of several lines, its line ends drawn."""
+    return _safe(val).replace("\n", "<br>")
+
+
+def pdf_document(html: str):
+    """The page laid out by WeasyPrint (.write_pdf(), .pages). Every PDF is made here.
+
+    The engine is given a fetcher that opens nothing: with none it makes its own, which reads local
+    files (file:) and any network address, and a page can name either in an image, a style sheet or
+    an attachment. No layout needs one; a picture is set in the page as a data: address."""
+    import weasyprint
+    from weasyprint.urls import URLFetcher
+    return weasyprint.HTML(string=html, url_fetcher=URLFetcher(allowed_protocols=("data",))).render()
 
 
 def _address_text(address) -> str:
@@ -92,17 +112,16 @@ def _get_company_info() -> Dict[str, str]:
     text, HTML-escaped (2026-11-29). It took the first Setting named like "company" and used its
     whole config, where top-level email is the SMTP block, a dict, and the company's address is
     structured: every template sharing the header raised a TypeError on wc_demo."""
-    from html import escape
     from apps.core.services.company_profile import company_config
     company = company_config('company')
     if not isinstance(company, dict):
         company = {}
     def text(value) -> str:
-        return escape(value.strip()) if isinstance(value, str) else ''
+        return _safe(value.strip()) if isinstance(value, str) else ''
     return {
         'name': text(company.get('name') or company.get('legal_name') or ''),
-        'address': escape(company.get('address_full') if isinstance(company.get('address_full'), str)
-                          and company.get('address_full') else _address_text(company.get('address'))),
+        'address': _safe(company.get('address_full') if isinstance(company.get('address_full'), str)
+                         and company.get('address_full') else _address_text(company.get('address'))),
         'phone': text(company.get('phone')),
         'email': text(company.get('email')),
         'website': text(company.get('website')),
@@ -431,18 +450,18 @@ table.data-table tr:last-child td {
 
 def _render_header(company: Dict, doc_title: str, doc_number: str = "",
                    doc_date: str = "") -> str:
-    co_name = company.get("name", "") or ""
-    co_addr = company.get("address", "") or ""
-    co_phone = company.get("phone", "") or ""
-    co_email = company.get("email", "") or ""
+    co_name = _safe(company.get("name"))
+    co_addr = _safe(company.get("address"))
+    co_phone = _safe(company.get("phone"))
+    co_email = _safe(company.get("email"))
     detail_parts = [p for p in [co_addr, co_phone, co_email] if p]
     detail_line = " &nbsp;|&nbsp; ".join(detail_parts) if detail_parts else ""
 
     num_line = ""
     if doc_number:
-        num_line = f'<div class="doc-number">#{doc_number}'
+        num_line = f'<div class="doc-number">#{_safe(doc_number)}'
         if doc_date:
-            num_line += f' &nbsp;&mdash;&nbsp; {doc_date}'
+            num_line += f' &nbsp;&mdash;&nbsp; {_safe(doc_date)}'
         num_line += '</div>'
 
     return f"""
@@ -450,7 +469,7 @@ def _render_header(company: Dict, doc_title: str, doc_number: str = "",
         <div class="company-name">{co_name}</div>
         <div class="company-detail">{detail_line}</div>
     </div>
-    <div class="doc-title">{doc_title}</div>
+    <div class="doc-title">{_safe(doc_title)}</div>
     {num_line}
     """
 
@@ -470,7 +489,7 @@ def _template_invoice(data: Dict, company: Dict) -> str:
     total = totals.get("total", data.get("total", 0))
     balance = data.get("balance", 0)
 
-    addr = data.get("address_full", "").replace("\n", "<br>") if data.get("address_full") else ""
+    addr = _safe_lines(data.get("address_full"))
 
     rows = ""
     for ln in data.get("lines", []):
@@ -585,7 +604,7 @@ def _template_packing_slip(data: Dict, company: Dict) -> str:
     header = _render_header(company, "Packing Slip", data.get("ida", ""),
                             data.get("dt_created", ""))
 
-    addr = data.get("address_full", "").replace("\n", "<br>") if data.get("address_full") else ""
+    addr = _safe_lines(data.get("address_full"))
 
     rows = ""
     for ln in data.get("lines", []):
@@ -641,10 +660,10 @@ def _template_purchase_order(data: Dict, company: Dict) -> str:
     header = _render_header(company, "Purchase Order", data.get("ida", ""),
                             data.get("dt_created", ""))
 
-    addr = data.get("address_full", "").replace("\n", "<br>") if data.get("address_full") else ""
+    addr = _safe_lines(data.get("address_full"))
 
     # Ship-to from company info
-    ship_to = company.get("address", "") or ""
+    ship_to = _safe(company.get("address"))
 
     rows = ""
     total_cost = Decimal("0")
@@ -673,7 +692,7 @@ def _template_purchase_order(data: Dict, company: Dict) -> str:
         <td>
             <div class="address-label">Ship To</div>
             <div class="address-block">
-                <strong>{company.get('name', '')}</strong><br>
+                <strong>{_safe(company.get('name'))}</strong><br>
                 {ship_to}
             </div>
             <table>
@@ -715,7 +734,7 @@ def _template_order_confirmation(data: Dict, company: Dict) -> str:
     header = _render_header(company, "Order Confirmation", data.get("ida", ""),
                             data.get("dt_created", ""))
 
-    addr = data.get("address_full", "").replace("\n", "<br>") if data.get("address_full") else ""
+    addr = _safe_lines(data.get("address_full"))
 
     totals = data.get("totals", {}) or {}
     subtotal = totals.get("amount", data.get("total", 0))
@@ -825,9 +844,9 @@ def _template_commission_report(data: Dict, company: Dict) -> str:
         total_comm += comm_amt
 
         rows += f"""<tr>
-            <td>{inv_ida}</td>
+            <td>{_safe(inv_ida)}</td>
             <td>{inv_date}</td>
-            <td>{customer}</td>
+            <td>{_safe(customer)}</td>
             <td class="text-right">{_money(inv_total)}</td>
             <td class="text-right">{_money(comm_amt)}</td>
         </tr>"""
@@ -837,8 +856,8 @@ def _template_commission_report(data: Dict, company: Dict) -> str:
     return f"""<!DOCTYPE html><html><head><style>{_BASE_CSS}</style></head><body>
     {header}
     <table class="meta-table"><tr>
-        <td><span class="meta-label">Rep:</span> {rep_name}</td>
-        <td><span class="meta-label">Period:</span> {period_start} &mdash; {period_end}</td>
+        <td><span class="meta-label">Rep:</span> {_safe(rep_name)}</td>
+        <td><span class="meta-label">Period:</span> {_safe(period_start)} &mdash; {_safe(period_end)}</td>
     </tr></table>
 
     <table class="data-table">
@@ -872,7 +891,7 @@ def _template_statement(data: Dict, company: Dict) -> str:
     header = _render_header(company, "Statement of Account", "", "")
 
     contact_name = data.get("contact_name", "")
-    addr = data.get("address_full", "").replace("\n", "<br>") if data.get("address_full") else ""
+    addr = _safe_lines(data.get("address_full"))
     as_of = data.get("as_of_date", datetime.now(tz=timezone.utc).strftime("%Y-%m-%d"))
 
     # For statements, data['invoices'] is a list of open invoices
@@ -919,9 +938,9 @@ def _template_statement(data: Dict, company: Dict) -> str:
             bucket = "Current"
 
         inv_rows += f"""<tr>
-            <td>{inv_ida}</td>
+            <td>{_safe(inv_ida)}</td>
             <td>{inv_date}</td>
-            <td>{select_lists.label('receipt', 'terms', inv_terms)}</td>
+            <td>{_safe(select_lists.label('receipt', 'terms', inv_terms))}</td>
             <td class="text-right">{_money(inv_total)}</td>
             <td class="text-right">{_money(inv_balance)}</td>
             <td class="text-center">{bucket}</td>
@@ -933,7 +952,7 @@ def _template_statement(data: Dict, company: Dict) -> str:
         pmt_date = _date_str(getattr(pmt, "dt_created", None) if hasattr(pmt, "dt_created") else pmt.get("dt_created"))
         pmt_total = Decimal(str(pmt.get("total", 0) if isinstance(pmt, dict) else pmt.amount or 0))   # a sample, or Cash
         pmt_rows += f"""<tr>
-            <td>{pmt_ida}</td>
+            <td>{_safe(pmt_ida)}</td>
             <td>{pmt_date}</td>
             <td class="text-right">{_money(pmt_total)}</td>
         </tr>"""
@@ -957,13 +976,13 @@ def _template_statement(data: Dict, company: Dict) -> str:
     <table class="meta-table"><tr>
         <td style="width:50%">
             <div class="address-block">
-                <strong>{contact_name}</strong><br>
+                <strong>{_safe(contact_name)}</strong><br>
                 {addr}
             </div>
         </td>
         <td>
             <table>
-                <tr><td class="meta-label">As of:</td><td>{as_of}</td></tr>
+                <tr><td class="meta-label">As of:</td><td>{_safe(as_of)}</td></tr>
                 <tr><td class="meta-label">Balance:</td><td><strong>{_money(total_balance)}</strong></td></tr>
             </table>
         </td>
@@ -1005,7 +1024,7 @@ def _template_customs_proforma(data: Dict, company: Dict) -> str:
     header = _render_header(company, "Proforma Invoice / Customs Declaration",
                             data.get("ida", ""), data.get("dt_created", ""))
 
-    addr = data.get("address_full", "").replace("\n", "<br>") if data.get("address_full") else ""
+    addr = _safe_lines(data.get("address_full"))
 
     rows = ""
     total_value = Decimal("0")
@@ -1047,8 +1066,8 @@ def _template_customs_proforma(data: Dict, company: Dict) -> str:
         <td>
             <div class="address-label">Shipper</div>
             <div class="address-block">
-                <strong>{company.get('name', '')}</strong><br>
-                {company.get('address', '')}
+                <strong>{_safe(company.get('name'))}</strong><br>
+                {_safe(company.get('address'))}
             </div>
             <table>
                 <tr><td class="meta-label">Terms:</td><td>{_safe(data.get('terms'))}</td></tr>
@@ -1150,7 +1169,7 @@ def _template_generic(data: Dict, company: Dict, report_name: str) -> str:
         else:
             field_names = ["ida", "name", "status"]
 
-        th_row = "".join(f"<th>{fn.replace('_', ' ').title()}</th>" for fn in field_names)
+        th_row = "".join(f"<th>{_safe(fn.replace('_', ' ').title())}</th>" for fn in field_names)
         listed = select_lists.labels(data["model"]) if data.get("model") else {}
         body_rows = ""
         for rec in records[:500]:
@@ -1328,12 +1347,12 @@ def _render_content_report(content: str, editor_type: str, company: Dict,
             body_html = markdown.markdown(content, extensions=['tables', 'fenced_code'])
         except ImportError:
             # Fallback: wrap in <pre> if markdown library not installed
-            body_html = f'<pre>{content}</pre>'
+            body_html = f'<pre>{_safe(content)}</pre>'
     elif editor_type == 'html':
-        body_html = content
+        body_html = content          # the author's own markup, by the report's editor type
     else:
         # Plain text — preserve whitespace
-        body_html = f'<pre style="white-space: pre-wrap; font-family: inherit;">{content}</pre>'
+        body_html = f'<pre style="white-space: pre-wrap; font-family: inherit;">{_safe(content)}</pre>'
 
     return f"""<!DOCTYPE html><html><head><style>{_BASE_CSS}
     .content-body {{ margin-top: 12pt; }}
@@ -1380,8 +1399,6 @@ def render_report(
         filename  : str
         pages     : int (PDF only)
     """
-    import weasyprint
-
     # 1) Look up report definition
     Report = django_apps.get_model("core", "Report")
     report_qs = Report.objects.filter(
@@ -1455,7 +1472,7 @@ def render_report(
         return {"html": html, "filename": _make_filename(report_name, record_id, "html"), "pages": 0, "used": used}
 
     # 4) Convert to PDF
-    doc = weasyprint.HTML(string=html).render()
+    doc = pdf_document(html)
     pdf_bytes = doc.write_pdf()
     page_count = len(doc.pages)
 

@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework import status
@@ -71,7 +72,16 @@ def _decode_inline_content(doc: Document) -> bytes | None:
     try:
         compressed = base64.b64decode(encoded.encode("ascii"))
         if encoding == "zlib+base64":
-            return zlib.decompress(compressed)
+            # Bounded: a small record must not inflate into the server's memory. What passes the
+            # limit is unreadable, so its stamp fails and it is held (D3-19).
+            from apps.docs.services.athena_review import MAX_INFLATED
+            inflater = zlib.decompressobj()
+            content = inflater.decompress(compressed, MAX_INFLATED)
+            if not inflater.eof:
+                logger.warning("document %s: inline content is cut short or inflates past %s bytes; not read",
+                               doc.pk, MAX_INFLATED)
+                return None
+            return content
         return compressed
     except Exception:
         return None
@@ -92,10 +102,11 @@ def _quarantine_path(filename: str) -> Dict[str, str]:
     return {"key": f"quarantine/document/{uuid.uuid4().hex}{ext}", "storage": "quarantine"}
 
 
-# Types a browser may show in place. Everything else is handed over as a download, so a
-# stored page or script can never run with this site's authority.
+# Types a browser may show in place, under their own type. Everything else is handed over as a
+# download of plain bytes (application/octet-stream), so a stored page or script can never run with
+# this site's authority. SVG is not here: it is a page that can carry script (S1-006).
 INLINE_TYPES = frozenset({"image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp",
-                          "image/svg+xml", "application/pdf"})
+                          "application/pdf"})
 
 
 def document_file(doc) -> Optional[str]:
@@ -108,6 +119,16 @@ def document_file(doc) -> Optional[str]:
     root = os.path.realpath(str(settings.DATA_DIR))
     full = os.path.realpath(os.path.join(root, key))
     return full if full.startswith(root + os.sep) else None
+
+
+def stored_content(doc) -> tuple[Optional[str], Optional[bytes]]:
+    """What the document holds, as (file on disk, None) or (None, inline bytes); (None, None) when
+    neither. The file comes first. Athena's stamp hashes this and the download serves this, so the
+    bytes she cleared are the bytes that go out (L7c-017: the two chose in opposite orders)."""
+    path = document_file(doc)
+    if path and os.path.exists(path):
+        return path, None
+    return None, _decode_inline_content(doc)
 
 
 def servable_file(doc) -> Optional[str]:
@@ -353,19 +374,19 @@ def file_response(doc):
         if not ok:
             document_stamp.hold_again(doc, code)
             raise FileRefused(status.HTTP_403_FORBIDDEN, 'stamp_' + code, document_stamp.REASONS.get(code, code))
-    inline = (doc.mime_type or "").lower() in INLINE_TYPES
+    mime = (doc.mime_type or "").lower()
+    shown = mime in INLINE_TYPES
+    content_type = mime if shown else "application/octet-stream"
 
-    inline_bytes = _decode_inline_content(doc)
-    if inline_bytes is not None:
-        response = HttpResponse(inline_bytes, content_type=doc.mime_type or "application/octet-stream")
-        response["Content-Disposition"] = (
-            f'{"inline" if inline else "attachment"}; filename="{_safe_filename(doc.name)}"')
+    path, inline_bytes = stored_content(doc)
+    if path and path == servable_file(doc):
+        response = FileResponse(open(path, "rb"), as_attachment=not shown,
+                                filename=doc.name or None, content_type=content_type)
+    elif inline_bytes is not None:
+        response = HttpResponse(inline_bytes, content_type=content_type)
+        response["Content-Disposition"] = content_disposition_header(not shown, _safe_filename(doc.name))
     else:
-        full_path = servable_file(doc)
-        if not full_path or not os.path.exists(full_path):
-            raise FileRefused(status.HTTP_404_NOT_FOUND, 'not_found', 'the file is not in WebClerk storage')
-        response = FileResponse(open(full_path, "rb"), as_attachment=not inline,
-                                filename=doc.name or None, content_type=doc.mime_type or None)
+        raise FileRefused(status.HTTP_404_NOT_FOUND, 'not_found', 'the file is not in WebClerk storage')
     response["X-Content-Type-Options"] = "nosniff"
     return response
 

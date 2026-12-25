@@ -81,3 +81,52 @@ def test_an_order_save_does_not_write_a_spread_note():
                       model_key='order', record_id=order.pk, expected_version=order.version)
     order.refresh_from_db()
     assert 'spread' not in (order.allocations or {}) and 'allocations.spread' in str(out)
+
+
+INLINE = {'inline_content_b64': 'YWRkZWQ=', 'inline_encoding': 'base64', 'inline_size_bytes': 5}
+
+
+@pytest.mark.parametrize('payload', [
+    {'mime_type': 'text/html'},
+    {'config': dict(INLINE)},
+    {f'config.{leaf}': value for leaf, value in INLINE.items()},
+    {'config': {'upload': {'portal': False}}},
+    {'config.upload.portal': False},
+])
+@pytest.mark.parametrize('role', ['admin', 'sales', 'superuser'])
+def test_no_save_changes_what_a_document_is_or_holds(role, payload):
+    """L7c-016, L7c-017: the type, the bytes in the record and who sent it are the upload's to write."""
+    from apps.docs.models import Document
+    who = Contact.objects.create(email=f'kept-{role}@example.com', role='admin' if role == 'superuser' else role,
+                                 is_superuser=role == 'superuser')
+    if role == 'sales':                    # the widest edit list a role could be given
+        from tests.test_order_commands import _grant
+        leaves = ['id', 'description', 'mime_type', 'config.upload.portal'] + [f'config.{leaf}' for leaf in INLINE]
+        _grant('document', 'sales', {'view': leaves, 'edit': leaves[1:], 'scope': {}})
+    doc = _quarantined()
+    config = {**doc.config, 'upload': {'contact_id': 1, 'role': 'customer', 'portal': True, 'dt': 1}}
+    Document.objects.filter(pk=doc.pk).update(mime_type='text/plain', config=config)
+    doc.refresh_from_db()
+    out = save_record(Actor(user=who, kind='user'), {'description': 'x', **payload}, model_key='document',
+                      record_id=doc.pk, expected_version=doc.version)
+    after = Document.objects.get(pk=doc.pk)
+    assert after.mime_type == 'text/plain' and after.config['upload'] == config['upload']
+    assert not any(after.config.get(leaf) for leaf in INLINE)
+    assert 'Not saved' in str(out)
+
+
+def test_a_save_that_names_config_on_an_uploaded_document_is_taken():
+    """L7c-027: the schema names every leaf the upload, the review and the stamp write."""
+    from apps.docs.models import Document
+    from apps.docs.services.document_sanitizer import default_quarantine
+    doc = _quarantined()
+    config = {'upload': {'contact_id': 1, 'role': 'admin', 'portal': False, 'dt': 1}, 'quarantine': {
+        **default_quarantine(), 'status': 'rejected', 'uploaded_by': 1, 'legacy': True, 'athena_checks': ['type'],
+        'cleared_from': 'athena', 'rejected_by': 1, 'rejected_at': 1, 'stamp': {'issuer': 'athena', 'when': 1},
+        'stamp_failed': 'no_stamp', 'stamp_failures': [{'code': 'no_stamp', 'at': 1}], 'hq_reported': ['rule']}}
+    Document.objects.filter(pk=doc.pk).update(config=config)
+    doc.refresh_from_db()
+    save_record(_admin(), {'config': {'note': 'seen'}}, model_key='document', record_id=doc.pk,
+                expected_version=doc.version)
+    after = Document.objects.get(pk=doc.pk).config
+    assert after['note'] == 'seen' and after['quarantine'] == config['quarantine'] and after['upload'] == config['upload']
