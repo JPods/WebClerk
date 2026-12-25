@@ -87,3 +87,36 @@ def test_a_write_off_previews_to_its_loss_account(admin_client):
     debit = [e for e in preview['entries'] if e['debit']]
     assert debit and debit[0]['debit'] == 0.17 and 'receivable' not in debit[0]['account']
     assert any(e['credit'] == 0.17 and 'receivable' in e['account'] for e in preview['entries'])
+
+
+def test_the_preview_is_refused_to_a_role_that_reads_nothing_of_the_journal(client, django_user_model,
+                                                                            chart_of_accounts):
+    """The entries are GL rows under the command's own key: a role with no view of gl_journal
+    was handed the account, debit and credit of an invoice it could open (review change 7)."""
+    from apps.core.models import Setting
+    from apps.core.services import access
+
+    def grant(model_key, block):
+        setting = Setting.objects.get(purpose='wc:model', parent_model=model_key)
+        config = dict(setting.config)
+        config['access'] = {**config['access'], 'roles': {**config['access']['roles'], 'rep': block}}
+        setting.config = config
+        setting.save()
+        access.clear_cache()
+
+    inv = _invoice(100.0)
+    Invoice.objects.filter(pk=inv.pk).update(security_level=1)
+    grant('invoice', {'view': ['id', 'ida', 'status'], 'edit': ['status'], 'scope': {},
+                      'create': False, 'delete': False})
+    rep = django_user_model.objects.create_user(email='rep@test.com', password='x', username='', role='rep')
+    client.force_login(rep)
+    try:
+        refused = _command(client, 'invoice', inv.pk, 'journal_preview')
+        assert refused.status_code == 403, refused.content
+        assert refused.json()['error']['code'] == 'command_not_permitted'
+        assert 'entries' not in refused.content.decode()
+
+        grant('gl_journal', {'view': ['id'], 'edit': [], 'scope': {}, 'create': False, 'delete': False})
+        assert _result(_command(client, 'invoice', inv.pk, 'journal_preview'))['entries']
+    finally:
+        access.clear_cache()

@@ -65,7 +65,8 @@ describe('CustomerConsole', () => {
   });
 
   it('sends a support request as a new action with its text', async () => {
-    newRecord.mockResolvedValue({ id: 44, record: { version: 1 } });
+    // as the door answers a customer: the version on the answer, the record without it
+    newRecord.mockResolvedValue({ id: 44, version: 1, record: { id: 44 } });
     saveRecord.mockResolvedValue({});
     render(<CustomerConsole />);
     fireEvent.click(screen.getByText('Support'));
@@ -86,7 +87,7 @@ describe('CustomerConsole', () => {
 
   it("shows the server's sentence when an order is refused", async () => {
     data.item = [{ id: 7, ida: 'W-1', name: 'Widget', price: { retail: 12.5 } }];
-    newRecord.mockResolvedValue({ id: 70, record: { version: 1 } });
+    newRecord.mockResolvedValue({ id: 70, version: 1, record: { id: 70 } });
     saveRecord.mockRejectedValue(new Error('Item 7 is not in your catalog.'));
     render(<CustomerConsole />);
     fireEvent.click(within(screen.getByRole('navigation')).getByText('Place an order'));
@@ -94,5 +95,6 @@ describe('CustomerConsole', () => {
     fireEvent.click(screen.getByText('Place order'));
     expect(await screen.findByText('Item 7 is not in your catalog.')).toBeTruthy();
     expect(saveRecord.mock.calls[0][1].lines).toEqual([{ item: { item_id: 7 }, quantity: { active: 1 } }]);
+    expect(saveRecord.mock.calls[0][1].version).toBe(1);
   });
 });

@@ -65,12 +65,14 @@ export const processGatewayCash = async (
     amount,
     payment_method_token: paymentMethodToken,   // secret-guard:allow — a variable; the token exists only at runtime
   });
+  // The record is what the payer's role views of the Cash; the processor's sentence is the
+  // pay's own word (result.message), for a customer does not view gateway_response.
   const record = res.data?.data?.record ?? {};
   return {
     cash_id: cashId,
     status: record.status as string,
     gateway_transaction_id: (record.gateway_transaction_id ?? '') as string,
-    message: (record.gateway_response?.message ?? '') as string,
+    message: (res.data?.data?.result?.message ?? '') as string,
   };
 };
 

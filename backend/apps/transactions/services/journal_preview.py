@@ -88,4 +88,4 @@ def journal_preview(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     for model_key in JOURNAL_MODELS:
-        register_command(model_key, 'journal_preview', journal_preview)
+        register_command(model_key, 'journal_preview', journal_preview, reads=('gl_journal',))

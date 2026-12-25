@@ -169,10 +169,16 @@ COMMANDS: Dict[tuple, dict] = {}
 
 def register_command(model_key: str, verb: str, base: Callable, *,
                      needs_record: bool = True, public: bool = False,
-                     admit: Optional[Callable] = None) -> None:
+                     admit: Optional[Callable] = None, reads: tuple = ()) -> None:
     """``admit(actor) -> bool``: named actors this one command admits past the record's role
     gate (the import approvers, Alice and Athena, on a staff-only bundle). Everyone else is
-    gated as usual; the base still decides what they may do."""
+    gated as usual; the base still decides what they may do.
+
+    ``reads``: the other models whose values the command's result holds (a journal preview
+    holds GL entries). The answer projects what is the record's own (field_projection.
+    command_answer); what the result holds of another model it cannot tell from the command's
+    own words, so the command declares it and a caller whose role views nothing of such a
+    model is refused the command."""
     if verb not in VERBS:
         raise ValueError(f'{verb} is not in VERBS; add it there first.')
     if (model_key, verb) in COMMANDS:
@@ -181,7 +187,7 @@ def register_command(model_key: str, verb: str, base: Callable, *,
         # item form's hold/release pair got a 500 (found 2026-11-03).
         raise ValueError(f'{model_key} already has a command {verb!r}; one name, one meaning.')
     COMMANDS[(model_key, verb)] = {'base': base, 'needs_record': needs_record,
-                                   'public': public, 'admit': admit}
+                                   'public': public, 'admit': admit, 'reads': tuple(reads)}
 
 
 @acts
@@ -218,6 +224,15 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
         raise Refused(403, 'command_not_permitted',
                       f'{verb} on a {model_key} is done by company staff. '
                       f'Ask for it with a support request.', {'command': verb})
+
+    if actor.is_guarded:
+        from apps.core.services.role_filter import get_allowed_fields
+        unread = [m for m in spec.get('reads') or () if not get_allowed_fields(actor, m, mode='view')]
+        if unread:
+            raise Refused(403, 'command_not_permitted',
+                          f'{verb} on a {model_key} shows {" and ".join(unread)} values, which your '
+                          f'role does not read. Ask an admin, or someone whose role does.',
+                          {'command': verb, 'reads': unread})
 
     with transaction.atomic(), unit_of_work():
         admitted = bool(spec.get('admit')) and spec['admit'](actor)
