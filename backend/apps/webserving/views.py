@@ -1,54 +1,51 @@
 """
-WebServing API views — local inventory routing.
+WebServing API views — the public catalogue.
 
-Public endpoint (no auth required — this is a search engine):
-    GET  /wcapi/webserving/search/     — search local inventory
+    GET  /wcapi/webserving/search/     — search this company's published items, no login
+
+Every view here answers strangers, so every view here is a ``PublicCatalogueView``: 404 unless the
+company turned the public catalogue on (services.public_search_enabled).
 
 register/, heartbeat/ and stats/ were removed 2026-11-29 (security audit M1; Bill: no
 legacy): they imported a model that does not exist and answered every call with a 500.
 Instance self-registration, if wanted again, needs a signed key, as a Connection has.
 """
-import logging
-
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from common.api_responses import api_response
-from .services import search_local_inventory
-
-logger = logging.getLogger(__name__)
+from .services import public_search_enabled, search_catalogue
 
 
-class SearchView(APIView):
-    """Search local inventory across registered WebClerk instances.
-
-    GET /wcapi/webserving/search/?q=<query>&lat=<lat>&lng=<lng>&radius=<miles>
-
-    Public — no authentication required. This is a search engine.
-    """
+class PublicCatalogueView(APIView):
+    """No login needed, and no such address while the public catalogue is off."""
     permission_classes = [AllowAny]
 
+    def initial(self, request, *args, **kwargs):
+        if not public_search_enabled():
+            raise NotFound()
+        super().initial(request, *args, **kwargs)
+
+
+def _bad_request(message: str):
+    return api_response(success=False, status_code=400, message=message,
+                        error={'code': 'invalid_search', 'details': None})
+
+
+class SearchView(PublicCatalogueView):
+    """GET /wcapi/webserving/search/?q=<query>&lat=<lat>&lng=<lng>&radius=<miles>"""
+
     def get(self, request):
-        query = request.GET.get('q', '').strip()
+        query = request.query_params.get('q', '').strip()
         if not query:
-            return api_response(error='Missing search query (q=)', status=400)
-
+            return _bad_request('Missing search query (q=)')
         try:
-            lat = float(request.GET.get('lat', ''))
-            lng = float(request.GET.get('lng', ''))
-        except (ValueError, TypeError):
-            return api_response(
-                error='Missing or invalid location (lat=, lng=)',
-                status=400,
-            )
-
-        try:
-            radius = float(request.GET.get('radius', '5'))
-        except (ValueError, TypeError):
-            radius = 5.0
-
-        # Clamp radius to 1-10 miles
-        radius = max(1.0, min(radius, 10.0))
-
-        result = search_local_inventory(query, lat, lng, radius)
-        return api_response(data=result)
+            lat = float(request.query_params.get('lat', ''))
+            lng = float(request.query_params.get('lng', ''))
+            radius = float(request.query_params.get('radius', '5'))
+        except ValueError:
+            return _bad_request('Missing or invalid location (lat=, lng=, radius=)')
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180 and radius > 0):     # NaN fails too
+            return _bad_request('Missing or invalid location (lat=, lng=, radius=)')
+        return api_response(data=search_catalogue(query, lat, lng, max(1.0, min(radius, 10.0))))
