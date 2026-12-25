@@ -186,7 +186,16 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
     refs = dict(values.pop('refs', None) or {})
     refs['cloned_from'] = cloned_from
     requires = tuple(getattr(behaviour, 'NEW_REQUIRES', ()) or ())
+    # The lines' cost is the server's copy of the source's, not a figure the caller typed: it
+    # stands whoever clones, so it is not offered against the role's edit list. A portal login's
+    # lines are priced by the door, as their own are.
+    from apps.core.services import access
+    servers_cost = not access.is_portal(actor)
+    costs = [line.pop('cost', None) for line in lines] if servers_cost else []
     values, lines, offered_out = _offer(actor, model_key, values, lines)
+    for line, cost in zip(lines, costs):
+        if cost is not None:
+            line['cost'] = cost
     with transaction.atomic():
         made = new_record(actor, model_key, {k: values[k] for k in requires if k in values})
         record_id = getattr(made, 'obj_id', None)
@@ -194,12 +203,9 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         payload = {k: v for k, v in values.items() if k not in requires}
         if lines:
             payload['lines'] = lines
-        # The lines' cost is the server's copy of the source's, not a figure the caller typed: it
-        # stands whoever clones. A portal login's lines are priced by the door, as their own are.
-        from apps.core.services import access
         result = save_record(actor, payload, model_key=model_key, record_id=record_id,
                              expected_version=obj.version, server_set={'refs': refs},
-                             lines_cost_is_servers=not access.is_portal(actor))
+                             lines_cost_is_servers=servers_cost)
         obj.refresh_from_db()
         not_saved = set(getattr(result.obj, '_not_saved', None) or []) | set(offered_out)
         source_had = _values(source, SKIP_FIELDS)

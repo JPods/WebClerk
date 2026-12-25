@@ -891,9 +891,23 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
            lines_cost_is_servers: bool = False):
     """Authorize, assign, before, persist, flush, after — inside one unit of work."""
     data = _wrap_i18n(model_cls, data, actor_language(actor))
-    data = _authorize(actor, obj, model_cls, model_key, data, is_update)
+    # A cost on the lines is the server's own (lifted past the role's edit list and put back, as
+    # server_set is for the header) or the caller's, which is dropped first when their role is not
+    # shown cost: said in a message, not refused as a field outside their edit list.
     from apps.core.services.save_line_processing import drop_unseen_cost
-    cost_dropped = '' if lines_cost_is_servers else drop_unseen_cost(actor, model_key, data)
+    cost_dropped, servers_cost = '', None
+    if lines_cost_is_servers and isinstance(data.get('lines'), list):
+        servers_cost = [line.pop('cost', None) if isinstance(line, dict) else None for line in data['lines']]
+    else:
+        cost_dropped = drop_unseen_cost(actor, model_key, data)
+    data = _authorize(actor, obj, model_cls, model_key, data, is_update)
+    if servers_cost is not None:
+        lines = data.get('lines')
+        if not isinstance(lines, list) or len(lines) != len(servers_cost):
+            raise Refused(500, 'lines_changed', 'The lines were changed on the way in; nothing was saved.')
+        for line, cost in zip(lines, servers_cost):
+            if cost is not None:
+                line['cost'] = cost
     if server_set:
         data.update(copy.deepcopy(server_set))
     _results_are_computed(model_key, data)
