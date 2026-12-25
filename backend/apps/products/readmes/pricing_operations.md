@@ -156,7 +156,7 @@ rewrote the letters and case variants already stored.
 | Margin velocity (`inventory_layers.py`) | `list_price` (cost stays the layers' avg actual) |
 | Training flow | `resolve_price` / `resolve_cost` |
 | Catalog page, lines panel (`CatalogLinesPanel.tsx`) | door `new`/`save`/`delete` on `catalog_line` |
-| Portal catalog page (`portal/js/views/customer/catalog.js`) | shows the one level price the server serves (`price.$user.price_level`); the order is priced on save |
+| Portal catalog (`frontend/src/pages/Portal/CustomerConsole.tsx`, route `/portal`) | shows the one level price the server serves (`price.$user.price_level`); the order is priced on save |
 
 Manage actions: `price_lines`, `resolve_price`, `resolve_cost`, `get_price_matrix`,
 `apply_line_pricing`.
