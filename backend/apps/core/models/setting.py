@@ -108,11 +108,6 @@ class Setting(BaseModel):
         except ValidationError:
             raise
 
-        # Every login reads Settings, so WC_HQ's token is never in one (D3-04): connection~athena_token.
-        if self.purpose == 'wc:wchq_connection' and isinstance(self.config, dict) and 'athena_token' in self.config:
-            raise ValidationError('The WC_HQ token is a credential: it is kept on the Connection '
-                                  'wchq-conn-upstream, not in a Setting that every login can read.')
-
         # Company GL role map and commission accounts must name chart accounts.
         if self.purpose == 'wc:company_profile' and isinstance(self.config, dict):
             from apps.accounts.services.chart import validate_gl_map
