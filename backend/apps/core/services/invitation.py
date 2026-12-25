@@ -20,13 +20,14 @@ already exists. A contact that has a password is never invited; they ask for a r
 One of our own people gets their first login the same way (Bill, 2026-12-25, Q649: "the admin
 enters name, email and role; the person sets a password from the link"): an admin makes the
 contact through the door, then runs contact~invite on it. Only an admin invites an employee, a
-rep or another admin; a superuser and an agent login are never made by invitation.
+rep or another admin. Only a superuser invites a contact ticked is_superuser (Q654). An agent
+login is never made by invitation.
 contact~invite makes every earlier unused link of that contact dead, so the newest is the only
 one; contact~uninvite withdraws it. Neither needs a field: the token is made from the password
 hash, and a contact with no password is given a new unusable one, which is a new hash.
 
 With no smtp Connection nothing is emailed and nobody is told it was. An admin is answered with
-the link itself, to hand over (as manage.py add_administrator prints one on a new install);
+the link itself, to hand over (Q653; as manage.py add_owner --link prints one at the server);
 anyone else is refused and told to ask an admin. The record's process comment says who and when.
 
 A stranger who signs up (sign_up) gets the same link and nothing else: no password is taken and
@@ -49,7 +50,7 @@ PATH = '/accept'
 PER_CONTACT_PER_DAY = 3
 PER_SENDER_PER_DAY = 20
 #: Our own people, who get a first login by an admin's invitation (Q649): the staff roles a
-#: person holds. Not superuser (made by whoever runs the server) and not agent (a program's login).
+#: person holds. Not agent (a program's login). Superuser is a tick-box, not a role (_may_invite).
 OWN_PEOPLE_ROLES = tuple(r for r in STAFF_ROLES if r not in ('superuser', 'agent'))
 
 
@@ -171,13 +172,15 @@ def _may_invite(ctx) -> None:
 
     A customer's or vendor's person: any employee who may change contacts (the command gate).
     One of our own people (an employee role, admin, rep): an admin only, by their own role, never
-    an act-as. A superuser and an agent login: nobody, here."""
+    an act-as. A contact ticked is_superuser: a superuser only. An agent login: nobody."""
     from apps.core.services import access
     from apps.core.services.door import Refused
     contact = ctx.obj
-    if contact.is_superuser or contact.role == 'superuser':
-        raise Refused(409, 'superuser_not_invited', 'A superuser is not made or given a password by '
-                      'invitation. Whoever runs the server does that.')
+    if contact.is_superuser:
+        # Q654: an owner sets up superusers as they see fit. Only a superuser gives that.
+        if not ctx.actor.is_superuser_login:
+            raise Refused(403, 'superuser_only', 'This contact is a superuser. Only a superuser invites one.')
+        return
     if contact.role in access.PORTAL_ROLES:
         return
     if contact.role not in OWN_PEOPLE_ROLES:

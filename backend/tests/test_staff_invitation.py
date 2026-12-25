@@ -143,10 +143,23 @@ def test_an_agent_acting_as_admin_invites_no_one(mail_set_up):
     assert not mail.outbox
 
 
-def test_a_superuser_and_an_agent_login_are_not_made_by_invitation(mail_set_up):
+def test_a_superuser_invites_a_superuser_and_an_admin_does_not(mail_set_up):
+    """Bill, 2026-12-25, Q654. The superuser makes the contact, ticks is_superuser, and invites."""
+    boss, admin = _person('admin', is_superuser=True, is_staff=True), _person('admin')
+    pat = _make(boss, 'admin')
+    assert _as(boss).put(f'/wcapi/contact/{pat.pk}/', {'is_superuser': True}, format='json').status_code == 200
+    refused = _run(admin, pat)
+    assert refused.status_code == 403 and 'superuser_only' in str(refused.content) and not mail.outbox
+    assert _run(boss, pat).status_code == 200
+    chosen = secrets.token_urlsafe(16)
+    assert _accept(mail.outbox[-1].body, chosen).status_code == 200
+    assert _login(pat, chosen).status_code == 200
+    pat.refresh_from_db()
+    assert pat.is_superuser
+
+
+def test_an_agent_login_and_a_contact_with_no_role_are_not_invited(mail_set_up):
     admin = _person('admin')
-    boss = _person('admin', is_superuser=True, is_staff=True)
-    assert 'superuser_not_invited' in str(_run(admin, boss).content)
     assert 'no_login_role' in str(_run(admin, _person('agent')).content)
     assert 'no_login_role' in str(_run(admin, _person('user')).content)
     assert not mail.outbox

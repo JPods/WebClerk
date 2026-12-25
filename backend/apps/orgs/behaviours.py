@@ -137,6 +137,14 @@ class ContactBehaviour(ModelBehaviour):
                               {'field': role, 'id': ctx.was.get(role)})
 
 
+    def before_delete(self, ctx: HookContext) -> None:
+        from apps.core.services.door import Refused
+        from apps.core.views.save_view import last_superuser_denial
+        why = last_superuser_denial(ctx.obj)
+        if why:
+            raise Refused(409, 'last_superuser', why)
+
+
 def register_orgs() -> None:
     for key in ORG_MODELS:
         register(key, OrgBehaviour())

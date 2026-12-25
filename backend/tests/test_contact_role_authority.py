@@ -1,8 +1,9 @@
 """Who may give which role (Bill, 2026-12-25, Q649; "superusers are limited").
 
-Only an admin sets a role, to a value in access.LOGIN_ROLES; nobody changes their own; nobody,
-a superuser included, writes is_superuser or is_staff through the door; and an admin does not take
-over a superuser's login by changing its email, password, role or active tick-box. Before this an
+Only an admin sets a role, to a value in access.LOGIN_ROLES; nobody changes their own. Only a
+superuser writes is_superuser or is_staff, on another contact (Q654: owners set up superusers as
+they see fit); the last superuser stays one; and an admin does not take over a superuser's login
+by changing its email, password, role or active tick-box. Before this an
 admin could save role 'superuser' or is_superuser on any contact, their own included."""
 import secrets
 import uuid
@@ -53,14 +54,47 @@ def test_an_admin_gives_an_employee_role_or_admin_and_nothing_higher():
                                                     'title': 'Buyer'}, format='json').status_code == 200
 
 
-def test_a_superuser_does_not_make_a_superuser_through_the_door_either():
+def test_a_superuser_grants_and_removes_superuser_on_another_contact():
+    """Bill, 2026-12-25, Q654: "setup superusers as they see fit"."""
     boss = _person('admin', is_superuser=True, is_staff=True)
     pat = _make(boss, 'sales')
     client = _as(boss)
-    for body in ({'is_superuser': True}, {'is_staff': True}, {'role': 'superuser'}):
-        assert client.put(f'/wcapi/contact/{pat.pk}/', body, format='json').status_code == 403, body
+    assert client.put(f'/wcapi/contact/{pat.pk}/', {'is_superuser': True, 'is_staff': True}, format='json').status_code == 200
     pat.refresh_from_db()
-    assert pat.role == 'sales' and not pat.is_superuser and not pat.is_staff
+    assert pat.is_superuser and pat.is_staff
+    assert client.put(f'/wcapi/contact/{pat.pk}/', {'is_superuser': False}, format='json').status_code == 200
+    pat.refresh_from_db()
+    assert not pat.is_superuser
+    # superuser is the tick-box, never a value of role
+    assert client.put(f'/wcapi/contact/{pat.pk}/', {'role': 'superuser'}, format='json').status_code == 403
+
+
+def test_nobody_changes_their_own_superuser_tick_box_or_role():
+    boss, other = (_person('admin', is_superuser=True, is_staff=True) for _ in range(2))
+    client = _as(boss)
+    for body in ({'is_superuser': False}, {'role': 'sales'}):
+        refused = client.put(f'/wcapi/contact/{boss.pk}/', body, format='json')
+        assert refused.status_code == 403 and 'contact_account_guard' in str(refused.content), body
+    boss.refresh_from_db()
+    assert boss.is_superuser and boss.role == 'admin' and other.is_superuser
+
+
+def test_the_last_superuser_is_not_demoted_made_inactive_or_deleted():
+    boss = _person('admin', is_superuser=True, is_staff=True)
+    idle = _person('admin', is_superuser=True, is_staff=True, is_active=False)   # does not count
+    client = _as(boss)
+    off = client.put(f'/wcapi/contact/{boss.pk}/', {'is_active': False}, format='json')
+    assert off.status_code == 403 and 'last superuser' in off.json()['message']
+    gone = client.delete(f'/wcapi/contact/{boss.pk}/')
+    assert gone.status_code == 409 and 'last_superuser' in str(gone.content)
+    boss.refresh_from_db()
+    assert boss.is_superuser and boss.is_active
+
+    second = _person('admin', is_superuser=True, is_staff=True)
+    assert _as(second).put(f'/wcapi/contact/{boss.pk}/', {'is_superuser': False}, format='json').status_code == 200
+    # now `second` is the last one: an inactive superuser cannot be the reason it may go
+    assert _as(second).put(f'/wcapi/contact/{second.pk}/', {'is_active': False}, format='json').status_code == 403
+    assert idle.is_superuser
 
 
 def test_a_new_contact_takes_no_authority_from_the_new_verb():
