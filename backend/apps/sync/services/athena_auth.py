@@ -21,6 +21,29 @@ def set_athena_token(connection, token: str) -> None:
     connection.encryption = encryption
 
 
+def keep_token(ctx) -> dict:
+    """Keep the token WC_HQ gave this installation, on its WC_HQ Connection.
+
+    connection~athena_token, {"token": "..."}. The /setup page calls it after registering; until
+    2026-12-25 it saved the token in a Setting, which every login can read (D3-04)."""
+    from apps.core.services.door import Refused
+    from apps.sync.services.connections import WCHQ_RELATIONSHIP_IDA
+    if ctx.obj.ida != WCHQ_RELATIONSHIP_IDA:
+        raise Refused(409, 'not_the_wchq_connection',
+                      f'The WC_HQ token is kept on the Connection {WCHQ_RELATIONSHIP_IDA}, not on {ctx.obj.name}.')
+    token = ctx.data.get('token')
+    if not isinstance(token, str) or len(token.strip()) < 32:
+        raise Refused(400, 'token_required', 'Send the token WC_HQ answered with.')
+    set_athena_token(ctx.obj, token.strip())
+    ctx.obj.save(update_fields=['encryption'])
+    return {'id': ctx.obj.pk, 'kept': True}
+
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('connection', 'athena_token', keep_token)
+
+
 def validate_athena(request):
     """(connection, None) for a request carrying `Authorization: Athena <token>` that
     matches an active Connection; (None, JsonResponse) otherwise."""

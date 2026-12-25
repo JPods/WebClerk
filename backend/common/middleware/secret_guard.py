@@ -8,12 +8,15 @@ Nothing is stored and the value is never logged.
 Exempt on purpose — these are the places a password is supposed to go, and they hash it:
   - login/token endpoints and password-change endpoints
   - keys that ARE the password field of a password form (password, new_password, ...)
+  - connection~athena_token, exactly: it keeps WC_HQ's token in Connection.encryption, which
+    no read shows (sync/services/athena_auth.keep_token)
 
 Multipart bodies (file uploads) are not scanned here; Andi's nightly sweep covers stored
 text that arrives by any path this gate does not see.
 """
 import json
 import logging
+import re
 
 from django.http import JsonResponse
 
@@ -23,6 +26,7 @@ logger = logging.getLogger("secret_guard")
 
 SCANNED_METHODS = {"POST", "PUT", "PATCH"}
 EXEMPT_PATH_PARTS = ("/token", "login", "password", "/logout")
+CREDENTIAL_DOOR = re.compile(r"^/wcapi/connection/\d+/athena_token/$")
 PASSWORD_FORM_KEYS = {
     "password", "password1", "password2", "new_password", "new_password1", "new_password2",
     "old_password", "current_password", "confirm_password", "password_confirm",
@@ -43,7 +47,8 @@ class SecretGuardMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.method in SCANNED_METHODS and not any(p in request.path.lower() for p in EXEMPT_PATH_PARTS):
+        if (request.method in SCANNED_METHODS and not CREDENTIAL_DOOR.match(request.path)
+                and not any(p in request.path.lower() for p in EXEMPT_PATH_PARTS)):
             blocked = self._check(request)
             if blocked is not None:
                 return blocked
