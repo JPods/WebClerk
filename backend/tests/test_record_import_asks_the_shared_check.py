@@ -31,17 +31,24 @@ def test_the_shared_check_is_asked_in_the_writing_transaction(monkeypatch):
     assert seen['in_transaction'] and seen['written'] == 0, 'asked before anything is written, in that transaction'
 
 
-def test_a_setting_is_judged_by_its_own_rule_and_the_list_says_so(monkeypatch):
-    """The shared check's reader of ids in JSON refuses this release's own Settings and Reports; until
-    it can read them, each is held by bundle_authority alone. Two labels, named, with the reason."""
-    from apps.core.services import record_import
-    assert set(record_import.JUDGED_BY_THEIR_OWN_RULE) == {'core.Setting', 'core.Report'}
-    asked = []
-    monkeypatch.setattr(row_refusals, 'refuse_rows', lambda *a, **k: asked.append(a))
-    result = import_records('core.Setting', [{'uuid': str(uuid.uuid4()), 'ida': 'zz-probe', 'name': 'zz Probe',
-                                              'purpose': 'zz:probe', 'config': {'zz': 'a'}}], match_on=('uuid',))
-    assert result['created'] == 1 and asked == []
-    assert Setting.objects.filter(purpose='zz:probe').exists()
+@pytest.mark.parametrize('label, purpose', [('core.Setting', 'zz:probe'), ('core.Report', 'zz-probe')])
+def test_a_setting_and_a_report_are_put_to_the_shared_check_too(label, purpose):
+    """Until the check could read a definition's numbers these two were held by the authority rule alone."""
+    from django.apps import apps
+    plain = {'uuid': str(uuid.uuid4()), 'ida': 'zz-plain', 'name': 'zz plain', 'purpose': purpose, 'config': {'zz': 5}}
+    names_ours = {**plain, 'uuid': str(uuid.uuid4()), 'ida': 'zz-names', 'config': {'primary_org': {'id': 5}}}
+
+    result = import_records(label, [plain, names_ours], match_on=('uuid',))
+
+    assert result['created'] == 0 and 'config.primary_org.id 5 names' in result['errors'][0], result
+    assert not apps.get_model(label).objects.filter(purpose=purpose).exists()
+    assert import_records(label, [plain], match_on=('uuid',))['created'] == 1
+
+
+def test_the_operators_own_settings_name_this_installations_records():
+    """A restore from this installation's own backup, at the shell."""
+    row = {'uuid': str(uuid.uuid4()), 'ida': 'zz-own', 'name': 'zz own', 'purpose': 'zz:probe', 'config': {'primary_org': {'id': 5}}}
+    assert import_records('core.Setting', [row], match_on=('uuid',), operators_own=True)['created'] == 1
 
 
 def test_a_row_no_file_may_bring_stops_its_part_of_the_file():
@@ -109,4 +116,4 @@ def test_the_authority_rule_is_asked_with_the_records(monkeypatch):
     setting = {'uuid': str(uuid.uuid4()), 'ida': 'zz-probe', 'name': 'zz Probe', 'purpose': 'zz:probe', 'config': {}}
     import_records('core.Setting', [setting], match_on=('uuid',))
     import_records('core.Setting', [setting], match_on=('uuid',), operators_own=True)
-    assert asked == [{'settings': [setting]}], "once: not for the operator's own file at the shell"
+    assert [rows for rows in asked if 'settings' in rows] == [{'settings': [setting]}], "once: not for the operator's own file at the shell"
