@@ -23,7 +23,7 @@ as every dt here), and why it is here. A work order line's cost is logged on its
   filter on the leaf: ?cost__log__isnull=false (config__cost_log on a BOM and a serial).
 - The admins are told by ONE standing Action (verbs.open_admin_action, the mechanism a failing
   after hook uses): opened when an entry is written and none is open, so a bulk load raises one,
-  and raised again after it was completed when a new entry arrives.
+  and raised again after it was completed or canceled when a new entry arrives.
 
 - No payload writes the log (hold, asked by the save door of every caller): an entry is never
   added or edited by anyone. A person whose role edits the leaf clears entries by saving the log
@@ -344,10 +344,10 @@ def how_to_list() -> str:
 
 def _tell_admins() -> None:
     """The one standing Action: open while any entry may be uncleared. Nothing is added to it, so
-    a thousand entries raise one; completed, the next entry raises it again."""
-    from apps.core.models import Action
+    a thousand entries raise one; completed or canceled (verbs.open_admin_actions says what open
+    is), the next entry raises it again."""
     from apps.core.services import verbs
-    if Action.objects.filter(refs__has_key=REFS_KEY, is_active=True).exclude(kanban_column='Complete').exists():
+    if verbs.open_admin_actions(refs__has_key=REFS_KEY).exists():
         return
     verbs.open_admin_action(
         source='cost-log',

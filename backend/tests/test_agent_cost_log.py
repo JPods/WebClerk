@@ -101,6 +101,37 @@ def test_the_standing_action_is_raised_again_after_it_was_completed_when_a_new_e
     assert [a.kanban_column for a in _standing()] == ['Complete', 'Backlog']
 
 
+@pytest.mark.parametrize('done', [{'status': 'canceled'}, {'status': 'complete'}, {'is_active': False}],
+                         ids=['canceled', 'status complete', 'deactivated'])
+def test_the_standing_action_is_raised_again_once_an_admin_has_canceled_it(done, people, item):
+    """Final review 4: an admin set status canceled, the column stayed Backlog, and no Action was
+    ever opened again: every later cost was told to no one."""
+    _set(people['agent'], item, 'item', cost={'standard': 3})
+    first = _standing().get()
+    result = _set(people['admin'], first, 'action', **done)                      # the admin's own save
+    first.refresh_from_db()
+    assert first.kanban_column == 'Backlog' and result.obj_id == first.pk
+    _set(people['agent'], item, 'item', cost={'standard': 5})
+    second = _standing().exclude(pk=first.pk).get()                              # a new one, for the new entry
+    assert second.kanban_column == 'Backlog' and second.status not in ('complete', 'canceled') and second.is_active
+    _set(people['agent'], item, 'item', cost={'standard': 6})
+    assert _standing().count() == 2                                              # and it is reused while it stands
+
+
+def test_a_failing_hooks_action_is_raised_again_once_it_was_canceled(people, item):
+    """The same test of open, in the one function (verbs.open_admin_actions)."""
+    from apps.core.services import verbs
+    from apps.core.services.behaviours import HookContext
+    ctx = HookContext(actor=_as(people['admin']), verb='save', model_key='item', obj=item)
+    faults = Action.objects.filter(refs__has_key='hook_fault')
+    verbs._open_fault_action(ctx, 'item~save_post', 'code', 'it failed')
+    verbs._open_fault_action(ctx, 'item~save_post', 'code', 'it failed')
+    assert faults.count() == 1                                                    # one while it stands
+    faults.update(status='canceled')
+    verbs._open_fault_action(ctx, 'item~save_post', 'code', 'it failed')
+    assert faults.count() == 2 and verbs.open_admin_actions(refs__has_key='hook_fault').count() == 1
+
+
 def test_many_changes_to_one_item_all_save_and_the_log_stays_small_and_copies_no_history(people, item):
     """The first build printed the item's whole cost.history into one growing Action, and the
     eleventh change was refused for its size (the review, 1). The log never refuses a save."""

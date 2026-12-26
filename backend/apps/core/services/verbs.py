@@ -663,12 +663,24 @@ def open_admin_action(*, source: str, title: str, description: str, priority: in
     return action_id
 
 
+def open_admin_actions(**marked):
+    """The Actions carrying this mark that the admins still have to work: active, not in the
+    Complete column, and their status neither complete nor canceled. The one test of "open" for
+    an Action the server raises to the admins and reuses while it stands (a failing hook's, the
+    cost log's): one that an admin completed, canceled or deactivated is done with, and the next
+    event raises a new one (final review 4: a canceled one stayed "open" for ever, in the Backlog
+    column, and every later cost was told to no one)."""
+    from apps.core.models import Action
+    from apps.core.services import access
+    return (Action.objects.filter(is_active=True, **marked).exclude(kanban_column='Complete')
+            .exclude(status__in=access.PORTAL_CLOSED_ACTION_STATUSES))
+
+
 def _open_fault_action(ctx: HookContext, point: str, layer: str, message: str) -> None:
     """One open critical action per failing hook, assigned to the admins, until it is fixed.
     A repeat failure while it is open adds nothing — the action already says so."""
-    from apps.core.models import Action
     key = f'{point}:{layer}'
-    if Action.objects.filter(refs__hook_fault__key=key).exclude(kanban_column='Complete').exists():
+    if open_admin_actions(refs__hook_fault__key=key).exists():
         return
     open_admin_action(
         source='hook',
