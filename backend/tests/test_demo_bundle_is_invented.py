@@ -69,11 +69,12 @@ SHIPPED = {'backend/init-bundle.json': BACKEND / 'init-bundle.json',
            'backend/demo-bundle.json': BUNDLE,
            'settings-bundle.json': BACKEND.parent / 'settings-bundle.json'}
 #: What is not invented: the owner's company, his surname and his personal AI, as whole words.
-REAL = re.compile(r'jpods|\bjames\b|\ballie\b', re.IGNORECASE)
+#: A name followed by digits is still the name ("james82" in a keyword, re-review 6).
+REAL = re.compile(r'jpods|\bjames\d*\b|\ballie\b|\bbill\d+\b', re.IGNORECASE)
 #: The owner's first name where it names a person: before a surname, a number or a role, or after
-#: a word that takes a person. "Bill To" and "bill of material" are not that. Not held here: the
-#: product's own "Questions for Bill" pipeline (seed_bill_questions.py), a saved search and a
-#: select value that every bundle carries; renaming it is a product decision, asked of the owner.
+#: a word that takes a person. "Bill To" and "bill of material" are not that. The pipeline every
+#: bundle carries is "Questions for the owner" (it read "Questions for Bill", re-review 9).
+FOR_THE_OWNER = re.compile(r'\b(?:for|only) Bill\b(?! [Oo]f)|\bBill\'s\b')
 REAL_FIRST_NAME = re.compile(r'\bBill (?:[A-Z][a-z]+\b(?<! To)(?<! Of)|\d)|\b(?:by|Hi|Dear) Bill\b|\bBill (?:called|confirmed|will)\b')
 #: Streets that exist, which the demo's addresses were written on.
 REAL_STREETS = re.compile(r'\b(?:[NSEW]|NW|NE|SW|SE) (?:\d+(?:st|nd|rd|th)|[A-Z][a-z]+) (?:St|Ave|Pl|PL)\b|Hennepin|Cantrell|Stanley Dr')
@@ -105,5 +106,57 @@ def test_the_demo_bundles_people_and_streets_are_invented():
     data = json.dumps(json.loads(BUNDLE.read_text())['data'], ensure_ascii=False)
     assert not REAL_FIRST_NAME.findall(data), sorted(set(REAL_FIRST_NAME.findall(data)))[:10]
     assert not REAL_STREETS.findall(data), sorted(set(REAL_STREETS.findall(data)))[:10]
-    assert 'Avery Sample' in data and 'Demo Company' in data          # what stands in their place
+    assert 'Demo Company' in data                                      # what stands in its place (the people: the test of attentions, below)
     assert not re.search(r'1-800-[A-Z]', data)                        # every phone is a 555 number
+
+
+# ── names, again (the re-review of w10, 6 and 9) ──────────────────────────────────────────────
+# About fifty attention names on Email, Phone, organisation and document rows matched no demo
+# contact: developers, testers and customers by the look of them, the owner's first name and
+# surname each with a number, two vendors named for real brands. No test held attention names.
+
+#: Attentions that are not a person: none today. A name goes here only with its reason.
+NOT_A_PERSON: frozenset = frozenset()
+REAL_BRANDS = re.compile(r'stanley|behr', re.IGNORECASE)
+
+
+def test_every_attention_in_the_demo_bundle_is_one_of_its_own_invented_contacts():
+    data = json.loads(BUNDLE.read_text())['data']
+    people = {' '.join(part for part in (c.get('name_first'), c.get('name_last')) if part).strip()
+              for c in data['core.Contact']}
+    found = sorted({f"{model}: {row['attention']}" for model, rows in data.items() for row in rows
+                    if isinstance(row, dict) and row.get('attention')
+                    and row['attention'] not in people and row['attention'] not in NOT_A_PERSON})
+    assert not found, found[:15]
+    assert sum(1 for rows in data.values() for row in rows if isinstance(row, dict) and row.get('attention')) > 200
+
+
+def test_the_demo_bundle_names_no_real_brand_as_a_vendor_and_keeps_no_keyword_of_a_removed_name():
+    text = BUNDLE.read_text()
+    assert not REAL_BRANDS.findall(text), sorted(set(REAL_BRANDS.findall(text)))
+    assert 'vendor-northfield' in text and 'vendor-harbor' in text              # what stands in their place
+    data = json.loads(text)['data']
+    people = {part.lower() for c in data['core.Contact'] for part in (c.get('name_first'), c.get('name_last')) if part}
+    for model in ('communications.Email', 'communications.Phone'):
+        for row in data[model]:
+            names = {part.lower() for part in (row.get('attention') or '').split()}
+            assert names <= people | set(), (model, row['id'])
+            keywords = set((row.get('refs') or {}).get('keywords') or [])
+            assert names <= keywords or not keywords, (model, row['id'])        # the keywords were rebuilt
+
+
+@pytest.mark.parametrize('name', SHIPPED)
+def test_no_shipped_bundle_names_the_owner_in_what_people_read(name):
+    text = SHIPPED[name].read_text()
+    assert not FOR_THE_OWNER.findall(text), sorted(set(FOR_THE_OWNER.findall(text)))
+    if name != 'settings-bundle.json':                                           # the root bundle has no pipeline
+        assert 'for the owner' in text
+
+
+def test_the_code_that_seeds_the_pipeline_names_it_as_the_bundles_do():
+    commands = BACKEND / 'apps' / 'core' / 'management' / 'commands'
+    for source in (commands / 'seed_bill_questions.py', commands / 'seed_search_presets.py'):
+        text = source.read_text()
+        assert 'Questions for the owner' in text and 'Questions for Bill' not in text, source.name
+    from apps.ai_assistant.models.alice import AliceObservation
+    assert dict(AliceObservation._meta.get_field('category').choices)['bill-question'] == 'Question for the owner'

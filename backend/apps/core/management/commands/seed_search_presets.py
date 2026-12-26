@@ -57,7 +57,7 @@ SEARCH_PRESETS = [
     },
     {
         'ida': 'search-questions-bill',
-        'name': 'Questions for Bill',
+        'name': 'Questions for the owner',
         'description': 'Questions that neither Alice nor Claude can answer.',
         'target_model': 'action',
         'config': {

@@ -13412,7 +13412,7 @@
               "value": "pii-correction"
             },
             {
-              "label": "Question for Bill",
+              "label": "Question for the owner",
               "value": "bill-question"
             },
             {
@@ -110753,7 +110753,7 @@
     {
       "uuid": "1d739080-af12-41b8-96ae-2d2cc82f7889",
       "ida": "search-search-action-questions-for-bill",
-      "name": "Questions for Bill",
+      "name": "Questions for the owner",
       "description": "Questions that neither Alice nor Claude can answer. Domain knowledge, business decisions, priorities.",
       "target_model": "action",
       "record_id": "",
@@ -110761,7 +110761,7 @@
       "category": "search",
       "role_required": "",
       "sort_order": 0,
-      "explanation": "Saved search definition — Questions for Bill. Config holds search filters, field selections, and ordering. Available to users from the search menu. Can be promoted from personal to shared.",
+      "explanation": "Saved search definition — Questions for the owner. Config holds search filters, field selections, and ordering. Available to users from the search menu. Can be promoted from personal to shared.",
       "paths": {},
       "config": {
         "ordering": "-dt_created",
@@ -110769,7 +110769,7 @@
           "limit": 50,
           "offset": 0
         },
-        "description": "Questions that neither Alice nor Claude can answer. Domain knowledge, business decisions, priorities — things only Bill knows.",
+        "description": "Questions that neither Alice nor Claude can answer. Domain knowledge, business decisions, priorities — things only the owner knows.",
         "request_filters": {
           "status": {
             "field": "status",
