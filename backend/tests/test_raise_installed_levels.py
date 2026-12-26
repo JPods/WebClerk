@@ -2,6 +2,7 @@
 installer fills, and nothing else."""
 from io import StringIO
 
+import uuid
 import pytest
 from django.apps import apps
 from django.core.management import call_command
@@ -62,7 +63,7 @@ def test_it_reports_by_name_and_writes_nothing(installed):
     said = _run()
     assert _levels() == before and Log.objects.count() == logs
     row = Setting.objects.get(pk=installed['core.Setting'])
-    assert f'{row.pk}  {row.ida or row.name}' in said and 'nothing is written' in said
+    assert f'{row.pk}  {row.purpose}' in said and str(row.ida or row.name) in said and 'nothing is written' in said
 
 
 def test_it_raises_only_those_rows_and_only_from_0(installed, owner):
@@ -130,3 +131,24 @@ def test_a_contact_at_0_is_listed_with_its_customer_and_never_raised(owner):
     assert listed in _run() and f'{owner.pk}  ' not in _run().split('core.Contact:')[1]
     assert listed in _run('--apply', '--emails', '--by', 'owner@example.com')
     assert Contact.objects.get(pk=hidden.pk).security_level == 0
+
+
+def test_a_row_is_left_out_by_number_and_the_log_names_what_was_raised(installed, owner):
+    keep, other = Report.objects.create(name='kept hidden', security_level=0), Report.objects.create(name='x', security_level=0)
+    for bad in ('core.Report', 'core.Report:none', 'core.Report:99999999', f'products.Item:{keep.pk}'):
+        with pytest.raises(CommandError, match='--except'):
+            _run('--apply', '--by', 'owner@example.com', '--except', bad)
+    said = _run('--apply', '--by', 'owner@example.com', '--except', f'core.Report:{keep.pk}')
+    assert 'kept hidden -- left out, as asked' in said
+    assert Report.objects.get(pk=keep.pk).security_level == 0 and Report.objects.get(pk=other.pk).security_level == 1
+    ids = Log.objects.get(action='levels_raised').config['details']['ids']
+    assert other.pk in ids['core.Report'] and keep.pk not in ids['core.Report']
+    assert installed['core.Setting'] in ids['core.Setting']
+
+
+def test_a_setting_that_holds_a_credential_is_named_and_never_raised(owner):
+    row = Setting._base_manager.bulk_create([Setting(name='old', ida='old', purpose='wc:zz_old', scope='system',
+                                                     security_level=0, config={'mail': {'password': uuid.uuid4().hex}})])[0]
+    said = _run('--apply', '--by', 'owner@example.com')
+    assert f'{row.pk}  wc:zz_old old old -- NOT RAISED, holds a credential: config.mail.password' in said
+    assert row.config['mail']['password'] not in said and Setting.objects.get(pk=row.pk).security_level == 0
