@@ -167,6 +167,15 @@ _CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
 _CONTACT_LOGIN_FIELDS = ('password', 'role')
 
 
+def login_authority(contact) -> str:
+    """'superuser', 'admin' or '': the authority this contact's login carries, as the door reads
+    it (the tick-box, or the role trimmed and in lower case). The one reader for the login rule."""
+    role = (getattr(contact, 'role', '') or '').strip().lower()
+    if getattr(contact, 'is_superuser', False) or role == 'superuser':
+        return 'superuser'
+    return 'admin' if role == 'admin' else ''
+
+
 def login_address_denial(user, contact) -> str:
     """Why this user may not move this contact's login address; '' when this rule lets them.
 
@@ -182,11 +191,12 @@ def login_address_denial(user, contact) -> str:
     A Connection is judged by its own role's access, as before."""
     from apps.core.services.access import EMPLOYEE_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
-    if getattr(contact, 'is_superuser', False) or (getattr(contact, 'role', '') or '') == 'superuser':
+    held = login_authority(contact)
+    if held == 'superuser':
         if role != 'superuser':
             return ("This address is a superuser's login. Only a superuser changes, replaces or "
                     "deletes it; ask one.")
-    elif (getattr(contact, 'role', '') or '').strip().lower() == 'admin':
+    elif held == 'admin':
         if role not in ('superuser', 'admin'):
             return ("This address is an admin's login. Only an admin or a superuser changes, "
                     "replaces or deletes it; ask one.")

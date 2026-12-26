@@ -196,3 +196,37 @@ def test_nobody_from_outside_the_company_moves_another_contacts_login_address(sh
         assert Email.objects.filter(pk=record.pk, contact_id=owner.pk, email=address).exists()
         if role == 'agent':         # the agent role does edit Email records: the rule is what stops it
             assert 'login_address_guard' in str(by_record.content)
+
+
+def _add_address(who, owner):
+    client = _as(who)
+    made = client.post('/wcapi/email/', {}, format='json')
+    assert made.status_code == 200, made.content
+    rid = made.json()['data']['id']
+    return rid, client.put(f'/wcapi/email/{rid}/', {'contact_id': owner.pk,
+                                                    'email': f'second-{uuid.uuid4().hex[:8]}@example.com'}, format='json')
+
+
+@pytest.mark.parametrize('actor_role, target', [('sales', 'superuser'), ('agent', 'superuser'), ('admin', 'superuser'),
+                                                ('sales', 'admin'), ('agent', 'admin')])
+def test_no_second_address_is_put_on_a_higher_login_by_anyone_below(shipped_roles, actor_role, target):
+    """Re-review, change A: a second address was let through because it moved no login that day;
+    when the owner later deleted the first, the login went to the planted one."""
+    owner = _boss() if target == 'superuser' else _person('admin')
+    first = _login_record(owner)
+    rid, answer = _add_address(_person(actor_role), owner)
+    _refused(answer)
+    assert list(Email.objects.filter(contact_id=owner.pk).values_list('pk', flat=True)) == [first.pk]
+    # a record the contact owns that is not its login is not retyped either
+    spare = Email.objects.create(contact_id=owner.pk, email=f'spare-{uuid.uuid4().hex[:8]}@example.com', security_level=1)
+    _refused(_as(_person(actor_role)).put(f'/wcapi/email/{spare.pk}/', {'email': 'elsewhere@example.com'}, format='json'))
+    assert _login(owner) == owner.email
+
+
+def test_staff_still_add_a_second_address_to_a_customer_and_a_superuser_to_a_superuser(shipped_roles):
+    customer, boss = _person('customer'), _boss()
+    _rid, answer = _add_address(_person('sales'), customer)
+    assert answer.status_code == 200, answer.content
+    _rid, answer = _add_address(_boss(), boss)
+    assert answer.status_code == 200, answer.content
+    assert Email.objects.filter(contact_id=customer.pk).count() == 2 and _login(customer) == customer.email

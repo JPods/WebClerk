@@ -74,8 +74,14 @@ def _refresh(contact_id, *, login: bool = False) -> None:
 def login_contacts_moved(instance, *, deleting: bool = False) -> list:
     """The contacts whose login address this Email save (or delete) would move: the one it was
     the login of, when its address or owner changes or it goes; and the one it would become the
-    login of. A contact mid-save is left out: its own save made this write and was judged there."""
+    login of. A contact mid-save is left out: its own save made this write and was judged there.
+
+    On a superuser's or an admin's contact every record counts, the login or not: an address
+    added or retyped there becomes the login the day the first one is deleted (the pointer
+    moves to the lowest remaining id), so it asks the rule the day it is written (re-review of
+    fix/w9, change A)."""
     from apps.core.models import Contact
+    from apps.core.views.save_view import login_authority
     stored = (type(instance).objects.filter(pk=instance.pk).values_list('contact_id', 'email').first()
               if instance.pk else None)
     old_contact, old_address = stored or (None, '')
@@ -90,6 +96,9 @@ def login_contacts_moved(instance, *, deleting: bool = False) -> list:
             moved.add(old_contact)
         if instance.contact_id and (retyped or rehomed) and _is_login(instance.contact_id, instance.pk):
             moved.add(instance.contact_id)
+        if retyped or rehomed:
+            touched = {old_contact, instance.contact_id} - {None} - moved
+            moved |= {c.pk for c in Contact.objects.filter(pk__in=touched) if login_authority(c)}
     moved -= set(getattr(_saving, 'ids', None) or ())
     return list(Contact.objects.filter(pk__in=moved).order_by('pk')) if moved else []
 
