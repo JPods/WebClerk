@@ -55,3 +55,67 @@ def test_a_file_with_no_records_is_an_error(tmp_path):
         path.write_text('{"settings": []}')
         stamp(path, commit='')
         call_command('unpack_init_bundle', input=str(path), stdout=io.StringIO())
+
+
+# ── 2: what the company took away stays away ─────────────────────────────────────────────────
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('replace', [False, True])
+def test_a_role_the_company_removed_does_not_come_back(replace):
+    row = next(s for s in _shipped()['settings'] if s['purpose'] == 'wc:model' and s['parent_model'] == 'order')
+    here = Setting.objects.filter(purpose='wc:model', parent_model='order', is_active=True).first() \
+        or Setting.authorized_create(ida=row['ida'], purpose='wc:model', parent_model='order', name=row['name'],
+                                     scope='system')
+    access = copy.deepcopy(row['config']['access'])
+    del access['roles']['rep']
+    access['roles']['sales'].update(view=[], edit=[])
+    here.config = {'access': access}
+    here.save()
+    done = import_records('core.Setting', [row], match_on=('uuid',), authoritative=True, replace=replace)
+    assert done['errors'] == []
+    here.refresh_from_db()
+    assert here.config['access'] == access
+    assert here.config['layout'] == row['config']['layout']          # the rest of the definition arrives
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('purpose', ['wc:security'])
+def test_a_security_setting_here_is_left_as_it_is(purpose):
+    row = next(s for s in _shipped()['settings'] if s['purpose'] == purpose)
+    Setting.objects.filter(purpose=purpose).delete()
+    here = Setting.authorized_create(ida=row['ida'], purpose=purpose, name=row['name'], scope='system',
+                                     config={'ours': True})
+    done = import_records('core.Setting', [row], match_on=('uuid',), authoritative=True)
+    assert done['errors'] == []
+    here.refresh_from_db()
+    assert here.config == {'ours': True}
+
+
+# ── 3: what the company switched off or hid stays so ─────────────────────────────────────────
+
+@pytest.mark.django_db
+def test_what_is_switched_off_or_hidden_stays_so_and_zero_is_a_value():
+    rows = [r for r in _shipped()['currencies'] if r['code'] in ('THB', 'EUR', 'USD')]
+    assert all(r['is_active'] is True and r['security_level'] == 1 for r in rows)
+    import_records('accounts.Currency', rows, match_on=('code',), authoritative=True)
+    Currency.objects.filter(code='THB').update(is_active=False)
+    Currency.objects.filter(code='EUR').update(security_level=0)
+    Currency.objects.filter(code='USD').update(precision=0, symbol='')
+    import_records('accounts.Currency', rows, match_on=('code',), authoritative=True)
+    assert Currency.objects.get(code='THB').is_active is False
+    assert Currency.objects.get(code='EUR').security_level == 0
+    dollar = Currency.objects.get(code='USD')
+    assert (dollar.precision, dollar.symbol) == (0, '$')              # 0 is a figure; '' is nothing
+
+
+@pytest.mark.django_db
+def test_replacing_a_definition_switches_nothing_on():
+    row = {'uuid': '00000000-0000-4000-8000-0000000000bb', 'ida': 'zz', 'name': 'zz', 'purpose': 'wc:zz_test',
+           'scope': 'system', 'config': {'a': 1}, 'is_active': True, 'security_level': 1}
+    here = Setting.authorized_create(uuid=row['uuid'], ida='zz', name='zz', purpose='wc:zz_test', scope='system',
+                                     is_active=False)
+    Setting.objects.filter(pk=here.pk).update(security_level=0)
+    for replace in (False, True):
+        import_records('core.Setting', [row], match_on=('uuid',), authoritative=True, replace=replace)
+        here.refresh_from_db()
+        assert (here.is_active, here.security_level, here.config) == (False, 0, {'a': 1})

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from django.core.management import call_command
+from django.db import connection
 
 from tests.test_login_address_guard import _as, _boss
 
@@ -24,12 +25,14 @@ def _setting(ida, purpose, **more):
 
 @pytest.mark.django_db
 def test_an_installation_has_one_of_each_setting_and_opens_with_its_company():
-    from apps.core.models import Setting
+    from apps.core.models import Contact, Setting
     Setting.objects.filter(purpose='wc:company_profile').delete()      # conftest's own: no install has it
     call_command('seed_freshstart')
     call_command('unpack_init_bundle')
     assert _twice() == {}
     assert Setting.objects.filter(purpose='wc:company_profile').count() == 1
+    with connection.cursor() as cursor:           # the demo brings contact 1: the admin is not it
+        cursor.execute("SELECT setval(pg_get_serial_sequence(%s, 'id'), 900000)", [Contact._meta.db_table])
     admin = _as(_boss())
     opened = admin.get('/wcapi/_bootstrap/')
     assert opened.status_code == 200, opened.content
@@ -46,7 +49,7 @@ def test_a_file_brings_no_second_setting_of_one_name():
     ours = _setting('one', 'wc:zz_test', config={'kept': 1})
     off = _setting('off', 'wc:zz_test', is_active=False)
     rows = [{'uuid': f'00000000-0000-4000-8000-00000000000{n}', 'ida': ida, 'purpose': 'wc:zz_test', 'name': ida,
-             'scope': 'system', 'config': {'kept': 2, 'more': 3}} for n, ida in enumerate(('one', 'off', 'new'))]
+             'scope': 'system', 'is_active': True, 'security_level': 1, 'config': {'kept': 2, 'more': 3}} for n, ida in enumerate(('one', 'off', 'new'))]
     done = import_records('core.Setting', rows, match_on=('uuid',), authoritative=True)
     assert (done['created'], done['updated'], done['errors']) == (1, 2, [])
     ours.refresh_from_db(), off.refresh_from_db()
