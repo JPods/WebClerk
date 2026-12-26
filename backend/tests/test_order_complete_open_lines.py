@@ -349,8 +349,6 @@ def test_a_rep_does_not_complete_another_reps_order(reps_order):
     assert o.status == 'released' and one.quantity.get('cancel') in (None, 0)
 
 
-@pytest.mark.xfail(strict=False, reason="The bundle files are JPods-init's: lines.quantity.cancel joins order's set "
-                   "all_less_cost_margin in both (Q705). Remove this mark with that change.")
 @pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json'])
 def test_the_shipped_files_let_a_rep_complete_an_order_with_open_lines(name):
     import json
