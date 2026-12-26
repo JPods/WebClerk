@@ -1,0 +1,358 @@
+"""Every recent data migration, run on rows that give it work.
+
+A test database is empty, so migrating one proves only that a data step can find nothing to do. Core
+0105 passed every suite and stopped on a copy of a real database: its loop overwrote its timestamp with
+a role's access (42b663a4). Its own tests gave it work, but handed it today's models, whose save stamps
+dt_created itself and hid the fault; migrate uses the models as they were, with no save of ours. So each
+step here runs on rows as they stood before it, with the models as they were (MigrationLoader, as
+test_small_sting_payable does), and twice.
+
+What other files already hold is not repeated: accounts 0024, core 0100 and 0101, docs 0011, and
+transactions 0067, 0069, 0070 (forward) and 0071 have their own tests.
+"""
+import copy
+import importlib
+import secrets
+from functools import lru_cache
+
+import pytest
+from django.db import connection, migrations
+from django.db.migrations.loader import MigrationLoader
+
+from apps.accounts.models import Ledger
+from apps.core.models import Contact, Report, Setting
+from apps.core.models.log import Log
+from apps.core.services import access, definition
+from apps.orgs.models import OrgBase
+from apps.products.models import Item
+from apps.sync.models import Connection
+from apps.transactions.models import Cash, Invoice, Order, TimeEntry
+
+pytestmark = pytest.mark.django_db
+
+#: The data steps this release brings to a database at f0d3fbc0, in the order migrate runs them.
+RELEASE = [
+    ('accounts', '0027_ledger_rows_take_their_partys_level'),
+    ('core', '0103_cleanup_console'),
+    ('core', '0104_lists_drop_columns_no_record_carries'),
+    ('core', '0105_company_figures_stay_inside'),
+    ('core', '0106_employees_view_a_messages_purpose'),
+    ('core', '0107_cost_log_access_leaves'),
+    ('core', '0108_agent_views_figures_as_staff'),
+    ('core', '0109_rep_creates_no_invoice'),
+    ('core', '0110_order_cancel_leaf'),
+    ('sync', '0014_wchq_token_out_of_the_setting'),
+]
+
+
+@pytest.fixture(autouse=True)
+def _definitions_read_again():
+    yield
+    access.clear_cache()
+    definition.clear()
+
+
+@lru_cache(maxsize=None)
+def _then(app, name):
+    """The models as they were when the migration ran."""
+    return MigrationLoader(None).project_state([(app, name)]).apps
+
+
+def _module(app, name):
+    return importlib.import_module(f'apps.{app}.migrations.{name}')
+
+
+def _migrate(app, name):
+    """Run every data step of one migration, in its order."""
+    steps = [op for op in _module(app, name).Migration.operations if isinstance(op, migrations.RunPython)]
+    assert steps, f'{app}.{name} has no data step'
+    for step in steps:
+        step.code(_then(app, name), None)
+
+
+def _store(model, **config):
+    """A model's definition as an installed database holds it, whatever a save today would say of it."""
+    setting = Setting.objects.get(purpose='wc:model', parent_model=model)
+    Setting.objects.filter(pk=setting.pk).update(config=copy.deepcopy(config))
+    return setting.pk
+
+
+def _config(pk):
+    return Setting.objects.get(pk=pk).config
+
+
+def _block(*view, edit=(), **more):
+    return {'view': list(view), 'edit': list(edit), 'scope': {}, **more}
+
+
+# ── core 0105: the one that stopped ──────────────────────────────────────────
+
+def test_0105_dates_its_log_row_when_a_role_list_needs_narrowing():
+    pk = _store('order', access={'sets': {'all': ['id', 'lines.cost.unit']}, 'roles': {
+        'admin': _block('@all'), 'agent': _block('@all'), 'customer': _block('id', 'lines.cost.unit')}})
+    _migrate('core', '0105_company_figures_stay_inside')
+    row = Log.objects.get(purpose='audit', action='access_narrowed', record_id=pk)
+    assert isinstance(row.dt_created, int) and row.dt_created == row.dt_modified > 1_700_000_000_000     # UTC epoch ms
+    assert (row.model_name, row.ida, row.config['changes']) == ('order', str(row.pk), {'customer': ['lines.cost.unit']})
+    assert _config(pk)['access']['roles']['customer']['view'] == ['id']
+
+
+@pytest.mark.parametrize('name', ['0105_company_figures_stay_inside', '0108_agent_views_figures_as_staff'])
+def test_a_definition_that_names_no_model_is_passed_by(name):
+    """parent_model may be null, and a Log row's model_name may not: 0105 stopped there."""
+    pk = _store('order', access={'roles': {'customer': _block('id', 'lines.cost.unit')}})
+    Setting.objects.filter(pk=pk).update(parent_model=None)
+    before = _config(pk)
+    _migrate('core', name)
+    assert _config(pk) == before and not Log.objects.filter(action='access_narrowed', record_id=pk).exists()
+
+
+# ── core 0106 ────────────────────────────────────────────────────────────────
+
+def test_0106_passes_a_role_whose_block_is_a_word():
+    pk = _store('ai_message', access={'roles': {'accounting': '*', 'sales': _block('id', 'kind')}})
+    for _ in range(2):
+        _migrate('core', '0106_employees_view_a_messages_purpose')
+        assert _config(pk)['access']['roles'] == {'accounting': '*', 'sales': _block('id', 'kind', 'purpose')}
+
+
+# ── core 0107 ────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('model, leaf', [
+    ('item', 'cost.log'), ('inventory_layer', 'cost.log'), ('workorder', 'cost.log'),
+    ('bill_of_material', 'config.cost_log'), ('serial', 'config.cost_log')])
+def test_0107_gives_the_cost_log_to_the_sets_that_keep_cost(model, leaf):
+    pk = _store(model, layout={'kept': 1}, access={
+        'sets': {'all': ['id', 'zone'], 'all_less_margin': ['id'], 'all_less_cost_margin': ['id'], 'rep_view': ['id']},
+        'roles': {'admin': _block('@all'), 'sales': _block('id')}})
+    for _ in range(2):
+        _migrate('core', '0107_cost_log_access_leaves')
+        config = _config(pk)
+        assert config['access']['sets'] == {'all': sorted(['id', 'zone', leaf]), 'all_less_margin': sorted(['id', leaf]),
+                                            'all_less_cost_margin': ['id'], 'rep_view': ['id']}
+        assert config['access']['roles'] == {'admin': _block('@all'), 'sales': _block('id')}
+        assert config['layout'] == {'kept': 1}
+
+
+# ── core 0110 ────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('model, leaf', [('order', 'lines.quantity.cancel'), ('order_line', 'quantity.cancel')])
+def test_0110_a_stored_all_set_learns_the_cancelled_quantity(model, leaf):
+    pk = _store(model, access={'sets': {'all': ['id'], 'rep_edit': ['id']}, 'roles': {'admin': _block('@all')}})
+    for _ in range(2):
+        _migrate('core', '0110_order_cancel_leaf')
+        assert _config(pk)['access'] == {'sets': {'all': ['id', leaf], 'rep_edit': ['id']}, 'roles': {'admin': _block('@all')}}
+
+
+# ── accounts 0025, products 0030 and 0032 ────────────────────────────────────
+
+def test_0025_removes_the_gl_export_tool_and_no_other_report():
+    tool = Report.objects.create(ida='admin-tool-gl-journal-export', name='GL', config={'command': 'gl_journal_export'})
+    theirs = Report.objects.create(ida='admin-tool-gl-journal-export', name='Ours', config={'command': 'other'})
+    other = Report.objects.create(ida='gl-list', name='List', config={'command': 'gl_journal_export'})
+    for _ in range(2):
+        _migrate('accounts', '0025_drop_monthly_gl_export_tool')
+        assert set(Report.objects.filter(pk__in=[tool.pk, theirs.pk, other.pk]).values_list('pk', flat=True)) == {
+            theirs.pk, other.pk}
+
+
+def test_0030_serial_learns_where_a_unit_is():
+    leaves = _module('products', '0030_serial_site_geo_access_leaves').NEW_LEAVES
+    portal = _block('ida')
+    pk = _store('serial', access={'sets': {'all': ['status', 'ida', leaves[0]], 'portal': ['ida']},
+                                  'roles': {'admin': _block('@all'), 'customer': portal}})
+    for _ in range(2):
+        _migrate('products', '0030_serial_site_geo_access_leaves')
+        held = _config(pk)['access']
+        assert held['sets'] == {'all': sorted({'status', 'ida', *leaves}), 'portal': ['ida']}
+        assert held['roles']['customer'] == portal
+
+
+def test_0032_the_unbilled_time_items_still_at_0_are_seen():
+    rows = {sku: Item.objects.create(ida=sku, sku=sku, name=sku) for sku in ('SVC-PTO', 'SVC-ADMIN', 'BOLT')}
+    Item.objects.filter(pk__in=[r.pk for r in rows.values()]).update(security_level=0)
+    Item.objects.filter(pk=rows['SVC-ADMIN'].pk).update(security_level=5)
+    for _ in range(2):
+        _migrate('products', '0032_unbilled_time_items_seen')
+        assert {sku: Item.objects.get(pk=r.pk).security_level for sku, r in rows.items()} == {
+            'SVC-PTO': 1, 'SVC-ADMIN': 5, 'BOLT': 0}
+
+
+# ── transactions 0065 to 0077 ────────────────────────────────────────────────
+
+def test_0065_time_items_have_one_purpose_and_the_lists_offer_it():
+    made = [Item.objects.create(ida=f'T-{p}', name=p) for p in ('time-billing', 'time-capture', 'resale')]
+    for row in made:
+        Item.objects.filter(pk=row.pk).update(purpose=row.name)
+    pk = _store('item', selectlists={'purpose': [{'value': 'resale', 'label': 'Resale'}, {'value': 'time-billing', 'label': 'B'}],
+                                     'kind': ['part']}, select_lists={'purpose': ['time-capture', 'resale']})
+    new = _module('transactions', '0065_time_entry_item').NEW
+    for _ in range(2):
+        _migrate('transactions', '0065_time_entry_item')
+        assert [Item.objects.get(pk=r.pk).purpose for r in made] == ['time-tracking', 'time-tracking', 'resale']
+        assert _config(pk) == {'selectlists': {'purpose': [{'value': 'resale', 'label': 'Resale'}, new], 'kind': ['part']},
+                               'select_lists': {'purpose': ['resale', new]}}
+
+
+def test_0070_backwards_takes_only_its_own_marks():
+    name = '0070_cash_categories_that_are_no_expense'
+    before = [{'label': 'Deposit', 'value': 'deposit'}, {'label': 'Travel', 'value': 'Travel', 'expense': True}, 'refund']
+    pk = _store('cash', selectlists={'category': before, 'method': ['check']})
+    Cash.objects.create(amount=5, category='deposit')
+    _migrate('transactions', name)
+    assert _config(pk)['selectlists']['category'] == [
+        {**before[0], 'expense': False}, before[1], {'label': 'refund', 'value': 'refund', 'expense': False}]
+    for _ in range(2):
+        _module('transactions', name).back(_then('transactions', name), None)
+        assert _config(pk)['selectlists'] == {'category': [*before[:2], {'label': 'refund', 'value': 'refund'}],
+                                              'method': ['check']}
+
+
+def test_0072_old_entries_get_a_line_each_so_that_the_one_per_cell_rule_can_be_added():
+    module = _module('transactions', '0072_time_entry_period_and_destination')
+    entry = _store('time_entry', access={'sets': {'all': ['id', 'hours']}, 'roles': {}})
+    sheet = _store('time_sheet', access={'sets': {'all': ['id', 'config.lines.hours', 'config.lines.notes']}, 'roles': {}})
+    ann = Contact.objects.create(email='ann@time.example')
+    rule = next(c for c in TimeEntry._meta.constraints if c.name == 'uniq_time_typed_cell')
+    with connection.schema_editor() as editor:                       # the table as it was: no such rule
+        editor.remove_constraint(TimeEntry, rule)
+    twins = [TimeEntry.objects.create(contact=ann, dt_begin=1_760_000_000_000, line_key='') for _ in range(2)]
+    keyed = TimeEntry.objects.create(contact=ann, dt_begin=1_760_000_000_000, line_key='mine')
+    for _ in range(2):
+        _migrate('transactions', '0072_time_entry_period_and_destination')
+        assert [TimeEntry.objects.get(pk=r.pk).line_key for r in (*twins, keyed)] == [
+            f'old-{twins[0].pk}', f'old-{twins[1].pk}', 'mine']
+        assert _config(entry)['access']['sets']['all'] == sorted(['id', 'hours', *module.GAINED['time_entry']])
+        assert _config(sheet)['access']['sets']['all'] == sorted(['id', *module.GAINED['time_sheet']])
+    with connection.cursor() as cursor:
+        cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')              # the rows above are this transaction's own
+    with connection.schema_editor() as editor:
+        editor.add_constraint(TimeEntry, rule)                       # what the migration does next
+
+
+def test_0073_every_employee_keeps_time_and_a_sheet_carries_no_approval():
+    module = _module('transactions', '0073_time_roles_and_statuses')
+    sheet = _store('time_sheet', selectlists={'status': [{'label': 'Open', 'value': 'open'}, {'label': 'Approved', 'value': 'approved'}]},
+                   access={'sets': {'all': ['id', 'config.approval.by', 'status']},
+                           'roles': {'admin': _block('@all'), 'agent': _block('id', 'config.approval.dt')}})
+    entry = _store('time_entry', selectlists={'status': ['open', 'billed']}, access={'roles': {'sales': _block('id')}})
+    for _ in range(2):
+        _migrate('transactions', '0073_time_roles_and_statuses')
+        now = _config(sheet)
+        assert now['access']['sets']['all'] == ['id', 'status'] and now['access']['roles']['agent']['view'] == ['id']
+        assert now['selectlists']['status'] == [{'label': 'Open', 'value': 'open'}, {'label': 'delete', 'value': 'delete'}]
+        assert _config(entry)['selectlists']['status'] == ['open', 'billed', 'delete']
+        for config in (now, _config(entry)):
+            assert all(config['access']['roles'][role] == module.editor() for role in module.EMPLOYEE_ROLES)
+
+
+def test_0074_the_clocks_old_leaves_leave_every_list():
+    pk = _store('action', access={
+        'sets': {'all': ['id', 'config.times', 'config.times.entries.who', 'config.timesheet']},
+        'roles': {'admin': _block('@all'), 'sales': _block('id', 'config.times.entries', edit=['config.times', 'status'])}})
+    for _ in range(2):
+        _migrate('transactions', '0074_action_clock_leaves_go')
+        held = _config(pk)['access']
+        assert held['sets'] == {'all': ['id', 'config.timesheet']}
+        assert held['roles'] == {'admin': _block('@all'), 'sales': _block('id', edit=['status'])}
+
+
+def test_0075_a_closed_document_is_stamped_with_its_last_change_and_an_open_one_is_not():
+    customer = OrgBase.objects.create(company='Initech', org_type='customer')
+    order, invoice, dateless, still, stamped = (
+        model.objects.create(customer_id=customer.pk) for model in (Order, Invoice, Order, Order, Invoice))
+
+    def was(row, **values):
+        type(row).objects.filter(pk=row.pk).update(**{'dt_completed': 0, **values})
+
+    was(order, status='complete', dt_modified=1_760_000_000_000)
+    was(invoice, status='paid', dt_modified=0, dt_created=1_750_000_000_000)
+    was(dateless, status='canceled', dt_modified=0, dt_created=0)
+    was(still, status='open', dt_modified=1_760_000_000_000)
+    was(stamped, status='voided', dt_completed=7)
+    pk = _store('order', access={'sets': {'all': ['id', 'zone']}, 'roles': {'rep': _block('id')}})
+    for _ in range(2):
+        _migrate('transactions', '0075_dt_completed')
+        assert [type(r).objects.get(pk=r.pk).dt_completed for r in (order, invoice, dateless, still, stamped)] == [
+            1_760_000_000_000, 1_750_000_000_000, 1, 0, 7]
+        assert _config(pk)['access'] == {'sets': {'all': ['dt_completed', 'id', 'zone']}, 'roles': {'rep': _block('id')}}
+
+
+def test_0076_and_0077_a_time_entry_learns_applied():
+    applied = _module('transactions', '0077_time_entry_status_applied').APPLIED
+    pk = _store('time_entry', access={'sets': {'all': ['id', 'hours']}, 'roles': {}},
+                selectlists={'status': [{'label': 'Open', 'value': 'open'}, {'label': 'Billed', 'value': 'billed'}]})
+    for _ in range(2):
+        _migrate('transactions', '0076_time_entry_dt_applied')
+        _migrate('transactions', '0077_time_entry_status_applied')
+        config = _config(pk)
+        assert config['access']['sets']['all'] == ['dt_applied', 'hours', 'id']
+        assert config['selectlists']['status'] == [{'label': 'Open', 'value': 'open'}, applied, {'label': 'Billed', 'value': 'billed'}]
+
+
+# ── the deploy: all of this release's data steps, in order, on one used database ─────────────
+
+def test_the_releases_data_steps_run_in_order_on_a_used_database(capsys):
+    leaves = ['id', 'ida', 'lines.cost.unit', 'totals.margin']
+    order = _store('order', access={'sets': {'all': leaves}, 'roles': {
+        'admin': _block('@all', edit=['@all']), 'agent': _block('@all', edit=['@all']),
+        'rep': {'view': ['@all'], 'edit': [], 'create': True}, 'customer': _block('id', 'totals.margin')}},
+        layout={'list': {'default': {'columns': [{'field': 'ida'}, {'field': 'company.email'}]}}})
+    invoice = _store('invoice', access={'roles': {'rep': _block('id', create=True)}})
+    item = _store('item', access={'sets': {'all': ['id', 'cost.last']}, 'roles': {
+        'admin': _block('@all'), 'rep': _block('@all')}},
+        layout={'list': [{'field': 'ida'}, 'quantity.committed']})
+    ledger = _store('ledger', access={'roles': {'agent': _block('id'), 'accounting': _block('id')}})
+    message = _store('ai_message', access={'roles': {'sales': _block('id', 'kind')}})
+    alice = _store('alice_observation', selectlists={'category': ['anomaly'], 'status': ['active']},
+                   layout={'list': {'default': {'columns': [{'field': 'ida'}]}}},
+                   access={'roles': {'admin': {'view': '*'}, 'sales': _block('message', 'config')}})
+    Report.objects.filter(target_model='alice_observation').delete()
+    Setting.objects.filter(ida='alice-data-cleanup').delete()
+    owed = Ledger.objects.create(source='AR', value_original=1, value_available=1, org_id=OrgBase.objects.create(
+        company='Initech', org_type='customer', security_level=3).pk)
+    Ledger.objects.filter(pk=owed.pk).update(security_level=0)
+    hq = Connection.objects.create(ida='wchq-conn-upstream', name='WC_HQ', type='wchq-installation')
+    Connection.objects.filter(pk=hq.pk).update(ida='wchq-conn-upstream')
+    token = secrets.token_hex(16)
+    subscribed = Setting.authorized_create(purpose='wc:wchq_connection', name='WCHQ', config={})
+    Setting.objects.filter(pk=subscribed.pk).update(config={'subscribed': True, 'athena_token': token})
+
+    for app, name in RELEASE:
+        _migrate(app, name)
+    said = capsys.readouterr().out
+    for line in ('core.0105 order: customer loses 1: totals.margin', 'core.0105 order: rep loses 2: lines.cost.unit, totals.margin',
+                 f'core.0105 invoice: rep loses 1: {access.CREATE_RIGHT}', f'core.0105 ledger: agent loses 1: {access.WHOLE_BLOCK}',
+                 'core.0110 order: lines.quantity.cancel added to the stored sets'):
+        assert line in said, said
+
+    held = _config(order)['access']
+    assert held['sets'] == {'all': [*leaves[:2], 'lines.cost.unit', 'lines.quantity.cancel', 'totals.margin'],
+                            'all_less_cost_margin': ['id', 'ida']}
+    assert held['roles']['agent'] == _block('@all', edit=['@all'])
+    assert held['roles']['rep'] == {'view': ['@all_less_cost_margin'], 'edit': [], 'create': True, **access.REP_SCOPES['order']}
+    assert _config(order)['layout']['list']['default']['columns'] == [{'field': 'ida'}]
+    assert _config(invoice)['access']['roles']['rep']['create'] is False
+    assert _config(item)['access']['sets'] == {'all': ['cost.last', 'cost.log', 'id'], 'all_less_cost_margin': ['id']}
+    assert _config(item)['layout'] == {'list': [{'field': 'ida'}]}
+    assert set(_config(ledger)['access']['roles']) == {'accounting'}
+    assert _config(message)['access']['roles'] == {'sales': _block('id', 'kind', 'purpose')}
+    console = _config(alice)
+    assert 'cleanup' in console['layout']['list'] and 'config.cleanup.was' in console['access']['sets']['all']
+    assert console['access']['roles']['admin'] == {'view': ['@all']}
+    assert console['access']['roles']['sales'] == _block('message', 'config.amount')
+    assert Report.objects.filter(target_model='alice_observation', name='Proposed corrections').count() == 1
+    assert Setting.objects.filter(purpose='wc:feature', ida='alice-data-cleanup').count() == 1
+    owed.refresh_from_db(); hq.refresh_from_db(); subscribed.refresh_from_db()
+    assert owed.security_level == 3
+    assert (hq.encryption['athena_token'], subscribed.config) == (token, {'subscribed': True})
+    kept = Log.objects.filter(purpose='audit', action='access_narrowed', record_id__in=[order, invoice, item, ledger])
+    assert kept.count() == 4 and all(isinstance(ms, int) for ms in kept.values_list('dt_created', flat=True))
+
+    # Again: nothing is said, and no row is added or changed.
+    def rows():
+        return [list(m.objects.order_by('pk').values()) for m in (Setting, Report, Log, Ledger, Connection)]
+    after = rows()
+    for app, name in RELEASE:
+        _migrate(app, name)
+    assert capsys.readouterr().out == '' and rows() == after
