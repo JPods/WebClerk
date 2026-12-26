@@ -134,6 +134,23 @@ def test_0107_gives_the_cost_log_to_the_sets_that_keep_cost(model, leaf):
         assert config['layout'] == {'kept': 1}
 
 
+@pytest.mark.parametrize('name, model, leaf', [('0107_cost_log_access_leaves', 'item', 'cost.log'),
+                                               ('0110_order_cancel_leaf', 'order', 'lines.quantity.cancel')])
+def test_a_set_the_company_named_is_left_alone_and_said(name, model, leaf, capsys):
+    """Q706 (Bill, "yes"): only a set the rule itself named takes the leaf. 0110 grows by 0107's function."""
+    own = {'all_less_private': ['id'], 'all_less_cost_private': ['id']}
+    pk = _store(model, access={'sets': {'all': ['id'], 'all_less_margin': ['id'], **own},
+                               'roles': {'admin': _block('@all'), 'warehouse': _block('@all_less_private')}})
+    _migrate('core', name)
+    after = _config(pk)
+    assert after['access']['sets'] == {'all': sorted(['id', leaf]), 'all_less_margin': sorted(['id', leaf]), **own}
+    said = capsys.readouterr().out
+    for held in own:
+        assert f'  core.{name[:4]} {model}: set {held} left as the company wrote it, without {leaf}\n' in said
+    _migrate('core', name)
+    assert _config(pk) == after and capsys.readouterr().out == ''
+
+
 # ── core 0110 ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('model, leaf', [('order', 'lines.quantity.cancel'), ('order_line', 'quantity.cancel')])
