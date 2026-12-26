@@ -38,6 +38,16 @@ class AuthorityRefused(ValueError):
         super().__init__('; '.join(self.wrong[:SHOWN]) + more)
 
 
+def _here(row: dict) -> dict[str, Any]:
+    """What the Setting a row's uuid names is in this database: {purpose, parent_model}, or {}."""
+    from django.core.exceptions import ValidationError
+    from apps.core.models import Setting
+    try:
+        return Setting.objects.filter(uuid=row.get('uuid')).values('purpose', 'parent_model').first() or {}
+    except (ValueError, TypeError, ValidationError):
+        return {}                               # not a uuid: it names no record here
+
+
 def setting_authority(row: dict) -> dict[str, Any]:
     """The part of a Setting row that is authority, by leaf: {} when it carries none."""
     config = row.get('config') if isinstance(row.get('config'), dict) else {}
@@ -86,6 +96,16 @@ def refuse_authority(settings: Iterable[dict] = (), reports: Iterable[dict] = ()
         for row in rows or ():
             if not isinstance(row, dict):
                 continue                        # not a record: the importer says so
+            if kind == 'setting' and (here := _here(row)):
+                # Judged by what the record is here, not by the file's word for it (review of
+                # fix/w13, P2: a row with the uuid of the hook-points Setting and no purpose
+                # passed as carrying none, and its keys were merged in).
+                if row.get('purpose') != here['purpose']:
+                    wrong.append(f'setting {row.get("ida") or row.get("name") or row["uuid"]}: its uuid is a '
+                                 f'{here["purpose"]} Setting here and the row says purpose '
+                                 f'{row.get("purpose")!r}. A file does not change what a Setting is; send '
+                                 f'the row with the purpose the record has')
+                    continue
             carried = authority(row)
             if not carried:
                 continue

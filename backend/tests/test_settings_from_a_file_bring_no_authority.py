@@ -95,6 +95,21 @@ def test_the_importer_refuses_authority_and_keeps_the_record_of_it(tmp_path, set
     assert record.status == 'defects' and 'config.access' in str(record.response['defects'])
 
 
+def test_a_setting_is_judged_by_what_it_is_here_not_by_the_files_word():
+    """Review of fix/w13, P2: a row with the uuid of an authority Setting and no purpose passed."""
+    here = Setting(ida='zz-hook-points', name='zz hook points', purpose='wc:hook_points', config={'points': {}})
+    here._setting_create_authorized = True
+    here.save()
+    for said in ({}, {'purpose': 'wc:console'}):
+        row = {'uuid': str(here.uuid), 'ida': 'zz-hook-points', 'name': 'zz', 'config': {'points': {'zz~save_pre': {}}}, **said}
+        with pytest.raises(AuthorityRefused) as refused:
+            refuse_authority(settings=[_plain(), row])
+        assert len(refused.value.wrong) == 1 and 'wc:hook_points Setting here' in refused.value.wrong[0]
+    with pytest.raises(AuthorityRefused):                                 # and with the right purpose, as before
+        refuse_authority(settings=[{'uuid': str(here.uuid), 'purpose': 'wc:hook_points', 'config': {'points': {'zz': {}}}}])
+    refuse_authority(settings=[{'uuid': 'zz-not-a-uuid', 'purpose': 'wc:console', 'config': {'zz': 1}}])
+
+
 def test_the_operators_own_file_at_the_shell_restores_access(tmp_path, settings):
     settings.WORK_DIR = tmp_path
     row = _plain(purpose='wc:model', parent_model='item', config={'access': GRANT})
