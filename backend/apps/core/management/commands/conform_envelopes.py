@@ -112,9 +112,6 @@ def _relocate(key, obj, env, changes):
         if isinstance(layout.get('list'), list):   # pre-2026-08-18 format: a bare column list
             layout['list'] = {'default': {'columns': layout['list']}}
             changes['config.layout.list column list → list.default.columns'] += 1
-    elif key == 'pending':
-        if 'reason' in config:
-            _set_if_empty(obj, 'purpose', config.pop('reason'), changes, 'config.reason')
 
 
 def _drop(container, loc):

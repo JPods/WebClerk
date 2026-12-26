@@ -90,6 +90,25 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str], *, keeps_
         raise RowsRefused(wrong)
 
 
+def refuse_undeclared(data: dict[str, list[dict]]) -> None:
+    """Raise RowsRefused unless every row's envelopes hold what their schemas declare, as a save's must.
+    For an importer that writes past the save door, once refuse_rows has passed the rows."""
+    from django.apps import apps
+    from apps.core.services.save_envelope import validate_envelope
+    wrong = [f"{_name(label, row)}: {v['field']}: {v['message']}" for label, rows in data.items() for row in rows
+             for v in validate_envelope(apps.get_model(label)(**row), _schema_name(label, row))]
+    if wrong:
+        raise RowsRefused(wrong)
+
+
+def _schema_name(label: str, row: dict) -> str:
+    """The name the save door checks this row's envelopes under: an org's is its kind."""
+    if label == 'orgs.OrgBase':
+        kind = row.get('org_type') or ''
+        return 'other_org' if kind in ('', 'other') else kind
+    return label.rpartition('.')[2].lower()
+
+
 def _name(label: str, row: dict) -> str:
     return f"{label} {row.get('id') or row.get('uuid') or row.get('ida') or '(unnamed)'}"
 

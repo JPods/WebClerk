@@ -56,7 +56,7 @@ class Command(BaseCommand):
         from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
         from apps.core.services.cache import cache_service
         from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
-        from apps.core.services.row_refusals import RowsRefused, refuse_rows
+        from apps.core.services.row_refusals import RowsRefused, refuse_rows, refuse_undeclared
 
         input_path = Path(options['input'])
         if not input_path.exists():
@@ -82,6 +82,7 @@ class Command(BaseCommand):
                         raise RowsRefused(['its settings are not a list of records'])
                     refuse_authority(settings=settings)
                     refuse_rows(data, OPERATIONS_BUNDLE_MODELS, keeps_ids=True)
+                    refuse_undeclared(data)
                 except (RowsRefused, AuthorityRefused) as e:
                     raise CommandError(f'Nothing loaded. {e}') from e
                 here = self._refuse_a_half_loaded_bundle(data)

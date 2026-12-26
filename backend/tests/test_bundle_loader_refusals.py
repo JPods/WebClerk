@@ -37,9 +37,11 @@ def _contact(**more):
     ({'core.Contact': [_contact(is_superuser=True)]}, None, 'is_superuser is given on this installation'),
     ({'core.Contact': [_contact(is_staff=True)]}, None, 'is_staff is given on this installation'),
     ({'core.Contact': [_contact(password=make_password(uuid.uuid4().hex))]}, None, 'password is a secret'),
+    ({'orgs.OrgBase': [{'id': 990005, 'uuid': str(uuid.uuid4()), 'org_type': 'customer', 'config': {'ship_via': 'UPS'}}]},
+     None, 'orgs.OrgBase 990005: config.ship_via: Extra inputs are not permitted'),
     ({'sync.Connection': [{'id': 990004, 'uuid': str(uuid.uuid4()), 'ida': 'conn-carrier-x', 'status': 'draft', 'encryption': {'key': 'x'}}]}, None,
      'encryption is a secret'),
-], ids=['session', 'setting', 'unlisted', 'column', 'superuser', 'staff', 'password', 'secret'])
+], ids=['session', 'setting', 'unlisted', 'column', 'superuser', 'staff', 'password', 'envelope', 'secret'])
 def test_the_whole_load_is_refused_and_nothing_is_written(tmp_path, data, models, says):
     data = {'transactions.Project': [_project()], **data}
     with pytest.raises(CommandError) as refused:
@@ -52,6 +54,13 @@ def test_a_plain_bundle_loads(tmp_path):
     _load(tmp_path, {'core.Contact': [_contact()], 'transactions.Project': [_project()]})
     assert Project.objects.filter(pk=990001).exists()
     assert not Contact.objects.get(pk=990002).has_usable_password()
+
+
+def test_an_orgs_envelopes_are_checked_as_its_kinds(tmp_path):
+    from apps.orgs.models import OrgBase
+    _load(tmp_path, {'orgs.OrgBase': [{'id': 990005, 'uuid': str(uuid.uuid4()), 'org_type': 'customer', 'company': 'Kind',
+                                       'config': {'defaults': {'fields': {'ship_via': 'ups'}}}}]})
+    assert OrgBase.objects.filter(pk=990005).exists()
 
 
 @pytest.mark.parametrize('more, says', [({'mode': 'by_uuid'}, "its mode is 'by_uuid'"), ({'mode': None}, 'its mode is None'),
