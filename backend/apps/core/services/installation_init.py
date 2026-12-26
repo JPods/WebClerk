@@ -170,6 +170,10 @@ def get_bundle(name: str = 'init', *, offline: bool = False,
         parts = DISK_PARTS.get(name)
         if parts is not None:
             bundle = {k: v for k, v in bundle.items() if k in parts}
+        purposes = DISK_SETTINGS.get(name)
+        if purposes is not None and isinstance(bundle.get('settings'), list):
+            bundle['settings'] = [s for s in bundle['settings']
+                                  if isinstance(s, dict) and s.get('purpose') in purposes]
         return bundle, 'disk', ''
     return None, '', disk_err
 
@@ -190,6 +194,10 @@ BUNDLE_PARTS = (
 
 #: The parts of the shipped init file that each named bundle is (None: all of it).
 DISK_PARTS = {'reports': {'reports'}, 'settings': {'settings'}, 'gls': {'gl_accounts', 'settings'}}
+#: And of its Settings, the ones a named bundle is. The gls bundle is the chart and the posting-role
+#: map, which the company profile holds; from the shipped file it was every Setting, each role's
+#: access among them, merged in whenever a role map was found missing while the server ran.
+DISK_SETTINGS = {'gls': ('wc:company_profile',)}
 
 
 def load_bundle(bundle: dict, *, dry_run: bool = False) -> dict[str, Any]:

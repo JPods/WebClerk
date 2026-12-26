@@ -160,10 +160,13 @@ def test_rows_still_need_a_superuser_and_both_approvals(conn):
     setting.config['access']['roles']['sales'] = {'view': ['id', 'name'], 'edit': ['name'], 'create': True, 'scope': {}}
     setting.save(update_fields=['config'])
     access.clear_cache()
-    rows = {'records': [{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'x'}]}
-    bundle_id = _receive(rows)[1]['bundle_id']
-    assert _import(_client('sales'), bundle_id).status_code == 403
-    assert _import(_client('admin', is_superuser=True), bundle_id).json()['error']['code'] == 'approval_required'
+    try:
+        rows = {'records': [{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'x'}]}
+        bundle_id = _receive(rows)[1]['bundle_id']
+        assert _import(_client('sales'), bundle_id).status_code == 403
+        assert _import(_client('admin', is_superuser=True), bundle_id).json()['error']['code'] == 'approval_required'
+    finally:
+        access.clear_cache()
 
 
 def test_the_console_says_what_is_waiting(conn):

@@ -152,6 +152,13 @@ def test_the_running_server_asks_nobody(monkeypatch):
     assert installation_init.ensure_defined('zz_kind') is False
 
 
+def test_a_missing_role_map_brings_the_company_profile_and_no_role_access():
+    bundle, source, err = installation_init.get_bundle('gls', offline=True)
+    assert source == 'disk' and not err
+    assert {s['purpose'] for s in bundle['settings']} == {'wc:company_profile'}
+    assert not any(bundle_authority.setting_authority(s) for s in bundle['settings'])
+
+
 @pytest.mark.parametrize('endpoint, says', [('http://webclerk.com', 'https only'),
                                             ('https://elsewhere.invalid', 'is not WC_HQ')])
 def test_a_fetch_goes_to_wc_hq_over_https_only(monkeypatch, endpoint, says):
