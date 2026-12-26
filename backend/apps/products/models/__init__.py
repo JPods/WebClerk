@@ -9,6 +9,7 @@ from .usage import ItemUsage
 from .metrics import InventoryMetricsSnapshot
 from .processor_runs import InventoryAdjustmentProcessorRun
 from .variant import Variant
+from .specification import Specification
 
 __all__ = [
 	"Item",
@@ -25,5 +26,6 @@ __all__ = [
 	"InventoryMetricsSnapshot",
 	"InventoryAdjustmentProcessorRun",
 	"Variant",
+	"Specification",
 ]
 
