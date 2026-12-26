@@ -17,6 +17,7 @@ from apps.core.services import access, cost_log
 from apps.core.services.door import Actor
 from apps.core.services.new import new_record
 from apps.core.services.save import save_record
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -165,7 +166,7 @@ def test_the_records_with_uncleared_entries_are_an_ordinary_list_filter_on_the_l
     from tests.conftest import ItemFactory
     other = ItemFactory(security_level=1)
     _set(people['agent'], item, 'item', cost={'standard': 3})
-    client.force_login(people['admin'])
+    sign_in(client, people['admin'])
     listed = client.get('/wcapi/item/?cost__log__isnull=false')
     assert listed.status_code == 200, listed.content
     ids = [row['id'] for row in listed.json()['data']['results']] if 'results' in listed.json().get('data', {}) \
@@ -173,7 +174,7 @@ def test_the_records_with_uncleared_entries_are_an_ordinary_list_filter_on_the_l
     assert ids == [item.pk] and other.pk not in ids
     from tests.test_line_level import _grant
     _grant('item', 'sales', {'view': ['ida', 'name'], 'edit': [], 'scope': {}})   # a role with no view of cost
-    client.force_login(people['sales'])
+    sign_in(client, people['sales'])
     refused = client.get('/wcapi/item/?cost__log__isnull=false')
     assert refused.status_code == 400 and refused.json()['error']['code'] == 'field_not_viewable'   # the list read's own refusal
     assert refused.json()['data'] is None

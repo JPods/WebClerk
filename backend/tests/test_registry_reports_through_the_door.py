@@ -12,6 +12,7 @@ import pytest
 
 from apps.core.models import Contact
 from tests.test_line_level import _grant
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -58,7 +59,7 @@ def test_a_role_narrowed_to_some_customers_gets_a_sales_report_of_those_alone(cl
     mine, _theirs = two_customers
     _grant('invoice', 'sales', {**READS_ALL, 'scope': {'customer_id': mine.pk}})
     _grant('customer', 'sales', READS_ALL)
-    client.force_login(sales)
+    sign_in(client, sales)
     for name, response, rows in _three_ways(client, 'sales_by_customer_month'):
         assert response.status_code == 200, (name, response.content)
         assert [(r['dimension_name'], r['total']) for r in rows] == [('Mine Co', 100.0)], name
@@ -67,7 +68,7 @@ def test_a_role_narrowed_to_some_customers_gets_a_sales_report_of_those_alone(cl
 def test_a_role_that_may_not_view_totals_is_refused_the_sales_report_with_the_field_named(client, sales, two_customers):
     _grant('invoice', 'sales', {'view': ['ida', 'customer_id', 'dt_created'], 'edit': [], 'scope': {}})
     _grant('customer', 'sales', READS_ALL)
-    client.force_login(sales)
+    sign_in(client, sales)
     for name, response, _rows in _three_ways(client, 'sales_by_customer_month'):
         assert response.status_code == 403, (name, response.content)
         error = response.json()['error']
@@ -77,7 +78,7 @@ def test_a_role_that_may_not_view_totals_is_refused_the_sales_report_with_the_fi
 
 def test_the_period_summary_is_refused_to_a_role_with_no_view_of_one_of_its_models(client, sales, two_customers):
     _grant('invoice', 'sales', READS_ALL)                    # and no block on orders, quotes, purchases...
-    client.force_login(sales)
+    sign_in(client, sales)
     for name, response, _rows in _three_ways(client, 'summary_by_period'):
         assert response.status_code == 403 and response.json()['error']['code'] == 'field_not_viewable', name
 
@@ -99,7 +100,7 @@ def test_an_inventory_report_values_only_the_items_its_caller_sees(client, sales
     seen, _unseen = two_items_moved
     _grant('item', 'sales', {**READS_ALL, 'scope': {'id': seen.pk}})
     _grant('inventory_layer', 'sales', READS_ALL)
-    client.force_login(sales)
+    sign_in(client, sales)
     for name, response, rows in _three_ways(client, key):
         assert response.status_code == 200, (name, response.content)
         assert [(r['item_name'], r['count']) for r in rows] == [('Seen part', 1)], name
@@ -109,7 +110,7 @@ def test_an_inventory_report_values_only_the_items_its_caller_sees(client, sales
 def test_an_inventory_report_is_refused_to_a_role_that_may_not_view_cost(client, sales, two_items_moved, key):
     _grant('item', 'sales', {'view': ['name', 'sku', 'ida'], 'edit': [], 'scope': {}})
     _grant('inventory_layer', 'sales', READS_ALL)
-    client.force_login(sales)
+    sign_in(client, sales)
     for name, response, _rows in _three_ways(client, key):
         assert response.status_code == 403, (name, response.content)
         assert response.json()['error']['fields'] == ['cost'], name
@@ -117,7 +118,7 @@ def test_an_inventory_report_is_refused_to_a_role_that_may_not_view_cost(client,
 
 def test_a_journalize_report_is_refused_to_a_role_that_may_not_view_the_journal(client, sales, two_customers):
     _grant('invoice', 'sales', READS_ALL)                    # and no block on gl_journal
-    client.force_login(sales)
+    sign_in(client, sales)
     response = _manage(client, 'execute_report', {'report_key': 'journalize_invoice'})
     assert response.status_code == 403, response.content
     assert set(response.json()['error']['fields']) == {'account', 'credit', 'debit'}
@@ -127,7 +128,7 @@ def test_a_journalize_report_lists_only_the_records_its_caller_sees(client, sale
     mine, _theirs = two_customers
     _grant('invoice', 'sales', {**READS_ALL, 'scope': {'customer_id': mine.pk}})
     _grant('gl_journal', 'sales', READS_ALL)
-    client.force_login(sales)
+    sign_in(client, sales)
     response = _manage(client, 'execute_report', {'report_key': 'journalize_invoice'})
     assert response.status_code == 200, response.content
     result = response.json()['data']['result']

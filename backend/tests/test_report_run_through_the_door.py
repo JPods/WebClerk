@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 
 from apps.core.models import Contact
 from apps.core.services import access
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -412,6 +413,6 @@ def test_a_printed_document_shows_each_lines_item_number(client, model_defaults)
     from apps.core.services import render_report as rr
     printed = rr.render_report('Order Confirmation', 'order', order.pk, fmt='html', actor=actor)['html']
     assert 'PART-7781' in printed
-    client.force_login(admin)                                # and the same document prints over HTTP
+    sign_in(client, admin)                                # and the same document prints over HTTP
     assert client.get('/wcapi/report/run/', {'report': 'Order Confirmation', 'model': 'order',
                                              'id': order.pk}).status_code == 200
