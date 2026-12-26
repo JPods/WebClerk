@@ -549,3 +549,20 @@ def test_add_time_shows_the_customers_hours_aimed_elsewhere_without_offering_the
     assert [(e['order'], e['order_id'], e['hours'], e['is_applied']) for e in seen['elsewhere']] == [
         (hours_order.ida, hours_order.pk, 3.0, False)]
     assert run_command(Actor(user=steve), 'time_waiting', 'order', hours_order.pk, {})['elsewhere'] == []
+
+
+def test_apply_sends_a_sheet_lines_hours_to_the_invoice_it_names(steve, task, direct):
+    """Goes to an invoice: the hours are billed on it. Run through the door, so what the command
+    writes is held to its registration (tests/command_writes.py)."""
+    invoice, senior = direct['invoice'], direct['senior']
+    sheet = _sheet(steve, [{'item_id': senior.pk, 'invoice_id': invoice.pk}], moment=_ms(MONDAY + dt.timedelta(days=7), 12))
+    line = sheet.config['lines'][0]
+    _entry(steve, sheet, line, 7, 2)
+    _approve(steve, sheet)
+
+    done = run_command(Actor(user=steve), 'apply', 'time_sheet', sheet.pk, {'line': line['key']})
+
+    assert (done['applied'], done['hours'], done['to']) == (1, 2, invoice.ida)
+    billed = invoice.lines.get(item_fk_id=senior.pk)
+    assert float(billed.quantity['active']) == 2
+    assert set(TimeEntry.objects.filter(time_sheet_id=sheet.pk).values_list('invoice_line_id', flat=True)) == {billed.pk}

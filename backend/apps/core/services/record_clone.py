@@ -261,4 +261,5 @@ def register() -> None:
                                'lines_cloned', 'not_saved', 'messages'),
                          holds={'repriced': Holds(model_key, says=('resolved_by',),
                                                   shows=repriced_shows('lines.') if priced else {})},
-                         posts=NEW_DOCUMENT_POSTS)
+                         # the copy's number, its items' quantities, and the Actions its save opens
+                         posts=(*NEW_DOCUMENT_POSTS, 'action'))

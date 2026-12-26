@@ -163,3 +163,22 @@ def test_a_buy_side_document_whose_line_has_an_item_is_cloned(model_key):
     copy = type(source).objects.get(pk=result['clone_id'])
     [line] = list(copy.lines.all())
     assert copy.pk != source.pk and line.quantity['active'] == 4 and line.cost['unit'] == 2.5
+
+
+def test_an_invoice_is_cloned_and_writes_what_its_clone_declares():
+    from apps.orgs.models import Customer
+    from apps.products.models import Item
+    from apps.transactions.models import Invoice, InvoiceLine
+    item = Item.objects.create(name='Billed part', ida='CL-INV', quantity={'on_hand': 9})
+    source = Invoice.objects.create(customer_id=Customer.objects.create(company='Clone Buyer').pk,
+                                    security_level=1, terms='N30')
+    InvoiceLine.objects.create(invoice=source, line_number=10, item_fk=item, quantity={'active': 2},
+                               item={'item_id': item.pk, 'ida_item': item.ida},
+                               price={'unit': 12.0, 'precision': 2, 'is_fixed': True})
+
+    response = _client().post(f'/wcapi/invoice/{source.pk}/clone/', {}, format='json')
+
+    assert response.status_code == 200, response.content
+    copy = Invoice.objects.get(pk=response.json()['data']['result']['clone_id'])
+    [line] = list(copy.lines.all())
+    assert copy.pk != source.pk and line.quantity['active'] == 2 and line.price['unit'] == 12.0

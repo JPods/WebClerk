@@ -520,4 +520,5 @@ def register_time_sheet() -> None:
     register_command('time_sheet', 'week', week, says=('days',), shows={'lines': 'config.lines'},
                      holds={'entries': entries, 'clock': clock, 'both': both_cells, 'invoices': balances})
     register_command('time_sheet', 'apply', apply, says=('applied', 'hours', 'to', 'message'),
-                     posts=('time_entry', 'order', 'order_line'))
+                     # The hours go onto the order or the invoice the line names, as the server (apply, below).
+                     posts=('time_entry', 'order', 'order_line', 'invoice', 'invoice_line', 'action', 'item'))

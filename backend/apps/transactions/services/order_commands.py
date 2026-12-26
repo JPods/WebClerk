@@ -61,14 +61,17 @@ def packed(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    from apps.core.services.verbs import Holds
+    from apps.core.services.verbs import NEW_DOCUMENT_POSTS, PARTY_POSTS, Holds
     # What was made from the lines left open (purchases, work orders) is the order's links (F7).
     register_command('order', 'complete', complete,
                      says=('order_id', 'completed_lines', 'currency', 'already_complete'),
                      shows={'value': 'totals.total', 'made_from_left_open': 'refs.links',
                             'report': 'lines.quantity.remaining'}, posts=('action', 'item'))
+    # A shipment makes the invoice of what was packed, through the conversion (convert.register).
     register_command('order', 'ship', ship, says=('invoice_id', 'invoice_ida', 'lines_shipped', 'order_status'),
-                     shows={'lines_remaining': 'lines.quantity.remaining'})
+                     shows={'lines_remaining': 'lines.quantity.remaining'},
+                     posts=('invoice', 'invoice_line', 'action', 'time_entry', 'time_sheet',
+                            *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
     register_command('order', 'pack', pack, says=('order_id', 'lines_packed', 'total_qty_packed'))
     # A pick line is the order line, with where the item's stock is: the bin and warehouse go to
     # a caller who reads the item's stock (F7).
