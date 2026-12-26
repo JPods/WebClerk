@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from tests.utils import received_receipt_line
+from tests.utils import received_receipt_line, sign_in
 
 from apps.core.models.pending import Pending
 from apps.orgs.models import OrgBase
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.django_db
 def admin_client(client, django_user_model):
     admin = django_user_model.objects.create_user(email='addcash@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     return client
 
 

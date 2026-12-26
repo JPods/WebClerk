@@ -67,8 +67,8 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 # DEBUG guard by setting, not hostname (security audit M2, Bill 2026-11-29): DEBUG=True starts
 # only where DATA_SET_KIND says the data is not live (dev, demo, training). A hostname list missed
 # any production machine not named like one. DATA_SET_KIND defaults to live, so a server that
-# names nothing never runs DEBUG. Keeps the CF_ACCESS_DEV_EMAIL backdoor impossible in production
-# (security policy §3: "make the backdoor impossible, not just unlikely").
+# names nothing never runs DEBUG (security policy §3: "make the backdoor impossible, not just
+# unlikely").
 DEBUG_DATA_SET_KINDS = ('dev', 'demo', 'training')
 if DEBUG and config('DATA_SET_KIND', default='live').strip().lower() not in DEBUG_DATA_SET_KINDS:
     raise RuntimeError(
@@ -163,7 +163,6 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',  # keep this before any auth-dependent logic
     'common.middleware.ActorMiddleware',                         # request.actor, lazy: built after DRF auth
-    'common.middleware.CloudflareAccessMiddleware',             # CF email header → auto-login
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',   # sends X_FRAME_OPTIONS (audit M6)
     'common.middleware.HttpsEnforcementMiddleware',             # HTTPS-only on wcapi/sync
@@ -323,12 +322,24 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
+# How many proxies of ours stand between a visitor and gunicorn (S1-002). 1: the shipped nginx
+# file, which reports the address it saw in X-Forwarded-For. 0: gunicorn or runserver is reached
+# directly; the header is ignored. Every rate limit, ban and log line reads the visitor's address
+# by this (common/client_address.py). Required: there is no default that would trust a header
+# nobody of ours set, and the server does not start without it (common/trusted_proxy.py). A test
+# run is no server; it uses 1 unless the environment says otherwise.
+from common.trusted_proxy import hops_from as _hops_from  # noqa: E402
+TRUSTED_PROXY_HOPS = _hops_from(config('TRUSTED_PROXY_HOPS', default='1' if TESTING else ''))
+
 REST_FRAMEWORK = {
+    "NUM_PROXIES": TRUSTED_PROXY_HOPS,
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
     "DEFAULT_PARSER_CLASSES": ("rest_framework.parsers.JSONParser",),
+    # One way to sign in to the API: the sign-in token (Bill, 2026-12-25, Q563; S1-001). A Django
+    # session never authenticates an API route; the Django admin, when switched on
+    # (ADMIN_ENABLED), keeps its own session for /admin/ only.
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "apps.core.auth.RoleValidatingJWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -633,7 +644,7 @@ SECURE_REDIRECT_EXEMPT = [r'^wcapi/ai/device-status/$', r'^wcapi/health/$', r'^w
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # SAMEORIGIN, not DENY (security audit M6, 2026-11-29): the app frames its own pages — the admin
-# dashboard frames admin changelists, the report parade frames /wcapi/parade-preview/, and the
+# dashboard frames admin changelists, the report parade frames a preview page it fetched itself, and the
 # parade form and list tools frame the app's routes. Other sites still may not frame it. The
 # setting sent nothing until XFrameOptionsMiddleware was added to MIDDLEWARE.
 X_FRAME_OPTIONS = 'SAMEORIGIN'
@@ -646,7 +657,6 @@ LANGUAGES = [
 
 # --- WCAPI config ---
 WCAPI_OPEN_READ = os.getenv('WCAPI_OPEN_READ', '0') == '1'
-WCAPI_JWT_ONLY = os.getenv('WCAPI_JWT_ONLY', '0') == '1'
 WCAPI_OPT_IN_ONLY = True           # prod: only models explicitly enabled
 
 def _env_list(name: str):

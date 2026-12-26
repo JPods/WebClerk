@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from apps.orgs.models import OrgBase, OrgType
 from apps.core.models import Setting
-from tests.utils import assert_envelope, wcapi_get
+from tests.utils import assert_envelope, wcapi_get, sign_in
 from tests.conftest import make_saved_search, make_setting
 from tests.utils import wcapi_save
 
@@ -46,7 +46,7 @@ def test_wcapi_org_model_crud(model_name, org_type):
         role="admin",   # a real role: this tests the save/read/delete contract, not access
     )
     client = Client()
-    assert client.login(email=user.email, password="pw12345")
+    assert sign_in(client, user.email)
 
     payload = {
         "model_name": model_name,
@@ -114,7 +114,7 @@ def test_wcapi_get_supports_keyword_param(client):
     user.is_staff = True
     user.is_superuser = True
     user.save(update_fields=["is_staff", "is_superuser"])
-    client.force_login(user)
+    sign_in(client, user)
 
     target = OrgBase.objects.create(
         company="zzkwtest-west-supply",
@@ -164,7 +164,7 @@ def test_wcapi_get_applies_saved_search_for_matching_role(client):
     user.is_staff = True
     user.is_superuser = True
     user.save(update_fields=["is_staff", "is_superuser"])
-    client.force_login(user)
+    sign_in(client, user)
 
     target = OrgBase.objects.create(company="zzsaved-role-001", org_type=OrgType.CUSTOMER, status="active")
     OrgBase.objects.create(company="zzsaved-role-002", org_type=OrgType.CUSTOMER, status="inactive")
@@ -208,7 +208,7 @@ def test_wcapi_get_saved_search_rejects_other_roles(client):
         role="support",
         username="",
     )
-    client.force_login(user)
+    sign_in(client, user)
 
     make_saved_search(
         name="sales_only_search",
@@ -251,7 +251,7 @@ def test_staff_who_read_the_model_keep_a_shared_search(client):
     """Bill, 2026-10-28: a saved search belongs to the model, not a person; anyone whose
     role reads the model may keep one."""
     from apps.core.models.report import Report
-    client.force_login(_viewer("saved-search-sales@example.com", "sales"))
+    sign_in(client, _viewer("saved-search-sales@example.com", "sales"))
     body = {"name": "active", "target_model": "customer", "filters": {"status": "active"},
             "rules": [{"field": "status", "lookup": "exact", "value": "active"}]}
     resp = client.post("/wcapi/_save_search/", body, content_type="application/json")
@@ -270,7 +270,7 @@ def test_staff_who_read_the_model_keep_a_shared_search(client):
 
 @pytest.mark.django_db
 def test_a_role_that_cannot_read_the_model_keeps_no_search_of_it(client):
-    client.force_login(_viewer("saved-search-support@example.com", "support"))
+    sign_in(client, _viewer("saved-search-support@example.com", "support"))
     resp = client.post("/wcapi/_save_search/", {"name": "x", "target_model": "customer"},
                        content_type="application/json")
     assert resp.status_code == 403
@@ -287,7 +287,7 @@ def test_wcapi_search_presets_lists_role_visible_and_global(client):
         role="sales",
         username="",
     )
-    client.force_login(user)
+    sign_in(client, user)
 
     visible_sales = make_saved_search(
         name="sales_pipeline",
@@ -330,7 +330,7 @@ def test_wcapi_search_presets_admin_sees_all_roles(client):
         is_staff=True,
         is_superuser=True,
     )
-    client.force_login(admin)
+    sign_in(client, admin)
 
     support_setting = make_saved_search(
         name="support_only_admin_visible",
@@ -359,7 +359,7 @@ def test_wcapi_get_saved_search_uses_request_keyword_and_period_params(client):
     user.is_staff = True
     user.is_superuser = True
     user.save(update_fields=["is_staff", "is_superuser"])
-    client.force_login(user)
+    sign_in(client, user)
 
     inside = OrgBase.objects.create(company="zzruntime-west", org_type=OrgType.CUSTOMER, status="active")
     outside_window = OrgBase.objects.create(company="zzruntime-west", org_type=OrgType.CUSTOMER, status="active")
@@ -422,7 +422,7 @@ def test_wcapi_get_saved_search_uses_relative_period_defaults(client):
     user.is_staff = True
     user.is_superuser = True
     user.save(update_fields=["is_staff", "is_superuser"])
-    client.force_login(user)
+    sign_in(client, user)
 
     now = timezone.localtime(timezone.now())
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)

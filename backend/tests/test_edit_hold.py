@@ -8,6 +8,7 @@ import secrets
 import pytest
 from django.core.cache import cache
 from django.test import Client
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -24,7 +25,7 @@ def _person(first):
     user = Contact.objects.create_user(email=f'{first.lower()}@hold.test', password=secrets.token_urlsafe(16),
                                        name_first=first, name_last='Tester', username='', role='admin')
     client = Client()
-    client.force_login(user)
+    sign_in(client, user)
     return client
 
 

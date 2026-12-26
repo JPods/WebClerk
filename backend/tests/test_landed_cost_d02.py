@@ -17,6 +17,13 @@ from apps.transactions.models import Receipt, ReceiptLine
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture
+def admin_client(client, admin_user):
+    """pytest-django's admin, signed in by token: the API knows no browser session (Q563)."""
+    from tests.utils import sign_in
+    return sign_in(client, admin_user)
+
+
 def _receipt(method=None, **landed):
     alloc = {'freight': 0, 'duty': 0, 'handling': 0, 'vat': 0,
              'method': {'freight': 'value', 'duty': 'value', 'handling': 'value', 'vat': 'value'}}

@@ -18,6 +18,13 @@ from tests.test_stock_layers_follow_sales import _balanced, _on_hand, _stocked
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture
+def admin_client(client, admin_user):
+    """pytest-django's admin, signed in by token: the API knows no browser session (Q563)."""
+    from tests.utils import sign_in
+    return sign_in(client, admin_user)
+
+
 @pytest.fixture(params=['agent', 'admin', 'superuser'])
 def actor(request):
     user = Contact.objects.create(email=f'stock-{request.param}@example.com', role=request.param)

@@ -12,6 +12,7 @@ from django.test import override_settings
 from apps.core.models import Contact
 from apps.products.models import Item
 from apps.sync.models import Bundle, Connection
+from tests.utils import sign_in, sign_out
 
 pytestmark = pytest.mark.django_db
 
@@ -25,7 +26,7 @@ def agents(settings):
 
 def _client(client, django_user_model, email, **kw):
     user = django_user_model.objects.create_user(email=email, password='x', username='', **kw)
-    client.force_login(user)
+    sign_in(client, user)
     return client
 
 
@@ -43,7 +44,7 @@ def _cmd(client, bundle, verb):
 
 def _approve_both(client, django_user_model, bundle):
     for email in (ALICE, ATHENA):
-        client.logout()
+        sign_out(client)
         _client(client, django_user_model, email, role='agent')
         status, _, body = _cmd(client, bundle, 'approve')
         assert status == 200, body
@@ -88,14 +89,14 @@ def test_alice_holds_look_alikes_and_athena_refuses_authority_fields(client, dja
     b = _bundle([{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'Gear', 'sku': 'G-2'}])
     _client(client, django_user_model, 'boss2@wc.test', is_superuser=True, role='admin')
     _cmd(client, b, 'preview')
-    client.logout(); _client(client, django_user_model, ALICE, role='agent')
+    sign_out(client); _client(client, django_user_model, ALICE, role='agent')
     status, _, body = _cmd(client, b, 'approve')
     assert status == 409 and body['error']['code'] == 'look_alikes'
 
     b2 = _bundle([{'model_name': 'contact', 'uuid': str(uuid.uuid4()), 'email': 'new@x.test', 'role': 'admin'}])
-    client.logout(); _client(client, django_user_model, 'boss3@wc.test', is_superuser=True, role='admin')
+    sign_out(client); _client(client, django_user_model, 'boss3@wc.test', is_superuser=True, role='admin')
     _cmd(client, b2, 'preview')
-    client.logout(); _client(client, django_user_model, ATHENA, role='agent')
+    sign_out(client); _client(client, django_user_model, ATHENA, role='agent')
     status, _, body = _cmd(client, b2, 'approve')
     assert status == 409 and body['error']['code'] in ('authority_fields', 'preview_refusals')
 
@@ -112,11 +113,11 @@ def test_import_needs_both_approvals_of_this_content_and_a_superuser(client, dja
     _cmd(client, b, 'preview')
     _approve_both(client, django_user_model, b)
 
-    client.logout(); _client(client, django_user_model, 'clerk@wc.test', role='admin')   # admin, not superuser
+    sign_out(client); _client(client, django_user_model, 'clerk@wc.test', role='admin')   # admin, not superuser
     status, _, body = _cmd(client, b, 'import')
     assert status == 403 and body['error']['code'] == 'superuser_required'
 
-    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=boss))
     status, result, body = _cmd(client, b, 'import')
     assert status == 200 and (result['created'], result['updated']) == (1, 1), body
     assert Item.objects.get(pk=known.pk).name == 'Bolt M8'
@@ -138,7 +139,7 @@ def test_a_record_changed_since_export_is_never_overwritten(client, django_user_
     _approve_both(client, django_user_model, b)
     known.name = 'Gear (changed here)'
     known.save()                                             # the record moves after approval
-    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=boss))
     status, _, body = _cmd(client, b, 'import')
     assert status == 409 and body['error']['code'] == 'changed_since_export', body
 
@@ -146,7 +147,7 @@ def test_a_record_changed_since_export_is_never_overwritten(client, django_user_
     assert status == 200 and result['summary']['changed_since_export'] == 1, body
     known.refresh_from_db()
     assert result['rows'][0]['changed_since_export'] == {'exported': exported_at, 'current': known.version}
-    client.logout(); client.force_login(django_user_model.objects.get(email=ALICE))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=ALICE))
     status, _, body = _cmd(client, b, 'approve')
     assert status == 409 and body['error']['code'] == 'changed_since_export'
     assert Item.objects.get(pk=known.pk).name == 'Gear (changed here)'
@@ -160,7 +161,7 @@ def test_a_changed_bundle_voids_its_approvals(client, django_user_model):
     _approve_both(client, django_user_model, b)
     Bundle.objects.filter(pk=b.pk).update(payload={'records': [
         {'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'Something else'}]})
-    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=boss))
     status, _, body = _cmd(client, b, 'import')
     assert status == 409 and body['error']['code'] == 'approval_required'
 
@@ -182,7 +183,7 @@ def test_one_refused_row_imports_nothing(client, django_user_model, monkeypatch)
             raise Refused(400, 'test_refusal', 'refused for the test', {})
         return real(row)
     monkeypatch.setattr(bundle_import, '_row_for_door', refuse_second)
-    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=boss))
     status, _, body = _cmd(client, b, 'import')
     assert status == 400 and 'Row 1' in body['message'] and 'Nothing was imported' in body['message']
     assert not Item.objects.filter(uuid__in=[a, z]).exists()
@@ -221,7 +222,7 @@ def test_a_person_with_alices_email_is_not_alice(client, django_user_model):
     b = _bundle([{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'Imposter'}])
     _client(client, django_user_model, 'boss8@wc.test', is_superuser=True, role='admin')
     _cmd(client, b, 'preview')
-    client.logout(); _client(client, django_user_model, ALICE, role='admin')
+    sign_out(client); _client(client, django_user_model, ALICE, role='admin')
     status, _, body = _cmd(client, b, 'approve')
     assert status in (403, 404) and body['error']['code'] in ('approver_required', 'not_found')
 
@@ -243,7 +244,7 @@ def test_the_nightly_digest_writes_each_import_outside_the_database(client, djan
     _client(client, django_user_model, boss, is_superuser=True, role='admin')
     _cmd(client, b, 'preview')
     _approve_both(client, django_user_model, b)
-    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=boss))
     assert _cmd(client, b, 'import')[0] == 200
     b.refresh_from_db()
     day = b.config['import_run']['imported']['dt'][:10]
@@ -278,7 +279,7 @@ def test_a_row_points_at_an_earlier_row_of_the_same_bundle(client, django_user_m
     assert status == 200 and result['summary']['refused'] == 0, body
     assert not Project.objects.filter(uuid__in=[proj, sub]).exists(), 'the pre-import keeps nothing'
     _approve_both(client, django_user_model, b)
-    client.logout()
+    sign_out(client)
     _client(client, django_user_model, 'boss22@wc.test', is_superuser=True, role='admin')
     status, result, body = _cmd(client, b, 'import')
     assert status == 200 and result['created'] == 4, body
@@ -409,7 +410,7 @@ def test_an_imported_order_has_its_totals(client, django_user_model):
     _client(client, django_user_model, boss, is_superuser=True, role='admin')
     _cmd(client, b, 'preview')
     _approve_both(client, django_user_model, b)
-    client.logout(); client.force_login(django_user_model.objects.get(email=boss))
+    sign_out(client); sign_in(client, django_user_model.objects.get(email=boss))
     status, _, body = _cmd(client, b, 'import')
     assert status == 200, body
     assert Order.objects.get(uuid=order).totals['total'] == 2000.0

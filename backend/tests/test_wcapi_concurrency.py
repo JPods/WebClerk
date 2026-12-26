@@ -2,7 +2,7 @@ import json
 from django.test import TestCase, Client
 from django.contrib.auth import get_user_model
 from apps.core.models import Contact
-from tests.utils import assert_envelope, wcapi_save
+from tests.utils import assert_envelope, wcapi_save, sign_in
 
 User = get_user_model()
 
@@ -18,7 +18,7 @@ class WcapiConcurrencyTests(TestCase):
             username='',
             role='admin',   # a real role: this tests version conflicts, not access
         )
-        self.client.login(email='cc@test.com', password='pass123')
+        sign_in(self.client, 'cc@test.com')
         self.contact = Contact.objects.create(
             email='target@example.com',
             name_first='Target',

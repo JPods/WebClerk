@@ -156,7 +156,7 @@ rewrote the letters and case variants already stored.
 | Margin velocity (`inventory_layers.py`) | `list_price` (cost stays the layers' avg actual) |
 | Training flow | `resolve_price` / `resolve_cost` |
 | Catalog page, lines panel (`CatalogLinesPanel.tsx`) | door `new`/`save`/`delete` on `catalog_line` |
-| Portal catalog page (`portal/js/views/customer/catalog.js`) | shows the one level price the server serves (`price.$user.price_level`); the order is priced on save |
+| Portal catalog (`frontend/src/pages/Portal/CustomerConsole.tsx`, route `/portal`) | shows the one level price the server serves (`price.$user.price_level`); the order is priced on save |
 
 Who sees what (2026-12-25, Q628): the actions below answer as the person asking may see it. A rep
 or an agent gets price and discount, never the company's cost or margin; anyone else gets cost and

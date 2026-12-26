@@ -222,7 +222,12 @@ def new_record_level(name: str) -> int:
     return 0 if model_key(name) in PUBLISHED_MODELS else NEW_RECORD_LEVEL
 
 
-# ── Public: the anonymous visitor ───────────────────────────────────────
+# ── Guest: the visitor who has not signed in ────────────────────────────
+# The guest's role is defined here and nowhere else (Bill, 2026-12-25, Q564: "guest needs a
+# defined role", and Q625: a guest has no login row). It is the anonymous actor
+# (door.Actor.anonymous): it reads the leaves below of a published record, and writes nothing.
+# No login carries it: 'guest' is not in ROLES, so a contact cannot be given it, and the only
+# way to a login is an emailed link (services/invitation.py).
 # A record is public only when its model is listed here AND it passes gate 1 at the
 # anonymous ceiling (level 1). Anything more requires a login. Items only (Bill).
 PUBLIC_READ = {

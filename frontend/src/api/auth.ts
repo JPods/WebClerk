@@ -1,6 +1,5 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
 import apiClient, { authClient, clearResponseCache, clearTokens, persistTokens } from "./axios"; // separated clients
-import { EmailVerifyFormData, RegisterFormData } from "../validations/auth"; // Adjust the import path as necessary
 import { AuthURL, PostLoginURL } from "../routes/network"; // Adjust the import path as necessary
 import { User, setUser, clearUser } from "../store/slices/authSlice";
 import { store } from "../store";
@@ -141,11 +140,6 @@ export const login = async (credentials:any) => {
   }
 };
 
-export const signup = async (userData: RegisterFormData) => {
-  const res = await authClient.post(AuthURL.SIGNUP, userData);
-  return res;
-};
-
 export const logout = async () => {
   try {
     // Server clears the httpOnly refresh cookie on this call
@@ -161,16 +155,6 @@ export const logout = async () => {
 export const userDetails = async () => {
   try {
   const res = await apiClient.get(PostLoginURL.getUser);
-    return res;
-  }
-  catch (error: any) {
-    throw error.response?.data || { message: error.message || 'Request failed' };
-  }
-};
-
-export const verifyEmail = async (userData:EmailVerifyFormData) => {
-  try {
-  const res = await authClient.post(AuthURL.verifyEmail, userData);
     return res;
   }
   catch (error: any) {

@@ -52,15 +52,12 @@ export function getFrontendDataSet(): DataSetInfo {
 export async function fetchBackendSystemInfo(
   apiBaseUrl: string = "",
 ): Promise<SystemInfo | null> {
-  // Try /wcapi/_system_info/ first, fall back to me endpoint for basic info
+  // /wcapi/_system_info/ is public: it is asked without a login, and no cookie is sent with it.
   const primaryUrl = `${apiBaseUrl}/wcapi/_system_info/`;
-  const fallbackUrl = `${apiBaseUrl}/wcapi/me/`;
 
   try {
-    // Try primary system-info endpoint
     const response = await fetch(primaryUrl, {
       method: "GET",
-      credentials: "include",
       headers: { "Content-Type": "application/json" },
     });
 
@@ -75,32 +72,7 @@ export async function fetchBackendSystemInfo(
       }
     }
   } catch {
-    // Primary endpoint not available, continue to fallback
-  }
-
-  // Fallback: try to get basic info from /me/ endpoint
-  try {
-    const response = await fetch(fallbackUrl, {
-      method: "GET",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-    });
-
-    if (response.ok) {
-      const json = await response.json();
-      const data = json.data || json;
-      // Construct minimal SystemInfo from available data
-      if (data.data_set) {
-        return {
-          data_set: data.data_set,
-          database: data.database || { host: "unknown", name: "unknown" },
-          server: data.server || { debug: false, django_version: [], python_version: "unknown" },
-          message: data.message || "OK",
-        };
-      }
-    }
-  } catch {
-    // Fallback also failed silently
+    // The endpoint did not answer
   }
 
   // No system info available - this is expected in some environments

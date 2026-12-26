@@ -11,6 +11,7 @@
  */
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { getModelNames } from '@/api/wcapi';
+import apiClient from "@/api/axios";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -91,8 +92,8 @@ const TokenBuilder: React.FC<TokenBuilderProps> = ({ model: initialModel, onClos
       setActiveModel(m);
       return;
     }
-    fetch(`/wcapi/_report_fields/?model=${encodeURIComponent(m)}`, { credentials: 'include' })
-      .then(r => r.json())
+    apiClient.get(`/wcapi/_report_fields/?model=${encodeURIComponent(m)}`)
+      .then(r => r.data)
       .then(data => {
         if (data && !data.error) {
           registryCache.current[m] = data;

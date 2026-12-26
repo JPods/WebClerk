@@ -32,7 +32,7 @@ def _fresh_counts():
 
 def _post(path, body, hq=True, ip='203.0.113.7'):
     with mock.patch.object(view, 'IS_HQ', hq):
-        return Client().post(path, json.dumps(body), content_type='application/json', HTTP_CF_CONNECTING_IP=ip)
+        return Client().post(path, json.dumps(body), content_type='application/json', HTTP_X_FORWARDED_FOR=ip)
 
 
 #: Not a token registration would issue: SecretGuardMiddleware refuses a JSON body that carries

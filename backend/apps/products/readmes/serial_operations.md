@@ -67,19 +67,20 @@ serial~issue│  reference_existing()
 
 ## API Endpoints
 
-All require authentication. Base path: `/products/`
+All require a sign-in token. A serial is read and changed through the channel, like every record;
+three older routes remain under `/wcapi/products/`. The routes for receive, reference, search,
+warranty, issue and return under `/wcapi/products/` were removed on 2026-12-25: nothing called them.
 
 | Method | Path | What It Does |
 |--------|------|---|
-| GET | `/items/{id}/serials/` | List serials for an item (optional `?status=available`) |
-| POST | `/items/{id}/serials/receive/` | Receive a serial on PO → status=available |
-| POST | `/items/{id}/serials/reference/` | Attach customer-owned serial (service/repair) |
-| GET | `/serials/search/` | Search by `?serial=`, `?customer_id=`, or `?vendor_id=` |
-| GET | `/serials/warranty/` | Expiring (`?days_ahead=30`) or expired (`?expired=true`) |
-| POST | `/serials/{id}/issue/` | Issue to sale → status=issued, warranty starts |
-| POST | `/serials/{id}/return/` | Return from sale → status=returned |
-| GET | `/serials/{id}/history/` | The serial's config.actions, oldest first |
-| POST | `/serials/{id}/status/` | Generic status change with reason |
+| GET | `/wcapi/serial/`, `/wcapi/serial/{id}/` | List, search and read serials (the role's rows and fields) |
+| POST | `/wcapi/serial/{id}/issue/` | Issue to a sale → status=issued, warranty starts (`serial~issue`) |
+| POST | `/wcapi/serial/{id}/return/` | Return from a sale → status=returned (`serial~return`) |
+| POST | `/wcapi/serial/{id}/stock/`, `/assign/`, `/claim/`, `/service/`, `/resolve/` | The other serial commands (`services/serial/`) |
+| POST | `/wcapi/_manage/` action `create_serial_on_receive` | Receive a unit on a purchase → status=available |
+| GET | `/wcapi/products/items/{id}/serials/` | List serials for an item (optional `?status=available`) |
+| GET | `/wcapi/products/serials/{id}/history/` | The serial's config.actions, oldest first |
+| POST | `/wcapi/products/serials/{id}/status/` | Generic status change with reason |
 
 ---
 

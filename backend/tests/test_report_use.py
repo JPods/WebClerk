@@ -166,11 +166,21 @@ def test_a_failed_run_is_logged_with_why_and_not_stacked():
     assert not (report.metadata or {}).get('used')
 
 
-def test_sample_data_is_not_counted():
+def test_there_is_no_sample_mode_and_no_file_is_read():
+    """D2-09: ?sample=true joined the caller's `model` into a file path and served the file through
+    the report. The parameter is gone: the run is an ordinary one, on records, and is counted."""
+    from pathlib import Path
+    from unittest import mock
     client, _ = _client()
-    report = _report(sample_data={'ida': 'S-1', 'lines': []})
-    _run(client, report, None, sample='true')
-    assert _logs() == []
+    report, inv = _report(sample_data={'ida': 'S-SAMPLE-1', 'lines': []}), _invoice()
+    with mock.patch.object(Path, 'read_text', side_effect=AssertionError('a file was read')):
+        response = client.get('/wcapi/report/run/', {'report': report.name, 'model': 'invoice', 'id': inv.pk,
+                                                     'sample': 'true'})
+    assert response.status_code == 200, response.content
+    assert b'S-SAMPLE-1' not in response.content
+    assert len(_logs()) == 1
+    import apps.core.views.report_view as view
+    assert not hasattr(view, 'SAMPLE_DATA_DIR')
 
 
 def test_a_list_report_caps_its_ids_and_carries_no_record():

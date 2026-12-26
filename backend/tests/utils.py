@@ -84,3 +84,24 @@ def received_receipt_line(receipt, **fields):
     line = ReceiptLine.objects.create(receipt=receipt, **fields)
     line.refresh_from_db()
     return line
+
+
+def sign_in(client, user):
+    """Sign the test client in as the API does: the access token the login route issues, sent as
+    a Bearer header on every request. No Django session authenticates an API route (Bill,
+    2026-12-25, Q563), so ``client.force_login`` signs nobody in. Works for django.test.Client
+    and rest_framework's APIClient. ``user`` is a contact or its email address."""
+    from rest_framework_simplejwt.tokens import RefreshToken
+    if isinstance(user, str):                    # an email address
+        from django.contrib.auth import get_user_model
+        user = get_user_model().objects.get(email=user)
+    access = RefreshToken.for_user(user).access_token
+    access['role'] = getattr(user, 'role', 'user')
+    client.defaults['HTTP_AUTHORIZATION'] = f'Bearer {access}'
+    return client
+
+
+def sign_out(client):
+    """The test client is a visitor again."""
+    client.defaults.pop('HTTP_AUTHORIZATION', None)
+    return client

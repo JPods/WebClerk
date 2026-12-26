@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { getUI, setUI } from "@/utils/contactUI";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
+import apiClient from "@/api/axios";
 
 export interface ProjectPrefs {
   action?: {
@@ -104,8 +105,8 @@ export const GanttProjectSelector: React.FC<GanttProjectSelectorProps> = ({
     if (!ganttPrefs?.categories?.length) {
       (async () => {
         try {
-          const res = await fetch('/wcapi/me/');
-          const json = await res.json();
+          const res = await apiClient.get('/wcapi/me/');
+          const json = res.data;
           const me = json.data?.record || json.data || json;
           if (me?.prefs?.gantt) setFetchedPrefs(me.prefs.gantt);
         } catch { /* no prefs */ }

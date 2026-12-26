@@ -28,6 +28,11 @@ def items(db):
         cost={'unit': 7.0},
     )
     unpublished = Item.objects.create(ida='HID-1', name='Hidden widget', sku='HID-1')
+    # The public catalogue ships off (Q645); these tests are of what a visitor reads when it is on.
+    from apps.core.models import Setting
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'webserving': {'public_search': True}}
+    company.save()
     return published, unpublished
 
 

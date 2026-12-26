@@ -3,6 +3,7 @@ import pytest
 from django.test import Client
 from django.contrib.auth import get_user_model
 from apps.core.models import Setting
+from tests.utils import sign_in
 
 User = get_user_model()
 
@@ -19,7 +20,7 @@ def admin_client():
         is_superuser=True,
     )
     c = Client()
-    assert c.login(email="batch-del-admin@example.com", password="pw12345")
+    assert sign_in(c, "batch-del-admin@example.com")
     return c
 
 

@@ -3,7 +3,7 @@ import pytest
 from django.test import Client
 from django.contrib.auth import get_user_model
 from apps.communications.models.domain import Domain
-from tests.utils import assert_envelope
+from tests.utils import assert_envelope, sign_in
 import secrets
 from tests.utils import wcapi_save
 
@@ -24,7 +24,7 @@ def test_wcapi_save_deep_merges_the_leaves_and_refuses_a_key_that_is_no_field():
     user = User.objects.create_user(
         email='deepmerge@example.com', password=TEST_PASSWORD, name_first='Deep', name_last='Merge', username='', role='admin'  # tests merging, not access
     )
-    c = Client(); assert c.login(email='deepmerge@example.com', password=TEST_PASSWORD)
+    c = Client(); assert sign_in(c, 'deepmerge@example.com')
 
     resp1 = wcapi_save(c, data=json.dumps({
         'model_name': 'domain', 'path': 'https://example.com', 'type': 'website',

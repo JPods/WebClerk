@@ -14,6 +14,7 @@ from apps.core.services import verbs
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -119,7 +120,7 @@ def test_new_takes_no_values_and_no_id():
 def test_the_routes(client, django_user_model):
     admin = django_user_model.objects.create_user(email='new-admin@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     made = client.post('/wcapi/item/', {}, content_type='application/json')
     assert made.status_code in (200, 201), made.content
     item_id = made.json()['data']['id']

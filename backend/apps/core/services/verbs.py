@@ -106,7 +106,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'claim': _command('claim'),                 # serial~claim: a warranty claim, an Action (serial_service.py)
     'service': _command('service'),             # serial~service: a service Action on the unit (serial_service.py)
     'resolve': _command('resolve'),             # serial~resolve: the unit's outcome; its claim and service done
-    'invite': _command('invite'),
+    'invite': _command('invite'),               # contact~invite: the link to choose a password (invitation.py)
+    'uninvite': _command('uninvite'),           # contact~uninvite: an unused invitation is withdrawn
     'delink': _command('delink'),               # contact~delink: off its customer or vendor, on a confirm (contact_delink.py)
     'serials': _command('serials'),               # <line>~serials: a serialized line's units (line_serials.py)
     'unsent_emails': _command('unsent_emails'),   # contact~unsent_emails: one's own; writes nothing (unsent_emails.py)

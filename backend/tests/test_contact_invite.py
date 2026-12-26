@@ -24,6 +24,17 @@ def own_cache(settings):
     cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def mail_set_up(db):
+    """contact~invite emails only when the installation has its smtp Connection (Q649)."""
+    from apps.sync.models import Connection
+    from apps.sync.services import connections as conns
+    conn = Connection(type='api', status='active', name='Outbound mail', config={'channel': 'smtp'})
+    conns.set_credentials(conn, {'username': 'mail@example.test', 'password': uuid.uuid4().hex})
+    conn.save()
+    return conn
+
+
 def _person(role, **fields):
     return Contact.objects.create(email=f'{role}-{uuid.uuid4().hex[:8]}@example.com', role=role, **fields)
 
@@ -49,10 +60,10 @@ def test_an_employee_invites_a_customers_person_and_the_link_sets_a_password():
     assert buyer.check_password(chosen)
 
 
-def test_one_of_our_own_people_is_not_invited_this_way():
-    admin, clerk = _person('admin'), _person('sales')
-    refused = _invite(admin, clerk)
-    assert refused.status_code == 409 and 'not_a_portal_role' in str(refused.content)
+def test_a_contact_with_no_role_that_signs_in_is_not_invited():
+    admin, nobody = _person('admin'), _person('user')
+    refused = _invite(admin, nobody)
+    assert refused.status_code == 409 and 'no_login_role' in str(refused.content)
     assert not mail.outbox
 
 

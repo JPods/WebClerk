@@ -7,7 +7,7 @@ import pytest
 from django.test import Client
 from apps.orgs.models import OrgBase, OrgType
 from django.contrib.auth import get_user_model
-from tests.utils import assert_envelope, wcapi_get
+from tests.utils import assert_envelope, wcapi_get, sign_in
 User = get_user_model()
 
 
@@ -16,7 +16,7 @@ def _admin(email):
     User.objects.create_user(email=email, password=password, name_first='Org', name_last='User',
                              username='', role='admin')
     c = Client()
-    assert c.login(email=email, password=password)
+    assert sign_in(c, email)
     return c
 
 

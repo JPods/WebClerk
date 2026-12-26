@@ -924,7 +924,7 @@ _ACTION_DISPATCH = {
     "save_wcui_prefs": lambda p: __import__('apps.core.services.ui_config', fromlist=['save_ui_config']).save_ui_config(p.get('prefs', {}), p.get('_acting_user_id') or p.get('contact_id')),  # legacy alias
     # ── Dedup (any model) ──
     "find_duplicates": lambda p: __import__('apps.core.services.record_dedup', fromlist=['find_duplicates']).find_duplicates(p['model'], p.get('match_fields', ['name_first+name_last']), p.get('limit', 500)),
-    "merge_records": lambda p: __import__('apps.core.services.record_dedup', fromlist=['merge_records']).merge_records(p['model'], p['winner_id'], p['loser_ids'], p.get('merge_strategy', 'fill_empty')),
+    "merge_records": lambda p: __import__('apps.core.services.record_dedup', fromlist=['merge_records']).merge_records(_acting_actor(p), p['model'], p['winner_id'], p['loser_ids'], p.get('merge_strategy', 'fill_empty')),
     "journal_dedup_delete": lambda p: __import__('apps.core.services.record_dedup', fromlist=['journal_delete']).journal_delete(p['model'], p['record_ids']),
     # ── Feature Lifecycle (Alice + Allie + Andi) ──
     "lifecycle_record": lambda p: __import__('apps.core.services.action_lifecycle', fromlist=['lifecycle_record']).lifecycle_record(p),

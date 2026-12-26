@@ -16,6 +16,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.transactions.models import Cash, Invoice
 from apps.transactions.services.cash import cash_commands, cash_door
+from tests.utils import sign_in, sign_out
 
 pytestmark = pytest.mark.django_db
 
@@ -249,7 +250,7 @@ def test_the_routes(client, django_user_model, invoice, gateway,
                     django_capture_on_commit_callbacks):
     admin = django_user_model.objects.create_user(email='pay-admin@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     # `new` makes the Cash; its fields are the next save (the card form's createRecord).
     made = client.post('/wcapi/cash/', {}, content_type='application/json')
     assert made.status_code in (200, 201), made.content
@@ -271,7 +272,7 @@ def test_the_routes(client, django_user_model, invoice, gateway,
                           content_type='application/json')
     assert unknown.status_code == 404
 
-    client.logout()
+    sign_out(client)
     hook = client.post('/wcapi/cash/_receive/spreedly/',
                        data='{"transaction": {"token": "txn-1"}}',
                        content_type='application/json')

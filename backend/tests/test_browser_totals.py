@@ -10,6 +10,7 @@ from apps.core.services.save import save_record
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Order, OrderLine
 from tests.conftest import make_setting
+from tests.utils import sign_in
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +36,7 @@ def _order(buyer=None):
 
 @pytest.mark.django_db
 def test_the_get_carries_what_the_browser_engine_reads(client, admin):
-    client.force_login(admin)
+    sign_in(client, admin)
     buyer = OrgBase.objects.create(company='zz Exempt Co', org_type='customer', is_active=True,
                                    financial={'common': {'settings': {'tax_exempt': True}}})
     services = [{'name': 'UPS Ground', 'carrier_code': 'UPSG', 'rate_method': 'percent-of-goods',

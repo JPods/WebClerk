@@ -11,6 +11,7 @@ import type { CardSpec } from '@/components/cards';
 import { WIDGETS } from '@/components/widgets';
 import ShipToSearch, { type ShipToSource } from './ShipToSearch';
 import PartyContacts, { type PartyRole } from './PartyContacts';
+import ItemImage from '@/components/common/ItemImage';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -208,11 +209,11 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
             {/* An item's picture (layout column type item_image) */}
             {col.type === 'item_image' && data?.ida ? (
               <div className="flex justify-center items-center h-full">
-                <img
-                  src={`/wcapi/_image/item/${encodeURIComponent(data.ida)}/md.jpg`}
+                <ItemImage
+                  ida={data.ida}
+                  size="md"
                   alt={data.ida}
                   style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain', borderRadius: 4 }}
-                  onError={(e: any) => { e.target.onerror = null; e.target.src = '/images/no-image.svg'; }}
                 />
               </div>
             ) : isSingleWidget && Widget ? (

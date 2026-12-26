@@ -1,7 +1,7 @@
 """
 Parade preview — renders a report with sample data as standalone HTML.
 
-GET /wcapi/parade-preview/?report_id=72
+GET /wcapi/_parade_preview/?report_id=72
 
 Bypasses WeasyPrint — renders directly from config.sample_data
 using the config.form layout definition. Lightweight, fast,
@@ -13,11 +13,11 @@ import json
 import logging
 
 from django.http import HttpResponse
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 # One set of value formatters for every page the server draws; each escapes what it is given.
 from apps.core.services.render_report import _date_str, _money, _qty, _safe, _safe_lines
+from apps.core.permissions import IsStaffRole
 
 logger = logging.getLogger(__name__)
 
@@ -428,9 +428,9 @@ body {{ font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 11p
 
 
 class ParadePreviewView(APIView):
-    """Render a report with its sample data as standalone HTML for the parade."""
+    """Render a report with its sample data as standalone HTML for the parade. Company staff only."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffRole]
 
     def get(self, request, *args, **kwargs):
         from apps.core.models import Report
@@ -517,8 +517,8 @@ class ParadePreviewView(APIView):
 
 
 class ParadeManifestView(APIView):
-    """GET /wcapi/parade-manifest/ — returns the parade manifest for the React UI."""
-    permission_classes = [IsAuthenticated]
+    """GET /wcapi/_parade_manifest/ — the parade manifest for the React UI. Company staff only."""
+    permission_classes = [IsStaffRole]
 
     def get(self, request, *args, **kwargs):
         from apps.core.services.report_parade import build_parade_manifest
@@ -529,8 +529,9 @@ class ParadeManifestView(APIView):
 
 
 class ParadeFeedbackView(APIView):
-    """POST /wcapi/parade-feedback/ — save user feedback on a report."""
-    permission_classes = [IsAuthenticated]
+    """POST /wcapi/_parade_feedback/ — a reviewer's Keep / Modify / Don't Need on a report.
+    Company staff only: it writes on the Report (until 2026-12-25 any login could, a customer included)."""
+    permission_classes = [IsStaffRole]
 
     def post(self, request, *args, **kwargs):
         from apps.core.services.report_parade import save_parade_feedback

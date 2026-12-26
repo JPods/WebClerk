@@ -6,7 +6,7 @@ answers a different question than the one asked, and nothing says so.
 import json
 from django.test import TestCase, Client
 from django.contrib.auth import get_user_model
-from tests.utils import wcapi_get
+from tests.utils import wcapi_get, sign_in
 
 User = get_user_model()
 
@@ -17,7 +17,7 @@ class WcapiFilterRejectsUnknownTests(TestCase):
         self.user = User.objects.create_user(
             email='strict@test.com', password='pass123', name_first='S', name_last='Mode', username=''
         )
-        self.client.login(email='strict@test.com', password='pass123')
+        sign_in(self.client, 'strict@test.com')
 
     def test_unknown_query_params_rejected_with_coaching(self):
         """An unknown filter is a 400 that names it and suggests what to use."""

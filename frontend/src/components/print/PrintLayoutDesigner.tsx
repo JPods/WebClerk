@@ -21,6 +21,7 @@ import type { ReportRecord } from '../common/ReportsDialog';
 import { useModelBehaviors } from '@/hooks/useModelBehaviors';
 import { getModelNames } from '@/api/wcapi';
 import './PrintLayoutDesigner.css';
+import apiClient from "@/api/axios";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -281,8 +282,8 @@ const PrintLayoutDesigner: React.FC<PrintLayoutDesignerProps> = ({
       setActiveModel(m);
       return;
     }
-    fetch(`/wcapi/_report_fields/?model=${encodeURIComponent(m)}`, { credentials: 'include' })
-      .then(r => r.json())
+    apiClient.get(`/wcapi/_report_fields/?model=${encodeURIComponent(m)}`)
+      .then(r => r.data)
       .then(data => {
         if (data && !data.error) {
           registryCache.current[m] = data;

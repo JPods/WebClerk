@@ -6,6 +6,7 @@ so a bare `action` string was dropped before the assignment could wrap it (allie
 import pytest
 
 from apps.core.models import Action
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -13,7 +14,7 @@ pytestmark = pytest.mark.django_db
 def test_a_bare_string_lands_in_the_language_and_keeps_the_others(client, django_user_model):
     admin = django_user_model.objects.create_user(email='i18n-admin@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     action = Action.objects.create(action={'en': 'old', 'es': 'viejo'})
     r = client.put(f'/wcapi/action/{action.pk}/', {'action': 'Call Joe', 'version': action.version},
                    content_type='application/json')
@@ -38,7 +39,7 @@ def test_it_lands_in_the_writers_language_from_their_prefs(client, django_user_m
                                                   username='', role='admin')
     admin.prefs = {**(admin.prefs or {}), 'language': 'es'}
     admin.save(update_fields=['prefs'])
-    client.force_login(admin)
+    sign_in(client, admin)
     action = Action.objects.create(action={'en': 'Call Joe'})
     r = client.put(f'/wcapi/action/{action.pk}/', {'action': 'Llamar a Joe', 'version': action.version},
                    content_type='application/json')
@@ -62,7 +63,7 @@ def test_the_field_op_form_and_a_bad_stored_language(client, django_user_model):
                                                   username='', role='admin')
     admin.prefs = {**(admin.prefs or {}), 'language': 'English'}
     admin.save(update_fields=['prefs'])
-    client.force_login(admin)
+    sign_in(client, admin)
     action = Action.objects.create(action={'en': 'old'})
     r = client.put(f'/wcapi/action/{action.pk}/',
                    {'action': {'mode': 'update', 'value': 'Call Joe'}, 'version': action.version},

@@ -1,7 +1,7 @@
 """security_audit — verify security controls are active and correctly configured.
 
 Implements readmes/50-security-policy-webclerk.md §12 open items:
-  - Guest role lockdown: verify auto-created guests see nothing
+  - No-role lockdown: a login whose role is not an access role sees nothing
   - Django protections: confirm CSRF, XSS, clickjacking, HSTS not disabled
   - DEBUG guard: refuse production hostname with DEBUG=True
   - RBAC empty org_ids: verify fail-closed behavior
@@ -9,7 +9,7 @@ Implements readmes/50-security-policy-webclerk.md §12 open items:
 
 Usage:
   python manage.py security_audit                  # full audit
-  python manage.py security_audit --check guest     # just guest role check
+  python manage.py security_audit --check no_role   # just the no-role check
   python manage.py security_audit --check django    # just Django protections
   python manage.py security_audit --check rbac      # just RBAC verification
 
@@ -24,7 +24,7 @@ from apps.core.services.door import Actor
 from django.db.models import Q
 
 
-CHECKS = ('django', 'guest', 'rbac', 'connections', 'debug', 'standing')
+CHECKS = ('django', 'no_role', 'rbac', 'connections', 'debug', 'standing')
 
 
 class Command(BaseCommand):
@@ -64,8 +64,8 @@ class Command(BaseCommand):
             p, f, w = self._check_django_protections()
             passed += p; failed += f; warnings += w
 
-        if check in ('all', 'guest'):
-            p, f, w = self._check_guest_role()
+        if check in ('all', 'no_role'):
+            p, f, w = self._check_no_role()
             passed += p; failed += f; warnings += w
 
         if check in ('all', 'rbac'):
@@ -201,9 +201,10 @@ class Command(BaseCommand):
 
         return passed, failed, warnings
 
-    def _check_guest_role(self):
-        """Verify that guest-role users see no records through RBAC."""
-        self.stdout.write("\n[Guest Role Lockdown]")
+    def _check_no_role(self):
+        """A login whose role is not an access role sees no records. (A guest is a visitor with no
+        login at all, Q625; this is about a login row such as role 'user'.)"""
+        self.stdout.write("\n[No-Role Lockdown]")
         passed = failed = warnings = 0
 
         try:
@@ -214,44 +215,44 @@ class Command(BaseCommand):
 
             # A login whose role is not an access role (e.g. 'user') must see nothing
             from apps.core.services.access import ROLES
-            guest = Contact.objects.exclude(role__in=ROLES).filter(is_superuser=False).first()
-            if not guest:
+            login = Contact.objects.exclude(role__in=ROLES).filter(is_superuser=False).first()
+            if not login:
                 self._warn("No logins without an access role exist — cannot verify")
                 return 0, 0, 1
 
             # Build context and check org_ids
-            ctx = build_user_context(guest)
+            ctx = build_user_context(login)
             org_types = ['customer', 'vendor', 'manufacturer', 'rep']
 
             for org_type in org_types:
                 org_ids = ctx.get('org_ids', {}).get(org_type, [])
                 if org_ids:
                     self._fail(
-                        f"Guest {guest.id} has org_ids.{org_type} = {org_ids} "
+                        f"Login {login.id} (no role) has org_ids.{org_type} = {org_ids} "
                         f"— should be empty"
                     )
                     failed += 1
                 else:
-                    self._pass(f"Guest has no org_ids.{org_type}")
+                    self._pass(f"No-role login has no org_ids.{org_type}")
                     passed += 1
 
             # Verify inject_role_filters returns impossible Q for key models
             test_models = ['order', 'invoice', 'contact']
             for model_name in test_models:
-                q = inject_role_filters(Actor(user=guest), model_name)
+                q = inject_role_filters(Actor(user=login), model_name)
                 if q == Q(pk__isnull=True):
-                    self._pass(f"Guest query for {model_name} → Q(pk__isnull=True) (no results)")
+                    self._pass(f"No-role query for {model_name} → Q(pk__isnull=True) (no results)")
                     passed += 1
                 else:
                     # Check if the Q object would produce any results
                     self._warn(
-                        f"Guest query for {model_name} returned Q object: {q} "
+                        f"No-role query for {model_name} returned Q object: {q} "
                         f"— verify this restricts to zero results"
                     )
                     warnings += 1
 
         except Exception as e:
-            self._fail(f"Could not verify guest role: {e}")
+            self._fail(f"Could not verify the no-role login: {e}")
             failed += 1
 
         return passed, failed, warnings
@@ -265,10 +266,10 @@ class Command(BaseCommand):
             from apps.core.services.role_filter import inject_role_filters
             from apps.core.models import Contact
 
-            # Find a non-superuser, non-guest with a role
+            # Find a non-superuser with a role
             user = Contact.objects.filter(
                 is_superuser=False, is_active=True,
-            ).exclude(role__in=['', 'guest']).first()
+            ).exclude(role='').first()
 
             if not user:
                 self._warn("No non-superuser users to test")

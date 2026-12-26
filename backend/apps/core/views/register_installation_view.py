@@ -59,7 +59,7 @@ def _generate_athena_token(installation_id: str) -> str:
 
 
 class _HQPublic(APIView):
-    """Public, WCHQ only, counted per visitor address (CF-Connecting-IP)."""
+    """Public, WCHQ only, counted per visitor address (common/client_address.py)."""
     permission_classes = [AllowAny]
     authentication_classes = []          # anonymous: no session, so no CSRF coupling
     throttle_classes = [SharedLinkThrottle]

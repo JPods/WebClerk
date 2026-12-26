@@ -73,11 +73,7 @@ def gone():
 
 
 class SharedLinkThrottle(ScopedRateThrottle):
-    """Per visitor address, as the public inquiry counts it: the page and each opening, good or not."""
-
-    def get_ident(self, request):
-        from apps.core.views.inquiry_view import _client_ip
-        return _client_ip(request)
+    """Per visitor address (common/client_address.py): the page and each opening, good or not."""
 
 
 @method_decorator(sensitive_post_parameters('token'), name='dispatch')

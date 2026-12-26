@@ -31,6 +31,7 @@ import {
 import { readEveryPage } from '@/api/everyRecord';
 import type { PjpvFieldMeta } from '@/api/wcapi';
 import { useSchemaFormats, type SchemaFormatMap } from '@/hooks/useSchemaFormats';
+import apiClient from "@/api/axios";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -322,9 +323,9 @@ export function periodFilters(filters: Record<string, unknown>, periodField: str
 /** A registered database view's rows. A refusal (a filter the view cannot apply) is thrown with the
  *  server's reason: an empty list would say there are no such rows. */
 export async function getViewRows(params: Record<string, string>): Promise<any> {
-  const res = await fetch(`/wcapi/_view/?${new URLSearchParams(params)}`, { credentials: 'include' });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json?.message || json?.error?.details || `the view answered ${res.status}`);
+  const res = await apiClient.get(`/wcapi/_view/?${new URLSearchParams(params)}`, { validateStatus: (s) => s !== 401 });
+  const json = res.data;
+  if (res.status < 200 || res.status >= 300) throw new Error(json?.message || json?.error?.details || `the view answered ${res.status}`);
   return json.data;
 }
 

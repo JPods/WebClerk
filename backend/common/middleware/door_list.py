@@ -11,6 +11,7 @@ import logging
 from django.http import HttpResponse
 
 from apps.core.services.doors import is_door
+from common.client_address import client_address
 
 log = logging.getLogger('webclerk.doors')
 
@@ -23,5 +24,5 @@ class DoorListMiddleware:
         if is_door(request.path):
             return self.get_response(request)
         log.info('refused %s %s from %s', request.method, request.path[:200],
-                 request.META.get('HTTP_CF_CONNECTING_IP') or request.META.get('REMOTE_ADDR', ''))
+                 client_address(request))
         return HttpResponse(status=404)

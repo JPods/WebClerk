@@ -158,41 +158,187 @@ def _names_demo_email(obj, data) -> bool:
     return False
 
 
-def _contact_account_denial(user, obj, data, is_update):
-    """Return the name of the first contact field this user may not change, else None.
+#: Written through the door by a superuser only (Bill, 2026-12-25, Q654: "Users need to control
+#: their systems as they see fit and setup superusers as they see fit"). An admin grants neither.
+_CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
+#: What takes over a login. Only a superuser changes these on a superuser's contact. The other
+#: two are judged by their own rule: is_active with the tick-boxes, on what the save stores
+#: (contact_tick_box_denial), and the login address by login_address_denial.
+_CONTACT_LOGIN_FIELDS = ('password', 'role')
 
-    Admins (superuser, or own role admin — not is_staff) are unrestricted. Everyone else:
-      - password: own contact only (never set on create — accounts come from signup)
+
+def login_address_denial(user, contact) -> str:
+    """Why this user may not move this contact's login address; '' when this rule lets them.
+
+    The one rule for every path that moves a login address: the contact's own ``email``, and a
+    save or delete of the Email record the login follows (communications.signals). Whoever moves
+    the address can ask "Forgot password?" for the new one and sign in as that contact, so:
+      - a superuser's contact: a superuser only
+      - an admin's contact: an admin or a superuser (own role, never act-as, never a Connection)
+    Every other contact (a customer's or vendor's person, an ordinary employee): the company's own
+    staff, any employee role that may edit the record (Bill, 2026-12-25, Q659: "staff. If we make
+    it admin, users will assign everyone admin"). A signed-in login from outside the company
+    (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own.
+    A Connection is judged by its own role's access, as before."""
+    from apps.core.services.access import EMPLOYEE_ROLES, own_role
+    role = own_role(user)                 # None for nobody, a visitor or a Connection
+    if getattr(contact, 'is_superuser', False) or (getattr(contact, 'role', '') or '') == 'superuser':
+        if role != 'superuser':
+            return ("This address is a superuser's login. Only a superuser changes, replaces or "
+                    "deletes it; ask one.")
+    elif (getattr(contact, 'role', '') or '').strip().lower() == 'admin':
+        if role not in ('superuser', 'admin'):
+            return ("This address is an admin's login. Only an admin or a superuser changes, "
+                    "replaces or deletes it; ask one.")
+    elif (user is not None and getattr(user, 'is_authenticated', False)
+          and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
+        return ("This address is another person's login. The company's own staff change, replace "
+                "or delete it; ask them.")
+    return ''
+#: The tick-boxes that are authority. Through the door each takes JSON true or false under its own
+#: name, plain or as the form sends a checkbox ({"mode": "update", "value": true}), and nothing
+#: else: no text, no number, no other mode, no dot-path.
+CONTACT_TICK_BOXES = ('is_superuser', 'is_staff', 'is_active')
+
+
+def tick_box_shape_denial(data):
+    """(key, why) for the first tick-box key that does not carry plain true or false, else None.
+
+    The guard once read the payload its own way ("t" as false, an envelope as true) while the
+    field stored something else, and an admin became a superuser (review of fix/w9, change 1).
+    The value is unwrapped by the assignment's own reader, and nothing is guessed: what is not a
+    boolean is refused by name."""
+    from apps.core.services.save_field_assignment import _normalize_envelope
+    for key, sent in (data or {}).items():
+        field = _key_root(key)
+        if field not in CONTACT_TICK_BOXES:
+            continue
+        if key != field:
+            return key, (f'{key}: {field} is a tick-box. Send it under its own name, '
+                         f'"{field}": true or "{field}": false.')
+        envelope = _normalize_envelope(sent)
+        mode, value = envelope.get('mode') or envelope.get('task') or 'update', envelope.get('value')
+        if mode != 'update' or (value is not True and value is not False):
+            return key, (f'{field} is a tick-box: send true or false (JSON booleans; not text, not '
+                         f'a number, not empty, and no mode but update).')
+    return None
+
+
+def last_superuser_denial(contact) -> str:
+    """Why this contact may not be demoted, made inactive or deleted: it is the installation's
+    last active superuser. '' when it is not. The one reader, for the save, the delete and the
+    merge. It reads the stored rows, never the instance in hand, which a save has already changed."""
+    pk = getattr(contact, 'pk', None)
+    active = type(contact).objects.filter(is_superuser=True, is_active=True)
+    if not pk or not active.filter(pk=pk).exists() or active.exclude(pk=pk).exists():
+        return ''
+    return ('This is the last superuser of this installation, so it stays one and stays active. '
+            'Make another superuser first (a superuser ticks is_superuser on another contact, or '
+            'run manage.py add_owner at the server).')
+
+
+def contact_tick_box_denial(user, obj, was, is_update):
+    """(field, why) for the first tick-box this save would change and this user may not, else None.
+
+    It compares what was stored (``was``, the snapshot taken before the payload was assigned)
+    with what the save will store (``obj``, after assignment and the before hooks), so no
+    spelling of a value and no payload shape reaches the column unjudged.
+      - is_superuser, is_staff: a superuser only, and never one's own is_superuser
+      - is_active on a superuser's contact: a superuser only
+      - the last active superuser is not demoted or made inactive (last_superuser_denial)
+    """
+    for field in CONTACT_TICK_BOXES:
+        if type(getattr(obj, field, None)) is not bool:
+            return field, f'{field} is a tick-box: send true or false.'
+    changed = [f for f in CONTACT_TICK_BOXES if getattr(obj, f) != bool(was.get(f))]
+    if not changed:
+        return None
+    signed_in = bool(user and getattr(user, 'is_authenticated', False))
+    is_superuser = signed_in and bool(user.is_superuser)
+    is_self = bool(is_update and signed_in and obj.pk is not None and obj.pk == user.pk)
+    for field in _CONTACT_SUPERUSER_FIELDS:
+        if field not in changed:
+            continue
+        if not is_superuser:
+            return field, f'Only a superuser changes {field} on a contact.'
+        if is_self and field == 'is_superuser':
+            return field, 'Nobody changes their own superuser tick-box. Another superuser does that.'
+    if is_update and 'is_active' in changed and not is_superuser and (
+            was.get('is_superuser') or was.get('role') == 'superuser'):
+        return 'is_active', "Only a superuser changes a superuser's is_active."
+    if is_update and (not obj.is_superuser or not obj.is_active):
+        why = last_superuser_denial(obj)
+        if why:
+            return ('is_superuser' if 'is_superuser' in changed else 'is_active'), why
+    return None
+
+
+def _contact_account_denial(user, obj, data, is_update):
+    """(field, why) for the first contact field this user may not change, else None. ``why`` is
+    '' when the plain sentence says it all.
+
+    The tick-boxes (is_superuser, is_staff, is_active) are not judged here but on what the save
+    stores: contact_tick_box_denial, after the payload is assigned.
+
+    Everyone, admins and superusers included:
+      - role: only a value in access.LOGIN_ROLES (superuser is the is_superuser tick-box, not a
+        role), and never one's own
+      - prefs.demo_email is filled in by the person themselves
+    Anyone but a superuser: nothing that takes over a superuser's login (password, email, role on
+    a superuser's contact).
+    Admins (superuser, or own role admin — not is_staff) are otherwise unrestricted. Everyone else:
+      - password: own contact only (never set on create — accounts come from an invitation)
       - email: may be set on a new contact; changed only on their own contact
       - privilege fields: never
       - org scope fields: never on their own contact (prevents self re-homing into another org)
-    And for everyone, admins included: prefs.demo_email is filled in by the person themselves.
     """
     if not (is_update and obj is not None and obj.pk == getattr(user, 'pk', None)) and _names_demo_email(obj, data or {}):
-        return 'prefs.demo_email'
-    from apps.core.services.access import own_role
-    # Admin is superuser or an own role of admin — not is_staff (Bill, 2026-09-23).
-    if user and getattr(user, 'is_authenticated', False) and (
-            user.is_superuser or own_role(user) == 'admin'):
-        return None
+        return 'prefs.demo_email', ''
+    from apps.core.services.access import LOGIN_ROLES, own_role
     data = data or {}
     roots = {_key_root(k): k for k in data.keys()}
     is_self = bool(is_update and user and getattr(obj, 'pk', None) is not None and obj.pk == getattr(user, 'pk', None))
+    signed_in = bool(user and getattr(user, 'is_authenticated', False))
+    # Admin is superuser or an own role of admin — not is_staff (Bill, 2026-09-23).
+    is_admin = signed_in and (user.is_superuser or own_role(user) in ('admin', 'superuser'))
+    if is_admin and 'role' in roots:
+        key = roots['role']
+        role = str(data[key] or '').strip().lower()
+        if key != 'role' or role != (getattr(obj, 'role', '') or ''):
+            if key != 'role' or role not in LOGIN_ROLES:
+                return key, f'A role is one of: {", ".join(LOGIN_ROLES)}. A superuser is not made from a contact record.'
+            if is_self:
+                return key, 'Nobody changes their own role. Another admin does that.'
+        if isinstance(data[key], str):
+            data[key] = role        # stored as the door reads it: "ADMIN " stored as typed locked the login out
+    if is_update and 'email' in roots and (
+            roots['email'] != 'email' or data['email'] != getattr(obj, 'email', None)):
+        why = login_address_denial(user, obj)
+        if why:
+            return roots['email'], why
+    if is_admin and own_role(user) != 'superuser' and not is_self and (
+            getattr(obj, 'is_superuser', False) or getattr(obj, 'role', '') == 'superuser'):
+        for field in _CONTACT_LOGIN_FIELDS:
+            key = roots.get(field)
+            if key is not None and (key != field or field == 'password' or data[key] != getattr(obj, field, None)):
+                return key, f"Only a superuser changes a superuser's {field}."
+    if is_admin:
+        return None
     for field in _CONTACT_AUTHORITY_FIELDS:
         if field in roots:
-            return roots[field]
+            return roots[field], ''
     if not is_self:
         if 'password' in roots:
-            return roots['password']
+            return roots['password'], ''
         if is_update and 'email' in roots and (data.get('email') or '') != (getattr(obj, 'email', '') or ''):
-            return roots['email']
+            return roots['email'], ''
     # Org scope is authority, not a preference: it decides what the account can see.
     # Checked on every path — own record, someone else's, and on create — because
     # re-homing another contact or pre-provisioning one inside an org is the same
     # escalation by a different route.
     for field in _CONTACT_SCOPE_FIELDS:
         if field in roots and data.get(roots[field]) != getattr(obj, field, None):
-            return roots[field]
+            return roots[field], ''
     return None
 
 # Deprecated: dynamic model discovery replaced by explicit allow-list registry (see model_registry.py)
@@ -202,8 +348,7 @@ def _contact_account_denial(user, obj, data, is_update):
 
 @allow_write
 class SaveWcapiView(APIView):
-    # CSRF enforced by DRF's SessionAuthentication for cookie-based requests.
-    # JWT Bearer requests skip CSRF automatically (not browser-forwardable).
+    # Signed in by the Bearer token only; no cookie authenticates a save, so no CSRF applies.
 
     # NOTE: _perform_save() was removed 2026-02-21 — it was dead code (never
     # called) that duplicated the line-processing + pending-creation logic
@@ -226,16 +371,10 @@ class SaveWcapiView(APIView):
         # Enhanced logging for debugging
         console_logger.debug(f"[SAVE_VIEW] Starting save operation for request ID: {getattr(request, 'request_id', 'unknown')}")
 
-        # Auth: allow session or JWT; env flag WCAPI_JWT_ONLY can enforce JWT-only.
-        require_jwt = getattr(settings, 'WCAPI_JWT_ONLY', False)
-        is_jwt = request.META.get('HTTP_AUTHORIZATION', '').startswith('Bearer ')
+        # Auth: the sign-in token only (settings.REST_FRAMEWORK; Q563, 2026-12-25).
         if not request.user.is_authenticated:
             console_logger.error(f"[SAVE_VIEW] Authentication failed for user: {getattr(request.user, 'id', 'unknown')}")
             return api_response(success=False, status_code=401, message='Authentication required', error={'code':'not_authenticated','details':'Authentication required'})
-        if require_jwt and not is_jwt:
-            console_logger.error(f"[SAVE_VIEW] JWT required but not found")
-            # QQQ Check for expired token?
-            return api_response(success=False, status_code=401, message='JWT Bearer token required', error={'code':'jwt_required','details':'JWT Bearer token required'})
         
         console_logger.info(f"[SAVE_VIEW] Authentication passed for user: {getattr(request.user, 'id', 'unknown')}")
 

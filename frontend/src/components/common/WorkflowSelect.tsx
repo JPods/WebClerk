@@ -6,13 +6,15 @@
  * if needed).
  */
 import React, { useCallback, useState } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
+
+interface Login { is_superuser?: boolean; role?: string | null }
 
 interface ActionDef {
   key: string;
@@ -27,8 +29,8 @@ interface ActionDef {
   saveFirst?: boolean;
   /** The command rewrites this record: reload it afterwards. */
   reload?: boolean;
-  /** Shown only when this holds for the record. */
-  when?: (record: any) => boolean;
+  /** Shown only when this holds for the record and the person signed in. */
+  when?: (record: any, user?: Login | null) => boolean;
   /** A dialog gathers the command's body first. */
   dialog?: 'serial_issue' | 'production_note' | 'invoice_time';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
@@ -61,6 +63,21 @@ const delinkFrom = (role: string): ActionDef => ({
 /** A correction the nightly cleanup proposed and nobody has decided (Bill, 2026-12-25, Q640). */
 const isOpenCorrection = (r: any): boolean => r?.category === 'correction' && r?.status === 'proposed';
 
+/** contact~invite and contact~uninvite (Bill, 2026-12-25, Q649: a person's first login is an
+ *  admin's invitation). Offered to an admin on a contact that has an email; the server decides
+ *  who may, and refuses with the reason (a contact with a password, no role that signs in). */
+export const inviteOffered = (r: any, user?: Login | null): boolean =>
+  !!r?.email && !!user && (!!user.is_superuser || user.role === 'admin');
+const invitation: ActionDef[] = [
+  { key: 'invite', label: 'Invite to sign in', command: 'invite', saveFirst: true, reload: true, when: inviteOffered,
+    confirm: 'Send this contact a one-time link to choose a password? They then sign in with the role on this '
+      + 'record. Any earlier link stops working.',
+    params: () => ({}) },
+  { key: 'uninvite', label: 'Withdraw invitation', command: 'uninvite', reload: true, when: inviteOffered,
+    confirm: 'Withdraw the invitation? The link sent to this contact stops working.',
+    params: () => ({}) },
+];
+
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   // alice_observation~confirm / ~refuse: the only way a proposed correction is decided, one row at a time.
   alice_observation: [
@@ -73,7 +90,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       done: () => 'Refused',
       params: () => ({}) },
   ],
-  contact: ['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom),
+  contact: [...invitation, ...['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom)],
   order: [
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
       confirm: 'Post this order to an invoice?',
@@ -206,8 +223,9 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [openLines, setOpenLines] = useState<{ action: ActionDef; found: OpenLines } | null>(null);
   const [dialogFor, setDialogFor] = useState<ActionDef | null>(null);
   const [completeReport, setCompleteReport] = useState<CompleteReport | null>(null);
+  const user = useSelector((state: any) => state?.auth?.user as Login | null | undefined);
   const actions = (ACTION_CONFIGS[modelName] || [])
-    .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record)));
+    .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record, user)));
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}): Promise<void> => {
     try {
@@ -218,6 +236,9 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       const result = action.command
         ? await callCommand(target.model, target.id, action.command, params)
         : await callManage(action.key, params);
+      // Nothing was emailed and the server handed this admin the one-time link instead (no mail
+      // Connection): shown once, to copy and hand over. It is not kept anywhere.
+      if (typeof result?.link === 'string') window.prompt(String(result.link_note || 'Copy this link:'), result.link);
       // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
       const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
       dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));

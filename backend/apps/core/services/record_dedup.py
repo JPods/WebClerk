@@ -287,9 +287,28 @@ def journal_delete(model_name, record_ids):
     return {"journaled": len(records)}
 
 
-def merge_records(model_name, winner_id, loser_ids, merge_strategy='fill_empty'):
+def merge_records(actor, model_name, winner_id, loser_ids, merge_strategy='fill_empty'):
+    """Merge loser records into the winner, as ``actor``: all of it or none of it.
+
+    The losers are deleted through the delete door, so a merge removes nothing its caller could
+    not delete: a record's own guards answer, a superuser's contact goes by a superuser only, and
+    the last superuser stays (review of fix/w9, change 3). A refusal undoes the whole merge and
+    is the caller's answer (``Refused``)."""
+    from django.db import transaction
+    from apps.core.services.door import Refused
+    try:
+        with transaction.atomic():
+            return _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy)
+    except Refused as refused:
+        # The journal written on the way says the losers were merged; say they were not.
+        _journal_record(model_name, {'id': winner_id}, 'merge_refused',
+                        f'nothing merged or deleted: {refused.message}')
+        raise
+
+
+def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     """
-    Merge loser records into the winner. Soft-delete losers.
+    Merge loser records into the winner and delete the losers.
 
     merge_strategy:
         'fill_empty' — only fill fields on winner that are empty/null
@@ -319,6 +338,8 @@ def merge_records(model_name, winner_id, loser_ids, merge_strategy='fill_empty')
     losers = list(Model.objects.filter(id__in=loser_ids))
     if not losers:
         return {"error": "No loser records found"}
+    if any(loser.pk == winner.pk for loser in losers):
+        return {"error": "The winner cannot also be a loser"}
 
     # Journal: snapshot winner before update and all losers before delete
     _journal_record(model_name, winner, 'merge_winner_before', f'merging {len(losers)} losers into #{winner_id}')
@@ -365,8 +386,14 @@ def merge_records(model_name, winner_id, loser_ids, merge_strategy='fill_empty')
         })
 
         # The loser is gone: there is no soft delete (Bill, 2026-09-22). Its content is in
-        # loser_snapshot above, and the winner's config carries the merge history.
-        loser.delete()
+        # loser_snapshot above, and the winner's config carries the merge history. It goes
+        # through the delete door, as the caller: no merge deletes what a delete would refuse.
+        from apps.core.services.delete import delete_record
+        from apps.core.services.door import Refused
+        if not delete_record(actor, model_name, loser.pk, visible_only=False).deleted:
+            raise Refused(409, 'merge_loser_not_deleted',
+                          f'{model_name} #{loser.pk} could not be deleted, so nothing was merged.',
+                          {'model_name': model_name, 'id': loser.pk})
 
     # Update winner's config with merge history
     config = winner.config if isinstance(winner.config, dict) else {}

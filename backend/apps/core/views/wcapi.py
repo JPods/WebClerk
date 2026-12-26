@@ -205,12 +205,14 @@ class WCAPIGetView(APIView):
     permission_classes = [AllowAny]
 
     def _public(self, request, model_key: str, record_id) -> Response:
-        """An anonymous read: published rows of a public model, projected to public leaves."""
+        """An anonymous read: published rows of a public model, projected to public leaves.
+        Only while the company has the public catalogue switched on (Q645: it ships off)."""
         from apps.core.services import access
+        from apps.core.services.company_profile import public_catalogue_on
         from apps.core.services.field_projection import filter_data_by_fields
 
         fields = access.public_fields(model_key)
-        if not fields:
+        if not fields or not public_catalogue_on():
             return Response({"detail": "Authentication credentials were not provided."},
                             status=status.HTTP_401_UNAUTHORIZED)
         ModelCls, qs = services.visible_queryset(model_key, actor=Actor.from_request(request))
@@ -1590,17 +1592,21 @@ class WCAPIGetView(APIView):
 
 
 class ModelNameListView(APIView):
-    """List available model names."""
+    """The model names the caller's role may view, and no others: a role with no view on a
+    model is not told the model exists (w1 review, check 6)."""
 
     http_method_names = ["get", "options", "head"]
 
     def get(self, request, **kwargs):
         from apps.core.constants.model_registry import MODEL_REGISTRY
-        # Use registry keys — these are the canonical names used in URLs and wcapi
-        model_names = sorted(MODEL_REGISTRY.keys())
-        # Each model's app (apps.<app>.models…) and kind: the parades group and filter by app.
+        from apps.core.services.role_filter import get_allowed_fields
+        actor = Actor.from_request(request)
+        # Registry keys are the canonical names used in URLs and wcapi. Each model's app
+        # (apps.<app>.models…) and kind: the parades group and filter by app.
         models = [{"name": k, "app": m.model.split('.')[1], "kind": m.kind, "label": m.plural}
-                  for k, m in sorted(MODEL_REGISTRY.items())]
+                  for k, m in sorted(MODEL_REGISTRY.items())
+                  if get_allowed_fields(actor, k, mode="view")]
+        model_names = [m["name"] for m in models]
         return Response({
             "status": "success",
             "code": 200,

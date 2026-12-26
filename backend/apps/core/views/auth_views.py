@@ -1,14 +1,10 @@
-import secrets
-
-from django.contrib.auth import authenticate, login, logout, get_user_model
+from django.contrib.auth import authenticate, get_user_model
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.contrib.auth.password_validation import validate_password
 from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import permissions, status, serializers
+from rest_framework import permissions
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.authentication import BaseAuthentication  # NEW
 from rest_framework.throttling import ScopedRateThrottle
@@ -18,7 +14,6 @@ from apps.transactions.services.notify_email import automatic_email_on
 from common.api_responses import api_response
 from apps.core.services.door import Actor, acts
 from apps.core.views.token_cookie import REFRESH_COOKIE_NAME, set_refresh_cookie, clear_refresh_cookie
-from apps.orgs.models import OrgBase, OrgType
 
 User = get_user_model()
 
@@ -28,7 +23,7 @@ User = get_user_model()
 @method_decorator(csrf_exempt, name="dispatch")  # ensure Django CSRF middleware skips this view
 class AuthLoginView(APIView):
     permission_classes = [permissions.AllowAny]
-    authentication_classes: tuple[type[BaseAuthentication], ...] = ()  # disable SessionAuthentication (no CSRF)
+    authentication_classes: tuple[type[BaseAuthentication], ...] = ()
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'
 
@@ -54,12 +49,12 @@ class AuthLoginView(APIView):
                 error={"code": "invalid_credentials", "details": None},
             )
 
-        # Optional: create a session for browser clients; ignore errors in API contexts
-        try:
-            login(request, user)
-        except Exception:
-            pass
-
+        # No Django session is opened: the sign-in tokens alone keep a person signed in, so the
+        # 24-hour limit and "logout cancels every device" hold (Bill, 2026-12-25, Q563; S1-001).
+        # last_login is written here, as Django's login() did: a reset or invitation link is made
+        # from it, so a link asked for earlier dies once the person signs in.
+        from django.contrib.auth.models import update_last_login
+        update_last_login(None, user)
         # Issue JWT tokens with role + Athena validation key
         import secrets
         refresh = RefreshToken.for_user(user)
@@ -141,11 +136,6 @@ class AuthLogoutView(APIView):
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
 
     def post(self, request):
-        try:
-            logout(request)
-        except Exception:
-            # Ignore backend/session logout errors to keep response deterministic
-            pass
         # Revoke: the refresh token presented (cookie, or body for mobile) names the user, and
         # every outstanding refresh token of theirs is blacklisted, so one stolen earlier cannot
         # keep minting access (security audit M11, 2026-11-29). Signing out signs out every
@@ -251,103 +241,67 @@ def _keep_demo_email(actor, address: str) -> None:
         contact.save(update_fields=["prefs", "dt_modified", "version"])
 
 
-@method_decorator(csrf_exempt, name="dispatch")
-class AuthRegisterView(APIView):
+class AuthSignUpView(APIView):
+    """A stranger asks for an account (invitation.sign_up).
+
+    POST {email, name_first, name_last, company, title}. No password is taken and nobody is signed
+    in: the address is emailed the link that opens /accept, and the login exists once a password
+    is chosen there (Bill, 2026-12-25, Q564 and Q625). The answer is the same whether or not the
+    address is already a contact's, and it takes the same time: the request reads no contact, and
+    the lookup, the records and the mail happen after the answer (common/after_answer.py). So the
+    route tells a stranger nothing. An installation that cannot send email says so and makes nothing.
+    """
+    ANSWER = ('If that address can have an account, a link is on its way to it. '
+              'Open the link to choose a password, then sign in.')
     permission_classes = [permissions.AllowAny]
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
 
     def post(self, request):
+        from django.core.validators import validate_email
+        from apps.core.services import invitation
+        from common.after_answer import after_answer
+        from common.client_address import client_address
+        # 1. What was sent is checked by itself, before any record is read, so a refusal here is the
+        #    same for every address.
         body = request.data if isinstance(request.data, dict) else {}
-        email = (body.get("email") or "").strip().lower()
-        password = (body.get("password") or "").strip()
-        name_first = (body.get("name_first") or "").strip()
-        name_last = (body.get("name_last") or "").strip()
-        company = (body.get("company") or "").strip()
-        title = (body.get("title") or "").strip()
-
-        # Validate required fields
-        if not email or not password:
-            return api_response(data=None, message="email and password are required", status_code=400)
-
-        # Check if email already exists
-        if User.objects.filter(email__iexact=email).exists():
-            return api_response(data=None, message="email already registered", status_code=409)
-
-        # Validate password strength
+        limits = {"email": invitation.EMAIL_MAX, **invitation.sign_up_text_limits()}
+        text = {}
+        for name, most in limits.items():
+            value = body.get(name)
+            if value is None:
+                value = ""
+            if not isinstance(value, str):
+                return api_response(data=None, message=f"{name} must be text.", status_code=400,
+                                    error={"code": "not_text", "details": {"field": name}})
+            value = value.strip()
+            if len(value) > most:
+                return api_response(data=None, message=f"{name} is too long: {most} characters at most.",
+                                    status_code=400, error={"code": "too_long", "details": {"field": name, "max": most}})
+            text[name] = value
+        email = text.pop("email").lower()
         try:
-            validate_password(password)
-        except ValidationError as e:
-            return api_response(
-                data=None, message="invalid password", status_code=400,
-                error={"code": "validation_error", "details": list(e.messages)},
-            )
-
-        # Anyone may sign up, as on any e-commerce site: a customer of their own, with a
-        # Customer org made for them — never one matched by name. Any more authority is an
-        # admin's to grant by changing contact.role (Bill, 2026-10-30).
+            validate_email(email)
+        except ValidationError:
+            return api_response(data=None, message="Enter the email address the link should go to.",
+                                status_code=400, error={"code": "not_an_address", "details": None})
+        # 2. Whether this installation can send a link at all: the same for every address.
         try:
-            with transaction.atomic():
-                user = User.objects.create_user(
-                    email=email,
-                    password=password,
-                    name_first=name_first or "User",
-                    name_last=name_last or "Account",
-                    company=company,
-                    title=title,
-                    role='customer',
-                )
-                org = OrgBase.objects.create(
-                    company=company or f"{user.name_first} {user.name_last}",
-                    org_type=OrgType.CUSTOMER, email=email)
-                user.customer_id = org.pk
-                user.save(update_fields=["customer_id"])
-        except Exception as e:
+            invitation.require_mail()
+        except invitation.MailNotSetUp as e:
+            return api_response(data=None, message=str(e), status_code=503,
+                                error={"code": e.why, "details": None})
+        # 3. The day's limits, counted from the visitor's address and the address typed.
+        if not invitation.visitor_may_sign_up(client_address(request)):
             return api_response(
-                data=None, message="failed to create user", status_code=400,
-                error={"code": "create_failed", "details": str(e)},
-            )
-
-        roles = ['customer']
-        is_portal = True
-
-        # Auto-login user and issue JWT tokens
-        try:
-            user = authenticate(request, username=email, password=password)
-            if user and getattr(user, "is_active", True):
-                refresh = RefreshToken.for_user(user)
-                access = refresh.access_token
-                access["role"] = getattr(user, "role", "user")
-                refresh["role"] = getattr(user, "role", "user")
-                athena_key = secrets.token_hex(16)
-                access["athena_key"] = athena_key
-                refresh["athena_key"] = athena_key
-                data = {
-                    "user": {
-                        "id": user.pk,
-                        "email": getattr(user, "email", None),
-                        "name_first": getattr(user, "name_first", None),
-                        "name_last": getattr(user, "name_last", None),
-                        "company": getattr(user, "company", None),
-                        "title": getattr(user, "title", None),
-                        "role": getattr(user, "role", None),
-                        "roles": roles,
-                        "is_portal": is_portal,
-                    },
-                    "access": str(access),
-                }
-                resp = api_response(data=data, message="registration successful", status_code=201)
-                set_refresh_cookie(resp, str(refresh))
-                return resp
-        except Exception as e:
-            return api_response(
-                data=None, message="authentication failed after registration", status_code=500,
-                error={"code": "post_register_auth_failed", "details": str(e)},
-            )
-
-        return api_response(
-            data=None, message="registration completed but login failed", status_code=500,
-            error={"code": "post_register_login_failed", "details": None},
-        )
+                data=None, status_code=429, error={"code": "signup_limit", "details": None},
+                message=f"{invitation.SIGN_UP_PER_VISITOR_PER_DAY} sign-ups a day are taken from one place. Try again tomorrow.")
+        # 4. Everything that depends on whose address it is happens after the answer, so neither the
+        #    answer nor the time it takes tells a stranger whether the address is known.
+        if invitation.address_may_be_asked(email):
+            after_answer(lambda: invitation.sign_up(email, **text))
+        return api_response(data=None, message=self.ANSWER, status_code=202)
 
 
 class AuthAcceptView(APIView):

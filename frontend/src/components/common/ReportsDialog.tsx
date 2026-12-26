@@ -15,6 +15,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
+import apiClient from '@/api/axios';
 import { getRecords, getRecord, saveRecord, createRecord, getFormLibrary, checkoutForm, submitFormToLibrary, restoreFormFromLibrary } from '@/api/wcapi';
 import type { FormLibraryEntry } from '@/api/wcapi';
 import type { PrintedList } from '@/pages/admin/printedList';
@@ -343,7 +344,18 @@ const ReportsDialog: React.FC<Props> = ({
     if (selectedId) {
       url += `&id=${selectedId}`;
     }
-    window.open(url, '_blank');
+    // Fetched by the application with the sign-in token, then shown: a new tab's own request
+    // carries no token, and no browser session signs anyone in (Bill, 2026-12-25, Q563).
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const res = await apiClient.get(url, { responseType: 'blob' });
+      const blobUrl = URL.createObjectURL(res.data as Blob);
+      if (tab) tab.location.href = blobUrl; else window.open(blobUrl, '_blank');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (e: any) {
+      tab?.close();
+      say(`${report.name} did not open: ${e?.response?.data?.message || e?.message || e}`, 'error');
+    }
     onClose();
   }, [onExecuteReport, model, selectedId, readList, companyInfo, dispatch, onClose]);
 

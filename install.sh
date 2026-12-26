@@ -86,6 +86,10 @@ LOCAL_DATABASE_NAME=commerce_expert
 LOCAL_DATABASE_USER=$(whoami)
 LOCAL_DATABASE_PASS=
 
+# The visitor's address: runserver is reached directly here, no proxy of ours in front, so
+# X-Forwarded-For is not believed. Behind the shipped nginx file this is 1 (.env.template).
+TRUSTED_PROXY_HOPS=0
+
 # Optional services
 SENTRY_DSN=
 ENVEOF
@@ -198,6 +202,14 @@ echo "Checking the installation..."
 cd "$BACKEND_DIR"
 venv/bin/python manage.py check
 
+echo "Make the owner of this installation (a superuser)."
+if [ -t 0 ]; then
+  venv/bin/python manage.py add_owner
+else
+  echo "  No terminal here. Run this yourself when the install ends:"
+  echo "    cd backend && venv/bin/python manage.py add_owner"
+fi
+
 # ── Done ──────────────────────────────────────────────────────────
 
 echo ""
@@ -205,8 +217,6 @@ echo "========================================"
 echo "  WebClerk installed successfully"
 echo "========================================"
 echo ""
-echo "  Make the first administrator (prints a link that sets the password, once):"
-echo "    cd backend && venv/bin/python manage.py add_administrator --email you@example.com --first Your --last Name"
 echo ""
 if [ "$KIND" = live ]; then
   echo "  This is a live installation: it answers over https only. Put it behind a web server with a"

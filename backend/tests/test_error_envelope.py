@@ -1,6 +1,7 @@
 import pytest
 from django.urls import reverse
 from rest_framework import status
+from tests.utils import sign_in
 
 pytestmark = [pytest.mark.django_db, pytest.mark.skip(
     reason="Error envelope middleware not registered in DRF EXCEPTION_HANDLER; "
@@ -19,7 +20,7 @@ def test_not_found_enveloped(client):
 def test_validation_error_enveloped(client, django_user_model):
     # Force auth for an endpoint expecting payload to produce validation error
     user = django_user_model.objects.create_user(email='vtest@example.com', password='pw', name_first='V', name_last='Test')
-    client.force_login(user)
+    sign_in(client, user)
     # Use domain create without required field 'path' to trigger validation error
     create_url = '/domain/'
     r = client.post(create_url, {'type': 'website'})

@@ -228,5 +228,5 @@ class Command(BaseCommand):
             f"\nContact reports: {created} created, {existing} already existed. "
             f"Total: {len(TEMPLATES)}."
             f"\n\nView in: Reports dialog (Cmd+P) on any contact record"
-            f"\nFields:  GET /wcapi/template-fields/?model=contact"
+            f"\nFields:  GET /wcapi/_report_fields/?model=contact"
         ))

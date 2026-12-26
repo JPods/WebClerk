@@ -7,7 +7,7 @@ from apps.orgs.models import OrgBase
 from apps.transactions.models import Order, OrderLine
 from apps.transactions.services.convert.convert import convert_order_to_invoice
 from apps.transactions.services.parent_summary import parent_summary
-from tests.utils import save_document
+from tests.utils import save_document, sign_in
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +20,7 @@ def _no_pending_dispatch(monkeypatch):
 def admin_client(client, django_user_model):
     admin = django_user_model.objects.create_user(email='parent-summary@test.com', password='x',
                                                   username='', role='admin')
-    client.force_login(admin)
+    sign_in(client, admin)
     return client
 
 
