@@ -311,3 +311,19 @@ def test_no_outside_login_gives_an_address_to_a_customers_person_or_a_staff_flag
     for who in (agent, rep):
         assert login_address_denial(who, standing) and login_address_denial(who, flagged)
     assert login_address_denial(_person('sales'), standing) == ''            # staff still do (Q659)
+
+
+def test_whoever_promotes_a_contact_is_shown_its_other_addresses(shipped_roles):
+    """Review of changes A to D, finding 2: an address sales added to a warehouse contact becomes
+    an admin's login after a promotion and a deletion; the promotion now names it."""
+    clerk = _person('warehouse', security_level=1)
+    _rid, added = _add_address(_person('sales'), clerk)
+    assert added.status_code == 200, added.content
+    planted = Email.objects.filter(contact_id=clerk.pk).exclude(pk=Contact.objects.get(pk=clerk.pk).email_id).get().email
+    promoted = _as(_person('admin')).put(f'/wcapi/contact/{clerk.pk}/', {'role': 'admin'}, format='json')
+    assert promoted.status_code == 200, promoted.content
+    assert planted in str(promoted.content) and 'becomes the login' in str(promoted.content)
+    # nothing to show, nothing said
+    plain = _person('sales', security_level=1)
+    assert 'becomes the login' not in str(_as(_person('admin')).put(f'/wcapi/contact/{plain.pk}/', {'role': 'admin'},
+                                                                   format='json').content)
