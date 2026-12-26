@@ -1,5 +1,5 @@
-"""A bundle is packed from a named list of models. The demo list is what WebClerk ships and holds no
-projects or actions; the operations list adds what a company that builds and maintains things
+"""A bundle is packed from a named list of models. The demo list is what WebClerk ships, with the
+journal its balances are made from, and holds no projects or actions; the operations list adds what a company that builds and maintains things
 keeps. The loader reads the list from the bundle, and removal covers both."""
 import json
 
@@ -13,14 +13,13 @@ from apps.core.services.demo_bundle import (BUNDLE_MODEL_LISTS, DEMO_BUNDLE_MODE
                                             demo_tables_children_first, tag_column)
 from apps.transactions.models import Project, WorkOrder
 
-ADDED = {'products.InventoryLayer', 'products.InventoryMovement', 'products.Serial', 'core.Pending', 'transactions.Receipt', 'transactions.ReceiptLine',
-         'transactions.Project', 'core.Action', 'transactions.WorkOrder', 'transactions.WorkOrderLine',
-         'accounts.Ledger'}
+ADDED = {'products.Serial', 'transactions.Receipt', 'transactions.ReceiptLine', 'transactions.Project', 'core.Action'}
+JOURNAL = {'products.InventoryLayer', 'products.InventoryMovement', 'transactions.WorkOrder', 'core.Pending'}
 
 
 def test_the_operations_list_is_the_demo_list_and_the_added_models():
     assert set(OPERATIONS_BUNDLE_MODELS) - set(DEMO_BUNDLE_MODELS) == ADDED
-    assert not ADDED & set(DEMO_BUNDLE_MODELS)
+    assert not ADDED & set(DEMO_BUNDLE_MODELS) and JOURNAL <= set(DEMO_BUNDLE_MODELS)
     assert [m for m in OPERATIONS_BUNDLE_MODELS if m not in ADDED] == DEMO_BUNDLE_MODELS
     assert len(set(OPERATIONS_BUNDLE_MODELS)) == len(OPERATIONS_BUNDLE_MODELS)
 

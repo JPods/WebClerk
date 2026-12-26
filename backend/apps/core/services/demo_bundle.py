@@ -8,14 +8,17 @@ Keeping original PKs means every FK column, refs.links id, and line `item.item_i
 stays valid without remapping. Use the uuid-remap loader path for non-empty databases.
 
 Two lists (BUNDLE_MODEL_LISTS, `pack_demo_bundle --all --models <name>`):
-  demo         the sample company WebClerk ships
+  demo         the sample company WebClerk ships, with its stock layers and their movements, the count
+               work order that opened its stock, and the journal of what was applied (Pending)
   operations   the same, and what a company that builds and maintains things keeps: projects,
-               actions, work orders, receipts, stock layers and their movements, serial units,
-               ledger, and the journal of what was applied (Pending)
+               actions, receipts, serial units
+
+The ledger is an echo of its documents, so no bundle carries it: the loader makes it again from the
+invoices, receipts and cash it loaded.
 
 Balances are recomputed from what was applied: a paid invoice loaded without its cash application
 reads open at its first recalculation, and a shipped one without its movements posts no cost of
-goods. So the operations list carries the settled Pendings of stock and cash, and the shortages.
+goods. So both lists carry the settled Pendings of stock and cash, and the shortages.
 A Pending still waiting to be applied is work, not history: packing stops, and a file that holds
 one is refused (belongs_in_a_bundle).
 
@@ -45,6 +48,8 @@ DEMO_BUNDLE_MODELS = [
     "products.Item",
     "products.Catalog",
     "products.BillOfMaterial",
+    "products.InventoryLayer",
+    "products.InventoryMovement",
     "transactions.Quote",
     "transactions.QuoteLine",
     "transactions.Order",
@@ -53,24 +58,24 @@ DEMO_BUNDLE_MODELS = [
     "transactions.InvoiceLine",
     "transactions.Purchase",
     "transactions.PurchaseLine",
+    "transactions.WorkOrder",
+    "transactions.WorkOrderLine",
     "transactions.Cash",
     "accounts.GlJournal",
     "communications.Touch",
     "docs.Tag",
     "core.Report",
     "sync.Connection",           # carrier connection templates only, never credentials
+    "core.Pending",              # last: it names its item, cash and document by number
 ]
 
 # Added to the demo list, each group after the model named: parents before children.
 _OPERATIONS_AFTER = {
-    "products.BillOfMaterial": ["products.InventoryLayer", "products.InventoryMovement", "products.Serial"],
+    "products.InventoryMovement": ["products.Serial"],
     "transactions.PurchaseLine": [
         "transactions.Receipt", "transactions.ReceiptLine",
         "transactions.Project", "core.Action",
-        "transactions.WorkOrder", "transactions.WorkOrderLine",
     ],
-    "transactions.Cash": ["accounts.Ledger"],
-    "sync.Connection": ["core.Pending"],         # last: it names its item, cash and document by number
 }
 OPERATIONS_BUNDLE_MODELS = [
     label for demo in DEMO_BUNDLE_MODELS for label in (demo, *_OPERATIONS_AFTER.get(demo, ()))]

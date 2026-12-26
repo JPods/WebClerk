@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 from django.apps import apps
 from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS
 
 BUNDLE = Path(__file__).resolve().parents[1] / 'demo-bundle.json'
 NUMBERS = {'BigIntegerField', 'IntegerField', 'PositiveIntegerField', 'SmallIntegerField', 'BigAutoField',
@@ -38,9 +41,13 @@ def test_every_value_in_the_bundle_fits_a_column_of_its_model():
 def test_the_demo_records_load_into_an_installed_database():
     """As install.sh leaves a new database (migrated, definitions in), then the sample company."""
     bundle = json.loads(BUNDLE.read_text())
+    _installed()
     call_command('load_demo_data', input=str(BUNDLE), data_only=True)
     for label, rows in bundle['data'].items():
         Model = apps.get_model(label)
+        if label in INFRASTRUCTURE_MODELS:                       # an installation's own N30 stands for the demo's
+            assert {row['ida'] for row in rows} <= set(Model.objects.values_list('ida', flat=True)), label
+            continue
         ids = [row['id'] for row in rows]
         assert Model.objects.filter(pk__in=ids).count() == len(ids), label
     Contact = apps.get_model('core.Contact')
@@ -53,3 +60,91 @@ def test_the_demo_records_load_into_an_installed_database():
     before = {label: apps.get_model(label).objects.count() for label in bundle['data']}
     call_command('load_demo_data', input=str(BUNDLE), data_only=True)
     assert before == {label: apps.get_model(label).objects.count() for label in bundle['data']}
+
+
+def _installed():
+    """As install.sh leaves a new database: its settings, reports, terms, chart and carrier templates."""
+    call_command('seed_freshstart')
+    call_command('unpack_init_bundle')
+
+
+@pytest.mark.django_db
+def test_the_demo_loads_beside_the_terms_chart_and_carriers_install_sh_gives():
+    """Its terms, accounts and carriers came with numbers and uuids of their own, so the load was
+    refused ("ids [12] are used by other records"), or a second N30 and a second 1000-cash were made."""
+    from apps.accounts.models import GlAccount, Term
+    from apps.sync.models import Connection
+    _installed()
+    before = {M: list(M.objects.order_by('pk').values_list('pk', 'uuid', 'ida')) for M in (Term, GlAccount, Connection)}
+    assert before[Term] and before[GlAccount] and before[Connection]
+    call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    assert before == {M: list(M.objects.order_by('pk').values_list('pk', 'uuid', 'ida')) for M in before}
+
+
+@pytest.mark.django_db
+def test_what_an_installation_lacks_is_loaded_under_a_free_number_and_pointers_follow():
+    from apps.core.management.commands.load_demo_data import Command
+    from apps.accounts.models import Term
+    Term.objects.all().delete()
+    mine = Term.objects.create(ida='N30', name='N30')
+    other = Term.objects.create(ida='OURS', name='Ours')
+    rows, ids = Command._what_this_installation_lacks(Term, [
+        {'id': 900001, 'uuid': 'a', 'ida': 'n30'}, {'id': other.pk, 'uuid': 'b', 'ida': 'N45'}])
+    assert ids[900001] == mine.pk
+    assert [r['ida'] for r in rows] == ['N45'] and rows[0]['id'] == ids[other.pk] == 900002
+
+
+@pytest.mark.django_db
+def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_and_a_second_load():
+    """What was shipped, paid and posted agrees, and still does when each figure is made again."""
+    from apps.accounts.models import GlJournal, Ledger
+    from apps.accounts.services.terms_ledger import apply_terms_for_invoice
+    from apps.core.services.balance_checker import check_balances
+    from apps.transactions.models import Cash, Invoice
+    from apps.transactions.services.cash.cash_pending import refresh_cash_available
+    from apps.transactions.services.pricing.totals_compute import recalculate_totals
+
+    def figures():
+        found = check_balances()
+        assert found['balanced'], (found['counts'], [f['message'] for f in found['findings'][:10]])
+        return (sorted((i.pk, *(float(i.totals.get(k) or 0) for k in ('total', 'received', 'adjusted', 'balance')))
+                       for i in Invoice.objects.all()),
+                sorted((c.pk, float(c.available)) for c in Cash.objects.all()),
+                sorted(Ledger.objects.values_list('model_name', 'parent_id', 'dt_due', 'value_original', 'value_available')))
+
+    _installed()
+    call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    loaded = figures()
+    assert len(loaded[0]) == 29 and len(loaded[2]) > 40
+    assert abs(sum((r.debit or 0) - (r.credit or 0) for r in GlJournal.objects.all())) < 0.005
+    for pk in Invoice.objects.values_list('pk', flat=True):
+        recalculate_totals(pk, 'invoice')
+    for cash in Cash.objects.all():
+        refresh_cash_available(cash)
+    assert figures() == loaded
+    for invoice in Invoice.objects.all():
+        apply_terms_for_invoice(invoice, replace=True)
+    assert figures() == loaded
+    call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    assert figures() == loaded
+
+
+@pytest.mark.django_db
+def test_the_demo_goes_again_whole():
+    from apps.core.models.pending import Pending
+    from apps.products.models import InventoryLayer, Item
+    from apps.transactions.models import Invoice, WorkOrder
+    _installed()
+    mine = Item.objects.create(ida='MINE', name='Mine')
+    call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    call_command('remove_demo_data', source='demo-baseline')
+    assert not any(M.objects.exists() for M in (Invoice, InventoryLayer, WorkOrder, Pending))
+    assert Item.objects.filter(pk=mine.pk).exists() and not Item.objects.filter(ida='AF-4884').exists()
+
+
+@pytest.mark.django_db
+def test_a_database_with_no_posting_roles_is_told_to_be_filled_first():
+    from apps.transactions.models import Invoice
+    with pytest.raises(CommandError, match='Nothing loaded: this database has no posting roles yet.*unpack_init_bundle'):
+        call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    assert not Invoice.objects.exists()

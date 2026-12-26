@@ -119,6 +119,8 @@ class Command(BaseCommand):
         labels = (bundle.get('models') or list(data)) if preserved else list(data)
         if not options.get('settings_only'):
             self._refuse_what_no_bundle_carries(data, labels, preserved)      # before the settings are written too
+            if preserved:
+                self._refuse_a_half_loaded_bundle(data, labels)
 
         demo_source = bundle.get('demo_source_tag', 'demo-baseline')
         self.stdout.write(f"\nBundle: {bundle.get('source', '?')}")
@@ -208,6 +210,84 @@ class Command(BaseCommand):
             more = f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else ''
             raise CommandError('Nothing loaded. ' + '; '.join(wrong[:20]) + more)
 
+    @staticmethod
+    def _what_this_installation_lacks(Model, rows):
+        """(the rows to load, {the file's id: this database's id}) of an infrastructure model.
+
+        install.sh gives a new database its terms, chart, reports and carrier templates, and the
+        documents name them by ida, so a row whose ida is here already is this installation's own to
+        keep. A row it lacks is loaded, under another number where its own is taken."""
+        here = {str(u): pk for pk, u in Model.objects.values_list('pk', 'uuid')}
+        named = {ida.lower(): pk for pk, ida in Model.objects.exclude(ida__isnull=True).exclude(ida='')
+                 .order_by('-pk').values_list('pk', 'ida')}
+        taken = set(here.values())
+        free = max([*taken, *(row['id'] for row in rows)], default=0) + 1
+        lacking, ids = [], {}
+        for row in rows:
+            known = here.get(str(row.get('uuid'))) or named.get(str(row.get('ida') or '').lower())
+            if known is None:
+                known = row['id']
+                if known in taken:
+                    known, free = free, free + 1
+                lacking.append({**row, 'id': known})
+            ids[row['id']] = known
+        return lacking, ids
+
+    @staticmethod
+    def _refuse_a_half_loaded_bundle(data, labels):
+        """All of the bundle's records are here (nothing to do) or none are. Some means a person has
+        deleted or added to them since; filling the gaps would undo that, and the ledger with it.
+        Infrastructure (terms, accounts, reports) is not counted: an installation has its own."""
+        from django.apps import apps
+        from django.core.management.base import CommandError
+        from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS
+        here, missing = 0, []
+        for label in labels:
+            if label in INFRASTRUCTURE_MODELS or not data.get(label):
+                continue
+            uuids = {str(row.get('uuid')): row.get('id') for row in data[label]}
+            found = {str(u) for u in apps.get_model(label).objects.filter(uuid__in=[u for u in uuids if u != 'None'])
+                     .values_list('uuid', flat=True)}
+            here += len(found)
+            missing += [f'{label} {pk}' for key, pk in uuids.items() if key not in found]
+        if here and missing:
+            more = f' and {len(missing) - 10} more' if len(missing) > 10 else ''
+            raise CommandError(
+                f"Nothing loaded. {here} of this bundle's records are here and {len(missing)} are not: "
+                f"{', '.join(missing[:10])}{more}. Remove the dataset (remove_demo_data --source <its tag>), "
+                f"then load it whole.")
+
+    @staticmethod
+    def _echo_ledgers(loaded):
+        """The ledger rows and balances of the documents just loaded, made from them by the functions
+        a save uses, document by document: another record of the same org is not touched."""
+        from django.core.management.base import CommandError
+        from apps.accounts.services.chart import UndefinedAccountError
+        from apps.accounts.services.ledger_balance import update_org_balances, write_cash_ledger
+        from apps.accounts.services.terms_ledger import apply_terms_for_invoice, apply_terms_for_payable
+        from apps.orgs.models import OrgBase
+        from apps.transactions.models import Cash, Invoice, Receipt
+
+        orgs, refused = set(), []
+        for Model, echo in ((Invoice, lambda d: apply_terms_for_invoice(d, replace=True)),
+                            (Receipt, apply_terms_for_payable), (Cash, write_cash_ledger)):
+            for document in Model.objects.filter(pk__in=loaded.get(Model, [])).order_by('pk'):
+                try:
+                    echo(document)
+                except ValueError as e:                      # terms that name no Term
+                    refused.append(f'{Model.__name__} {document.pk}: {e}')
+                except UndefinedAccountError as e:           # the same for every document: say it once
+                    raise CommandError(f'Nothing loaded: this database has no posting roles yet. Fill it first '
+                                       f'(unpack_init_bundle), then load. {e}') from e
+                orgs |= {getattr(document, 'customer_id', None), getattr(document, 'vendor_id', None)}
+                if Model is Cash and document.invoice_id and not document.customer_id:
+                    orgs.add(document.invoice.customer_id)
+        if refused:
+            more = f' (and {len(refused) - 20} more)' if len(refused) > 20 else ''
+            raise CommandError('Nothing loaded: no ledger can be made. ' + '; '.join(refused[:20]) + more)
+        for org in OrgBase.objects.filter(pk__in=orgs - {None}).order_by('pk'):
+            update_org_balances(org)
+
     def _load_preserved(self, data, labels, demo_source, dry_run=False):
         """Load rows with their original primary keys so every FK and JSON id stays valid.
 
@@ -221,6 +301,8 @@ class Command(BaseCommand):
         from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS, tag_column
 
         loaded_models = []
+        ours = {}                            # infrastructure Model → {the file's id: this database's id}
+        loaded = {}                          # Model → the ids this load wrote
         total = 0
         with transaction.atomic():
             for label in labels:
@@ -229,6 +311,9 @@ class Command(BaseCommand):
                     continue
                 Model = apps.get_model(label)
                 columns = {f.attname for f in Model._meta.concrete_fields}
+                sent = len(rows)
+                if label in INFRASTRUCTURE_MODELS:
+                    rows, ours[Model] = self._what_this_installation_lacks(Model, rows)
                 ids = [r['id'] for r in rows]
                 uuids = [r['uuid'] for r in rows if r.get('uuid')]
                 existing_uuids = {str(u) for u in Model.objects.filter(uuid__in=uuids).values_list('uuid', flat=True)}
@@ -243,6 +328,9 @@ class Command(BaseCommand):
                     if str(row.get('uuid')) in existing_uuids:
                         continue
                     values = dict(row)
+                    for f in Model._meta.concrete_fields:
+                        if f.is_relation and f.related_model in ours and values.get(f.attname):
+                            values[f.attname] = ours[f.related_model].get(values[f.attname], values[f.attname])
                     if 'security_level' in columns and label not in INFRASTRUCTURE_MODELS:
                         values.setdefault('security_level', NEW_RECORD_LEVEL)
                     if label not in INFRASTRUCTURE_MODELS:
@@ -253,15 +341,17 @@ class Command(BaseCommand):
                     Model.objects.bulk_create(objs, batch_size=500)
                     _settle_line_levels(Model, [obj.uuid for obj in objs])
                 loaded_models.append(Model)
+                loaded[Model] = [obj.pk for obj in objs]
                 total += len(objs)
                 self.stdout.write(f"  {label}: {len(objs)} {'would load' if dry_run else 'loaded'}, "
-                                  f"{len(rows) - len(objs)} already present")
+                                  f"{sent - len(objs)} already present")
             if dry_run:
                 transaction.set_rollback(True)
             else:
                 with connection.cursor() as cursor:
                     for sql in connection.ops.sequence_reset_sql(no_style(), loaded_models):
                         cursor.execute(sql)
+                self._echo_ledgers(loaded)
         self.stdout.write(self.style.SUCCESS(f"\nData: {total} records {'would load' if dry_run else 'loaded'} (ids preserved)"))
 
     def _load_data(self, data, demo_source, dry_run=False):

@@ -13,9 +13,11 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
 
+from apps.accounts.models import Ledger
 from apps.core.models.pending import Pending
 from apps.core.services.balance_checker import check_balances
 from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS, OPERATIONS_BUNDLE_MODELS
+from apps.orgs.models import OrgBase
 from apps.products.models import InventoryLayer, Item
 from apps.products.models.inventory_layer import InventoryMovement
 from apps.transactions.models import Cash, Invoice, Receipt
@@ -53,6 +55,10 @@ def _figures(ids):
         'cash': [float(Cash.objects.get(pk=ids[k]).available) for k in ('in', 'out')],
         'stock': {k: float(v or 0) for k, v in item.quantity.items()},
         'shelf': [float(layer.remaining_qty()) for layer in InventoryLayer.objects.filter(item_id=ids['item'])],
+        'ledger': sorted((r.model_name, r.source, r.parent_id, r.org_id, float(r.value_original),
+                          float(r.value_available), r.dt_due) for r in Ledger.objects.all()),
+        'owed': [OrgBase.objects.get(pk=pk).financial['common']['net_balance']
+                 for pk in (invoice.customer_id, receipt.vendor_id)],
         'findings': sorted((f['check'], f['record_id']) for f in check_balances()['findings']),
     }
 
@@ -67,7 +73,8 @@ def _empty():
     """The bundle's tables emptied in one go; foreign keys are asked again when the test ends."""
     with connection.cursor() as cursor:
         cursor.execute('SET CONSTRAINTS ALL DEFERRED')
-        for label in dict.fromkeys(['core.Pending', 'products.InventoryMovement', *OPERATIONS_BUNDLE_MODELS]):
+        for label in dict.fromkeys(['accounts.Ledger', 'core.Pending', 'products.InventoryMovement',
+                                    *OPERATIONS_BUNDLE_MODELS]):
             if label not in INFRASTRUCTURE_MODELS:
                 cursor.execute(f'DELETE FROM {apps.get_model(label)._meta.db_table}')
 
@@ -81,6 +88,7 @@ def test_the_figures_hold_when_recalculated_after_a_load(books, tmp_path):
     assert before['receipt'] == {'total': 40.0, 'paid': 15.0, 'balance': 25.0}
     assert before['cash'] == [20.0, 0.0] and before['stock']['on_hand'] == 7.0 and before['shelf'] == [7.0]
     assert before['findings'] == []
+    assert {r[0] for r in before['ledger']} == {'invoice', 'receipt', 'cash'} and before['owed'] == [-20.0, -25.0]
 
     out = _pack(tmp_path)
     _empty()
@@ -135,3 +143,48 @@ def test_a_file_cannot_plant_work_to_be_done(tmp_path, row):
     with pytest.raises(CommandError, match='is work to do, not history'):
         call_command('load_demo_data', input=str(path), data_only=True)
     assert not Pending.objects.filter(pk=990001).exists()
+
+
+def _rows():
+    return sorted(Ledger.objects.values_list('pk', 'model_name', 'parent_id', 'value_available'))
+
+
+def test_the_ledger_is_made_from_the_documents_and_a_second_load_adds_nothing(books, tmp_path):
+    """The rows are an echo: changed terms are changed instalments, and never a second set."""
+    from apps.accounts.models import Term
+    out = _pack(tmp_path)
+    bundle = json.loads(out.read_text())
+    assert 'accounts.Ledger' not in bundle['data']
+    Term.objects.create(ida='HALVES', name='Halves', is_active=True, period_count=2, days_in_period=30)
+    [invoice] = [r for r in bundle['data']['transactions.Invoice'] if r['id'] == books['invoice']]
+    invoice['terms'] = 'HALVES'
+    out.write_text(json.dumps(bundle))
+    _empty()
+    call_command('load_demo_data', input=str(out), data_only=True)
+    first = _rows()
+    assert len([r for r in first if r[1] == 'invoice']) == 2 and not check_balances()['findings']
+    call_command('load_demo_data', input=str(out), data_only=True)
+    assert _rows() == first and _figures(books)['owed'] == [-20.0, -25.0]
+
+
+def test_terms_that_name_no_term_refuse_the_load(books, tmp_path):
+    out = _pack(tmp_path)
+    bundle = json.loads(out.read_text())
+    for row in bundle['data']['transactions.Invoice']:
+        row['terms'] = 'net30'
+    out.write_text(json.dumps(bundle))
+    _empty()
+    with pytest.raises(CommandError, match=rf"no ledger can be made. Invoice {books['invoice']}: .*net30"):
+        call_command('load_demo_data', input=str(out), data_only=True)
+    assert not Invoice.objects.exists() and not Item.objects.exists()
+
+
+def test_a_bundle_half_here_is_not_filled_in(books, tmp_path):
+    from apps.transactions.models import Project
+    gone, kept = Project.objects.create(name='Gone'), Project.objects.create(name='Kept')
+    out = _pack(tmp_path)
+    Project.objects.filter(pk=gone.pk).delete()
+    before = _rows()
+    with pytest.raises(CommandError, match=rf'and 1 are not: transactions.Project {gone.pk}'):
+        call_command('load_demo_data', input=str(out), data_only=True)
+    assert not Project.objects.filter(pk=gone.pk).exists() and _rows() == before
