@@ -5,6 +5,7 @@ Usage:
     python manage.py pack_demo_bundle                        # write demo-bundle.json
     python manage.py pack_demo_bundle --output /tmp/db.json  # custom path
     python manage.py pack_demo_bundle --dry-run              # show counts only
+    python manage.py pack_demo_bundle --all --models operations   # projects, work orders, serials too
 
 Creates a portable JSON file containing:
   1. All active Setting records (system foundation)
@@ -23,10 +24,10 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from apps.core.models.setting import Setting
-from apps.core.services.demo_bundle import sanitize_contact
+from apps.core.services.demo_bundle import BUNDLE_MODEL_LISTS, sanitize_contact
 
 
 # Models to export — order matters for import (dependencies first)
@@ -97,9 +98,14 @@ class Command(BaseCommand):
         parser.add_argument('--all', action='store_true',
                             help='Export every row of the demo bundle models (sanitized, original ids) '
                                  'instead of only records tagged refs.source. See apps/core/services/demo_bundle.py')
+        parser.add_argument('--models', choices=sorted(BUNDLE_MODEL_LISTS), default='demo',
+                            help='With --all: which list of models to export (default: demo)')
 
     def handle(self, *args, **options):
         demo_source = options['demo_source']
+        if options['models'] != 'demo' and not options['all']:
+            raise CommandError(f"--models {options['models']} needs --all: tagged records are packed "
+                               f"from the demo list only.")
         bundle = {
             'version': '1.0',
             'source': 'pack_demo_bundle',
@@ -132,14 +138,15 @@ class Command(BaseCommand):
 
         # ── Demo data ──────────────────────────────────────────────────
         if options['all']:
-            from apps.core.services.demo_bundle import DEMO_BUNDLE_MODELS, export_rows, privileged_contact_ids, sanitize_setting
+            from apps.core.services.demo_bundle import export_rows, privileged_contact_ids, sanitize_setting
+            labels = BUNDLE_MODEL_LISTS[options['models']]
             excluded = privileged_contact_ids()
             bundle['settings'] = [sanitize_setting(s) for s in bundle['settings']]
             bundle['mode'] = 'preserve_ids'
-            bundle['models'] = DEMO_BUNDLE_MODELS
+            bundle['models'] = labels
             bundle['excluded_contact_count'] = len(excluded)
             total_data = 0
-            for label in DEMO_BUNDLE_MODELS:
+            for label in labels:
                 rows = export_rows(label, excluded)
                 bundle['data'][label] = rows
                 total_data += len(rows)

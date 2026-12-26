@@ -1,4 +1,4 @@
-"""Demo bundle definition — the one list of what a WebClerk sample dataset contains.
+"""Demo bundle definition — the one place that says what a WebClerk sample dataset contains.
 
 Used by:
   pack_demo_bundle --all          export every row of these models from the current DB
@@ -7,8 +7,14 @@ Used by:
 Keeping original PKs means every FK column, refs.links id, and line `item.item_id`
 stays valid without remapping. Use the uuid-remap loader path for non-empty databases.
 
-Never exported: superusers/staff, credentials, runtime logs, bank statements,
-internal projects/actions, connections, bundles.
+Two lists (BUNDLE_MODEL_LISTS, `pack_demo_bundle --all --models <name>`):
+  demo         the sample company WebClerk ships
+  operations   the same, and what a company that builds and maintains things keeps: projects,
+               actions, work orders, receipts, stock layers, serial units, ledger
+
+Never exported: superusers/staff, credentials, runtime logs, bank statements, connections,
+bundles, and Pending (a loaded row could be applied again, and it holds no refs to tag). Projects
+and actions are left out of the demo list because a working database's own are internal.
 """
 from __future__ import annotations
 
@@ -48,15 +54,32 @@ DEMO_BUNDLE_MODELS = [
     "sync.Connection",           # carrier connection templates only, never credentials
 ]
 
+# Added to the demo list, each group after the model named: parents before children.
+_OPERATIONS_AFTER = {
+    "products.BillOfMaterial": ["products.InventoryLayer", "products.Serial"],
+    "transactions.PurchaseLine": [
+        "transactions.Receipt", "transactions.ReceiptLine",
+        "transactions.Project", "core.Action",
+        "transactions.WorkOrder", "transactions.WorkOrderLine",
+    ],
+    "transactions.Cash": ["accounts.Ledger"],
+}
+OPERATIONS_BUNDLE_MODELS = [
+    label for demo in DEMO_BUNDLE_MODELS for label in (demo, *_OPERATIONS_AFTER.get(demo, ()))]
+
+#: What `pack_demo_bundle --all --models` may be asked for.
+BUNDLE_MODEL_LISTS = {"demo": DEMO_BUNDLE_MODELS, "operations": OPERATIONS_BUNDLE_MODELS}
+
 # Loaded with the bundle but system infrastructure (like Settings): never tagged or removed as demo data.
 INFRASTRUCTURE_MODELS = {"core.Report", "accounts.Currency", "accounts.Term", "accounts.GlAccount", "sync.Connection"}
 
 
 def demo_tables_children_first() -> list[str]:
-    """DB tables of demo-data models, children before parents (for removal)."""
+    """DB tables of the models any bundle may load, children before parents (for removal, which
+    takes only rows tagged with the bundle's source)."""
     from django.apps import apps
     return [apps.get_model(label)._meta.db_table
-            for label in reversed(DEMO_BUNDLE_MODELS) if label not in INFRASTRUCTURE_MODELS]
+            for label in reversed(OPERATIONS_BUNDLE_MODELS) if label not in INFRASTRUCTURE_MODELS]
 
 
 # Columns that point at a contact; references to excluded (privileged) contacts become 0/None.
