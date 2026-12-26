@@ -127,12 +127,20 @@ class Connection(BaseModel):
 
     @classmethod
     def by_sync_key(cls, key: str):
-        """The active Connection holding this key (constant-time compare), or None."""
+        """The active Connection of this database holding this key (constant-time compare), or
+        None. A restored copy holds the original's Connections and their keys: it answers no
+        partner over them until a person says they are this database's (connections.require_own;
+        L7c-005)."""
         import hmac
+        from apps.sync.services.connections import ConnectionNotOwned, require_own
         if not key:
             return None
         for conn in cls.objects.filter(status='active', is_active=True).only('pk', 'encryption'):
             if conn.sync_key and hmac.compare_digest(conn.sync_key, key):
-                return cls.objects.get(pk=conn.pk)
+                found = cls.objects.get(pk=conn.pk)
+                try:
+                    return require_own(found)
+                except ConnectionNotOwned:
+                    return None
         return None
     
