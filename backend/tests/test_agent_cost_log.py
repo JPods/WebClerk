@@ -182,9 +182,7 @@ def test_an_agent_sets_a_work_order_lines_cost_and_it_is_logged_on_the_work_orde
     save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
         {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='workorder')
     line = order.lines.get()
-    # As an employee's line (Q670): who is shown cost prices the line on the screen and sends it;
-    # none was sent, so none is stored. (Under Q628 the server filled 45 for an agent.)
-    assert not line.cost.get('unit')
+    assert line.cost['unit'] == 45.0                         # the item's cost, set by the server: no one typed it
     assert _log(order, 'workorder') == [] and not _standing().exists()
     order.refresh_from_db()
     save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
@@ -192,26 +190,20 @@ def test_an_agent_sets_a_work_order_lines_cost_and_it_is_logged_on_the_work_orde
     line.refresh_from_db()
     assert line.cost['unit'] == 12                           # was refused under the stricter reading
     entry, = _log(order, 'workorder')
-    assert (entry['path'], entry['new']) == (f'line {line.line_number} cost.unit', 12) and not entry['old']
+    assert (entry['path'], entry['old'], entry['new']) == (f'line {line.line_number} cost.unit', 45.0, 12)
 
 
-def test_a_cost_the_server_filled_or_left_at_nothing_is_not_said_to_be_the_agents(people, item, model_defaults):
-    """Nothing → 0 is no change; and where an agent's item list leaves cost out, the server prices
-    its new line (as for anyone not shown cost) and that figure is the server's, not the agent's."""
-    from tests.test_line_level import _grant
+def test_a_cost_the_server_filled_is_not_said_to_be_the_agents(people, item, model_defaults):
+    """A new line sent with no cost, or with an empty one, gets the item's cost from the server
+    (for everyone): that figure is the server's, not the agent's, and is not logged."""
     agent = _as(people['agent'])
-    order = new_record(agent, 'workorder', {}).obj
-    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
-        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2},
-         'cost': {'unit': None, 'freight': 0, 'handling': 0}}]}, model_key='workorder')
-    assert _log(order, 'workorder') == [] and not _standing().exists()
-    held = access.model_access('item')['agent']
-    _grant('item', 'agent', {**held, 'view': ['id', 'ida', 'name'], 'edit': []})
-    other = new_record(agent, 'workorder', {}).obj
-    save_record(agent, {'id': other.pk, 'version': other.version, 'lines': [
-        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='workorder')
-    assert other.lines.get().cost['unit'] == 45.0
-    assert _log(other, 'workorder') == [] and not _standing().exists()
+    for sent in ({}, {'cost': {'unit': None, 'freight': 0, 'handling': 0}}):
+        order = new_record(agent, 'workorder', {}).obj
+        save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+            {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}, **sent}]},
+            model_key='workorder')
+        assert order.lines.get().cost['unit'] == 45.0
+        assert _log(order, 'workorder') == [] and not _standing().exists()
 
 
 def test_a_cost_an_agent_types_on_a_sell_line_is_kept_as_an_employees_is_and_nothing_is_logged(people, item, model_defaults):

@@ -290,12 +290,103 @@ def test_a_cost_typed_on_a_clones_lines_later_is_still_the_callers(people, item,
     assert line.cost['unit'] == 30 and any('Not saved: the cost' in str(m) for m in result.messages)
 
 
+# ── A new line's cost is the server's unless someone who may set it typed one ─────────────────
+# Coordinator, 2026-12-25, on the owner's standing rule (the server is the source of the
+# authoritative figures; the browser previews): a new line saved with no cost stored cost 0 and
+# full margin for anyone shown cost. It replaces
+# test_a_sell_line_sent_without_a_cost_by_someone_shown_it_is_stored_without_one, which held that.
+
+def _as_the_rule_leaves(model, role):
+    """The role works this document whole, less what the rulings hold from it (access.as_ruled)."""
+    setting = Setting.objects.get(purpose='wc:model', parent_model=model)
+    config = json.loads(json.dumps(setting.config))
+    config['access']['roles'][role] = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'edit_scope': {},
+                                       'create': True, 'delete': False}
+    config['access'] = access.as_ruled(model, config['access'])[0]
+    setting.config = config
+    setting.save(update_fields=['config'])
+    access.clear_cache()
+
+
+#: (sent cost, role) → the unit cost stored; the item's own cost is 45.
+SETS_COST = ('admin', 'sales', 'agent')
+SENT = [({}, 'none'), ({'cost': {'unit': 12}}, 12), ({'cost': {'unit': 0}}, 0)]
+
+
+@pytest.mark.parametrize('sent, typed', SENT, ids=['no cost', 'typed 12', 'typed 0'])
+@pytest.mark.parametrize('role', ['admin', 'sales', 'agent', 'rep'])
+def test_a_new_sell_lines_cost_is_the_items_unless_one_who_may_set_it_typed_one(role, sent, typed, people, item, model_defaults):
+    if role in ('rep', 'sales'):
+        _as_the_rule_leaves('quote', role)
+    _, line, result = _saved_line(people[role], 'quote', {'price': {'unit': 100}, **sent}, item)
+    unit = typed if (typed != 'none' and role in SETS_COST) else 45.0
+    assert line.cost['unit'] == unit
+    assert (float(line.totals['amount']), float(line.totals['cost']), float(line.totals['margin'])) == \
+        (200.0, 2 * unit, 200.0 - 2 * unit)
+    told = any('Not saved: the cost' in str(m) for m in result.messages)
+    assert told == (role == 'rep' and typed != 'none')
+
+
+@pytest.mark.parametrize('sent, typed', SENT, ids=['no cost', 'typed 12', 'typed 0'])
+@pytest.mark.parametrize('role', ['admin', 'sales', 'agent', 'rep'])
+def test_a_new_work_order_lines_cost_is_the_items_unless_one_who_may_set_it_typed_one(role, sent, typed, people, item, model_defaults):
+    """A rep makes no work order (the door stamps a rep's own documents with rep_id, which a work
+    order has not), so the rep here adds its line to one an employee made."""
+    from apps.core.services.new import new_record
+    from apps.core.services.save import save_record
+    if role in ('rep', 'sales'):
+        _as_the_rule_leaves('workorder', role)
+    doc = new_record(Actor(user=people['admin'], kind='user', source='wcapi'), 'workorder', {}).obj
+    if role == 'rep' and typed != 'none':
+        # Outside the sell documents an unpermitted cost is refused, not dropped: the rule leaves a
+        # rep no cost leaf to edit here, and the door says so. Nothing is saved.
+        from apps.core.services.door import Refused
+        with pytest.raises(Refused) as refused:
+            save_record(Actor(user=people[role], kind='user', source='wcapi'), {'id': doc.pk, 'lines': [
+                {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}, **sent}]},
+                model_key='workorder')
+        assert refused.value.status == 403 and 'lines.cost.unit' in str(refused.value) and not doc.lines.exists()
+        return
+    result = save_record(Actor(user=people[role], kind='user', source='wcapi'), {'id': doc.pk, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}, **sent}]},
+        model_key='workorder')
+    line = doc.lines.get()
+    unit = typed if (typed != 'none' and role in SETS_COST) else 45.0
+    assert line.cost['unit'] == unit
+    assert float(line.totals['cost']) == 2 * unit
+
+
+def test_a_saved_lines_cost_is_not_filled_again(people, item, model_defaults):
+    """Only a new line is filled: a later save that names no cost leaves the stored one, typed 0 too."""
+    from apps.core.services.save import save_record
+    doc, line, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100}, 'cost': {'unit': 0}}, item)
+    save_record(Actor(user=people['agent'], kind='user', source='wcapi'), {'id': doc.pk, 'lines': [
+        {'id': line.pk, '_dirty': True, 'quantity': {'active': 3}}]}, model_key='quote')
+    line.refresh_from_db()
+    assert (line.cost['unit'], line.quantity['active']) == (0, 3)
+
+
+def test_the_cost_the_screen_previews_is_the_cost_the_save_fills(people, item, model_defaults):
+    """price_lines (what the browser shows and sends) and the save's fill are one function, resolve_cost."""
+    answer = _run(people['admin'], 'price_lines', {'items': [{'item_id': item.pk, 'qty': 2}]}).json()['data']['lines'][0]
+    _, line, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100}}, item)
+    assert answer['price']['unit_cost'] == answer['cost']['unit'] == line.cost['unit'] == float(pr.resolve_cost(item.pk).unit)
+
+
 @pytest.mark.parametrize('role', ['admin', 'agent'])
-def test_a_sell_line_sent_without_a_cost_by_someone_shown_it_is_stored_without_one(role, people, item, model_defaults):
-    """As the code stands for an employee, and so for an agent (Q670): who is shown cost prices the
-    line first (price_lines answers the cost) and sends it; the save fills none in. Under Q628 the
-    server filled the item's cost, 45, for an agent. Whether the save should fill a cost nobody
-    sent, for everyone, is the owner's to rule (w10 report, Questions)."""
-    _, line, result = _saved_line(people[role], 'quote', {'price': {'unit': 100}}, item)
-    assert not line.cost['unit'] and float(line.totals['cost']) == 0.0
-    assert not any('Not saved' in str(m) for m in result.messages)
+def test_clone_recalc_and_reprice_leave_the_filled_cost_as_it_is(role, people, item, model_defaults):
+    """None of them works a cost out for itself: a clone carries the source line's, recalc and
+    reprice read the line's stored cost. So the one figure, resolve_cost at the line's birth, stands."""
+    from apps.core.services.record_clone import clone
+    from apps.core.services.verbs import run_command
+    actor = Actor(user=people[role], kind='user', source='wcapi')
+    doc, line, _ = _saved_line(people[role], 'quote', {'price': {'unit': 100}}, item, customer_id=people['mine'].pk)
+    copy = type(doc).objects.get(pk=clone(actor, 'quote', doc)['clone_id']).lines.get()
+    assert copy.cost['unit'] == 45.0 and float(copy.totals['margin']) == float(line.totals['margin'])
+    run_command(actor, 'recalc', 'quote', doc.pk, {})
+    run_command(actor, 'recalc', 'quote_line', line.pk, {})
+    run_command(actor, 'reprice', 'quote_line', line.pk, {})
+    line.refresh_from_db()
+    assert line.cost['unit'] == 45.0
+    assert float(line.totals['cost']) == 90.0
+    assert float(line.totals['margin']) == float(line.totals['amount']) - 90.0
