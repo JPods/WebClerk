@@ -32,7 +32,7 @@ Your dual role:
 - One name per model; a search belongs to no person. `role_required` empty means everyone who reads the model.
 - Access in the UI: the query builder on any list (`QueryBuilderPanel`, in the DataBrowser) loads, saves and removes them.
 - Any signed-in staff member whose role reads the model may save, replace or remove one.
-- Standard seeded presets, by `seed_search_presets`: on `action`, "Actions: Assigned To in Period", "Actions: Assigned Active" and "Actions: Active by Priority"; also "Questions for Bill", "Support Q&A", "Low-Scored Answers" and "Unanswered Questions".
+- Standard presets, shipped in `backend/init-bundle.json`: on `action`, "Actions: Assigned To in Period", "Actions: Assigned Active" and "Actions: Active by Priority"; also "Questions for Bill", "Support Q&A", "Low-Scored Answers" and "Unanswered Questions".
 
 ### Preset Payload Fields
 ```json
@@ -118,7 +118,7 @@ When asked to create a new search:
 ## Key Files (wc3)
 - `apps/core/views/wcapi.py` — saved search resolution, preset runtime, `SearchPresetListView`
 - `apps/ai_assistant/services/notes.py` — create_note, get_report, log_search_feedback
-- `apps/core/management/commands/seed_search_presets.py` — standard preset seed
+- `backend/init-bundle.json` — the standard presets, among the shipped Reports
 
 ## Docs
 In the webclerk-site repository's `docs/` (published at webclerk.com/readmes):

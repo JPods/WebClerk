@@ -16,6 +16,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 
+from apps.core.services.package_manifest import stamp
+
 
 class Command(BaseCommand):
     help = 'Export Settings + Reports + chart as init-bundle.json (the recommended set)'
@@ -64,5 +66,7 @@ class Command(BaseCommand):
         out = Path(options['output'])
         with open(out, 'w') as fh:
             json.dump(bundle, fh, indent=2, ensure_ascii=False)
+        made = stamp(out)
+        self.stdout.write(f"{made['package']} version {made['version']}")
         size_kb = out.stat().st_size / 1024
         self.stdout.write(self.style.SUCCESS(f'\nWrote {out} ({size_kb:.0f} KB)'))

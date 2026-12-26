@@ -10,10 +10,11 @@ Usage:
     python manage.py unpack_init_bundle --input /tmp/init.json    # custom path
     python manage.py unpack_init_bundle --dry-run                 # show what would change
 """
-import json
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+
+from apps.core.services.package_manifest import PackageRefused, read
 
 
 class Command(BaseCommand):
@@ -31,12 +32,10 @@ class Command(BaseCommand):
         from apps.core.services.installation_init import load_bundle, unwrap_envelope
 
         input_path = Path(options['input'])
-        if not input_path.exists():
-            self.stderr.write(self.style.ERROR(f"File not found: {input_path}"))
-            return
-
-        with open(input_path) as f:
-            payload = json.load(f)
+        try:
+            payload = read(input_path)
+        except PackageRefused as e:
+            raise CommandError(f'Nothing loaded. {e}') from e
 
         bundle = unwrap_envelope(payload)
         if bundle is None:

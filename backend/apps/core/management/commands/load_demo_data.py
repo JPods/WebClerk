@@ -16,12 +16,12 @@ Every data record is tagged with the bundle's own tag (refs.demo_source) so remo
 take the dataset out again. Settings, terms, accounts, reports and carrier templates are system
 infrastructure: never tagged, never removed.
 """
-import json
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.core.services import package_manifest
 from apps.core.services.access import NEW_RECORD_LEVEL
 
 
@@ -59,11 +59,10 @@ class Command(BaseCommand):
         from apps.core.services.row_refusals import RowsRefused, refuse_rows, refuse_undeclared
 
         input_path = Path(options['input'])
-        if not input_path.exists():
-            self.stderr.write(self.style.ERROR(f"File not found: {input_path}"))
-            return
-        with open(input_path) as f:
-            bundle = json.load(f)
+        try:
+            bundle = package_manifest.read(input_path)
+        except package_manifest.PackageRefused as e:
+            raise CommandError(f'Nothing loaded. {e}') from e
 
         if not isinstance(bundle, dict):
             raise CommandError('Nothing loaded. The file is not a bundle of pack_demo_bundle --all.')

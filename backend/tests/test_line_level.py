@@ -16,6 +16,8 @@ import json
 
 import pytest
 from django.core.management import call_command
+
+from apps.core.services.package_manifest import stamp
 from rest_framework.test import APIClient
 
 from apps.core.constants.model_registry import get_model
@@ -232,6 +234,7 @@ def test_a_loaded_bundle_gives_lines_their_documents_level(tmp_path):
                                   {'id': 9102, 'uuid': ids[3], 'order_id': 9002}]}
     path = tmp_path / 'bundle.json'
     path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'level-test', 'data': data, 'models': list(data)}))
+    stamp(path, commit='')
     call_command('load_demo_data', '--input', str(path), '--data-only', stdout=io.StringIO())
     line = get_model('order_line')
     assert [line.objects.get(uuid=u).security_level for u in ids[2:]] == [3, 1]

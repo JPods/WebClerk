@@ -33,6 +33,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from apps.core.services import package_manifest
+
 logger = logging.getLogger(__name__)
 
 # This release's shipped copy — backend/init-bundle.json.
@@ -104,12 +106,9 @@ def fetch_from_hq(name: str = 'init', *, url: str | None = None,
 def load_from_disk(path: str | Path | None = None) -> tuple[dict | None, str]:
     """This release's shipped recommended set. Returns (bundle, error)."""
     bundle_path = Path(path) if path else GIT_BUNDLE_PATH
-    if not bundle_path.exists():
-        return None, f'no shipped bundle at {bundle_path}'
     try:
-        with open(bundle_path) as fh:
-            payload = json.load(fh)
-    except Exception as exc:
+        payload = package_manifest.read(bundle_path)
+    except (OSError, ValueError) as exc:         # PackageRefused says which file, and why
         return None, f'could not read {bundle_path}: {exc}'
     bundle = unwrap_envelope(payload)
     if bundle is None:

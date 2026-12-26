@@ -155,7 +155,7 @@ def test_no_shipped_bundle_names_the_owner_in_what_people_read(name):
 
 def test_the_code_that_seeds_the_pipeline_names_it_as_the_bundles_do():
     commands = BACKEND / 'apps' / 'core' / 'management' / 'commands'
-    for source in (commands / 'seed_bill_questions.py', commands / 'seed_search_presets.py'):
+    for source in (commands / 'seed_bill_questions.py',):
         text = source.read_text()
         assert 'Questions for the owner' in text and 'Questions for Bill' not in text, source.name
     from apps.ai_assistant.models.alice import AliceObservation

@@ -13,6 +13,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
 
+from apps.core.services.package_manifest import stamp
 from apps.accounts.models import Ledger
 from apps.core.models.pending import Pending
 from apps.core.services.balance_checker import check_balances
@@ -140,6 +141,7 @@ def test_a_file_cannot_plant_work_to_be_done(tmp_path, row):
     path = tmp_path / 'planted.json'
     path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'planted', 'models': ['core.Pending'], 'data': {
         'core.Pending': [{'id': 990001, 'uuid': str(uuid.uuid4()), **row}]}}))
+    stamp(path, commit='')
     with pytest.raises(CommandError, match='is work to do, not history'):
         call_command('load_demo_data', input=str(path), data_only=True)
     assert not Pending.objects.filter(pk=990001).exists()
@@ -159,6 +161,7 @@ def test_the_ledger_is_made_from_the_documents_and_a_second_load_adds_nothing(bo
     [invoice] = [r for r in bundle['data']['transactions.Invoice'] if r['id'] == books['invoice']]
     invoice['terms'] = 'HALVES'
     out.write_text(json.dumps(bundle))
+    stamp(out, commit='')
     _empty()
     call_command('load_demo_data', input=str(out), data_only=True)
     first = _rows()
@@ -173,6 +176,7 @@ def test_terms_that_name_no_term_refuse_the_load(books, tmp_path):
     for row in bundle['data']['transactions.Invoice']:
         row['terms'] = 'net30'
     out.write_text(json.dumps(bundle))
+    stamp(out, commit='')
     _empty()
     with pytest.raises(CommandError, match=rf"no ledger can be made. Invoice {books['invoice']}: .*net30"):
         call_command('load_demo_data', input=str(out), data_only=True)
