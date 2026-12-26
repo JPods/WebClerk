@@ -218,6 +218,8 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     obj._unlocked = _read_unlock(actor, data, obj, model_key)
     data, kept_denied = _strip_server_kept(obj, model_key, data, obj._unlocked)
     obj._kept_by_server = set(kept_denied)
+    obj._not_cleared = {path.split('.')[0]: path for path in kept_denied
+                        if '.' in path and path.split('.')[0] in sent and path.split('.')[0] not in data}
     denied_fields = list(denied_fields) + kept_denied
     if server_set_fields:
         data.update(server_set_fields)
@@ -303,7 +305,9 @@ def _strip_server_kept(obj, model_key: str, data: dict, unlocked=frozenset()) ->
     data = dict(data)
     changed = []
     for top in {path.split('.')[0] for path in paths if '.' in path}:
-        if isinstance(_normalize_envelope(data.get(top)).get('value'), list):      # it would take every leaf with it
+        envelope = _normalize_envelope(data.get(top))
+        if ((envelope.get('mode') or envelope.get('task')) != 'delete'
+                and isinstance(envelope.get('value'), list)):       # it would take every leaf with it
             raise Refused(400, 'envelope_invalid', f'{top} is an object, not a list. Send only the leaves that change.',
                           {'field': top})
     # A key is matched by the plain path it names: a selector inside it does not hide the leaf.
@@ -373,6 +377,11 @@ def not_saved_message(actor: Actor, obj) -> Optional[str]:
     if theirs:
         said.append(f"Not saved: {', '.join(theirs)}. The {role} role may not change "
                     f"{'it' if len(theirs) == 1 else 'them'}; an admin can.")
+    for field_name, leaf in sorted((getattr(obj, '_not_cleared', None) or {}).items()):
+        kept = [n for n in kept if n.split('.')[0] != field_name]
+        said.append(f"Not saved: {field_name} was not cleared, and nothing in it changed: it holds {leaf}, which "
+                    f"WebClerk writes itself. Clear the other leaves by name, or a superuser"
+                    f"{_UNLOCK_COACHING % leaf}")
     if kept:
         said.append(f"Not saved: {', '.join(kept)}. WebClerk writes {'it' if len(kept) == 1 else 'them'} itself. "
                     f"A superuser{_UNLOCK_COACHING % '", "'.join(kept)}")

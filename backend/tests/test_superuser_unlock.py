@@ -142,6 +142,27 @@ def test_without_the_unlock_the_leaf_stays_and_the_message_says_how(actors):
     assert 'Not saved: config.serial' in str(out) and '_unlock' in str(out)
 
 
+def test_a_clear_that_is_not_applied_says_so_why_and_what_to_do(actors):
+    """Re-review of fix/w21, R1: it named the kept leaf alone, and said an admin could change it."""
+    from apps.transactions.models import Receipt
+    held = {'freight': 12.0, 'spread': {'freight': {'by': 'system'}}}
+    receipt = Receipt.objects.create(security_level=1, allocations=held)
+    out = save_record(actors['su'], {'model_name': 'receipt', 'id': receipt.pk, 'allocations': {'mode': 'delete'}})
+    after = Receipt.objects.get(pk=receipt.pk).allocations
+    assert after['freight'] == 12.0 and after['spread'] == held['spread']
+    said = str(out)
+    assert 'allocations was not cleared, and nothing in it changed: it holds allocations.spread, which WebClerk writes itself' in said
+    assert 'Clear the other leaves by name' in said and '_unlock' in said and 'an admin can' not in said
+
+
+def test_a_whole_column_the_server_keeps_is_not_called_uncleared(actors):
+    from apps.docs.models import Document
+    doc = Document.objects.create(name='p.pdf', security_level=1, path={'storage': 'local', 'key': 'a'})
+    out = str(save_record(actors['su'], {'model_name': 'document', 'id': doc.pk, 'path': {'storage': 'local', 'key': 'b'}}))
+    assert Document.objects.get(pk=doc.pk).path['key'] == 'a'
+    assert 'Not saved: path. WebClerk writes it itself' in out and 'not cleared' not in out
+
+
 def test_an_admin_does_not_unlock_a_kept_leaf(actors):
     action = _claimed()
     with pytest.raises(Refused) as refused:
