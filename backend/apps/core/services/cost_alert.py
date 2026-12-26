@@ -22,9 +22,12 @@ PRIORITY = 3            # high (1 low … 4 critical)
 
 
 def _is_agent_login(actor) -> bool:
-    """The login's own role, whatever role it acts as: the alert is about who set the figure."""
+    """A login whose contact is an agent, whatever role it acts as and whatever flags it carries:
+    the alert is about who set the figure, not about what the access check let through. An agent
+    login that is also ticked superuser (an older install, S2-017) reads as role superuser to the
+    access check and is still an agent here."""
     return (getattr(actor, 'kind', None) in ('user', 'staff')
-            and access.own_role(getattr(actor, 'user', None)) == 'agent')
+            and getattr(getattr(actor, 'user', None), 'role', None) == 'agent')
 
 
 def _cost_leaves(key: str, values: Dict[str, Any], heads) -> Dict[str, Any]:

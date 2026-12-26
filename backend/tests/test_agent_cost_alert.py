@@ -168,3 +168,17 @@ def test_a_unit_an_agent_receives_with_a_cost_is_told_too_and_one_with_none_is_n
     assert not _alerts('serial', plain['serial_id']).exists()
     by_admin = receive_unit(_as(people['admin']), item.pk, 'SN-COST-3', cost=19.5)
     assert not _alerts('serial', by_admin['serial_id']).exists()
+
+
+# ── the review of fix/w10 (critic/fix-w10-diff.md) ────────────────────────────────────────────
+
+def test_an_agent_login_that_is_also_a_superuser_still_raises_the_alert(people, item):
+    """own_role answers superuser before it reads the contact's role, so such a login set cost
+    and nobody was told (review change 3). The alert follows who the login is."""
+    Contact.objects.filter(pk=people['agent'].pk).update(is_superuser=True)
+    people['agent'].refresh_from_db()
+    assert access.own_role(people['agent']) == 'superuser' and people['agent'].role == 'agent'
+    _set(people['agent'], item, 'item', cost={'standard': 4.25})
+    item.refresh_from_db()
+    assert item.cost['standard'] == 4.25
+    assert 'cost.standard: 40 → 4.25' in _alerts('item', item.pk).get().description['en']
