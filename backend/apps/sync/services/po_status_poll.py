@@ -72,7 +72,7 @@ def poll_bundle_status(
     }
 
     try:
-        resp = http_requests.get(status_url, headers=headers, timeout=15)
+        resp = http_requests.get(status_url, headers=headers, timeout=15, allow_redirects=False)
     except http_requests.RequestException as e:
         raise ValueError(f"Connection error polling vendor: {e}")
 
