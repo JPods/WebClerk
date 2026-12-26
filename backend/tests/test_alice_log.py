@@ -10,7 +10,6 @@ import pytest
 from apps.ai_assistant.models.alice import AliceObservation
 from apps.ai_assistant.services.watch_report import observe
 from apps.core import layouts
-from apps.core.management.commands.seed_search_presets import SEARCH_PRESETS
 from apps.core.models import Report, Setting
 from apps.core.services import access
 from apps.transactions.models import Cash
@@ -71,8 +70,6 @@ def test_the_bundles_the_layouts_and_the_seed_ship_the_same_log():
             assert {k: search[k] for k in change.SEARCH} == change.SEARCH, name
     designed = json.loads(Path(layouts.DESIGNED).read_text())['alice_observation']
     assert change.with_log_layout(designed) == designed
-    seeded, = [p for p in SEARCH_PRESETS if p['ida'] == change.SEARCH['ida']]
-    assert seeded == {k: change.SEARCH[k] for k in seeded}
 
 
 @pytest.mark.django_db

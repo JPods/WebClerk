@@ -16,12 +16,12 @@ Every data record is tagged with the bundle's own tag (refs.demo_source) so remo
 take the dataset out again. Settings, terms, accounts, reports and carrier templates are system
 infrastructure: never tagged, never removed.
 """
-import json
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.core.services import package_manifest
 from apps.core.services.access import NEW_RECORD_LEVEL
 
 
@@ -41,12 +41,16 @@ def _refuse(wrong, why='Nothing loaded.'):
         raise CommandError(f'{why} ' + '; '.join(wrong[:20]) + more)
 
 
+#: From wherever the command is run (add_owner calls it too).
+SHIPPED = Path(__file__).resolve().parents[4] / 'demo-bundle.json'
+
+
 class Command(BaseCommand):
     help = 'Load a demo bundle (sample data + Settings) into the database'
 
     def add_arguments(self, parser):
-        parser.add_argument('--input', type=str, default='demo-bundle.json',
-                            help='Input file path (default: demo-bundle.json)')
+        parser.add_argument('--input', type=str, default=str(SHIPPED),
+                            help='Input file path (default: the demo-bundle.json shipped in backend/)')
         parser.add_argument('--dry-run', action='store_true',
                             help='Load the data, report it, and undo it all')
         parser.add_argument('--data-only', action='store_true', help='Skip settings, load data only')
@@ -56,14 +60,13 @@ class Command(BaseCommand):
         from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
         from apps.core.services.cache import cache_service
         from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
-        from apps.core.services.row_refusals import RowsRefused, refuse_rows
+        from apps.core.services.row_refusals import RowsRefused, refuse_rows, refuse_undeclared
 
         input_path = Path(options['input'])
-        if not input_path.exists():
-            self.stderr.write(self.style.ERROR(f"File not found: {input_path}"))
-            return
-        with open(input_path) as f:
-            bundle = json.load(f)
+        try:
+            bundle = package_manifest.read(input_path)
+        except package_manifest.PackageRefused as e:
+            raise CommandError(f'Nothing loaded. {e}') from e
 
         if not isinstance(bundle, dict):
             raise CommandError('Nothing loaded. The file is not a bundle of pack_demo_bundle --all.')
@@ -82,6 +85,7 @@ class Command(BaseCommand):
                         raise RowsRefused(['its settings are not a list of records'])
                     refuse_authority(settings=settings)
                     refuse_rows(data, OPERATIONS_BUNDLE_MODELS, keeps_ids=True)
+                    refuse_undeclared(data)
                 except (RowsRefused, AuthorityRefused) as e:
                     raise CommandError(f'Nothing loaded. {e}') from e
                 here = self._refuse_a_half_loaded_bundle(data)
@@ -230,8 +234,7 @@ class Command(BaseCommand):
         from apps.core.services import bundle_import
         result = bundle_import.run('settings', {'settings': records}, source='demo bundle', load='settings')
         self.stdout.write(f"\nSettings: {result['created']} created, {result['updated']} updated")
-        for e in result['errors']:
-            self.stderr.write(self.style.ERROR(f"  {e}"))
+        _refuse(result['errors'], f"Nothing loaded. {len(result['errors'])} of its settings are refused:")
 
     @staticmethod
     def _number_after(data):

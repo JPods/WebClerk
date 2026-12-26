@@ -85,7 +85,6 @@ _ADMIN_TOOL_COMMANDS = {
     'remove_demo_data',
     'pack_demo_bundle',
     'seed_demo',
-    'seed_demo_transactions',
 }
 
 

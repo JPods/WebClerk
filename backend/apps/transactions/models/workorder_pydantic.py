@@ -18,6 +18,7 @@ from common.schemas.transaction_envelopes import TransactionSignoff
 class WorkorderConfig(ConfigBase):
     """WorkOrder config. Signoff written by validate_status.py."""
     signoff: Optional[TransactionSignoff] = None
+    opening: Optional[bool] = None      # a count that opens the stock: posts to opening equity (journalize_workorder)
 
 
 class WorkorderMetadata(MetadataBase):

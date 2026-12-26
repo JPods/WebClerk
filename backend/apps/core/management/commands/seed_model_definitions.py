@@ -228,6 +228,7 @@ class Command(BaseCommand):
         parser.add_argument('--yes', action='store_true', help='Skip confirmation prompt')
 
     def handle(self, *args, **options):
+        from apps.core.services import access
         force = options.get('force', False)
         dry_run = options.get('dry_run', False)
         target = options.get('model')
@@ -293,6 +294,7 @@ class Command(BaseCommand):
             )
 
             if existing:
+                held = (existing.config or {}).get('access') or {}
                 config = rebuilt(canonical_key, existing.config or {}, config)
                 existing.config = config
                 existing.name = f'{meta.singular} Model Definition'
@@ -305,6 +307,9 @@ class Command(BaseCommand):
                     self.stderr.write(f'  {model_key}: not written, {e}')
                     continue
                 updated += 1
+                if held.get('roles'):                            # else it took the default access whole
+                    for line in access.sets_left_alone(canonical_key, held, access.grown(canonical_key, held)[1]):
+                        self.stdout.write(f'  {line}')
             else:
                 Setting.authorized_create(
                     name=f'{meta.singular} Model Definition',

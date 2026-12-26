@@ -283,8 +283,11 @@ def inject_role_filters(
     actor = as_actor(actor)
     if access.is_open_read(model_name):
         # Open to the company, not to the portal: a customer read every Setting, the
-        # company profile and access lists included (Bill, 2026-09-28).
-        return existing_q if actor.role and not access.is_portal(actor) else Q(pk__isnull=True)
+        # company profile and access lists included (Bill, 2026-09-28). A rep's block names the rows.
+        if access.reads_openly(actor, model_name):
+            return existing_q
+        if access.is_portal(actor):
+            return Q(pk__isnull=True)
 
     config = get_user_filter_config(actor, model_name)
     if not config:
@@ -346,6 +349,8 @@ def get_allowed_fields(
         leaves = fl.model_leaves(access.model_key(model_name))['leaves']
         if mode != "view":
             return _superuser_edit_fields(model_name, leaves)
+        if not access.reads_openly(actor, model_name):
+            return sorted(access.SETTING_NAMES + access.PROFILE_SHOWN)
         return sorted(leaves)
     if mode != "view" and actor.is_superuser_login:
         from apps.core.services import field_leaves as fl

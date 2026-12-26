@@ -39,3 +39,17 @@ def test_a_nested_user_field_goes_alone():
     pk = _raw(order, prefs=prefs)
     call_command('conform_envelopes', model=['order'], apply=True)
     assert Order.objects.get(pk=pk).prefs['userdefined'] == {'gate': 'B4'}
+
+
+def test_what_the_system_writes_for_itself_is_kept():
+    """A saved search's rules, the mark of an opening count and a Pending's event are read by the code."""
+    from apps.core.models.pending import Pending
+    from apps.transactions.models import WorkOrder
+    search = _raw(Report.objects.create(name='Mine', target_model='order'), config={'rules': [{'field': 'status'}]})
+    count = _raw(WorkOrder.objects.create(kind='count'), config={'opening': True})
+    pending = _raw(Pending.objects.create(purpose='sync-bundle-out', name='x'),
+                   config={'event': {'id': 'e1'}, 'reason': 'counted', 'epoch': 'before-reset'})
+    call_command('conform_envelopes', model=['report', 'workorder', 'pending'], apply=True)
+    assert Report.objects.get(pk=search).config == {'rules': [{'field': 'status'}]}
+    assert WorkOrder.objects.get(pk=count).config == {'opening': True}
+    assert Pending.objects.get(pk=pending).config == {'event': {'id': 'e1'}, 'reason': 'counted', 'epoch': 'before-reset'}

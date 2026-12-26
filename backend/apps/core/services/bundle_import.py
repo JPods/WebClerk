@@ -40,18 +40,28 @@ def _loaders() -> dict[str, Callable[..., dict]]:
 
 
 def run(name: str, bundle: dict | list, *, source: str, load: str = 'recommended',
-        **options) -> dict[str, Any]:
+        whole: bool = False, operators_own: bool = False, connection=None, **options) -> dict[str, Any]:
     """Load bundle `name` with loader `load` and keep the record of it. Returns the loader's
-    result with bundle_id. options go to the loader (force_replace, …)."""
-    from apps.core.services.alice_connections import ensure_hq_connection
+    result with bundle_id. options go to the loader (force_replace, …).
+
+    ``whole``: all or nothing. One record refused, and nothing of the file is kept (a file that
+    arrives over a route; bundle door review B9).
+
+    ``operators_own``: the file is the operator's own, loaded at the shell (a restore of this
+    installation's settings from its backup). Every other bundle is held to what a file may bring
+    (bundle_authority.refuse_authority): no role access, hook points or hooks but the shipped ones.
+
+    ``connection``: the one it came over, for what an admin pulled from WC_HQ. The shipped set, an
+    upload and a file at the shell came over none, and an import makes and switches on none (Q688)."""
     from apps.sync.models.bundle import Bundle
     if load not in _loaders():
         raise ValueError(f'a bundle loads as one of {", ".join(_loaders())}, not {load!r}')
     record = Bundle.objects.create(
-        connection=ensure_hq_connection(), direction='pull', purpose=PURPOSE,
+        connection=connection, direction='pull', purpose=PURPOSE,
         model_name=f'bundle_{name}', status='pending',
         size=len(json.dumps(bundle, default=str)),
-        config={'source': source, 'load': load, 'options': options},
+        config={'source': source, 'load': load, 'options': options, 'whole': whole,
+                'operators_own': operators_own},
     )
     record.save_payload_to_disk(bundle)
     return _load(record, bundle)
@@ -73,7 +83,10 @@ def _load(record, bundle) -> dict[str, Any]:
     config = dict(record.config or {})
     started = time.monotonic()
     try:
-        result = _loaders()[config['load']](bundle, **(config.get('options') or {}))
+        if not config.get('operators_own'):
+            from apps.core.services.bundle_authority import refuse_authority_in
+            refuse_authority_in(bundle)
+        result = _whole_or_not(config, bundle)
     except Exception as exc:                       # recorded as the defect it is, then raised
         result = {'errors': [f'the import stopped: {type(exc).__name__}: {exc}']}
         _close(record, config, result, started, name)
@@ -86,6 +99,23 @@ def _load(record, bundle) -> dict[str, Any]:
               details={'status': record.status, **(record.response or {}),
                        'defects': len(result.get('errors') or [])})
     return {**result, 'bundle_id': record.pk}
+
+
+def _whole_or_not(config: dict, bundle) -> dict[str, Any]:
+    from django.db import transaction
+    loader, options = _loaders()[config['load']], dict(config.get('options') or {})
+    if config.get('operators_own') and config['load'] == 'settings':
+        options['operators_own'] = True         # record_import asks the same rule of each Setting
+    if not config.get('whole'):
+        return loader(bundle, **options)
+    with transaction.atomic():
+        result = loader(bundle, **options)
+        if result.get('errors'):
+            transaction.set_rollback(True)
+            kept = {k: (0 if isinstance(v, int) and not isinstance(v, bool) else v) for k, v in result.items()}
+            return {**kept, 'errors': [*result['errors'], 'Nothing of this file was loaded: correct what is '
+                                       'listed and load it again.']}
+    return result
 
 
 def _close(record, config, result, started, name) -> None:

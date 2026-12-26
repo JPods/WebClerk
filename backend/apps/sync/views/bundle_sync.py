@@ -14,6 +14,7 @@ Features:
 
 import hashlib
 import json
+import logging
 import time
 
 from django.db import transaction
@@ -24,6 +25,12 @@ from rest_framework import status
 from apps.sync.models.connection import Connection
 from apps.sync.models.bundle import Bundle
 from apps.sync.services.bundle_crypto import decrypt_payload
+
+logger = logging.getLogger(__name__)
+
+#: What a sender is told when its encrypted payload cannot be read, whatever the reason.
+NOT_DECRYPTED = ("The encrypted payload could not be read. Send {\"encrypted\": \"<text>\"} made with this "
+                 "Connection's key, whole, inside the request.")
 
 
 def _content_key(payload, is_test: bool) -> str:
@@ -71,11 +78,16 @@ class BundleReceiveView(APIView):
         if encrypted_envelope and isinstance(encrypted_envelope, dict):
             try:
                 payload = decrypt_payload(encrypted_envelope, key)
-            except Exception as e:
-                return Response(
-                    {"ack": False, "error": f"decryption failed: {e}"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            except Exception:
+                # One sentence whatever went wrong: the reason is ours to read, in the log.
+                logger.warning("sync receive: connection %s sent a payload that could not be decrypted",
+                               matched.pk, exc_info=True)
+                return Response({"ack": False, "error": NOT_DECRYPTED}, status=status.HTTP_400_BAD_REQUEST)
+            # The guard at the gate read ciphertext; what it decrypts to is read here, the same way.
+            from common.middleware.secret_guard import refusal
+            blocked = refusal(request, payload)
+            if blocked is not None:
+                return blocked
         else:
             payload = data.get("payload", data)
 
@@ -92,6 +104,15 @@ class BundleReceiveView(APIView):
                 return Response({**ack, "bundle_id": str(existing.id), "duplicate": True})
 
             named = payload if isinstance(payload, dict) else {}
+            if named.get("bundle_uuid") and Bundle.objects.filter(
+                    connection=matched, direction="pull", config__bundle_uuid=named["bundle_uuid"]).exists():
+                # The uuid names the bundle to both sides (status, approval, callback): other
+                # content under a uuid already used is a new bundle and needs its own.
+                return Response(
+                    {"ack": False, "error": f"A bundle with bundle_uuid {str(named['bundle_uuid'])[:64]} was already "
+                                            "received over this Connection, with other content. Send a corrected "
+                                            "bundle under a new bundle_uuid."},
+                    status=status.HTTP_409_CONFLICT)
             bundle_config = {"idempotency_key": idempotency_key, "sequence": data.get("sequence", 0)}
             if named.get("bundle_uuid"):
                 bundle_config["bundle_uuid"] = named["bundle_uuid"]

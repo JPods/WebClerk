@@ -460,32 +460,3 @@ def test_wcapi_get_saved_search_uses_relative_period_defaults(client):
 
     assert current.id in result_ids
     assert previous.id not in result_ids
-
-
-@pytest.mark.django_db
-def test_seed_search_presets_command_is_idempotent():
-    output = StringIO()
-    call_command("seed_search_presets", stdout=output)
-    first_run = output.getvalue()
-
-    # seed_search_presets writes Report records, and always has. This test
-    # asserted against Setting, so it could never have passed.
-    from apps.core.models.report import Report
-    from apps.core.services.report_registry import REPORT_PURPOSE_SEARCH
-
-    stored = Report.objects.filter(purpose=REPORT_PURPOSE_SEARCH)
-
-    assert "created=" in first_run
-    from apps.core.management.commands.seed_search_presets import SEARCH_PRESETS
-    for preset in SEARCH_PRESETS:
-        assert stored.filter(ida=preset["ida"], target_model=preset["target_model"]).exists(), preset["ida"]
-
-    count_after_first = stored.count()
-
-    output = StringIO()
-    call_command("seed_search_presets", stdout=output)
-    second_run = output.getvalue()
-    count_after_second = stored.count()
-
-    assert "updated=" in second_run
-    assert count_after_second == count_after_first

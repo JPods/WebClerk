@@ -176,7 +176,21 @@ def login_authority(contact) -> str:
     return 'admin' if role == 'admin' else ''
 
 
-def login_address_denial(user, contact) -> str:
+def _in_own_customers_scope(user, contact) -> bool:
+    """The contact is one this login may change because the role data ties its role to customers of
+    its own (a rep's: customer__rep_id is theirs). A role whose edit scope is every contact (an
+    agent's) has none of its own, and a portal role is the customer's side of the desk."""
+    from apps.core.services import access
+    from apps.core.services.door import Actor
+    from apps.core.services.role_filter import get_user_filter_config
+    from apps.core.services.verbs import changeable
+    actor = Actor(user=user)
+    block = get_user_filter_config(actor, 'contact') or {}
+    return (not access.is_portal(actor) and bool(block.get('scope') or block.get('edit_scope'))
+            and changeable(actor, 'contact').filter(pk=contact.pk).exists())
+
+
+def login_address_denial(user, contact, *, a_file: bool = False) -> str:
     """Why this user may not move this contact's login address; '' when this rule lets them.
 
     The one rule for every path that moves a login address: the contact's own ``email``, and a
@@ -191,9 +205,17 @@ def login_address_denial(user, contact) -> str:
     it may give a first address to a contact that is nobody's login yet and nobody's person
     yet (no address, no password, a portal role or none, linked to no customer, vendor,
     manufacturer or rep, is_staff not ticked), as an agent does for a contact it has just
-    made. A customer's person with no address is not that: public sign-up for the address
-    given would invite that contact, and whoever gave it would hold its portal login.
-    A Connection is judged by its own role's access, as before."""
+    made. A rep may do the same for a person at a customer of their own (Bill, 2026-12-26, Q678:
+    "yes they may"; _in_own_customers_scope reads which those are from the role data). The
+    address given leads to no login until an employee confirms it: public sign-up and an
+    invitation both ask communications.services.login_address, or whoever gave the address
+    would hold that person's portal login.
+    A Connection is judged by its own role's access, as before.
+
+    ``a_file``: a row of a bundle is asking, not a login (review of fix/w13, M4). A file is judged
+    as a login from outside the company, whoever imports it: it moves no address that is a login or
+    could become one by sign-up (an invited person with no password yet counts), and may give a
+    first address only to a contact that is nobody's login and nobody's person yet."""
     from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
     held = login_authority(contact)
@@ -205,14 +227,15 @@ def login_address_denial(user, contact) -> str:
         if role not in ('superuser', 'admin'):
             return ("This address is an admin's login. Only an admin or a superuser changes, "
                     "replaces or deletes it; ask one.")
-    elif (user is not None and getattr(user, 'is_authenticated', False)
-          and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
-        no_login_yet = (not (getattr(contact, 'email', '') or '').strip()
-                        and not (contact.password and contact.has_usable_password())
-                        and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', '')
-                        and not getattr(contact, 'is_staff', False)
-                        and not any(getattr(contact, f'{org}_id', None)
-                                    for org in ('customer', 'vendor', 'manufacturer', 'rep')))
+    elif a_file or (user is not None and getattr(user, 'is_authenticated', False)
+                    and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
+        nobodys_login = (not (getattr(contact, 'email', '') or '').strip()
+                         and not (contact.password and contact.has_usable_password())
+                         and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', '')
+                         and not getattr(contact, 'is_staff', False))
+        person_of = [org for org in ('customer', 'vendor', 'manufacturer', 'rep') if getattr(contact, f'{org}_id', None)]
+        no_login_yet = nobodys_login and (not person_of or (
+            person_of == ['customer'] and not a_file and _in_own_customers_scope(user, contact)))
         if no_login_yet:
             return ''
         return ("This address is another person's login. The company's own staff change, replace "
@@ -296,7 +319,17 @@ def contact_tick_box_denial(user, obj, was, is_update):
     return None
 
 
-def _contact_account_denial(user, obj, data, is_update):
+def _brings_a_customers_person(actor, data, is_update) -> bool:
+    """A Connection makes a new contact at a customer inside its own scope (Bill, 2026-12-26, Q708).
+    A contact already here is never moved to another customer by one, and a login from outside
+    names no customer on a contact at all."""
+    if is_update or actor is None or actor.kind != 'sync' or not data.get('customer_id'):
+        return False
+    from apps.core.services.record_serialize import visible_queryset
+    return visible_queryset('customer', actor=actor)[1].filter(pk=data['customer_id']).exists()
+
+
+def _contact_account_denial(user, obj, data, is_update, actor=None):
     """(field, why) for the first contact field this user may not change, else None. ``why`` is
     '' when the plain sentence says it all.
 
@@ -313,7 +346,8 @@ def _contact_account_denial(user, obj, data, is_update):
       - password: own contact only (never set on create — accounts come from an invitation)
       - email: may be set on a new contact; changed as login_address_denial allows (staff, Q659)
       - privilege fields: never
-      - org scope fields: never on their own contact (prevents self re-homing into another org)
+      - org scope fields: never on their own contact (prevents self re-homing into another org);
+        a Connection may name the customer of a contact it makes (_brings_a_customers_person)
     """
     if not (is_update and obj is not None and obj.pk == getattr(user, 'pk', None)) and _names_demo_email(obj, data or {}):
         return 'prefs.demo_email', ''
@@ -360,6 +394,8 @@ def _contact_account_denial(user, obj, data, is_update):
     # escalation by a different route.
     for field in _CONTACT_SCOPE_FIELDS:
         if field in roots and data.get(roots[field]) != getattr(obj, field, None):
+            if roots[field] == 'customer_id' and _brings_a_customers_person(actor, data, is_update):
+                continue
             return roots[field], ''
     return None
 

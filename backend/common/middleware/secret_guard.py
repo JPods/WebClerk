@@ -11,6 +11,10 @@ Exempt on purpose — these are the places a password is supposed to go, and the
   - connection~athena_token, exactly: it keeps WC_HQ's token in Connection.encryption, which
     no read shows (sync/services/athena_auth.keep_token)
 
+  - the ciphertext of a bundle sent to /wcapi/sync/receive/ (encrypted_payload.encrypted): random
+    text, in which a pattern is found by chance. The receive view scans what it decrypts to,
+    with the same scanner, before it stores anything (sync/views/bundle_sync.py)
+
 Multipart bodies (file uploads) are not scanned here; Andi's nightly sweep covers stored
 text that arrives by any path this gate does not see.
 """
@@ -27,6 +31,7 @@ logger = logging.getLogger("secret_guard")
 SCANNED_METHODS = {"POST", "PUT", "PATCH"}
 EXEMPT_PATH_PARTS = ("/token", "login", "password", "/logout")
 CREDENTIAL_DOOR = re.compile(r"/wcapi/connection/[0-9]+/athena_token/")      # fullmatch
+BUNDLE_DOOR = "/wcapi/sync/receive/"
 PASSWORD_FORM_KEYS = {
     "password", "password1", "password2", "new_password", "new_password1", "new_password2",
     "old_password", "current_password", "confirm_password", "password_confirm",
@@ -62,24 +67,32 @@ class SecretGuardMiddleware:
             body = json.loads(request.body or b"{}")
         except (ValueError, UnicodeDecodeError):
             return None  # malformed JSON is the view's problem, not a secret
-        findings = scan_obj(_strip_password_form_keys(body))
-        if not findings:
-            return None
-        user = getattr(request, "user", None)
-        logger.warning(
-            "[SecretGuard] blocked path=%s user=%s findings=%s",
-            request.path, getattr(user, "pk", None),
-            [{"field": p, "kind": f.kind, "label": f.label, "length": f.length} for p, f in findings],
-        )
-        message = correction([f for _, f in findings], where="WebClerk records")
-        return JsonResponse({
-            "success": False,
-            "status": "fail",
-            "code": 422,
-            "message": message,
-            "error": {
-                "code": "secret_detected",
-                "details": message,
-                "fields": sorted({p for p, _ in findings}),
-            },
-        }, status=422)
+        if request.path == BUNDLE_DOOR and isinstance(body, dict) and isinstance(body.get("encrypted_payload"), dict):
+            envelope = {k: v for k, v in body["encrypted_payload"].items() if k != "encrypted"}
+            body = {**body, "encrypted_payload": envelope}
+        return refusal(request, body)
+
+
+def refusal(request, body):
+    """The 422 for a body that carries what looks like a password or key, or None."""
+    findings = scan_obj(_strip_password_form_keys(body))
+    if not findings:
+        return None
+    user = getattr(request, "user", None)
+    logger.warning(
+        "[SecretGuard] blocked path=%s user=%s findings=%s",
+        request.path, getattr(user, "pk", None),
+        [{"field": p, "kind": f.kind, "label": f.label, "length": f.length} for p, f in findings],
+    )
+    message = correction([f for _, f in findings], where="WebClerk records")
+    return JsonResponse({
+        "success": False,
+        "status": "fail",
+        "code": 422,
+        "message": message,
+        "error": {
+            "code": "secret_detected",
+            "details": message,
+            "fields": sorted({p for p, _ in findings}),
+        },
+    }, status=422)
