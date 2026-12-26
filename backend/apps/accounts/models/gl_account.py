@@ -1,5 +1,6 @@
 from django.db import models
 
+from common.levels import NEW_RECORD_LEVEL
 from common.models import BaseModel
 from apps.accounts.choices import (
     GL_ACCOUNT_CATEGORY_CHOICES,
@@ -34,6 +35,10 @@ class GlAccount(BaseModel):
     - cogs: Cost of goods sold
     - expense: Operating expenses
     """
+    # Made by the installer and by seeds, not through the door, which gives this level to what a person
+    # makes: at the column's default (0, unpublished) only an admin could read it.
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
+
     
     # Primary identification
     name = models.CharField(

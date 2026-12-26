@@ -7,6 +7,7 @@ Usage:
     python manage.py seed_wc3_system_docs
     python manage.py seed_wc3_system_docs --force  # overwrite existing
 """
+from common.levels import NEW_RECORD_LEVEL
 from django.core.management.base import BaseCommand
 from apps.docs.models.document import Document
 from ._seed_docs_utils import build_doc_defaults
@@ -195,6 +196,7 @@ class Command(BaseCommand):
 
             obj, was_created = Document.objects.update_or_create(
                 ida=doc['ida'], defaults=defaults,
+                create_defaults={**defaults, 'security_level': NEW_RECORD_LEVEL},
             )
             if was_created:
                 created += 1

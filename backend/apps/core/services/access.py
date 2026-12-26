@@ -187,7 +187,7 @@ LEVEL_CEILING = {
 #: Alice counts what is waiting. Every other new record is stamped NEW_RECORD_LEVEL so
 #: its creator sees it (Bill, 2026-09-23).
 PUBLISHED_MODELS = frozenset({'item'})
-NEW_RECORD_LEVEL = 1
+from common.levels import NEW_RECORD_LEVEL  # noqa: E402  (the models read it too)
 
 
 def level_ceiling(actor) -> Optional[int]:

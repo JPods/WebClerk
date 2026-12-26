@@ -3522,7 +3522,7 @@
           ],
           "default_tax_rate_cost": 0.0,
           "default_tax_rate_sales": 10.0,
-          "default_jurisdiction_id": 2
+          "default_jurisdiction_id": 0
         },
         "sync": {
           "note": "Local ↔ cloud sync configuration. Connection + Bundle model. WCHQ data services subscriptions.",
@@ -4275,7 +4275,7 @@
           }
         },
         "primary_org": {
-          "id": 2,
+          "id": null,
           "company": "WebClerk",
           "org_type": "customer",
           "is_active": true,
@@ -100590,7 +100590,7 @@
             "gl_account": "",
             "is_default": false,
             "carrier_code": "fedex",
-            "connection_id": 66,
+            "connection_id": null,
             "connection_ida": "conn-carrier-fedex",
             "connection_status": "draft",
             "connection_purpose": "sync"
@@ -100603,7 +100603,7 @@
             "gl_account": "",
             "is_default": false,
             "carrier_code": "ups",
-            "connection_id": 65,
+            "connection_id": null,
             "connection_ida": "conn-carrier-ups",
             "connection_status": "draft",
             "connection_purpose": "sync"
@@ -100618,7 +100618,7 @@
             "rate_method": "percent-of-goods",
             "carrier_code": "usps",
             "rate_percent": 4,
-            "connection_id": 67,
+            "connection_id": null,
             "connection_ida": "conn-carrier-usps",
             "connection_status": "draft",
             "connection_purpose": "sync"
