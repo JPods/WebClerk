@@ -327,3 +327,13 @@ def test_whoever_promotes_a_contact_is_shown_its_other_addresses(shipped_roles):
     plain = _person('sales', security_level=1)
     assert 'becomes the login' not in str(_as(_person('admin')).put(f'/wcapi/contact/{plain.pk}/', {'role': 'admin'},
                                                                    format='json').content)
+
+
+def test_an_address_in_use_gets_the_cards_answer_on_the_contact_road(shipped_roles):
+    """Review of changes A to D, finding 3: the contact road answered 400 integrity_error with the
+    constraint name; the card answers 409 email_in_use and names the contact that has it."""
+    one, other = _person('customer', security_level=1), _person('customer', security_level=1)
+    answer = _as(_person('sales')).put(f'/wcapi/contact/{one.pk}/', {'email': other.email.upper()}, format='json')
+    assert answer.status_code == 409 and 'email_in_use' in str(answer.content), answer.content
+    assert answer.json()['error']['details']['contact_id'] == other.pk
+    assert 'constraint' not in str(answer.content).lower() and _login(one) == one.email

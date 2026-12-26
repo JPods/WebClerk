@@ -139,14 +139,24 @@ def _guard_login(sender, instance, **kwargs):
     refuse_login_move(acting_actor(), instance)
     if not instance.contact_id or not instance.email:
         return
-    other = (Contact.objects.filter(Q(email__iexact=instance.email)
-                                    | Q(emails__email__iexact=instance.email))
-             .exclude(pk=instance.contact_id).values_list('id', flat=True).first())
+    refuse_address_in_use(instance.email, instance.contact_id)
+
+
+def refuse_address_in_use(address, contact_id) -> None:
+    """409 email_in_use, naming the contact that has this address, when one other than
+    ``contact_id`` does. The one answer, for the email card and for the contact's own email."""
+    from apps.core.models import Contact
+    from apps.core.services.door import Refused
+    address = (address or '').strip()
+    if not address:
+        return
+    other = (Contact.objects.filter(Q(email__iexact=address) | Q(emails__email__iexact=address))
+             .exclude(pk=contact_id).values_list('id', flat=True).first())
     if other:
         raise Refused(409, 'email_in_use',
-                      f'{instance.email} already belongs to contact #{other}. It is open in '
+                      f'{address} already belongs to contact #{other}. It is open in '
                       f'another window: abandon this entry, or update that contact.',
-                      {'field': 'email', 'email': instance.email, 'contact_id': other})
+                      {'field': 'email', 'email': address, 'contact_id': other})
 
 
 def _is_login(contact_id, email_pk) -> bool:

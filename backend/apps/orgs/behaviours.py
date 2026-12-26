@@ -125,6 +125,10 @@ class ContactBehaviour(ModelBehaviour):
     a save still fills an empty one."""
 
     def before_save(self, ctx: HookContext) -> None:
+        if 'email' in ctx.changed:
+            # The card's answer, not the database's: the address is another contact's.
+            from apps.communications.signals import refuse_address_in_use
+            refuse_address_in_use(ctx.obj.email, ctx.obj.pk)
         if not ctx.is_update:
             return
         from apps.core.services.door import Refused
