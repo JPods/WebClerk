@@ -29,8 +29,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from apps.core.services.door import Refused
 
-#: What a new line is nothing without: a line that loses either is not the line that was sent.
-A_NEW_LINE_NEEDS = ('item', 'quantity')
+#: What a new line is nothing without: the leaf that names its item and the one that counts it. A
+#: line left without either is not the line that was sent; a description or an ida beside them only
+#: says more about it, and is left out alone (Q680; read of fix/w15, M3).
+A_NEW_LINE_NEEDS = (('item', 'item_id'), ('quantity', 'active'))
+#: Needed when it is sent: 5 cases saved as 5 of our own unit is another order.
+A_NEW_LINES_UNIT = 'item.unit_measure'
 #: Stands in a row's lines where a line was left out, so lines[n] is still the sender's n. No file
 #: can send it (an underscore key is refused by name) and bundle_import._row_for_door drops it.
 LEFT_OUT_LINE = {'_left_out': True}
@@ -258,12 +262,21 @@ def _nothing_without(row, kept, lost: List[str]) -> Optional[Tuple[str, str]]:
                 continue
             if line_cls is not None and line.get('uuid') and line_cls.objects.filter(uuid=line['uuid']).exists():
                 continue                    # a line already here keeps what it has
-            needed += [name for name in lost for part in A_NEW_LINE_NEEDS
-                       if name.startswith((f'lines[{n}].{part}.', f'lines[{n}].{POINTERS}.{part}'))
-                       or name == f'lines[{n}].{part}']
+            needed += _line_needed(n, kept['lines'][n], lost)
     if needed:
         return 'edit', f'it cannot be saved without {", ".join(sorted(set(needed)))}, which the role may not edit'
     return None
+
+
+def _line_needed(n: int, kept: Dict[str, Any], lost: List[str]) -> List[str]:
+    """What was left out of new line n and it is not the same line without. ``kept`` is what is left of it."""
+    from apps.sync.services.bundle_import import POINTERS
+    needed = [name for name in lost if name == f'lines[{n}].{A_NEW_LINES_UNIT}']
+    for branch, leaf in A_NEW_LINE_NEEDS:
+        if _at_path(kept, f'{branch}.{leaf}') is None and _at_path(kept, f'{POINTERS}.{branch}') is None:
+            at = (f'lines[{n}].{branch}', f'lines[{n}].{POINTERS}.{branch}')
+            needed += [name for name in lost if name in at or name.startswith(f'{at[0]}.')]
+    return needed
 
 
 def by_the_door(refused: Refused, lost: List[str]) -> Optional[Tuple[str, str]]:

@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from apps.core.models import Action, Contact
+from apps.core.models import Action, Contact, Setting
 from apps.orgs.models import Customer
 from apps.products.models import Item
 from apps.sync.models import Bundle
@@ -221,3 +221,67 @@ def test_the_paths_taken_out_of_a_row():
     assert kept == {'a': {'c': 2}, 'd': [{'f': 2}]}
     assert bundle_left_out._lost(sent, kept) == ['a.b', 'd.e', 'g.h']
     assert sent == {'a': {'b': 1, 'c': 2}, 'd': [{'e': 1, 'f': 2}], 'g': {'h': 3}}, 'the row as read is not touched'
+
+
+@pytest.fixture
+def shipped_customer():
+    """A Connection acting as the customer role an installation ships with, and an item it may name."""
+    import json
+    import pathlib
+    from apps.core.services import access
+    from apps.sync.models import Connection
+    shipped = json.loads((pathlib.Path(__file__).resolve().parent.parent / 'settings-bundle.json').read_text())['settings']
+    for model in ('order', 'item'):
+        [theirs] = [s for s in shipped if s.get('purpose') == 'wc:model' and s.get('parent_model') == model]
+        setting = Setting.objects.get(purpose='wc:model', parent_model=model)
+        setting.config = {**(setting.config or {}), 'access': theirs['config']['access']}
+        setting._setting_create_authorized = True
+        setting.save()
+    access.clear_cache()
+    mine = Customer.objects.create(company='zz Buyer', security_level=1)
+    item = Item.objects.create(name='zz Widget', sku='ZZ-W1', security_level=1, price={'base': 10.0, 'retail': 10.0})
+    yield (Connection.objects.create(name='Buyer', type='api', status='active', role='customer',
+                                     scope={'customer': [mine.pk]}), mine, item)
+    access.clear_cache()
+
+
+def _order_bundle(conn, mine, widget, **line):
+    from tests.test_a_received_row_is_saved_as_its_connection import _order
+    row = _order(mine, widget)
+    row['lines'][0].update(line)
+    return Bundle.objects.create(connection=conn, direction='pull', model_name='order', payload={'records': [row]})
+
+
+def test_an_order_comes_in_without_what_its_line_only_says_about_the_item(client, django_user_model, shipped_customer):
+    """Read of fix/w15, M3: a description or an ida on a line left the whole order out, against Q680."""
+    from apps.transactions.models import Order
+    b = _order_bundle(*shipped_customer, item={'description': 'zz Their words', 'ida_item': 'THEIRS-1'}, price={'unit': 1})
+    names = ['lines[0].item.description', 'lines[0].item.ida_item', 'lines[0].price.unit']
+    _writes, [left] = _split(b)
+    assert (left['whole'], sorted(left['fields'])) == (False, names)
+    _shown, _b = _approved(client, django_user_model, b)
+    status, result, body = _cmd(client, b, 'import')
+    assert status == 200 and (result['created'], result['left_out_rows'], result['left_out_fields']) == (1, 0, 3), body
+    [line] = Order.objects.get(uuid=b.payload['records'][0]['uuid']).lines.all()
+    assert (line.item['item_id'], line.quantity['active']) == (shipped_customer[2].pk, 5)
+    assert line.item['description'] != 'zz Their words' and float(line.price['unit']) == 10.0
+
+
+@pytest.mark.parametrize('line, needs', [
+    ({'item': {'unit_measure': 'CS', 'description': 'zz'}}, 'lines[0].item.unit_measure'),
+    ({'quantity': {'staged': 5}}, 'lines[0].quantity.staged'),            # all it says of a quantity is left out
+    ({'_points_to': {}, 'item': {'ida_item': 'THEIRS-1'}}, 'lines[0].item.ida_item')])        # and of an item
+def test_an_order_whose_line_loses_what_makes_it_that_line_stays_out(shipped_customer, line, needs):
+    writes, left = _split(_order_bundle(*shipped_customer, **line))
+    [whole] = [e for e in left if e['whole']]
+    assert writes == [None] and f'cannot be saved without {needs}, which' in whole['why'], left
+
+
+@pytest.mark.parametrize('leaf', ['lines.item.item_id', 'lines.quantity.active'])
+def test_an_order_whose_role_may_not_name_the_item_or_the_quantity_stays_out(shipped_customer, leaf):
+    fields = ['lines.item.item_id', 'lines.quantity.active', 'lines.quantity.staged', 'lines.item.description']
+    fields.remove(leaf)
+    _grant('order', 'customer', {'view': ['id', *fields], 'edit': fields, 'create': True, 'scope': {}})
+    b = _order_bundle(*shipped_customer, item={'description': 'zz'}, quantity={'active': 5, 'staged': 1})
+    writes, left = _split(b)
+    assert writes == [None] and any(e['whole'] for e in left), left
