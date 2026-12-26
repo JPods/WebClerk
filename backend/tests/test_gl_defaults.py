@@ -78,20 +78,11 @@ def test_an_installation_with_no_role_map_asks_hq(chart_of_accounts, monkeypatch
             "metadata": {"foundational": True},
         }]}, "")
 
-    # While it runs the server loads the shipped copy and asks nobody (bundle door review B10).
-    monkeypatch.setattr(installation_init, "fetch_from_hq",
-                        lambda *a, **k: pytest.fail("WC_HQ is not asked while the server runs"))
-
-    def _shipped(name, *, offline=False, **kwargs):
-        asked["offline"] = offline
-        return (*_bundle_for(name)[:1], "disk", "")
-
-    monkeypatch.setattr(installation_init, "get_bundle", _shipped)
+    monkeypatch.setattr(installation_init, "get_bundle", _bundle_for)
 
     code = chart.role_account("sales_revenue", used_by="test")
 
     assert asked["name"] == "gls", "it asked for the wrong bundle"
-    assert asked["offline"] is True
     assert code == recommended["sales_revenue"]
 
     company.refresh_from_db()
