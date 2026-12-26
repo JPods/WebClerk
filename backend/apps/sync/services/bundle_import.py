@@ -368,11 +368,27 @@ def _pointer_target(model_cls, name: str):
     return named if named is not None and issubclass(named, field.related_model) else field.related_model
 
 
+def _refuse_another_route(bundle, payload) -> None:
+    """The route a bundle is imported by is fixed when it is stored (Bundle.route): rows, which
+    need a superuser and both approvals, or a type a person takes in with their own role. A stored
+    bundle whose payload now names another type is refused by name, on every route: a payload
+    rewritten to name a type would otherwise leave the route with two approvals for one with none."""
+    said = str(payload.get('type') or '') if isinstance(payload, dict) else ''
+    kept = bundle.route
+    if said != kept and (_typed(said) is not None or _typed(kept) is not None):
+        raise Refused(409, 'route_changed',
+                      f'Bundle {bundle.pk} was stored as {kept or "rows"} and its payload now says '
+                      f'{said or "rows"}. How a bundle is imported is fixed when it is stored and is not '
+                      f'changed afterwards. Receive or make a new bundle of the type meant.',
+                      {'stored': kept, 'payload': said})
+
+
 def _read(bundle) -> List[Dict[str, Any]]:
     payload = bundle.get_payload() if hasattr(bundle, 'get_payload') else None
     if payload is None:
         from apps.sync.services.bundle_storage import load_payload_by_path
         payload = load_payload_by_path((bundle.config or {}).get('payload_path') or '')
+    _refuse_another_route(bundle, payload)
     rows = payload.get('records') if isinstance(payload, dict) else payload
     if not isinstance(rows, list) or not rows:
         raise Refused(400, 'no_records', f'Bundle {bundle.pk} carries no records: '
@@ -406,13 +422,15 @@ def _read(bundle) -> List[Dict[str, Any]]:
 def pinned(bundle, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """What a preview and each approval are of: the one rule (review of fix/w13, P3). The rows as
     read from wherever the bundle keeps them (so its payload and payload_path), which way the
-    bundle went, and the Connection it went over with the role and scope that Connection has. A
+    bundle went, the route it was stored for (Bundle.route; a payload that says another is
+    refused by _refuse_another_route), and the Connection it went over with the role and scope
+    that Connection has. A
     change to any of these is a change of content_hash: the approvals no longer count and the
     import is refused until the bundle is previewed and approved as it then stands. The approvals
     themselves are signed with the run (_sign), and what the rows would change in the database is
     pinned beside this (standing_hash)."""
     connection = bundle.connection
-    return {'connection': bundle.connection_id, 'direction': bundle.direction,
+    return {'connection': bundle.connection_id, 'direction': bundle.direction, 'route': bundle.route,
             'role': connection.role, 'scope': connection.scope, 'records': rows}
 
 
@@ -883,6 +901,7 @@ def run_import(ctx) -> Dict[str, Any]:
     coaching feedback) is taken in by a person instead (_import_typed)."""
     from apps.core.services.caused_by import an_import
     payload = ctx.obj.get_payload()
+    _refuse_another_route(ctx.obj, payload)
     if isinstance(payload, dict) and _typed(str(payload.get('type') or '')):
         return _import_typed(ctx, payload)
     _require_superuser(ctx.actor)

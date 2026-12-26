@@ -2,7 +2,7 @@
 
 bundle_import.pinned() is what a preview and each approval are of: the rows as read (so the payload and
 payload_path), the bundle's direction, its Connection and that Connection's role and scope. standing_hash
-pins what the rows meet in the database. The approvals are signed. One test tries each: after the preview
+pins what the rows meet in the database. The route a bundle is imported by (rows, or a type) is kept too. The approvals are signed. One test tries each: after the preview
 and both approvals something is changed beneath the door, and the import is refused. And a stored bundle's
 direction and Connection are changed by nobody's save.
 """
@@ -62,6 +62,10 @@ def _kind(bundle, mine, other):
     Bundle.objects.filter(pk=bundle.pk).update(payload={'type': 'po_to_so', 'records': bundle.payload['records']})
 
 
+def _stored_type(bundle, mine, other):
+    Bundle.objects.filter(pk=bundle.pk).update(config={**bundle.config, 'type': 'po_to_so'})
+
+
 def _the_record(bundle, mine, other):
     Customer.objects.filter(pk=mine.pk).update(version=F('version') + 1)       # edited here since the preview
 
@@ -75,7 +79,7 @@ def _an_approval_written_by_hand(bundle, mine, other):
 @pytest.mark.parametrize('change, code', [
     (_other_rows, 'approval_required'), (_payload_path, 'approval_required'), (_direction, 'approval_required'),
     (_connection, 'approval_required'), (_scope, 'approval_required'), (_role, 'approval_required'),
-    (_an_approval_written_by_hand, 'approval_required'), (_the_record, 'changed_since_preview'), (_kind, 'not_waiting'),
+    (_an_approval_written_by_hand, 'approval_required'), (_the_record, 'changed_since_preview'), (_kind, 'route_changed'), (_stored_type, 'route_changed'),
 ], ids=lambda v: getattr(v, '__name__', v))
 def test_nothing_changes_after_the_approvals_and_is_still_imported(client, django_user_model, two_customers, tmp_path,
                                                                     settings, change, code):
@@ -102,7 +106,7 @@ def test_what_is_pinned_is_named_in_one_place(two_customers):
     mine, _ = two_customers
     b = _received([_customer_row(mine)], mine)
     rows = bundle_import._records(b)
-    assert set(bundle_import.pinned(b, rows)) == {'connection', 'direction', 'role', 'scope', 'records'}
+    assert set(bundle_import.pinned(b, rows)) == {'connection', 'direction', 'route', 'role', 'scope', 'records'}
 
 
 def test_an_approval_is_not_given_once_a_record_has_moved(client, django_user_model, two_customers):
@@ -144,3 +148,29 @@ def test_a_stored_bundle_is_still_saved_otherwise(two_customers):
     b.save()
     b.save(update_fields=['status'])
     assert Bundle.objects.get(pk=b.pk).status == 'success'
+
+
+def test_nobodys_save_changes_the_route_a_stored_bundle_takes(two_customers):
+    mine, _ = two_customers
+    b = _received([_customer_row(mine)], mine)
+    assert b.route == ''
+    boss = Actor(user=Contact.objects.create(email='zz-boss@wc.test', is_superuser=True, role='admin'))
+    with pytest.raises(Refused) as refused:
+        save_record(boss, {'model_name': 'bundle', 'id': b.pk, 'config': {'type': 'po_to_so'}})
+    assert 'config.type' in str(refused.value.details)
+    b.config = {**(b.config or {}), 'type': 'po_to_so'}
+    with pytest.raises(ValidationError):
+        b.save()
+    assert Bundle.objects.get(pk=b.pk).route == ''
+
+
+def test_a_received_order_whose_payload_no_longer_says_so_is_refused_by_name(client, django_user_model, two_customers):
+    mine, _ = two_customers
+    conn = Connection.objects.create(name='Buyer', type='api', status='active')
+    b = Bundle.objects.create(connection=conn, direction='pull', config={'type': 'po_to_so'},
+                              payload={'records': [_customer_row(mine)]})
+    _boss(client, django_user_model)
+    for verb in ('preview', 'import'):
+        status, _, body = _cmd(client, b, verb)
+        assert status == 409 and body['error']['code'] == 'route_changed', body
+        assert 'po_to_so' in str(body) and 'rows' in str(body)
