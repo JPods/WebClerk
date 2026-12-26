@@ -63,7 +63,10 @@ def test_an_admin_raises_nobody_by_any_spelling_of_true(field):
 def test_a_tick_box_is_sent_under_its_own_name(key):
     boss, pat = _person('admin', is_superuser=True, is_staff=True), _person('sales')
     answer = _put(boss, pat, {key: True})
-    assert answer.status_code == 400 and 'not_a_boolean' in str(answer.content), answer.content
+    # A bracket that is no list[key=value] selector is refused one step earlier, by the one parser
+    # of payload keys (L9-020, save._plain_key): still 400, by name, and nothing written.
+    code = 'unknown_field' if '[' in key else 'not_a_boolean'
+    assert answer.status_code == 400 and answer.json()['error']['code'] == code, answer.content
     assert key.split('.')[0].split('[')[0] in answer.json()['message']
     assert _flags(pat) == (False, False, True)
 
