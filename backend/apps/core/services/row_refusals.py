@@ -1,6 +1,6 @@
 """What no file may bring into this installation, whoever sent it: one check for every importer.
 
-    refuse_rows({'core.Contact': [row, …], …}, allowed)
+    refuse_rows({'core.Contact': [row, …], …}, allowed, keeps_ids=False)
 
 A row is {column: the value to be stored}: plain values, as the record will hold them. An importer that
 takes the door's forms or pointers (``{"mode": …}``, ``_points_to``) settles them first. It writes
@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from typing import Collection
+from typing import Collection, Optional
 
 from apps.core.services.access import PORTAL_ROLES
 
 #: The roles a contact in a file may have: the portal's, and none. A staff role is authority over the
 #: installation, which is given there (add_owner, an invitation).
 FILE_ROLES = (*PORTAL_ROLES, 'user', '')
+#: JSON columns read by key everywhere. The others hold an object or a list, by the record's age.
+_OBJECTS = ('config', 'metadata', 'refs', 'prefs', 'comments', 'changes')
 SHOWN = 20
 
 
@@ -28,25 +30,39 @@ class RowsRefused(ValueError):
         super().__init__('; '.join(self.wrong[:SHOWN]) + more)
 
 
-def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
+def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str], *, keeps_ids: bool) -> None:
     """Raise RowsRefused unless every row may come from a file.
 
-    ``data``     the file's rows by model label ('core.Contact'), all of them: a row may name another
-                 only when it is here too, by the id it has here.
-    ``allowed``  the labels this importer takes.
+    ``data``       the file's rows by model label ('core.Contact'), all of them: a row may name another
+                   only when it is here too, by the id it has here.
+    ``allowed``    the labels this importer takes.
+    ``keeps_ids``  whether each row is stored under the id it has in the file. True: an id another record
+                   has here is refused (infrastructure aside, which the importer matches to its own).
+                   False: the file's ids mean nothing here, so every numeric id in a row is refused, and
+                   the importer settles what a row names by uuid itself.
 
-    Refused: a model not allowed; a key that is no column; is_superuser, is_staff, a staff role, a usable
+    Refused: a row or a value of the wrong type; a model not allowed; a key that is no column; is_superuser, is_staff, a staff role, a usable
     password or another secret column; a Connection but a draft carrier template; a Pending that is work
-    to do; an id, wherever in the row it stands, of a record the file does not hold (bundle_references);
-    a journal entry that is not one of the file's own documents', or would not post: one-sided, in a
-    closed period, or on no active account.
+    to do; a Report with hooks (bundle_authority); an id, wherever in the row it stands, of a record the
+    file does not hold, or that is no id (bundle_references); a journal entry that is not one of the
+    file's own documents', or would not post: one-sided, in a closed period, or on no active account.
 
     Call it in the transaction that writes: with journal rows it holds the periods open until that ends.
     """
     from django.apps import apps
     from apps.core.services import bundle_references
+    from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
+    from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS
+    if not isinstance(data, dict):
+        raise RowsRefused(['the rows come by model: {"core.Contact": [row, …], …}'])
     wrong = [f'{label}: this file may not carry this model' for label in data if label not in allowed]
-    known = {label: rows for label, rows in data.items() if label in allowed}
+    known = {}
+    for label, rows in data.items():
+        if label not in allowed:
+            continue
+        rows, why = _well_formed(apps.get_model(label), rows)
+        known[label] = rows
+        wrong += why
     for label, rows in known.items():
         Model = apps.get_model(label)
         columns = {f.attname for f in Model._meta.concrete_fields}
@@ -55,10 +71,16 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
             if unknown:
                 wrong.append(f"{_name(label, row)}: not a column: {', '.join(unknown)}")
             wrong += [f'{_name(label, row)}: {why}' for why in (*_ways_in(Model, row), *_not_history(label, row))]
+        if keeps_ids and label not in INFRASTRUCTURE_MODELS:
+            wrong += _taken(Model, rows)
+    try:
+        refuse_authority(reports=known.get('core.Report') or ())
+    except AuthorityRefused as e:
+        wrong += e.wrong
     wrong += [f'{_name(label, row)}: {ref.path} {ref.value!r} {ref.fault}' if ref.fault else
               f'{_name(label, row)}: {ref.path} {ref.value} names '
               + (f'a {ref.label} that is not in the file' if ref.label else 'a record of no kind bundle_references knows')
-              for label, row, ref in bundle_references.outside(known)]
+              for label, row, ref in bundle_references.outside(known, held=keeps_ids)]
     wrong += _would_not_post(known)
     if wrong:
         raise RowsRefused(wrong)
@@ -66,6 +88,57 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
 
 def _name(label: str, row: dict) -> str:
     return f"{label} {row.get('id') or row.get('uuid') or row.get('ida') or '(unnamed)'}"
+
+
+def _well_formed(Model, rows) -> tuple[list[dict], list[str]]:
+    """(the rows that are records whose every value is of its column's type, what is wrong with the others)."""
+    label = Model._meta.label
+    if not isinstance(rows, list):
+        return [], [f'{label}: its rows are not a list']
+    fields = {f.attname: f for f in Model._meta.concrete_fields}
+    good, wrong = [], []
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            wrong.append(f'{label}: its row {n} is not a record')
+            continue
+        why = [f'{column} {_short(row[column])} is not {what}' for column, field in fields.items()
+               if row.get(column) is not None and (what := _mistyped(field, row[column]))]
+        wrong += [f'{_name(label, row)}: {one}' for one in why]
+        if not why:
+            good.append(row)
+    return good, wrong
+
+
+def _short(value) -> str:
+    return text if len(text := repr(value)) < 40 else text[:37] + '…'
+
+
+def _mistyped(field, value) -> Optional[str]:
+    """What the column holds, where the value is something else. A whole number is an integer and
+    nothing else: the database would store true as 1, and "5" as 5."""
+    from django.core.exceptions import ValidationError
+    from django.db import models
+    if isinstance(field, models.JSONField):
+        if field.attname in _OBJECTS:
+            return None if isinstance(value, dict) else 'an object'
+        return None if isinstance(value, (dict, list)) else 'an object or a list'
+    column = field.target_field if field.is_relation else field
+    if isinstance(column, (models.IntegerField, models.AutoField)):
+        return None if type(value) is int else 'an id' if field.is_relation or field.attname.endswith('_id') else 'a whole number'
+    if isinstance(value, (dict, list)):
+        return 'a plain value' if field.attname != 'password' else None      # a secret, and refused as one
+    try:
+        column.to_python(value)
+    except (ValidationError, ValueError, TypeError, ArithmeticError):
+        return f'a value of its column ({column.get_internal_type()})'
+    return None
+
+
+def _taken(Model, rows: list[dict]) -> list[str]:
+    """The rows whose id another record has here. The same record (its uuid) is not another."""
+    here = dict(Model.objects.filter(pk__in=[r['id'] for r in rows if r.get('id')]).values_list('pk', 'uuid'))
+    return [f"{_name(Model._meta.label, row)}: its id is used by another record here. Load into an empty database"
+            for row in rows if row.get('id') in here and str(here[row['id']]) != str(row.get('uuid'))]
 
 
 def _ways_in(Model, row: dict):

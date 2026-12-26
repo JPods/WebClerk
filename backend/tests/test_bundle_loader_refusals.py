@@ -232,6 +232,84 @@ def test_a_journal_does_not_load_beside_the_companys_own(tmp_path, cash_account)
     assert GlJournal.objects.count() == 1 and not Invoice.objects.filter(pk=990025).exists()
 
 
+HOOKS = {'model': 'invoice', 'before': [{'set': {'status': 'paid'}}], 'clearance': {'required': False}}
+
+
+def test_no_report_comes_with_a_hook(tmp_path):
+    """A hook runs on the saves of others, and only a superuser writes one; bulk_create asked nobody."""
+    from apps.core.models import Report
+    row = _row(990040, name='Theirs', config={'hooks': HOOKS})
+    with pytest.raises(CommandError, match='config.hooks carries hooks'):
+        _load(tmp_path, {'core.Report': [row]})
+    assert not Report.objects.filter(name='Theirs').exists()
+
+
+def _access(**more):
+    return {'uuid': str(uuid.uuid4()), 'ida': 'access-1', 'name': 'Theirs', 'scope': 'system', 'purpose': 'wc:model',
+            'parent_model': 'invoice', 'config': {'access': {'customer': {'view': ['*'], 'edit': ['*']}}}, **more}
+
+
+@pytest.mark.parametrize('settings_only', [True, False])
+def test_no_setting_comes_with_role_access(tmp_path, settings_only):
+    from apps.core.models import Setting
+    path = tmp_path / 'bundle.json'
+    path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'loader-test', 'settings': [_access()],
+                                'data': {'transactions.Project': [_project()]}}))
+    with pytest.raises(CommandError, match='config.access carries role access'):
+        call_command('load_demo_data', input=str(path), settings_only=settings_only)
+    assert not Setting.objects.filter(ida='access-1').exists() and not Project.objects.exists()
+
+
+def test_a_file_whose_records_are_here_writes_nothing_and_is_still_judged(tmp_path):
+    from apps.core.models import Setting
+    data = {'transactions.Project': [_project()]}
+    _load(tmp_path, data)
+    setting = _access(purpose='wc:theirs', parent_model='', config={}, ida='theirs')
+    _load(tmp_path, data, settings=[setting])
+    assert not Setting.objects.filter(ida='theirs').exists()
+    data['transactions.Project'][0]['colour'] = 'red'
+    with pytest.raises(CommandError, match='not a column: colour'):
+        _load(tmp_path, data)
+
+
+@pytest.mark.parametrize('data, says', [
+    ([], 'Its data is not lists of records'), ({'core.Pending': {}}, 'Its data is not lists of records'),
+    ({'core.Contact': ['x']}, 'Its data is not lists of records'),
+    ({'core.Pending': [_row(purpose='cash-application', dt_processed=1, changes=['x'])]}, r"changes \['x'\] is not an object"),
+    ({'core.Pending': [_row(purpose='cash-application', dt_processed='soon', changes={})]}, "dt_processed 'soon' is not a whole number"),
+    ({'accounts.GlJournal': [_entry(990020, debit='lots')]}, "debit 'lots' is not a value of its column"),
+    ({'accounts.GlJournal': [_entry(990020, account=['x'])]}, r"account \['x'\] is not a plain value"),
+    ({'core.Contact': [_contact(role=['admin'])]}, r"role \['admin'\] is not a plain value"),
+    ({'core.Contact': [_contact(refs='x')]}, "refs 'x' is not an object"),
+])
+def test_a_malformed_row_is_refused_by_name_and_does_not_crash(tmp_path, data, says):
+    if data == []:
+        data = ['x']
+    with pytest.raises(CommandError, match=says):
+        _load(tmp_path, data)
+
+
+def test_malformed_rows_are_named_together_whoever_calls():
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+    with pytest.raises(RowsRefused) as refused:
+        refuse_rows({'core.Contact': ['x', _contact(refs=[1], is_staff=True), _contact(is_staff=True)], 'orgs.OrgBase': 'x'},
+                    ['core.Contact', 'orgs.OrgBase'], keeps_ids=False)
+    assert len(refused.value.wrong) == 4, refused.value.wrong
+
+
+def test_an_importer_that_gives_new_ids_takes_no_numeric_id(real):
+    """The file's own row had a real customer's id, and its cash named that id."""
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+    data = {'orgs.OrgBase': [_row(real['customer'], org_type='customer', company='Theirs')],
+            'transactions.Cash': [_row(amount='70.00', customer_id=real['customer'])]}
+    with pytest.raises(TypeError):
+        refuse_rows(data, list(data))
+    with pytest.raises(RowsRefused, match='customer_id .* that is not in the file'):
+        refuse_rows(data, list(data), keeps_ids=False)
+    with pytest.raises(RowsRefused, match='its id is used by another record here'):
+        refuse_rows(data, list(data), keeps_ids=True)
+
+
 def test_every_whole_number_column_of_a_bundle_is_known():
     """One that is neither a figure nor an id of a known kind is refused with any number in it."""
     from django.apps import apps
@@ -264,7 +342,7 @@ def test_a_load_refused_at_its_end_leaves_no_setting_behind(tmp_path):
     setting = {'uuid': str(uuid.uuid4()), 'ida': 'refused-2', 'name': 'Refused', 'scope': 'system',
                'purpose': 'wc:refused', 'parent_model': '', 'config': {}}
     Project.objects.create(pk=990001, name='Mine')
-    with pytest.raises(CommandError, match='ids .990001. are used by other records'):
+    with pytest.raises(CommandError, match='990001: its id is used by another record here'):
         _load(tmp_path, {'transactions.Project': [_project()]}, settings=[setting])
     assert not Setting.objects.filter(purpose='wc:refused').exists()
     assert Project.objects.get(pk=990001).name == 'Mine'
@@ -281,10 +359,10 @@ def test_a_dry_run_writes_nothing(tmp_path):
 def test_one_refusal_names_every_row_that_is_wrong():
     """Every importer asks refuse_rows, each with the models it takes (the received-bundle review)."""
     from apps.core.services.row_refusals import RowsRefused, refuse_rows
-    refuse_rows({'core.Contact': [_contact()]}, ['core.Contact'])
+    refuse_rows({'core.Contact': [_contact()]}, ['core.Contact'], keeps_ids=False)
     with pytest.raises(RowsRefused) as refused:
         refuse_rows({'core.Contact': [{'uuid': f'u{n}', 'email': 'a@example.fake', 'is_staff': True} for n in range(25)],
-                     'core.Setting': [{}]}, ['core.Contact'])
+                     'core.Setting': [{}]}, ['core.Contact'], keeps_ids=False)
     assert len(refused.value.wrong) == 26 and 'core.Contact u24' in refused.value.wrong[-1]
     assert str(refused.value).endswith('(and 6 more)')
 
@@ -293,7 +371,7 @@ def test_one_refusal_names_every_row_that_is_wrong():
 def test_a_password_in_any_form_is_refused(password):
     from apps.core.services.row_refusals import RowsRefused, refuse_rows
     with pytest.raises(RowsRefused, match='password is a secret'):
-        refuse_rows({'core.Contact': [_contact(password=password)]}, ['core.Contact'])
+        refuse_rows({'core.Contact': [_contact(password=password)]}, ['core.Contact'], keeps_ids=False)
 
 
 def test_packing_leaves_out_what_the_bundle_does_not_hold(tmp_path):

@@ -53,6 +53,7 @@ class Command(BaseCommand):
         parser.add_argument('--settings-only', action='store_true', help='Load settings only, skip data')
 
     def handle(self, *args, **options):
+        from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
         from apps.core.services.cache import cache_service
         from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
         from apps.core.services.row_refusals import RowsRefused, refuse_rows
@@ -64,7 +65,10 @@ class Command(BaseCommand):
         with open(input_path) as f:
             bundle = json.load(f)
 
+        if not isinstance(bundle, dict):
+            raise CommandError('Nothing loaded. The file is not a bundle of pack_demo_bundle --all.')
         data = {} if options['settings_only'] else bundle.get('data') or {}
+        settings = [] if options['data_only'] else bundle.get('settings') or []
         demo_source = bundle.get('demo_source_tag')
         if not options['settings_only']:
             self._refuse_another_kind_of_file(bundle, data, demo_source)
@@ -73,20 +77,25 @@ class Command(BaseCommand):
         self.stdout.write(f"Demo source tag: {demo_source}")
         try:
             with transaction.atomic():
+                try:
+                    if not isinstance(settings, list) or not all(isinstance(row, dict) for row in settings):
+                        raise RowsRefused(['its settings are not a list of records'])
+                    refuse_authority(settings=settings)
+                    refuse_rows(data, OPERATIONS_BUNDLE_MODELS, keeps_ids=True)
+                except (RowsRefused, AuthorityRefused) as e:
+                    raise CommandError(f'Nothing loaded. {e}') from e
                 here = self._refuse_a_half_loaded_bundle(data)
                 if here:
-                    self.stdout.write(f"\nData: all {here} records are already here, nothing to load")
-                elif data:
+                    self.stdout.write(f"\nAll {here} records are already here: nothing loaded, no setting either "
+                                      f"(--settings-only loads the settings alone)")
+                    return
+                if data:
                     self._refuse_books_beside_books(data)
                     before = self._out_of_balance()
-                    try:
-                        refuse_rows(data, OPERATIONS_BUNDLE_MODELS)
-                    except RowsRefused as e:
-                        raise CommandError(f'Nothing loaded. {e}') from e
                     self._load(data, demo_source, options['dry_run'])
                 if not options['data_only']:
-                    self._load_settings(bundle.get('settings', []), options['dry_run'])
-                if data and not here:
+                    self._load_settings(settings, options['dry_run'])
+                if data:
                     self._number_after(data)
                     _refuse([message for key, message in self._out_of_balance().items() if key not in before],
                             'Nothing loaded. The books do not balance with it:')
@@ -104,6 +113,9 @@ class Command(BaseCommand):
         if bundle.get('mode') != 'preserve_ids':
             raise CommandError('Nothing loaded. The file is not a bundle of pack_demo_bundle --all (its mode is '
                                f'{bundle.get("mode")!r}, not "preserve_ids"): pack it again.')
+        if not isinstance(data, dict) or not all(isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+                                                 for rows in data.values()):
+            raise CommandError('Nothing loaded. Its data is not lists of records by model: {"core.Contact": [{…}, …]}.')
         labels = bundle.get('models') or list(data)
         _refuse([f'{label}: no bundle carries this model' for label in labels if label not in OPERATIONS_BUNDLE_MODELS]
                 + [f"{label}: in data but not in the bundle's list of models" for label in data if label not in labels])
@@ -249,10 +261,6 @@ class Command(BaseCommand):
             columns = {f.attname for f in Model._meta.concrete_fields}
             if label in INFRASTRUCTURE_MODELS:
                 rows, ours[label] = self._what_this_installation_lacks(Model, rows)
-            taken = sorted(Model.objects.filter(pk__in=[r['id'] for r in rows]).values_list('pk', flat=True))
-            if taken:
-                raise CommandError(f"Nothing loaded. {label}: ids {taken[:10]} are used by other records. "
-                                   f"Load into an empty database.")
             objs = []
             for row in rows:
                 for ref in bundle_references.references(label, row):
