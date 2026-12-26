@@ -119,3 +119,22 @@ def test_replacing_a_definition_switches_nothing_on():
         import_records('core.Setting', [row], match_on=('uuid',), authoritative=True, replace=replace)
         here.refresh_from_db()
         assert (here.is_active, here.security_level, here.config) == (False, 0, {'a': 1})
+
+
+# ── 5: a record number is not a name ─────────────────────────────────────────────────────────
+
+@pytest.mark.django_db
+def test_two_settings_that_share_only_a_number_are_two():
+    ours = Setting.authorized_create(ida='45', purpose='wc:zz_test', name='ours', scope='system', config={'ours': 1})
+    row = {'uuid': '00000000-0000-4000-8000-0000000000cc', 'ida': '45', 'purpose': 'wc:zz_test', 'name': 'theirs',
+           'scope': 'system', 'config': {'theirs': 1}}
+    done = import_records('core.Setting', [row], match_on=('uuid',), authoritative=True)
+    assert (done['created'], done['errors']) == (1, [])
+    ours.refresh_from_db()
+    assert ours.config == {'ours': 1}
+
+
+@pytest.mark.parametrize('name', FILES)
+def test_no_shipped_setting_is_named_by_a_number(name):
+    rows = json.loads((BACKEND / name).read_text())['settings']
+    assert [(r['purpose'], r['ida'], r['name']) for r in rows if str(r.get('ida') or '').isdigit()] == []

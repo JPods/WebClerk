@@ -128,6 +128,8 @@ def _one_setting_per_name(rec: dict) -> dict | None:
     bundle each brought an escalation-chain and a wchq-connection, under uuids of their own."""
     if one := _one_definition_per_model(rec):
         return one
+    if str(rec.get('ida') or '').isdigit():
+        return None         # a Setting saved with no ida gets its row number: local, and no name (the scar above)
     return {'purpose': rec['purpose'], 'ida': rec['ida']} if rec.get('purpose') and rec.get('ida') else None
 
 

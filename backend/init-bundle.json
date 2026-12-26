@@ -140,7 +140,7 @@
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
-      "ida": "114",
+      "ida": "popup-choices",
       "name": "popup_choices",
       "scope": "system",
       "purpose": "wc:admin",
