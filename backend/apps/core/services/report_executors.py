@@ -7,6 +7,13 @@ the name to the function.
 
 ("Tally" was WC2's word for these. There is no Tally model here — an
 executable report is a report.)
+
+Every executor is run by someone: ``executor(params, actor)``. It reads a model only through
+``_seen``, which names the fields the report reads of it and answers the rows the caller's role
+shows them: the check is the layout report's (render_report._refuse_unviewed, itself the list
+read's), the rows are the list read's (visible_queryset). A report that would read a field the
+role may not view is refused with the field named (Q626), never run with a blank or a total the
+role could not have added up itself (S2-103).
 """
 from __future__ import annotations
 
@@ -35,6 +42,32 @@ SUMMARY_MODEL_SPECS: tuple[SummaryModelSpec, ...] = (
     SummaryModelSpec("transactions", "Cash", "cash", "Cash"),  # model renamed Cash -> Cash
     SummaryModelSpec("transactions", "Workorder", "workorder", "Work Orders"),
 )
+
+
+def _seen(actor, model_key: str, paths):
+    """The rows of ``model_key`` this caller sees, once their role is known to view every one of
+    ``paths``, the fields the report reads of the model. The one way an executor reads."""
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.render_report import _refuse_unviewed
+    _refuse_unviewed(model_key, actor, paths)
+    return visible_queryset(model_key, actor=actor)[1]
+
+
+#: An inventory movement is no model of its own at the door (no role lists it): it is a fact
+#: about an item, costed from its layer or its item. The inventory reports read the movements of
+#: the items the caller sees, and need these fields of the item and the layer.
+_MOVEMENT_ITEM = ("name", "sku", "cost")
+_MOVEMENT_LAYER = ("cost.landed", "cost.moving_avg", "cost.unit_po", "cost.fifo_snapshot", "cost.lifo_snapshot")
+
+
+def _movements_seen(actor, start_ms: int, end_ms: int):
+    """(movements, items): the period's movements of the items the caller sees."""
+    items = _seen(actor, "item", _MOVEMENT_ITEM)
+    _seen(actor, "inventory_layer", _MOVEMENT_LAYER)
+    InventoryMovement = dj_apps.get_model("products", "InventoryMovement")
+    movements = (InventoryMovement.objects.select_related("item", "inventory_layer")
+                 .filter(dt_created__gte=start_ms, dt_created__lte=end_ms, item_id__in=items.values("pk")))
+    return movements, items
 
 
 def _as_decimal(value: Any) -> Decimal:
@@ -77,7 +110,7 @@ def _iter_totals(rows: Iterable[Optional[dict]]) -> Decimal:
     return sum((_as_decimal(t.get("total")) for t in rows if isinstance(t, dict)), Decimal("0"))
 
 
-def get_summary_by_period(params: Dict[str, Any]) -> Dict[str, Any]:
+def get_summary_by_period(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Return a period summary across core transaction families.
 
     Parameters:
@@ -99,7 +132,9 @@ def get_summary_by_period(params: Dict[str, Any]) -> Dict[str, Any]:
             missing_models.append(f"{spec.app_label}.{spec.model_name}")
             continue
 
-        qs = Model.objects.all()
+        field_names = {f.name for f in Model._meta.get_fields()}
+        qs = _seen(actor, spec.key, [f for f in ("dt_created", "created_at") if f in field_names]
+                   + (["totals.total"] if "totals" in field_names else []))
 
         field_names = {f.name for f in Model._meta.get_fields()}
         if "is_archived" in field_names:
@@ -171,19 +206,32 @@ def _month_key_from_ms(epoch_ms: int | None) -> str:
     return f"{dt.year:04d}-{dt.month:02d}"
 
 
-def _sales_by_dimension_month(params: Dict[str, Any], *, dimension_field: str) -> Dict[str, Any]:
-    start_date, end_date = _resolve_period(params)
+def _invoices_seen(actor, dimension_field: str, start_ms: int, end_ms: int):
+    """The period's invoices the caller sees, for a report that reads their party, date and total."""
+    qs = _seen(actor, "invoice", (dimension_field, "dt_created", "totals.total"))
+    qs = qs.filter(dt_created__gte=start_ms, dt_created__lte=end_ms)
+    if any(f.name == "is_archived" for f in qs.model._meta.get_fields()):
+        qs = qs.filter(is_archived=False)
+    return qs
 
-    Invoice = dj_apps.get_model("transactions", "Invoice")
-    OrgBase = dj_apps.get_model("orgs", "OrgBase")
+
+def _org_names(actor, dimension_field: str, org_ids) -> dict:
+    """{id: company} for the parties named, from the customers or manufacturers the caller sees.
+    One they do not see keeps its number (the rows fall back to "Org #n")."""
+    if not org_ids:
+        return {}
+    seen = _seen(actor, dimension_field[:-len("_id")], ("company",))
+    return {int(org["id"]): org.get("company") or f"Org #{org['id']}"
+            for org in seen.filter(id__in=org_ids).values("id", "company")}
+
+
+def _sales_by_dimension_month(params: Dict[str, Any], actor, *, dimension_field: str) -> Dict[str, Any]:
+    start_date, end_date = _resolve_period(params)
 
     start_ms = int(datetime.combine(start_date, time.min, tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(datetime.combine(end_date, time.max, tzinfo=timezone.utc).timestamp() * 1000)
 
-    qs = Invoice.objects.filter(dt_created__gte=start_ms, dt_created__lte=end_ms)
-    field_names = {f.name for f in Invoice._meta.get_fields()}
-    if "is_archived" in field_names:
-        qs = qs.filter(is_archived=False)
+    qs = _invoices_seen(actor, dimension_field, start_ms, end_ms)
 
     value_fields = [dimension_field, "dt_created", "totals"]
     grouped: dict[tuple[int, str], dict[str, Any]] = {}
@@ -211,10 +259,7 @@ def _sales_by_dimension_month(params: Dict[str, Any], *, dimension_field: str) -
         entry["total"] += amount
         org_ids.add(dim_pk)
 
-    names: dict[int, str] = {}
-    if org_ids:
-        for org in OrgBase.objects.filter(id__in=org_ids).values("id", "company"):
-            names[int(org["id"])] = org.get("company") or f"Org #{org['id']}"
+    names = _org_names(actor, dimension_field, org_ids)
 
     rows: list[dict[str, Any]] = []
     grand_count = 0
@@ -247,30 +292,24 @@ def _sales_by_dimension_month(params: Dict[str, Any], *, dimension_field: str) -
     }
 
 
-def get_sales_by_customer_month(params: Dict[str, Any]) -> Dict[str, Any]:
+def get_sales_by_customer_month(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Return invoice sales grouped by customer and month."""
-    return _sales_by_dimension_month(params, dimension_field="customer_id")
+    return _sales_by_dimension_month(params, actor, dimension_field="customer_id")
 
 
-def get_sales_by_manufacturer_month(params: Dict[str, Any]) -> Dict[str, Any]:
+def get_sales_by_manufacturer_month(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Return invoice sales grouped by manufacturer and month."""
-    return _sales_by_dimension_month(params, dimension_field="manufacturer_id")
+    return _sales_by_dimension_month(params, actor, dimension_field="manufacturer_id")
 
 
-def get_sales_by_customer_year(params: Dict[str, Any]) -> Dict[str, Any]:
+def get_sales_by_customer_year(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Return invoice sales grouped by customer and year with year-over-year deltas."""
     start_date, end_date = _resolve_period(params)
-
-    Invoice = dj_apps.get_model("transactions", "Invoice")
-    OrgBase = dj_apps.get_model("orgs", "OrgBase")
 
     start_ms = int(datetime.combine(start_date, time.min, tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(datetime.combine(end_date, time.max, tzinfo=timezone.utc).timestamp() * 1000)
 
-    qs = Invoice.objects.filter(dt_created__gte=start_ms, dt_created__lte=end_ms)
-    field_names = {f.name for f in Invoice._meta.get_fields()}
-    if "is_archived" in field_names:
-        qs = qs.filter(is_archived=False)
+    qs = _invoices_seen(actor, "customer_id", start_ms, end_ms)
 
     grouped: dict[tuple[int, int], dict[str, Any]] = {}
     org_ids: set[int] = set()
@@ -299,10 +338,7 @@ def get_sales_by_customer_year(params: Dict[str, Any]) -> Dict[str, Any]:
         entry["total"] += amount
         org_ids.add(dim_pk)
 
-    names: dict[int, str] = {}
-    if org_ids:
-        for org in OrgBase.objects.filter(id__in=org_ids).values("id", "company"):
-            names[int(org["id"])] = org.get("company") or f"Org #{org['id']}"
+    names = _org_names(actor, "customer_id", org_ids)
 
     yearly_totals: dict[int, dict[int, Decimal]] = {}
     for (dim_pk, year), entry in grouped.items():
@@ -371,18 +407,11 @@ def _inventory_period_bounds(params: Dict[str, Any]) -> tuple[date, date, int, i
     return start_date, end_date, start_ms, end_ms
 
 
-def get_inventory_usage_by_month(params: Dict[str, Any]) -> Dict[str, Any]:
+def get_inventory_usage_by_month(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Return inventory movement usage grouped by item and month."""
     start_date, end_date, start_ms, end_ms = _inventory_period_bounds(params)
 
-    InventoryMovement = dj_apps.get_model("products", "InventoryMovement")
-    Item = dj_apps.get_model("products", "Item")
-
-    qs = (
-        InventoryMovement.objects
-        .select_related("item", "inventory_layer")
-        .filter(dt_created__gte=start_ms, dt_created__lte=end_ms)
-    )
+    qs, items = _movements_seen(actor, start_ms, end_ms)
 
     grouped: dict[tuple[int, str], dict[str, Any]] = {}
     item_ids: set[int] = set()
@@ -428,7 +457,7 @@ def get_inventory_usage_by_month(params: Dict[str, Any]) -> Dict[str, Any]:
 
     item_names: dict[int, str] = {}
     if item_ids:
-        for item in Item.objects.filter(id__in=item_ids).values("id", "name", "sku"):
+        for item in items.filter(id__in=item_ids).values("id", "name", "sku"):
             label = item.get("name") or item.get("sku") or f"Item #{item['id']}"
             item_names[int(item["id"])] = label
 
@@ -484,18 +513,11 @@ def get_inventory_usage_by_month(params: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def get_inventory_yearly_summary(params: Dict[str, Any]) -> Dict[str, Any]:
+def get_inventory_yearly_summary(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Return yearly inventory usage and valuation summary grouped by item/year."""
     start_date, end_date, start_ms, end_ms = _inventory_period_bounds(params)
 
-    InventoryMovement = dj_apps.get_model("products", "InventoryMovement")
-    Item = dj_apps.get_model("products", "Item")
-
-    qs = (
-        InventoryMovement.objects
-        .select_related("item", "inventory_layer")
-        .filter(dt_created__gte=start_ms, dt_created__lte=end_ms)
-    )
+    qs, items = _movements_seen(actor, start_ms, end_ms)
 
     grouped: dict[tuple[int, int], dict[str, Any]] = {}
     item_ids: set[int] = set()
@@ -543,7 +565,7 @@ def get_inventory_yearly_summary(params: Dict[str, Any]) -> Dict[str, Any]:
 
     item_names: dict[int, str] = {}
     if item_ids:
-        for item in Item.objects.filter(id__in=item_ids).values("id", "name", "sku"):
+        for item in items.filter(id__in=item_ids).values("id", "name", "sku"):
             label = item.get("name") or item.get("sku") or f"Item #{item['id']}"
             item_names[int(item["id"])] = label
 

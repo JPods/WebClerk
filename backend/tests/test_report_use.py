@@ -201,7 +201,7 @@ def test_a_browser_print_is_logged_as_the_login():
 def test_a_registry_export_is_logged():
     client, user = _client()
     with mock.patch('apps.core.services.report_registry._get_executor',
-                    return_value=lambda p: {'rows': [{'a': 1}, {'a': 2}]}):
+                    return_value=lambda p, actor: {'rows': [{'a': 1}, {'a': 2}]}):
         response = client.post('/wcapi/_manage/', {'action': 'export_report', 'params': {'report_key': 'k1'}},
                                format='json')
     assert response.status_code == 200, response.content

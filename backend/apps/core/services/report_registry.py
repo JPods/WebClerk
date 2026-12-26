@@ -34,7 +34,9 @@ REPORT_PURPOSE_EXECUTABLE = "report-executable"
 REPORT_PURPOSE_SEARCH = "search-stored"
 
 RegistryEntry = Dict[str, Any]
-ReportExecutor = Callable[[Dict[str, Any]], Dict[str, Any]]
+#: An executor is run by someone: (report_params, actor). It reads through the caller's role
+#: (report_executors._seen); none runs without an actor.
+ReportExecutor = Callable[[Dict[str, Any], Any], Dict[str, Any]]
 
 
 EXECUTORS: dict[str, ReportExecutor] = {
@@ -238,7 +240,16 @@ def _get_executor(report_key: str) -> ReportExecutor:
     return executor
 
 
-def execute_report(params: Dict[str, Any]) -> Dict[str, Any]:
+def run_report(report_key: str, report_params: Dict[str, Any], actor) -> Dict[str, Any]:
+    """One registry report's result, run as ``actor``. Execute, export and the direct manage
+    actions (get_<report_key>) all come through here, so each is held to the caller's fields and
+    rows alike (report_executors._seen)."""
+    if actor is None:
+        raise ValueError("A report is run by someone: pass the actor")
+    return _get_executor(report_key)(report_params, actor)
+
+
+def execute_report(params: Dict[str, Any], actor) -> Dict[str, Any]:
     report_key = str(params.get("report_key") or "").strip()
     if not report_key:
         raise ValueError("report_key is required")
@@ -249,8 +260,7 @@ def execute_report(params: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(report_params, dict):
         raise ValueError("report_params must be an object")
 
-    executor = _get_executor(report_key)
-    result = executor(report_params)
+    result = run_report(report_key, report_params, actor)
 
     return {
         "report_key": report_key,
@@ -259,7 +269,7 @@ def execute_report(params: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def export_report(params: Dict[str, Any]) -> Dict[str, Any]:
+def export_report(params: Dict[str, Any], actor) -> Dict[str, Any]:
     """Export a report's output as JSON.
 
     JSON, and only JSON (Bill, 2026-09-20). A report's result is a nested thing —
@@ -283,7 +293,7 @@ def export_report(params: Dict[str, Any]) -> Dict[str, Any]:
     if columns is not None and not isinstance(columns, list):
         raise ValueError("columns must be a list when provided")
 
-    result = _get_executor(report_key)(report_params)
+    result = run_report(report_key, report_params, actor)
     rows = result.get("rows") if isinstance(result, dict) else []
     if not isinstance(rows, list):
         rows = []

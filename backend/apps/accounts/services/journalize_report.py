@@ -89,7 +89,7 @@ def unposted_query(model_key: str, begin: Optional[int] = None, end: Optional[in
 
 
 def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
-             end: Optional[int] = None) -> Dict[str, Any]:
+             end: Optional[int] = None, among=None) -> Dict[str, Any]:
     """The model's unposted records, oldest first, each ready (with its preview) or waiting (with
     its reason). ``total`` counts them all; ``rows`` carries the first ``limit``. ``begin`` and
     ``end`` (UTC epoch ms, inclusive) choose by dt_created, the date the report shows: a week at a
@@ -97,6 +97,8 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
     from apps.accounts.services.journalize import COMPLETES_STATUSES
     from apps.transactions.services.journal_preview import preview_for
     qs = unposted_query(model_key, begin, end)
+    if among is not None:                 # the rows the report's caller sees (executor below)
+        qs = qs.filter(pk__in=among.values('pk'))
     rows: List[Dict[str, Any]] = []
     for obj in qs[:limit]:
         why, preview, completes = waiting(obj, model_key), None, False
@@ -119,12 +121,21 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
             'total': qs.count(), 'limit': limit, 'begin': begin, 'end': end}
 
 
+#: What a row shows of its record (a path the model lacks is not asked of it: cash has an
+#: amount, the others a total), and what its preview shows of the journal.
+ROW_READS = ('ida', 'status', 'dt_created', 'customer', 'vendor', 'totals.total', 'amount')
+PREVIEW_READS = ('account', 'debit', 'credit')
+
+
 def executor(model_key: str):
     """The report registry's executor for this model's report."""
-    def run(params: Dict[str, Any]) -> Dict[str, Any]:
+    def run(params: Dict[str, Any], actor) -> Dict[str, Any]:
+        from apps.core.services.report_executors import _seen
         params = params or {}
         bound = lambda key: int(params[key]) if params.get(key) not in (None, '') else None  # noqa: E731
-        return unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'))
+        _seen(actor, 'gl_journal', PREVIEW_READS)          # each ready row shows the entry it will post
+        among = _seen(actor, model_key, ROW_READS)
+        return unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among)
     return run
 
 
