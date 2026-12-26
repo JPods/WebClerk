@@ -16,9 +16,11 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 
+from apps.core.services.package_manifest import PARTS, stamp
+
 
 class Command(BaseCommand):
-    help = 'Export Settings + Reports + chart as init-bundle.json (the recommended set)'
+    help = 'Export Settings, Reports and currencies as init-bundle.json (the recommended set)'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -44,11 +46,11 @@ class Command(BaseCommand):
             'dt_exported': datetime.now(timezone.utc).isoformat(),
             **packed,
         }
-        for key in ('settings', 'reports', 'gl_accounts'):
+        for key in PARTS:
             bundle[f'{key}_count'] = len(bundle.get(key) or [])
 
         self.stdout.write('\n=== Recommended set ===')
-        for key in ('settings', 'reports', 'gl_accounts'):
+        for key in PARTS:
             self.stdout.write(f"  {key}: {bundle[f'{key}_count']}")
 
         categories = {}
@@ -64,5 +66,7 @@ class Command(BaseCommand):
         out = Path(options['output'])
         with open(out, 'w') as fh:
             json.dump(bundle, fh, indent=2, ensure_ascii=False)
+        made = stamp(out)
+        self.stdout.write(f"{made['package']} version {made['version']}")
         size_kb = out.stat().st_size / 1024
         self.stdout.write(self.style.SUCCESS(f'\nWrote {out} ({size_kb:.0f} KB)'))

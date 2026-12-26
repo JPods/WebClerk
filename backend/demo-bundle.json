@@ -6321,203 +6321,146 @@
       },
       "config": {
         "cards": {
-          "rep": {
-            "link": "/rep",
-            "label": "Reps",
-            "metrics": [],
-            "server_action": "get_rep_summary"
-          },
-          "item": {
-            "link": "/item",
-            "label": "Items",
-            "metrics": [],
-            "server_action": "get_item_summary"
-          },
-          "audit": {
-            "link": "/audit",
-            "label": "Audit",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
           "order": {
-            "link": "/order",
             "label": "Orders",
+            "link": "/order",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
-                "field": "total",
                 "label": "Value",
                 "format": "currency"
               },
               {
+                "field": "totals.cost",
                 "agg": "sum",
-                "field": "cost",
                 "label": "Cost",
                 "format": "currency"
               },
               {
                 "agg": "margin_pct",
-                "label": "Margin",
                 "fields": [
-                  "total",
-                  "cost"
+                  "totals.total",
+                  "totals.cost"
                 ],
+                "label": "Margin",
                 "format": "percent"
               }
             ],
             "distribution": {
-              "field": "margin_pct",
+              "field": "totals.margin_pc",
+              "buckets": [
+                10,
+                25,
+                40
+              ],
               "labels": [
                 "<10%",
                 "10-25%",
                 "25-40%",
                 ">40%"
-              ],
-              "buckets": [
-                10,
-                25,
-                40
               ]
             }
           },
-          "action": {
-            "link": "/action",
-            "label": "Actions",
-            "metrics": [],
-            "server_action": "get_action_summary"
-          },
-          "ledger": {
-            "link": "/ledger",
-            "label": "Ledger",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "value_original",
-                "label": "Original",
-                "format": "currency"
-              },
-              {
-                "agg": "sum",
-                "field": "value_available",
-                "label": "Available",
-                "format": "currency"
-              }
-            ]
-          },
-          "report": {
-            "link": "/report",
-            "label": "Reports",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "serial": {
-            "link": "/serial",
-            "label": "Serials",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "vendor": {
-            "link": "/vendor",
-            "label": "Vendors",
-            "metrics": [],
-            "server_action": "get_vendor_summary"
-          },
-          "catalog": {
-            "link": "/catalog",
-            "label": "Catalogs",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "contact": {
-            "link": "/contact",
-            "label": "Contacts",
-            "metrics": [],
-            "server_action": "get_contact_health"
-          },
           "invoice": {
-            "link": "/invoice",
             "label": "Invoices",
+            "link": "/invoice",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
-                "field": "total",
                 "label": "Total",
                 "format": "currency"
               },
               {
+                "field": "totals.balance",
                 "agg": "sum",
-                "field": "balance",
                 "label": "Balance",
                 "format": "currency"
               },
               {
                 "agg": "pct",
-                "label": "Collected",
                 "fields": [
-                  "balance",
-                  "total"
+                  "totals.balance",
+                  "totals.total"
                 ],
+                "label": "Collected",
                 "format": "percent",
                 "invert": true
               }
             ]
           },
-          "cash": {
-            "link": "/cash",
-            "label": "Cash",
+          "quote": {
+            "label": "Quotes",
+            "link": "/quote",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
+                "label": "Value",
+                "format": "currency"
+              }
+            ]
+          },
+          "purchase": {
+            "label": "Purchases",
+            "link": "/purchase",
+            "filters": {
+              "is_active": true
+            },
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
+                "field": "totals.total",
+                "agg": "sum",
+                "label": "Total",
+                "format": "currency"
+              }
+            ]
+          },
+          "cash": {
+            "label": "Cash",
+            "link": "/cash",
+            "filters": {
+              "is_active": true
+            },
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
                 "field": "amount",
+                "agg": "sum",
                 "label": "Received",
                 "format": "currency",
                 "filters": {
@@ -6534,8 +6477,8 @@
                 }
               },
               {
-                "agg": "sum",
                 "field": "amount",
+                "agg": "sum",
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
@@ -6553,185 +6496,33 @@
               }
             ]
           },
-          "pending": {
-            "link": "/pending",
-            "label": "Pending",
-            "metrics": [],
-            "server_action": "get_pending_summary"
-          },
-          "project": {
-            "link": "/project",
-            "label": "Projects",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
           "receipt": {
-            "link": "/receipt",
             "label": "Receipts",
+            "link": "/receipt",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "setting": {
-            "link": "/setting",
-            "label": "Settings",
-            "metrics": [
-              {
                 "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "variant": {
-            "link": "/variant",
-            "label": "Variants",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "campaign": {
-            "link": "/campaign",
-            "label": "Campaigns",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "count_customers_actual",
-                "label": "Customers"
-              },
-              {
-                "agg": "sum",
-                "field": "value_invoices",
-                "label": "Revenue",
-                "format": "currency"
-              }
-            ]
-          },
-          "customer": {
-            "link": "/customer",
-            "label": "Customers",
-            "metrics": [],
-            "server_action": "get_customer_summary"
-          },
-          "document": {
-            "link": "/document",
-            "label": "Documents",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ],
-            "distribution": {
-              "type": "category",
-              "field": "status",
-              "labels": [
-                "draft",
-                "active",
-                "archived"
-              ]
-            }
-          },
-          "employee": {
-            "link": "/employee",
-            "label": "Employees",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "quote": {
-            "link": "/quote",
-            "label": "Quotes",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "total",
-                "label": "Value",
-                "format": "currency"
-              }
-            ]
-          },
-          "purchase": {
-            "link": "/purchase",
-            "label": "Purchases",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "total",
-                "label": "Total",
-                "format": "currency"
-              }
-            ]
-          },
-          "warehouse": {
-            "link": "/warehouse",
-            "label": "Warehouses",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
                 "label": "Count"
               }
             ]
           },
           "workorder": {
-            "link": "/workorder",
             "label": "Work Orders",
+            "link": "/workorder",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               }
             ],
             "distribution": {
-              "type": "category",
               "field": "status",
+              "type": "category",
               "labels": [
                 "open",
                 "in-progress",
@@ -6739,19 +6530,220 @@
               ]
             }
           },
-          "connection": {
-            "link": "/connection",
-            "label": "Sync Connections",
+          "requisition": {
+            "label": "Requisitions",
+            "link": "/requisition",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "contact": {
+            "label": "Contacts",
+            "link": "/contact",
+            "server_action": "get_contact_health",
+            "metrics": []
+          },
+          "customer": {
+            "label": "Customers",
+            "link": "/customer",
+            "server_action": "get_customer_summary",
+            "metrics": []
+          },
+          "vendor": {
+            "label": "Vendors",
+            "link": "/vendor",
+            "server_action": "get_vendor_summary",
+            "metrics": []
+          },
+          "manufacturer": {
+            "label": "Manufacturers",
+            "link": "/manufacturer",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "rep": {
+            "label": "Reps",
+            "link": "/rep",
+            "server_action": "get_rep_summary",
+            "metrics": []
+          },
+          "employee": {
+            "label": "Employees",
+            "link": "/employee",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "item": {
+            "label": "Items",
+            "link": "/item",
+            "server_action": "get_item_summary",
+            "metrics": []
+          },
+          "catalog": {
+            "label": "Catalogs",
+            "link": "/catalog",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "warehouse": {
+            "label": "Warehouses",
+            "link": "/warehouse",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "serial": {
+            "label": "Serials",
+            "link": "/serial",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "specification": {
+            "label": "Specifications",
+            "link": "/specification",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "bill_of_material": {
+            "label": "BOM",
+            "link": "/bill_of_material",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "variant": {
+            "label": "Variants",
+            "link": "/variant",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "action": {
+            "label": "Actions",
+            "link": "/action",
+            "server_action": "get_action_summary",
+            "metrics": []
+          },
+          "document": {
+            "label": "Documents",
+            "link": "/document",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
                 "label": "Count"
               }
             ],
             "distribution": {
-              "type": "category",
               "field": "status",
+              "type": "category",
+              "labels": [
+                "draft",
+                "active",
+                "archived"
+              ]
+            }
+          },
+          "gl_journal": {
+            "label": "GL Journal",
+            "link": "/gl_journal",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Entries"
+              },
+              {
+                "field": "debit",
+                "agg": "sum",
+                "label": "Debits",
+                "format": "currency"
+              },
+              {
+                "field": "credit",
+                "agg": "sum",
+                "label": "Credits",
+                "format": "currency"
+              }
+            ]
+          },
+          "ledger": {
+            "label": "Ledger",
+            "link": "/ledger",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
+                "field": "value_original",
+                "agg": "sum",
+                "label": "Original",
+                "format": "currency"
+              },
+              {
+                "field": "value_available",
+                "agg": "sum",
+                "label": "Available",
+                "format": "currency"
+              }
+            ]
+          },
+          "connection": {
+            "label": "Sync Connections",
+            "link": "/connection",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ],
+            "distribution": {
+              "field": "status",
+              "type": "category",
               "labels": [
                 "active",
                 "pending",
@@ -6760,32 +6752,71 @@
               ]
             }
           },
-          "gl_journal": {
-            "link": "/gl_journal",
-            "label": "GL Journal",
+          "campaign": {
+            "label": "Campaigns",
+            "link": "/campaign",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Entries"
+                "agg": "count",
+                "label": "Count"
               },
               {
+                "field": "tally.customers",
                 "agg": "sum",
-                "field": "debit",
-                "label": "Debits",
-                "format": "currency"
+                "label": "customers"
               },
               {
+                "field": "tally.value_invoices",
                 "agg": "sum",
-                "field": "credit",
-                "label": "Credits",
+                "label": "value_invoices",
                 "format": "currency"
               }
             ]
           },
+          "audit": {
+            "label": "Audit",
+            "link": "/audit",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "report": {
+            "label": "Reports",
+            "link": "/report",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "pending": {
+            "label": "Pending",
+            "link": "/pending",
+            "server_action": "get_pending_summary",
+            "metrics": []
+          },
+          "setting": {
+            "label": "Settings",
+            "link": "/setting",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
           "dbsr_health": {
-            "link": "/databrowser?model=setting&view=dbsr_review",
             "label": "DB Health",
+            "link": "/databrowser?model=setting&view=dbsr_review",
+            "server_action": "get_dbsr_health",
             "metrics": [],
             "model_list": [
               "setting",
@@ -6796,81 +6827,33 @@
               "currency",
               "document",
               "connection"
-            ],
-            "server_action": "get_dbsr_health"
-          },
-          "requisition": {
-            "link": "/requisition",
-            "label": "Requisitions",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
             ]
           },
-          "manufacturer": {
-            "link": "/manufacturer",
-            "label": "Manufacturers",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
+          "email": {
+            "label": "Unassigned Emails",
+            "link": "/databrowser?model=email&contact__isnull=true",
+            "server_action": "get_email_health",
+            "metrics": []
           },
-          "specification": {
-            "link": "/specification",
-            "label": "Specifications",
+          "project": {
+            "label": "Projects",
+            "link": "/project",
+            "filters": {
+              "is_active": true
+            },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "bill_of_material": {
-            "link": "/bill_of_material",
-            "label": "BOM",
-            "metrics": [
-              {
                 "agg": "count",
-                "field": "id",
                 "label": "Count"
               }
             ]
           }
         },
         "dashboards": {
-          "orgs": {
-            "rows": [
-              [
-                "customer",
-                "vendor",
-                "manufacturer",
-                "rep",
-                "employee"
-              ]
-            ],
-            "label": "Organizations",
-            "route": "/orgs",
-            "default_model": "action"
-          },
-          "alice": {
-            "rows": [
-              [
-                "action",
-                "setting"
-              ]
-            ],
-            "label": "Alice",
-            "route": "/alice-dashboard",
-            "default_model": "action"
-          },
           "sales": {
+            "label": "Sales & Service",
+            "route": "/dashboard",
             "rows": [
               [
                 "order",
@@ -6882,38 +6865,38 @@
                 "rep"
               ]
             ],
-            "label": "Sales & Service",
-            "route": "/dashboard",
+            "default_model": "action",
             "quick_adds": [
               {
-                "to": "/order?action=new",
                 "label": "+ Order",
+                "to": "/order?action=new",
                 "accent": "blue"
               },
               {
-                "to": "/quote?action=new",
                 "label": "+ Quote",
+                "to": "/quote?action=new",
                 "accent": "indigo"
               },
               {
-                "to": "/purchase?action=new",
                 "label": "+ Purchase",
+                "to": "/purchase?action=new",
                 "accent": "emerald"
               },
               {
-                "to": "/customer?action=new",
                 "label": "+ Customer",
+                "to": "/customer?action=new",
                 "accent": "amber"
               },
               {
-                "to": "/contact?action=new",
                 "label": "+ Contact",
+                "to": "/contact?action=new",
                 "accent": "purple"
               }
-            ],
-            "default_model": "action"
+            ]
           },
           "products": {
+            "label": "Products",
+            "route": "/products",
             "rows": [
               [
                 "item",
@@ -6928,30 +6911,11 @@
                 "bill_of_material"
               ]
             ],
-            "label": "Products",
-            "route": "/products",
-            "default_model": "action"
-          },
-          "operations": {
-            "rows": [
-              [
-                "document",
-                "gl_journal",
-                "connection",
-                "campaign"
-              ],
-              [
-                "audit",
-                "report",
-                "pending",
-                "dbsr_health"
-              ]
-            ],
-            "label": "Administration",
-            "route": "/administration",
             "default_model": "action"
           },
           "transactions": {
+            "label": "Transactions",
+            "route": "/transactions",
             "rows": [
               [
                 "order",
@@ -6966,8 +6930,53 @@
                 "requisition"
               ]
             ],
-            "label": "Transactions",
-            "route": "/transactions",
+            "default_model": "action"
+          },
+          "orgs": {
+            "label": "Organizations",
+            "route": "/orgs",
+            "rows": [
+              [
+                "customer",
+                "vendor",
+                "manufacturer",
+                "rep",
+                "employee"
+              ]
+            ],
+            "default_model": "action"
+          },
+          "operations": {
+            "label": "Administration",
+            "route": "/administration",
+            "rows": [
+              [
+                "document",
+                "gl_journal",
+                "connection",
+                "campaign"
+              ],
+              [
+                "audit",
+                "report",
+                "pending",
+                "dbsr_health"
+              ],
+              [
+                "email"
+              ]
+            ],
+            "default_model": "action"
+          },
+          "alice": {
+            "label": "Alice",
+            "route": "/alice-dashboard",
+            "rows": [
+              [
+                "action",
+                "setting"
+              ]
+            ],
             "default_model": "action"
           }
         }
@@ -152685,1279 +152694,6 @@
         "source_name": ""
       }
     ],
-    "accounts.Currency": [
-      {
-        "id": 1,
-        "uuid": "d04628f1-39ae-4ec0-86f3-d7dcddcae87b",
-        "ida": "1",
-        "dt_created": 1764077285485,
-        "dt_modified": 1787807012589,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077285485,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077285484,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012590,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807701633
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "1",
-            "d04628f1-39ae-4ec0-86f3-d7dcddcae87b",
-            "dollar",
-            "usd"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "USD",
-        "name": "US Dollar",
-        "symbol": "$",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 2,
-        "uuid": "03037894-f26f-4f79-90d7-06cc42e579d3",
-        "ida": "2",
-        "dt_created": 1764077285747,
-        "dt_modified": 1787807012353,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077285747,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077285746,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012354,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807700318
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "03037894-f26f-4f79-90d7-06cc42e579d3",
-            "2",
-            "ca$",
-            "cad",
-            "canadian",
-            "dollar"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "CAD",
-        "name": "Canadian Dollar",
-        "symbol": "CA$",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 3,
-        "uuid": "83abce42-51fe-4c55-b91a-b4da711fc655",
-        "ida": "3",
-        "dt_created": 1764077286093,
-        "dt_modified": 1787807012380,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077286093,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077286092,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012381,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807700478
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "3",
-            "83abce42-51fe-4c55-b91a-b4da711fc655",
-            "mexican",
-            "mx$",
-            "mxn",
-            "peso"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "MXN",
-        "name": "Mexican Peso",
-        "symbol": "MX$",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 4,
-        "uuid": "0705dbeb-e93e-4f7a-8e8d-acdb8bd5948b",
-        "ida": "4",
-        "dt_created": 1764077286414,
-        "dt_modified": 1787807012613,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077286414,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077286413,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012614,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807701268
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "0705dbeb-e93e-4f7a-8e8d-acdb8bd5948b",
-            "4",
-            "gbp",
-            "pound",
-            "sterling"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "GBP",
-        "name": "Pound Sterling",
-        "symbol": "£",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 5,
-        "uuid": "4b6a2755-7cde-43d2-9f12-f3160cd2e59a",
-        "ida": "5",
-        "dt_created": 1764077286721,
-        "dt_modified": 1787807012405,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077286721,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077286720,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012406,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807700625
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "4b6a2755-7cde-43d2-9f12-f3160cd2e59a",
-            "5",
-            "dollar",
-            "new",
-            "nt$",
-            "taiwan",
-            "twd"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "TWD",
-        "name": "New Taiwan Dollar",
-        "symbol": "NT$",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 6,
-        "uuid": "0c7d904d-9d98-43c3-8b6c-a480f586c2f2",
-        "ida": "6",
-        "dt_created": 1764077287029,
-        "dt_modified": 1787807012533,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077287029,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077287028,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012534,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807701010
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "0c7d904d-9d98-43c3-8b6c-a480f586c2f2",
-            "6",
-            "jpy",
-            "yen"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "JPY",
-        "name": "Yen",
-        "symbol": "¥",
-        "precision": 0,
-        "is_active": true
-      },
-      {
-        "id": 7,
-        "uuid": "785db897-c767-4a06-b4e2-697276946c01",
-        "ida": "7",
-        "dt_created": 1764077287296,
-        "dt_modified": 1787807012430,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077287296,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077287296,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012430,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807700753
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "7",
-            "785db897-c767-4a06-b4e2-697276946c01",
-            "brazilian",
-            "brl",
-            "real"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "BRL",
-        "name": "Brazilian Real",
-        "symbol": "R$",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 8,
-        "uuid": "1dba0e8c-6d18-44cd-a2aa-36e0c7a5a55b",
-        "ida": "8",
-        "dt_created": 1764077287643,
-        "dt_modified": 1787807012562,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077287643,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077287642,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012563,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807701509
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "1dba0e8c-6d18-44cd-a2aa-36e0c7a5a55b",
-            "8",
-            "baht",
-            "thb"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "THB",
-        "name": "Baht",
-        "symbol": "฿",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 9,
-        "uuid": "ed433fe1-a5c0-42d9-936d-6727207dd7ff",
-        "ida": "9",
-        "dt_created": 1764077287900,
-        "dt_modified": 1787807012456,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077287900,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077287899,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012457,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807701140
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "9",
-            "cny",
-            "cn¥",
-            "ed433fe1-a5c0-42d9-936d-6727207dd7ff",
-            "renminbi",
-            "yuan"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "CNY",
-        "name": "Yuan Renminbi",
-        "symbol": "CN¥",
-        "precision": 2,
-        "is_active": true
-      },
-      {
-        "id": 10,
-        "uuid": "7ee807e2-2a67-40d9-912e-342e6cf99574",
-        "ida": "10",
-        "dt_created": 1764077288154,
-        "dt_modified": 1787807012507,
-        "version": 2,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "notes": [],
-          "public": "",
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "partner": "",
-          "process": "",
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": "",
-        "config": {},
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1764077288154,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1764077288154,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1787807012508,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "keywords_dt_refreshed": 1787807701388
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "items": [],
-            "contacts": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "10",
-            "7ee807e2-2a67-40d9-912e-342e6cf99574",
-            "eur",
-            "euro"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 50,
-        "code": "EUR",
-        "name": "Euro",
-        "symbol": "€",
-        "precision": 2,
-        "is_active": true
-      }
-    ],
     "accounts.Term": [
       {
         "id": 1,
@@ -230172,7 +228908,7 @@
         "line_increment": 10,
         "priority": null,
         "dt_needed": null,
-        "ship_via": "USPS",
+        "ship_via": "usps",
         "is_commission": false,
         "customer_id": 5609,
         "manufacturer_id": null,
@@ -277942,7 +276678,7 @@
         "line_increment": 10,
         "priority": "medium",
         "dt_needed": 1790382866014,
-        "ship_via": "FedEx 2Day",
+        "ship_via": "fedex",
         "is_commission": false,
         "customer_id": 5527,
         "manufacturer_id": null,
@@ -419011,7 +417747,7 @@
       {
         "id": 447,
         "uuid": "1d739080-af12-41b8-96ae-2d2cc82f7889",
-        "ida": "search-search-action-questions-for-bill",
+        "ida": "search-questions-bill",
         "dt_created": 1786739968097,
         "dt_modified": 1786739968097,
         "version": 1,
@@ -419029,7 +417765,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -419124,7 +417860,7 @@
             "priorities",
             "questions",
             "search",
-            "search-search-action-questions-for-bill"
+            "search-questions-bill"
           ],
           "categories": [],
           "depends_on": {},
@@ -419173,7 +417909,7 @@
       {
         "id": 448,
         "uuid": "5dbdfb95-5745-4d63-86de-37511ef84ebc",
-        "ida": "search-197",
+        "ida": "search-assigned-period",
         "dt_created": 1786739968115,
         "dt_modified": 1786739968115,
         "version": 1,
@@ -419191,7 +417927,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -419330,7 +418066,7 @@
       {
         "id": 449,
         "uuid": "251fe7a7-02d5-484a-bb59-4497b74b5adc",
-        "ida": "search-198",
+        "ida": "search-assigned-active",
         "dt_created": 1786739968124,
         "dt_modified": 1786739968124,
         "version": 1,
@@ -419348,7 +418084,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -419480,7 +418216,7 @@
       {
         "id": 450,
         "uuid": "d9d21d74-f56e-42eb-9245-9afeea122b0a",
-        "ida": "search-199",
+        "ida": "search-assigned-priority",
         "dt_created": 1786739968133,
         "dt_modified": 1786739968133,
         "version": 1,
@@ -419498,7 +418234,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -419634,7 +418370,7 @@
       {
         "id": 451,
         "uuid": "fc7e967c-eb73-4450-a9d8-4fd8bcbf2774",
-        "ida": "search-search-document-support-qa",
+        "ida": "search-support-qa",
         "dt_created": 1786739983726,
         "dt_modified": 1786739983726,
         "version": 1,
@@ -419652,7 +418388,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -419738,7 +418474,7 @@
             "q&a",
             "questions",
             "search",
-            "search-search-document-support-qa",
+            "search-support-qa",
             "support"
           ],
           "categories": [],
@@ -419811,7 +418547,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -419971,7 +418707,7 @@
         },
         "times_used": 0,
         "dt_last_used": 0,
-        "purpose": "saved-search",
+        "purpose": "search-stored",
         "status": "",
         "is_archived": false,
         "metadata": {
@@ -432156,7 +430892,6 @@
             "cycles",
             "data",
             "demo",
-            "foundation",
             "full",
             "gloves",
             "items",
@@ -432167,7 +430902,6 @@
             "refs.source=\"demo-baseline",
             "run",
             "seed",
-            "seed_demo_transactions",
             "setting",
             "tagged",
             "training",
@@ -432188,196 +430922,17 @@
         "actions": {},
         "health_rating": 0,
         "name": "Seed Demo Data",
-        "description": "Create demo contacts, items, orgs, and BOM. Foundation for seed_demo_transactions.",
+        "description": "Create demo contacts, items, orgs, and BOM.",
         "target_model": "setting",
         "record_id": null,
         "output_type": "json",
         "category": "utility",
         "role_required": "admin",
         "sort_order": 70,
-        "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\". Run seed_demo_transactions after this to create full transaction cycles.",
+        "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\".",
         "paths": {},
         "config": {
           "command": "seed_demo",
-          "parameters": [
-            {
-              "name": "force",
-              "type": "boolean",
-              "label": "Delete and re-seed",
-              "default": false
-            }
-          ],
-          "default_args": []
-        },
-        "editor_type": "plain",
-        "content": ""
-      },
-      {
-        "id": 539,
-        "uuid": "0e354dc0-b906-4b81-b49b-7cb184664f68",
-        "ida": "admin-tool-seed-demo-transactions",
-        "dt_created": 1788195975824,
-        "dt_modified": 1788195975824,
-        "version": 1,
-        "is_active": true,
-        "security_level": 1,
-        "dt_approved": 0,
-        "dt_completed": 0,
-        "comments": {
-          "general": {
-            "public": [],
-            "foreign": [],
-            "process": []
-          },
-          "records": {}
-        },
-        "times_used": 0,
-        "dt_last_used": 0,
-        "purpose": null,
-        "status": null,
-        "is_archived": false,
-        "metadata": {
-          "flow": {},
-          "temp": [],
-          "flags": {
-            "schema_rev": 1,
-            "keywords_pending": false
-          },
-          "access": {
-            "edit": [],
-            "view": []
-          },
-          "health": {
-            "rating": 0,
-            "accuracy": 0,
-            "freshness": 0,
-            "consistency": 0,
-            "completeness": 0
-          },
-          "images": {
-            "hr": false,
-            "md": false,
-            "tn": false,
-            "source": ""
-          },
-          "source": {},
-          "history": {
-            "synced": {
-              "dt": 0,
-              "contact_id": 0
-            },
-            "created": {
-              "dt": 1788195975824,
-              "contact_id": 0
-            },
-            "accessed": {
-              "dt": 1788195975823,
-              "contact_id": 0
-            },
-            "modified": {
-              "dt": 1788195975824,
-              "contact_id": 0
-            },
-            "verified": {
-              "dt": 0,
-              "contact_id": 0
-            }
-          },
-          "publish": "",
-          "version": "1.0",
-          "erosions": [],
-          "priority": "",
-          "security": "",
-          "documents": [],
-          "resources": {
-            "required": {},
-            "allocated": {}
-          },
-          "versioning": {
-            "size_activity": {},
-            "changed_fields": [],
-            "keywords_dt_refreshed": 1788196547612
-          },
-          "audit_trail": [],
-          "explanation": "",
-          "import_data": null,
-          "userdefined": {},
-          "small_stings": []
-        },
-        "refs": {
-          "tags": [],
-          "links": {
-            "item": [],
-            "contact": []
-          },
-          "source": null,
-          "parents": [],
-          "keywords": [
-            "0e354dc0-b906-4b81-b49b-7cb184664f68",
-            "academy",
-            "admin",
-            "admin-tool-seed-demo-transactions",
-            "baseball",
-            "cash",
-            "complete",
-            "contacts",
-            "create",
-            "creates",
-            "cycle",
-            "cycles",
-            "demo",
-            "eastside",
-            "entries",
-            "fully",
-            "invoice",
-            "items",
-            "journal",
-            "json",
-            "league",
-            "little",
-            "metro",
-            "order",
-            "paid",
-            "plain",
-            "quote",
-            "refs.source=\"demo-baseline",
-            "riverside",
-            "seed",
-            "seed_demo",
-            "setting",
-            "single",
-            "split",
-            "sports",
-            "tagged",
-            "transaction",
-            "transactions",
-            "using",
-            "utility"
-          ],
-          "categories": [],
-          "depends_on": {},
-          "related_ids": []
-        },
-        "prefs": {
-          "tags": [],
-          "pinned": false,
-          "search": [],
-          "userdefined": {}
-        },
-        "actions": {},
-        "health_rating": 0,
-        "name": "Seed Demo Transactions",
-        "description": "Create 3 complete transaction cycles: quote → order → invoice → cash → GL.",
-        "target_model": "setting",
-        "record_id": null,
-        "output_type": "json",
-        "category": "utility",
-        "role_required": "admin",
-        "sort_order": 80,
-        "explanation": "Creates 3 transaction cycles using items and contacts from seed_demo: Riverside Sports (fully paid), Metro Baseball Academy (split payment), Eastside Little League (single payment). Each cycle: quote → order → invoice → payment → GL journal entries. All tagged refs.source=\"demo-baseline\".",
-        "paths": {},
-        "config": {
-          "command": "seed_demo_transactions",
           "parameters": [
             {
               "name": "force",
@@ -432548,7 +431103,9 @@
         "sort_order": 91,
         "explanation": "Standalone HTML+JS tool. Drop bundle.json from GL Journal Export, pick your accounting program, download the formatted file. Remembers your choice. No server needed. Like Statement Sorter but outbound.",
         "paths": {},
-        "config": {},
+        "config": {
+          "screen_url": "/tools/journal_formatter.html"
+        },
         "editor_type": "plain",
         "content": ""
       },
@@ -449250,7 +447807,6 @@
     "communications.Address",
     "communications.Domain",
     "orgs.OrgBase",
-    "accounts.Currency",
     "accounts.Term",
     "accounts.GlAccount",
     "products.Warehouse",
@@ -449278,5 +447834,5 @@
     "core.Pending"
   ],
   "excluded_contact_count": 4,
-  "settings_count": 86
+  "settings_count": 84
 }

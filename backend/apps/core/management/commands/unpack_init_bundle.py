@@ -10,10 +10,11 @@ Usage:
     python manage.py unpack_init_bundle --input /tmp/init.json    # custom path
     python manage.py unpack_init_bundle --dry-run                 # show what would change
 """
-import json
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+
+from apps.core.services.package_manifest import PARTS, PackageRefused, read
 
 
 class Command(BaseCommand):
@@ -31,12 +32,10 @@ class Command(BaseCommand):
         from apps.core.services.installation_init import load_bundle, unwrap_envelope
 
         input_path = Path(options['input'])
-        if not input_path.exists():
-            self.stderr.write(self.style.ERROR(f"File not found: {input_path}"))
-            return
-
-        with open(input_path) as f:
-            payload = json.load(f)
+        try:
+            payload = read(input_path)
+        except PackageRefused as e:
+            raise CommandError(f'Nothing loaded. {e}') from e
 
         bundle = unwrap_envelope(payload)
         if bundle is None:
@@ -45,10 +44,9 @@ class Command(BaseCommand):
             return
 
         dry_run = options['dry_run']
-        counts = {k: len(bundle.get(k) or []) for k in ('settings', 'reports', 'gl_accounts')}
+        counts = {k: len(bundle.get(k) or []) for k in PARTS}
         self.stdout.write(
-            f"\nInit bundle: {counts['settings']} settings, {counts['reports']} reports, "
-            f"{counts['gl_accounts']} gl accounts")
+            '\nInit bundle: ' + ', '.join(f"{n} {key.replace('_', ' ')}" for key, n in counts.items()))
         self.stdout.write(
             f"Source: {payload.get('source', bundle.get('source', '?'))} — "
             f"{payload.get('dt_exported', bundle.get('dt_exported', '?'))}")
@@ -60,7 +58,7 @@ class Command(BaseCommand):
             result = bundle_import.run('init', bundle, source=str(input_path))
 
         label = 'Dry run' if dry_run else 'Result'
-        for key in ('settings', 'reports', 'gl_accounts'):
+        for key in PARTS:
             part = result[key]
             self.stdout.write(
                 f"{label} — {key}: {part['created']} created, {part['updated']} updated")

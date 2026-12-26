@@ -29,33 +29,21 @@ const AliceQuiz = React.lazy(() => import('./AliceQuiz'));
 /** WCHQ base URL — all training content, flowcharts, and shared resources served from here. */
 const WCHQ_URL = "https://www.webclerk.com";
 
-/**
- * DocSection — a collapsible section whose content is a Document record.
- * Fetches the document body only when expanded (lazy load).
- * Content is stored as a Document record with a known ida.
- *
- * Usage: <DocSection ida="HELP-SEARCH" title="How Search Works" />
- */
-function DocSection({ ida, title, subtitle }: { ida: string; title: string; subtitle?: string }) {
+/** One Document of this installation; its text is fetched when it is opened. */
+function DocSection({ id, title, subtitle }: { id: number; title: string; subtitle?: string }) {
   const [body, setBody] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
 
   const handleToggle = useCallback(async () => {
-    if (!open && body === null) {
-      setLoading(true);
-      try {
-        const res = await getRecords('document', { ida, limit: 1 }) as any;
-        const doc = (res?.results || [])[0];
-        setBody(doc?.body || doc?.description || '(No content found. Create a Document with ida="' + ida + '" to populate this section.)');
-      } catch {
-        setBody('(Failed to load content.)');
-      } finally {
-        setLoading(false);
-      }
-    }
     setOpen(!open);
-  }, [open, body, ida]);
+    if (open || body !== null) return;
+    try {
+      const res = await getRecords('document', { id, limit: 1 }) as any;
+      setBody(res?.results?.[0]?.body || 'This document has no text.');
+    } catch (err) {
+      setBody(`Not loaded: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [open, body, id]);
 
   return (
     <div className="border border-gray-200 dark:border-gray-700 rounded-lg">
@@ -69,13 +57,33 @@ function DocSection({ ida, title, subtitle }: { ida: string; title: string; subt
       </button>
       {open && (
         <div className="p-4 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
-          {loading ? (
-            <span className="text-gray-400">Loading...</span>
-          ) : (
-            <pre className="whitespace-pre-wrap font-sans">{body}</pre>
-          )}
+          <pre className="whitespace-pre-wrap font-sans">{body ?? 'Loading...'}</pre>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The published Documents this installation holds, by name. No document is named in code. */
+function HeldDocuments() {
+  const [docs, setDocs] = useState<any[] | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    getRecords('document', { status: 'published', ordering: 'name', limit: 200 })
+      .then((res: any) => setDocs(res?.results || []))
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, []);
+
+  return (
+    <div className="space-y-2">
+      {error && <p className="text-xs text-red-600">The documents were not loaded: {error}</p>}
+      {!error && docs === null && <p className="text-xs text-gray-400">Loading...</p>}
+      {docs?.length === 0 && <p className="text-xs text-gray-500">This installation holds no published document.</p>}
+      {docs?.map((doc) => <DocSection key={doc.id} id={doc.id} title={doc.name} subtitle={doc.description} />)}
+      <p className="text-xs text-gray-500">
+        More: <a className="underline" href={`${WCHQ_URL}/readmes/`} target="_blank" rel="noopener noreferrer">the WebClerk readmes ↗</a>
+      </p>
     </div>
   );
 }
@@ -222,7 +230,7 @@ export default function AliceDashboard() {
             { tab: 'data-quality', label: 'Data Quality', desc: '10 tasks — phone, email, dedup, address, OCR' },
             { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
             { tab: 'library', label: 'Library', desc: 'File upload, Celery pipeline, cloud transfer' },
-            { tab: 'readmes', label: 'Readmes', desc: 'Scrollable index of all system documentation' },
+            { tab: 'readmes', label: 'Readmes', desc: 'The documents this installation holds' },
             { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
           ].map((item) => (
             <button key={item.tab} onClick={() => setActiveTab(item.tab as any)}
@@ -588,24 +596,7 @@ export default function AliceDashboard() {
       {/* ═══ Help Sections — Document records loaded on expand ═══ */}
       <div className="mt-8 space-y-2">
         <h3 className="text-sm font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider mb-2">Reference</h3>
-        <DocSection ida="HELP-SEARCH" title="How Search Works"
-          subtitle="FTS, fragments, fuzzy matching, saved searches, RESTful range queries" />
-        <DocSection ida="HELP-REPORTS" title="Reports & Saved Searches"
-          subtitle="Personal → shared → delivered; TallyMaster replacement" />
-        <DocSection ida="HELP-IMPORT" title="Import Pipeline"
-          subtitle="Connection lessons, column mapping, Athena review" />
-        <DocSection ida="HELP-MCP" title="MCP Server Integration"
-          subtitle="Connect external APIs to Alice" />
-        <DocSection ida="HELP-TRAINING-NOTES" title="Training Notes (tn-)"
-          subtitle="Cmd+Shift+T — interactive training feedback loop; bramble bush detection" />
-        <DocSection ida="HELP-EXTEND" title="How to Extend Alice"
-          subtitle="Coaching tips, training docs, onboarding, field behaviors" />
-        <DocSection ida="HELP-AGENTS" title="Agent Architecture"
-          subtitle="Allie, Alice, Claude Code, Nora, Natalie, Noelle — who does what" />
-        <DocSection ida="HELP-WCHQ-SYNC" title="WCHQ Sync Convention"
-          subtitle="ida prefix wchq-*, sync levels, promotion path" />
-        <DocSection ida="HELP-SESSION-20260808" title="WC2 Salvage Session (2026-08-08)"
-          subtitle="8 deliverables: denorm stack, FTS, range queries, 3-tier search, WCHQ ida" />
+        <HeldDocuments />
       </div>
 
       {/* ═══ How to Extend Alice (legacy inline — will migrate to Document) ═══ */}
@@ -1274,99 +1265,10 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
         <div className="space-y-4">
           <div className="p-3 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
             <p className="text-xs text-gray-600 dark:text-gray-400">
-              <strong>System documentation index.</strong> All readmes from <code>readmes/</code> — architecture, operations, AI, transactions, infrastructure.
-              Click any title to expand and read the content.
+              <strong>Documents.</strong> What this installation holds: click a title to read it.
             </p>
           </div>
-          <div className="max-h-[70vh] overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-lg">
-            {[
-              { section: 'Architecture & Core', docs: [
-                { ida: 'README-ARCH', title: 'Architecture Overview', desc: 'Models, API patterns, key principles' },
-                { ida: 'README-WCAPI', title: 'WCAPI Gateway', desc: 'Unified API — all CRUD flows through wcapi' },
-                { ida: 'README-WCAPI-USAGE', title: 'WCAPI Usage Guide', desc: 'Query, save, manage endpoint patterns' },
-                { ida: 'README-API-CONVENTIONS', title: 'API Conventions', desc: 'Universal request/response standards' },
-                { ida: 'README-MODEL-REGISTRY', title: 'Model Registry', desc: '61 models — canonical names and table map' },
-                { ida: 'README-SAVE-PIPELINE', title: 'Save Pipeline', desc: 'Setting-driven hooks: pre → validate → save → post → async' },
-                { ida: 'README-JSON-ENVELOPE', title: 'JSON Envelope Policy', desc: '.prefs, .metadata, .refs on every record' },
-                { ida: 'README-PYDANTIC', title: 'Pydantic Envelope Schemas', desc: 'Typed JSON at every layer' },
-                { ida: 'README-DATA-DRIVEN-UI', title: 'Data-Driven UI', desc: 'DynamicDetail + ui.json + Settings — 45K→2K lines' },
-                { ida: 'README-RBAC', title: 'RBAC & Field Access', desc: 'Role → Setting → what each user sees and edits' },
-                { ida: 'README-DUAL-HOSTING', title: 'Dual Hosting Model', desc: 'Desktop + cloud, conflict resolution via uuid/dt/pending' },
-                { ida: 'README-DESKTOP-LINEAGE', title: 'Desktop Hosting Lineage', desc: 'Origin in Desktop Hosting (Wiley 2002)' },
-              ]},
-              { section: 'Transactions', docs: [
-                { ida: 'README-TRANSACTION-CALC', title: 'Transaction Calculations', desc: 'Price cascade, line extensions, totals, tax, GL' },
-                { ida: 'README-TRANSACTION-SAVE', title: 'Transaction Save Patterns', desc: 'How orders, invoices, purchases save and calculate' },
-                { ida: 'README-ORDER-INVOICE', title: 'Order to Invoice Flow', desc: 'Customer → verify → order → production → invoice' },
-                { ida: 'README-CASH-GL', title: 'Cash & GL', desc: 'Cash → journals → GL; aging; erosion detection' },
-                { ida: 'README-PENDING', title: 'Pending Policy', desc: 'When changes queue vs apply immediately' },
-                { ida: 'README-TERMS-LEDGERS', title: 'Terms & Ledgers', desc: 'Cash terms, aging buckets, ledger entries' },
-                { ida: 'README-COMMISSION', title: 'Commission System', desc: 'Rep rate × item commissionableness → line commission' },
-                { ida: 'README-EROSION', title: 'Erosion Tracking', desc: 'Detect margin erosion across time and customers' },
-              ]},
-              { section: 'Reports & Output', docs: [
-                { ida: 'README-REPORTS-DASHBOARDS', title: 'Reports & Dashboards', desc: '35 standard reports, 7 dashboards, print template system' },
-                { ida: 'README-REPORT-SCRIPTS', title: 'Report Script Pipeline', desc: 'Before/During/After — three-phase record processing' },
-                { ida: 'README-REPORT-OUTPUT', title: 'Report & Document Output', desc: 'PDF / email / API / webhook / sync bundle routing' },
-              ]},
-              { section: 'Inventory & Purchasing', docs: [
-                { ida: 'README-INVENTORY', title: 'Inventory System', desc: 'Buckets, costing (LIFO/FIFO/WA), adjustments' },
-                { ida: 'README-BOM', title: 'Bill of Materials', desc: 'Assembly tree: expand, build, cost rollup, where-used' },
-                { ida: 'README-FORECAST', title: 'Forecasting', desc: 'Demand, supply, cash flow forecasting' },
-                { ida: 'README-WAREHOUSE', title: 'Warehouse', desc: 'Bin locations, pick/pack/ship, receiving' },
-              ]},
-              { section: 'AI & Alice', docs: [
-                { ida: 'README-ALICE-COACHING', title: 'Alice Coaching System', desc: 'Per-model coaching tips, onboarding, training' },
-                { ida: 'README-ALICE-TOOLKIT', title: 'Alice Toolkit', desc: 'Open source tools and capabilities' },
-                { ida: 'README-PATTERN-RECOGNITION', title: 'Pattern Recognition', desc: 'Observe → log → pattern → recommend → promote' },
-                { ida: 'README-ALICE-DATA-QUALITY', title: 'Alice Data Quality', desc: 'Three-tier processing: phone, email, dedup, address' },
-                { ida: 'README-ALICE-ESCALATION', title: 'Alice Escalation Protocol', desc: 'Capability boundaries — when Alice asks for help' },
-                { ida: 'README-DATA-CONVERSION', title: 'Data Conversion Framework', desc: 'External file → Alice/Claude → DynamicCatalogs → bundle' },
-              ]},
-              { section: 'Infrastructure', docs: [
-                { ida: 'README-DEV-SETUP', title: 'Developer Setup', desc: 'Requirements, environment, first run' },
-                { ida: 'README-ENV-SETUP', title: 'Environment Setup', desc: 'Django backend .env configuration' },
-                { ida: 'README-SETTINGS', title: 'Settings', desc: 'Setting model — system, company, user preferences' },
-                { ida: 'README-SYNC', title: 'Data Sync', desc: 'Connection model: bundles, field maps, conflict resolution' },
-                { ida: 'README-PO-SO-BUNDLE', title: 'PO→SO Cross-Instance Bundle', desc: 'Buyer PO → vendor SO; cost→price mapping; bundle UUID tracking' },
-                { ida: 'README-CONNECTIONS', title: 'Connections', desc: 'Providers, API keys, auditing' },
-                { ida: 'README-CELERY', title: 'Celery Pipeline', desc: 'All 29 background tasks by domain and schedule' },
-                { ida: 'README-DB-MAINTENANCE', title: 'Database Maintenance', desc: 'Backup, restore, migration management' },
-                { ida: 'README-TESTING', title: 'Testing', desc: 'Test strategy, fixtures, coverage' },
-                { ida: 'README-EMAIL', title: 'Email System', desc: 'SMTP operations, templates, tracking' },
-              ]},
-              { section: 'Sales & Marketing', docs: [
-                { ida: 'README-ONBOARDING', title: 'Onboarding', desc: "Alice's guide to new installations and new users" },
-                { ida: 'README-SOURCE-ATTRIBUTION', title: 'Source Attribution', desc: 'Campaign ROI: source → lead → customer → revenue' },
-                { ida: 'README-SAVED-SEARCHES', title: 'Saved Searches', desc: 'User-defined filters, shared views' },
-                { ida: 'README-COMMUNITY', title: 'Community Contributions', desc: 'Marketplace + sharing — layouts, reports, templates' },
-              ]},
-              { section: 'Models & Data', docs: [
-                { ida: 'README-DATABROWSER', title: 'databrowser Guide', desc: 'Operations guide — the universal model browser' },
-                { ida: 'README-DATABROWSER-LAYOUTS', title: 'databrowser Layouts', desc: 'Initial layouts and seed data for 61 models' },
-                { ida: 'README-REFS-PATTERN', title: 'Refs Pattern', desc: 'Links & keywords — denormalized relationship cache' },
-                { ida: 'README-PREFS', title: 'Prefs Architecture', desc: 'Where defaults come from — three-tier inheritance' },
-                { ida: 'README-VARIANTS', title: 'Variants', desc: 'Item variants: size, color, material matrix' },
-                { ida: 'README-CONTACTS', title: 'Contact Field Map', desc: 'Central identity: roles, linkage, wc2 → wc3 mapping' },
-              ]},
-            ].map((section) => (
-              <div key={section.section}>
-                <h4 className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-4 pt-3 pb-1 bg-gray-50 dark:bg-gray-800/30 sticky top-0">
-                  {section.section}
-                </h4>
-                <table className="w-full text-xs">
-                  <tbody>
-                    {section.docs.map((doc) => (
-                      <DocSection key={doc.ida} ida={doc.ida} title={doc.title} subtitle={doc.desc} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-          </div>
-          <div className="text-[10px] text-gray-400 dark:text-gray-600 px-1">
-            Source: <code>readmes/</code> and <code>readmes/topics/</code> &middot; Content loads from Document records by <code>ida</code> &middot; Create a Document with the matching ida to populate any section
-          </div>
+          <HeldDocuments />
         </div>
       )}
 

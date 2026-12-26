@@ -17,7 +17,6 @@ from apps.ai_assistant.services import data_cleanup
 from apps.communications.models.address import Address
 from apps.communications.models.phone import Phone
 from apps.core import layouts
-from apps.core.management.commands.seed_search_presets import SEARCH_PRESETS
 from apps.core.models import Contact, Report, Setting
 from apps.core.models.log import Log
 from apps.core.services import access, definition
@@ -645,8 +644,6 @@ def test_the_bundles_the_layouts_and_the_seed_ship_the_same_console():
     designed = json.loads(Path(layouts.DESIGNED).read_text())['alice_observation']
     assert change.with_console_layout(designed) == designed
     assert designed['list']['cleanup'] == change.LIST
-    seeded, = [p for p in SEARCH_PRESETS if p['ida'] == change.SEARCH['ida']]
-    assert seeded == {k: change.SEARCH[k] for k in seeded}
 
 
 @pytest.mark.django_db

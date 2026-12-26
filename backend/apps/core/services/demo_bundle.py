@@ -44,7 +44,6 @@ DEMO_BUNDLE_MODELS = [
     "communications.Address",
     "communications.Domain",
     "orgs.OrgBase",
-    "accounts.Currency",
     "accounts.Term",
     "accounts.GlAccount",
     "products.Warehouse",
@@ -74,6 +73,7 @@ DEMO_BUNDLE_MODELS = [
 
 # Added to the demo list, each group after the model named: parents before children.
 _OPERATIONS_AFTER = {
+    "orgs.OrgBase": ["accounts.Currency"],     # the demo needs none: a new installation has the shipped ones
     "products.InventoryMovement": ["products.Serial"],
     "transactions.PurchaseLine": [
         "transactions.Receipt", "transactions.ReceiptLine",

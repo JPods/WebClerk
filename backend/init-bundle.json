@@ -2,8 +2,141 @@
   "version": "1.0",
   "source": "pack_init_bundle",
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
+  "currencies_count": 10,
   "settings_count": 99,
   "reports_count": 116,
+  "currencies": [
+    {
+      "uuid": "785db897-c767-4a06-b4e2-697276946c01",
+      "ida": "BRL",
+      "code": "BRL",
+      "name": "Brazilian Real",
+      "symbol": "R$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "03037894-f26f-4f79-90d7-06cc42e579d3",
+      "ida": "CAD",
+      "code": "CAD",
+      "name": "Canadian Dollar",
+      "symbol": "CA$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "ed433fe1-a5c0-42d9-936d-6727207dd7ff",
+      "ida": "CNY",
+      "code": "CNY",
+      "name": "Yuan Renminbi",
+      "symbol": "CN¥",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "7ee807e2-2a67-40d9-912e-342e6cf99574",
+      "ida": "EUR",
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "€",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "0705dbeb-e93e-4f7a-8e8d-acdb8bd5948b",
+      "ida": "GBP",
+      "code": "GBP",
+      "name": "Pound Sterling",
+      "symbol": "£",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "0c7d904d-9d98-43c3-8b6c-a480f586c2f2",
+      "ida": "JPY",
+      "code": "JPY",
+      "name": "Yen",
+      "symbol": "¥",
+      "precision": 0,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "83abce42-51fe-4c55-b91a-b4da711fc655",
+      "ida": "MXN",
+      "code": "MXN",
+      "name": "Mexican Peso",
+      "symbol": "MX$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "1dba0e8c-6d18-44cd-a2aa-36e0c7a5a55b",
+      "ida": "THB",
+      "code": "THB",
+      "name": "Baht",
+      "symbol": "฿",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "4b6a2755-7cde-43d2-9f12-f3160cd2e59a",
+      "ida": "TWD",
+      "code": "TWD",
+      "name": "New Taiwan Dollar",
+      "symbol": "NT$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "d04628f1-39ae-4ec0-86f3-d7dcddcae87b",
+      "ida": "USD",
+      "code": "USD",
+      "name": "US Dollar",
+      "symbol": "$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    }
+  ],
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
@@ -6296,203 +6429,146 @@
       },
       "config": {
         "cards": {
-          "rep": {
-            "link": "/rep",
-            "label": "Reps",
-            "metrics": [],
-            "server_action": "get_rep_summary"
-          },
-          "item": {
-            "link": "/item",
-            "label": "Items",
-            "metrics": [],
-            "server_action": "get_item_summary"
-          },
-          "audit": {
-            "link": "/audit",
-            "label": "Audit",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
           "order": {
-            "link": "/order",
             "label": "Orders",
+            "link": "/order",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
-                "field": "total",
                 "label": "Value",
                 "format": "currency"
               },
               {
+                "field": "totals.cost",
                 "agg": "sum",
-                "field": "cost",
                 "label": "Cost",
                 "format": "currency"
               },
               {
                 "agg": "margin_pct",
-                "label": "Margin",
                 "fields": [
-                  "total",
-                  "cost"
+                  "totals.total",
+                  "totals.cost"
                 ],
+                "label": "Margin",
                 "format": "percent"
               }
             ],
             "distribution": {
-              "field": "margin_pct",
+              "field": "totals.margin_pc",
+              "buckets": [
+                10,
+                25,
+                40
+              ],
               "labels": [
                 "<10%",
                 "10-25%",
                 "25-40%",
                 ">40%"
-              ],
-              "buckets": [
-                10,
-                25,
-                40
               ]
             }
           },
-          "action": {
-            "link": "/action",
-            "label": "Actions",
-            "metrics": [],
-            "server_action": "get_action_summary"
-          },
-          "ledger": {
-            "link": "/ledger",
-            "label": "Ledger",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "value_original",
-                "label": "Original",
-                "format": "currency"
-              },
-              {
-                "agg": "sum",
-                "field": "value_available",
-                "label": "Available",
-                "format": "currency"
-              }
-            ]
-          },
-          "report": {
-            "link": "/report",
-            "label": "Reports",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "serial": {
-            "link": "/serial",
-            "label": "Serials",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "vendor": {
-            "link": "/vendor",
-            "label": "Vendors",
-            "metrics": [],
-            "server_action": "get_vendor_summary"
-          },
-          "catalog": {
-            "link": "/catalog",
-            "label": "Catalogs",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "contact": {
-            "link": "/contact",
-            "label": "Contacts",
-            "metrics": [],
-            "server_action": "get_contact_health"
-          },
           "invoice": {
-            "link": "/invoice",
             "label": "Invoices",
+            "link": "/invoice",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
-                "field": "total",
                 "label": "Total",
                 "format": "currency"
               },
               {
+                "field": "totals.balance",
                 "agg": "sum",
-                "field": "balance",
                 "label": "Balance",
                 "format": "currency"
               },
               {
                 "agg": "pct",
-                "label": "Collected",
                 "fields": [
-                  "balance",
-                  "total"
+                  "totals.balance",
+                  "totals.total"
                 ],
+                "label": "Collected",
                 "format": "percent",
                 "invert": true
               }
             ]
           },
-          "cash": {
-            "link": "/cash",
-            "label": "Cash",
+          "quote": {
+            "label": "Quotes",
+            "link": "/quote",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
+                "label": "Value",
+                "format": "currency"
+              }
+            ]
+          },
+          "purchase": {
+            "label": "Purchases",
+            "link": "/purchase",
+            "filters": {
+              "is_active": true
+            },
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
+                "field": "totals.total",
+                "agg": "sum",
+                "label": "Total",
+                "format": "currency"
+              }
+            ]
+          },
+          "cash": {
+            "label": "Cash",
+            "link": "/cash",
+            "filters": {
+              "is_active": true
+            },
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
                 "field": "amount",
+                "agg": "sum",
                 "label": "Received",
                 "format": "currency",
                 "filters": {
@@ -6509,8 +6585,8 @@
                 }
               },
               {
-                "agg": "sum",
                 "field": "amount",
+                "agg": "sum",
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
@@ -6528,185 +6604,33 @@
               }
             ]
           },
-          "pending": {
-            "link": "/pending",
-            "label": "Pending",
-            "metrics": [],
-            "server_action": "get_pending_summary"
-          },
-          "project": {
-            "link": "/project",
-            "label": "Projects",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
           "receipt": {
-            "link": "/receipt",
             "label": "Receipts",
+            "link": "/receipt",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "setting": {
-            "link": "/setting",
-            "label": "Settings",
-            "metrics": [
-              {
                 "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "variant": {
-            "link": "/variant",
-            "label": "Variants",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "campaign": {
-            "link": "/campaign",
-            "label": "Campaigns",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "count_customers_actual",
-                "label": "Customers"
-              },
-              {
-                "agg": "sum",
-                "field": "value_invoices",
-                "label": "Revenue",
-                "format": "currency"
-              }
-            ]
-          },
-          "customer": {
-            "link": "/customer",
-            "label": "Customers",
-            "metrics": [],
-            "server_action": "get_customer_summary"
-          },
-          "document": {
-            "link": "/document",
-            "label": "Documents",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ],
-            "distribution": {
-              "type": "category",
-              "field": "status",
-              "labels": [
-                "draft",
-                "active",
-                "archived"
-              ]
-            }
-          },
-          "employee": {
-            "link": "/employee",
-            "label": "Employees",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "quote": {
-            "link": "/quote",
-            "label": "Quotes",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "total",
-                "label": "Value",
-                "format": "currency"
-              }
-            ]
-          },
-          "purchase": {
-            "link": "/purchase",
-            "label": "Purchases",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "total",
-                "label": "Total",
-                "format": "currency"
-              }
-            ]
-          },
-          "warehouse": {
-            "link": "/warehouse",
-            "label": "Warehouses",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
                 "label": "Count"
               }
             ]
           },
           "workorder": {
-            "link": "/workorder",
             "label": "Work Orders",
+            "link": "/workorder",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               }
             ],
             "distribution": {
-              "type": "category",
               "field": "status",
+              "type": "category",
               "labels": [
                 "open",
                 "in-progress",
@@ -6714,19 +6638,220 @@
               ]
             }
           },
-          "connection": {
-            "link": "/connection",
-            "label": "Sync Connections",
+          "requisition": {
+            "label": "Requisitions",
+            "link": "/requisition",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "contact": {
+            "label": "Contacts",
+            "link": "/contact",
+            "server_action": "get_contact_health",
+            "metrics": []
+          },
+          "customer": {
+            "label": "Customers",
+            "link": "/customer",
+            "server_action": "get_customer_summary",
+            "metrics": []
+          },
+          "vendor": {
+            "label": "Vendors",
+            "link": "/vendor",
+            "server_action": "get_vendor_summary",
+            "metrics": []
+          },
+          "manufacturer": {
+            "label": "Manufacturers",
+            "link": "/manufacturer",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "rep": {
+            "label": "Reps",
+            "link": "/rep",
+            "server_action": "get_rep_summary",
+            "metrics": []
+          },
+          "employee": {
+            "label": "Employees",
+            "link": "/employee",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "item": {
+            "label": "Items",
+            "link": "/item",
+            "server_action": "get_item_summary",
+            "metrics": []
+          },
+          "catalog": {
+            "label": "Catalogs",
+            "link": "/catalog",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "warehouse": {
+            "label": "Warehouses",
+            "link": "/warehouse",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "serial": {
+            "label": "Serials",
+            "link": "/serial",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "specification": {
+            "label": "Specifications",
+            "link": "/specification",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "bill_of_material": {
+            "label": "BOM",
+            "link": "/bill_of_material",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "variant": {
+            "label": "Variants",
+            "link": "/variant",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "action": {
+            "label": "Actions",
+            "link": "/action",
+            "server_action": "get_action_summary",
+            "metrics": []
+          },
+          "document": {
+            "label": "Documents",
+            "link": "/document",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
                 "label": "Count"
               }
             ],
             "distribution": {
-              "type": "category",
               "field": "status",
+              "type": "category",
+              "labels": [
+                "draft",
+                "active",
+                "archived"
+              ]
+            }
+          },
+          "gl_journal": {
+            "label": "GL Journal",
+            "link": "/gl_journal",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Entries"
+              },
+              {
+                "field": "debit",
+                "agg": "sum",
+                "label": "Debits",
+                "format": "currency"
+              },
+              {
+                "field": "credit",
+                "agg": "sum",
+                "label": "Credits",
+                "format": "currency"
+              }
+            ]
+          },
+          "ledger": {
+            "label": "Ledger",
+            "link": "/ledger",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
+                "field": "value_original",
+                "agg": "sum",
+                "label": "Original",
+                "format": "currency"
+              },
+              {
+                "field": "value_available",
+                "agg": "sum",
+                "label": "Available",
+                "format": "currency"
+              }
+            ]
+          },
+          "connection": {
+            "label": "Sync Connections",
+            "link": "/connection",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ],
+            "distribution": {
+              "field": "status",
+              "type": "category",
               "labels": [
                 "active",
                 "pending",
@@ -6735,32 +6860,71 @@
               ]
             }
           },
-          "gl_journal": {
-            "link": "/gl_journal",
-            "label": "GL Journal",
+          "campaign": {
+            "label": "Campaigns",
+            "link": "/campaign",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Entries"
+                "agg": "count",
+                "label": "Count"
               },
               {
+                "field": "tally.customers",
                 "agg": "sum",
-                "field": "debit",
-                "label": "Debits",
-                "format": "currency"
+                "label": "customers"
               },
               {
+                "field": "tally.value_invoices",
                 "agg": "sum",
-                "field": "credit",
-                "label": "Credits",
+                "label": "value_invoices",
                 "format": "currency"
               }
             ]
           },
+          "audit": {
+            "label": "Audit",
+            "link": "/audit",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "report": {
+            "label": "Reports",
+            "link": "/report",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "pending": {
+            "label": "Pending",
+            "link": "/pending",
+            "server_action": "get_pending_summary",
+            "metrics": []
+          },
+          "setting": {
+            "label": "Settings",
+            "link": "/setting",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
           "dbsr_health": {
-            "link": "/databrowser?model=setting&view=dbsr_review",
             "label": "DB Health",
+            "link": "/databrowser?model=setting&view=dbsr_review",
+            "server_action": "get_dbsr_health",
             "metrics": [],
             "model_list": [
               "setting",
@@ -6771,81 +6935,33 @@
               "currency",
               "document",
               "connection"
-            ],
-            "server_action": "get_dbsr_health"
-          },
-          "requisition": {
-            "link": "/requisition",
-            "label": "Requisitions",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
             ]
           },
-          "manufacturer": {
-            "link": "/manufacturer",
-            "label": "Manufacturers",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
+          "email": {
+            "label": "Unassigned Emails",
+            "link": "/databrowser?model=email&contact__isnull=true",
+            "server_action": "get_email_health",
+            "metrics": []
           },
-          "specification": {
-            "link": "/specification",
-            "label": "Specifications",
+          "project": {
+            "label": "Projects",
+            "link": "/project",
+            "filters": {
+              "is_active": true
+            },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "bill_of_material": {
-            "link": "/bill_of_material",
-            "label": "BOM",
-            "metrics": [
-              {
                 "agg": "count",
-                "field": "id",
                 "label": "Count"
               }
             ]
           }
         },
         "dashboards": {
-          "orgs": {
-            "rows": [
-              [
-                "customer",
-                "vendor",
-                "manufacturer",
-                "rep",
-                "employee"
-              ]
-            ],
-            "label": "Organizations",
-            "route": "/orgs",
-            "default_model": "action"
-          },
-          "alice": {
-            "rows": [
-              [
-                "action",
-                "setting"
-              ]
-            ],
-            "label": "Alice",
-            "route": "/alice-dashboard",
-            "default_model": "action"
-          },
           "sales": {
+            "label": "Sales & Service",
+            "route": "/dashboard",
             "rows": [
               [
                 "order",
@@ -6857,38 +6973,38 @@
                 "rep"
               ]
             ],
-            "label": "Sales & Service",
-            "route": "/dashboard",
+            "default_model": "action",
             "quick_adds": [
               {
-                "to": "/order?action=new",
                 "label": "+ Order",
+                "to": "/order?action=new",
                 "accent": "blue"
               },
               {
-                "to": "/quote?action=new",
                 "label": "+ Quote",
+                "to": "/quote?action=new",
                 "accent": "indigo"
               },
               {
-                "to": "/purchase?action=new",
                 "label": "+ Purchase",
+                "to": "/purchase?action=new",
                 "accent": "emerald"
               },
               {
-                "to": "/customer?action=new",
                 "label": "+ Customer",
+                "to": "/customer?action=new",
                 "accent": "amber"
               },
               {
-                "to": "/contact?action=new",
                 "label": "+ Contact",
+                "to": "/contact?action=new",
                 "accent": "purple"
               }
-            ],
-            "default_model": "action"
+            ]
           },
           "products": {
+            "label": "Products",
+            "route": "/products",
             "rows": [
               [
                 "item",
@@ -6903,30 +7019,11 @@
                 "bill_of_material"
               ]
             ],
-            "label": "Products",
-            "route": "/products",
-            "default_model": "action"
-          },
-          "operations": {
-            "rows": [
-              [
-                "document",
-                "gl_journal",
-                "connection",
-                "campaign"
-              ],
-              [
-                "audit",
-                "report",
-                "pending",
-                "dbsr_health"
-              ]
-            ],
-            "label": "Administration",
-            "route": "/administration",
             "default_model": "action"
           },
           "transactions": {
+            "label": "Transactions",
+            "route": "/transactions",
             "rows": [
               [
                 "order",
@@ -6941,8 +7038,53 @@
                 "requisition"
               ]
             ],
-            "label": "Transactions",
-            "route": "/transactions",
+            "default_model": "action"
+          },
+          "orgs": {
+            "label": "Organizations",
+            "route": "/orgs",
+            "rows": [
+              [
+                "customer",
+                "vendor",
+                "manufacturer",
+                "rep",
+                "employee"
+              ]
+            ],
+            "default_model": "action"
+          },
+          "operations": {
+            "label": "Administration",
+            "route": "/administration",
+            "rows": [
+              [
+                "document",
+                "gl_journal",
+                "connection",
+                "campaign"
+              ],
+              [
+                "audit",
+                "report",
+                "pending",
+                "dbsr_health"
+              ],
+              [
+                "email"
+              ]
+            ],
+            "default_model": "action"
+          },
+          "alice": {
+            "label": "Alice",
+            "route": "/alice-dashboard",
+            "rows": [
+              [
+                "action",
+                "setting"
+              ]
+            ],
             "default_model": "action"
           }
         }
@@ -54969,6 +55111,7 @@
               "lines.price_level",
               "lines.purpose",
               "lines.quantity.active",
+              "lines.quantity.cancel",
               "lines.quantity.custom",
               "lines.quantity.increment",
               "lines.quantity.is_blanket",
@@ -110212,10 +110355,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "746c7f8a-d0a4-499e-9923-14bcf29e6181",
@@ -110335,14 +110475,11 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "d9d21d74-f56e-42eb-9245-9afeea122b0a",
-      "ida": "search-199",
+      "ida": "search-assigned-priority",
       "name": "Actions: Active by Priority",
       "description": "Filter active actions by assignee and priority.",
       "target_model": "action",
@@ -110473,13 +110610,11 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "251fe7a7-02d5-484a-bb59-4497b74b5adc",
-      "ida": "search-198",
+      "ida": "search-assigned-active",
       "name": "Actions: Assigned Active",
       "description": "Filter active actions by assignee.",
       "target_model": "action",
@@ -110606,13 +110741,11 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "5dbdfb95-5745-4d63-86de-37511ef84ebc",
-      "ida": "search-197",
+      "ida": "search-assigned-period",
       "name": "Actions: Assigned To in Period",
       "description": "Filter actions by assignee within a date range.",
       "target_model": "action",
@@ -110746,13 +110879,11 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "1d739080-af12-41b8-96ae-2d2cc82f7889",
-      "ida": "search-search-action-questions-for-bill",
+      "ida": "search-questions-bill",
       "name": "Questions for the owner",
       "description": "Questions that neither Alice nor Claude can answer. Domain knowledge, business decisions, priorities.",
       "target_model": "action",
@@ -110881,7 +111012,7 @@
           "priorities",
           "questions",
           "search",
-          "search-search-action-questions-for-bill"
+          "search-questions-bill"
         ],
         "categories": [],
         "depends_on": {},
@@ -110889,9 +111020,7 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "f505dd85-4edd-4404-bf40-ec57ad1351df",
@@ -111009,10 +111138,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "5ee3b3d7-ef5e-486d-ba18-370c6d51a1c2",
@@ -111141,10 +111267,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "ccb577a6-b25b-4e42-8a86-d7ae1c03632f",
@@ -111272,10 +111395,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "3943f883-d596-4afc-9ce7-dcdb67136aa2",
@@ -111403,10 +111523,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "5c0e2f4e-6d0b-4c39-9a55-0f7c9a1d4220",
@@ -111458,9 +111575,6 @@
       "refs": {},
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": "",
       "purpose": "search-stored"
     },
     {
@@ -111583,10 +111697,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "c462f0ab-f81c-44cf-8734-b00a4cf106fe",
@@ -111706,10 +111817,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "dd04805f-357c-4b9c-8e71-e9ccda8ac6f6",
@@ -111827,10 +111935,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "95277713-c81b-470c-a510-33fbba7c1c25",
@@ -111954,10 +112059,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "20430cd5-5ffa-4dfa-a857-ec3d182749e9",
@@ -111974,14 +112076,7 @@
       "paths": {},
       "config": {
         "body": "{{contact.name_prefix}} {{contact.name_first}} {{contact.name_last}}\n{{contact.company}}\n{{contact.address_full}}\n",
-        "subject": "Mailing Label",
-        "tokens_used": [
-          "contact.address_full",
-          "contact.company",
-          "contact.name_first",
-          "contact.name_last",
-          "contact.name_prefix"
-        ]
+        "subject": "Mailing Label"
       },
       "metadata": {
         "flow": {},
@@ -112079,10 +112174,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "60a3cedb-65d6-4ed9-831f-2fd2bc674f77",
@@ -112099,14 +112191,7 @@
       "paths": {},
       "config": {
         "body": "Dear {{contact.name_first}},\n\nI'm writing to introduce myself as your new representative at **{{customer.display_name}}**.\n\n**My contact information:**\n\n| | |\n|---|---|\n| **Name** | {{rep.display_name}} |\n| **Email** | {{rep.email}} |\n| **Phone** | {{rep.phone}} |\n\nI've reviewed your account history and I'm familiar with your needs. I'm here to ensure a smooth transition and to continue providing the level of service you expect.\n\nPlease don't hesitate to reach out with any questions, orders, or concerns. I look forward to working with you.\n\nBest regards,\n**{{rep.display_name}}**\n{{customer.display_name}}\n",
-        "subject": "Your new rep: {{rep.display_name}}",
-        "tokens_used": [
-          "contact.name_first",
-          "customer.display_name",
-          "rep.display_name",
-          "rep.email",
-          "rep.phone"
-        ]
+        "subject": "Your new rep: {{rep.display_name}}"
       },
       "metadata": {
         "flow": {},
@@ -112207,10 +112292,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "addd2374-f5d8-4e20-9479-6152ae76ba77",
@@ -112227,19 +112309,7 @@
       "paths": {},
       "config": {
         "body": "{{customer.display_name}}\n{{customer.address_full}}\n\n---\n\n{{contact.name_prefix}} {{contact.name_first}} {{contact.name_last}}\n{{contact.company}}\n{{contact.address_full}}\n\nDear {{contact.name_first}},\n\nThank you for your continued partnership with **{{customer.display_name}}**. Your business is important to us, and we value the relationship we've built together.\n\nWe are committed to providing you with excellent products and responsive service. If there is anything we can do to improve your experience, please don't hesitate to reach out.\n\nYour dedicated representative is **{{rep.display_name}}**, who can be reached at {{rep.email}} or {{rep.phone}}.\n\nSincerely,\n\n_________________________\n{{rep.display_name}}\n{{customer.display_name}}\n",
-        "subject": "Thank You",
-        "tokens_used": [
-          "contact.address_full",
-          "contact.company",
-          "contact.name_first",
-          "contact.name_last",
-          "contact.name_prefix",
-          "customer.address_full",
-          "customer.display_name",
-          "rep.display_name",
-          "rep.email",
-          "rep.phone"
-        ]
+        "subject": "Thank You"
       },
       "metadata": {
         "flow": {},
@@ -112339,10 +112409,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "1cb2c466-91c7-45ab-80bc-3a5b9bf5fc22",
@@ -112359,20 +112426,7 @@
       "paths": {},
       "config": {
         "body": "Hi {{contact.name_first}},\n\nWe're updating our records and want to make sure your information is current.\n\n**Please confirm or correct the following:**\n\n| Field | Current Value |\n|-------|---------------|\n| Name | {{contact.name_prefix}} {{contact.name_first}} {{contact.name_last}} {{contact.name_suffix}} |\n| Title | {{contact.title}} |\n| Department | {{contact.department}} |\n| Company | {{contact.company}} |\n| Email | {{contact.email}} |\n| Phone | {{contact.phone}} |\n| Address | {{contact.address_full}} |\n\nIf everything looks correct, no action is needed.\n\nIf anything needs updating, simply reply to this email with your corrections.\n\nThank you,\n**{{customer.display_name}}**\n",
-        "subject": "Please verify your contact information",
-        "tokens_used": [
-          "contact.address_full",
-          "contact.company",
-          "contact.department",
-          "contact.email",
-          "contact.name_first",
-          "contact.name_last",
-          "contact.name_prefix",
-          "contact.name_suffix",
-          "contact.phone",
-          "contact.title",
-          "customer.display_name"
-        ]
+        "subject": "Please verify your contact information"
       },
       "metadata": {
         "flow": {},
@@ -112475,10 +112529,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "90512ef6-d0bc-4aeb-9d65-6e43ad4bd5af",
@@ -112495,14 +112546,7 @@
       "paths": {},
       "config": {
         "body": "Hi {{contact.name_first}},\n\nIt's been a while since we last heard from you, and we wanted to check in.\n\nAt **{{customer.display_name}}**, we're always working to improve our products and service. Here's what's new since your last visit:\n\n- Updated product catalog with new arrivals\n- Improved order tracking and delivery notifications\n- New self-service tools for account management\n\nWe'd love to reconnect. Your account (**{{customer.ida}}**) is still active, and your rep **{{rep.display_name}}** is ready to help with anything you need.\n\n**Reply to this email** or call {{rep.phone}} to get started.\n\nLooking forward to hearing from you,\n**{{customer.display_name}}**\n",
-        "subject": "We miss you, {{contact.name_first}}!",
-        "tokens_used": [
-          "contact.name_first",
-          "customer.display_name",
-          "customer.ida",
-          "rep.display_name",
-          "rep.phone"
-        ]
+        "subject": "We miss you, {{contact.name_first}}!"
       },
       "metadata": {
         "flow": {},
@@ -112602,10 +112646,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "334bbabf-d113-4e7e-98d7-b739da3ce925",
@@ -112622,16 +112663,7 @@
       "paths": {},
       "config": {
         "body": "# Welcome, {{contact.name_first}}!\n\nThank you for joining **{{customer.display_name}}**. We're glad to have you.\n\nHere are your account details:\n\n| | |\n|---|---|\n| **Name** | {{contact.name_first}} {{contact.name_last}} |\n| **Email** | {{contact.email}} |\n| **Account** | {{customer.ida}} |\n| **Your Rep** | {{rep.display_name}} |\n\n## What's Next?\n\n- Browse our catalog and place your first order\n- Set up your communication preferences\n- Contact your rep at {{rep.email}} with any questions\n\nWe look forward to working with you.\n\nBest regards,\n**{{customer.display_name}}**\n",
-        "subject": "Welcome to {{customer.display_name}}",
-        "tokens_used": [
-          "contact.email",
-          "contact.name_first",
-          "contact.name_last",
-          "customer.display_name",
-          "customer.ida",
-          "rep.display_name",
-          "rep.email"
-        ]
+        "subject": "Welcome to {{customer.display_name}}"
       },
       "metadata": {
         "flow": {},
@@ -112734,10 +112766,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "60266dff-c12b-4954-aae1-96448e772f2d",
@@ -112856,10 +112885,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "3d5fabfa-8192-43c6-977d-44ea8f84f842",
@@ -112982,10 +113008,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "85312acc-17ea-46c7-b004-8d1425ef92cb",
@@ -113102,10 +113125,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "a22acdb3-94be-4a01-9985-18cd1bbdb1ab",
@@ -113231,10 +113251,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "510f7217-77e3-4169-9e6e-f811577e02b6",
@@ -113352,10 +113369,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "02c394c1-a95f-4089-920f-a2d8dceac771",
@@ -113680,10 +113694,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "096d84fd-7a9e-46d3-8634-76d410edd0bc",
@@ -113803,10 +113814,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "e1179cc1-f44d-4f60-9c8c-6c522b01b257",
@@ -114232,10 +114240,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "3e027cab-826f-4039-b0d0-b33f2fc544ab",
@@ -114353,10 +114358,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "27c598e4-3f2f-444a-90cc-9aa9d8214187",
@@ -114494,13 +114496,11 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "fc7e967c-eb73-4450-a9d8-4fd8bcbf2774",
-      "ida": "search-search-document-support-qa",
+      "ida": "search-support-qa",
       "name": "Support Q&A",
       "description": "Search answered support questions.",
       "target_model": "document",
@@ -114625,7 +114625,7 @@
           "q&a",
           "questions",
           "search",
-          "search-search-document-support-qa",
+          "search-support-qa",
           "support"
         ],
         "categories": [],
@@ -114634,9 +114634,7 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "52bf2dcd-e1a5-445e-a9e9-90c497aaa4b0",
@@ -114770,9 +114768,7 @@
       },
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "purpose": "search-stored"
     },
     {
       "uuid": "7b91d357-c142-40b4-b43b-222673f6ae07",
@@ -114891,10 +114887,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "2c54664a-4dc8-4ec6-b33d-f6b1f63f476b",
@@ -115015,10 +115008,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "147b2af5-0f7e-47be-98c8-9d61fbd7b72d",
@@ -115138,10 +115128,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "f2cae483-527c-43ea-912e-a6a82929a56d",
@@ -115157,16 +115144,7 @@
       "explanation": "Standalone HTML+JS tool. Drop bundle.json from GL Journal Export, pick your accounting program, download the formatted file. Remembers your choice. No server needed. Like Statement Sorter but outbound.",
       "paths": {},
       "config": {
-        "route": "/tools/journal_formatter.html",
-        "formats": [
-          "QuickBooks Desktop (IIF)",
-          "QuickBooks Online (CSV)",
-          "Xero (CSV)",
-          "Sage 50/100 (CSV)",
-          "FreshBooks (CSV)",
-          "Generic CSV"
-        ],
-        "external_tool": true
+        "screen_url": "/tools/journal_formatter.html"
       },
       "metadata": {
         "flow": {},
@@ -115291,10 +115269,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "0a8353cf-1ff7-43cf-913f-718e981ae454",
@@ -115624,10 +115599,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "07971b1b-05db-4610-9062-346a18f445ac",
@@ -116042,10 +116014,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "c9e34fb1-9adc-4343-ae8b-cd81bf4da262",
@@ -116162,10 +116131,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "d274288a-f00a-4b60-9f0d-eebc4f1f4a32",
@@ -116283,10 +116249,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "d7572096-1280-40d5-a79a-c83e837bdf62",
@@ -116565,10 +116528,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "817e8f15-0308-45c6-8638-fe6a63f14563",
@@ -116686,10 +116646,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "42aee4dc-c3ee-434f-a609-8bccf5c2794d",
@@ -116806,10 +116763,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "210d45d9-ebdb-4ba0-950d-75f34a668eba",
@@ -116928,10 +116882,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "1e456731-7a2e-40dc-96f2-1f20bef34170",
@@ -117050,10 +117001,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "9f332013-f792-43b6-bb13-a1462ee98135",
@@ -117174,10 +117122,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "9e9bc1ee-3d9d-4f17-ae98-7e5a922f8e86",
@@ -117296,10 +117241,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "68d880d3-824b-4268-ad2d-5ed9f3a168b4",
@@ -117418,10 +117360,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "537623eb-a471-4eed-a6d3-3229ea6bc74f",
@@ -117539,10 +117478,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "8d281298-c0ef-4194-bcb8-889181a3e620",
@@ -117661,10 +117597,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "110fb8dd-8605-4577-bf8c-0803289911f9",
@@ -118050,10 +117983,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "f9b94c06-c0ac-4da1-8654-c332d9cf765f",
@@ -118172,10 +118102,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "5416d5d2-7233-4659-bc2e-ad3906ffca64",
@@ -118298,10 +118225,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "84b67576-3032-493b-8627-2f709802e002",
@@ -118424,10 +118348,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "a06ed844-9e72-4a50-b821-77d0809a08ce",
@@ -118543,10 +118464,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "6a5b4fe9-1665-4e01-92cc-18daac053333",
@@ -118666,10 +118584,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "bd082cf7-07bd-43b2-90da-5ba4704d23a2",
@@ -118943,10 +118858,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "e9cbe7fa-55b8-4916-ad9b-3766125abe84",
@@ -119231,10 +119143,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "15402b94-c35f-4aae-831e-7bbaa5718b8d",
@@ -119358,10 +119267,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "eacdd6b3-b428-4ac1-b6ad-898457601014",
@@ -119481,10 +119387,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "22bbc2df-19f3-4c51-b2bc-b62b46b774b1",
@@ -119763,10 +119666,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "96e06730-eccf-4422-ba17-3ce788773ce9",
@@ -119885,10 +119785,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "fb49a397-4328-41a1-9b07-f7a4cb397777",
@@ -120006,10 +119903,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "00011c75-4e01-430c-befb-9475c3627579",
@@ -120371,10 +120265,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "ca989279-717e-4c47-8798-e695e1e80b61",
@@ -120491,10 +120382,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "e5cb4d47-2b92-46b2-b912-805eb690b47f",
@@ -120615,10 +120503,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "c7269f21-e524-467a-bb19-4ed66700b65e",
@@ -120739,10 +120624,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "ccc6311d-337d-40f2-ac81-27da76e66cd1",
@@ -120863,10 +120745,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "200bbd8b-e36b-409b-a86a-db4d7af5d5c8",
@@ -120983,10 +120862,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "de8bdcde-18e4-4745-9096-fd939a513056",
@@ -121104,10 +120980,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "ee4084f1-d95c-4dc1-9231-db6a0a881e91",
@@ -121376,10 +121249,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "112cfbff-1a5d-47fc-9f66-8338c2aa2f6c",
@@ -121731,10 +121601,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "967a8136-c6f6-4bce-9f32-0b079b977338",
@@ -121851,10 +121718,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "55ecbc03-2dcf-49d0-b084-7350ce47f828",
@@ -121973,10 +121837,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "78f5233e-7b12-44b2-ac1a-7e1b0e128452",
@@ -122096,10 +121957,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "83c3841f-0dcf-4891-b6e7-a582e28eca1a",
@@ -122387,10 +122245,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "b5fef761-b035-4683-a67d-347d2488bc42",
@@ -122559,10 +122414,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "dc1e174d-2d38-4bc6-a662-9cb187760c3e",
@@ -122725,10 +122577,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "af4cd31f-c461-46ff-a40d-5b6c48d1a802",
@@ -122893,10 +122742,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "b46dde65-7cd3-4a95-aced-77b4e0d2bd67",
@@ -123050,10 +122896,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "ac8fcc1d-7a20-4780-9d29-09594efdb0eb",
@@ -123196,23 +123039,20 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "0c1eb501-e2fb-444d-a51a-8e3b3442f06b",
       "ida": "admin-tool-seed-demo",
       "name": "Seed Demo Data",
-      "description": "Create demo contacts, items, orgs, and BOM. Foundation for seed_demo_transactions.",
+      "description": "Create demo contacts, items, orgs, and BOM.",
       "target_model": "setting",
       "record_id": "",
       "output_type": "json",
       "category": "utility",
       "role_required": "admin",
       "sort_order": 70,
-      "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\". Run seed_demo_transactions after this to create full transaction cycles.",
+      "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\".",
       "paths": {},
       "config": {
         "command": "seed_demo",
@@ -123325,7 +123165,6 @@
           "cycles",
           "data",
           "demo",
-          "foundation",
           "full",
           "gloves",
           "items",
@@ -123336,7 +123175,6 @@
           "refs.source=\"demo-baseline",
           "run",
           "seed",
-          "seed_demo_transactions",
           "setting",
           "tagged",
           "training",
@@ -123349,170 +123187,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
-    },
-    {
-      "uuid": "0e354dc0-b906-4b81-b49b-7cb184664f68",
-      "ida": "admin-tool-seed-demo-transactions",
-      "name": "Seed Demo Transactions",
-      "description": "Create 3 complete transaction cycles: quote → order → invoice → cash → GL.",
-      "target_model": "setting",
-      "record_id": "",
-      "output_type": "json",
-      "category": "utility",
-      "role_required": "admin",
-      "sort_order": 80,
-      "explanation": "Creates 3 transaction cycles using items and contacts from seed_demo: Riverside Sports (fully paid), Metro Baseball Academy (split payment), Eastside Little League (single payment). Each cycle: quote → order → invoice → payment → GL journal entries. All tagged refs.source=\"demo-baseline\".",
-      "paths": {},
-      "config": {
-        "command": "seed_demo_transactions",
-        "parameters": [
-          {
-            "name": "force",
-            "type": "boolean",
-            "label": "Delete and re-seed",
-            "default": false
-          }
-        ],
-        "default_args": []
-      },
-      "metadata": {
-        "flow": {},
-        "temp": [],
-        "flags": {
-          "schema_rev": 1,
-          "keywords_pending": false
-        },
-        "access": {
-          "edit": [],
-          "view": []
-        },
-        "health": {
-          "rating": 0,
-          "accuracy": 0,
-          "freshness": 0,
-          "consistency": 0,
-          "completeness": 0
-        },
-        "images": {
-          "hr": false,
-          "md": false,
-          "tn": false,
-          "source": ""
-        },
-        "source": {},
-        "history": {
-          "synced": {
-            "dt": 0,
-            "contact_id": 0
-          },
-          "created": {
-            "dt": 1788195975824,
-            "contact_id": 0
-          },
-          "accessed": {
-            "dt": 1788195975823,
-            "contact_id": 0
-          },
-          "modified": {
-            "dt": 1788195975824,
-            "contact_id": 0
-          },
-          "verified": {
-            "dt": 0,
-            "contact_id": 0
-          }
-        },
-        "publish": "",
-        "version": "1.0",
-        "erosions": [],
-        "priority": "",
-        "security": "",
-        "documents": [],
-        "resources": {
-          "required": {},
-          "allocated": {}
-        },
-        "versioning": {
-          "size_activity": {},
-          "changed_fields": [],
-          "keywords_dt_refreshed": 1788196547612
-        },
-        "audit_trail": [],
-        "explanation": "",
-        "import_data": null,
-        "userdefined": {},
-        "small_stings": [],
-        "foundational": true
-      },
-      "prefs": {
-        "tags": [],
-        "pinned": false,
-        "search": [],
-        "userdefined": {}
-      },
-      "refs": {
-        "tags": [],
-        "links": {
-          "item": [],
-          "contact": []
-        },
-        "source": null,
-        "parents": [],
-        "keywords": [
-          "0e354dc0-b906-4b81-b49b-7cb184664f68",
-          "academy",
-          "admin",
-          "admin-tool-seed-demo-transactions",
-          "baseball",
-          "complete",
-          "contacts",
-          "create",
-          "creates",
-          "cycle",
-          "cycles",
-          "demo",
-          "eastside",
-          "entries",
-          "fully",
-          "invoice",
-          "items",
-          "journal",
-          "json",
-          "league",
-          "little",
-          "metro",
-          "order",
-          "paid",
-          "cash",
-          "plain",
-          "quote",
-          "refs.source=\"demo-baseline",
-          "riverside",
-          "seed",
-          "seed_demo",
-          "setting",
-          "single",
-          "split",
-          "sports",
-          "tagged",
-          "transaction",
-          "transactions",
-          "using",
-          "utility"
-        ],
-        "categories": [],
-        "depends_on": {},
-        "related_ids": []
-      },
-      "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "a7fb81d3-55c5-4451-b8ce-bc4b63ec8dd8",
@@ -123677,10 +123352,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "3099c8a8-81ae-4e69-abf9-592775c6dc37",
@@ -123803,10 +123475,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "158380f9-6e56-4db8-bf7a-e6cee111b8f3",
@@ -123929,10 +123598,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "9dcd14cf-ac1a-4802-99a8-f860ca72c12f",
@@ -124054,10 +123720,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "12b28ed1-9a57-4b8b-b356-6e84f4afa82e",
@@ -124180,10 +123843,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "189af607-11b4-42f4-b6b3-3881fb91c70b",
@@ -124306,10 +123966,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "3294098d-a1ea-4431-af53-7c0fa031232a",
@@ -124433,10 +124090,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "5d6b0766-0540-47ce-9915-22bc697d61ad",
@@ -124559,10 +124213,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "9a0d6411-9048-435f-a47d-425032b7b5a8",
@@ -124685,10 +124336,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "84c1961b-57ec-49e6-968f-44ffa6923934",
@@ -124811,10 +124459,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "5d2f1519-315b-4650-8ac9-5ec501d0c19c",
@@ -124937,10 +124582,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "2917ebaa-02dd-4066-9204-db4eb66d4966",
@@ -125062,10 +124704,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "cd34fd7e-ff1d-4e67-94d1-fb3c00aa8d34",
@@ -125188,10 +124827,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "0170966f-e029-456d-a9b5-a7dfc0b5c473",
@@ -125313,10 +124949,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "93481dbf-509e-40c5-9c31-dd6c10d82169",
@@ -125438,10 +125071,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "12b257a7-792e-4152-b905-ddddb894fd80",
@@ -125564,10 +125194,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "f17e922b-3fe5-41c5-bc91-a55b9d80644d",
@@ -125691,10 +125318,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "8dc861a8-c4db-4131-828c-3362b1586314",
@@ -125814,10 +125438,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "cb74428a-c8da-44cf-b325-643728bb4a6c",
@@ -125941,10 +125562,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "a240bb68-de4d-4034-be4f-1465d052b9fb",
@@ -126061,10 +125679,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "886abb4c-9b3d-4504-b4e4-1e75753e7888",
@@ -126182,10 +125797,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "748ed510-13d1-41b2-8cea-072a2d073fce",
@@ -126305,10 +125917,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "6bb0c859-2922-4b9b-8da3-cdfb3d14b789",
@@ -126425,10 +126034,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "fc6e80c0-3ade-4b5a-bc86-9bcf02cb933c",
@@ -126549,10 +126155,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "932e9c83-87cc-41de-a698-2175d867d1fe",
@@ -126671,10 +126274,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "e89dfa03-2fc9-4a46-a8c0-00bb2dbabaff",
@@ -127054,10 +126654,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "e753a090-d962-4b13-a73f-513a7994ad98",
@@ -127176,10 +126773,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "217e6618-e64a-447b-b8a3-102186c34c4c",
@@ -127299,10 +126893,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "6254202f-80a9-4409-9c4d-14f788153f98",
@@ -127422,10 +127013,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "bedd438d-170b-4695-b858-ede65e1d6b04",
@@ -127537,10 +127125,7 @@
         "related_ids": []
       },
       "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
+      "content": ""
     },
     {
       "uuid": "8f3b1d6a-2c47-4e0b-9d1e-6a5c0b7e4f21",
@@ -127592,10 +127177,59 @@
       "refs": {},
       "editor_type": "plain",
       "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": "",
       "purpose": "search-stored"
+    },
+    {
+      "uuid": "3eff2b37-f791-4f45-bc7a-981c53087607",
+      "ida": "wchq-rpt-packing-slip-md",
+      "name": "Packing Slip",
+      "description": "Packing slip for shipment — ship-to address, line items, qty shipped, weight. No prices.",
+      "target_model": "invoice",
+      "record_id": "",
+      "output_type": "merge",
+      "category": "report",
+      "role_required": "",
+      "sort_order": 6,
+      "explanation": "",
+      "paths": {},
+      "purpose": "operational",
+      "config": {
+        "action": "markdown_template",
+        "template": "# Packing Slip\n\n**Ship To:**\n\n{{addresses.ship_to.company}}\n{{addresses.ship_to.attention}}\n{{addresses.ship_to.full_address}}\n\n---\n\n| Field | Value |\n|-------|-------|\n| **Invoice #** | {{ida}} |\n| **Ship Date** | {{dt_created|date}} |\n| **Ship Via** | {{ship_via}} |\n| **Tracking #** |  |\n\n---\n\n| Item | Description | Qty Shipped | UOM | Weight |\n|------|-------------|-------------|-----|--------|\n{{#each lines}}\n| {{item.ida_item}} | {{item.description}} | {{quantity.active|number}} | {{item.unit_measure}} | {{physical.weight.value|number}} |\n{{/each}}\n\n---\n\n**Total Weight:** ____________  **# of Boxes:** ____________\n\n*Thank you for your order. Questions? Contact us at {{config.communication.email}}*\n\n---\n*Packing slip — no prices — {{ida}} — customer copy*\n"
+      },
+      "metadata": {
+        "foundational": true
+      },
+      "prefs": {},
+      "refs": {},
+      "editor_type": "plain",
+      "content": ""
+    },
+    {
+      "uuid": "d3275996-b734-4c2f-8246-6df6a1d16362",
+      "ida": "wchq-rpt-pick-list-md",
+      "name": "Pick List",
+      "description": "Warehouse pick list sorted by bin — checkboxes, qty to pick, location",
+      "target_model": "order",
+      "record_id": "",
+      "output_type": "merge",
+      "category": "list",
+      "role_required": "",
+      "sort_order": 5,
+      "explanation": "",
+      "paths": {},
+      "purpose": "operational",
+      "config": {
+        "action": "markdown_template",
+        "template": "# Pick List — Order {{ida}}\n\n**Customer:** {{name}}  **Date:** {{dt_created|date}}  **Priority:** {{priority}}  **Ship Via:** {{ship_via}}\n\n---\n\n| ☐ | Item | Description | Qty to Pick | Warehouse | Bin |\n|---|------|-------------|-------------|-----------|-----|\n{{#each lines}}\n| ☐ | {{item.ida_item}} | {{item.description}} | {{quantity.remaining|number}} | {{physical.warehouse}} | {{physical.bin}} |\n{{/each}}\n\n---\n\n**Picker:** ________________________  **Date Picked:** ________________________\n\n**Notes / Shorts:**\n\n\n\n\n---\n*Print date: {{dt_created|date}}  ·  Order {{ida}}  ·  Warehouse copy — do not ship*\n"
+      },
+      "metadata": {
+        "foundational": true
+      },
+      "prefs": {},
+      "refs": {},
+      "editor_type": "plain",
+      "content": ""
     }
   ]
 }

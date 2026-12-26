@@ -62,16 +62,6 @@ PARTY_LISTS = ('customer', 'vendor', 'rep', 'manufacturer', 'employee')
 
 # ── known defects, by number (working/audit/fixes/browser-pass-int.md) ──────────────────────
 # Each mark is strict: the day the fix lands the test passes, the suite goes red, the mark comes off.
-#: 6: wc-dd-card-base in init-bundle.json (and the demo and settings bundles) is the September
-#: card: it names total, cost, balance and count_customers_actual, which no record has
-#: (seed_dd_cards.DD_CARD_CONFIG and migration core 0056 name the paths). The file is JPods-init's.
-DEFECT_6_CARDS = frozenset({'campaign', 'invoice', 'order', 'purchase', 'quote'})
-
-
-def _known(number, why):
-    return pytest.mark.xfail(strict=True, reason=f'browser pass int, defect {number}: {why}')
-
-
 #: Where the owner's own contact and its email are found: a known defect of its own.
 OWNERS_OWN = {'contact': 'pk', 'email': 'contact_id'}
 EVERY_LIST = [pytest.param(who, model, id=f'{who}-{model}') for who in LOGINS for model in NAV]
@@ -338,9 +328,7 @@ def test_the_owners_own_contact_is_seen_by_the_employees(install):
 
 # ── the owner's screens ──────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('card', [
-    pytest.param(name, marks=[_known(6, 'the bundles ship the September card')] if name in DEFECT_6_CARDS else [])
-    for name in _card_names()])
+@pytest.mark.parametrize('card', _card_names())
 def test_a_dashboard_card_answers(install, card):
     status, said = install['cards'][card]
     assert status == 200, said
@@ -352,12 +340,10 @@ def test_the_name_filter_of_a_party_list_answers(install, model):
     assert install['filters'][model] == 200
 
 
-@_known(8, 'seed_reports and seed_report_templates make by name what the init bundle ships by uuid')
 def test_the_report_menu_lists_each_form_once(install):
     assert install['listed_twice'] == {}
 
 
-@_known('new (w14)', "the demo holds ship_via 'FedEx 2Day' and 'USPS', which the shipped lists do not")
 def test_every_demo_document_holds_values_its_shipped_lists_hold(install):
     """Cloning or saving such a document is refused with "Not on the order list yet"."""
     assert install['off_list'] == {}

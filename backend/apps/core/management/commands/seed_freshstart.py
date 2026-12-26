@@ -28,11 +28,9 @@ SEED_SEQUENCE = [
     # Data — GL
     ('install_chart',           {}),
 
-    # UI — reports, DataBrowser, search, layouts
-    ('seed_reports',            {}),
+    # UI — DataBrowser, layouts. Reports and saved searches come from init-bundle.json alone.
     ('seed_databrowser',        {}),
     ('seed_column_widths',      {}),
-    ('seed_search_presets',     {}),
     ('seed_alice_layouts',      {}),
 
     # QA templates
@@ -53,14 +51,6 @@ SEED_SEQUENCE = [
 
     # GL defaults into items/orgs/cash methods
     ('seed_gl_defaults',        {}),
-
-    # Documents — system docs, report templates, print layouts
-    ('seed_wc3_commerce_docs',  {}),
-    ('seed_wc3_operations_docs', {}),
-    ('seed_wc3_system_docs',    {}),
-    ('seed_report_templates',   {}),
-    ('seed_template_reports',   {}),
-    ('seed_print_layouts',      {}),
 
     # DBSR explanations + health manifest (must run after all other seeds)
     ('seed_dbsr_explanations',  {}),

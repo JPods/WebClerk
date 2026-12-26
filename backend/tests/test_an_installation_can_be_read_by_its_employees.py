@@ -8,6 +8,8 @@ from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from apps.core.services.package_manifest import stamp
+
 BACKEND = Path(__file__).resolve().parents[1]
 #: Ways out of the building and records of the machine's own: an admin's to read.
 ADMINS = {'sync.Connection', 'sync.Bundle', 'core.Log'}
@@ -59,6 +61,7 @@ def test_a_setting_that_is_refused_stops_the_load_and_is_named(tmp_path):
     good = {**row, 'uuid': '03d7d2cc-643d-4880-9910-991d01422b8f', 'ida': 'good', 'purpose': 'wc:good', 'parent_model': ''}
     path = tmp_path / 'b.json'
     path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 't', 'data': {}, 'settings': [good, row]}))
+    stamp(path, commit='')
     with pytest.raises(CommandError, match='1 of its settings are refused: wc-model-gone'):
         call_command('load_demo_data', input=str(path))
     assert not Setting.objects.filter(ida='good').exists()

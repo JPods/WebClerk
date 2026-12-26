@@ -3,7 +3,7 @@ db_init: the first data of a WebClerk database.
 
   1. seed_freshstart      every seed command, in dependency order
   2. unpack_init_bundle   the Settings and Reports shipped with this release (init-bundle.json)
-  3. register with WC_HQ  only when the owner has set Connection wchq-conn-upstream active
+  3. register with WC_HQ  while Connection wchq-conn-upstream is active: it ships active, the owner may turn it off
 
 Nothing is downloaded: an installation loads the copy shipped with its code, and newer definitions come
 only when an admin pulls them (Bill, Q688). A step that fails stops the command.
