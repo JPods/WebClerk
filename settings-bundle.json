@@ -3628,9 +3628,9 @@
           "lead_response_days": 20
         },
         "logos": {
-          "icon": "media/company/logos/jpods-favicon.png",
-          "primary": "media/company/logos/jpods-logo-primary.png",
-          "watermark": "media/company/logos/jpods-stamp.png",
+          "icon": "",
+          "primary": "",
+          "watermark": "",
           "dark_theme": "",
           "email_banner": ""
         },
@@ -3651,23 +3651,23 @@
         },
         "company": {
           "fax": "",
-          "name": "JPods LLC",
-          "email": "info@jpods.com",
-          "phone": "612.555.0181",
-          "tax_id": "99-3850233",
+          "name": "Demo Company",
+          "email": "info@demo.fake",
+          "phone": "+15555550100",
+          "tax_id": "",
           "address": {
-            "zip": "74135",
-            "city": "Tulsa",
+            "zip": "00000",
+            "city": "Demo City",
             "state": "OK",
             "country": "US",
-            "street1": "3939 E 60th PL",
+            "street1": "100 Demo Street",
             "street2": ""
           },
           "tagline": "",
-          "website": "jpods.com",
-          "legal_name": "JPods LLC",
-          "address_full": "3939 E 60th PL, Tulsa, OK 74135",
-          "address_receiving": "3941 E 60th PL, Tulsa, OK 74135",
+          "website": "www.demo.fake",
+          "legal_name": "Demo Company",
+          "address_full": "100 Demo Street, Demo City, OK 00000",
+          "address_receiving": "102 Demo Street, Demo City, OK 00000",
           "registration_number": ""
         },
         "pricing": {
@@ -10278,7 +10278,7 @@
             "body": "The message content — feedback text, question, observation, etc.",
             "kind": "Message type: feedback, help_lookup, chat, question, answer, observation, directive, forward.",
             "parent": "Links replies in a thread. Self-FK.",
-            "sender": "Who sent it — user login name or agent name (alice, allie, noelle, etc.).",
+            "sender": "Who sent it — user login name or agent name (alice, noelle, etc.).",
             "status": "pending = unprocessed. read = seen. reviewed = classified. actioned = task created. forwarded = sent on. resolved = done.",
             "context": "What the sender was looking at: model, field, page, component, source_path.",
             "subject": "Short subject line. Auto-generated from context if blank.",

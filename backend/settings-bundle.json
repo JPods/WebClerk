@@ -3626,9 +3626,9 @@
           "lead_response_days": 20
         },
         "logos": {
-          "icon": "media/company/logos/jpods-favicon.png",
-          "primary": "media/company/logos/jpods-logo-primary.png",
-          "watermark": "media/company/logos/jpods-stamp.png",
+          "icon": "",
+          "primary": "",
+          "watermark": "",
           "dark_theme": "",
           "email_banner": ""
         },
@@ -3649,22 +3649,22 @@
         },
         "company": {
           "fax": "",
-          "name": "JPods LLC",
-          "email": "info@jpods.com",
+          "name": "Demo Company",
+          "email": "info@demo.fake",
           "phone": "",
           "tax_id": "",
           "address": {
-            "zip": "74135",
-            "city": "Tulsa",
+            "zip": "00000",
+            "city": "Demo City",
             "state": "OK",
             "country": "US",
             "street1": "",
             "street2": ""
           },
           "tagline": "",
-          "website": "jpods.com",
-          "legal_name": "JPods LLC",
-          "address_full": "Tulsa, OK 74135",
+          "website": "www.demo.fake",
+          "legal_name": "Demo Company",
+          "address_full": "Demo City, OK 00000",
           "registration_number": "",
           "pay_to": {
             "name": "",
@@ -11145,7 +11145,7 @@
             "body": "The message content — feedback text, question, observation, etc.",
             "kind": "Message type: feedback, help-lookup, chat, question, answer, observation, directive, forward.",
             "parent": "Links replies in a thread. Self-FK.",
-            "sender": "Who sent it — user login name or agent name (alice, allie, noelle, etc.).",
+            "sender": "Who sent it — user login name or agent name (alice, noelle, etc.).",
             "status": "pending = unprocessed. read = seen. reviewed = classified. actioned = task created. forwarded = sent on. resolved = done.",
             "context": "What the sender was looking at: model, field, page, component, source_path.",
             "subject": "Short subject line. Auto-generated from context if blank.",
@@ -65837,8 +65837,8 @@
               "value": "gen"
             },
             {
-              "label": "jpods",
-              "value": "jpods"
+              "label": "demo",
+              "value": "demo"
             },
             {
               "label": "kanban-2025-12-24",

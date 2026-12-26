@@ -3626,9 +3626,9 @@
           "lead_response_days": 20
         },
         "logos": {
-          "icon": "media/company/logos/jpods-favicon.png",
-          "primary": "media/company/logos/jpods-logo-primary.png",
-          "watermark": "media/company/logos/jpods-stamp.png",
+          "icon": "",
+          "primary": "",
+          "watermark": "",
           "dark_theme": "",
           "email_banner": ""
         },
@@ -3649,22 +3649,22 @@
         },
         "company": {
           "fax": "",
-          "name": "JPods LLC",
-          "email": "info@demo-company.fake",
+          "name": "Demo Company",
+          "email": "info@demo.fake",
           "phone": "",
           "tax_id": "",
           "address": {
-            "zip": "74135",
-            "city": "Tulsa",
+            "zip": "00000",
+            "city": "Demo City",
             "state": "OK",
             "country": "US",
             "street1": "",
             "street2": ""
           },
           "tagline": "",
-          "website": "jpods.com",
-          "legal_name": "JPods LLC",
-          "address_full": "Tulsa, OK 74135",
+          "website": "www.demo.fake",
+          "legal_name": "Demo Company",
+          "address_full": "Demo City, OK 00000",
           "registration_number": ""
         },
         "pricing": {
@@ -11086,7 +11086,7 @@
             "body": "The message content — feedback text, question, observation, etc.",
             "kind": "Message type: feedback, help-lookup, chat, question, answer, observation, directive, forward.",
             "parent": "Links replies in a thread. Self-FK.",
-            "sender": "Who sent it — user login name or agent name (alice, allie, noelle, etc.).",
+            "sender": "Who sent it — user login name or agent name (alice, noelle, etc.).",
             "status": "pending = unprocessed. read = seen. reviewed = classified. actioned = task created. forwarded = sent on. resolved = done.",
             "context": "What the sender was looking at: model, field, page, component, source_path.",
             "subject": "Short subject line. Auto-generated from context if blank.",
@@ -57471,8 +57471,8 @@
               "value": "gen"
             },
             {
-              "label": "jpods",
-              "value": "jpods"
+              "label": "demo",
+              "value": "demo"
             },
             {
               "label": "kanban-2025-12-24",
@@ -100429,7 +100429,7 @@
         "actions": {},
         "comments": {
           "notes": [],
-          "public": "Allie is Bill James's personal AI companion. She operates with persistent context across sessions, holds her own ideas and WhatIf store in WebClerk (project id 25), and acts only within enumerated, sunset-bound permissions. Her master project is id=25 (allie). Her WhatIf store is id=24 (allie-whatif). She lives on /Volumes/Allie.",
+          "public": "An example of an agent login. An agent works through the role it is given and acts only within the permissions that role lists.",
           "general": {
             "public": [],
             "foreign": [],
@@ -103035,7 +103035,7 @@
             {
               "mgs": "user8bd2dbf1@msn.fake",
               "time": "Jul 25, 2026, 01:11 PM",
-              "user": "BillJames",
+              "user": "AverySample",
               "user_id": 8
             }
           ],
@@ -105422,7 +105422,7 @@
             "email": [
               {
                 "id": 15019,
-                "name": "Bill James",
+                "name": "Avery Sample",
                 "email": "kim.abbott.10697@probuild.fake",
                 "opt_out": "",
                 "is_primary": false,
@@ -108032,10 +108032,10 @@
           "source": null,
           "parents": [],
           "keywords": [
-            "bill",
-            "bill@oakdale.fake",
+            "avery",
+            "avery@oakdale.fake",
             "f45f9e97-d0fd-4620-a070-6a05b36dacb2",
-            "james",
+            "sample",
             "15019"
           ],
           "categories": [],
@@ -108060,7 +108060,7 @@
         "health_rating": 50,
         "contact_id": 10697,
         "email": "kim.abbott.10697@probuild.fake",
-        "name": "Bill James",
+        "name": "Avery Sample",
         "attention": "",
         "type": "",
         "opt_out": "",
@@ -109964,7 +109964,7 @@
           "parents": [],
           "keywords": [
             "51c2ecdc-9423-42dd-95e9-e67ed6e947a7",
-            "bill",
+            "avery",
             "dev-16582",
             "jamie.tucker.81@valley.fake",
             "jamietucker81valleyfake",
@@ -109993,7 +109993,7 @@
         "contact_id": 81,
         "email": "jamie.tucker.81@valley.fake",
         "name": "primary",
-        "attention": "Bill 3",
+        "attention": "Avery 3",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -110354,7 +110354,7 @@
           "keywords": [
             "103bf078-e43c-4cc5-86b2-6794cb4947f9",
             "agent",
-            "allie",
+            "agent",
             "blake.brooks.48@lakeside.fake",
             "blakebrooks48lakesidefake",
             "dev-16627",
@@ -110383,7 +110383,7 @@
         "contact_id": 48,
         "email": "blake.brooks.48@lakeside.fake",
         "name": "primary",
-        "attention": "Allie Agent",
+        "attention": "Agent Helper",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -112689,7 +112689,7 @@
           "parents": [],
           "keywords": [
             "0cb3c50b-fd56-42aa-b25f-0bb4fc453272",
-            "bill",
+            "avery",
             "dev-17722",
             "employee",
             "primary",
@@ -112719,7 +112719,7 @@
         "contact_id": 41,
         "email": "robin.nelson.41@acme.fake",
         "name": "primary",
-        "attention": "Bill Employee",
+        "attention": "Avery Employee",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -113080,7 +113080,7 @@
           "keywords": [
             "38f2e27f-bfc2-4939-880c-7e3a12bb62ed",
             "dev-18452",
-            "james",
+            "sample",
             "kory",
             "pat.zimmerman.5099@lakeside.fake",
             "patzimmerman5099lakesidefake",
@@ -113109,7 +113109,7 @@
         "contact_id": 5099,
         "email": "pat.zimmerman.5099@lakeside.fake",
         "name": "primary",
-        "attention": "Kory James",
+        "attention": "Kory Sample",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -113210,7 +113210,7 @@
           "keywords": [
             "060eabc3-f01a-4f8f-b868-4b2de47985ab",
             "dev-18457",
-            "james",
+            "sample",
             "primary",
             "reese.abbott.6385@riverside.fake",
             "reeseabbott6385riversidefake",
@@ -113239,7 +113239,7 @@
         "contact_id": 6385,
         "email": "reese.abbott.6385@riverside.fake",
         "name": "primary",
-        "attention": "Terra James",
+        "attention": "Terra Sample",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -113342,7 +113342,7 @@
             "dakota.ellis.9419@acme.fake",
             "dakotaellis9419acmefake",
             "dev-18458",
-            "james",
+            "sample",
             "primary",
             "travis"
           ],
@@ -113369,7 +113369,7 @@
         "contact_id": 9419,
         "email": "dakota.ellis.9419@acme.fake",
         "name": "primary",
-        "attention": "Travis James",
+        "attention": "Travis Sample",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -113599,9 +113599,9 @@
           "parents": [],
           "keywords": [
             "2c0f1b52-fe8a-47ab-a4d1-4acda2a3ccde",
-            "allie",
+            "agent",
             "dev-18531",
-            "jpods",
+            "demo",
             "kim.abbott.67@probuild.fake",
             "kimabbott67probuildfake",
             "primary"
@@ -113629,7 +113629,7 @@
         "contact_id": 67,
         "email": "kim.abbott.67@probuild.fake",
         "name": "primary",
-        "attention": "Allie Jpods",
+        "attention": "Agent Demo",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -113858,7 +113858,7 @@
           "source": null,
           "parents": [],
           "keywords": [
-            "bill",
+            "avery",
             "casey.underwood.70@harbor.fake",
             "caseyunderwood70harborfake",
             "dev-18881",
@@ -113889,7 +113889,7 @@
         "contact_id": 70,
         "email": "casey.underwood.70@harbor.fake",
         "name": "primary",
-        "attention": "Bill Local",
+        "attention": "Avery Local",
         "type": "",
         "opt_out": "",
         "is_primary": true,
@@ -117516,7 +117516,7 @@
             "0a9c5a9a-1f2c-4ec9-8a2d-5ad4d17a52a1",
             "5555550143",
             "5555550130",
-            "bill",
+            "avery",
             "dev-4986",
             "main"
           ],
@@ -117545,7 +117545,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Bill 3",
+        "attention": "Avery 3",
         "opt_out": false
       },
       {
@@ -117903,7 +117903,7 @@
             "5555550134",
             "97d4ccfa-158b-43a7-8750-97509775c8f7",
             "agent",
-            "allie",
+            "agent",
             "dev-5031",
             "main"
           ],
@@ -117932,7 +117932,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Allie Agent",
+        "attention": "Agent Helper",
         "opt_out": false
       },
       {
@@ -120220,7 +120220,7 @@
             "5555550160",
             "5555550129",
             "b9713f25-e5a2-44d4-84c2-c957ca95ba90",
-            "bill",
+            "avery",
             "dev-6093",
             "employee",
             "main"
@@ -120250,7 +120250,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Bill Employee",
+        "attention": "Avery Employee",
         "opt_out": false
       },
       {
@@ -120608,7 +120608,7 @@
             "2b6793dc-10ca-4a9a-a6dc-ad5900ebb54b",
             "5555550111",
             "dev-6793",
-            "james",
+            "sample",
             "kory",
             "main"
           ],
@@ -120637,7 +120637,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Kory James",
+        "attention": "Kory Sample",
         "opt_out": false
       },
       {
@@ -120737,7 +120737,7 @@
             "5555550160",
             "6b1d6313-0180-4296-9e55-d526dc740731",
             "dev-6798",
-            "james",
+            "sample",
             "main",
             "terra"
           ],
@@ -120766,7 +120766,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Terra James",
+        "attention": "Terra Sample",
         "opt_out": false
       },
       {
@@ -120866,7 +120866,7 @@
             "5555550104",
             "6a26d904-f9de-47f3-8b94-c8c821b10161",
             "dev-6799",
-            "james",
+            "sample",
             "main",
             "travis"
           ],
@@ -120895,7 +120895,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Travis James",
+        "attention": "Travis Sample",
         "opt_out": false
       },
       {
@@ -121122,10 +121122,10 @@
           "keywords": [
             "5555550116",
             "5555550104",
-            "allie",
+            "agent",
             "dd6e0792-71e6-4ed3-bc4c-85b7d29f901b",
             "dev-6871",
-            "jpods",
+            "demo",
             "main"
           ],
           "categories": [],
@@ -121153,7 +121153,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Allie Jpods",
+        "attention": "Agent Demo",
         "opt_out": false
       },
       {
@@ -121381,7 +121381,7 @@
             "5555550133",
             "5555550163",
             "5da55d4b-97b1-441b-a2d5-7838ecf6d570",
-            "bill",
+            "avery",
             "dev-7207",
             "local",
             "main"
@@ -121411,7 +121411,7 @@
         "country_code": "+1",
         "format": "",
         "name": "main",
-        "attention": "Bill Local",
+        "attention": "Avery Local",
         "opt_out": false
       },
       {
@@ -142443,7 +142443,7 @@
               {
                 "purpose": "primary",
                 "contact_id": 10697,
-                "display_name": "Bill James"
+                "display_name": "Avery Sample"
               },
               {
                 "id": 10697,
@@ -142514,12 +142514,12 @@
           "keywords": [
             "active",
             "beacon",
-            "bill",
-            "bill@oakdale.fake",
+            "avery",
+            "avery@oakdale.fake",
             "billoakdalefake",
             "customer",
             "e8c78049-7257-4b6c-88ab-5ec99c4c1003",
-            "james",
+            "sample",
             "llc",
             "net",
             "5527",
@@ -142560,9 +142560,9 @@
         },
         "org_type": "customer",
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "address_id": 1226,
-        "email": "bill@oakdale.fake",
+        "email": "avery@oakdale.fake",
         "email_id": 15018,
         "phone_id": 3063,
         "domain_id": 493,
@@ -148300,7 +148300,7 @@
         "addresses": {
           "prime": {
             "company": "Hillcrest Supplies",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "contact_id": 8,
             "full_address": "100 Main St, Tulsa, OK, 74135",
             "instructions": ""
@@ -159961,7 +159961,7 @@
           "keywords": [
             "71f692b6-758e-4e6b-b663-c02f901f26a4",
             "arrive",
-            "james",
+            "sample",
             "oui",
             "qwm",
             "reynolds",
@@ -159991,7 +159991,7 @@
           "records": {}
         },
         "health_rating": 65,
-        "name": "James Reynolds",
+        "name": "Jamie Reynolds",
         "location": {},
         "count": {},
         "priority": "Do room arrive.",
@@ -183617,7 +183617,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -183915,7 +183915,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -184134,7 +184134,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -184368,7 +184368,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -184614,7 +184614,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Pat Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -184637,14 +184637,14 @@
         "purpose": "sale",
         "status": "planned",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -184774,7 +184774,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -184848,8 +184848,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -185082,7 +185082,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -185319,7 +185319,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -185562,7 +185562,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -185799,7 +185799,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -186042,7 +186042,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -186279,7 +186279,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Pat Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -186302,14 +186302,14 @@
         "purpose": "sale",
         "status": "planned",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -186442,7 +186442,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -186516,8 +186516,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -186765,7 +186765,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -187005,7 +187005,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -187239,7 +187239,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -187485,7 +187485,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -187728,7 +187728,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -187971,7 +187971,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Pat Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -187994,14 +187994,14 @@
         "purpose": "sale",
         "status": "planned",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -188137,7 +188137,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -188211,8 +188211,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -188457,7 +188457,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -188691,7 +188691,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -188937,7 +188937,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -189177,7 +189177,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -189411,7 +189411,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -189657,7 +189657,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Pat Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -189680,14 +189680,14 @@
         "purpose": "sale",
         "status": "planned",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -189820,7 +189820,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -189894,8 +189894,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -190131,7 +190131,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -190377,7 +190377,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -190626,7 +190626,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -190869,7 +190869,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -191109,7 +191109,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -191349,7 +191349,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Pat Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -191372,14 +191372,14 @@
         "purpose": "sale",
         "status": "planned",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -191521,7 +191521,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -191595,8 +191595,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -191841,7 +191841,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -192084,7 +192084,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -192327,7 +192327,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -192570,7 +192570,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -192807,7 +192807,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -194477,11 +194477,11 @@
           "links": {
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -194496,7 +194496,7 @@
           },
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable"
@@ -242283,15 +242283,15 @@
         "purpose": "sale",
         "status": "open",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "+16125550118",
-            "company": "JPods LLC",
+            "company": "Demo Company",
             "address1": "100 Main St, Tulsa, OK, 74135",
             "ship_via": "UPS Ground",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74135"
           },
           "address_full": ""
@@ -242401,9 +242401,9 @@
                       "address2": ""
                     }
                   ],
-                  "company": "JPods LLC",
-                  "attention": "Bill James",
-                  "display_name": "Bill James"
+                  "company": "Demo Company",
+                  "attention": "Avery Sample",
+                  "display_name": "Avery Sample"
                 },
                 "purpose": ""
               },
@@ -242416,7 +242416,7 @@
                     "agent-one@demo-company.fake"
                   ],
                   "phone": [
-                    "+1-800-CLAUDE-1"
+                    "+15555550110"
                   ],
                   "title": "",
                   "domain": [],
@@ -242448,7 +242448,7 @@
                     "agent-two@demo-company.fake"
                   ],
                   "phone": [
-                    "+1-800-ALICE-01"
+                    "+15555550102"
                   ],
                   "title": "",
                   "domain": [],
@@ -242474,13 +242474,13 @@
               {
                 "contact": {
                   "id": 10629,
-                  "ida": "allie-agent",
+                  "ida": "demo-agent",
                   "role": "user",
                   "email": [
                     "agent-three@demo-company.fake"
                   ],
                   "phone": [
-                    "+1-800-ALLIE-01"
+                    "+15555550101"
                   ],
                   "title": "",
                   "domain": [],
@@ -242498,8 +242498,8 @@
                     }
                   ],
                   "company": "",
-                  "attention": "Allie JPods",
-                  "display_name": "Allie JPods"
+                  "attention": "Agent Demo",
+                  "display_name": "Agent Demo"
                 },
                 "purpose": ""
               }
@@ -242509,10 +242509,10 @@
               "email": "pat.rivers@northwind-demo.fake",
               "phone": "+16125550118",
               "status": "",
-              "company": "JPods LLC",
-              "attention": "Bill James",
+              "company": "Demo Company",
+              "attention": "Avery Sample",
               "address_full": "100 Main St, Tulsa, OK, 74135",
-              "display_name": "JPods LLC"
+              "display_name": "Demo Company"
             },
             "order_line": [
               {
@@ -242533,13 +242533,13 @@
             "3939",
             "60th",
             "74135",
-            "bill",
+            "avery",
             "pat.rivers@northwind-demo.fake",
             "dev-34",
             "e1f9a359-8c4a-4919-9876-a1a452c8cc11",
-            "james",
-            "jpods",
-            "jpods llc",
+            "sample",
+            "demo",
+            "demo company",
             "llc",
             "n30",
             "open",
@@ -242615,7 +242615,7 @@
             "process": []
           },
           "partner": "",
-          "process": "Partial ship approved by Bill — 3 of 4 BB401_clone units.",
+          "process": "Partial ship approved by Avery — 3 of 4 BB401_clone units.",
           "records": {}
         },
         "health_rating": 40,
@@ -242630,7 +242630,7 @@
         "parent_id": null,
         "parent_model": "",
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -242732,8 +242732,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         }
@@ -242964,7 +242964,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Pat Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -243206,7 +243206,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Joe Builder",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -243442,7 +243442,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Sarah Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -243675,7 +243675,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Joe Builder",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -243696,14 +243696,14 @@
         "purpose": "sale",
         "status": "released",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -243831,7 +243831,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10637,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -243905,7 +243905,7 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
+            "address1": "1420 Example Ave",
             "attention": "Dale Cooper",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -244138,7 +244138,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Sarah Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -244382,7 +244382,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -244624,7 +244624,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -244889,7 +244889,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -245161,7 +245161,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -245402,7 +245402,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -245675,7 +245675,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -245939,7 +245939,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -245960,14 +245960,14 @@
         "purpose": "sale",
         "status": "open",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -246090,7 +246090,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -246174,8 +246174,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         }
@@ -246415,7 +246415,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -246662,7 +246662,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -248047,11 +248047,11 @@
             "contact": [],
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -248065,7 +248065,7 @@
           "parents": [],
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable",
@@ -248270,11 +248270,11 @@
             "contact": [],
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -248288,7 +248288,7 @@
           "parents": [],
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable",
@@ -267311,14 +267311,14 @@
         "purpose": "sale",
         "status": "partially-paid",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "+16125550118",
-            "company": "JPods LLC",
+            "company": "Demo Company",
             "address1": "100 Main St, Tulsa, OK, 74135",
-            "attention": "Bill James"
+            "attention": "Avery Sample"
           },
           "address_full": ""
         },
@@ -267353,7 +267353,7 @@
         "parent_id": 34,
         "parent_model": "order",
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -267440,8 +267440,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -267474,10 +267474,10 @@
               "email": null,
               "phone": null,
               "status": "",
-              "company": "JPods LLC",
+              "company": "Demo Company",
               "attention": null,
               "address_full": null,
-              "display_name": "JPods LLC"
+              "display_name": "Demo Company"
             },
             "invoice_line": [
               {
@@ -267597,14 +267597,14 @@
         "purpose": "sale",
         "status": "active",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -267636,7 +267636,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -267710,8 +267710,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -267821,14 +267821,14 @@
         "purpose": "sale",
         "status": "released",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -267860,7 +267860,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10637,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -267934,7 +267934,7 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
+            "address1": "1420 Example Ave",
             "attention": "Dale Cooper",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -268168,7 +268168,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Joe Builder",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -268408,7 +268408,7 @@
           "ship_to": {
             "phone": "612-555-0301",
             "company": "Mitchell Residence",
-            "address1": "3217 S Trenton Ave",
+            "address1": "3217 Invented Ave",
             "attention": "Sarah Mitchell",
             "city_state_zip": "Tulsa, OK 74105"
           }
@@ -268639,7 +268639,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Joe Builder",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -268769,14 +268769,14 @@
         "purpose": "sale",
         "status": "paid",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
             "address1": "",
-            "attention": "Bill James",
+            "attention": "Avery Sample",
             "city_state_zip": ""
           },
           "address_full": ""
@@ -268808,7 +268808,7 @@
         "parent_id": null,
         "parent_model": null,
         "contact_id": 10638,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -268892,7 +268892,7 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
+            "address1": "1420 Example Ave",
             "attention": "Maria Santos",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -269138,7 +269138,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -269413,7 +269413,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -269676,7 +269676,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -269913,7 +269913,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -270187,7 +270187,7 @@
           "ship_to": {
             "phone": "612-555-0302",
             "company": "ProBuild Contractors Inc",
-            "address1": "8901 E 46th St",
+            "address1": "8901 Demo St",
             "attention": "Dan Keller",
             "city_state_zip": "Tulsa, OK 74145"
           }
@@ -270210,7 +270210,7 @@
               "status": "active",
               "company": "ProBuild Contractors Inc",
               "attention": "Dan Keller",
-              "address_full": "8901 E 46th St\nTulsa, OK 74145",
+              "address_full": "8901 Demo St\nTulsa, OK 74145",
               "display_name": "ProBuild Contractors Inc"
             },
             "invoice_line": [
@@ -270465,7 +270465,7 @@
           "ship_to": {
             "phone": "+19185551234",
             "company": "Riverside Sports",
-            "address1": "2100 S Yale Ave",
+            "address1": "2100 Sample Ave",
             "attention": "Sarah Chen",
             "city_state_zip": "Tulsa, OK 74114"
           }
@@ -270711,7 +270711,7 @@
           "ship_to": {
             "phone": "612-555-0101",
             "company": "Acme Sporting Goods",
-            "address1": "2200 Hennepin Ave",
+            "address1": "2200 Specimen Ave",
             "attention": "Tom Bradley",
             "city_state_zip": "Minneapolis, MN 55405"
           }
@@ -270728,7 +270728,7 @@
               "status": "active",
               "company": "Acme Sporting Goods",
               "attention": "Tom Bradley",
-              "address_full": "2200 Hennepin Ave\nMinneapolis, MN 55405",
+              "address_full": "2200 Specimen Ave\nMinneapolis, MN 55405",
               "display_name": "Acme Sporting Goods"
             },
             "quote": [
@@ -270976,7 +270976,7 @@
           "ship_to": {
             "phone": "+14055559876",
             "company": "Metro Baseball Academy",
-            "address1": "4500 NW 23rd St",
+            "address1": "4500 Placeholder St",
             "attention": "Mike Rodriguez",
             "city_state_zip": "Oklahoma City, OK 73107"
           }
@@ -271219,7 +271219,7 @@
           "ship_to": {
             "phone": "+19185557890",
             "company": "Eastside Little League",
-            "address1": "7700 E 11th St",
+            "address1": "7700 Fixture St",
             "attention": "Tom Parker",
             "city_state_zip": "Tulsa, OK 74112"
           }
@@ -271359,7 +271359,7 @@
         "purpose": "sale",
         "status": "partially-paid",
         "config": {
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "phone": "612-555-0169",
           "company": "Oakdale Hardware & Supply",
           "ship_to": {
@@ -271399,7 +271399,7 @@
         "parent_id": 84,
         "parent_model": "order",
         "contact_id": 10697,
-        "attention": "Bill James",
+        "attention": "Avery Sample",
         "company": {
           "id": 5527,
           "ida": "5527",
@@ -271483,8 +271483,8 @@
           "ship_to": {
             "phone": "612-555-0169",
             "company": "Oakdale Hardware & Supply",
-            "address1": "1420 S Harvard Ave",
-            "attention": "Bill James",
+            "address1": "1420 Example Ave",
+            "attention": "Avery Sample",
             "city_state_zip": "Tulsa, OK 74112"
           }
         },
@@ -273224,11 +273224,11 @@
             "contact": [],
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -273251,7 +273251,7 @@
           "parents": [],
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable",
@@ -273481,11 +273481,11 @@
             "contact": [],
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -273508,7 +273508,7 @@
           "parents": [],
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable",
@@ -273728,11 +273728,11 @@
             "contact": [],
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -273750,7 +273750,7 @@
           "parents": [],
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable",
@@ -273947,11 +273947,11 @@
           "links": {
             "customer": {
               "ida": "5527",
-              "email": "bill@oakdale.fake",
+              "email": "avery@oakdale.fake",
               "phone": "",
               "status": "active",
               "company": "Beacon LLC 23",
-              "attention": "Bill James",
+              "attention": "Avery Sample",
               "address_full": "",
               "display_name": "Beacon LLC 23"
             },
@@ -273967,7 +273967,7 @@
           },
           "keywords": [
             "beacon llc 23",
-            "bill@oakdale.fake",
+            "avery@oakdale.fake",
             "5527"
           ],
           "audit_tag": "audit-fable"
@@ -300169,9 +300169,9 @@
           "company": "Diamond Pro Equipment",
           "ship_to": {
             "phone": "+16125550118",
-            "company": "JPods LLC",
+            "company": "Demo Company",
             "address1": "100 Main St, Tulsa, OK 74135",
-            "attention": "Bill James"
+            "attention": "Avery Sample"
           },
           "address_full": ""
         },
@@ -300619,7 +300619,7 @@
           "ship_to": {
             "phone": "(501) 555-0600",
             "company": "Southern Pine Lumber",
-            "address1": "2900 Cantrell Rd",
+            "address1": "2900 Dummy Rd",
             "attention": "Jim Sawyer",
             "city_state_zip": "Little Rock, AR 72202"
           }
@@ -300860,7 +300860,7 @@
           "ship_to": {
             "phone": "(860) 555-0400",
             "company": "Stanley Tools",
-            "address1": "1000 Stanley Dr",
+            "address1": "1000 Mockup Dr",
             "attention": "Dale Cooper",
             "city_state_zip": "New Britain, CT 06053"
           }
@@ -301098,7 +301098,7 @@
           "ship_to": {
             "phone": "(714) 555-0500",
             "company": "Behr Paint Co",
-            "address1": "3400 W Segerstrom Ave",
+            "address1": "3400 Tryout Ave",
             "attention": "Dale Cooper",
             "city_state_zip": "Santa Ana, CA 92704"
           }
@@ -301336,7 +301336,7 @@
           "ship_to": {
             "phone": "(501) 555-0600",
             "company": "Southern Pine Lumber",
-            "address1": "2900 Cantrell Rd",
+            "address1": "2900 Dummy Rd",
             "attention": "Dale Cooper",
             "city_state_zip": "Little Rock, AR 72202"
           }
@@ -301596,7 +301596,7 @@
           "ship_to": {
             "phone": "(860) 555-0400",
             "company": "Stanley Tools",
-            "address1": "1000 Stanley Dr",
+            "address1": "1000 Mockup Dr",
             "attention": "Dale Cooper",
             "city_state_zip": "New Britain, CT 06053"
           }
@@ -301712,7 +301712,7 @@
               "status": "active",
               "company": "Stanley Tools",
               "attention": "Mark Stanley",
-              "address_full": "1000 Stanley Dr\nNew Britain, CT 06053",
+              "address_full": "1000 Mockup Dr\nNew Britain, CT 06053",
               "display_name": "Stanley Tools"
             },
             "linkage": [],
@@ -301850,7 +301850,7 @@
           "ship_to": {
             "phone": "(860) 555-0400",
             "company": "Stanley Tools",
-            "address1": "1000 Stanley Dr",
+            "address1": "1000 Mockup Dr",
             "attention": "Dale Cooper",
             "city_state_zip": "New Britain, CT 06053"
           }
@@ -302348,7 +302348,7 @@
           "ship_to": {
             "phone": "(501) 555-0600",
             "company": "Southern Pine Lumber",
-            "address1": "2900 Cantrell Rd",
+            "address1": "2900 Dummy Rd",
             "attention": "Jim Sawyer",
             "city_state_zip": "Little Rock, AR 72202"
           }
@@ -319693,11 +319693,11 @@
           "id": 5527,
           "ida": "5527",
           "name": "Oakdale Hardware & Supply",
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "notes": "",
           "phone": "",
           "domain": "",
-          "attention": "Bill James",
+          "attention": "Avery Sample",
           "is_individual": false
         },
         "refs": {
@@ -319887,11 +319887,11 @@
           "id": 5527,
           "ida": "5527",
           "name": "Oakdale Hardware & Supply",
-          "email": "bill@oakdale.fake",
+          "email": "avery@oakdale.fake",
           "notes": "",
           "phone": "",
           "domain": "",
-          "attention": "Bill James",
+          "attention": "Avery Sample",
           "is_individual": false
         },
         "refs": {
@@ -343876,7 +343876,7 @@
           "keywords": [
             "867f1055-dfc9-4355-b114-d02fcee71793",
             "back",
-            "bill",
+            "avery",
             "catalog",
             "dev-1",
             "discussed",
@@ -343916,7 +343916,7 @@
         "channel": "email",
         "direction": "out",
         "subject": "Test touch - pricing discussion",
-        "summary": "Discussed pricing for spring order. Bill will review catalog and get back by Friday.",
+        "summary": "Discussed pricing for spring order. Avery will review catalog and get back by Friday.",
         "duration": null,
         "email_message_id": "",
         "action_id": null,
@@ -346873,12 +346873,12 @@
           "parents": [],
           "keywords": [
             "4c9c57c6-339c-4812-9fe4-996a0504f9d3",
-            "bill",
+            "avery",
             "call",
             "connected",
             "customer",
             "dev-30",
-            "james",
+            "sample",
             "out"
           ],
           "categories": [],
@@ -346904,7 +346904,7 @@
         "contact_id": 10697,
         "channel": "call",
         "direction": "out",
-        "subject": "call — Bill James",
+        "subject": "call — Avery Sample",
         "summary": "",
         "duration": null,
         "email_message_id": "",
@@ -347175,7 +347175,7 @@
             "3c7a34ab-5d18-4a67-9cd6-49ff3b46e3bb",
             "<touch-32-1788049903777@webclerk.fake>",
             "best",
-            "bill",
+            "avery",
             "contact",
             "customer",
             "dev-32",
@@ -347187,7 +347187,7 @@
             "good",
             "hesitate",
             "issue",
-            "james",
+            "sample",
             "news",
             "out",
             "please",
@@ -347220,7 +347220,7 @@
         "channel": "email",
         "direction": "out",
         "subject": "Resolved — ",
-        "summary": "Hi Bill James,\n\nGood news — the issue with  has been resolved.\n\nIf you experience any further problems, please don't hesitate to contact us. We value your feedback.\n\nBest regards,\nMe",
+        "summary": "Hi Avery Sample,\n\nGood news — the issue with  has been resolved.\n\nIf you experience any further problems, please don't hesitate to contact us. We value your feedback.\n\nBest regards,\nMe",
         "duration": null,
         "email_message_id": "<touch-32-1788049903777@webclerk.fake>",
         "action_id": 31052,
@@ -347719,7 +347719,7 @@
         "channel": "call",
         "direction": "in",
         "subject": "Price inquiry on lumber",
-        "summary": "Bill called about 2x6 pricing for deck project. Quoted contractor rate.",
+        "summary": "Avery called about 2x6 pricing for deck project. Quoted contractor rate.",
         "duration": 0,
         "email_message_id": "",
         "action_id": null,
@@ -347803,7 +347803,7 @@
         "channel": "call",
         "direction": "in",
         "subject": "PO confirmation",
-        "summary": "Bill confirmed the order. PO coming by email. Delivery Friday AM.",
+        "summary": "Avery confirmed the order. PO coming by email. Delivery Friday AM.",
         "duration": 0,
         "email_message_id": "",
         "action_id": null,
