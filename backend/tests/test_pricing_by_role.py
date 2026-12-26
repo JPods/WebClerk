@@ -390,3 +390,43 @@ def test_clone_recalc_and_reprice_leave_the_filled_cost_as_it_is(role, people, i
     assert line.cost['unit'] == 45.0
     assert float(line.totals['cost']) == 90.0
     assert float(line.totals['margin']) == float(line.totals['amount']) - 90.0
+
+
+# ── Buying documents: a line with no cost must not value stock at nothing (re-review 1, S1) ───
+
+def _stock_after(item):
+    from apps.products.models.inventory_layer import InventoryLayer
+    item.refresh_from_db()
+    return [float((layer.cost or {}).get('landed') or 0) for layer in InventoryLayer.objects.filter(item_id=item.pk)], \
+        float(item.cost.get('avg') or 0)
+
+
+@pytest.mark.usefixtures('chart_of_accounts')
+@pytest.mark.parametrize('sent, unit', [({}, 45.0), ({'cost': {'unit': 12}}, 12.0)], ids=['no cost', 'typed 12'])
+@pytest.mark.parametrize('role', ['admin', 'agent'])
+def test_a_receipt_line_sent_without_a_cost_makes_its_layer_and_the_average_at_the_items_cost(role, sent, unit, people, item, model_defaults):
+    """Seen in the re-review: item cost 45, an agent's line with no cost, layer landed 0.00 and
+    item.cost.avg rewritten to 0.00; an admin's the same."""
+    from apps.products.models import Warehouse
+    wh = Warehouse.objects.create(name='Fill WH', code='FILLWH')
+    type(item).objects.filter(pk=item.pk).update(quantity={'on_hand': 0, 'on_po': 0, 'on_rc': 0, 'allocated': 0, 'available': 0})
+    doc, line, _ = _saved_line(people[role], 'receipt', {'warehouse_id': wh.pk, **sent}, item)
+    assert line.cost['unit'] == unit and float(line.totals['cost']) == 2 * unit
+    layers, avg = _stock_after(item)
+    assert layers == [unit] and avg == unit
+
+
+@pytest.mark.usefixtures('chart_of_accounts')
+@pytest.mark.parametrize('role', ['admin', 'agent'])
+def test_a_purchase_line_sent_without_a_cost_is_received_at_the_items_cost(role, people, item, model_defaults):
+    from apps.orgs.models import Vendor
+    from apps.products.models import Warehouse
+    from apps.transactions.services.convert.convert import convert_record
+    Warehouse.objects.get_or_create(code='MAIN', defaults={'name': 'Main', 'is_active': True})
+    type(item).objects.filter(pk=item.pk).update(quantity={'on_hand': 0, 'on_po': 0, 'on_rc': 0, 'allocated': 0, 'available': 0})
+    vendor = Vendor.objects.create(company='Fill Vendor')
+    doc, line, _ = _saved_line(people[role], 'purchase', {}, item, vendor_id=vendor.pk)
+    assert line.cost['unit'] == 45.0 and float(line.totals['amount']) == 90.0
+    convert_record(Actor(user=people[role], kind='user', source='wcapi'), 'purchase', doc.pk, 'receipt')
+    layers, avg = _stock_after(item)
+    assert layers == [45.0] and avg == 45.0
