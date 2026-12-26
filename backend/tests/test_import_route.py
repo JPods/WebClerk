@@ -212,7 +212,7 @@ def test_a_hand_written_approval_does_not_count(client, django_user_model):
     """Fable: bundle.config is editable, so an approval must be one the route signed."""
     from apps.sync.services.bundle_import import _records, content_hash
     b = _bundle([{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'Forged'}])
-    h = content_hash(b, _records(b))
+    h = content_hash(b, _records(b), [])
     forged = {'content_hash': h, 'approvals': {n: {'content_hash': h} for n in ('alice', 'athena')}}
     Bundle.objects.filter(pk=b.pk).update(config={'import_run': forged})
     _client(client, django_user_model, 'boss7@wc.test', is_superuser=True, role='admin')
