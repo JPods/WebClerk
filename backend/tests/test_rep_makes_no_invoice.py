@@ -52,6 +52,22 @@ def test_a_rep_is_refused_every_command_that_makes_an_invoice(rep_creates_no_inv
     assert not Invoice.objects.exists()
 
 
+@pytest.mark.parametrize('verb', ['to_invoice', 'ship'])
+def test_on_the_shipped_role_data_a_rep_is_refused_the_invoice(shipped_access, verb):
+    """The shipped lists now carry the line themselves (w10, core 0109): nothing is set by hand here."""
+    assert shipped_access['invoice']['roles']['rep']['create'] is False
+    buyer = OrgBase.objects.create(company='Shipped Lists Buyer', org_type='customer', is_active=True, security_level=1)
+    _rep, rep = rep_of(buyer)
+    order, _line = _document(Order, OrderLine, buyer)
+
+    response = run(rep, 'order', order.pk, verb)
+
+    assert response.status_code == 403, response.content
+    body = response.json()
+    assert body['error']['code'] == 'create_not_permitted' and body['error']['details']['makes'] == ['invoice']
+    assert not Invoice.objects.exists()
+
+
 def test_a_rep_still_makes_an_order_from_a_quote(rep_creates_no_invoice):
     buyer = rep_creates_no_invoice
     _rep, rep = rep_of(buyer)
