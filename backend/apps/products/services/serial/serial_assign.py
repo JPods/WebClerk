@@ -236,10 +236,10 @@ def assign(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services import access
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import CONTACT_POSTS, register_command
     # Who the unit was attached to, their role and their invitation are the unit's links, which a
     # portal person does not read: their answer is the placement and the warranty, whatever the
     # address turned out to be. Staff, who read the links, get it all.
     linked = {key: 'refs.links' for key in ('contact_id', 'contact_made', 'role', 'invited', 'not_invited_because')}
     register_command('serial', 'assign', assign, admit=access.is_portal, says=('serial_id', 'warranty_started'),
-                     shows=linked, posts=('contact', 'action'))
+                     shows=linked, posts=(*CONTACT_POSTS, 'action'))

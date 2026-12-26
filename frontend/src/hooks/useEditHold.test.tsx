@@ -12,7 +12,7 @@ vi.mock('@/api/axios', () => ({ default: { post: (...a: any[]) => post(...a) } }
 
 import { useEditHold } from './useEditHold';
 
-const mine = { data: { data: { result: { mine: true, held_by: 'Bill James', until: '2026-11-26T15:00:00Z', minutes: 15 } } } };
+const mine = { data: { data: { result: { mine: true, holder: { contact_id: 1, name: 'Bill James' }, until: '2026-11-26T15:00:00Z', minutes: 15 } } } };
 const calls = () => post.mock.calls.map(([url]) => url as string);
 // The option, not a <StrictMode> wrapper: as a renderHook wrapper it does not double the effects.
 const strict = { reactStrictMode: true } as const;

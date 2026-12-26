@@ -58,4 +58,5 @@ def _seen_only(actor) -> bool:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('project', 'reassign', reassign, admit=_seen_only)
+    register_command('project', 'reassign', reassign, admit=_seen_only,
+                     says=('updated', 'project_id', 'project_name', 'action_ids'), writes=('action',))

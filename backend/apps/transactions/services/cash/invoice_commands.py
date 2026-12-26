@@ -277,12 +277,17 @@ def add_cash(ctx) -> Dict[str, Any]:
 
 
 def register() -> None:
-    from apps.core.services.verbs import Holds, register_command
+    from apps.core.services.verbs import PARTY_POSTS, Holds, register_command
     money = {key: f'totals.{key}' for key in ('received', 'paid', 'balance', 'cash_state')}
     # One application: of a payment the caller may read, or it is left out of the answer.
     application = Holds('cash', by='cash_id', shows={'amount': 'amount'}, says=('state', 'reason'))
     for model_key in ('invoice', 'receipt'):
         register_command(model_key, 'apply_balance', apply_balance, says=('rule',), shows=money,
-                         holds={'applied': application}, writes=('cash',))
+                         holds={'applied': application}, writes=('cash',),
+                         posts=(*PARTY_POSTS, 'gl_journal', 'alice_observation', 'purchase'))
     for model_key in ADD_CASH_SIDES:
-        register_command(model_key, 'add_cash', add_cash)
+        register_command(model_key, 'add_cash', add_cash, says=('cash_id', 'messages'), writes=('cash',),
+                         posts=(*PARTY_POSTS, 'setting', 'contact'), shows={
+            'cash_amount': 'totals.received', 'applied': 'totals.received', 'deposit': 'totals.received',
+            'received': 'totals.received', 'paid': 'totals.paid', 'written_off': 'totals.balance',
+            'balance': 'totals.balance'})

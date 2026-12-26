@@ -348,6 +348,6 @@ def refuse(ctx) -> Dict[str, Any]:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
-    register_command('alice_observation', 'confirm', confirm)
-    register_command('alice_observation', 'refuse', refuse)
+    from apps.core.services.verbs import CONTACT_POSTS, register_command
+    register_command('alice_observation', 'confirm', confirm, says=('messages',), posts=CONTACT_POSTS)
+    register_command('alice_observation', 'refuse', refuse, says=('messages',))

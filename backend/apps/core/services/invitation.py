@@ -124,7 +124,7 @@ def invite_command(ctx) -> dict:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('contact', 'invite', invite_command)
+    register_command('contact', 'invite', invite_command, says=('contact_id', 'sent', 'why'))
 
 
 def request_reset(email: str) -> bool:

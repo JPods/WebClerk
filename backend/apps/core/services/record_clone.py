@@ -247,7 +247,7 @@ def clone_command(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    from apps.core.services.verbs import Holds
+    from apps.core.services.verbs import NEW_DOCUMENT_POSTS, Holds
     from apps.transactions.services.reprice import repriced_shows
     for model_key in CLONEABLE:
         # A repriced entry is of the copy, which the caller just made: its lines as the document's
@@ -257,4 +257,5 @@ def register() -> None:
                          says=('clone_id', 'clone_ida', 'model_name', 'source_id', 'source_ida',
                                'lines_cloned', 'not_saved', 'messages'),
                          holds={'repriced': Holds(model_key, says=('resolved_by',),
-                                                  shows=repriced_shows('lines.') if priced else {})})
+                                                  shows=repriced_shows('lines.') if priced else {})},
+                         posts=NEW_DOCUMENT_POSTS)

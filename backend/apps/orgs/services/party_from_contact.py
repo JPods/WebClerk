@@ -111,4 +111,4 @@ def from_contact(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     for key in ORG_MODELS:
-        register_command(key, 'from_contact', from_contact)
+        register_command(key, 'from_contact', from_contact, says=('contact_id', 'set', 'filled'))

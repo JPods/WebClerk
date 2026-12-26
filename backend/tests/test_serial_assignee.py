@@ -67,10 +67,12 @@ def placed(django_capture_on_commit_callbacks):
         response = _as(buyer).post(f'/wcapi/serial/{serial.pk}/assign/',
                                    {'email': 'olive@example.com', 'name_first': 'Olive', 'name_last': 'Owner'}, format='json')
     assert response.status_code == 200, response.content
-    result = response.json()['data']['result']
-    assert result['invited'] is True and result['role'] == 'assignee'
+    # The answer does not say who was attached or invited (review change 8): the records do.
+    assert not {'invited', 'role', 'contact_id'} & set(response.json()['data']['result'])
+    olive = Contact.objects.get(email='olive@example.com')
+    assert olive.role == 'assignee' and len(mail.outbox) == 1
     serial.refresh_from_db()
-    return serial, customer, Contact.objects.get(pk=result['contact_id']), buyer
+    return serial, customer, olive, buyer
 
 
 def _result(response):
@@ -121,18 +123,19 @@ def test_a_contact_with_another_role_keeps_it_and_is_not_invited(django_capture_
     with django_capture_on_commit_callbacks(execute=True):
         result = _result(_as(_login(role='customer', customer_id=customer.pk)).post(
             f'/wcapi/serial/{serial.pk}/assign/', {'email': 'vendor@example.com'}, format='json'))
-    assert result['invited'] is False and result['not_invited_because'] == 'has_another_role'
+    # Not one of Riverside's people: not attached, not invited, and the answer says neither.
+    assert 'invited' not in result and 'not_invited_because' not in result
+    serial.refresh_from_db()
+    assert not serial.refs['links'].get('contact')
     assert Contact.objects.get(email='vendor@example.com').role == 'vendor' and not mail.outbox
 
 
 def test_a_fourth_link_to_one_person_in_a_day_is_not_sent(placed, django_capture_on_commit_callbacks):
     serial, _customer, olive, buyer = placed
-    results = []
     for _ in range(3):
         with django_capture_on_commit_callbacks(execute=True):
-            results.append(_result(_as(buyer).post(f'/wcapi/serial/{serial.pk}/assign/', {'email': olive.email}, format='json')))
-    assert [r['invited'] for r in results] == [True, True, False] and results[-1]['not_invited_because'] == 'daily_limit'
-    assert len(mail.outbox) == 3
+            _result(_as(buyer).post(f'/wcapi/serial/{serial.pk}/assign/', {'email': olive.email}, format='json'))
+    assert len(mail.outbox) == 3        # the first placing and two more; the fourth is not sent
 
 
 def test_an_assignee_sees_their_units_and_no_others(placed):
@@ -193,7 +196,10 @@ def test_public_comments_are_added_and_never_edited(placed):
     serial, _customer, olive, buyer = placed
     action_id = _result(_as(olive).post(f'/wcapi/serial/{serial.pk}/claim/', {}, format='json'))['claim_id']
     added = _result(_as(olive).post(f'/wcapi/action/{action_id}/comment/', {'text': 'Still leaking today.'}, format='json'))
-    assert added['count'] == 2 and added['entry']['mgs'] == 'Still leaking today.' and added['entry']['user_id'] == olive.pk
+    assert added['count'] == 2 and added['entry']['mgs'] == 'Still leaking today.'
+    # The entry comes back as a read of the Action gives it to this role: text, time and name.
+    assert set(added['entry']) == {'mgs', 'time', 'user'}
+    assert Action.objects.get(pk=action_id).comments['public'][-1]['user_id'] == olive.pk
     _result(_as(buyer).post(f'/wcapi/action/{action_id}/comment/', {'text': 'We will swap it Friday.'}, format='json'))
     assert _as(olive).post(f'/wcapi/action/{action_id}/comment/', {'text': ' '}, format='json').status_code == 400
     # A save cannot change the list: public comments are in no portal edit list.

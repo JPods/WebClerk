@@ -53,7 +53,7 @@ def return_(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('serial', 'issue', issue)
-    register_command('serial', 'return', return_)
+    register_command('serial', 'issue', issue, says=('serial_id', 'serial_number'))
+    register_command('serial', 'return', return_, says=('serial_id', 'waiting_for'))
     from apps.products.services.serial.serial_receive import stock
-    register_command('serial', 'stock', stock)
+    register_command('serial', 'stock', stock, says=('serial_id',))

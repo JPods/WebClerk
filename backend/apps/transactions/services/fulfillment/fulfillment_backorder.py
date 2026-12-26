@@ -121,7 +121,7 @@ def fulfill(ctx) -> Dict:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('action', 'fulfill', fulfill)
+    register_command('action', 'fulfill', fulfill, says=('action_id', 'qty_fulfilled', 'qty_remaining'))
 
 
 def get_backorder_summary_by_item() -> List[Dict]:

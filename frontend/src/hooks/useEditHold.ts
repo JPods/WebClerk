@@ -13,7 +13,8 @@ import apiClient from "@/api/axios";
 
 export interface HeldBy { name: string; until: string }
 
-interface HoldAnswer { mine: boolean; held_by: string; until: string; minutes: number }
+// holder is null when the caller may not read the holder's contact (a rep, a portal person).
+interface HoldAnswer { mine: boolean; holder: { contact_id: number; name?: string } | null; until: string; minutes: number }
 
 const ASK_AGAIN_MS = 30_000;
 const EXTEND_EVERY_MS = 60_000;
@@ -30,7 +31,7 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
       const hold: HoldAnswer | undefined = res.data?.data?.result;
       if (!hold) return;
       lastTaken.current = hold.mine ? Date.now() : 0;
-      setHeldBy(hold.mine ? null : { name: hold.held_by, until: hold.until });
+      setHeldBy(hold.mine ? null : { name: hold.holder?.name || 'someone in the company', until: hold.until });
     } catch {
       // No hold service, or no right to edit: the form's own rules and the server's save decide.
       setHeldBy(null);

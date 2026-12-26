@@ -61,8 +61,19 @@ def packed(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('order', 'complete', complete)
-    register_command('order', 'ship', ship)
-    register_command('order', 'pack', pack)
-    register_command('order', 'pick', pick)
-    register_command('order', 'packed', packed)
+    from apps.core.services.verbs import Holds
+    # What was made from the lines left open (purchases, work orders) is the order's links (F7).
+    register_command('order', 'complete', complete,
+                     says=('order_id', 'completed_lines', 'currency', 'already_complete'),
+                     shows={'value': 'totals.total', 'made_from_left_open': 'refs.links',
+                            'report': 'lines.quantity.remaining'}, posts=('action', 'item'))
+    register_command('order', 'ship', ship, says=('invoice_id', 'invoice_ida', 'lines_shipped', 'order_status'),
+                     shows={'lines_remaining': 'lines.quantity.remaining'})
+    register_command('order', 'pack', pack, says=('order_id', 'lines_packed', 'total_qty_packed'))
+    # A pick line is the order line, with where the item's stock is: the bin and warehouse go to
+    # a caller who reads the item's stock (F7).
+    picked = Holds('order_line', by='line_id', says=('line_id',), shows={
+        'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
+        'qty': 'quantity.remaining', 'bin_location': 'item:quantity.on_hand', 'warehouse': 'item:quantity.on_hand'})
+    register_command('order', 'pick', pick, says=('order_id',), holds={'lines': picked})
+    register_command('order', 'packed', packed, says=('order_id',), shows={'lines': 'lines.quantity.staged'})

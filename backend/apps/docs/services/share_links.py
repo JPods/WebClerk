@@ -213,6 +213,11 @@ def unshare(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('document', 'share', share)
-    register_command('document', 'shares', shares)
-    register_command('document', 'unshare', unshare)
+    from apps.core.services.verbs import Holds
+    # A private link is the document's own, made and read by those who may change the document.
+    link = Holds('document', says=('id', 'for', 'why', 'state', 'made_by', 'dt_created', 'dt_expires', 'openings',
+                                   'max_openings', 'dt_last_opened', 'dt_cancelled'))
+    register_command('document', 'share', share, says=('link_id', 'address', 'note'), posts=('docs.sharelink',))
+    register_command('document', 'shares', shares, says=('held',),
+                     holds={'links': link, 'ends': Holds('document', says=('first', 'default', 'last'))})
+    register_command('document', 'unshare', unshare, says=('link_id', 'already'), posts=('docs.sharelink',))

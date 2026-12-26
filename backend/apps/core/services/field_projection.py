@@ -154,22 +154,48 @@ def _columns(model_key: str) -> set:
     return {n for f in resolve_model(model_key)[0]._meta.concrete_fields for n in (f.name, f.attname)}
 
 
+def _viewed(actor, model_key: str) -> frozenset:
+    return frozenset(get_allowed_fields(actor, model_key, mode="view") or ())
+
+
+def _views(leaf: str, model_key: str, viewed: frozenset) -> bool:
+    """A role views a leaf its list names, and a branch when it views every leaf under it (a
+    figure worked out from a branch tells something of each)."""
+    if in_criteria(leaf, viewed):
+        return True
+    from apps.core.services.field_leaves import model_leaves
+    under = [known for known in model_leaves(model_key)['leaves'] if known.startswith(leaf + '.')]
+    return bool(under) and all(in_criteria(known, viewed) for known in under)
+
+
+def shown_leaf(model_key: str, leaf: str) -> tuple:
+    """(model, leaf) a ``shows`` entry names: the part's own model, or ``other_model:leaf``."""
+    return tuple(leaf.split(':', 1)) if ':' in leaf else (model_key, leaf)
+
+
+def _keys(part) -> set:
+    """The ids a part's rows are scoped by: they leave with any row that does."""
+    return {part.by, part.mine, *part.names} - {''}
+
+
 def _answer_part(actor, part, value: dict) -> dict:
-    """One row of a command's answer, of ``part.model``, as this caller is shown it."""
+    """One row of a command's answer, of ``part.model``, as this caller is shown it. A key the
+    registration does not declare does not leave (run_command refuses such an answer whole)."""
     from apps.core.services.record_serialize import NEVER_SERVED
     model_key = part.model
     columns = _columns(model_key)
-    declared = set(part.says) | set(part.shows) | set(part.holds)
+    declared = set(part.says) | set(part.tells) | set(part.shows) | set(part.holds)
     held = {k: v for k, v in value.items()
             if k in columns and k not in declared and k not in NEVER_SERVED}
     shown = filter_response_data(actor, model_key, dict(held)) if held else {}
-    viewed = frozenset(get_allowed_fields(actor, model_key, mode="view") or ())
+    viewed = _viewed(actor, model_key)
     out = {}
     for key, item in value.items():
-        if key in part.says:
+        if key in part.says or key in part.tells or key in _keys(part):
             out[key] = item
         elif key in part.shows:
-            if in_criteria(part.shows[key], viewed):
+            of, leaf = shown_leaf(model_key, part.shows[key])
+            if _views(leaf, of, viewed if of == model_key else _viewed(actor, of)):
                 out[key] = item
         elif key in part.holds:
             out[key] = _answer_rows(actor, part.holds[key], item)
@@ -178,8 +204,6 @@ def _answer_part(actor, part, value: dict) -> dict:
                 out[key] = shown[key]
             elif not isinstance(item, (dict, list)) and _reachable(key, viewed):
                 out[key] = item
-        elif key not in columns:
-            out[key] = item         # not yet declared: as before, until every command says
     return out
 
 
@@ -240,7 +264,7 @@ def undeclared_in(part, value, at: str = '') -> list:
                 continue
             for row in rows:
                 out.extend(undeclared_in(part.holds[key], row, path))
-        elif key not in part.shows and key not in columns:
+        elif key not in part.shows and key not in part.tells and key not in columns and key not in _keys(part):
             out.append(path)
     return out
 

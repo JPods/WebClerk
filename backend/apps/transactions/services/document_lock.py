@@ -145,5 +145,5 @@ def refuse_if_locked(ctx, document=None) -> None:
 def register() -> None:
     from apps.core.services.verbs import register_command
     for model_key in LOCKABLE_MODELS:
-        register_command(model_key, 'lock', lock)
-        register_command(model_key, 'unlock', unlock)
+        register_command(model_key, 'lock', lock, shows={'lock': 'metadata.health.lock'})
+        register_command(model_key, 'unlock', unlock, shows={'unlocked': 'metadata.health.lock_history'})

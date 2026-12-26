@@ -185,8 +185,12 @@ class Holds:
                reads of other people's.
     ``says``   the command's own words: a count, a message, a yes or no, an id it made. Plain
                values, or a list of them. Never a figure of a record.
+    ``tells``  the command's own words that have a shape of their own (what an exercise made,
+               by model). As ``says``: never a figure of a record.
     ``shows``  key -> the leaf of ``model`` it is, or is worked out from. It leaves only to a
                caller whose view list names that leaf (a line's below-floor flag is its margin).
+               ``other_model:leaf`` when the figure is another model's (a pick line's bin is
+               the item's stock).
     ``names``  key -> model: the key holds the id of a record of another model, which the row is
                about (the order an hour is meant for). A row that names a record the caller could
                not read is left out.
@@ -198,6 +202,7 @@ class Holds:
     by: str = ''
     mine: str = ''
     says: Tuple[str, ...] = ()
+    tells: Tuple[str, ...] = ()
     shows: Mapping[str, str] = field(default_factory=dict)
     names: Mapping[str, str] = field(default_factory=dict)
     holds: Mapping[str, 'Holds'] = field(default_factory=dict)
@@ -210,16 +215,27 @@ class Holds:
             yield from part.nested()
 
 
+#: What the door posts when a party's document or payment is saved: the party's ledger rows, and
+#: its balances on the organization.
+PARTY_POSTS = ('ledger', 'customer')
+#: What the door posts when a contact is saved: its addresses, phones, emails, domains and
+#: touches, and its organization's list of people.
+CONTACT_POSTS = ('contact', 'address', 'phone', 'email', 'domain', 'touch', 'customer')
+#: What making a document posts: its number (a Setting's counter) and its items' quantities.
+NEW_DOCUMENT_POSTS = ('setting', 'item')
+
+
 def command_spec(model_key: str, base: Callable, *,
                  needs_record: bool = True, public: bool = False,
                  admit: Optional[Callable] = None, roles: Optional[Tuple[str, ...]] = None,
-                 says: Tuple[str, ...] = (), shows: Optional[Mapping[str, str]] = None,
+                 says: Tuple[str, ...] = (), tells: Tuple[str, ...] = (),
+                 shows: Optional[Mapping[str, str]] = None,
                  holds: Optional[Mapping[str, Holds]] = None,
                  writes: Tuple[str, ...] = (), posts: Tuple[str, ...] = ()) -> dict:
     """One command as the registry holds it. What each word means is in register_command."""
     return {'base': base, 'needs_record': needs_record, 'public': public, 'admit': admit,
             'roles': tuple(roles) if roles is not None else None,
-            'answer': Holds(model_key, says=tuple(says), shows=dict(shows or {}), holds=dict(holds or {})),
+            'answer': Holds(model_key, says=tuple(says), tells=tuple(tells), shows=dict(shows or {}), holds=dict(holds or {})),
             'writes': tuple(writes), 'posts': tuple(posts)}
 
 
@@ -234,7 +250,7 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
     ``roles``: the only roles the command is open to (Q553: journalize is accounting's and an
     admin's). An editable field on the record does not open it to anyone else (Q573).
 
-    ``says``, ``shows``, ``holds``: what the answer carries beside the record's own columns, as
+    ``says``, ``tells``, ``shows``, ``holds``: what the answer carries beside the record's own columns, as
     ``Holds`` describes for the command's own model.
 
     ``writes``: the other models whose records the command changes on the caller's word (the
@@ -331,7 +347,24 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
             ctx.obj.refresh_from_db()
         after(ctx)
         _process_note(ctx, result)
+        _declared(model_key, verb, spec, result)
     return result
+
+
+def _declared(model_key: str, verb: str, spec: dict, result) -> None:
+    """Every key of the answer is one the registration declares, or the command is undone. The
+    door shows a caller only what is declared (field_projection.command_answer), so a key added
+    to an answer and not to its registration is a fault found here, by the first test that runs
+    the command, and not a value that reaches someone."""
+    if result is None:
+        return
+    from apps.core.services.field_projection import undeclared_in
+    answer = {k: v for k, v in result.items() if k != 'process_note'} if isinstance(result, dict) else result
+    missing = undeclared_in(spec['answer'], answer)
+    if missing:
+        raise UndeclaredAnswer(
+            f'{model_key}~{verb} answered with {", ".join(missing)}, which its registration does not '
+            f'declare. Say what each is in register_command (says, shows or holds; verbs.Holds).')
 
 
 def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:

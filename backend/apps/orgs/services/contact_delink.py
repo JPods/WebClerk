@@ -42,5 +42,7 @@ def delink(ctx) -> Dict[str, Any]:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
-    register_command('contact', 'delink', delink)
+    from apps.core.services.verbs import CONTACT_POSTS, register_command
+    # The organization left is one of the contact's links: its id and name go to a caller who reads them.
+    register_command('contact', 'delink', delink, says=('contact_id', 'model'),
+                     shows={'id': 'refs.links', 'company': 'refs.links'}, posts=CONTACT_POSTS[1:])

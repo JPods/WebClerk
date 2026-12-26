@@ -149,12 +149,12 @@ def _log_journalized(ctx, result: Dict[str, Any]) -> None:
 
 def register() -> None:
     from apps.core.services import access
-    from apps.core.services.verbs import Holds, register_command
+    from apps.core.services.verbs import PARTY_POSTS, Holds, register_command
     # Q553 (Bill): journalize on a single record stays with accounting and admin. An editable
     # field on the document opened both commands to a rep, an agent and sales (review change 3).
     for model_key in UNJOURNALIZE_MODELS:
         register_command(model_key, 'unjournalize', unjournalize, roles=access.ACCOUNTING_ROLES,
-                         says=('reversed', 'reason'), posts=('gl_journal', 'inventory_movement'))
+                         says=('reversed', 'reason'), posts=('gl_journal', 'products.inventorymovement', *PARTY_POSTS))
     posted = Holds('gl_journal', needed=True, shows={'rep': 'account'})
     moved = Holds('invoice', by='invoice_id',
                   shows={'currency': 'finance.exchange_currency', 'captured_rate': 'finance.exchange_rate',
@@ -175,4 +175,4 @@ def register() -> None:
     }
     for model_key, answer in answers.items():
         register_command(model_key, 'journalize', journalize, roles=access.ACCOUNTING_ROLES,
-                         posts=('gl_journal', 'inventory_movement', 'ledger', 'pending'), **answer)
+                         posts=('gl_journal', 'products.inventorymovement', 'accounts.erosion', *PARTY_POSTS), **answer)

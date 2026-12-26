@@ -94,4 +94,6 @@ def register() -> None:
         register_command(model_key, 'journal_preview', journal_preview,
                          says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning'),
                          holds={'entries': Holds('gl_journal', needed=True, shows={'name': 'account'}),
-                                'unallocated': unallocated})
+                                'unallocated': unallocated},
+                         # Posted to work the entries out, and undone: a preview keeps nothing.
+                         posts=('gl_journal', 'products.inventorymovement', 'accounts.erosion'))

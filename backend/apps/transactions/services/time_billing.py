@@ -598,14 +598,15 @@ def register_time_billing() -> None:
     waiting = Holds('time_entry', by='id', needed=True, shows=shows)
     # Hours aimed at the customer's other documents: only those documents the caller may open.
     elsewhere = Holds('time_entry', by='id', shows=shows, names={'order_id': 'order', 'invoice_id': 'invoice'})
-    register_command('order', 'time_line', time_line, admit=_may_edit_time)
+    register_command('order', 'time_line', time_line, admit=_may_edit_time,
+                     says=('order_line', 'line_number', 'created'))
     register_command('order', 'time_waiting', time_waiting, holds={'entries': waiting, 'elsewhere': elsewhere})
     # Add Time bills hours the caller chose: theirs to change by a save, or not theirs to apply.
     register_command('order', 'add_time', add_time_to_order, says=('entries', 'hours', 'lines', 'messages'),
-                     writes=('time_entry',))
+                     writes=('time_entry',), posts=('action', 'item'))
     register_command('invoice', 'time_waiting', time_waiting, holds={'entries': waiting, 'elsewhere': elsewhere})
     register_command('invoice', 'add_time', add_time, says=('entries', 'hours', 'lines', 'messages'),
-                     writes=('time_entry',))
+                     writes=('time_entry',), posts=('action', 'item'))
     register_command('invoice', 'apply_time', apply_time, says=('line', 'entries', 'hours'),
                      writes=('time_entry',))
 

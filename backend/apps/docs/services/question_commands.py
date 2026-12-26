@@ -173,7 +173,8 @@ def to_action(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('question_answer', 'guess', guess)
-    register_command('question_answer', 'answer', answer)
-    register_command('question_answer', 'score', score)
-    register_command('question_answer', 'to_action', to_action)
+    guessed = {'guess': 'config.background.guesses'}
+    register_command('question_answer', 'guess', guess, says=('number', 'guesses'), shows=guessed)
+    register_command('question_answer', 'answer', answer, says=('number', 'to_score'))
+    register_command('question_answer', 'score', score, says=('number',), shows=guessed)
+    register_command('question_answer', 'to_action', to_action, says=('number', 'action_id'), posts=('action', 'contact'))

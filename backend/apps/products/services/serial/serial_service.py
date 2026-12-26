@@ -273,6 +273,8 @@ def resolve(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('serial', 'claim', claim, admit=lambda actor: actor.role == 'assignee')
-    register_command('serial', 'service', service)
-    register_command('serial', 'resolve', resolve)
+    opened = ('action', 'contact', 'customer', 'invoice')     # the claim's Action, and who and what it links
+    register_command('serial', 'claim', claim, admit=lambda actor: actor.role == 'assignee',
+                     says=('serial_id', 'claim_id', 'in_warranty', 'chargeable'), posts=opened)
+    register_command('serial', 'service', service, says=('serial_id', 'action_id', 'opened'), posts=opened)
+    register_command('serial', 'resolve', resolve, says=('serial_id', 'outcome', 'actions_completed'), posts=opened)

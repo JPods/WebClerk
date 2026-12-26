@@ -210,5 +210,7 @@ def calculated_command(ctx) -> dict:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('setting', 'calculated', calculated_command)
-    register_command('setting', 'calculated_offer', calculated_offer)
+    # Field names and their formulas: the Setting's own definition, read by whoever edits Settings.
+    state = dict(says=('model',), shows={'defined': 'config', 'problems': 'config', 'offer': 'config'})
+    register_command('setting', 'calculated', calculated_command, **state)
+    register_command('setting', 'calculated_offer', calculated_offer, **state)

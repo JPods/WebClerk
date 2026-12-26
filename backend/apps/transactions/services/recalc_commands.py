@@ -137,6 +137,8 @@ def register() -> None:
     from apps.transactions.services.reprice import repriced_shows
     for model_key in PRICED_LINES:
         register_command(model_key, 'reprice', line_reprice, says=('repriced', 'note', 'resolved_by'),
-                         shows=repriced_shows(), posts=(model_key[:-len('_line')], 'action'))
+                         shows=repriced_shows(), posts=('action',))
     for model_key in CLOSES:
-        register_command(model_key, 'close', close)
+        # What was released is the lines' open quantities; the backorders closed are action ids.
+        register_command(model_key, 'close', close, says=('closed', 'already_closed', 'lines', 'backorders_closed'),
+                         shows={'released': 'lines.quantity.remaining'}, posts=('item', 'action'))
