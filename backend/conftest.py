@@ -83,3 +83,16 @@ def _company_profile_after_flush(request):
     request.getfixturevalue("transactional_db" if (marker and marker.kwargs.get("transaction")) else "db")
     _ensure_company_profile()
     _ensure_model_access()
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _one_trusted_proxy_unless_the_test_says():
+    """A test run stands behind one proxy of ours, whatever TRUSTED_PROXY_HOPS the .env of whoever
+    runs it says (a development machine says 0). The address tests and the rate limits read this;
+    a test that needs another number overrides both settings itself (test_client_address._hops)."""
+    from django.conf import settings
+    from django.test import override_settings
+    one = override_settings(TRUSTED_PROXY_HOPS=1, REST_FRAMEWORK={**settings.REST_FRAMEWORK, 'NUM_PROXIES': 1})
+    one.enable()
+    yield
+    one.disable()

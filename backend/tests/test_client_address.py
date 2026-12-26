@@ -113,15 +113,14 @@ def test_settings_reads_it_with_no_default_outside_a_test_run():
 
 
 def test_the_layouts_that_reach_the_server_directly_write_zero():
-    """The installer's runserver on 0.0.0.0:8000 and the Docker gunicorn have no proxy of ours in
+    """The installer's runserver has no proxy of ours in
     front; with 1 there, a caller chose its own address and no sign-in limit held."""
     from pathlib import Path
     from django.conf import settings
     backend = Path(settings.BASE_DIR)
-    assert "TRUSTED_PROXY_HOPS=0" in (backend / 'install-webclerk.sh').read_text()
     assert "\nTRUSTED_PROXY_HOPS=0\n" in (backend.parent / 'install.sh').read_text()
-    assert "ENV TRUSTED_PROXY_HOPS=0" in (backend / 'Dockerfile').read_text()
-    assert (backend / 'docker-compose.yml').read_text().count('TRUSTED_PROXY_HOPS: "0"') == 2
+    # backend/install-webclerk.sh and the Docker files are gone (Q644, D3-05): install.sh is the one installer
+    assert not [n for n in ('install-webclerk.sh', 'Dockerfile', 'docker-compose.yml') if (backend / n).exists()]
     # the hosted layout: the template says 1 and the service binds gunicorn to this machine only
     assert "\nTRUSTED_PROXY_HOPS=1\n" in (backend / '.env.template').read_text()
     assert '--bind 127.0.0.1:8000' in (backend / 'tools/deploy/systemd/webclerk3-gunicorn.service').read_text()
