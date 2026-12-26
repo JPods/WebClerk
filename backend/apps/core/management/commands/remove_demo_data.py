@@ -8,6 +8,8 @@ Usage:
 
 Settings are NEVER removed — they are system infrastructure.
 Only data records (contacts, orgs, items, transactions, etc.) are deleted.
+When no demo row of any source is left, the demo mark comes off the company profile in the same
+transaction (core/services/data_set.py): what is entered from then on is a real company's.
 
 Uses raw SQL to bypass post_save/post_delete signals that trigger
 inventory pending, Alice LLM calls, and other side effects.
@@ -16,6 +18,7 @@ Deletion order respects foreign key dependencies (children first).
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
+from apps.core.services import data_set
 from apps.core.services.demo_bundle import demo_tables_children_first
 
 
@@ -78,6 +81,7 @@ class Command(BaseCommand):
         dry_run = options['dry_run']
         results = {}
         total = 0
+        mark_cleared = False
         cursor = connection.cursor()
 
         def table_exists(name):
@@ -132,6 +136,9 @@ class Command(BaseCommand):
                     action = "would delete" if dry_run else "deleted"
                     self.stdout.write(f"  {table}: {action} {count}")
 
+            if not dry_run and not self._demo_rows_left(cursor, table_exists):
+                mark_cleared = data_set.clear_demo_mark()
+
         if options.get('json'):
             import json
             self.stdout.write(json.dumps({
@@ -139,6 +146,7 @@ class Command(BaseCommand):
                 'source': source,
                 'counts': results,
                 'total': total,
+                'demo_mark_cleared': mark_cleared,
             }, indent=2))
         else:
             action = "Would delete" if dry_run else "Deleted"
@@ -146,4 +154,20 @@ class Command(BaseCommand):
             self.stdout.write(style(
                 f"\n{action} {total} demo records (source={source})"
             ))
-            self.stdout.write("\nSettings were NOT touched (they are system infrastructure).")
+            self.stdout.write("\nNo Setting was removed (they are system infrastructure).")
+            if mark_cleared:
+                self.stdout.write(self.style.WARNING(
+                    'This database is no longer marked demo, so its data is treated as live. For a real company '
+                    "set DATA_SET_KIND=live and DEBUG=False in backend/.env and VITE_DATA_SET_KIND='live' in "
+                    'frontend/.env.local, then restart: no email is sent until .env says so too. To load demo '
+                    'data here again, run mark_data_set demo --apply after it.'))
+
+    @staticmethod
+    def _demo_rows_left(cursor, table_exists) -> bool:
+        """Is a row of any demo dataset still here, whatever its source tag?"""
+        for table, tag_column in demo_tables_children_first():
+            if table_exists(table):
+                cursor.execute(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE COALESCE({tag_column}->>'demo_source', '') <> '')")
+                if cursor.fetchone()[0]:
+                    return True
+        return False

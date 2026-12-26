@@ -62,50 +62,19 @@ PARTY_LISTS = ('customer', 'vendor', 'rep', 'manufacturer', 'employee')
 
 # ── known defects, by number (working/audit/fixes/browser-pass-int.md) ──────────────────────
 # Each mark is strict: the day the fix lands the test passes, the suite goes red, the mark comes off.
-#: 1: seeds, migrations and the bundle loaders write rows at security level 0, which only an admin
-#: or a superuser reads: no other role sees a form or the demo data. JPods-init has it.
-DEFECT_1_LOGINS = tuple(role for role in ROLES if role != 'admin')
-DEFECT_1_LISTS = frozenset({'cash', 'customer', 'document', 'gl_journal', 'invoice', 'item', 'manufacturer',
-                            'order', 'pending', 'purchase', 'quote', 'rep', 'report', 'vendor'})
-#: 4: the demo's catalogs and warehouses carry security levels 31 to 984: no login reads them.
-DEFECT_4_LISTS = frozenset({'catalog', 'warehouse'})
 #: 6: wc-dd-card-base in init-bundle.json (and the demo and settings bundles) is the September
 #: card: it names total, cost, balance and count_customers_actual, which no record has
 #: (seed_dd_cards.DD_CARD_CONFIG and migration core 0056 name the paths). The file is JPods-init's.
 DEFECT_6_CARDS = frozenset({'campaign', 'invoice', 'order', 'purchase', 'quote'})
-#: Found by this test, in no report yet: gl_journal and bill_of_material ship with no form
-#: (config.layout.form.default), so their record page says "has no form in its definition".
-NO_FORM_SHIPPED = frozenset({'gl_journal', 'bill_of_material'})
 
 
 def _known(number, why):
     return pytest.mark.xfail(strict=True, reason=f'browser pass int, defect {number}: {why}')
 
 
-def _list_cases():
-    for who in LOGINS:
-        for model in NAV:
-            marks = []
-            if model in DEFECT_4_LISTS:
-                marks = [_known(4, 'demo catalogs and warehouses carry levels 31 to 984')]
-            elif who in DEFECT_1_LOGINS and model in DEFECT_1_LISTS:
-                marks = [_known(1, 'shipped rows sit at security level 0')]
-            yield pytest.param(who, model, marks=marks, id=f'{who}-{model}')
-
-
-def _form_cases():
-    for who in LOGINS:
-        for model in NAV:
-            marks = []
-            if model in NO_FORM_SHIPPED:
-                marks = [_known('new (w14)', f'{model} ships no form')]
-            elif who in DEFECT_1_LOGINS:
-                marks = [_known(1, 'every wc:model Setting sits at security level 0')]
-            yield pytest.param(who, model, marks=marks, id=f'{who}-{model}')
-
-
-def _per_login(number, why, logins):
-    return [pytest.param(who, marks=[_known(number, why)] if who in logins else [], id=who) for who in LOGINS]
+#: Where the owner's own contact and its email are found: a known defect of its own.
+OWNERS_OWN = {'contact': 'pk', 'email': 'contact_id'}
+EVERY_LIST = [pytest.param(who, model, id=f'{who}-{model}') for who in LOGINS for model in NAV]
 
 
 def _card_names():
@@ -174,6 +143,13 @@ def _invited(owner_client, role):
     return Contact.objects.get(pk=contact_id)
 
 
+def _published(model_cls, model_key):
+    """Every row but one hidden on purpose: an item starts unpublished, at level 0, until somebody
+    publishes it (access.PUBLISHED_MODELS); the install makes WC_HQ's subscription items so."""
+    rows = model_cls.objects.all()
+    return rows.exclude(security_level=0) if access.model_key(model_key) in access.PUBLISHED_MODELS else rows
+
+
 def _look(facts, who, contact):
     """Everything one login is asked, recorded."""
     from apps.core.services.door import Actor, resolve_model
@@ -189,14 +165,17 @@ def _look(facts, who, contact):
             'status': answer.status_code, 'rows': _rows(answer) if answer.status_code == 200 else None,
             'stored': stored, 'named': bool(block.get('view')), 'whole': not block.get('scope')}
         # One record's form: the record itself, and the definition the form is drawn from.
-        first = model_cls.objects.order_by('pk').values_list('pk', flat=True).first()
+        # A Setting is stored under the registry's key (gl_journal), not Django's class name (gljournal).
+        first = _published(model_cls, model_key).order_by('pk').values_list('pk', flat=True).first()
         record = client.get(f'/wcapi/{model}/{first}/') if first else None
-        definition = client.get('/wcapi/setting/', {'purpose': 'wc:model', 'parent_model': model_key})
+        shown = ((record.json().get('data') or {}).get('record') or {}) if record is not None and record.status_code == 200 else {}
+        definition = client.get('/wcapi/setting/', {'purpose': 'wc:model', 'parent_model': access.model_key(model)})
         data = (definition.json().get('data') or {}) if definition.status_code == 200 else {}
         found = data.get('records') or data.get('results') or []
         layout = ((found[0].get('config') or {}).get('layout') or {}) if found else {}
         facts['forms'][who, model] = {
-            'record': record.status_code if record is not None else None,
+            'asked': first, 'record': record.status_code if record is not None else None,
+            'id': shown.get('id'), 'fields': sorted(name for name in shown if name != 'id'),
             'form': bool((layout.get('form') or {}).get('default')),          # where the form reads it (useDetailLayout.ts)
             'named': bool(block.get('view')),
             'whole': not block.get('scope')}
@@ -211,7 +190,9 @@ def _look(facts, who, contact):
         block = access.block_for(actor, model_key) or {}
         if not block.get('view') or block.get('scope'):
             continue
-        kept = model_cls.objects.all()
+        kept = _published(model_cls, model_key)
+        if model_key in OWNERS_OWN:                         # held to by its own test, below
+            kept = kept.exclude(**{OWNERS_OWN[model_key]: facts['owner']['id']})
         if any(f.name == 'is_active' for f in model_cls._meta.concrete_fields):
             kept = kept.filter(is_active=True)              # a record switched off is in no list, for anyone
         stored = kept.count()
@@ -236,12 +217,13 @@ def install(django_db_setup, django_db_blocker):
     from django.db import transaction
     from apps.core.models import Report, Setting
     from apps.core.services import data_set
-    facts = {'lists': {}, 'forms': {}, 'clone': {}, 'out_of_reach': {}, 'cards': {}, 'filters': {}, 'made': {}}
+    facts = {'owner': {}, 'lists': {}, 'forms': {}, 'clone': {}, 'out_of_reach': {}, 'cards': {}, 'filters': {}, 'made': {}}
     demo = override_settings(DATA_SET_KIND='demo', PORTAL_URL='http://localhost:5173', DEBUG=True)   # install.sh's demo .env
     with django_db_blocker.unblock(), demo, transaction.atomic():
         try:
             owner, said = _install()
             facts['load_said'] = said
+            facts['owner'] = {'id': owner.pk, 'level': owner.security_level}
             facts['kind'] = (data_set.server_kind(), data_set.database_kind(), data_set.data_set_kind())
             owner_client = _look(facts, OWNER, owner)
             facts['system_info'] = owner_client.get('/wcapi/_system_info/').json()['data']['data_set']
@@ -300,35 +282,36 @@ def test_the_owner_makes_a_login_for_each_role_by_invitation(install, role):
     assert install['made'][role] == (role, True), install['made'][role]
 
 
-@_known(9, 'load_demo_data ends 0 with two settings refused (definitions of models that no longer exist)')
 def test_no_shipped_bundle_loads_with_defects(install):
     assert install['bundles'] and 'defects' not in install['bundles'].values(), install['bundles']
 
 
 # ── every login: the lists, a record form, clone ─────────────────────────────────────────────
 
-@pytest.mark.parametrize('who, model', _list_cases())
+@pytest.mark.parametrize('who, model', EVERY_LIST)
 def test_every_list_in_the_navigation_opens_and_shows_the_rows_that_are_there(install, who, model):
     seen = install['lists'][who, model]
-    if not seen['named']:
-        assert seen['status'] < 500, seen           # the shipped access does not name this role here: refused or empty, never broken
-        return
     assert seen['status'] == 200, seen
+    if not seen['named'] and not access.is_open_read(model):
+        assert seen['rows'] == 0, f'{who} is not named on {model} and reads {seen["rows"]} rows of it'     # empty, not refused
+        return
     if seen['whole'] and seen['stored']:
         assert seen['rows'] > 0, f"{who} opens /{model} and sees none of its {seen['stored']} rows"
 
 
-@pytest.mark.parametrize('who, model', _form_cases())
+@pytest.mark.parametrize('who, model', EVERY_LIST)
 def test_a_record_form_of_each_model_opens(install, who, model):
+    """The record itself, not only the answer: a record a login may not see answers 200 with no record."""
     seen = install['forms'][who, model]
-    if not seen['named']:
-        pytest.skip(f'the shipped access does not name {who} on {model}')
+    if not seen['named'] and not access.is_open_read(model):
+        assert (seen['id'], seen['fields']) == (None, []), f'{who} is not named on {model} and reads a record of it: {seen}'
+        return
     assert seen['form'], f'{who}: "{model} has no form in its definition"'
-    if seen['whole']:
-        assert seen['record'] in (200, None), seen   # None: the demo holds no record of this model
+    if seen['whole'] and seen['asked']:             # asked for none: the demo holds no record of this model
+        assert (seen['record'], seen['id']) == (200, seen['asked']) and seen['fields'], seen
 
 
-@pytest.mark.parametrize('who', _per_login(1, 'the demo orders sit at security level 0', DEFECT_1_LOGINS))
+@pytest.mark.parametrize('who', LOGINS)
 def test_clone_on_an_order(install, who):
     """Defect 3: Clone answered 403 for everyone, the owner included."""
     seen = install['clone'][who]
@@ -338,12 +321,19 @@ def test_clone_on_an_order(install, who):
         assert (seen['status'], seen['made']) == (403, 0), seen
 
 
-@pytest.mark.parametrize('who', _per_login('1 and 4', 'rows written at level 0, and demo rows at levels 31 to 984', LOGINS))
+@pytest.mark.parametrize('who', LOGINS)
 def test_no_stored_row_is_out_of_reach_of_a_role_the_shipped_access_names(install, who):
     """Every model, not only the navigation's: where a role's shipped access names a model with no
     scope, the role reads every active row of it. The next row a seed, a migration or a loader
     writes at a level nobody reads is caught here, whatever table it is in (JPods-init, 2026-12-26)."""
     assert install['out_of_reach'][who] == {}
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "found by the walk above: add_owner makes the owner's contact past the save door (create_superuser), at level 0, so no "
+    'employee reads it or its email. Comes off when the owner rules on it, and add_owner gives access.new_record_level'))
+def test_the_owners_own_contact_is_seen_by_the_employees(install):
+    assert install['owner']['level'] == access.new_record_level('contact')
 
 
 # ── the owner's screens ──────────────────────────────────────────────────────────────────────

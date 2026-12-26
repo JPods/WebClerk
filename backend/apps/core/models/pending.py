@@ -51,6 +51,10 @@ PURPOSES = {
 INVENTORY_PURPOSES = (LINE_ADD, QTY_CHANGE, LINE_DELETE, OPENING_PURPOSE, ALLOCATION_PURPOSE)
 CASH_PURPOSES = (CASH_PURPOSE, RECEIPT_CASH_PURPOSE)
 
+# These carry what a role that reads Pendings may not read where it belongs (a log entry, a record
+# sent over a Connection), so a service's stays at the column's level, 0: an admin's to see.
+ADMIN_ONLY_PURPOSES = (LOG_WRITE_PURPOSE, BUNDLE_OUT_PURPOSE)
+
 # The item.quantity buckets a Pending moves. 'allocated' is here because a salesperson's
 # allocation is a movement like any other — entered, never derived (Bill, 2026-09-19) — and it
 # must reach available the same way. No save of the item writes one (products ItemBehaviour).
@@ -135,6 +139,10 @@ class Pending(CoreModel):
 
     def save(self, *args, **kwargs):
         is_new = self.pk is None
+        if self._state.adding and self.purpose not in ADMIN_ONLY_PURPOSES:
+            # Services write these past the save door: the level is the one the door gives.
+            from apps.core.services.access import new_record_level
+            self.security_level = max(self.security_level or 0, new_record_level('pending'))
         super().save(*args, **kwargs)
         if is_new and self.dt_processed == 0:
             self.try_apply()
