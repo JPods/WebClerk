@@ -108,16 +108,16 @@ def _order_with_line():
     return order, line
 
 
-def test_order_pack_records_the_packed_lines_with_its_hooks_and_change_report():
+def test_order_pack_records_the_box_with_its_hooks_and_change_report():
     order, line = _order_with_line()
     with mock.patch.object(OrderBehaviour, 'before_pack', create=True) as before, \
          mock.patch.object(OrderBehaviour, 'after_pack', create=True) as after:
         response = _client().post(f'/wcapi/order/{order.pk}/pack/',
-                                  {'packed_lines': [{'line_id': line.pk, 'qty_packed': 2}]}, format='json')
+                                  {'items': [{'line_id': line.pk, 'quantity': 2}]}, format='json')
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and after.call_count == 1
     order.refresh_from_db()
-    assert [p['line_id'] for p in order.metadata['shipping']['packed_lines']] == [line.pk]
+    assert [i['line_id'] for b in order.shipping['packages'] for i in b['items']] == [line.pk]
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=order.pk).exists()
 
 
@@ -132,20 +132,17 @@ def test_order_pick_lists_the_lines_writes_nothing_and_fires_its_hooks():
     assert order.version == before_version
 
 
-def test_manage_pick_and_pack_are_thin_callers_with_the_same_answers():
+def test_manage_pick_is_a_thin_caller_with_the_same_answer():
     order, line = _order_with_line()
     client = _client()
     pick = client.post('/wcapi/_manage/', {'action': 'generate_pick_list', 'params': {'order_id': order.pk}},
                        format='json')
     assert pick.status_code == 200 and isinstance(pick.json()['data'], list)
-    pack = client.post('/wcapi/_manage/', {'action': 'confirm_pack', 'params': {
-        'order_id': order.pk, 'packed_lines': [{'line_id': line.pk, 'qty_packed': 1}]}}, format='json')
-    assert pack.status_code == 200 and pack.json()['data']['lines_packed'] == 1
 
 
 def test_a_role_that_cannot_edit_orders_does_not_pack():
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
     order, line = _order_with_line()
     response = _client('warehouse').post(f'/wcapi/order/{order.pk}/pack/',
-                                         {'packed_lines': [{'line_id': line.pk, 'qty_packed': 1}]}, format='json')
+                                         {'items': [{'line_id': line.pk, 'quantity': 1}]}, format='json')
     assert response.status_code == 403

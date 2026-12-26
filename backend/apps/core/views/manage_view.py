@@ -34,7 +34,6 @@ Actions:
     get_conversion_history         — trace parent/child chain for a transaction
   Shipping / Packing Workflow:
     generate_pick_list             — pick list with bin locations for an order
-    confirm_pack                   — record packed lines with tracking/carrier/weight
     ship_order                     — complete shipment via conversion chain (order -> invoice)
     get_shipment_status            — what has shipped vs pending for an order
   Closing the books (accounts/services/period_close.py):
@@ -893,8 +892,6 @@ _ACTION_DISPATCH = {
     # ── Shipping / Packing Workflow ──
     # Thin callers of order~pick and order~pack (services/order_commands.py).
     "generate_pick_list": lambda p: _door_command(p, 'pick', 'order', p['order_id'], {})['lines'],
-    "confirm_pack": lambda p: _door_command(p, 'pack', 'order', p['order_id'],
-                                            {'packed_lines': p.get('packed_lines') or []}),
     "ship_order": lambda p: _door_command(p, 'ship', 'order', p['order_id'],
                                           {k: p[k] for k in ('shipping_data', 'contact_id') if k in p}),
     "get_shipment_status": lambda p: __import__('apps.transactions.services.fulfillment.fulfillment_ship', fromlist=['get_shipment_status']).get_shipment_status(p['order_id']),
@@ -1123,7 +1120,7 @@ CONTACT_EXPORT_ACTIONS = frozenset({"export_vcard", "export_vcards"})
 #: Operations writes — inventory, fulfillment, production, serials, pricing a document (ruling 3):
 #: employees plus agent, no rep. Each also writes through the door as the person acting.
 OPERATIONS_WRITE_ACTIONS = frozenset({
-    "complete_order", "fulfill_backorder", "generate_pick_list", "confirm_pack", "ship_order",
+    "complete_order", "fulfill_backorder", "generate_pick_list", "ship_order",
     "allocate_inventory", "release_allocation", "create_serial_on_receive", "assign_serial_on_ship",
     "return_serial", "spawn_workorder", "record_production_action", "close_transaction",
     "create_draft_purchase", "update_vendor_scorecard", "recalculate_totals", "recalculate_line",

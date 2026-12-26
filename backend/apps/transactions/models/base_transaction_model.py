@@ -116,7 +116,7 @@ def default_shipping() -> Dict[str, Any]:
     each package.items[] replaces LoadItem table.
 
     Hierarchy: item → package (box) → pallet → shipment.
-    A package with type="pallet" contains child package IDs, not items directly.
+    A box on a pallet names it in parent_id; a pallet holds no items of its own.
     """
     return {
         "status": "",                # "" | partial | shipped | delivered
@@ -125,48 +125,8 @@ def default_shipping() -> Dict[str, Any]:
         "service": "",               # Ground, 2Day, NextDay, etc.
         "ship_to": {},               # snapshot of shipping address at time of ship
         "packages": [
-            # Each package is a LoadTag equivalent:
-            # {
-            #     "id": "uuid or sequential",
-            #     "type": "box",           # box | pallet | container
-            #     "parent_id": "",         # pallet ID if this box is on a pallet
-            #     "tracking": "",          # carrier tracking number
-            #     "status": "packed",      # packed | shipped | delivered
-            #     "weight": {
-            #         "gross": 0.0,        # total weight (product + tare)
-            #         "tare": 0.0,         # packaging weight
-            #         "unit": "lbs"
-            #     },
-            #     "dimensions": {
-            #         "length": 0.0, "width": 0.0, "height": 0.0, "unit": "in"
-            #     },
-            #     "value": 0.0,            # declared value for insurance
-            #     "insured": False,
-            #     "costs": {
-            #         "freight": 0.0,
-            #         "fuel_surcharge": 0.0,
-            #         "insurance": 0.0,
-            #         "handling": 0.0,
-            #         "total": 0.0
-            #     },
-            #     "dt_packed": "",         # ISO 8601 UTC
-            #     "dt_shipped": "",        # ISO 8601 UTC
-            #     "items": [
-            #         # Each item is a LoadItem equivalent:
-            #         # {
-            #         #     "line_number": 10,       # matches invoice/order line_number
-            #         #     "item_id": 0,            # FK to Item
-            #         #     "item_ida": "",           # item ida for display
-            #         #     "description": "",
-            #         #     "qty": 0,
-            #         #     "unit_weight": 0.0,
-            #         #     "extended_weight": 0.0,
-            #         #     "is_dunnage": False,      # packing material, not product
-            #         #     "hazmat_class": ""
-            #         # }
-            #     ],
-            #     "child_ids": []          # for pallets: list of box package IDs
-            # }
+            # LoadTag and LoadItem: ShippingPackage in common/schemas/transaction_envelopes.py.
+            # On an order, packed and not shipped; on an invoice, shipped (fulfillment_pack.py).
         ],
         "costs": {                   # header-level shipping cost summary
             "freight": 0.0,          # base carrier freight

@@ -1431,7 +1431,8 @@ class OrgDomain(BaseModel):
 # ═══════════════════════════════════════════════════════════════════════
 
 class ShippingPackageItem(BaseModel):
-    """One item in a shipping package."""
+    """One order line's goods in a package (WC2 LoadItem). weight is theirs together, in pounds."""
+    line_id: Optional[int] = None             # the order line, also once the box is on its invoice
     item_id: Optional[int] = None
     description: str = ''
     quantity: float = 0.0
@@ -1456,10 +1457,17 @@ class ShippingCosts(BaseModel):
 
 
 class ShippingPackage(BaseModel):
-    """One package in a shipment (LoadTag equivalent)."""
+    """One package in a shipment (LoadTag equivalent). Weights in pounds, sides in inches.
+    Written by order~pack, order~unpack and order~ship only (fulfillment_pack.py)."""
+    id: str = ''                              # its number on the order: 1, 2, 3
+    parent_id: str = ''                       # the pallet it is on
     type: str = ''                            # box, pallet, envelope, tube
     tracking: str = ''
-    weight: float = 0.0
+    weight: float = 0.0                       # as weighed, else goods_weight
+    goods_weight: float = 0.0                 # the goods alone, from their unit weights; 0 when not known
+    weighed: bool = False                     # a person typed the weight
+    weight_confirmed: bool = False            # it did not fit its goods, and a person said it is right
+    dt_packed: Optional[int] = None           # epoch ms UTC
     length: float = 0.0
     width: float = 0.0
     height: float = 0.0

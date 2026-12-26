@@ -195,6 +195,12 @@ class InvoiceBehaviour(DocumentBehaviour):
         detect_margin_erosion(ctx.obj)
         detect_discount_erosion(ctx.obj)
 
+    def after_delete(self, ctx: HookContext) -> None:
+        from apps.transactions.services.fulfillment.fulfillment_pack import return_boxes
+        back = return_boxes(ctx.obj)
+        if back:
+            ctx.messages.append(f"Back on the order, still packed: box {', '.join(back)}.")
+
 
 class CashBehaviour(ModelBehaviour):
     """A Cash names only a document its writer can see — the old cash/process/ loaded any

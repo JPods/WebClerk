@@ -43,12 +43,12 @@ def _order(**kw):
     return Order.objects.create(security_level=1, **kw)
 
 
-@pytest.mark.parametrize('action', ['complete_order', 'confirm_pack', 'ship_order', 'generate_pick_list',
+@pytest.mark.parametrize('action', ['complete_order', 'ship_order', 'generate_pick_list',
                                     'spawn_workorder'])
 def test_a_role_that_cannot_edit_orders_does_not_change_one(action):
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
     order = _order()
-    response = _manage(_client('warehouse'), action, order_id=order.pk, packed_lines=[], qty_fulfilled=1,
+    response = _manage(_client('warehouse'), action, order_id=order.pk, qty_fulfilled=1,
                        action_id=1, item_id=1)
     assert response.status_code == 403 and 'edit_not_permitted' in str(response.content), response.content
 
@@ -79,7 +79,7 @@ def test_an_edit_scope_holds():
     _grant('order', 'sales', {'view': ['id', 'status'], 'edit': ['status'], 'scope': {},
                               'edit_scope': {'id': -1}})
     order = _order()
-    response = _manage(_client('sales'), 'confirm_pack', order_id=order.pk, packed_lines=[])
+    response = _manage(_client('sales'), 'generate_pick_list', order_id=order.pk)
     assert response.status_code == 403 and 'edit_filter_denied' in str(response.content)
 
 

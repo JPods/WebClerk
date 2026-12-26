@@ -2,16 +2,16 @@
 Shipping / Packing Workflow Service
 ====================================
 
-Pick list generation, pack confirmation, shipment completion, and status tracking.
+Pick list generation, shipment completion, and status tracking. Packing is fulfillment_pack.py.
 
 Ship completion uses the conversion chain (order -> invoice) so that inventory
 impacts, commission carry-forward, and parent/child linkage are handled by the
-ONE PATH. Shipping metadata is stored on both the order and the resulting invoice.
+ONE PATH. The boxes shipped, their tracking and weights are on the invoice (shipping.packages).
 
 Design rules:
   - All inventory changes go through Pending (try_apply on save).
   - Partial shipments create one invoice per shipment.
-  - Tracking/carrier/weight data stored in metadata.shipping on both order and invoice.
+  - A box is on one document: the order until it ships, then its invoice (shipping.packages).
   - All datetimes are UTC (Axiom 14).
 """
 from __future__ import annotations
@@ -19,11 +19,12 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from django.apps import apps as dj_apps
 from django.db import transaction
+
+from common.schemas.transaction_envelopes import TransactionShipping
 
 logger = logging.getLogger(__name__)
 
@@ -115,12 +116,13 @@ def generate_pick_list(order_id: int) -> List[Dict[str, Any]]:
     """
     order = _get_order(order_id)
     lines = _get_order_lines(order)
+    from .fulfillment_pack import boxes_of, left_to_pack, quantities_in
+    packed = quantities_in(boxes_of(order))         # already in a box: not picked again
     pick_list = []
 
     for line in lines:
-        qty_data = getattr(line, "quantity", None) or {}
-        remaining = float(qty_data.get("remaining", 0) or 0)
-        if remaining == 0:
+        to_pick = left_to_pack(line, packed)
+        if not to_pick:
             continue
 
         item_id = _extract_item_id(line)
@@ -136,7 +138,7 @@ def generate_pick_list(order_id: int) -> List[Dict[str, Any]]:
             "item_id": item_id,
             "item_ida": item_ida,
             "item_name": item_name,
-            "qty": remaining,
+            "qty": to_pick,
             "bin_location": wh_info["bin_location"],
             "warehouse": wh_info["warehouse"],
             "line_number": getattr(line, "line_number", 0),
@@ -152,85 +154,12 @@ def packed_in_shipment(order) -> Dict[int, float]:
     """{order line id: quantity} packed in the order's shipment, for its packing slip (Bill,
     2026-12-18, Q314): what is packed and not yet shipped, or once all has left, the last
     shipment. Empty when nothing was packed."""
-    shipping = (getattr(order, "metadata", None) or {}).get("shipping") or {}
-    packed = [pl for pl in shipping.get("packed_lines") or [] if isinstance(pl, dict) and pl.get("line_id")]
-    this = [pl for pl in packed if not pl.get("invoice_id")]
-    if packed and not this:
-        this = [pl for pl in packed if pl["invoice_id"] == packed[-1]["invoice_id"]]
-    out: Dict[int, float] = {}
-    for pl in this:
-        out[int(pl["line_id"])] = out.get(int(pl["line_id"]), 0) + float(pl.get("qty_packed") or 0)
-    return out
-
-
-@transaction.atomic
-def confirm_pack(
-    order_id: int,
-    packed_lines: List[Dict[str, Any]],
-) -> Dict[str, Any]:
-    """Record what was packed for an order.
-
-    Args:
-        order_id: PK of the order
-        packed_lines: [{line_id, qty_packed, tracking_number, carrier, weight}]
-
-    Stores packing data in order.metadata.shipping.packed_lines.
-    Updates line quantity.shipped on each line.
-
-    Returns:
-        {order_id, lines_packed, total_qty_packed}
-    """
-    order = _get_order(order_id)
-    OrderLine = dj_apps.get_model("transactions", "OrderLine")
-
-    meta = copy.deepcopy(getattr(order, "metadata", None) or {})
-    shipping = meta.setdefault("shipping", {})
-    existing_packed = shipping.get("packed_lines", [])
-    if not isinstance(existing_packed, list):
-        existing_packed = []
-
-    total_qty = 0
-    lines_packed = 0
-
-    for pl in packed_lines:
-        line_id = pl.get("line_id")
-        qty_packed = float(pl.get("qty_packed", 0))
-        if not line_id or qty_packed <= 0:
-            continue
-
-        try:
-            line = OrderLine.objects.select_for_update().get(pk=line_id, order=order)
-        except OrderLine.DoesNotExist:
-            logger.warning("Pack: line %s not found on order %s", line_id, order_id)
-            continue
-
-        # No quantity mutation here — shipped qty lives on the invoice
-        # line (invoice_line.quantity.active) after order→invoice conversion.
-        # Packing records what goes in which box; conversion is the ship event.
-
-        # Record in packed_lines
-        existing_packed.append({
-            "line_id": line_id,
-            "qty_packed": qty_packed,
-            "tracking_number": pl.get("tracking_number", ""),
-            "carrier": pl.get("carrier", ""),
-            "weight": pl.get("weight"),
-            "dt_packed": _now_ms(),
-        })
-
-        total_qty += qty_packed
-        lines_packed += 1
-
-    shipping["packed_lines"] = existing_packed
-    meta["shipping"] = shipping
-    order.metadata = meta
-    order.save(update_fields=["metadata", "dt_modified", "version"])
-
-    return {
-        "order_id": order_id,
-        "lines_packed": lines_packed,
-        "total_qty_packed": total_qty,
-    }
+    from .fulfillment_pack import boxes_of, quantities_in, shipments_of
+    waiting = boxes_of(order)
+    if waiting:
+        return quantities_in(waiting)
+    shipped = shipments_of(order)
+    return quantities_in(boxes_of(shipped[-1])) if shipped else {}
 
 
 @transaction.atomic
@@ -240,6 +169,7 @@ def ship_order(
     contact_id: Optional[int] = None,
     *,
     actor,
+    boxes: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Ship what was packed: invoice exactly those lines and quantities.
 
@@ -247,43 +177,29 @@ def ship_order(
     shipped, through the one conversion engine, carrying terms, price level and rep like
     any order→invoice. No line-less invoices.
 
-    What was shipped is what ``confirm_pack`` recorded and no shipment has invoiced yet
-    (order.metadata.shipping.packed_lines without an invoice_id). The one engine
-    (``convert_record``) builds the invoice from the order as ``actor``; the shipped
-    quantity replaces each line's remaining, and the invoice is saved once with its
-    lines and shipping record — so the invoice lines name their order lines and each
-    order line's remaining is recomputed from its children.
-
-    This used to convert every remaining line whatever was packed, never saved the lines
-    the engine returns for review (an invoice with no lines), and read result keys the
-    engine does not return.
+    What is shipped is what is in the order's boxes (fulfillment_pack: order.shipping.packages),
+    all of them or the ``boxes`` named. The one engine (``convert_record``) builds the invoice
+    from the order as ``actor``; the packed quantity replaces each line's remaining, and the
+    invoice is saved once with its lines and its boxes. The boxes then leave the order: a box is
+    on one document.
 
     Args:
         order_id: PK of the source Order
-        shipping_data: {carrier, tracking_number, ship_date, freight_cost}
+        shipping_data: {carrier, service, tracking_number, freight_cost}; the tracking number is
+            for each box that has none of its own, freight_cost is what the carrier charges us
         contact_id: optional contact override on the invoice
         actor: who is shipping (apps.core.services.door.Actor)
+        boxes: ids of the boxes to ship; all of them when not given
 
     Returns:
-        {invoice_id, invoice_ida, lines_shipped, lines_remaining, order_status}
+        {invoice_id, invoice_ida, boxes, lines_shipped, lines_remaining, order_status}
     """
-    from collections import defaultdict
-
     from apps.transactions.services.convert.convert import convert_record
 
-    order = _get_order(order_id)
-    order_meta = copy.deepcopy(getattr(order, "metadata", None) or {})
-    order_shipping = order_meta.setdefault("shipping", {})
-    packed = order_shipping.get("packed_lines") or []
-    to_ship = [pl for pl in packed if isinstance(pl, dict) and not pl.get("invoice_id")]
-    if not to_ship:
-        raise ValueError(f"Order #{order_id} has nothing packed that is not already "
-                         f"invoiced. Confirm the pack first; a shipment invoices what was packed.")
+    from .fulfillment_pack import boxes_of, boxes_to_ship, keep_boxes, quantities_in
 
-    shipped_qty: Dict[int, float] = defaultdict(float)
-    for pl in to_ship:
-        shipped_qty[int(pl["line_id"])] += float(pl.get("qty_packed", 0) or 0)
-
+    going = copy.deepcopy(boxes_to_ship(_get_order(order_id), boxes))
+    shipped_qty = quantities_in(going)
     shipped_lines: list = []
 
     def take(review_lines):
@@ -306,45 +222,32 @@ def ship_order(
                              f"nothing left to invoice. Correct the pack before shipping.")
         return lines
 
+    tracking = str(shipping_data.get("tracking_number") or "").strip()
+    for box in going:
+        box["tracking"] = box.get("tracking") or tracking
+    on_floor = [b for b in going if not b.get("parent_id")]          # a pallet's weight holds its boxes'
     # One save: the invoice, its shipped lines and its shipping record together — the
     # invoice's hooks run once, and the transfer check sees the lines (plan §14a.5).
     result = convert_record(actor, "order", order_id, "invoice", line_ids=list(shipped_qty),
-                            contact_id=contact_id, take=take, stamp={"metadata": {"shipping": {
-                                "carrier": shipping_data.get("carrier", ""),
-                                "tracking_number": shipping_data.get("tracking_number", ""),
-                                "ship_date": shipping_data.get("ship_date", ""),
-                                "freight_cost": float(shipping_data.get("freight_cost", 0) or 0),
-                                "dt_shipped": _now_ms(),
-                            }}})
-    invoice_id = result["invoice_id"]
+                            contact_id=contact_id, take=take, stamp={"shipping": TransactionShipping(
+                                status="shipped", carrier=str(shipping_data.get("carrier") or ""),
+                                service=str(shipping_data.get("service") or ""), packages=going,
+                                package_count=sum(1 for b in going if b.get("type") != "pallet"),
+                                weight={"gross": round(sum(float(b.get("weight") or 0) for b in on_floor), 3)},
+                                costs={"actual": float(shipping_data.get("freight_cost", 0) or 0)},
+                                dt_shipped=_now_ms()).model_dump()})
 
     order = _get_order(order_id)            # its lines' remaining moved with the invoice
-    order_meta = copy.deepcopy(getattr(order, "metadata", None) or {})
-    order_shipping = order_meta.setdefault("shipping", {})
-    for pl in order_shipping.get("packed_lines") or []:
-        if isinstance(pl, dict) and not pl.get("invoice_id"):
-            pl["invoice_id"] = invoice_id
-    shipments = order_shipping.get("shipments", [])
-    if not isinstance(shipments, list):
-        shipments = []
-    shipments.append({
-        "invoice_id": invoice_id,
-        "invoice_ida": result.get("invoice_ida", ""),
-        "carrier": shipping_data.get("carrier", ""),
-        "tracking_number": shipping_data.get("tracking_number", ""),
-        "ship_date": shipping_data.get("ship_date", ""),
-        "dt_shipped": _now_ms(),
-    })
-    order_shipping["shipments"] = shipments
-    order.metadata = order_meta
-    order.save(update_fields=["metadata", "dt_modified", "version"])
+    gone = {b["id"] for b in going}
+    keep_boxes(order, [b for b in boxes_of(order) if b["id"] not in gone])
 
     remaining_lines = sum(
         1 for line in _get_order_lines(order)
         if float(((getattr(line, "quantity", None) or {}).get("remaining", 0)) or 0) > 0)
     return {
-        "invoice_id": invoice_id,
+        "invoice_id": result["invoice_id"],
         "invoice_ida": result.get("invoice_ida", ""),
+        "boxes": sorted(gone, key=lambda i: (len(i), i)),
         "lines_shipped": len(shipped_lines),
         "lines_remaining": remaining_lines,
         "order_status": getattr(order, "status", ""),
@@ -381,22 +284,14 @@ def get_shipment_status(order_id: int) -> Dict[str, Any]:
         else:
             pending_lines += 1
 
-    # Gather shipment records from order metadata
-    meta = getattr(order, "metadata", None) or {}
-    shipping = meta.get("shipping", {})
-    shipments_raw = shipping.get("shipments", [])
-    if not isinstance(shipments_raw, list):
-        shipments_raw = []
-
-    shipments = []
-    for s in shipments_raw:
-        shipments.append({
-            "invoice_id": s.get("invoice_id"),
-            "invoice_ida": s.get("invoice_ida", ""),
-            "tracking": s.get("tracking_number", ""),
-            "carrier": s.get("carrier", ""),
-            "dt_shipped": s.get("dt_shipped"),
-        })
+    from .fulfillment_pack import boxes_of, shipments_of
+    shipments = [{
+        "invoice_id": invoice.pk,
+        "invoice_ida": invoice.ida or "",
+        "tracking": ", ".join(dict.fromkeys(b["tracking"] for b in boxes_of(invoice) if b.get("tracking"))),
+        "carrier": invoice.shipping.get("carrier", ""),
+        "dt_shipped": invoice.shipping.get("dt_shipped"),
+    } for invoice in shipments_of(order)]
 
     return {
         "order_id": order_id,

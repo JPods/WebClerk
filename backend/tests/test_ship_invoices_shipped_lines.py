@@ -30,10 +30,10 @@ def _ship(order):
 
 def test_the_invoice_carries_exactly_what_was_packed():
     from apps.transactions.models import Invoice, InvoiceLine, OrderLine
-    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack
+    from apps.transactions.services.fulfillment.fulfillment_pack import pack
 
     order, a, b = _order_with_two_lines()
-    confirm_pack(order.pk, [{'line_id': a.pk, 'qty_packed': 6}])
+    pack(order, {'items': [{'line_id': a.pk, 'quantity': 6}]})
 
     result = _ship(order)
 
@@ -49,31 +49,34 @@ def test_the_invoice_carries_exactly_what_was_packed():
     assert float(b.quantity['remaining']) == 4, "an unpacked line is untouched"
 
     order.refresh_from_db()
-    packed = order.metadata['shipping']['packed_lines']
-    assert all(pl.get('invoice_id') == invoice.pk for pl in packed)
-    assert invoice.metadata['shipping']['carrier'] == 'UPS'
+    assert order.shipping['packages'] == [], "a box is on one document"
+    [box] = invoice.shipping['packages']
+    assert box['items'][0]['quantity'] == 6 and box['tracking'] == '1Z'
+    assert invoice.shipping['carrier'] == 'UPS' and invoice.shipping['package_count'] == 1
 
 
 def test_shipping_twice_without_a_new_pack_is_refused():
-    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack
+    from apps.transactions.services.fulfillment.fulfillment_pack import pack
 
     order, a, _ = _order_with_two_lines()
-    confirm_pack(order.pk, [{'line_id': a.pk, 'qty_packed': 2}])
+    pack(order, {'items': [{'line_id': a.pk, 'quantity': 2}]})
     _ship(order)
 
     with pytest.raises(ValueError, match='nothing packed'):
         _ship(order)
 
 
-def test_packing_more_than_is_left_to_invoice_is_refused_before_anything_is_saved():
+def test_shipping_more_than_is_left_to_invoice_is_refused_before_anything_is_saved():
+    """The bench refuses it first; this is an order cut after its box was closed."""
     from apps.transactions.models import Invoice
-    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack
+    from apps.transactions.services.fulfillment.fulfillment_pack import pack
 
     order, _, b = _order_with_two_lines()
-    confirm_pack(order.pk, [{'line_id': b.pk, 'qty_packed': 9}])
+    pack(order, {'items': [{'line_id': b.pk, 'quantity': 4}]})
+    type(b).objects.filter(pk=b.pk).update(quantity={'active': 3, 'remaining': 3})
     before = Invoice.objects.count()
 
-    with pytest.raises(ValueError, match='only 4'):
+    with pytest.raises(ValueError, match='only 3'):
         _ship(order)
 
     assert Invoice.objects.count() == before, "the header rolls back with the refusal"
@@ -93,7 +96,7 @@ def test_a_shipment_through_the_door_makes_the_invoice_and_writes_what_it_declar
     client = APIClient()
     client.force_authenticate(user=Contact.objects.create(email='shipper@example.com', role='admin'))
 
-    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'packed_lines': [{'line_id': a.pk, 'qty_packed': 6}]},
+    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': a.pk, 'quantity': 6}]},
                          format='json')
     assert packed.status_code == 200, packed.content
     shipped = client.post(f'/wcapi/order/{order.pk}/ship/', {'shipping_data': {'carrier': 'UPS'}}, format='json')

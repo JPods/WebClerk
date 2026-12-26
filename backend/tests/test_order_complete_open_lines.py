@@ -32,8 +32,8 @@ def order():
                              quantity={'active': 2, 'is_complete': True}, price={'unit': 4.0, 'precision': 2})
     backorder = Action.objects.create(project_ida='backorders', status='open', action={'en': 'Backorder: 5'},
                                       metadata={'order_line_id': one.pk, 'qty_backordered': 5, 'qty_fulfilled': 0})
-    order.metadata = {**(order.metadata or {}), 'shipping': {'packed_lines': [{'line_id': two.pk, 'qty_packed': 3}]}}
-    order.save(update_fields=['metadata'])
+    order.shipping = {**(order.shipping or {}), 'packages': [{'id': '1', 'items': [{'line_id': two.pk, 'quantity': 3}]}]}
+    order.save(update_fields=['shipping'])
     po = Purchase.objects.create(parent_model='order', parent_id=order.pk, status='released', security_level=1)
     widget.refresh_from_db(); gadget.refresh_from_db()
     return order, one, two, widget, gadget, backorder, po

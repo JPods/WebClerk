@@ -1,0 +1,263 @@
+"""Packing at the bench (Bill, 2026-12-26, Q611: "Lets build these. It was very useful.").
+
+Found by running the old commands on demo data: a pack took more than was left, the pick list
+still offered goods in a box, a deleted invoice left its order unable to ship, and nothing took a
+pack back.
+"""
+import pytest
+from rest_framework.test import APIClient
+
+from apps.core.models import Contact
+from apps.core.services.door import Actor, Refused
+from apps.core.services.verbs import run_command
+
+pytestmark = pytest.mark.django_db
+
+
+def _item(ida, *, weight=None, carton=None):
+    from apps.products.models import Item
+    shipping = {}
+    if weight:
+        shipping['weight'] = {'value': weight, 'unit': 'lb'}
+    if carton:
+        shipping['pack'] = {'qty': carton, 'uom': 'EA'}
+    return Item.objects.create(name=ida, ida=ida, quantity={'on_hand': 500}, prefs={'shipping': shipping})
+
+
+def _order(*lines):
+    from apps.transactions.models import Order, OrderLine
+    order = Order.objects.create(security_level=1, status='released')
+    return order, [OrderLine.objects.create(
+        order=order, line_number=n * 10, line_type='product', item_fk=item, item={'item_id': item.pk, 'ida_item': item.ida},
+        quantity={'active': qty}, price={'unit': 5, 'precision': 2}) for n, (item, qty) in enumerate(lines, 1)]
+
+
+def _do(order, verb, **data):
+    return run_command(Actor.system(source='command'), verb, 'order', order.pk, data)
+
+
+def _refused(order, verb, **data):
+    with pytest.raises(Refused) as caught:
+        _do(order, verb, **data)
+    return caught.value.code
+
+
+def _boxes(document):
+    document.refresh_from_db()
+    return document.shipping['packages']
+
+
+def _client(role='admin'):
+    client = APIClient()
+    client.force_authenticate(user=Contact.objects.create(email=f'{role}-pack@example.com', role=role))
+    return client
+
+
+def test_a_box_takes_no_more_than_the_line_has_left_counting_other_boxes():
+    order, [line] = _order((_item('BOLT'), 10))
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
+    assert _refused(order, 'pack', items=[{'line_id': line.pk, 'quantity': 5}]) == 'more_than_left'
+    assert _refused(order, 'pack', items=[{'line_id': line.pk, 'quantity': 3}, {'line_id': line.pk, 'quantity': 3}]) == 'more_than_left'
+    assert len(_boxes(order)) == 1
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 4}])
+    assert [b['id'] for b in _boxes(order)] == ['1', '2']
+
+
+def test_a_line_of_another_order_a_negative_and_an_empty_box_are_refused():
+    order, [line] = _order((_item('BOLT'), 10))
+    _other, [theirs] = _order((_item('NUT'), 10))
+    assert _refused(order, 'pack', items=[{'line_id': theirs.pk, 'quantity': 1}]) == 'not_on_order'
+    assert _refused(order, 'pack', items=[{'line_id': line.pk, 'quantity': -1}]) == 'not_a_quantity'
+    assert _refused(order, 'pack', items=[{'line_id': line.pk, 'quantity': 0}]) == 'empty_box'
+    assert _refused(order, 'pack') == 'nothing_to_pack'
+    assert _boxes(order) == []
+
+
+def test_the_pick_list_leaves_out_what_is_in_a_box():
+    order, [a, b] = _order((_item('BOLT'), 10), (_item('NUT'), 4))
+    _do(order, 'pack', items=[{'line_id': a.pk, 'quantity': 7}, {'line_id': b.pk, 'quantity': 4}])
+    assert [(l['line_id'], l['qty']) for l in _do(order, 'pick')['lines']] == [(a.pk, 3)]
+
+
+def test_goods_or_the_whole_box_come_back_out():
+    order, [a, b] = _order((_item('BOLT', weight=2), 10), (_item('NUT', weight=1), 4))
+    _do(order, 'pack', items=[{'line_id': a.pk, 'quantity': 7}, {'line_id': b.pk, 'quantity': 4}], weight=19)
+    _do(order, 'unpack', box='1', line_id=a.pk, quantity=2)
+    [box] = _boxes(order)
+    assert [i['quantity'] for i in box['items']] == [5, 4]
+    assert box['weight'] == 14 and not box['weighed'], 'the typed weight was of the box as it was'
+    assert _refused(order, 'unpack', box='1', line_id=a.pk, quantity=6) == 'not_in_box'
+    _do(order, 'unpack', box='1')
+    assert _boxes(order) == [] and _refused(order, 'unpack', box='1') == 'no_such_box'
+
+
+def test_deleting_the_invoice_brings_its_boxes_back_and_they_ship_again():
+    from apps.core.services.delete import delete_record
+    from apps.transactions.models import Invoice
+    order, [line] = _order((_item('BOLT'), 10))
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
+    first = _do(order, 'ship', shipping_data={'carrier': 'ups', 'tracking_number': 'T1'})
+    assert _boxes(order) == []
+    assert _refused(order, 'unpack', box='1') == 'box_shipped'
+    result = delete_record(Actor.system(source='command'), 'invoice', first['invoice_id'])
+    assert result.deleted and 'Back on the order' in ' '.join(result.messages)
+    assert [b['id'] for b in _boxes(order)] == ['1']
+    again = _do(order, 'ship', shipping_data={'tracking_number': 'T2'})
+    [box] = Invoice.objects.get(pk=again['invoice_id']).shipping['packages']
+    assert (box['id'], box['tracking']) == ('1', 'T2')      # not the deleted shipment's number
+
+
+def test_one_box_ships_and_the_other_waits_and_numbers_are_not_used_twice():
+    order, [line] = _order((_item('BOLT'), 10))
+    for quantity in (6, 2):
+        _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': quantity}])
+    assert _do(order, 'ship', boxes=['2'])['boxes'] == ['2']
+    line.refresh_from_db()
+    assert [b['id'] for b in _boxes(order)] == ['1'] and line.quantity['remaining'] == 8
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 2}])
+    assert [b['id'] for b in _boxes(order)] == ['1', '3']
+    assert _refused(order, 'ship', boxes=['9']) == 'no_such_box'
+
+
+def test_full_cartons_are_made_over_every_line_of_the_item():
+    """100 of an item packed 12 to a carton: 8 cartons, and 4 left for a box by hand."""
+    item = _item('BOLT', weight=0.5, carton=12)
+    order, [a, _nut, b] = _order((item, 30), (_item('NUT'), 5), (item, 70))
+    answer = _do(order, 'pack', cartons={'item_id': item.pk, 'quantity': 100})
+    boxes = _boxes(order)
+    assert len(answer['boxes']) == 8 and answer['left_over'] == 4
+    assert {sum(i['quantity'] for i in box['items']) for box in boxes} == {12} and boxes[0]['weight'] == 6
+    assert [i['line_id'] for i in boxes[2]['items']] == [a.pk, b.pk], 'the third carton holds the last of one line'
+    assert _refused(order, 'pack', cartons={'item_id': item.pk, 'quantity': 12}) == 'more_than_left'
+    assert _refused(order, 'pack', cartons={'item_id': _nut.item_fk_id, 'quantity': 5}) == 'no_carton_quantity'
+
+
+def test_a_weight_that_does_not_fit_its_goods_is_refused_until_it_is_confirmed():
+    order, [line] = _order((_item('BOLT', weight=2), 20))
+    box = {'items': [{'line_id': line.pk, 'quantity': 5}]}                    # 10 lb of goods
+    assert _refused(order, 'pack', **box, weight=8) == 'weight_differs'       # one is missing
+    assert _refused(order, 'pack', **box, weight=16) == 'weight_differs'      # more than goods and a carton
+    _do(order, 'pack', **box, weight=11)
+    _do(order, 'pack', **box, weight=8, confirm_weight=True)
+    boxes = _boxes(order)
+    assert [(b['weight'], b['goods_weight'], b['weight_confirmed']) for b in boxes] == [(11, 10, False), (8, 10, True)]
+    assert 'confirmed' in order.comments['process'][-1]['mgs']
+
+
+def test_an_item_with_no_weight_is_packed_unchecked():
+    order, [a, b] = _order((_item('BOLT', weight=2), 5), (_item('NUT'), 5))
+    _do(order, 'pack', items=[{'line_id': a.pk, 'quantity': 1}, {'line_id': b.pk, 'quantity': 1}], weight=90)
+    assert _boxes(order)[0]['goods_weight'] == 0 and not _boxes(order)[0]['weight_confirmed']
+
+
+def test_boxes_go_on_a_pallet_and_ship_with_it():
+    from apps.transactions.models import Invoice
+    order, [line] = _order((_item('BOLT', weight=2), 20))
+    for _ in range(3):
+        _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 5}])
+    _do(order, 'pack', pallet=['1', '2'])
+    assert _refused(order, 'pack', pallet=['1']) == 'not_a_loose_box'
+    assert _refused(order, 'ship', boxes=['1']) == 'on_a_pallet'
+    shipped = Invoice.objects.get(pk=_do(order, 'ship', boxes=['4'])['invoice_id'])
+    assert [b['id'] for b in shipped.shipping['packages']] == ['1', '2', '4']
+    assert shipped.shipping['weight']['gross'] == 20 and shipped.shipping['package_count'] == 2
+    _do(order, 'pack', pallet=['3'])
+    _do(order, 'unpack', box='5')
+    assert [(b['id'], b['parent_id']) for b in _boxes(order)] == [('3', '')]
+
+
+def test_a_scan_finds_the_line_with_some_left_by_number_or_bar_code():
+    from apps.products.models import ItemXRef
+    item, other = _item('BOLT'), _item('NUT')
+    ItemXRef.objects.create(item=item, source='manufacturer', external_sku='MFR-77', refs={'codes': {'upc': '012345678905'}})
+    order, [a, b] = _order((item, 2), (item, 3))
+    assert [_do(order, 'packing', code=c)['found'] for c in ('BOLT', 'MFR-77', '012345678905')] == [a.pk] * 3
+    _do(order, 'pack', items=[{'line_id': a.pk, 'quantity': 2}])
+    assert _do(order, 'packing', code='BOLT')['found'] == b.pk
+    _do(order, 'pack', items=[{'line_id': b.pk, 'quantity': 3}])
+    assert _refused(order, 'packing', code='BOLT') == 'fully_packed'
+    assert _refused(order, 'packing', code=other.ida) == 'not_on_order'
+    assert _refused(order, 'packing', code='NOPE') == 'unknown_code'
+
+
+def test_an_order_form_left_open_does_not_put_old_boxes_back():
+    order, [line] = _order((_item('BOLT'), 10))
+    stale = {'shipping': {**order.shipping, 'packages': [], 'notes': 'Dock 4'}}
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
+    order.refresh_from_db()
+    response = _client().patch(f'/wcapi/order/{order.pk}/', {**stale, 'version': order.version}, format='json')
+    assert response.status_code == 200, response.content
+    assert len(_boxes(order)) == 1 and order.shipping['notes'] == 'Dock 4'
+
+
+def test_the_screen_reads_its_lines_and_boxes_through_the_door_and_a_customer_does_not_pack():
+    order, [line] = _order((_item('BOLT', weight=2, carton=12), 24))
+    client = _client()
+    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': line.pk, 'quantity': 4}]}, format='json')
+    assert packed.status_code == 200, packed.content
+    seen = client.post(f'/wcapi/order/{order.pk}/packing/', {}, format='json').json()['data']['result']
+    [row] = seen['lines']
+    assert (row['ordered'], row['packed'], row['left'], row['weight_each'], row['carton']) == (24, 4, 20, 2, 12)
+    assert seen['packages'][0]['items'][0]['quantity'] == 4
+    asked = _client('customer').post(f'/wcapi/order/{order.pk}/pack/', {'items': []}, format='json')
+    assert asked.status_code in (403, 404)
+
+
+# ── The shipped role data (found on the screen: the box was packed and the list stayed empty) ──
+# The stored sets are written, not built from the schema as the seed's are, so a new leaf is in
+# none of them until it is added.
+
+NEW = [f'shipping.packages.{leaf}' for leaf in (
+    'id', 'parent_id', 'dt_packed', 'goods_weight', 'weighed', 'weight_confirmed', 'items.line_id')]
+
+
+def _shipped(name, key):
+    import json
+    from pathlib import Path
+    rows = json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
+    return next(s for s in rows if s.get('purpose') == 'wc:model' and s.get('parent_model') == key)['config']['access']
+
+
+@pytest.mark.parametrize('role', ['admin', 'warehouse'])
+def test_a_packer_sees_the_box_and_sets_a_weight_on_the_shipped_role_data(role):
+    from apps.core.models import Setting
+    from apps.core.services import access
+    for key in ('order', 'order_line', 'item'):
+        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': _shipped('init-bundle.json', key)})
+    access.clear_cache()
+    item = _item('BOLT', carton=12)
+    type(item).objects.filter(pk=item.pk).update(security_level=1)
+    order, [line] = _order((item, 24))
+    type(line).objects.filter(pk=line.pk).update(security_level=1)
+    client = _client(role)
+    try:
+        saved = client.put(f'/wcapi/item/{item.pk}/', {'prefs': {'shipping': {'weight': {'value': 2, 'unit': 'lb'}}}}, format='json')
+        assert saved.status_code == 200, saved.content
+        packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': line.pk, 'quantity': 4}]}, format='json')
+        assert packed.status_code == 200, packed.content
+        seen = client.post(f'/wcapi/order/{order.pk}/packing/', {}, format='json').json()['data']['result']
+        [row], [box] = seen['lines'], seen['packages']
+        assert (row['packed'], row['left'], row['weight_each'], row['carton']) == (4, 20, 2, 12)
+        assert (box['id'], box['goods_weight'], box['items'][0]['line_id']) == ('1', 8, line.pk)
+    finally:
+        access.clear_cache()
+
+
+@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json'])
+def test_the_shipped_sets_hold_the_leaves_of_a_box_and_the_migration_adds_them_to_a_stored_one(name):
+    import importlib
+    from django.apps import apps
+    from apps.core.models import Setting
+    from apps.core.services import access
+    shipped = _shipped(name, 'order')
+    assert set(NEW) <= set(shipped['sets']['all'])
+    assert not set(NEW) & set(shipped['sets']['customer_view'])
+    setting = Setting.objects.get(purpose='wc:model', parent_model='order')
+    old = {**shipped, 'sets': {k: [leaf for leaf in v if leaf not in NEW] for k, v in shipped['sets'].items()}}
+    Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': old})
+    try:
+        importlib.import_module('apps.core.migrations.0111_packing_leaves').forward(apps, None)
+        assert Setting.objects.get(pk=setting.pk).config['access'] == shipped
+    finally:
+        access.clear_cache()

@@ -101,6 +101,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
                                                 # tick completes them, after two confirmations (order_commands.py)
     'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
+    'unpack': _command('unpack'),               # order~unpack: a box undone, or goods taken out of it
+    'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'packed': _command('packed'),               # order~packed: what this shipment holds, for its slip; writes nothing
     'issue': _command('issue'),                 # serial~issue: to a customer on an invoice (serial_commands.py)
@@ -437,7 +439,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

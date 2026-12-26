@@ -63,7 +63,8 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
     packed and waiting; after, the last shipment."""
     from apps.core.services.door import Actor
     from apps.core.services.verbs import run_command
-    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack, ship_order
+    from apps.transactions.services.fulfillment.fulfillment_pack import pack
+    from apps.transactions.services.fulfillment.fulfillment_ship import ship_order
     from apps.products.models import Item
     item = Item.objects.create(name='Widget')
     order, line = _document('Order', 10)
@@ -77,11 +78,12 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
         assert float(printed) == data['lines'].get(str(line.pk), 0)      # the browser's figure is the server's
         return printed
 
-    confirm_pack(order.pk, [{'line_id': line.pk, 'qty_packed': 4}, {'line_id': line.pk, 'qty_packed': 2}])
+    pack(order, {'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]})
     assert shown() == '6'
     ship_order(order.pk, {}, actor=Actor.system())
     assert shown() == '6'
-    confirm_pack(order.pk, [{'line_id': line.pk, 'qty_packed': 3}])
+    order.refresh_from_db()
+    pack(order, {'items': [{'line_id': line.pk, 'quantity': 3}]})
     assert shown() == '3'
     ship_order(order.pk, {}, actor=Actor.system())
     assert shown() == '3'
@@ -94,13 +96,13 @@ def test_the_browsers_packed_reply_is_the_one_the_server_gives():
     import json
     from pathlib import Path
     from tests.helpers.auth import make_authenticated_client
-    from apps.transactions.services.fulfillment.fulfillment_ship import confirm_pack
+    from apps.transactions.services.fulfillment.fulfillment_pack import pack
     from apps.products.models import Item
     item = Item.objects.create(name='Widget')
     order, line = _document('Order', 10)
     line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
     line.save()
-    confirm_pack(order.pk, [{'line_id': line.pk, 'qty_packed': 6}])
+    pack(order, {'items': [{'line_id': line.pk, 'quantity': 6}]})
     reply = make_authenticated_client().post(f'/wcapi/order/{order.pk}/packed/', {}, format='json')
     assert reply.status_code == 200, reply.content
     got = reply.json()

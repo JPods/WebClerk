@@ -101,7 +101,7 @@ def test_an_agent_ships(rep_creates_no_invoice):
     buyer = rep_creates_no_invoice
     _agent, client = login('agent')
     order, line = _document(Order, OrderLine, buyer)
-    result(run(client, 'order', order.pk, 'pack', {'packed_lines': [{'line_id': line.pk, 'qty_packed': 2}]}))
+    result(run(client, 'order', order.pk, 'pack', {'items': [{'line_id': line.pk, 'quantity': 2}]}))
 
     shipped = result(run(client, 'order', order.pk, 'ship', {'shipping_data': {'carrier': 'UPS'}}))
 

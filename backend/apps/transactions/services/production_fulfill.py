@@ -152,10 +152,8 @@ def open_lines(order) -> Dict:
     not shipped, and the value canceled (remaining x the line's discounted unit)."""
     from apps.core.models.action import Action
     from apps.transactions.models import Purchase
-    packed = {}
-    for p in (((order.metadata or {}).get('shipping') or {}).get('packed_lines') or []):
-        if isinstance(p, dict) and p.get('line_id') is not None:
-            packed[int(p['line_id'])] = packed.get(int(p['line_id']), 0) + float(p.get('qty_packed') or 0)
+    from apps.transactions.services.fulfillment.fulfillment_pack import boxes_of, quantities_in
+    packed = quantities_in(boxes_of(order))
     lines = []
     for line in order.lines.all().order_by('line_number', 'pk'):
         q = line.quantity if isinstance(line.quantity, dict) else {}
