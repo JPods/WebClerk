@@ -119,6 +119,90 @@ def test_an_application_pointing_at_a_deleted_invoice_is_an_orphan():
     assert orphans and 'invoice' in orphans[0]['message']
 
 
+def _applied_row(cash_id, amount, **target):
+    """A journal row as it stands once applied, for a cash or document already gone."""
+    return Pending.objects.create(
+        model_name='cash', record_id=str(cash_id), purpose='cash-application', dt_processed=1,
+        changes={'cash_id': cash_id, 'amount': amount, 'state': 'applied', **target})
+
+
+def _reported():
+    """{pending id: message} of every orphan the check reports."""
+    return {f['record_id']: f['message'] for f in check_orphan_applications()}
+
+
+def test_a_payment_deleted_the_normal_way_leaves_no_finding():
+    """Bill, Q718: the application and its reversal net to zero, so they are settled history."""
+    from apps.core.services.balance_checker import check_balances
+    buyer = _customer('Deleted Payment Buyer')
+    inv = _invoice(buyer, 55.00)
+    cash = _pay(inv, buyer, '55.00')
+    cash_id = cash.pk
+    cash.delete()
+    rows = Pending.objects.filter(purpose='cash-application', changes__cash_id=cash_id)
+    assert sorted(p.changes['amount'] for p in rows) == [-55.0, 55.0], 'the journal keeps both rows'
+    assert _reported() == {}
+    result = check_balances(scope=('cash', 'pending'))
+    assert result['balanced'], result['findings']
+
+    inv.refresh_from_db()
+    inv.delete()                                     # and with the invoice gone too
+    assert _reported() == {}
+
+
+def test_partial_reversals_that_add_up_to_the_application_are_settled():
+    gone = 10 ** 9
+    for amount in (100.0, -33.33, -33.33, -33.34):
+        _applied_row(gone, amount, invoice_id=gone)
+    assert _reported() == {}
+
+
+def test_an_application_never_reversed_to_a_deleted_cash_is_reported_with_what_to_do():
+    inv = _invoice(_customer('Unpaired Buyer'), 50.00)
+    row = _applied_row(10 ** 9, 50.0, invoice_id=inv.pk)
+    message = _reported()[row.pk]
+    assert 'cash 1000000000' in message
+    assert '50.00 is still applied' in message and 'unapply' in message
+
+
+def test_a_reversal_short_by_a_cent_is_reported():
+    gone = 10 ** 9
+    rows = [_applied_row(gone, 20.0, invoice_id=gone), _applied_row(gone, -19.99, invoice_id=gone)]
+    reported = _reported()
+    assert set(reported) == {p.pk for p in rows}
+    assert all('0.01 is still applied' in m for m in reported.values())
+
+
+def test_apply_reverse_and_apply_again_to_a_deleted_cash_is_reported():
+    buyer = _customer('Applied Again Buyer')
+    inv = _invoice(buyer, 30.00)
+    cash = _pay(inv, buyer, '30.00')
+    cash_id = cash.pk
+    cash.delete()
+    again = _applied_row(cash_id, 30.0, invoice_id=inv.pk)
+    reported = _reported()
+    assert len(reported) == 3 and again.pk in reported
+    assert all('30.00 is still applied' in m for m in reported.values())
+
+
+def test_amounts_that_cancel_across_two_documents_are_not_settled():
+    """One deleted cash, +40 on one invoice and -40 on another: each invoice is still wrong."""
+    buyer = _customer('Two Invoice Buyer')
+    first, second = _invoice(buyer, 40.00), _invoice(buyer, 40.00)
+    rows = [_applied_row(10 ** 9, 40.0, invoice_id=first.pk),
+            _applied_row(10 ** 9, -40.0, invoice_id=second.pk)]
+    reported = _reported()
+    assert set(reported) == {p.pk for p in rows}
+    assert '40.00 is still applied' in reported[rows[0].pk]
+    assert '-40.00 is still applied' in reported[rows[1].pk]
+
+
+def test_an_orphan_with_no_readable_amount_is_still_reported():
+    """No applier writes one, so a zero that comes from it proves nothing."""
+    row = _applied_row(10 ** 9, None, invoice_id=10 ** 9)
+    assert 'no readable amount' in _reported()[row.pk]
+
+
 def test_compute_totals_accepts_a_header_without_a_pk():
     """Unit callers pass SimpleNamespace headers (Fable)."""
     header = SimpleNamespace(totals={}, finance={"sales_tax_rate": 0}, customer_id=None,

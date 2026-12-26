@@ -405,31 +405,46 @@ def check_ledger_rows(org_id=None) -> list:
 
 
 def check_orphan_applications() -> list:
-    """An applied application whose cash or document no longer exists: money the journal
-    says moved, pointing nowhere (wc_demo: six Pendings, 699.90, after the 09-23 purge)."""
+    """Money still applied to a cash or document that no longer exists: the journal says it
+    moved, pointing nowhere.
+
+    Rows are taken together by what they name: the same cash and the same invoice or receipt.
+    Deleting a payment reverses its applications and the journal keeps both rows for good
+    (``cash_door._on_cash_delete``), so rows that net to zero are settled history and no
+    finding (Bill, Q718). Anything else is reported, every row of it, until somebody acts.
+    Net to zero means within TOLERANCE, as everywhere here: a cent is a finding. A row with no
+    amount, or 0, settles nothing: no applier writes one.
+    """
     Pending = dj_apps.get_model('core', 'Pending')
     Cash = dj_apps.get_model('transactions', 'Cash')
     Invoice = dj_apps.get_model('transactions', 'Invoice')
     Receipt = dj_apps.get_model('transactions', 'Receipt')
-    cash_ids = set(Cash.objects.values_list('pk', flat=True))
-    docs = {'invoice_id': set(Invoice.objects.values_list('pk', flat=True)),
-            'receipt_id': set(Receipt.objects.values_list('pk', flat=True))}
-    findings = []
+    exists = {'cash_id': set(Cash.objects.values_list('pk', flat=True)),
+              'invoice_id': set(Invoice.objects.values_list('pk', flat=True)),
+              'receipt_id': set(Receipt.objects.values_list('pk', flat=True))}
+    by_target = defaultdict(list)
     for p in (Pending.objects.filter(purpose__in=CASH_PURPOSES, changes__state='applied')
               .only('id', 'changes').order_by('pk')):
-        c = p.changes or {}
-        gone = []
-        if c.get('cash_id') is not None and int(c['cash_id']) not in cash_ids:
-            gone.append(f"cash {c['cash_id']}")
-        for key, ids in docs.items():
-            if c.get(key) is not None and int(c[key]) not in ids:
-                gone.append(f"{key.removesuffix('_id')} {c[key]}")
-        if gone:
+        target = tuple((key, int(p.changes[key])) for key in exists if p.changes.get(key) is not None)
+        if any(pk not in exists[key] for key, pk in target):
+            by_target[target].append((p.pk, _d(p.changes.get('amount'))))
+    findings = []
+    for target, rows in by_target.items():
+        net = sum((amount for _, amount in rows), Decimal(0))
+        readable = all(amount for _, amount in rows)
+        if readable and abs(net) <= TOLERANCE:
+            continue
+        gone = ', '.join(f"{key.removesuffix('_id')} {pk}" for key, pk in target if pk not in exists[key])
+        left = (f'{net:.2f} is still applied there' if readable
+                else 'a row there has no readable amount')
+        for pk, amount in rows:
             findings.append(_finding(
-                'pending.orphan', 'pending', p.pk,
-                f"pending {p.pk} applied {_d(c.get('amount'))} to {', '.join(gone)}, which no longer exist",
-                have=_d(c.get('amount')), expect=Decimal(0)))
-    return findings
+                'pending.orphan', 'pending', pk,
+                f"pending {pk} applied {amount} to {gone} (no longer in the database); {left}. Restore "
+                f"the missing record from a backup, unapply what is left, then delete the record in "
+                f"WebClerk, which keeps the books in step.",
+                have=amount, expect=Decimal(0)))
+    return sorted(findings, key=lambda f: f['record_id'])
 
 
 def check_cash(org_id=None) -> tuple[list, dict]:
