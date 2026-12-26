@@ -14,6 +14,7 @@ Features:
 
 import hashlib
 import json
+import logging
 import time
 
 from django.db import transaction
@@ -24,6 +25,12 @@ from rest_framework import status
 from apps.sync.models.connection import Connection
 from apps.sync.models.bundle import Bundle
 from apps.sync.services.bundle_crypto import decrypt_payload
+
+logger = logging.getLogger(__name__)
+
+#: What a sender is told when its encrypted payload cannot be read, whatever the reason.
+NOT_DECRYPTED = ("The encrypted payload could not be read. Send {\"encrypted\": \"<text>\"} made with this "
+                 "Connection's key, whole, inside the request.")
 
 
 def _content_key(payload, is_test: bool) -> str:
@@ -71,11 +78,16 @@ class BundleReceiveView(APIView):
         if encrypted_envelope and isinstance(encrypted_envelope, dict):
             try:
                 payload = decrypt_payload(encrypted_envelope, key)
-            except Exception as e:
-                return Response(
-                    {"ack": False, "error": f"decryption failed: {e}"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            except Exception:
+                # One sentence whatever went wrong: the reason is ours to read, in the log.
+                logger.warning("sync receive: connection %s sent a payload that could not be decrypted",
+                               matched.pk, exc_info=True)
+                return Response({"ack": False, "error": NOT_DECRYPTED}, status=status.HTTP_400_BAD_REQUEST)
+            # The guard at the gate read ciphertext; what it decrypts to is read here, the same way.
+            from common.middleware.secret_guard import refusal
+            blocked = refusal(request, payload)
+            if blocked is not None:
+                return blocked
         else:
             payload = data.get("payload", data)
 

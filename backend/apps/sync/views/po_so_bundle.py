@@ -26,7 +26,7 @@ from rest_framework.views import APIView
 from common.decorators import allow_write
 from apps.sync.models.bundle import Bundle
 from apps.sync.models.connection import Connection
-from apps.sync.services.bundle_crypto import encrypt_payload
+from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
 from apps.sync.services.connections import ConnectionNotOwned, outbound_key
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
 from apps.sync.services.bundle_to_order import ORDER_ROLES, approve_bundle_order
@@ -158,8 +158,16 @@ class POToSOSendView(APIView):
 
         # Encrypt and send
         payload = bundle.get_payload()
-        encrypted = encrypt_payload(payload, key)
         dt_now = int(time.time() * 1000)
+        try:
+            encrypted = encrypt_payload(payload, key)
+        except PayloadTooLarge as e:
+            bundle.status = "error"
+            bundle.response = {"error": str(e), "dt_attempted": dt_now}
+            bundle.save(update_fields=["status", "response", "dt_modified", "version"])
+            result["sent"] = False
+            result["detail"] = str(e)
+            return Response(result, status=status.HTTP_201_CREATED)
 
         body = {
             "idempotency_key": result["bundle_uuid"],

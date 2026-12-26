@@ -8,7 +8,7 @@ Features:
   - Idempotency: sends pending.uuid so receiver deduplicates
   - Encryption: payload encrypted with connection's shared key
   - Sequence: sends pending.sequence for ordered processing
-  - Large payloads: separated into encrypted files with path+key
+  - Size: a payload too large for one request is not sent, and the attempt says so
 """
 
 import time
@@ -17,7 +17,7 @@ import requests
 from apps.sync.models.connection import Connection
 from apps.sync.models.bundle import Bundle
 from apps.core.models.pending import Pending
-from apps.sync.services.bundle_crypto import encrypt_payload
+from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
 from apps.sync.services.connections import ConnectionNotOwned, outbound_key
 
 
@@ -59,7 +59,11 @@ def handle_bundle_out(pending: Pending) -> bool:
     is_test = config.get("test", False)
 
     # Encrypt the payload
-    encrypted_envelope = encrypt_payload(payload, key)
+    try:
+        encrypted_envelope = encrypt_payload(payload, key)
+    except PayloadTooLarge as e:
+        _log_attempt(pending, str(e))
+        return False
 
     body = {
         "idempotency_key": str(pending.uuid),
