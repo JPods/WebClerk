@@ -677,6 +677,11 @@ def without_company_figures(key: str, acc: dict) -> tuple:
 
 #: Said in place of leaves when a role's whole block on a model is taken away.
 WHOLE_BLOCK = '(the whole block)'
+#: Said in place of a leaf when a role's right to create records of a model is taken away.
+CREATE_RIGHT = '(the right to create)'
+#: What a rep does not make (Q669, Bill 2026-12-25: "rep no"): an invoice. The door asks the create
+#: right of a command that makes one (order~to_invoice and the like), so this is where it is held.
+REP_CREATES_NO = frozenset({'invoice'})
 
 
 #: The rows a rep works, by model: their own customers and what is sold to them, the actions
@@ -704,6 +709,7 @@ def as_ruled(key: str, acc: dict) -> tuple:
     four shipped bundles (tests/test_company_figures_stay_inside.py holds each to it) all come
     from here. Running it again changes nothing.
 
+    - a rep creates no invoice (Q669: REP_CREATES_NO);
     - the company's figures and process comments stay inside (without_company_figures), and an
       agent is inside for them, as staff is (Q670: _agent_as_staff);
     - an agent has no block on the ledger: with one it read every customer's receivables
@@ -720,6 +726,9 @@ def as_ruled(key: str, acc: dict) -> tuple:
     if key in REP_SCOPES and isinstance(rep, dict) and 'scope' not in rep:
         import copy
         roles['rep'] = {**rep, **copy.deepcopy({k: v for k, v in REP_SCOPES[key].items() if k not in rep})}
+    if key in REP_CREATES_NO and isinstance(roles.get('rep'), dict) and roles['rep'].get('create'):
+        roles['rep'] = {**roles['rep'], 'create': False}
+        removed['rep'] = sorted([*removed.get('rep', []), CREATE_RIGHT])
     if key == 'ledger':
         for role in ('agent', 'rep'):
             block = roles.get(role)

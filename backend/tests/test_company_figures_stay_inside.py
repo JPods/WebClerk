@@ -546,3 +546,46 @@ def test_each_migration_prints_the_agent_list_it_widened_and_the_one_it_left_alo
     assert now['roles']['agent']['view'] == ['@all_less_private'] and 'all_less_private' in now['sets']
     Setting.objects.filter(pk=setting.pk).update(config=setting.config)
     access.clear_cache()
+
+
+# ── Q669 (Bill, 2026-12-25: "rep no"): a rep creates no invoice ───────────────────────────────
+# w11's door asks the create right of every command that makes an invoice; the shipped invoice
+# definition gave a rep that right.
+
+def _rep(acc):
+    return (acc.get('roles') or {}).get('rep') or {}
+
+
+@pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
+def test_no_shipped_rep_may_create_an_invoice_and_a_rep_still_creates_quotes_and_orders(name):
+    models = dict(_models(BUNDLES[name]))
+    assert _rep(models['invoice'])['create'] is False
+    assert _rep(models['quote'])['create'] is True and _rep(models['order'])['create'] is True
+    assert models['invoice']['roles']['sales']['create'] is True                # an employee: as shipped
+
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_no_shipped_bundle_gives_a_rep_the_right_to_create_an_invoice(name):
+    assert not [key for key, acc in _models(BUNDLES[name]) if key == 'invoice' and _rep(acc).get('create')]
+
+
+@pytest.mark.django_db
+def test_the_rule_the_seed_and_the_migration_take_a_reps_right_to_create_an_invoice(capsys):
+    from django.apps import apps
+    from apps.core.models import Setting
+    block = {'view': ['id'], 'edit': ['id'], 'scope': {'rep_id': 1}, 'create': True, 'delete': False}
+    acc = {'roles': {'rep': dict(block), 'sales': dict(block, scope={})}}
+    ruled, removed = access.as_ruled('invoice', acc)
+    assert ruled['roles']['rep']['create'] is False and ruled['roles']['sales']['create'] is True
+    assert removed == {'rep': [access.CREATE_RIGHT]}
+    assert access.as_ruled('invoice', ruled) == (ruled, {})
+    assert access.as_ruled('order', acc)[0]['roles']['rep']['create'] is True             # an order: still theirs
+    assert not _rep(access.default_access('invoice')).get('create')                       # a new install
+    migration = importlib.import_module('apps.core.migrations.0109_rep_creates_no_invoice')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='invoice')
+    Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': acc})
+    migration.forward(apps, None)
+    assert Setting.objects.get(pk=setting.pk).config['access']['roles']['rep']['create'] is False
+    assert f'core.0109 invoice: rep loses 1: {access.CREATE_RIGHT}' in capsys.readouterr().out
+    Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+    access.clear_cache()

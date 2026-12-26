@@ -41047,7 +41047,7 @@
                 "rep_id__in": "$user.org_ids.rep",
                 "customer__rep_id__in": "$user.org_ids.rep"
               },
-              "create": true,
+              "create": false,
               "delete": false,
               "edit_scope": {
                 "rep_id__in": "$user.org_ids.rep",
