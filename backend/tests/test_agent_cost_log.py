@@ -527,3 +527,44 @@ def test_what_the_server_works_out_from_an_agents_figure_is_not_a_second_entry(p
         model_key='workorder')
     line = order.lines.get()
     assert _paths(order, 'workorder') == {f'line {line.line_number} cost.unit': (None, 12)}
+
+
+# ── Re-review 4: every model that holds a log takes its record back as stored, and its clear ──
+# A BOM's config was checked against the base schema, which has no cost_log: with a log on it,
+# any save carrying config answered 400 envelope_invalid, the user's plain clear included.
+
+ENTRY = {'dt': 1, 'path': 'x', 'old': 1, 'new': 2, 'by': 0, 'by_name': 'an agent', 'times': 1, 'why': 'set by an agent'}
+
+
+def _with_a_log(key, admin, item):
+    """A record of each model that holds a log, with one entry on it as the server writes it."""
+    from apps.products.models import BillOfMaterial, Serial, Warehouse
+    from apps.products.models.inventory_layer import InventoryLayer
+    if key == 'item':
+        record = item
+    elif key == 'bill_of_material':
+        record = BillOfMaterial.objects.create(parent_item=item, child_item=_other_item(), quantity=1)
+    elif key == 'serial':
+        record = Serial.objects.create(item_id=item.pk, serial_ida='SN-LOG-1')
+    elif key == 'workorder':
+        record = new_record(admin, 'workorder', {}).obj
+    else:
+        wh = Warehouse.objects.create(name='Log WH', code='LOGWH')
+        record = InventoryLayer.objects.create(item=item, warehouse=wh)
+    field, leaf = cost_log.LOG_AT[key]
+    record.refresh_from_db()
+    type(record).objects.filter(pk=record.pk).update(**{field: {**(getattr(record, field) or {}), leaf: [dict(ENTRY)]}})
+    record.refresh_from_db()
+    return record, field, leaf
+
+
+@pytest.mark.parametrize('how', ['echo', 'whole clear', 'dotted clear'])
+@pytest.mark.parametrize('key', sorted(cost_log.LOG_AT))
+def test_a_record_with_a_log_saves_back_as_stored_and_a_person_clears_it_either_way(key, how, people, item, model_defaults):
+    admin = _as(people['admin'])
+    record, field, leaf = _with_a_log(key, admin, item)
+    held = getattr(record, field)
+    payload = {'echo': {field: held}, 'whole clear': {field: {**held, leaf: []}}, 'dotted clear': {f'{field}.{leaf}': []}}[how]
+    save_record(admin, payload, model_key=key, record_id=record.pk, expected_version=record.version)
+    assert _log(record, key) == ([ENTRY] if how == 'echo' else [])
+    assert how == 'echo' or leaf not in getattr(record, field)

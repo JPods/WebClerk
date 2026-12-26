@@ -110,7 +110,12 @@ class InventoryLayerBehaviour(ModelBehaviour):
         held = type(layer).objects.filter(pk=layer.pk).values('quantity', 'cost').first()
         if held is None:
             return
-        changed = [name for name in ('quantity', 'cost') if (held[name] or {}) != (getattr(layer, name) or {})]
+        # The log of the costs an agent set (cost.log) is no figure: a person clears it by a save,
+        # and cost_log.hold lets it only lose entries.
+        figures = lambda cost: {k: v for k, v in (cost or {}).items() if k != 'log'}   # noqa: E731
+        changed = [name for name in ('quantity', 'cost')
+                   if (figures(held[name]) if name == 'cost' else held[name] or {})
+                   != (figures(getattr(layer, name)) if name == 'cost' else getattr(layer, name) or {})]
         if changed:
             raise Refused(409, 'layer_changes_with_stock',
                           f"A layer's {' and '.join(changed)} cannot be saved directly. Correct the "

@@ -127,12 +127,15 @@ _APP_SCHEMA_MAP = {
 #: registry key ("question_answer"), so a model whose key has an underscore never reached its own
 #: schema here and was checked against the base classes instead (found 2026-12-04). Listed here:
 #: the models whose own schema is now used. 28 others in _APP_SCHEMA_MAP are still checked
-#: against the base only (the transaction lines, gl_account, bill_of_material and more); turning
+#: against the base only (the transaction lines, gl_account and more); turning
 #: theirs on changes what their saves accept, so each is a decision, not a quiet fix.
 #: alice_observation joined 2026-12-25 (Q640): its config holds config.cleanup, a proposed correction, which
 #: the base refuses. Its own classes only add to the base (config.amount, config.cleanup, refs tags).
+#: bill_of_material joined 2026-12-25 (w10 re-review 4): its config holds config.cost_log, the log of
+#: the costs an agent set, which the base refuses, so a BOM with a log refused every save that
+#: carried config, the user's plain clear included. Its own classes only add to the base.
 _DOOR_KEYS = {'questionanswer': 'question_answer', 'timesheet': 'time_sheet', 'timeentry': 'time_entry',
-              'aliceobservation': 'alice_observation'}
+              'aliceobservation': 'alice_observation', 'billofmaterial': 'bill_of_material'}
 
 
 def _schema_key(model_key: str) -> str:
