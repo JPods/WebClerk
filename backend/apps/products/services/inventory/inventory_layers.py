@@ -287,6 +287,9 @@ def recalc_average_cost(item_id: int) -> Decimal:
     item = Item.objects.only('id', 'cost').get(id=item_id)
     cost = dict(item.cost) if isinstance(item.cost, dict) else {}
     cost['avg'] = float(avg)
+    # A queryset update passes no signal: an agent's act reads the item before its average moves.
+    from apps.core.services import cost_log
+    cost_log.about_to_write(Item, item_id)
     Item.objects.filter(pk=item_id).update(cost=cost)
 
     return avg

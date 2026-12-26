@@ -32,9 +32,6 @@ CHILDREN_MAP = {
 }
 #: The models a clone is made of (each registers <model>~clone).
 CLONEABLE = tuple(CHILDREN_MAP) + ('action',)
-#: The documents whose lines carry a selling price, priced again for the copy's customer. A
-#: purchase's and a work order's lines have none (cloning one with an item answered 500).
-PRICED = ('quote', 'order', 'invoice')
 #: Never copied: identity, time, the journal, the parent, and what the save computes.
 SKIP_FIELDS = {
     'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'version', 'dt_journaled', 'dt_approved',
@@ -225,8 +222,9 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         # those entries are the answer's ``repriced``, and its messages are sentences.
         said = list(getattr(result, 'messages', None) or [])
         repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
+        # Only a sell document's lines are priced again for the copy's customer (reprice.PRICED).
+        from apps.transactions.services.reprice import PRICED, reprice_line
         if lines and model_key in PRICED:
-            from apps.transactions.services.reprice import reprice_line
             for line in obj.lines.all().order_by('line_number', 'pk'):
                 outcome, entry = reprice_line(line, obj)
                 if outcome == 'repriced':
@@ -254,7 +252,7 @@ def clone_command(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     from apps.core.services.verbs import NEW_DOCUMENT_POSTS, Holds
-    from apps.transactions.services.reprice import repriced_shows
+    from apps.transactions.services.reprice import PRICED, repriced_shows
     for model_key in CLONEABLE:
         # A repriced entry is of the copy, which the caller just made: its lines as the document's
         # own leaves, so a role that reads the document's lines reads them here.

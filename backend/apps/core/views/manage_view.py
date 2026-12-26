@@ -550,18 +550,27 @@ class _acting_as:
     def __init__(self, params):
         self.user_id = params.get('_acting_user_id')
         self.token = None
+        self.cost_act = None
 
     def __enter__(self):
         if not self.user_id:
             return self
         from apps.core.models import Contact
+        from apps.core.services import cost_log
         from apps.core.services.door import _ACTING, Actor
         user = Contact.objects.filter(pk=self.user_id).first()
         if user is not None:
-            self.token = _ACTING.set(Actor(user=user, kind='user', source='manage'))
+            actor = Actor(user=user, kind='user', source='manage')
+            self.token = _ACTING.set(actor)
+            # An agent login's action is one act: the costs it sets on stock, work orders, BOMs
+            # and serials are logged whichever handler wrote them (cost_log.settle, below).
+            self.cost_act = cost_log.act(actor)
+            self.cost_act.__enter__()
         return self
 
     def __exit__(self, *exc):
+        if self.cost_act is not None:
+            self.cost_act.__exit__(*exc)
         if self.token is not None:
             from apps.core.services.door import _ACTING
             _ACTING.reset(self.token)
@@ -627,6 +636,7 @@ DOOR_TARGETS = {
     # Every action moved must be one they may edit; the project only one they can see.
 }
 DOOR_CREATES = {
+    "spawn_workorder": 'workorder',     # it makes one: a role that may not, by hand, does not here
 }
 
 
@@ -1270,12 +1280,15 @@ class ManageWcapiView(APIView):
             # (a directly called service's save, its audit row) names them (2026-11-30: rows with no
             # user where a person acted were a hole).
             with _acting_as(params):
+                from apps.core.services import cost_log
                 if action_name in DOOR_TARGETS or action_name in DOOR_CREATES:
                     with transaction.atomic():
                         _door_gate(action_name, params)
                         result = handler(params)
+                        cost_log.settle()       # an agent's costs are logged, or the action fails with them
                 else:
                     result = handler(params)
+                    cost_log.settle()
         except Refused as refused:
             # A door's refusal is the answer, with its own status and code — not a 500.
             return api_response(success=False, status_code=refused.status,

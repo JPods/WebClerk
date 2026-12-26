@@ -214,20 +214,57 @@ def _settle_new_line_item(line_obj, model_key: str) -> None:
     line_obj.item_fk_id = item.pk
 
 
-def _fill_unsent_cost(line_obj, line_data: dict) -> None:
-    """A new line that reaches here with no cost.unit gets the item's own (resolve_cost), whoever
-    saves it: the server is the source of the figure and the screen's is a preview. That is a
+def filled_cost(line_obj, actor=None):
+    """The unit cost a new line gets when its caller sent none, or None for a line with no item.
+    The one function: the save fills with it (_fill_unsent_cost) and the cost log measures a new
+    line against it (cost_log._filled).
+
+    A receipt line that names its purchase line (refs.source.purchase_line_id, as
+    purchase~to_receipt writes it) costs what that purchase line does: the price agreed with the
+    vendor, which becomes the stock layer. It was filled at the item's cost (final review 6: a
+    purchase line at 30 was received at the item's 45). The purchase line must be of the same
+    item and one the caller could read by the read door. Every other line: the item's own
+    (resolve_cost)."""
+    from apps.products.services.price_resolver import resolve_cost
+    if not line_obj.item_fk_id:
+        return None
+    named = named_purchase_cost(line_obj, actor)
+    return named if named is not None else float(resolve_cost(line_obj.item_fk_id).unit)
+
+
+def named_purchase_cost(line_obj, actor=None):
+    """The unit cost of the purchase line a receipt line names, or None when it names none (or
+    one of another item, or one whose purchase the caller could not read by the read door)."""
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.transactions.services.line_parent import parent_line_id_from_refs
+    if line_obj._meta.model_name != 'receiptline' or not line_obj.item_fk_id:
+        return None
+    source_id = parent_line_id_from_refs(line_obj)
+    source = (get_model('purchaseline').objects.filter(pk=source_id, item_fk_id=line_obj.item_fk_id).first()
+              if source_id else None)
+    if source is None:
+        return None
+    if actor is not None and actor.is_guarded and \
+            not visible_queryset('purchase', actor=actor)[1].filter(pk=source.purchase_id).exists():
+        return None
+    unit = source.cost.get('unit') if isinstance(source.cost, dict) else None
+    return None if unit in (None, '') else float(unit)
+
+
+def _fill_unsent_cost(line_obj, line_data: dict, actor=None) -> None:
+    """A new line that reaches here with no cost.unit gets the server's figure (filled_cost: the
+    purchase line's for a receipt line that names one, else the item's own), whoever saves it:
+    the server is the source of the figure and the screen's is a preview. That is a
     line whose caller sent none, and a line whose caller's cost was taken off before here (a role
     not shown cost, drop_unseen_cost; a role that may not edit the leaf). A cost a permitted
     caller typed stands, 0 included. Without this a sell line cost nothing and read 100% margin,
     and a purchase line was saved at 0 (it was filled only for a login not shown cost, Q628)."""
-    from apps.products.services.price_resolver import resolve_cost
     if not line_obj.item_fk_id:
         return
     sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
     if sent.get('unit') in (None, ''):
         held = line_obj.cost if isinstance(line_obj.cost, dict) else {}
-        line_obj.cost = {**held, 'unit': float(resolve_cost(line_obj.item_fk_id).unit)}
+        line_obj.cost = {**held, 'unit': filled_cost(line_obj, actor)}
 
 
 def drop_unseen_cost(actor, model_key: str, data: dict) -> str:
@@ -397,7 +434,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 line_obj.line_number = next_number
                 next_number += 10
             _settle_new_line_item(line_obj, model_key)
-            _fill_unsent_cost(line_obj, line_data)
+            _fill_unsent_cost(line_obj, line_data, actor)
             if norm_model == 'receipt':
                 require_warehouse(line_obj)
             _serial_note(line_obj, line_key, None, notes)

@@ -153,3 +153,28 @@ def test_a_unit_moved_to_a_stranger_leaves_the_person_who_had_it(portal, django_
     assert had_it.get('/wcapi/serial/').json()['data']['results'] == []
     assert run(had_it, 'serial', serial.pk, 'claim').status_code in (403, 404)
     assert not Action.objects.filter(action_type='claim', refs__links__serial__contains=[{'id': serial.pk}]).exists()
+
+
+def test_a_strangers_second_address_waits_for_staff_like_their_first(portal):
+    """Final review 5: a contact's secondary address (an Email record that is not the login) was
+    not looked up, so a new contact was made with it and refused 409 email_in_use, naming the
+    contact that has it by number. Now it is one more known address: the same answer, and staff
+    finish the placement."""
+    from apps.communications.models import Email
+    customer, client = portal
+    vendor = _strangers()['a vendor']
+    Email.objects.create(contact=vendor, email='sam.home@elsewhere.example')
+    serial = _unit(customer, 12)
+
+    response = _place(client, serial, 'Sam.Home@elsewhere.example')
+
+    answer = result(response)
+    assert answer.pop('serial_id') == serial.pk and set(answer.pop('warranty')) == {'dt_start', 'dt_end'}
+    assert answer == {'warranty_started': True}                          # as for any address
+    said = response.content.decode()
+    assert f'#{vendor.pk}' not in said and f'"contact_id": {vendor.pk}' not in said and 'email_in_use' not in said
+    serial.refresh_from_db()
+    assert not serial.refs['links'].get('contact')
+    asked = Action.objects.filter(refs__links__serial__contains=[{'id': serial.pk}])
+    assert asked.count() == 1 and f'contact {vendor.pk}' in asked.get().description['en']
+    assert not Contact.objects.filter(email__iexact='sam.home@elsewhere.example').exclude(pk=vendor.pk).exists()

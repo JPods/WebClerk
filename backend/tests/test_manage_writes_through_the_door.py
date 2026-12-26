@@ -53,6 +53,21 @@ def test_a_role_that_cannot_edit_orders_does_not_change_one(action):
     assert response.status_code == 403 and 'edit_not_permitted' in str(response.content), response.content
 
 
+def test_a_role_that_may_not_create_a_work_order_does_not_spawn_one():
+    """Final review d: spawn_workorder made a work order without asking the create right."""
+    from apps.transactions.models import WorkOrder
+    _grant('order', 'production', {'view': ['@all'], 'edit': ['@all'], 'scope': {}})
+    _grant('workorder', 'production', {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': False})
+    order = _order()
+    refused = _manage(_client('production'), 'spawn_workorder', order_id=order.pk)
+    assert refused.status_code == 403 and 'create_not_permitted' in str(refused.content), refused.content
+    assert not WorkOrder.objects.filter(parent_model='order', parent_id=order.pk).exists()
+    _grant('workorder', 'production', {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True})
+    made = _manage(_client('production'), 'spawn_workorder', order_id=order.pk)
+    assert made.status_code == 200, made.content
+    assert WorkOrder.objects.filter(parent_model='order', parent_id=order.pk).count() == 1
+
+
 def test_an_order_outside_the_roles_scope_is_not_found():
     _grant('order', 'production', {'view': ['id', 'status'], 'edit': ['status'], 'scope': {'id': -1}})
     order = _order()

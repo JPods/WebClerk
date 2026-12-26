@@ -21,7 +21,7 @@ from typing import Any, List, Optional
 
 from django.db import transaction
 
-from apps.core.services import verbs
+from apps.core.services import cost_log, verbs
 from apps.core.services.behaviours import HookContext
 from apps.core.services.door import Actor, Refused, resolve_model
 
@@ -42,6 +42,7 @@ class DeleteResult:
         return out
 
 
+@cost_log.in_act
 @transaction.atomic
 def delete_record(actor: Actor, model_key: str, record_id, *,
                   visible_only: bool = True) -> DeleteResult:

@@ -125,12 +125,13 @@ def _remember_contact(sender, instance, **kwargs):
 
 
 def _guard_login(sender, instance, **kwargs):
-    """An email another contact already has is refused, naming that contact.
+    """An email another contact already has is refused, naming that contact to whoever may read it.
 
     Bill, 2026-10-16: staff who enter an address already in the database see that contact
     open beside their entry and decide — abandon theirs, or update the existing record.
-    The refusal carries the contact's id for that (error.details.contact_id). Unowned Email
-    records are not owners; admins assign those from the unassigned-email list.
+    The refusal carries the contact's id for that (error.details.contact_id), for a caller who
+    could read the contact (refuse_address_in_use). Unowned Email records are not owners; admins
+    assign those from the unassigned-email list.
     """
     from django.db.models import Q
     from apps.core.models import Contact
@@ -142,21 +143,38 @@ def _guard_login(sender, instance, **kwargs):
     refuse_address_in_use(instance.email, instance.contact_id)
 
 
-def refuse_address_in_use(address, contact_id) -> None:
-    """409 email_in_use, naming the contact that has this address, when one other than
-    ``contact_id`` does. The one answer, for the email card and for the contact's own email."""
+def refuse_address_in_use(address, contact_id, actor=None) -> None:
+    """409 email_in_use when a contact other than ``contact_id`` has this address. The one answer,
+    for the email card and for the contact's own email.
+
+    The contact that has it is named (in the message and in details.contact_id, which the email
+    card opens) only to a caller who could read that contact by the read door, or when no guarded
+    caller is acting (our own commands and tasks). Anyone else is told only that the address
+    cannot be used here (final review 5: a portal customer changing their own address, or placing
+    a unit by serial~assign, was given the other contact's number). The caller is the one whose
+    verb is running (door.acting_actor: a contact a command saves as the system is still the
+    caller's doing), else ``actor``, the save's own."""
     from apps.core.models import Contact
-    from apps.core.services.door import Refused
+    from apps.core.services.door import Refused, acting_actor
     address = (address or '').strip()
     if not address:
         return
     other = (Contact.objects.filter(Q(email__iexact=address) | Q(emails__email__iexact=address))
              .exclude(pk=contact_id).values_list('id', flat=True).first())
-    if other:
-        raise Refused(409, 'email_in_use',
-                      f'{address} already belongs to contact #{other}. It is open in '
-                      f'another window: abandon this entry, or update that contact.',
-                      {'field': 'email', 'email': address, 'contact_id': other})
+    if not other:
+        return
+    caller = acting_actor() or actor
+    if caller is not None and caller.is_guarded:
+        from apps.core.services.record_serialize import visible_queryset
+        if not visible_queryset('contact', actor=caller)[1].filter(pk=other).exists():
+            raise Refused(409, 'email_in_use',
+                          f'{address} cannot be used here: it is already in use. Use another '
+                          f'address, or ask us to look into it.',
+                          {'field': 'email', 'email': address})
+    raise Refused(409, 'email_in_use',
+                  f'{address} already belongs to contact #{other}. It is open in '
+                  f'another window: abandon this entry, or update that contact.',
+                  {'field': 'email', 'email': address, 'contact_id': other})
 
 
 def _is_login(contact_id, email_pk) -> bool:

@@ -35,6 +35,14 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   unprocessed after ``stuck_minutes`` is money or stock that the record says moved and the
   books say did not.
 
+- **Lines at no cost, for the users to fix.** An open purchase, order, quote or work order
+  line whose unit cost is 0 while its item has a cost (``check_line_costs``). Lines saved before
+  the server filled a cost nobody sent were stored at 0, and still flow on: the purchase line is
+  received at 0, the order line builds at 0, and the layer and the average follow (final review
+  7). Nothing rewrites them, because a cost of 0 somebody typed looks the same. Listed here, by
+  the scrub that already runs, so a person sets the cost or leaves a true 0. It is data to
+  fix and not an imbalance: such a finding does not make ``balanced`` false (ADVISORY).
+
 Nothing here writes. A finding is data; a person (or a reset on demo data) repairs.
 """
 from collections import defaultdict
@@ -493,12 +501,55 @@ def check_gl_inventory() -> tuple[list, dict]:
                       'received_not_billed': float(accrual)}
 
 
+#: Documents whose open lines carry a cost onward: into a receipt, a work order, an invoice.
+COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
+#: Checks that list data for the users to fix and are no imbalance of the books.
+ADVISORY = frozenset({'line_cost_zero'})
+
+
+def check_line_costs(item_id=None) -> tuple[list, dict]:
+    """Open lines stored at unit cost 0 on items whose own cost is not 0. Open: the line is not
+    complete and its document is neither complete nor canceled."""
+    from apps.core.constants.model_registry import get_model
+    from apps.core.services.save_line_processing import LINE_MODEL_MAP
+    from apps.products.services.price_resolver import resolve_cost
+    from apps.transactions.models.base_line_model import line_item_id
+    from apps.transactions.services.close_transaction import CLOSED_STATUSES
+    findings, costs, lines_read = [], {}, 0
+    for doc_key in COST_LINE_DOCUMENTS:
+        name, fk = LINE_MODEL_MAP[doc_key]
+        lines = get_model(name.lower()).objects.exclude(**{f'{fk}__status__in': CLOSED_STATUSES}).select_related(fk)
+        if item_id:
+            lines = lines.filter(item_fk_id=item_id)
+        for line in lines.order_by(f'{fk}_id', 'line_number', 'pk').iterator():
+            lines_read += 1
+            quantity = line.quantity if isinstance(line.quantity, dict) else {}
+            unit = (line.cost if isinstance(line.cost, dict) else {}).get('unit')
+            of = line.item_fk_id or line_item_id(line)
+            if not of or quantity.get('is_complete') or _d(unit) != 0:
+                continue
+            if of not in costs:
+                costs[of] = _d(resolve_cost(of).unit)
+            if costs[of] == 0:
+                continue
+            document = getattr(line, fk)
+            named = (line.item if isinstance(line.item, dict) else {}).get('ida_item') or f'item {of}'
+            findings.append(_finding(
+                'line_cost_zero', f'{doc_key}_line', line.pk,
+                f'{doc_key} {document.ida or document.pk} line {line.line_number or line.pk}: unit cost is 0, '
+                f'and {named} costs {costs[of]:g}. A line at 0 values what it receives or builds at nothing. '
+                f'Set the cost on the line, or leave it if 0 is what it cost.',
+                ida=document.ida, field='cost.unit', have=0, expect=costs[of]))
+    return findings, {'lines': lines_read, 'items_costed': len(costs)}
+
+
 def check_balances(scope=('inventory', 'cash', 'pending', 'gl'), item_id=None, org_id=None,
                    stuck_minutes=STUCK_MINUTES) -> dict:
     """The one entry point. Returns ``{balanced, findings, counts, checked, dt_checked}``.
 
-    ``balanced`` is True only when no check found anything. ``counts`` groups findings by
-    check, so a reader sees at a glance which axis drifted.
+    ``balanced`` is True only when no check of the books found anything (an ADVISORY finding is
+    data for the users to fix, listed and counted, and no imbalance). ``counts`` groups findings
+    by check, so a reader sees at a glance which axis drifted.
     """
     from django.conf import settings
     findings, checked = [], {}
@@ -506,6 +557,9 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl'), item_id=None, o
         f, c = check_inventory(item_id)
         findings += f
         checked['inventory'] = c
+        f, c = check_line_costs(item_id)
+        findings += f
+        checked['line_costs'] = c
     if 'pending' in scope:
         f, c = check_pendings(stuck_minutes, item_id)
         findings += f
@@ -523,7 +577,7 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl'), item_id=None, o
     for f in findings:
         counts[f['check']] += 1
     return {
-        'balanced': not findings,
+        'balanced': not [f for f in findings if f['check'] not in ADVISORY],
         'database': str(settings.DATABASES['default'].get('NAME') or ''),
         'dt_checked': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'scope': list(scope),
