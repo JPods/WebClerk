@@ -520,6 +520,8 @@ DERIVED_SET = '_less_'
 #: built and what it is built from. A Pending explains their stock moves and carries the same unit
 #: cost. Each cost an agent sets there is raised to the admins (services/cost_alert.py). Quotes,
 #: orders and invoices are not here: a cost typed on a sell line is still dropped (Q628).
+#: The journal is not here either and needs no entry: gl_journal has no leaf named as a cost, so an
+#: agent reads its amounts, cost of goods among them, by ruling (Q658, Bill 2026-12-25).
 AGENT_COST_MODELS = frozenset({'item', 'inventory_layer', 'workorder', 'workorder_line',
                                'bill_of_material', 'serial', 'pending'})
 #: Untyped leaves shown whole that carry a cost inside, where no leaf name can say so: a stock

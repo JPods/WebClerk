@@ -154,7 +154,45 @@ def test_the_shipped_agent_views_and_edits_cost_in_operations_only(name):
     assert 'changes' in _reached(models['pending'], 'agent')
     for key in SELL:
         assert not [leaf for leaf in _reached(models[key], 'agent') if access.figure_kind(leaf) == 'cost'], key
-    assert 'debit' in _reached(models['gl_journal'], 'agent')        # Q658 is open: gl_journal is as it was
+    assert {'debit', 'credit'} <= set(_reached(models['gl_journal'], 'agent'))     # Q658, below
+
+
+# ── Q658 (Bill, 2026-12-25): an agent reads cost of goods in the journal ("I think users will
+# want this"). Held here so the rule, the bundles, a new install and the migration keep it. ──
+
+GL_FIGURES = {'account', 'debit', 'credit', 'source_model', 'source_id'}
+
+
+@pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
+def test_the_shipped_agent_views_the_journals_amounts_and_edits_none(name):
+    journal = dict(_models(BUNDLES[name]))['gl_journal']
+    assert GL_FIGURES <= set(_reached(journal, 'agent'))
+    assert _reached(journal, 'agent', 'edit') == []                      # reads it; posts nothing
+    assert access.as_ruled('gl_journal', journal) == (journal, {})       # what migration 0105 does to it: nothing
+
+
+@pytest.mark.django_db
+def test_an_agent_reads_cost_of_goods_on_a_journal_row(chart_of_accounts):
+    """Through the read door, on a new install's defaults: the amount and the account come back."""
+    from rest_framework.test import APIClient
+    from apps.accounts.models import GlAccount, GlJournal
+    from apps.core.models import Contact
+    cogs = (GlAccount.objects.filter(name__icontains='cost of goods').first() or GlAccount.objects.first()).ida
+    assert access.figures_held_from('agent', 'gl_journal') == {'cost', 'margin'}       # no leaf of it is named so
+    default = access.default_access('gl_journal')
+    assert GL_FIGURES <= set(_reached(default, 'agent')) and _reached(default, 'agent', 'edit') == []
+    row = GlJournal.objects.create(ida='SJ-cogs', account=cogs, debit=45.0, type='sales',
+                                   source='automation', source_model='invoice', source_id=7, security_level=1)
+    client = APIClient()
+    client.force_authenticate(user=Contact.objects.create(email='agent@journal.fake', role='agent'))
+    reply = client.get(f'/wcapi/gl_journal/{row.pk}/')
+    assert reply.status_code == 200, reply.content
+    body = reply.json()
+    served = body.get('data', body)
+    served = served.get('record', served) if isinstance(served, dict) else served
+    assert served['debit'] == 45.0 and served['account'] == cogs
+    listed = client.get('/wcapi/gl_journal/', {'debit__gte': 40})                       # and may choose rows by it
+    assert listed.status_code == 200 and str(row.pk) in str(listed.json())
 
 
 def test_a_pendings_changes_carry_cost_so_a_rep_does_not_view_them_and_an_agent_does():
