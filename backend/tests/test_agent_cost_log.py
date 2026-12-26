@@ -214,7 +214,6 @@ def test_a_cost_an_agent_types_on_a_sell_line_is_still_dropped_and_nothing_is_lo
     assert any('Not saved: the cost' in str(m) for m in result.messages)
     quote.refresh_from_db()
     assert 'log' not in (quote.cost or {}) and not _standing().exists()
-    assert access.figures_held_from('agent', 'quote') == {'cost', 'margin'}
 
 
 def test_an_agent_acting_as_an_employee_role_is_still_an_agent_setting_a_cost(people, item, grant_sales_items):

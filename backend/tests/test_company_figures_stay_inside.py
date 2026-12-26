@@ -39,13 +39,11 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
     reached = []
     for key, acc in _models(BUNDLES[name]):
         for role in acc.get('roles') or {}:
-            if role in INSIDE:
+            if role in INSIDE or role == 'agent':      # Q670: an agent is inside for these, as staff is
                 continue
-            may_not = {'cost', 'margin'} if role in ('rep', 'agent') else {'cost', 'margin', 'commission', 'process'}
+            may_not = {'cost', 'margin'} if role == 'rep' else {'cost', 'margin', 'commission', 'process'}
             if key in access.VENDOR_PRICE_MODELS:
                 may_not = may_not - {'cost'}           # the vendor's own price to us
-            if role == 'agent' and key in OPERATIONS:
-                may_not = may_not - {'cost'}           # Q656: an agent sets cost in operations
             for kind in ('view', 'edit'):
                 reached += [f'{key}/{role}/{kind}: {leaf}' for leaf in _reached(acc, role, kind)
                             if access.figure_kind(leaf, key) in may_not]
@@ -75,7 +73,7 @@ def test_no_shipped_role_outside_the_company_reads_the_staffs_process_comments_o
     reached = [f'{key}/{role}: {leaf}' for key, acc in _models(BUNDLES[name]) for role in acc.get('roles') or {}
                for kind in ('view', 'edit') for leaf in _reached(acc, role, kind)
                if (outside(role) and ('comments.process' in leaf or leaf.split('.')[-1] == 'comments'))
-               or (role not in INSIDE and 'profit' in leaf)]
+               or (role not in INSIDE and role != 'agent' and 'profit' in leaf)]   # Q670: an agent views margin as staff
     assert not reached, reached[:20]
 
 
@@ -101,7 +99,8 @@ def test_employees_are_left_as_shipped_and_a_rep_keeps_commission():
     narrowed, removed = access.without_company_figures('order', acc)
     assert narrowed['sets']['all'] == acc['sets']['all']                              # admin's and sales' own
     assert narrowed['roles']['admin'] == acc['roles']['admin'] and narrowed['roles']['sales'] == acc['roles']['sales']
-    assert _reached(narrowed, 'rep') == _reached(narrowed, 'agent') == ['ida', 'commission.total']
+    assert _reached(narrowed, 'rep') == ['ida', 'commission.total']
+    assert narrowed['roles']['agent'] == acc['roles']['agent']                        # Q670: as staff (was the rep's list)
     assert _reached(narrowed, 'rep', 'edit') == ['ida', 'commission.total']
     for role in ('customer', 'buyer', 'guest'):
         assert _reached(narrowed, role) == ['ida']
@@ -125,36 +124,82 @@ def test_a_new_installations_defaults_hold_the_same_rule():
             assert not [leaf for leaf in _reached(acc, role) if access.figure_kind(leaf) in may_not], (key, role)
     assert 'agent' not in access.default_access('ledger')['roles']
     assert 'lines.cost.unit' in _reached(access.default_access('purchase'), 'agent')    # buys for us
-    assert 'lines.cost.unit' not in _reached(access.default_access('order'), 'agent')
+    order = access.default_access('order')
+    assert _reached(order, 'agent') == _reached(order, 'admin')                         # Q670 (cost was held, Q628)
+    assert {'lines.cost.unit', 'totals.margin', 'lines.price.unit'} <= set(_reached(order, 'agent'))
 
 
-# ── Q656: an agent views and sets cost in operations, and nowhere else ────────────────────────
-# These replace the agent cases written to the stricter reading (no cost anywhere, db73d78e,
-# 0dfdb567), which the owner reversed on 2026-12-25.
+# ── Q670: an agent views cost, margin and price as staff does, on documents too ───────────────
+# Bill, 2026-12-25: "Q656 Alice needs price and cost, she is like staff." It widens Q656 (cost in
+# operations only, margin held) and overrides Q628 for the agent alone. These two tests replace
+# test_the_rule_gives_an_agent_cost_in_operations_and_keeps_margin_from_it and
+# test_the_shipped_agent_views_and_edits_cost_in_operations_only, which held that reading.
 
-def test_the_rule_gives_an_agent_cost_in_operations_and_keeps_margin_from_it():
-    assert access.AGENT_COST_MODELS == OPERATIONS
-    for key in OPERATIONS:
-        assert access.figures_held_from('agent', key) == {'margin'}, key
+def test_the_rule_holds_no_figure_from_an_agent_and_a_rep_is_as_ruled():
+    assert access.AGENT_COST_MODELS == OPERATIONS                                       # where its cost is logged
+    for key in OPERATIONS | SELL | {'customer', 'gl_journal', 'item_xref', 'purchase'}:
+        assert access.figures_held_from('agent', key) == frozenset(), key
+        assert access.figures_held_from('agent', key) == access.figures_held_from('sales', key), key
+    for key in OPERATIONS | SELL:
         assert access.figures_held_from('rep', key) == {'cost', 'margin'}, key          # a rep: unchanged
-    for key in SELL | {'customer', 'gl_journal', 'ledger', 'item_xref'}:
-        assert access.figures_held_from('agent', key) == {'cost', 'margin'}, key
+    assert access.figures_held_from('customer', 'order') == {'cost', 'margin', 'commission', 'process'}
 
 
 @pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
-def test_the_shipped_agent_views_and_edits_cost_in_operations_only(name):
+def test_the_shipped_agent_views_what_an_employee_views_on_documents_and_in_operations(name):
     models = dict(_models(BUNDLES[name]))
-    for key in OPERATIONS - {'pending'}:
-        cost = [leaf for leaf in models[key]['sets']['all'] if access.figure_kind(leaf, key) == 'cost']
-        assert cost, key
-        for kind in ('view', 'edit'):
-            reached = set(_reached(models[key], 'agent', kind))
-            assert set(cost) <= reached, (key, kind)                                  # edit needs view: both
-            assert not [leaf for leaf in reached if access.figure_kind(leaf) == 'margin'], (key, kind)
-    assert 'changes' in _reached(models['pending'], 'agent')
+    for key in (OPERATIONS - {'pending'}) | SELL | {'purchase', 'purchase_line', 'customer'}:
+        figures = [leaf for leaf in models[key]['sets']['all'] if access.figure_kind(leaf, key) in ('cost', 'margin')]
+        assert figures or key == 'customer', key
+        assert _reached(models[key], 'agent') == _reached(models[key], 'sales'), key   # the employee view
+        assert set(figures) <= set(_reached(models[key], 'agent')), key
+        assert models[key]['roles']['agent']['view'] == ['@all'], key
     for key in SELL:
-        assert not [leaf for leaf in _reached(models[key], 'agent') if access.figure_kind(leaf) == 'cost'], key
+        assert {leaf for leaf in models[key]['sets']['all'] if leaf.split('.')[-2:-1] == ['price']
+                or leaf.startswith(('price.', 'lines.price.'))} <= set(_reached(models[key], 'agent')), key
+        assert not [leaf for leaf in _reached(models[key], 'rep') if access.figure_kind(leaf, key) in ('cost', 'margin')], key
+    assert 'changes' in _reached(models['pending'], 'agent')
     assert {'debit', 'credit'} <= set(_reached(models['gl_journal'], 'agent'))     # Q658, below
+    assert 'agent' not in models['ledger']['roles']                                  # not ruled: unchanged
+
+
+def test_the_rule_points_an_agent_back_at_the_set_it_was_narrowed_from_and_leaves_named_lists():
+    """The rule only took away, so a definition written under Q628 points the agent at a narrowed
+    copy; as_ruled moves that pointer, and only that."""
+    full = ['ida', 'lines.cost.unit', 'totals.margin']
+    acc = {'sets': {'all': full, 'all_less_cost_margin': ['ida']},
+           'roles': {'admin': {'view': ['@all'], 'edit': ['@all']},
+                     'agent': {'view': ['@all_less_cost_margin'], 'edit': ['@all_less_cost_margin'], 'scope': {}},
+                     'rep': {'view': ['@all_less_cost_margin'], 'edit': [], 'scope': {'rep_id': 1}}}}
+    ruled, removed = access.as_ruled('order', acc)
+    assert ruled['roles']['agent'] == {'view': ['@all'], 'edit': ['@all'], 'scope': {}} and removed == {}
+    assert _reached(ruled, 'rep') == ['ida'] and 'all_less_cost_margin' in ruled['sets']     # still the rep's
+    assert access.as_ruled('order', ruled) == (ruled, {})
+    del acc['roles']['rep']
+    assert 'all_less_cost_margin' not in access.as_ruled('order', acc)[0]['sets']            # no one's: removed
+    named = {'roles': {'agent': {'view': ['ida'], 'edit': [], 'scope': {}}}}
+    assert access.as_ruled('order', named) == (named, {})                                    # the company's own list
+
+
+@pytest.mark.django_db
+def test_the_migration_gives_a_stored_agent_the_staff_view_again(capsys):
+    from django.apps import apps
+    from apps.core.models import Setting
+    narrow = importlib.import_module('apps.core.migrations.0105_company_figures_stay_inside')
+    widen = importlib.import_module('apps.core.migrations.0108_agent_views_figures_as_staff')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='order')
+    stored = {'sets': {'all': ['id', 'lines.cost.unit', 'totals.margin'], 'all_less_cost_margin': ['id']},
+              'roles': {'admin': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
+                        'agent': {'view': ['@all_less_cost_margin'], 'edit': ['@all_less_cost_margin'], 'scope': {}}}}
+    Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': stored})
+    widen.forward(apps, None)
+    now = Setting.objects.get(pk=setting.pk).config['access']
+    assert _reached(now, 'agent') == _reached(now, 'admin') == ['id', 'lines.cost.unit', 'totals.margin']
+    assert 'core.0108 order: agent views' in capsys.readouterr().out
+    widen.forward(apps, None); narrow.forward(apps, None)                       # again, and the older one: no change
+    assert Setting.objects.get(pk=setting.pk).config['access'] == now
+    Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+    access.clear_cache()
 
 
 # ── Q658 (Bill, 2026-12-25): an agent reads cost of goods in the journal ("I think users will
@@ -178,7 +223,7 @@ def test_an_agent_reads_cost_of_goods_on_a_journal_row(chart_of_accounts):
     from apps.accounts.models import GlAccount, GlJournal
     from apps.core.models import Contact
     cogs = (GlAccount.objects.filter(name__icontains='cost of goods').first() or GlAccount.objects.first()).ida
-    assert access.figures_held_from('agent', 'gl_journal') == {'cost', 'margin'}       # no leaf of it is named so
+    assert access.figures_held_from('agent', 'gl_journal') == frozenset()               # Q670; and no leaf of it is named so
     default = access.default_access('gl_journal')
     assert GL_FIGURES <= set(_reached(default, 'agent')) and _reached(default, 'agent', 'edit') == []
     row = GlJournal.objects.create(ida='SJ-cogs', account=cogs, debit=45.0, type='sales',
@@ -280,7 +325,7 @@ def test_the_migration_narrows_a_stored_definition_and_takes_the_agent_off_the_l
     migration.forward(apps, None)
     order = Setting.objects.get(purpose='wc:model', parent_model='order').config
     assert _reached(order['access'], 'customer') == ['id', 'ida']
-    assert _reached(order['access'], 'agent') == ['id', 'ida', 'commission.total']
+    assert _reached(order['access'], 'agent') == _reached(order['access'], 'admin')     # Q670: as staff (was narrowed)
     assert _reached(order['access'], 'admin') == STORED['sets']['all']
     ledger = Setting.objects.get(purpose='wc:model', parent_model='ledger').config['access']
     assert 'agent' not in ledger['roles'] and 'admin' in ledger['roles']
@@ -301,7 +346,7 @@ def test_the_migration_says_and_keeps_what_each_role_lost_and_runs_again_safely(
     migration.forward(apps, None)
     said = capsys.readouterr().out
     assert 'order: customer loses 3: commission.total, lines.cost.unit, totals.margin' in said
-    assert 'order: agent loses 2: lines.cost.unit, totals.margin' in said
+    assert 'order: agent loses' not in said                                      # Q670: an agent loses no figure
     assert f'ledger: agent loses 1: {access.WHOLE_BLOCK}' in said
     order = Setting.objects.get(purpose='wc:model', parent_model='order')
     row = kept().get(model_name='order', record_id=order.pk)

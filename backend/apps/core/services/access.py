@@ -515,13 +515,11 @@ VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receip
 #: What stays inside the company: three kinds of figure, and the staff's internal process comments.
 FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
 DERIVED_SET = '_less_'
-#: Operations, where an agent views and sets cost (Q656, Bill 2026-12-25: "yes Alice can set
-#: costs, but should alert the user when she must. Users need to fix their data"): stock, what is
-#: built and what it is built from. A Pending explains their stock moves and carries the same unit
-#: cost. Each cost an agent sets there is logged on the record for the users to clear (services/cost_log.py). Quotes,
-#: orders and invoices are not here: a cost typed on a sell line is still dropped (Q628).
-#: The journal is not here either and needs no entry: gl_journal has no leaf named as a cost, so an
-#: agent reads its amounts, cost of goods among them, by ruling (Q658, Bill 2026-12-25).
+#: Operations, where each cost an agent sets is logged on the record for the users to clear
+#: (Q656, Bill 2026-12-25: "yes Alice can set costs, but should alert the user when she must.
+#: Users need to fix their data"; services/cost_log.py): stock, what is built and what it is built
+#: from. A Pending explains their stock moves and carries the same unit cost. An agent views cost
+#: everywhere staff does (Q670); these are the models where setting it is an anomaly to be checked.
 AGENT_COST_MODELS = frozenset({'item', 'inventory_layer', 'workorder', 'workorder_line',
                                'bill_of_material', 'serial', 'pending'})
 #: Untyped leaves shown whole that carry a cost inside, where no leaf name can say so: a stock
@@ -554,19 +552,43 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
 
 
 def figures_held_from(role: str, key: str) -> frozenset:
-    """The kinds (FIGURE_KINDS) a role may not view on a model. Employees: none (as shipped).
-    A rep or an agent: cost and margin (Q571, Q628; a rep still reads commission; whether they
-    keep the process comments is not ruled, so they do). Anyone else is outside the company
-    (customer, buyer, vendor, manufacturer, assignee, a guest, a role this code does not know):
-    cost, margin, commission and the internal process comments (Q562). On a buying document the
-    cost is the vendor's price, so it is held from no one. In operations (AGENT_COST_MODELS) an
-    agent views cost, and so may be given it to set (Q656); margin stays held."""
-    if role in EMPLOYEE_ROLES:
+    """The kinds (FIGURE_KINDS) a role may not view on a model. Employees: none (as shipped). An
+    agent: none either, on documents as in operations (Q670, Bill 2026-12-25: "Q656 Alice needs
+    price and cost, she is like staff"; this widens Q656 and overrides Q628 for the agent alone).
+    A rep: cost and margin (Q571, Q628; a rep still reads commission; whether they keep the
+    process comments is not ruled, so they do). Anyone else is outside the company (customer,
+    buyer, vendor, manufacturer, assignee, a guest, a role this code does not know): cost, margin,
+    commission and the internal process comments (Q562). On a buying document the cost is the
+    vendor's price, so it is held from no one."""
+    if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
-    kinds = {'cost', 'margin'} if role in ('rep', 'agent') else set(FIGURE_KINDS)
-    if key in VENDOR_PRICE_MODELS or (role == 'agent' and key in AGENT_COST_MODELS):
+    kinds = {'cost', 'margin'} if role == 'rep' else set(FIGURE_KINDS)
+    if key in VENDOR_PRICE_MODELS:
         kinds.discard('cost')
     return frozenset(kinds)
+
+
+def _agent_as_staff(acc: dict) -> dict:
+    """The agent's lists pointed back at the sets they were narrowed from (Q670). The rule only
+    takes away, so a definition written while an agent was held from cost and margin points the
+    agent at a narrowed copy ('@all_less_cost_margin'); it now views what the set's other
+    holders view. Only the agent, and only a pointer the rule itself made: a list that names its
+    leaves is someone's own and is left. A narrowed copy no role points at any more is removed."""
+    import copy
+    acc = copy.deepcopy(acc or {})
+    sets, roles = acc.get('sets') or {}, acc.get('roles') or {}
+    block = roles.get('agent')
+    if isinstance(block, dict):
+        for kind in ('view', 'edit'):
+            if isinstance(block.get(kind), list):
+                block[kind] = ['@' + p[1:].split(DERIVED_SET)[0]
+                               if isinstance(p, str) and p.startswith('@') and DERIVED_SET in p
+                               and p[1:].split(DERIVED_SET)[0] in sets else p for p in block[kind]]
+    used = {p[1:] for b in roles.values() if isinstance(b, dict) for kind in ('view', 'edit')
+            for p in (b.get(kind) if isinstance(b.get(kind), list) else []) if isinstance(p, str) and p.startswith('@')}
+    for name in [n for n in sets if DERIVED_SET in n and n not in used]:
+        del sets[name]
+    return acc
 
 
 def without_company_figures(key: str, acc: dict) -> tuple:
@@ -656,7 +678,8 @@ def as_ruled(key: str, acc: dict) -> tuple:
     four shipped bundles (tests/test_company_figures_stay_inside.py holds each to it) all come
     from here. Running it again changes nothing.
 
-    - the company's figures and process comments stay inside (without_company_figures);
+    - the company's figures and process comments stay inside (without_company_figures), and an
+      agent is inside for them, as staff is (Q670: _agent_as_staff);
     - an agent has no block on the ledger: with one it read every customer's receivables
       (L2c-022; the w3 review, 2026-12-25);
     - nor has a rep whose ledger block names no scope, which read the same (the w3 re-review,
@@ -665,7 +688,7 @@ def as_ruled(key: str, acc: dict) -> tuple:
       shipped one: without a scope it reads no rows (role_filter), and a rep with no customers,
       orders or quotes cannot work (the w10 review, b). Nothing is listed in ``removed`` for it.
     """
-    acc, removed = without_company_figures(key, acc)
+    acc, removed = without_company_figures(key, _agent_as_staff(acc))
     roles = acc.get('roles') or {}
     rep = roles.get('rep')
     if key in REP_SCOPES and isinstance(rep, dict) and 'scope' not in rep:
