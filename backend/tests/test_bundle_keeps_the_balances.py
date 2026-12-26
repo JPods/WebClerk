@@ -106,6 +106,20 @@ def test_the_figures_hold_when_recalculated_after_a_load(books, tmp_path):
     assert _net(COGS, ('invoice', books['invoice'])) == 12.0          # 3 at the layer's 4.00
 
 
+def test_a_report_this_installation_has_is_not_judged_by_the_file(tmp_path):
+    """It is kept as it is here and never written. Some shipped reports hold keys no schema declares, so
+    a dataset packed from an installation was refused by the next one for reports both already had."""
+    from apps.core.models import Report
+    here = Report.objects.create(ida='RPT-SHIPPED', name='Shipped')
+    Report.objects.filter(pk=here.pk).update(config={'document_type': 'invoice'})
+    out = _pack(tmp_path)
+    call_command('load_demo_data', input=str(out), data_only=True)
+    assert Report.objects.filter(ida='RPT-SHIPPED').count() == 1
+    Report.objects.all().delete()
+    with pytest.raises(CommandError, match='config.document_type'):      # one it lacks is still held to the schema
+        call_command('load_demo_data', input=str(out), data_only=True)
+
+
 def test_the_journal_is_tagged_and_goes_with_its_dataset(books, tmp_path):
     out = _pack(tmp_path)
     _empty()

@@ -195,7 +195,41 @@ class ActionAlice(BaseModel):
     details: dict = Field(default_factory=dict)
 
 
+class ActionSerialPerson(BaseModel):
+    id: Optional[int] = None
+    email: str = ''
+
+    class Config:
+        extra = 'forbid'
+
+
+class ActionSerialService(BaseModel):
+    by: Optional[ActionSerialPerson] = None
+    notes: str = ''
+    dt: str = ''                              # UTC, ISO 8601
+
+    class Config:
+        extra = 'forbid'
+
+
+class ActionSerial(BaseModel):
+    """What a serial's claim, service and resolve commands found (products/services/serial/serial_service.py).
+    They alone write it (save.SERVER_KEPT_LEAVES)."""
+    serial_id: Optional[int] = None
+    in_warranty: Optional[bool] = None
+    chargeable: Optional[bool] = None
+    warranty_end: Optional[str] = None
+    opened_by: Optional[ActionSerialPerson] = None
+    service: Optional[ActionSerialService] = None
+    outcome: Optional[str] = None             # to-customer | to-stock | scrapped
+    resolved_by: Optional[ActionSerialPerson] = None
+
+    class Config:
+        extra = 'forbid'
+
+
 class ActionConfig(ConfigBase):
+    serial: Optional[ActionSerial] = None
     alice: Optional[ActionAlice] = None
     inquiry: Optional[ActionInquiry] = None
     billable: Optional[ActionBillable] = None

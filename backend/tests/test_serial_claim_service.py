@@ -202,3 +202,24 @@ def test_a_unit_in_stock_is_issued_then_claimed_as_bill_will_from_the_screen(uni
     assert serial.status == 'issued' and serial.warranty.get('dt_end')
     result = _run(client, serial, 'claim').json()['data']['result']
     assert result['in_warranty'] is True and result['chargeable'] is False
+
+
+def test_a_claims_facts_are_declared_and_no_save_writes_them(unit):
+    """config.serial was not in the Action schema: any later save of the Action's config was refused,
+    and a dataset holding a serviced unit could not be loaded (JPods sample database, 2026-12-26)."""
+    from apps.core.services.save_envelope import validate_envelope
+    serial, *_ = unit
+    client = _client()
+    for verb, body in (('claim', {'notes': 'leaks'}), ('service', {'notes': 'seal'}), ('resolve', {'outcome': 'to-customer'})):
+        response = _run(client, serial, verb, **body)
+        assert response.status_code == 200, response.content
+        serial.refresh_from_db()
+    action = Action.objects.get(purpose='warranty-claim')
+    facts = action.config['serial']
+    assert facts['in_warranty'] is True and facts['service']['notes'] == 'seal' and facts['outcome'] == 'to-customer'
+    assert validate_envelope(action, 'action') == []
+    response = _client('admin').patch(f'/wcapi/action/{action.pk}/', {
+        'config': {**action.config, 'serial': {**facts, 'chargeable': True}}, 'version': action.version}, format='json')
+    assert response.status_code == 200, response.content
+    action.refresh_from_db()
+    assert action.config['serial'] == facts

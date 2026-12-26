@@ -71,7 +71,7 @@ NUMBERS = frozenset((
     'security_level', 'health_rating', 'sort_order', 'day_cut_off_invoice', 'day_cut_off_due', 'division',
     'line_increment', 'line_number', 'burndown', 'profit_velocity', 'impact', 'plan', 'attempts', 'linkage',
     # envelopes
-    'taxable', 'recorded', 'claimed', 'difference', 'consume', 'active', 'remaining', 'on_hand', 'on_in', 'on_po', 'on_qt', 'on_so', 'on_wo', 'on_rc',
+    'taxable', 'recorded', 'claimed', 'difference', 'consume', 'created', 'places', 'depth', 'build', 'active', 'remaining', 'on_hand', 'on_in', 'on_po', 'on_qt', 'on_so', 'on_wo', 'on_rc',
     # a report's form
     'cols', 'lines_page_1', 'lines_following', 'max_description_lines', 'checked_out_at',
 ))
@@ -187,6 +187,8 @@ def _json_leaf(key: str, holder: dict, container: str, path: str, label: str, li
         is_one, named = _entry_kind(container, holder, path)
         return is_one, named, True
     if name == 'by' or name.endswith('_by'):
+        return True, _CONTACT, True
+    if name == 'id_contact':                    # an Action's refs.contact_links
         return True, _CONTACT, True
     if name.endswith('_id'):
         return (*_named(name[:-3], holder, label), True)
