@@ -41,12 +41,16 @@ def _refuse(wrong, why='Nothing loaded.'):
         raise CommandError(f'{why} ' + '; '.join(wrong[:20]) + more)
 
 
+#: From wherever the command is run (add_owner calls it too).
+SHIPPED = Path(__file__).resolve().parents[4] / 'demo-bundle.json'
+
+
 class Command(BaseCommand):
     help = 'Load a demo bundle (sample data + Settings) into the database'
 
     def add_arguments(self, parser):
-        parser.add_argument('--input', type=str, default='demo-bundle.json',
-                            help='Input file path (default: demo-bundle.json)')
+        parser.add_argument('--input', type=str, default=str(SHIPPED),
+                            help='Input file path (default: the demo-bundle.json shipped in backend/)')
         parser.add_argument('--dry-run', action='store_true',
                             help='Load the data, report it, and undo it all')
         parser.add_argument('--data-only', action='store_true', help='Skip settings, load data only')

@@ -69,10 +69,6 @@ DEFECT_1_LISTS = frozenset({'cash', 'customer', 'document', 'gl_journal', 'invoi
                             'order', 'pending', 'purchase', 'quote', 'rep', 'report', 'vendor'})
 #: 4: the demo's catalogs and warehouses carry security levels 31 to 984: no login reads them.
 DEFECT_4_LISTS = frozenset({'catalog', 'warehouse'})
-#: 6: wc-dd-card-base in init-bundle.json (and the demo and settings bundles) is the September
-#: card: it names total, cost, balance and count_customers_actual, which no record has
-#: (seed_dd_cards.DD_CARD_CONFIG and migration core 0056 name the paths). The file is JPods-init's.
-DEFECT_6_CARDS = frozenset({'campaign', 'invoice', 'order', 'purchase', 'quote'})
 #: Found by this test, in no report yet: gl_journal and bill_of_material ship with no form
 #: (config.layout.form.default), so their record page says "has no form in its definition".
 NO_FORM_SHIPPED = frozenset({'gl_journal', 'bill_of_material'})
@@ -348,9 +344,7 @@ def test_no_stored_row_is_out_of_reach_of_a_role_the_shipped_access_names(instal
 
 # ── the owner's screens ──────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('card', [
-    pytest.param(name, marks=[_known(6, 'the bundles ship the September card')] if name in DEFECT_6_CARDS else [])
-    for name in _card_names()])
+@pytest.mark.parametrize('card', _card_names())
 def test_a_dashboard_card_answers(install, card):
     status, said = install['cards'][card]
     assert status == 200, said
@@ -362,12 +356,10 @@ def test_the_name_filter_of_a_party_list_answers(install, model):
     assert install['filters'][model] == 200
 
 
-@_known(8, 'seed_reports and seed_report_templates make by name what the init bundle ships by uuid')
 def test_the_report_menu_lists_each_form_once(install):
     assert install['listed_twice'] == {}
 
 
-@_known('new (w14)', "the demo holds ship_via 'FedEx 2Day' and 'USPS', which the shipped lists do not")
 def test_every_demo_document_holds_values_its_shipped_lists_hold(install):
     """Cloning or saving such a document is refused with "Not on the order list yet"."""
     assert install['off_list'] == {}

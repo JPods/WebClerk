@@ -71,7 +71,7 @@ def test_a_new_installation_and_the_demo_hold_all_of_it():
     call_command('unpack_init_bundle')
     defined = Setting.objects.filter(purpose='wc:model', is_active=True)
     assert _absent(asked) == {}
-    assert set(MODEL_REGISTRY) - set(defined.values_list('parent_model', flat=True)) == set()
+    assert {meta.key for meta in MODEL_REGISTRY.values()} - set(defined.values_list('parent_model', flat=True)) == set()
     call_command('load_demo_data', input=str(BACKEND / 'demo-bundle.json'))
     assert _absent(asked) == {}
 

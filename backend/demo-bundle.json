@@ -6321,203 +6321,146 @@
       },
       "config": {
         "cards": {
-          "rep": {
-            "link": "/rep",
-            "label": "Reps",
-            "metrics": [],
-            "server_action": "get_rep_summary"
-          },
-          "item": {
-            "link": "/item",
-            "label": "Items",
-            "metrics": [],
-            "server_action": "get_item_summary"
-          },
-          "audit": {
-            "link": "/audit",
-            "label": "Audit",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
           "order": {
-            "link": "/order",
             "label": "Orders",
+            "link": "/order",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
-                "field": "total",
                 "label": "Value",
                 "format": "currency"
               },
               {
+                "field": "totals.cost",
                 "agg": "sum",
-                "field": "cost",
                 "label": "Cost",
                 "format": "currency"
               },
               {
                 "agg": "margin_pct",
-                "label": "Margin",
                 "fields": [
-                  "total",
-                  "cost"
+                  "totals.total",
+                  "totals.cost"
                 ],
+                "label": "Margin",
                 "format": "percent"
               }
             ],
             "distribution": {
-              "field": "margin_pct",
+              "field": "totals.margin_pc",
+              "buckets": [
+                10,
+                25,
+                40
+              ],
               "labels": [
                 "<10%",
                 "10-25%",
                 "25-40%",
                 ">40%"
-              ],
-              "buckets": [
-                10,
-                25,
-                40
               ]
             }
           },
-          "action": {
-            "link": "/action",
-            "label": "Actions",
-            "metrics": [],
-            "server_action": "get_action_summary"
-          },
-          "ledger": {
-            "link": "/ledger",
-            "label": "Ledger",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "value_original",
-                "label": "Original",
-                "format": "currency"
-              },
-              {
-                "agg": "sum",
-                "field": "value_available",
-                "label": "Available",
-                "format": "currency"
-              }
-            ]
-          },
-          "report": {
-            "link": "/report",
-            "label": "Reports",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "serial": {
-            "link": "/serial",
-            "label": "Serials",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "vendor": {
-            "link": "/vendor",
-            "label": "Vendors",
-            "metrics": [],
-            "server_action": "get_vendor_summary"
-          },
-          "catalog": {
-            "link": "/catalog",
-            "label": "Catalogs",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "contact": {
-            "link": "/contact",
-            "label": "Contacts",
-            "metrics": [],
-            "server_action": "get_contact_health"
-          },
           "invoice": {
-            "link": "/invoice",
             "label": "Invoices",
+            "link": "/invoice",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
-                "field": "total",
                 "label": "Total",
                 "format": "currency"
               },
               {
+                "field": "totals.balance",
                 "agg": "sum",
-                "field": "balance",
                 "label": "Balance",
                 "format": "currency"
               },
               {
                 "agg": "pct",
-                "label": "Collected",
                 "fields": [
-                  "balance",
-                  "total"
+                  "totals.balance",
+                  "totals.total"
                 ],
+                "label": "Collected",
                 "format": "percent",
                 "invert": true
               }
             ]
           },
-          "cash": {
-            "link": "/cash",
-            "label": "Cash",
+          "quote": {
+            "label": "Quotes",
+            "link": "/quote",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               },
               {
+                "field": "totals.total",
                 "agg": "sum",
+                "label": "Value",
+                "format": "currency"
+              }
+            ]
+          },
+          "purchase": {
+            "label": "Purchases",
+            "link": "/purchase",
+            "filters": {
+              "is_active": true
+            },
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
+                "field": "totals.total",
+                "agg": "sum",
+                "label": "Total",
+                "format": "currency"
+              }
+            ]
+          },
+          "cash": {
+            "label": "Cash",
+            "link": "/cash",
+            "filters": {
+              "is_active": true
+            },
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
                 "field": "amount",
+                "agg": "sum",
                 "label": "Received",
                 "format": "currency",
                 "filters": {
@@ -6534,8 +6477,8 @@
                 }
               },
               {
-                "agg": "sum",
                 "field": "amount",
+                "agg": "sum",
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
@@ -6553,185 +6496,33 @@
               }
             ]
           },
-          "pending": {
-            "link": "/pending",
-            "label": "Pending",
-            "metrics": [],
-            "server_action": "get_pending_summary"
-          },
-          "project": {
-            "link": "/project",
-            "label": "Projects",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
           "receipt": {
-            "link": "/receipt",
             "label": "Receipts",
+            "link": "/receipt",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "setting": {
-            "link": "/setting",
-            "label": "Settings",
-            "metrics": [
-              {
                 "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "variant": {
-            "link": "/variant",
-            "label": "Variants",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "campaign": {
-            "link": "/campaign",
-            "label": "Campaigns",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "count_customers_actual",
-                "label": "Customers"
-              },
-              {
-                "agg": "sum",
-                "field": "value_invoices",
-                "label": "Revenue",
-                "format": "currency"
-              }
-            ]
-          },
-          "customer": {
-            "link": "/customer",
-            "label": "Customers",
-            "metrics": [],
-            "server_action": "get_customer_summary"
-          },
-          "document": {
-            "link": "/document",
-            "label": "Documents",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ],
-            "distribution": {
-              "type": "category",
-              "field": "status",
-              "labels": [
-                "draft",
-                "active",
-                "archived"
-              ]
-            }
-          },
-          "employee": {
-            "link": "/employee",
-            "label": "Employees",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "quote": {
-            "link": "/quote",
-            "label": "Quotes",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "total",
-                "label": "Value",
-                "format": "currency"
-              }
-            ]
-          },
-          "purchase": {
-            "link": "/purchase",
-            "label": "Purchases",
-            "filters": {
-              "is_active": true
-            },
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              },
-              {
-                "agg": "sum",
-                "field": "total",
-                "label": "Total",
-                "format": "currency"
-              }
-            ]
-          },
-          "warehouse": {
-            "link": "/warehouse",
-            "label": "Warehouses",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
                 "label": "Count"
               }
             ]
           },
           "workorder": {
-            "link": "/workorder",
             "label": "Work Orders",
+            "link": "/workorder",
             "filters": {
               "is_active": true
             },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
                 "label": "Count"
               }
             ],
             "distribution": {
-              "type": "category",
               "field": "status",
+              "type": "category",
               "labels": [
                 "open",
                 "in-progress",
@@ -6739,19 +6530,220 @@
               ]
             }
           },
-          "connection": {
-            "link": "/connection",
-            "label": "Sync Connections",
+          "requisition": {
+            "label": "Requisitions",
+            "link": "/requisition",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "contact": {
+            "label": "Contacts",
+            "link": "/contact",
+            "server_action": "get_contact_health",
+            "metrics": []
+          },
+          "customer": {
+            "label": "Customers",
+            "link": "/customer",
+            "server_action": "get_customer_summary",
+            "metrics": []
+          },
+          "vendor": {
+            "label": "Vendors",
+            "link": "/vendor",
+            "server_action": "get_vendor_summary",
+            "metrics": []
+          },
+          "manufacturer": {
+            "label": "Manufacturers",
+            "link": "/manufacturer",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "rep": {
+            "label": "Reps",
+            "link": "/rep",
+            "server_action": "get_rep_summary",
+            "metrics": []
+          },
+          "employee": {
+            "label": "Employees",
+            "link": "/employee",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "item": {
+            "label": "Items",
+            "link": "/item",
+            "server_action": "get_item_summary",
+            "metrics": []
+          },
+          "catalog": {
+            "label": "Catalogs",
+            "link": "/catalog",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "warehouse": {
+            "label": "Warehouses",
+            "link": "/warehouse",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "serial": {
+            "label": "Serials",
+            "link": "/serial",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "specification": {
+            "label": "Specifications",
+            "link": "/specification",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "bill_of_material": {
+            "label": "BOM",
+            "link": "/bill_of_material",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "variant": {
+            "label": "Variants",
+            "link": "/variant",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "action": {
+            "label": "Actions",
+            "link": "/action",
+            "server_action": "get_action_summary",
+            "metrics": []
+          },
+          "document": {
+            "label": "Documents",
+            "link": "/document",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
                 "label": "Count"
               }
             ],
             "distribution": {
-              "type": "category",
               "field": "status",
+              "type": "category",
+              "labels": [
+                "draft",
+                "active",
+                "archived"
+              ]
+            }
+          },
+          "gl_journal": {
+            "label": "GL Journal",
+            "link": "/gl_journal",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Entries"
+              },
+              {
+                "field": "debit",
+                "agg": "sum",
+                "label": "Debits",
+                "format": "currency"
+              },
+              {
+                "field": "credit",
+                "agg": "sum",
+                "label": "Credits",
+                "format": "currency"
+              }
+            ]
+          },
+          "ledger": {
+            "label": "Ledger",
+            "link": "/ledger",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              },
+              {
+                "field": "value_original",
+                "agg": "sum",
+                "label": "Original",
+                "format": "currency"
+              },
+              {
+                "field": "value_available",
+                "agg": "sum",
+                "label": "Available",
+                "format": "currency"
+              }
+            ]
+          },
+          "connection": {
+            "label": "Sync Connections",
+            "link": "/connection",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ],
+            "distribution": {
+              "field": "status",
+              "type": "category",
               "labels": [
                 "active",
                 "pending",
@@ -6760,32 +6752,71 @@
               ]
             }
           },
-          "gl_journal": {
-            "link": "/gl_journal",
-            "label": "GL Journal",
+          "campaign": {
+            "label": "Campaigns",
+            "link": "/campaign",
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Entries"
+                "agg": "count",
+                "label": "Count"
               },
               {
+                "field": "tally.customers",
                 "agg": "sum",
-                "field": "debit",
-                "label": "Debits",
-                "format": "currency"
+                "label": "customers"
               },
               {
+                "field": "tally.value_invoices",
                 "agg": "sum",
-                "field": "credit",
-                "label": "Credits",
+                "label": "value_invoices",
                 "format": "currency"
               }
             ]
           },
+          "audit": {
+            "label": "Audit",
+            "link": "/audit",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "report": {
+            "label": "Reports",
+            "link": "/report",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
+          "pending": {
+            "label": "Pending",
+            "link": "/pending",
+            "server_action": "get_pending_summary",
+            "metrics": []
+          },
+          "setting": {
+            "label": "Settings",
+            "link": "/setting",
+            "metrics": [
+              {
+                "field": "id",
+                "agg": "count",
+                "label": "Count"
+              }
+            ]
+          },
           "dbsr_health": {
-            "link": "/databrowser?model=setting&view=dbsr_review",
             "label": "DB Health",
+            "link": "/databrowser?model=setting&view=dbsr_review",
+            "server_action": "get_dbsr_health",
             "metrics": [],
             "model_list": [
               "setting",
@@ -6796,81 +6827,33 @@
               "currency",
               "document",
               "connection"
-            ],
-            "server_action": "get_dbsr_health"
-          },
-          "requisition": {
-            "link": "/requisition",
-            "label": "Requisitions",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
             ]
           },
-          "manufacturer": {
-            "link": "/manufacturer",
-            "label": "Manufacturers",
-            "metrics": [
-              {
-                "agg": "count",
-                "field": "id",
-                "label": "Count"
-              }
-            ]
+          "email": {
+            "label": "Unassigned Emails",
+            "link": "/databrowser?model=email&contact__isnull=true",
+            "server_action": "get_email_health",
+            "metrics": []
           },
-          "specification": {
-            "link": "/specification",
-            "label": "Specifications",
+          "project": {
+            "label": "Projects",
+            "link": "/project",
+            "filters": {
+              "is_active": true
+            },
             "metrics": [
               {
-                "agg": "count",
                 "field": "id",
-                "label": "Count"
-              }
-            ]
-          },
-          "bill_of_material": {
-            "link": "/bill_of_material",
-            "label": "BOM",
-            "metrics": [
-              {
                 "agg": "count",
-                "field": "id",
                 "label": "Count"
               }
             ]
           }
         },
         "dashboards": {
-          "orgs": {
-            "rows": [
-              [
-                "customer",
-                "vendor",
-                "manufacturer",
-                "rep",
-                "employee"
-              ]
-            ],
-            "label": "Organizations",
-            "route": "/orgs",
-            "default_model": "action"
-          },
-          "alice": {
-            "rows": [
-              [
-                "action",
-                "setting"
-              ]
-            ],
-            "label": "Alice",
-            "route": "/alice-dashboard",
-            "default_model": "action"
-          },
           "sales": {
+            "label": "Sales & Service",
+            "route": "/dashboard",
             "rows": [
               [
                 "order",
@@ -6882,38 +6865,38 @@
                 "rep"
               ]
             ],
-            "label": "Sales & Service",
-            "route": "/dashboard",
+            "default_model": "action",
             "quick_adds": [
               {
-                "to": "/order?action=new",
                 "label": "+ Order",
+                "to": "/order?action=new",
                 "accent": "blue"
               },
               {
-                "to": "/quote?action=new",
                 "label": "+ Quote",
+                "to": "/quote?action=new",
                 "accent": "indigo"
               },
               {
-                "to": "/purchase?action=new",
                 "label": "+ Purchase",
+                "to": "/purchase?action=new",
                 "accent": "emerald"
               },
               {
-                "to": "/customer?action=new",
                 "label": "+ Customer",
+                "to": "/customer?action=new",
                 "accent": "amber"
               },
               {
-                "to": "/contact?action=new",
                 "label": "+ Contact",
+                "to": "/contact?action=new",
                 "accent": "purple"
               }
-            ],
-            "default_model": "action"
+            ]
           },
           "products": {
+            "label": "Products",
+            "route": "/products",
             "rows": [
               [
                 "item",
@@ -6928,30 +6911,11 @@
                 "bill_of_material"
               ]
             ],
-            "label": "Products",
-            "route": "/products",
-            "default_model": "action"
-          },
-          "operations": {
-            "rows": [
-              [
-                "document",
-                "gl_journal",
-                "connection",
-                "campaign"
-              ],
-              [
-                "audit",
-                "report",
-                "pending",
-                "dbsr_health"
-              ]
-            ],
-            "label": "Administration",
-            "route": "/administration",
             "default_model": "action"
           },
           "transactions": {
+            "label": "Transactions",
+            "route": "/transactions",
             "rows": [
               [
                 "order",
@@ -6966,8 +6930,53 @@
                 "requisition"
               ]
             ],
-            "label": "Transactions",
-            "route": "/transactions",
+            "default_model": "action"
+          },
+          "orgs": {
+            "label": "Organizations",
+            "route": "/orgs",
+            "rows": [
+              [
+                "customer",
+                "vendor",
+                "manufacturer",
+                "rep",
+                "employee"
+              ]
+            ],
+            "default_model": "action"
+          },
+          "operations": {
+            "label": "Administration",
+            "route": "/administration",
+            "rows": [
+              [
+                "document",
+                "gl_journal",
+                "connection",
+                "campaign"
+              ],
+              [
+                "audit",
+                "report",
+                "pending",
+                "dbsr_health"
+              ],
+              [
+                "email"
+              ]
+            ],
+            "default_model": "action"
+          },
+          "alice": {
+            "label": "Alice",
+            "route": "/alice-dashboard",
+            "rows": [
+              [
+                "action",
+                "setting"
+              ]
+            ],
             "default_model": "action"
           }
         }
@@ -228899,7 +228908,7 @@
         "line_increment": 10,
         "priority": null,
         "dt_needed": null,
-        "ship_via": "USPS",
+        "ship_via": "usps",
         "is_commission": false,
         "customer_id": 5609,
         "manufacturer_id": null,
@@ -276669,7 +276678,7 @@
         "line_increment": 10,
         "priority": "medium",
         "dt_needed": 1790382866014,
-        "ship_via": "FedEx 2Day",
+        "ship_via": "fedex",
         "is_commission": false,
         "customer_id": 5527,
         "manufacturer_id": null,
