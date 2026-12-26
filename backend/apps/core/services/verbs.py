@@ -143,6 +143,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
     'from_contact': _command('from_contact'),
     'athena_token': _command('athena_token'),   # connection~athena_token: keep WC_HQ's token where no read shows it
+    'keys': _command('keys'),                   # connection~keys: which carrier keys are set, never a value; writes nothing
+    'keep_keys': _command('keep_keys'),         # connection~keep_keys: the company's own carrier keys (carriers/keys.py)
     # A flight-simulator exercise, on demo data only (services/exercise.py)
     'start': _command('start'),                 # setting~start: make the exercise's record
     # The clock on an action: it writes time entries (services/action_clock.py)
@@ -437,7 +439,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

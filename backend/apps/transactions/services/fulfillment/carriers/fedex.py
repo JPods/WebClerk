@@ -20,19 +20,14 @@ Connection config.settings:
 """
 from __future__ import annotations
 
-import logging
 import time
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-import httpx
-
 from .base import (
-    Address, AddressValidation, CarrierBase, Package, Rate,
+    Address, AddressValidation, CarrierBase, Key, Package, Rate,
     Shipment, TrackingEvent, TrackingResult, register_carrier,
 )
-
-logger = logging.getLogger(__name__)
 
 PRODUCTION_BASE = 'https://apis.fedex.com'
 SANDBOX_BASE = 'https://apis-sandbox.fedex.com'
@@ -59,6 +54,7 @@ FEDEX_SERVICES = {
 class FedExCarrier(CarrierBase):
     carrier_code = 'fedex'
     carrier_name = 'FedEx'
+    keys = (Key('client_id', 'API key'), Key('client_secret', 'Secret key'), Key('account_number', 'Account number'))
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
@@ -73,8 +69,7 @@ class FedExCarrier(CarrierBase):
         if self._token and time.time() < self._token_expires:
             return self._token
 
-        resp = httpx.post(
-            f'{self._base}/oauth/token',
+        data = self._send('POST', f'{self._base}/oauth/token',
             data={
                 'grant_type': 'client_credentials',
                 'client_id': self.credentials['client_id'],
@@ -83,8 +78,6 @@ class FedExCarrier(CarrierBase):
             headers={'Content-Type': 'application/x-www-form-urlencoded'},
             timeout=15,
         )
-        resp.raise_for_status()
-        data = resp.json()
         self._token = data['access_token']
         self._token_expires = time.time() + int(data.get('expires_in', 3600)) - 60
         return self._token
@@ -110,6 +103,7 @@ class FedExCarrier(CarrierBase):
 
         payload = {
             'accountNumber': {'value': self.credentials.get('account_number', '')},
+            'rateRequestControlParameters': {'returnTransitTimes': True},
             'requestedShipment': {
                 'shipper': {'address': _fedex_address(origin)},
                 'recipient': {'address': _fedex_address(destination)},
@@ -120,17 +114,17 @@ class FedExCarrier(CarrierBase):
             },
         }
 
-        resp = httpx.post(url, json=payload, headers=self._headers(), timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
 
         rates = []
         for detail in data.get('output', {}).get('rateReplyDetails', []):
             code = detail.get('serviceType', '')
             rated = detail.get('ratedShipmentDetails', [{}])
-            # Prefer account rate, fall back to list
-            best = rated[0] if rated else {}
-            charges = best.get('totalNetCharge', 0)
+            # The company's own rate, else the list price.
+            best = next((r for r in rated if r.get('rateType') == 'ACCOUNT'), rated[0] if rated else {})
+            charges = best.get('totalNetCharge')
+            if charges is None:
+                continue                    # a service with no price is not offered free
             transit = detail.get('commit', {})
 
             rate = Rate(
@@ -139,8 +133,8 @@ class FedExCarrier(CarrierBase):
                 service_name=FEDEX_SERVICES.get(code, code),
                 base_cost=float(charges),
                 total_cost=float(charges),
-                currency=best.get('currency', 'USD'),
-                transit_days=int(transit.get('transitDays', {}).get('description', '0') or '0'),
+                currency=(best.get('shipmentRateDetail') or {}).get('currency') or best.get('currency') or 'USD',
+                transit_days=_days(transit),
                 delivery_date=transit.get('dateDetail', {}).get('dayFormat', ''),
                 raw=detail,
             )
@@ -162,8 +156,7 @@ class FedExCarrier(CarrierBase):
         reference: str = '',
     ) -> Shipment:
         url = f'{self._base}/ship/v1/shipments'
-        label_fmt = self.settings.get('label_format', 'pdf').upper()
-        fmt_map = {'PDF': 'PDF', 'PNG': 'PNG', 'ZPL': 'ZPLII'}
+        label_fmt = self._label_format({'pdf': 'PDF', 'png': 'PNG', 'zpl': 'ZPLII'})
 
         pkg_list = [_fedex_package(p, i) for i, p in enumerate(packages)]
         if reference:
@@ -184,29 +177,29 @@ class FedExCarrier(CarrierBase):
                 }],
                 'pickupType': 'DROPOFF_AT_FEDEX_LOCATION',
                 'serviceType': service_code,
+                'shipDatestamp': (ship_date or date.today()).isoformat(),
                 'packagingType': 'YOUR_PACKAGING',
-                'shippingChargesCash': {
-                    'cashType': 'SENDER',
+                'shippingChargesPayment': {
+                    'paymentType': 'SENDER',
                     'payor': {'responsibleParty': {'accountNumber': {'value': self.credentials.get('account_number', '')}}},
                 },
                 'labelSpecification': {
                     'labelFormatType': 'COMMON2D',
-                    'imageType': fmt_map.get(label_fmt, 'PDF'),
+                    'imageType': label_fmt,
                     'labelStockType': 'PAPER_4X6',
                 },
                 'requestedPackageLineItems': pkg_list,
             },
         }
 
-        resp = httpx.post(url, json=payload, headers=self._headers(), timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
 
         output = data.get('output', {}).get('transactionShipments', [{}])[0]
         pieces = output.get('pieceResponses', [{}])
         track_num = pieces[0].get('trackingNumber', '') if pieces else output.get('masterTrackingNumber', '')
         label_b64 = pieces[0].get('packageDocuments', [{}])[0].get('encodedLabel', '') if pieces else ''
-        charges = output.get('shipmentAdvisoryDetails', {}).get('totalNetCharge', 0)
+        rated = ((output.get('completedShipmentDetail') or {}).get('shipmentRating') or {}).get('shipmentRateDetails') or [{}]
+        charges = rated[0].get('totalNetCharge')
 
         import base64
         label_bytes = base64.b64decode(label_b64) if label_b64 else b''
@@ -217,7 +210,7 @@ class FedExCarrier(CarrierBase):
             service_code=service_code,
             service_name=FEDEX_SERVICES.get(service_code, service_code),
             total_cost=float(charges) if charges else 0,
-            label_format=label_fmt.lower(),
+            label_format=self.settings['label_format'].lower(),
             label_data=label_bytes,
             ship_date=(ship_date or date.today()).isoformat(),
             raw=data,
@@ -232,9 +225,7 @@ class FedExCarrier(CarrierBase):
             'trackingInfo': [{'trackingNumberInfo': {'trackingNumber': tracking_number}}],
         }
 
-        resp = httpx.post(url, json=payload, headers=self._headers(), timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=15)
 
         results = data.get('output', {}).get('completeTrackResults', [{}])[0]
         track_result = results.get('trackResults', [{}])[0]
@@ -261,7 +252,7 @@ class FedExCarrier(CarrierBase):
             tracking_number=tracking_number,
             status=status_detail.get('description', ''),
             delivered=delivered,
-            delivery_date=track_result.get('estimatedDeliveryTimeWindow', {}).get('window', {}).get('ends', ''),
+            delivery_date=next((d.get('dateTime', '') for d in track_result.get('dateAndTimes', []) if d.get('type') == 'ACTUAL_DELIVERY'), ''),
             events=events,
             raw=data,
         )
@@ -276,12 +267,7 @@ class FedExCarrier(CarrierBase):
             }],
         }
 
-        try:
-            resp = httpx.post(url, json=payload, headers=self._headers(), timeout=10)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            return AddressValidation(valid=True, messages=[f'Validation unavailable: {e}'])
+        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=10)
 
         results = data.get('output', {}).get('resolvedAddresses', [])
         if not results:
@@ -296,13 +282,14 @@ class FedExCarrier(CarrierBase):
             street2=resolved[1] if len(resolved) > 1 else '',
             city=best.get('city', address.city),
             state=best.get('stateOrProvinceCode', address.state),
-            zip_code=best.get('postalCode', address.zip_code),
+            zip_code=(best.get('parsedPostalCode') or {}).get('base') or address.zip_code,
             country=best.get('countryCode', address.country),
             is_residential=classification == 'RESIDENTIAL',
         )
 
+        found = best.get('attributes') or {}
         return AddressValidation(
-            valid=True,
+            valid=str(found.get('DPV', found.get('Matched', ''))).lower() == 'true',
             corrected=corrected,
             messages=[f'Classification: {classification}'] if classification else [],
         )
@@ -315,14 +302,23 @@ class FedExCarrier(CarrierBase):
             'accountNumber': {'value': self.credentials.get('account_number', '')},
             'trackingNumber': tracking_number,
         }
-        resp = httpx.put(url, json=payload, headers=self._headers(), timeout=15)
-        resp.raise_for_status()
-        return True
+        data = self._send('PUT', url, json=payload, headers=self._headers(), timeout=15)
+        return bool((data.get('output') or {}).get('cancelledShipment'))
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+_DAY_WORDS = ('ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN')
+
+
+def _days(commit: Dict[str, Any]) -> int:
+    """Days in transit: FedEx writes TWO_DAYS. 0 when it does not say."""
+    word = str((commit.get('transitDays') or {}).get('minimumTransitTime') or commit.get('daysInTransit') or '')
+    word = word.split('_')[0]
+    return _DAY_WORDS.index(word) + 1 if word in _DAY_WORDS else 0
+
 
 def _fedex_address(addr: Address) -> Dict[str, Any]:
     result: Dict[str, Any] = {

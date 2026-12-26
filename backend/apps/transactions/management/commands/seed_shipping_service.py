@@ -64,6 +64,7 @@ SHIPPING_SERVICE_CONFIG = {
             "fulfillment": "shipped",
             "comment": "Obtain a connection key: create a Connection with the carrier's API credentials, then set connection_id/purpose/status on this entry. Dormant until then.",
             "carrier_code": "dhl",
+            "connection_ida": "conn-carrier-dhl",
             "account": "DHL Express",
             "gl_account": "",
             "is_default": False,
@@ -110,6 +111,7 @@ SHIPPING_SERVICE_CONFIG = {
             "account": "Local Delivery (our vehicle)",
             "aliases": ["our truck", "delivery"],
             "comment": "Delivered by the business itself. No connection key needed.",
+            "connection_ida": "conn-carrier-local",
             "gl_account": "",
             "is_default": False,
             "connection_id": None,
@@ -180,8 +182,8 @@ class Command(BaseCommand):
             for svc in SHIPPING_SERVICE_CONFIG['service']:
                 self.stdout.write(f"  - {svc['name']} [{svc['type']}] — dormant until Connection created")
             self.stdout.write("\nTo activate a carrier:")
-            self.stdout.write("  1. Create a Connection with credentials in config")
-            self.stdout.write("  2. Set connection_id, connection_purpose, connection_status on the entry")
+            self.stdout.write("  1. Open its Connection, choose Workflow > Carrier keys, and enter your own keys")
+            self.stdout.write("  2. Set the Connection status to active")
         else:
             config = setting.config or {}
             for key, val in SHIPPING_SERVICE_CONFIG.items():
@@ -191,7 +193,7 @@ class Command(BaseCommand):
                         if entry['name'] not in existing:
                             config.setdefault('service', []).append(entry)
                         else:
-                            for k in ('fulfillment', 'comment', 'aliases'):
+                            for k in ('fulfillment', 'comment', 'aliases', 'connection_ida'):
                                 if k in entry and k not in existing[entry['name']]:
                                     existing[entry['name']][k] = entry[k]
                 elif key not in config:

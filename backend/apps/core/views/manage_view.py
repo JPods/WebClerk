@@ -129,7 +129,7 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
     Params must include 'connection_id' (Connection PK with carrier config)
     plus method-specific fields. The Connection config.carrier_code selects
-    the implementation (ups, fedex, usps, dhl).
+    the implementation (ups, fedex, usps, dhl, local).
     """
     from apps.sync.models.connection import Connection
     from apps.transactions.services.fulfillment.carriers.base import get_carrier, Address, Package
@@ -139,11 +139,13 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     if not conn_id:
         raise ValueError('connection_id required — the Connection record with carrier credentials')
 
-    conn = Connection.objects.get(pk=conn_id, is_active=True)
+    conn = Connection.objects.filter(pk=conn_id).first()
+    if conn is None:
+        raise ValueError(f'No Connection {conn_id}.')
     carrier = get_carrier(conn)
 
     if method_name == 'get_rates':
-        rates = carrier.get_rates(
+        rates = carrier.rates(
             origin=Address(**params.get('origin', {})),
             destination=Address(**params.get('destination', {})),
             packages=[Package(**p) for p in params.get('packages', [])],

@@ -3,7 +3,7 @@
 Each connection class represents a category of external integration:
   - Internal: alice-claude, wchq-upstream, self-connection
   - Deploy: local server (Andi / Mac Mini / IT15)
-  - Shipping: UPS, FedEx, USPS, DHL
+  - Shipping: UPS, FedEx, USPS, DHL, local delivery
   - Tax: Avalara, TaxJar, Vertex
   - Communication: Gmail, Outlook (email)
   - Calendar: Google Calendar, Outlook Calendar
@@ -261,21 +261,21 @@ CONNECTIONS = [
             'doc': 'readmes/topics/infrastructure/',
         },
     },
-    # -- Carrier connections (templates — user fills in credentials) ----------
+    # -- Carriers: no keys here. Each company enters its own (carriers/keys.py; Bill, 2026-12-26) --
     {
         'ida': 'conn-carrier-ups',
         'name': 'UPS',
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get credentials at developer.ups.com, enter them here, set status=active.',
+        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get your own keys at developer.ups.com, enter them with Workflow > Carrier keys, then set status to active.',
         'config': {
             'carrier_code': 'ups',
             'help_url': 'https://webclerk.com/wc-works/connections/ups.html',
             'developer_portal': 'https://developer.ups.com',
             'settings': {
                 'test_mode': True,
-                'label_format': 'pdf',
+                'label_format': 'gif',
                 'fuel_factor': 0,
                 'handling_charge': 0,
                 'markup_percent': 0,
@@ -289,7 +289,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get credentials at developer.fedex.com, enter them here, set status=active.',
+        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get your own keys at developer.fedex.com, enter them with Workflow > Carrier keys, then set status to active.',
         'config': {
             'carrier_code': 'fedex',
             'help_url': 'https://webclerk.com/wc-works/connections/fedex.html',
@@ -308,7 +308,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get credentials at developer.usps.com, enter them here, set status=active.',
+        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get your own keys at developer.usps.com, enter them with Workflow > Carrier keys, then set status to active.',
         'config': {
             'carrier_code': 'usps',
             'help_url': 'https://webclerk.com/wc-works/connections/usps.html',
@@ -337,15 +337,29 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'DHL Express REST API. Get credentials at developer.dhl.com. Set status=active when ready.',
+        'comment': 'DHL Express REST API. Get your own keys at developer.dhl.com, enter them with Workflow > Carrier keys, then set status to active.',
         'config': {
             'carrier_code': 'dhl',
+            'developer_portal': 'https://developer.dhl.com',
             'settings': {
                 'test_mode': True,
                 'label_format': 'pdf',
             },
         },
         'metadata': {'established': '2026-08-05'},
+    },
+    {
+        'ida': 'conn-carrier-local',
+        'name': 'Local Delivery',
+        'type': 'internal',
+        'purpose': 'sync',
+        'status': 'draft',
+        'comment': 'Delivery in your own vehicle. No keys. Set local_delivery.base_charge (0 for free) and the zip codes you deliver to, then set status to active.',
+        'config': {
+            'carrier_code': 'local',
+            'local_delivery': {'base_charge': None, 'charge_per_lb': 0, 'zip_codes': []},
+        },
+        'metadata': {'established': '2026-12-26'},
     },
     {
         'ida': 'conn-tax-service',

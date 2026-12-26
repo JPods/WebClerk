@@ -1,9 +1,9 @@
 """
 Carrier abstraction — one interface, every carrier.
 
-Each carrier is a Connection record with credentials in config.
-The carrier type selects the implementation class. User adds their
-API keys in the Connection record and the carrier is live.
+Each carrier is a Connection record; config.carrier_code selects the class.
+The company enters its own keys (Workflow > Carrier keys, carriers/keys.py),
+kept in encryption.credentials, and sets the Connection active.
 
 No local rate tables. If the API is down, rates are unavailable.
 Stale data is worse than no data.
@@ -13,6 +13,7 @@ Carrier implementations:
   carriers/fedex.py  — FedEx REST
   carriers/usps.py   — USPS Ground Advantage
   carriers/dhl.py    — DHL Express
+  carriers/local.py  — the company's own delivery; no keys
 
 WC2 heritage:
   - Fuel surcharge, handling, insurance as carrier-level config
@@ -27,7 +28,11 @@ import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+
+from apps.core.services.door import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +135,14 @@ class AddressValidation:
 # Base class — every carrier implements this
 # ---------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class Key:
+    """One key a carrier gives a company, as ConnectionCredentials names it."""
+    name: str
+    label: str
+    needed: bool = True
+
+
 class CarrierBase(ABC):
     """Abstract carrier interface.
 
@@ -140,12 +153,77 @@ class CarrierBase(ABC):
 
     carrier_code: str = ''       # 'ups', 'fedex', 'usps', 'dhl'
     carrier_name: str = ''       # 'UPS', 'FedEx', 'USPS', 'DHL Express'
+    keys: Tuple[Key, ...] = ()   # what the company must enter
+    needs_size = False           # prices by size: each package needs length, width and height
+    needs_city = False
 
     def __init__(self, connection_config: Dict[str, Any]):
         """Initialize with the Connection record's config dict."""
         self.config = connection_config
         self.credentials: Dict[str, Any] = {}    # set by get_carrier from Connection.encryption
-        self.settings = connection_config.get('settings', {})
+        self.settings = connection_config.get('settings') or {}
+        self.connection_name = self.carrier_name    # set by get_carrier: how a message names it
+
+    # -- The one way out -----------------------------------------------------
+
+    def _send(self, method: str, url: str, **kw) -> Dict[str, Any]:
+        """Ask the carrier and return its JSON. Any failure is said, never passed over: a rate that
+        did not come is not a rate of zero, and an address not checked is not a valid one."""
+        kw.setdefault('timeout', 30)
+        try:
+            resp = httpx.request(method, url, **kw)
+        except httpx.HTTPError as e:
+            logger.warning('%s did not answer: %s', self.carrier_name, type(e).__name__)
+            raise Refused(502, 'carrier_unreachable',
+                          f'{self.carrier_name} did not answer. Nothing was assumed; try again.')
+        if resp.status_code in (401, 403):
+            raise Refused(502, 'carrier_refused_keys',
+                          f'{self.carrier_name} refused the keys on {self.connection_name}. Check them '
+                          f'(Workflow > Carrier keys), and that test_mode matches the kind of key.')
+        if resp.is_error:
+            raise Refused(502, 'carrier_error',
+                          f'{self.carrier_name} answered {resp.status_code}: {self._without_keys(resp.text[:300])}')
+        try:
+            return resp.json()
+        except ValueError:
+            raise Refused(502, 'carrier_error', f'{self.carrier_name} sent an answer that is not JSON.')
+
+    def _without_keys(self, text: str) -> str:
+        for value in self.credentials.values():
+            if value:
+                text = text.replace(str(value), '[key]')
+        return text
+
+    # -- What a price needs --------------------------------------------------
+
+    def rates(self, origin: Address, destination: Address, packages: List[Package],
+              ship_date: Optional[date] = None) -> List[Rate]:
+        """get_rates, once the shipment says enough to be priced. A missing weight or size is
+        asked for, never made up: a rate for the wrong box is an estimate."""
+        lacks = []
+        for name, address in (('from', origin), ('to', destination)):
+            if not (address.zip_code or '').strip():
+                lacks.append(f'the zip code it ships {name}')
+            if self.needs_city and not (address.city or '').strip():
+                lacks.append(f'the city it ships {name}')
+        if not packages:
+            lacks.append('at least one package')
+        if any(not p.weight_lbs or p.weight_lbs <= 0 for p in packages):
+            lacks.append('the weight of every package')
+        if self.needs_size and any(not (p.length_in and p.width_in and p.height_in) for p in packages):
+            lacks.append('the length, width and height of every package')
+        if lacks:
+            raise Refused(400, 'shipment_incomplete', f"{self.carrier_name} needs {'; '.join(lacks)} to give a rate.")
+        return self.get_rates(origin, destination, packages, ship_date)
+
+    def _label_format(self, offered: Dict[str, str]) -> str:
+        """The carrier's word for settings.label_format; refused when it makes no such label."""
+        wanted = str(self.settings.get('label_format') or '').lower()
+        if wanted not in offered:
+            raise Refused(409, 'label_format_not_offered',
+                          f"{self.carrier_name} makes these labels: {', '.join(offered)}. Set settings.label_format "
+                          f"on {self.connection_name} to one of them.")
+        return offered[wanted]
 
     # -- Surcharges (from WC2 carrier-level fields, now in config) ----------
 
@@ -221,17 +299,18 @@ class CarrierBase(ABC):
     def validate_address(self, address: Address) -> AddressValidation:
         """Validate and optionally correct an address.
 
-        Default: returns valid=True (no validation). Carriers that
-        support address validation override this.
+        Carriers that check addresses override this. One that does not says so: an
+        address nobody checked is not a valid one.
         """
-        return AddressValidation(valid=True)
+        raise Refused(409, 'not_offered_by_carrier', f'{self.carrier_name} does not check addresses here.')
 
     def cancel_shipment(self, tracking_number: str) -> bool:
         """Cancel/void a shipment. Returns True if successful.
 
-        Default: raises NotImplementedError. Not all carriers support this.
+        Not all carriers offer this.
         """
-        raise NotImplementedError(f'{self.carrier_name} cancel not implemented')
+        raise Refused(409, 'not_offered_by_carrier',
+                      f'{self.carrier_name} does not cancel shipments here. Cancel it with the carrier.')
 
 
 # ---------------------------------------------------------------------------
@@ -249,23 +328,36 @@ def register_carrier(cls: type) -> type:
     return cls
 
 
-def get_carrier(connection) -> CarrierBase:
-    """Instantiate the right carrier from a Connection record.
-
-    config must have 'carrier_code' (e.g. 'ups', 'fedex'); the keys come from
-    encryption.credentials, which never leaves the server.
-    """
-    from apps.sync.services.connections import credentials
-    connection_config = connection.config or {}
-    code = connection_config.get('carrier_code', '')
+def carrier_class(connection) -> type:
+    """The class config.carrier_code names."""
+    code = (connection.config or {}).get('carrier_code', '')
     cls = _CARRIER_REGISTRY.get(code)
     if not cls:
-        raise ValueError(
-            f"Unknown carrier code '{code}'. "
-            f"Available: {list(_CARRIER_REGISTRY.keys())}"
-        )
-    carrier = cls(connection_config)
-    carrier.credentials = credentials(connection)
+        raise Refused(409, 'unknown_carrier', f"{connection.name} names carrier {code!r}. "
+                                              f"Carriers: {', '.join(sorted(_CARRIER_REGISTRY))}.")
+    return cls
+
+
+def get_carrier(connection) -> CarrierBase:
+    """The carrier a Connection is for, holding that Connection's keys (encryption.credentials,
+    which never leaves the server). Refused, saying what to do, until it is active and has them."""
+    from apps.sync.services.connections import ConnectionNotOwned, credentials
+    cls = carrier_class(connection)
+    try:
+        held = credentials(connection)
+    except ConnectionNotOwned as e:
+        raise Refused(409, 'connection_not_owned', str(e))
+    missing = [k.label for k in cls.keys if k.needed and not held.get(k.name)]
+    if missing:
+        raise Refused(409, 'carrier_keys_missing',
+                      f"{connection.name} needs your own keys: {', '.join(missing)}. Open the Connection "
+                      f"and choose Workflow > Carrier keys.")
+    if connection.status != 'active' or not connection.is_active:
+        raise Refused(409, 'carrier_not_active',
+                      f'{connection.name} is not in use. Set its status to active and save.')
+    carrier = cls(connection.config or {})
+    carrier.credentials = held
+    carrier.connection_name = connection.name
     return carrier
 
 

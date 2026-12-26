@@ -39,6 +39,9 @@ class TransactionsConfig(AppConfig):
         # Unjournalize: kept, and glaring (services/journal_commands.py, plan §16d).
         from .services import journal_commands
         journal_commands.register()
+        # A company's own carrier keys, kept on the carrier's Connection (carriers/keys.py).
+        from .services.fulfillment.carriers import keys as carrier_keys
+        carrier_keys.register()
         # A serialized item's line: its quantity is the count of its serial numbers.
         from .services import line_serials
         line_serials.register()

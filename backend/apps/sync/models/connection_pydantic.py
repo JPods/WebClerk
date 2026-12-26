@@ -36,9 +36,20 @@ class CarrierSettings(BaseModel):
     """Carrier-specific operational settings."""
     test_mode: bool = True
     label_format: str = 'pdf'
+    price_type: str = ''                     # usps: RETAIL or COMMERCIAL
     fuel_factor: float = 0.0
     handling_charge: float = 0.0
     markup_percent: float = 0.0
+
+    class Config:
+        extra = "forbid"
+
+
+class LocalDelivery(BaseModel):
+    """The company's own delivery (carrier 'local'): the price it sets and where it goes."""
+    base_charge: Optional[float] = None      # None: not set yet; 0: free
+    charge_per_lb: float = 0.0
+    zip_codes: list[str] = Field(default_factory=list)   # empty: anywhere
 
     class Config:
         extra = "forbid"
@@ -205,8 +216,9 @@ class ConnectionConfig(ConfigBase):
     # Import pipeline (channel='import')
     import_config: Optional[ImportConfig] = None
     # Carrier-specific
-    carrier_code: str = ''                   # ups, fedex, usps, dhl
+    carrier_code: str = ''                   # ups, fedex, usps, dhl, local
     settings: Optional[CarrierSettings] = None
+    local_delivery: Optional[LocalDelivery] = None
     ship_from: Optional[ShipFrom] = None
     help_url: str = ''                       # WebClerk how-to-connect page
     developer_portal: str = ''               # carrier developer site for credentials

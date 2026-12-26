@@ -13,6 +13,7 @@ import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type Op
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
+import CarrierKeysDialog from './CarrierKeysDialog';
 
 interface Login { is_superuser?: boolean; role?: string | null }
 
@@ -32,7 +33,7 @@ interface ActionDef {
   /** Shown only when this holds for the record and the person signed in. */
   when?: (record: any, user?: Login | null) => boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue' | 'production_note' | 'invoice_time';
+  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'carrier_keys';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
@@ -89,6 +90,12 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       confirm: 'Refuse this correction? Nothing is written, and this change is not proposed again.',
       done: () => 'Refused',
       params: () => ({}) },
+  ],
+  // A company's own keys for a carrier (Bill, 2026-12-26, Q612); the server decides who may.
+  connection: [
+    { key: 'carrier_keys', label: 'Carrier keys', command: 'keep_keys', dialog: 'carrier_keys', reload: true,
+      when: (r) => !!r?.config?.carrier_code,
+      done: (result) => (result?.status === 'active' ? 'Keys kept' : 'Keys kept. Set status to active to use this carrier') },
   ],
   contact: [...invitation, ...['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom)],
   order: [
@@ -355,6 +362,11 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     {dialogFor?.dialog === 'invoice_time' && (
       <InvoiceTimeDialog model={modelName === 'order' ? 'order' : 'invoice'} invoiceId={Number(record?.id)} busy={loading} onCancel={() => setDialogFor(null)}
         onAdd={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
+    )}
+    {dialogFor?.dialog === 'carrier_keys' && (
+      <CarrierKeysDialog busy={loading} onCancel={() => setDialogFor(null)}
+        load={() => callCommand('connection', Number(record?.id), 'keys', {})}
+        onKeep={(keys) => { const action = dialogFor; setDialogFor(null); run(action, { keys }); }} />
     )}
     {completeReport && <OrderCompleteReport report={completeReport} onClose={() => setCompleteReport(null)} />}
     {openLines && (
