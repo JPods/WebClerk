@@ -77,6 +77,7 @@ class Command(BaseCommand):
                 if here:
                     self.stdout.write(f"\nData: all {here} records are already here, nothing to load")
                 elif data:
+                    self._refuse_books_beside_books(data)
                     before = self._out_of_balance()
                     try:
                         refuse_rows(data, OPERATIONS_BUNDLE_MODELS)
@@ -160,6 +161,16 @@ class Command(BaseCommand):
                 f"{', '.join(missing[:10])}{more}. Remove the dataset (remove_demo_data --source <its tag>), "
                 f"then load it whole.")
         return here
+
+    @staticmethod
+    def _refuse_books_beside_books(data):
+        """A dataset's journal is a company's books. Beside entries of this company's own, its receivables
+        and cash would be the two together in every report, and in what is sent to the accountant."""
+        from apps.accounts.models import GlJournal
+        own = GlJournal.objects.count() if data.get('accounts.GlJournal') else 0
+        if own:
+            raise CommandError(f'Nothing loaded. This company has {own} journal entries of its own, and the file holds '
+                               f"another's: load it into a database with none.")
 
     @staticmethod
     def _out_of_balance():

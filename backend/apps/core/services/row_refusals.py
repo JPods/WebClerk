@@ -9,6 +9,7 @@ list; the message shows the first twenty).
 """
 from __future__ import annotations
 
+import time
 from collections import defaultdict
 from typing import Collection
 
@@ -37,7 +38,8 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
     Refused: a model not allowed; a key that is no column; is_superuser, is_staff, a staff role, a usable
     password or another secret column; a Connection but a draft carrier template; a Pending that is work
     to do; an id, wherever in the row it stands, of a record the file does not hold (bundle_references);
-    a journal that would not post: one-sided, in a closed period, or on no active account.
+    a journal entry that is not one of the file's own documents', or would not post: one-sided, in a
+    closed period, or on no active account.
 
     Call it in the transaction that writes: with journal rows it holds the periods open until that ends.
     """
@@ -57,7 +59,7 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
               f'{_name(label, row)}: {ref.path} {ref.value} names '
               + (f'a {ref.label} that is not in the file' if ref.label else 'a record of no kind bundle_references knows')
               for label, row, ref in bundle_references.outside(known)]
-    wrong += _would_not_post(known.get('accounts.GlJournal') or [], known.get('accounts.GlAccount') or [])
+    wrong += _would_not_post(known)
     if wrong:
         raise RowsRefused(wrong)
 
@@ -120,26 +122,43 @@ def is_carrier_template(row: dict) -> bool:
                 and not (row.get('role') or row.get('scope') or row.get('owned_by')))
 
 
-def _would_not_post(rows: list[dict], their_accounts: list[dict]) -> list[str]:
-    """What GlJournal.save and the posting services hold an entry to: an active account (here, or in the
-    file and not here), an open period, and debits equal to credits for each document (or, where a row
-    names none, each batch)."""
+def _would_not_post(data: dict[str, list[dict]]) -> list[str]:
+    """What GlJournal.save and the posting services hold an entry to, and that it is an entry of a document
+    of this file: an account active here (or in the file and not here), an open period, a date not after now
+    nor before its document's, and debits equal to credits for each document and date.
+
+    The entry is taken as the file has it, not made again from the document: it is history (which account
+    a line posted to, what was reversed and when), and posting again would use today's accounts."""
+    rows = data.get('accounts.GlJournal')
     if not rows:
         return []
+    from django.apps import apps
     from apps.accounts.models import GlAccount
+    from apps.accounts.models.gl_journal import DOCUMENTS
     from apps.accounts.services.period_close import closed_through, hold_periods
     hold_periods()
-    closed, here = closed_through(), dict(GlAccount.objects.values_list('ida', 'is_active'))
-    active = {**{a.get('ida'): a.get('is_active', True) for a in their_accounts}, **here}
+    closed, now = closed_through(), int(time.time() * 1000)
+    active = {**{a.get('ida'): a.get('is_active', True) for a in data.get('accounts.GlAccount') or []},
+              **dict(GlAccount.objects.values_list('ida', 'is_active'))}
+    dated = {(key, row.get('id')): row.get('dt_created') or 0 for key, name in DOCUMENTS.items()
+             for row in data.get(apps.get_model('transactions', name)._meta.label) or []}
     wrong, net = [], defaultdict(float)
     for row in rows:
         name = _name('accounts.GlJournal', row)
+        document = ((row.get('source_model') or '').removesuffix('_reversal').removesuffix('_commission'), row.get('source_id'))
+        date = row.get('dt_document') or 0
         if not active.get(row.get('account')):
             wrong.append(f"{name}: {row.get('account') or 'no account'} is not an active account here")
-        if not (row.get('dt_document') or 0) > closed:
+        if document not in dated:
+            wrong.append(f"{name}: it is the entry of no document in the file ({' or '.join(DOCUMENTS)})")
+        elif date < dated[document]:
+            wrong.append(f'{name}: it is dated before its document')
+        if not date > closed:
             wrong.append(f'{name}: it is dated in a closed period' if closed else f'{name}: it has no document date')
-        source = (row.get('source_model'), row['source_id']) if row.get('source_id') else \
-            ('batch', row.get('batch_id') or row.get('ida'))
-        net[source] += float(row.get('debit') or 0) - float(row.get('credit') or 0)
-    return wrong + [f'the journal of {model} {pk}: debits and credits differ by {out:.2f}'
-                    for (model, pk), out in net.items() if not abs(out) < 0.005]
+        if date > now:
+            wrong.append(f'{name}: it is dated after today')
+        if not row.get('dt_journaled') or row['dt_journaled'] > now:
+            wrong.append(f'{name}: it does not say when it was posted (dt_journaled)')
+        net[row.get('source_model'), row.get('source_id'), date] += float(row.get('debit') or 0) - float(row.get('credit') or 0)
+    return wrong + [f'the journal of {model} {pk}: debits and credits differ by {out:.2f} on one date'
+                    for (model, pk, _), out in net.items() if not abs(out) < 0.005]

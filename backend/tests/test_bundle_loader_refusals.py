@@ -177,8 +177,17 @@ def test_the_loader_knows_what_every_id_column_of_a_bundle_names():
     assert not unknown
 
 
+DAY = 1_700_000_000_000
+
+
 def _entry(pk, debit=0, credit=0, **more):
-    return _row(pk, account='1000-cash', debit=debit, credit=credit, batch_id='b1', ida='J', dt_document=1_700_000_000_000, **more)
+    return {**_row(pk, account='1000-cash', debit=debit, credit=credit, ida='J', dt_document=DAY, dt_journaled=DAY,
+                   source_model='invoice', source_id=990025), **more}
+
+
+def _journal(*rows):
+    """Entries with the invoice they are of."""
+    return {'transactions.Invoice': [_row(990025, dt_created=DAY)], 'accounts.GlJournal': list(rows)}
 
 
 @pytest.fixture
@@ -193,7 +202,7 @@ def test_a_journal_that_would_not_post_does_not_load(tmp_path, cash_account, mon
 
     def refused(rows, says):
         with pytest.raises(CommandError, match=says):
-            _load(tmp_path, {'accounts.GlJournal': rows})
+            _load(tmp_path, _journal(*rows))
         assert not GlJournal.objects.filter(pk__in=(990020, 990021)).exists()
 
     refused([_entry(990020, debit=5)], 'debits and credits differ by 5.00')
@@ -202,8 +211,25 @@ def test_a_journal_that_would_not_post_does_not_load(tmp_path, cash_account, mon
     with monkeypatch.context() as closed:
         closed.setattr(period_close, 'closed_through', lambda: 1_700_000_000_000)
         refused([_entry(990020, debit=5), _entry(990021, credit=5)], 'dated in a closed period')
-    _load(tmp_path, {'accounts.GlJournal': [_entry(990020, debit=5), _entry(990021, credit=5)]})
+    pair = lambda **more: [_entry(990020, debit=5, **more), _entry(990021, credit=5, **more)]
+    refused(pair(source_model='', source_id=None), 'the entry of no document in the file')
+    refused(pair(source_model='orgbase', source_id=7), 'the entry of no document in the file')
+    refused(pair(dt_document=4_000_000_000_000), 'dated after today')
+    refused(pair(dt_document=DAY - 1), 'dated before its document')
+    refused([_entry(990020, debit=5), _entry(990021, credit=5, dt_document=DAY + 90 * 86_400_000)], 'differ by 5.00 on one date')
+    refused(pair(dt_journaled=0), 'does not say when it was posted')
+    refused(pair(reversal_of=7), 'reversal_of 7 names a accounts.GlJournal that is not in the file')
+    _load(tmp_path, _journal(*pair()))
     assert GlJournal.objects.filter(pk__in=(990020, 990021)).count() == 2
+
+
+def test_a_journal_does_not_load_beside_the_companys_own(tmp_path, cash_account):
+    from apps.accounts.models import GlJournal
+    from apps.transactions.models import Invoice
+    GlJournal.objects.create(account='1000-cash', debit=1, ida='MINE')
+    with pytest.raises(CommandError, match='has 1 journal entries of its own'):
+        _load(tmp_path, _journal(_entry(990020, debit=5), _entry(990021, credit=5)))
+    assert GlJournal.objects.count() == 1 and not Invoice.objects.filter(pk=990025).exists()
 
 
 def test_every_whole_number_column_of_a_bundle_is_known():

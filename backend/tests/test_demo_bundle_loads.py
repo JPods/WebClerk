@@ -94,6 +94,26 @@ def test_what_an_installation_lacks_is_loaded_under_a_free_number_and_pointers_f
     assert [r['ida'] for r in rows] == ['N45'] and rows[0]['id'] == ids[other.pk] == 900002
 
 
+def _the_books_agree_with_the_documents():
+    """Receivables and cash in the journal are those of the journaled invoices and cash, document by document."""
+    from apps.accounts.models import GlJournal
+    from apps.accounts.services.chart import role_account
+    from apps.accounts.services.journalize import ADJUSTMENT_ROLES
+    from apps.transactions.models import Cash, Invoice
+    posted = {}
+    for r in GlJournal.objects.all():
+        key = (r.account, r.source_model.removesuffix('_reversal'), r.source_id)
+        posted[key] = posted.get(key, 0) + (r.debit or 0) - (r.credit or 0)
+    held = lambda account, model: {pk: round(v, 2) for (a, m, pk), v in posted.items() if a == account and m == model and round(v, 2)}
+    owed = {i.pk: round(float(i.totals['total']), 2) for i in Invoice.objects.exclude(dt_journaled=0) if float(i.totals.get('total') or 0)}
+    paid = {c.pk: round(float(c.amount), 2) for c in Cash.objects.exclude(dt_journaled=0) if c.amount}
+    money = {c.pk for c in Cash.objects.all() if c.method not in ADJUSTMENT_ROLES}      # a write-off settles without money
+    receivable, cash = role_account('accounts_receivable'), role_account('undeposited_funds')
+    assert owed and held(receivable, 'invoice') == owed
+    assert paid and held(cash, 'cash') == {pk: amount for pk, amount in paid.items() if pk in money}
+    assert held(receivable, 'cash') == {pk: -amount for pk, amount in paid.items() if amount > 0}
+
+
 @pytest.mark.django_db
 def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_and_a_second_load():
     """What was shipped, paid and posted agrees, and still does when each figure is made again."""
@@ -122,6 +142,7 @@ def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_a
     loaded = figures()
     assert len(loaded[0]) == 29 and len(loaded[2]) > 40
     assert abs(sum((r.debit or 0) - (r.credit or 0) for r in GlJournal.objects.all())) < 0.005
+    _the_books_agree_with_the_documents()
     for pk in Invoice.objects.values_list('pk', flat=True):
         recalculate_totals(pk, 'invoice')
     for cash in Cash.objects.all():
