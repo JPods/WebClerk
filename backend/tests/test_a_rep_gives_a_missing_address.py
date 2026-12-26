@@ -169,3 +169,18 @@ def test_their_own_address_changed_by_the_person_is_theirs(desk):
     address, saved = _give(me, me)
     assert saved.status_code == 200, saved.content
     assert _login(me) == address and login_address.is_confirmed(Contact.objects.get(pk=me.pk))
+
+
+def test_an_older_address_nobody_is_recorded_for_does_not_wait(desk):
+    """Bill, 2026-12-26, Q707: "no. again if there are overlaps, staff must clean them up. wc3 should not delay."."""
+    _rep, person, _ = desk
+    address = f'older-{uuid.uuid4().hex[:8]}@example.com'
+    Contact.objects.filter(pk=person.pk).update(email=address)
+    Contact.objects.get(pk=person.pk).save()                    # our own code: the Email record, and no mark
+    record, mark = _mark(person)
+    for metadata in ({}, {'history': {}}, record.metadata):
+        Email.objects.filter(pk=record.pk).update(metadata=metadata)
+        assert mark is None and login_address.is_confirmed(Contact.objects.get(pk=person.pk))
+    assert _sign_up(address).status_code == 202
+    assert mail.outbox[-1].to == [address]
+    assert int(re.search(r'/accept\?c=(\d+)&t=', mail.outbox[-1].body).group(1)) == person.pk
