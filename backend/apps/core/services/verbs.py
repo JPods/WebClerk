@@ -442,7 +442,7 @@ def _after_hook_failed(ctx: HookContext, layer: str, error: str) -> None:
 def open_admin_action(*, source: str, title: str, description: str, priority: int, refs: dict) -> int:
     """Open an Action for the admins to act on, written by the system through the save door: the
     one way the server raises something to the people who run the installation (a failing after
-    hook; a cost set by an agent, services/cost_alert.py). Returns the action's id."""
+    hook; costs set by an agent, services/cost_log.py). Returns the action's id."""
     from apps.core.models import Contact
     from apps.core.services.save import save_record
     admins = [{'id': c.pk} for c in

@@ -9,12 +9,13 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
+from common.schemas.transaction_envelopes import cost_log_field
 
 
 # -- .config ----------------------------------------------------------------
 
 class BillOfMaterialConfig(ConfigBase):
-    pass
+    cost_log: Optional[list] = cost_log_field()      # a BOM's cost is a column (cost_snapshot), so its log is here
 
 
 # -- .metadata (inherits MetadataBase) --------------------------------------

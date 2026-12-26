@@ -293,11 +293,11 @@ class ActionBehaviour(ModelBehaviour):
     SIGNALS = {'_attachments': list}          # document ids to link (KanbanBoardPage)
 
     def hook(self, moment: str, ctx: HookContext) -> None:
-        """Before any verb on an action: a cost alert is kept from the login it reports
-        (cost_alert.keep), one rule for save, delete and every command."""
+        """Before any verb on an action: the standing cost.log Action is kept from the logins
+        it is about (cost_log.keep), one rule for save, delete and every command."""
         if moment == 'before':
-            from apps.core.services import cost_alert
-            cost_alert.keep(ctx)
+            from apps.core.services import cost_log
+            cost_log.keep(ctx)
         super().hook(moment, ctx)
 
     def before_save(self, ctx: HookContext) -> None:

@@ -518,7 +518,7 @@ DERIVED_SET = '_less_'
 #: Operations, where an agent views and sets cost (Q656, Bill 2026-12-25: "yes Alice can set
 #: costs, but should alert the user when she must. Users need to fix their data"): stock, what is
 #: built and what it is built from. A Pending explains their stock moves and carries the same unit
-#: cost. Each cost an agent sets there is raised to the admins (services/cost_alert.py). Quotes,
+#: cost. Each cost an agent sets there is logged on the record for the users to clear (services/cost_log.py). Quotes,
 #: orders and invoices are not here: a cost typed on a sell line is still dropped (Q628).
 #: The journal is not here either and needs no entry: gl_journal has no leaf named as a cost, so an
 #: agent reads its amounts, cost of goods among them, by ruling (Q658, Bill 2026-12-25).

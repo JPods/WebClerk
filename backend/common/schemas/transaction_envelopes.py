@@ -350,6 +350,16 @@ class TransactionFinance(BaseModel):
         extra = "forbid"
 
 
+def cost_log_field():
+    """The leaf that holds a record's cost log (apps/core/services/cost_log.py): the costs an agent
+    set, waiting for a person to check and clear. Absent when there is none, so a list filter on
+    the leaf (…__isnull=false) is the records that have entries."""
+    return Field(None, title="Cost Log",
+                 description="Costs set by an agent, each waiting for a person to check it and clear it. "
+                             "Written by the server; a person clears entries, no one adds or edits them.",
+                 json_schema_extra={'widget': 'json-tree', 'readonly': True})
+
+
 class TransactionCost(BaseModel):
     """Header-level cost summary (distinct from line-level LineCost)."""
     line_sum_goods: Optional[float] = Field(
@@ -397,6 +407,12 @@ class TransactionCost(BaseModel):
 
     class Config:
         extra = "forbid"
+
+
+class WorkOrderCost(TransactionCost):
+    """A work order's cost: the header summary, and the log of the costs an agent set on it or
+    on its lines (an agent sets cost in operations, not on a sell document: Q656, Q628)."""
+    log: Optional[list] = cost_log_field()
 
 
 class TransactionTax(BaseModel):
@@ -1238,6 +1254,7 @@ class ItemCost(BaseModel):
         description="Recent cost field adjustments (bounded)",
         json_schema_extra={'widget': 'json-tree'},
     )
+    log: Optional[list] = cost_log_field()
     custom: dict = Field(default_factory=dict, title="Custom", description="User-defined extensions — Alice tracks and documents")
 
     class Config:
