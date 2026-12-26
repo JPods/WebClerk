@@ -499,3 +499,50 @@ def test_the_rule_gives_a_rep_block_with_no_scope_the_shipped_one_and_keeps_a_wr
     written = {'roles': {'rep': dict(block, scope={'rep_id': 7})}}
     assert access.as_ruled('order', written) == (written, {})                   # the company's own decision stays
     assert 'scope' not in access.as_ruled('shipment', {'roles': {'rep': dict(block)}})[0]['roles']['rep']
+
+
+# ── Re-review 8: a set the company named itself is the company's ──────────────────────────────
+# Any set with '_less_' in its name was taken for one the rule made: an agent on a company's own
+# 'all_less_private' was moved to '@all', and the set deleted when no other role used it. A
+# migration runs once, so this could not be repaired after release.
+
+OWN = {'sets': {'all': ['id', 'lines.cost.unit', 'notes.private'], 'all_less_private': ['id', 'lines.cost.unit'],
+                'all_less_cost_margin': ['id', 'notes.private']},
+       'roles': {'admin': {'view': ['@all'], 'edit': ['@all'], 'scope': {}},
+                 'agent': {'view': ['@all_less_private'], 'edit': ['@all_less_cost_margin'], 'scope': {}}}}
+
+
+def test_only_a_name_the_rule_writes_is_taken_for_the_rules_own_set():
+    assert access.rules_own_set('all_less_cost_margin') == 'all'
+    assert access.rules_own_set('rep_view_less_cost_margin_commission_process') == 'rep_view'
+    for name in ('all_less_private', 'all', 'careless_people', 'all_less_', 'all_less_cost_private'):
+        assert access.rules_own_set(name) is None, name
+
+
+def test_an_agent_on_a_set_its_company_named_is_left_there_and_the_set_is_kept():
+    ruled, removed = access.as_ruled('order', json.loads(json.dumps(OWN)))
+    assert ruled['roles']['agent']['view'] == ['@all_less_private']                 # the company's: left
+    assert ruled['sets']['all_less_private'] == ['id', 'lines.cost.unit']          # and kept
+    assert ruled['roles']['agent']['edit'] == ['@all']                             # the rule's own pointer: widened (Q670)
+    assert 'all_less_cost_margin' not in ruled['sets'] and removed == {}
+    assert access.agent_lists_left('order', OWN) == [('view', ['@all_less_private'])]
+    assert access.as_ruled('order', ruled) == (ruled, {})
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('number', ['0105_company_figures_stay_inside', '0108_agent_views_figures_as_staff'])
+def test_each_migration_prints_the_agent_list_it_widened_and_the_one_it_left_alone(number, capsys):
+    from django.apps import apps
+    from apps.core.models import Setting
+    migration = importlib.import_module(f'apps.core.migrations.{number}')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='order')
+    Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': json.loads(json.dumps(OWN))})
+    migration.forward(apps, None)
+    said = capsys.readouterr().out
+    tag = f'core.{number[:4]} order: agent'
+    assert f"{tag} views ['@all_less_private'], edits ['@all'] (was ['@all_less_private'], ['@all_less_cost_margin'])" in said
+    assert f'{tag} view list left as the company wrote it (1 entries: @all_less_private)' in said
+    now = Setting.objects.get(pk=setting.pk).config['access']
+    assert now['roles']['agent']['view'] == ['@all_less_private'] and 'all_less_private' in now['sets']
+    Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+    access.clear_cache()

@@ -568,27 +568,53 @@ def figures_held_from(role: str, key: str) -> frozenset:
     return frozenset(kinds)
 
 
-def _agent_as_staff(acc: dict) -> dict:
-    """The agent's lists pointed back at the sets they were narrowed from (Q670). The rule only
-    takes away, so a definition written while an agent was held from cost and margin points the
-    agent at a narrowed copy ('@all_less_cost_margin'); it now views what the set's other
-    holders view. Only the agent, and only a pointer the rule itself made: a list that names its
-    leaves is someone's own and is left. A narrowed copy no role points at any more is removed."""
+def rules_own_set(name: str) -> Optional[str]:
+    """The set a narrowed copy was made from, when the name is one the rule itself writes: the
+    set's name, DERIVED_SET, then only kinds of figure ('all_less_cost_margin' → 'all'). None for
+    any other name: 'all_less_private' is a set its company named, and is theirs."""
+    base, found, lacks = str(name).partition(DERIVED_SET)
+    kinds = lacks.split('_') if found else []
+    return base if base and kinds and all(kind in FIGURE_KINDS for kind in kinds) else None
+
+
+def _agent_as_staff(acc: dict) -> tuple:
+    """``(access, left)``: the agent's lists pointed back at the sets they were narrowed from
+    (Q670), and the agent lists that were left alone, as [(kind, list)].
+
+    The rule only takes away, so a definition written while an agent was held from cost and
+    margin points the agent at a narrowed copy ('@all_less_cost_margin'); it now views what the
+    set's other holders view. Only the agent, and only a pointer the rule itself made
+    (rules_own_set): a list that names its leaves, or points at a set its company made and
+    named, is the company's own and is left, and is reported so the migrations can say so. A
+    copy the rule made that no role points at any more is removed; a company's set never is."""
     import copy
     acc = copy.deepcopy(acc or {})
     sets, roles = acc.get('sets') or {}, acc.get('roles') or {}
     block = roles.get('agent')
+    left = []
     if isinstance(block, dict):
         for kind in ('view', 'edit'):
-            if isinstance(block.get(kind), list):
-                block[kind] = ['@' + p[1:].split(DERIVED_SET)[0]
-                               if isinstance(p, str) and p.startswith('@') and DERIVED_SET in p
-                               and p[1:].split(DERIVED_SET)[0] in sets else p for p in block[kind]]
+            paths = block.get(kind)
+            if not isinstance(paths, list):
+                continue
+            moved = ['@' + rules_own_set(p[1:]) if isinstance(p, str) and p.startswith('@')
+                     and rules_own_set(p[1:]) in sets else p for p in paths]
+            whole = [p for p in moved if isinstance(p, str) and p.startswith('@') and p[1:] in sets
+                     and DERIVED_SET not in p]
+            if paths and not whole:                           # names its leaves, or a company's own set
+                left.append((kind, paths))
+            block[kind] = moved
     used = {p[1:] for b in roles.values() if isinstance(b, dict) for kind in ('view', 'edit')
             for p in (b.get(kind) if isinstance(b.get(kind), list) else []) if isinstance(p, str) and p.startswith('@')}
-    for name in [n for n in sets if DERIVED_SET in n and n not in used]:
+    for name in [n for n in sets if rules_own_set(n) and n not in used]:
         del sets[name]
-    return acc
+    return acc, left
+
+
+def agent_lists_left(key: str, acc: dict) -> list:
+    """[(kind, list)]: the agent's view and edit lists that as_ruled leaves as the company wrote
+    them (Q670 widens only what the rule narrowed). For the migrations to print."""
+    return _agent_as_staff(acc)[1]
 
 
 def without_company_figures(key: str, acc: dict) -> tuple:
@@ -688,7 +714,7 @@ def as_ruled(key: str, acc: dict) -> tuple:
       shipped one: without a scope it reads no rows (role_filter), and a rep with no customers,
       orders or quotes cannot work (the w10 review, b). Nothing is listed in ``removed`` for it.
     """
-    acc, removed = without_company_figures(key, _agent_as_staff(acc))
+    acc, removed = without_company_figures(key, _agent_as_staff(acc)[0])
     roles = acc.get('roles') or {}
     rep = roles.get('rep')
     if key in REP_SCOPES and isinstance(rep, dict) and 'scope' not in rep:

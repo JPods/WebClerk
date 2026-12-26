@@ -5,7 +5,9 @@ install's defaults.
 What a role loses is not lost from sight (int1 review 5). For every definition it changes, this
 migration
 
-- prints the model, each role, and the leaves that role lost;
+- prints the model, each role, and the leaves that role lost; an agent list it widened (Q670:
+  an agent views figures as staff) with what it was; and an agent list it left alone because
+  the company wrote it;
 - writes one Log row (purpose audit, action access_narrowed, model_name the model, record_id the
   definition's Setting id) whose config.changes is {role: [leaves]} and whose
   config.details.access_before is the whole access as it stood. An admin reads it in the log
@@ -26,7 +28,7 @@ LOG_PURPOSE, LOG_ACTION = 'audit', 'access_narrowed'
 
 
 def forward(apps, schema_editor):
-    from apps.core.services.access import as_ruled
+    from apps.core.services.access import agent_lists_left, as_ruled
     Setting = apps.get_model('core', 'Setting')
     Log = apps.get_model('core', 'Log')
     now = int(time.time() * 1000)                                  # UTC epoch ms, as every dt_ is
@@ -38,6 +40,13 @@ def forward(apps, schema_editor):
         access, removed = as_ruled(setting.parent_model, held)
         if access == held:
             continue
+        was, now = [(held.get('roles') or {}).get('agent'), (access.get('roles') or {}).get('agent')]
+        if was != now and isinstance(was, dict) and isinstance(now, dict):
+            print(f'  core.0105 {setting.parent_model}: agent views {now.get("view")}, edits {now.get("edit")} '
+                  f'(was {was.get("view")}, {was.get("edit")})')
+        for kind, paths in agent_lists_left(setting.parent_model, held):
+            print(f'  core.0105 {setting.parent_model}: agent {kind} list left as the company wrote it '
+                  f'({len(paths)} entries: {", ".join(map(str, paths[:4]))}{" …" if len(paths) > 4 else ""})')
         for role, leaves in sorted(removed.items()):
             print(f'  core.0105 {setting.parent_model}: {role} loses {len(leaves)}: {", ".join(leaves)}')
         entry = Log.objects.create(
