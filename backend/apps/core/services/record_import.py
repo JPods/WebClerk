@@ -116,9 +116,17 @@ def _one_definition_per_model(rec: dict) -> dict | None:
     return None
 
 
+def _one_setting_per_name(rec: dict) -> dict | None:
+    """A Setting is known by its purpose and ida, whichever installer made it: a seed and the init
+    bundle each brought an escalation-chain and a wchq-connection, under uuids of their own."""
+    if one := _one_definition_per_model(rec):
+        return one
+    return {'purpose': rec['purpose'], 'ida': rec['ida']} if rec.get('purpose') and rec.get('ida') else None
+
+
 # Records a unique constraint identifies beyond the caller's match_on: matched on it too,
 # or importing them into a database that has its own copy refuses every one.
-CONSTRAINED = {'core.Setting': _one_definition_per_model}
+CONSTRAINED = {'core.Setting': _one_setting_per_name}
 
 
 def _match_existing(Model, rec: dict, match_on: Sequence[str]):
@@ -134,7 +142,7 @@ def _match_existing(Model, rec: dict, match_on: Sequence[str]):
     found = Model.objects.filter(**lookup).first()
     constrained = CONSTRAINED.get(Model._meta.label)
     if found is None and constrained and (identity := constrained(rec)):
-        found = Model.objects.filter(**identity).first()
+        found = Model.objects.filter(**identity).order_by('-is_active', 'pk').first()
     return found
 
 

@@ -14,6 +14,8 @@ new one gets; one with no contact, or whose contact is itself at 0, stays as it 
 Contacts at 0 (a web inquiry's, a registration's, before those were made at 1) are only listed, with their
 customer. Some may be hidden on purpose: an admin raises each by hand, in the contact.
 
+Settings that are there twice (one purpose and ida) are only listed: an admin keeps the right one.
+
     python manage.py raise_installed_levels
     python manage.py raise_installed_levels --apply --by owner@example.com [--emails]
 """
@@ -54,6 +56,7 @@ class Command(BaseCommand):
                         pk__in=[pk for pk, _ida, _name in rows], security_level=0).update(security_level=NEW_RECORD_LEVEL)
             raised = self._emails(options['emails'])
             self._contacts()
+            self._settings_there_twice()
             if raised:
                 counts['communications.Email'] = raised
             if not options['apply']:
@@ -75,6 +78,15 @@ class Command(BaseCommand):
         if contact is None or not login_authority(contact):
             raise CommandError('--apply needs --by: the login email of an active admin or superuser here. The Log names them.')
         return contact
+
+    def _settings_there_twice(self) -> None:
+        from django.contrib.postgres.aggregates import ArrayAgg
+        from apps.core.models import Setting
+        twice = list(Setting._base_manager.exclude(ida__isnull=True).exclude(ida='').values('purpose', 'ida')
+                     .annotate(pks=ArrayAgg('pk', ordering='pk')).filter(pks__len__gt=1).order_by('purpose', 'ida'))
+        self.stdout.write(f'core.Setting: {len(twice)} there more than once. Never removed here: an admin keeps one.')
+        for row in twice:
+            self.stdout.write(f"  {row['purpose']} {row['ida']}: {', '.join(map(str, row['pks']))}")
 
     def _contacts(self) -> None:
         from apps.core.models import Contact
