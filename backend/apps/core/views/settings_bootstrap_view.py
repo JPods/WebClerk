@@ -2,8 +2,13 @@
 
 Three endpoints:
     GET  /wcapi/_settings_health/     — run health check, return report (public)
-    POST /wcapi/_settings_bootstrap/  — import a settings bundle (an admin)
-    POST /wcapi/_settings_fetch_hq/   — fetch from webclerk.com (requires Athena token, an admin)
+    POST /wcapi/_settings_bootstrap/  — import a settings bundle (a superuser)
+    POST /wcapi/_settings_fetch_hq/   — fetch from webclerk.com (requires Athena token, a superuser)
+
+A Setting is written by a superuser at the save door (save.py: the open-read models), so by a
+superuser here too (bundle door review B9: an admin's upload wrote what an admin's save could not).
+The file is loaded whole or not at all, and carries no role access or hook points but the shipped ones
+(bundle_authority).
 
 The two writes sign in as every API route does, by the sign-in token (Bill, 2026-12-25, Q563:
 no browser session). Until then they asked for a Django session and the is_staff flag.
@@ -14,9 +19,20 @@ from django.http import JsonResponse
 from django.views import View
 from rest_framework.views import APIView
 
-from apps.core.permissions import IsAdminRole
+from rest_framework.permissions import BasePermission
 
 logger = logging.getLogger(__name__)
+
+
+class WritesSettings(BasePermission):
+    """Whoever the save door lets write a Setting: the login's own superuser role, never an
+    act-as one (Actor.may_write_open_read)."""
+    message = 'Loading settings is for a superuser, as changing a Setting is.'
+    code = 'superuser_required'
+
+    def has_permission(self, request, view):
+        from apps.core.services.door import Actor
+        return Actor.from_request(request).may_write_open_read
 
 
 class SettingsHealthView(View):
@@ -39,13 +55,17 @@ class SettingsBootstrapView(APIView):
     Body: JSON settings bundle (list of Setting records with UUIDs).
     Source: git pull → file upload → POST here.
     """
-    permission_classes = [IsAdminRole]
+    permission_classes = [WritesSettings]
 
     def post(self, request):
         body = request.data
 
         from apps.core.services import bundle_import
-        result = bundle_import.run('settings', body, source='upload', load='settings')
+        from apps.core.services.bundle_authority import AuthorityRefused
+        try:
+            result = bundle_import.run('settings', body, source='upload', load='settings', whole=True)
+        except AuthorityRefused as refused:
+            result = {'created': 0, 'updated': 0, 'errors': refused.wrong}
         result['success'] = not result['errors']
 
         # Re-run health check after import
@@ -63,7 +83,7 @@ class SettingsFetchHqView(APIView):
     webclerk.com IS the path — hardcoded, not configurable.
     No token = 400.
     """
-    permission_classes = [IsAdminRole]
+    permission_classes = [WritesSettings]
 
     def post(self, request):
         body = request.data if isinstance(request.data, dict) else {}

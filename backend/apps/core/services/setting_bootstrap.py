@@ -38,6 +38,7 @@ def import_settings_bundle(
     bundle_data: dict | list,
     force_foundational: bool = False,
     force_replace: bool = False,
+    operators_own: bool = False,
 ) -> dict[str, Any]:
     """Import a settings bundle — create or update Setting records.
 
@@ -66,6 +67,7 @@ def import_settings_bundle(
         match_on=('uuid',),
         authoritative=force_foundational,
         replace=force_replace,
+        operators_own=operators_own,
     )
 
 
@@ -94,6 +96,8 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
                 'Accept': 'application/json',
             },
             timeout=30,
+            allow_redirects=False,          # the token goes to webclerk.com and nowhere it points
+            stream=True,
         )
 
         if resp.status_code == 401:
@@ -117,9 +121,18 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
                 'errors': [f'WC_HQ returned status {resp.status_code}'],
             }
 
-        bundle_data = resp.json()
+        from apps.core.services.installation_init import LARGEST_BUNDLE
+        raw = resp.raw.read(LARGEST_BUNDLE + 1, decode_content=True)
+        if len(raw) > LARGEST_BUNDLE:
+            return {'success': False, 'created': 0, 'updated': 0,
+                    'errors': [f'WC_HQ answered with more than {LARGEST_BUNDLE // (1024 * 1024)} MB; not loaded']}
+        bundle_data = json.loads(raw.decode('utf-8'))
         from apps.core.services import bundle_import
-        result = bundle_import.run('settings', bundle_data, source='wchq', load='settings')
+        from apps.core.services.bundle_authority import AuthorityRefused
+        try:
+            result = bundle_import.run('settings', bundle_data, source='wchq', load='settings', whole=True)
+        except AuthorityRefused as refused:
+            return {'success': False, 'created': 0, 'updated': 0, 'errors': refused.wrong}
         result['success'] = not result['errors']
         return result
 

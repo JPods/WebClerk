@@ -14,7 +14,8 @@ superuser or have lost every way in. `manage.py createsuperuser` is this command
   password; it is how a script, or an installer with no terminal, makes the owner.
 - No mail is needed and none is sent.
 - On a database with no person in it yet, it first asks: a new company, or the demo data? The
-  answer must be what install.sh wrote in .env (DATA_SET_KIND); demo loads load_demo_data.
+  answer must be what install.sh wrote in .env (DATA_SET_KIND); demo loads load_demo_data and
+  marks the data demo on the company profile (mark_data_set), in one transaction.
   `--data company|demo` answers it.
 - A contact who exists is made a superuser. One who has a password keeps it unless asked
   otherwise: at a terminal the command asks whether to choose a new one (default no), and
@@ -130,8 +131,14 @@ class Command(BaseCommand):
                 f'(DATA_SET_KIND in backend/.env). The two must agree, or no email is sent and the screens '
                 f'name the wrong kind of data. Change DATA_SET_KIND and VITE_DATA_SET_KIND, or answer {said}.')
         if kind == 'demo':
+            # The data and what it is called go in together: loaded without the mark, a new demo
+            # was treated as live until someone ran mark_data_set (browser pass 2026-12-26,
+            # defect 5). mark_data_set writes only the kind .env names (data_set.server_kind).
+            from django.db import transaction
             self.stdout.write('Loading the demo data...')
-            call_command('load_demo_data', stdout=self.stdout)
+            with transaction.atomic():
+                call_command('load_demo_data', stdout=self.stdout)
+                call_command('mark_data_set', said, apply=True, stdout=self.stdout)
         else:
             self.stdout.write('A new company: no sample data is loaded.')
 

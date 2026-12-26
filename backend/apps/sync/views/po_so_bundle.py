@@ -26,10 +26,10 @@ from rest_framework.views import APIView
 from common.decorators import allow_write
 from apps.sync.models.bundle import Bundle
 from apps.sync.models.connection import Connection
-from apps.sync.services.bundle_crypto import encrypt_payload
+from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
 from apps.sync.services.connections import ConnectionNotOwned, outbound_key
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
-from apps.sync.services.bundle_to_order import ORDER_ROLES, approve_bundle_order
+from apps.sync.services.bundle_to_order import ORDER_ROLES, WhichBundle, approve_bundle_order, received_bundle
 from apps.transactions.models import Purchase, Order
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ def _record_actor(bundle, request, verb: str) -> None:
     bundle.save(update_fields=['config', 'dt_modified', 'version'])
 
 
-def _approve_refusal(request, bundle_uuid):
+def _approve_refusal(request, bundle):
     """Why this login may not approve the bundle; None when it may. Sales or admin, and the
     order it releases is one the door lets them see and edit."""
     from django.db.models import Q
@@ -85,7 +85,6 @@ def _approve_refusal(request, bundle_uuid):
     if actor.role not in ORDER_ROLES:
         return _refuse('role_required', 'Approving a received order is for sales or admin; '
                        f'your role is {actor.role or "none"}.')
-    bundle = Bundle.objects.filter(config__bundle_uuid=bundle_uuid, direction="pull").first()
     order_id = (bundle.response or {}).get("order_id") if bundle is not None else None
     if order_id is None:
         return None                       # approve_bundle_order says what is missing
@@ -158,8 +157,16 @@ class POToSOSendView(APIView):
 
         # Encrypt and send
         payload = bundle.get_payload()
-        encrypted = encrypt_payload(payload, key)
         dt_now = int(time.time() * 1000)
+        try:
+            encrypted = encrypt_payload(payload, key)
+        except PayloadTooLarge as e:
+            bundle.status = "error"
+            bundle.response = {"error": str(e), "dt_attempted": dt_now}
+            bundle.save(update_fields=["status", "response", "dt_modified", "version"])
+            result["sent"] = False
+            result["detail"] = str(e)
+            return Response(result, status=status.HTTP_201_CREATED)
 
         body = {
             "idempotency_key": result["bundle_uuid"],
@@ -175,7 +182,7 @@ class POToSOSendView(APIView):
 
         try:
             resp = http_requests.post(
-                endpoint, json=body, headers=headers, timeout=30,
+                endpoint, json=body, headers=headers, timeout=30, allow_redirects=False,
             )
         except http_requests.RequestException as e:
             bundle.status = "error"
@@ -219,7 +226,10 @@ class POToSOSendView(APIView):
 class BundleApproveView(APIView):
     """Vendor: approve the SO created from a received bundle.
 
-    POST /wcapi/sync/bundle/<bundle_uuid>/approve/
+    POST /wcapi/sync/bundle/<bundle_uuid>/approve/   Body: {"bundle_id": <id>}
+
+    The bundle's id says which received bundle is meant; the uuid alone does when one bundle
+    carries it.
 
     On approval:
       - Order status → released
@@ -228,16 +238,21 @@ class BundleApproveView(APIView):
     """
 
     def post(self, request, bundle_uuid=None):
-        refusal = _approve_refusal(request, bundle_uuid)
+        try:
+            approved = received_bundle(bundle_uuid, (request.data or {}).get("bundle_id"))
+        except WhichBundle as e:
+            return _refuse('which_bundle', str(e), status.HTTP_409_CONFLICT)
+        refusal = _approve_refusal(request, approved)
         if refusal is not None:
             return refusal
+        from apps.core.services.door import Actor, Refused
         try:
-            result = approve_bundle_order(bundle_uuid)
+            result = approve_bundle_order(approved, Actor.from_request(request))
         except ValueError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        approved = Bundle.objects.filter(config__bundle_uuid=bundle_uuid, direction="pull").first()
-        if approved is not None:
-            _record_actor(approved, request, 'approved')
+        except Refused as e:                # the order cannot be released: the door's own words
+            return Response({"detail": e.message, "code": e.code, "details": e.details}, status=e.status)
+        _record_actor(approved, request, 'approved')
 
         # Attempt callback to buyer with SO id
         connection_id = result.get("connection_id")
@@ -263,7 +278,7 @@ class BundleApproveView(APIView):
                     try:
                         resp = http_requests.post(
                             callback_url, json=callback_body,
-                            headers=callback_headers, timeout=15,
+                            headers=callback_headers, timeout=15, allow_redirects=False,
                         )
                         result["callback_sent"] = resp.status_code == 200
                     except http_requests.RequestException:

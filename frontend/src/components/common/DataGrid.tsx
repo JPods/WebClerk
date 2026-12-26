@@ -91,6 +91,9 @@ export interface DataGridProps {
   /** Given, a column it answers false for offers no sort: its header click does nothing and its
    *  hint says why (the server orders by table columns only, and refuses the rest). */
   canSort?: (field: string) => boolean;
+  /** Given, a column it answers false for offers no filter box: the server filters by what the
+   *  table stores, and refuses a filter on a worked-out column by name. */
+  canFilter?: (field: string) => boolean;
   onColumnDrop?: (dragField: string, targetField: string) => void;
   onResizeStart?: (field: string, e: React.MouseEvent) => void;
   onWidthClick?: (field: string, anchor: HTMLElement) => void;
@@ -957,6 +960,9 @@ export default function DataGrid(props: DataGridProps) {
                 <th className="dg-filter-cell" />
                 {columns.map((f) => {
                   const beh = fieldBehaviors[f];
+                  if (props.canFilter && !props.canFilter(f)) {
+                    return <th key={f} className="dg-filter-cell" title={`${f} is worked out, not stored: no filter here`} />;
+                  }
                   if (beh?.type === 'select' && beh.options) {
                     return (
                       <th key={f} className="dg-filter-cell">

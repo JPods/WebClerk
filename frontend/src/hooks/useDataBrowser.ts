@@ -345,6 +345,22 @@ export function sortableColumns(fields: unknown): Set<string> {
   return out;
 }
 
+/** The columns a filter can be typed under: a column of the table (a link by either of its names),
+ *  anything inside one (a JSON leaf is filtered by its path), and a computed value the model says
+ *  it filters on one of its columns (filters_as: a party's display_name is its company). The
+ *  server refuses a filter on anything else by name, so no box is offered there. */
+export function filterableColumns(fields: unknown, filtersAs?: unknown): (field: string) => boolean {
+  const roots = new Set<string>(isObj(filtersAs) ? Object.keys(filtersAs) : []);
+  if (Array.isArray(fields)) {
+    for (const f of fields) {
+      if (!isObj(f) || typeof f['name'] !== 'string' || f['calculated'] || f['type'] === 'Calculated') continue;
+      roots.add(f['name']);
+      if (f['type'] === 'ForeignKey' || f['type'] === 'OneToOneField') roots.add(`${f['name']}_id`);
+    }
+  }
+  return (field: string) => roots.has(field.split(/[.[]/)[0]);
+}
+
 /** What is typed under the list's column headers, as the server takes it: one flat parameter per
  *  column. Text matches anywhere in the value; a picked option matches exactly. A leaf of an
  *  envelope (company.name, emails[0].email) is named by its key path. */
@@ -470,6 +486,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const [calculatedFields, setCalculatedFields] = useState<Record<string, unknown>>({});
   /** null: a view, whose own query sorts by any of its columns. */
   const [sortable, setSortable] = useState<Set<string> | null>(null);
+  const [filterable, setFilterable] = useState<((field: string) => boolean) | null>(null);
   const listBehaviors = useMemo(() => {
     const names = Object.keys(calculatedFields);
     if (!names.length) return fieldBehaviors;
@@ -709,6 +726,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         fields = (viewConfig.columns || []).map((c: any) => c.field || c);
         setAllFields(fields);
         setSortable(null);
+        setFilterable(null);
         dbLog('fetchRecords:view', { view: selectedModel, fieldCount: fields.length });
 
         const params: Record<string, string> = {
@@ -744,7 +762,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
 
       } else {
         // Standard model path — Django ORM via getRecords
-        const md = await getModelDetail(selectedModel) as { model?: { fields?: unknown } };
+        const md = await getModelDetail(selectedModel) as { model?: { fields?: unknown; filters_as?: unknown } };
         if (modelChangeRef.current !== fetchId) { dbLog('fetchRecords:stale (model changed)'); return; }
 
         const declared = (md?.model as { period_field?: string } | undefined)?.period_field || 'dt_created';
@@ -754,6 +772,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         else if (isObj(rf)) fields = Object.keys(rf);
         setAllFields(fields);
         setSortable(sortableColumns(rf));
+        setFilterable(() => filterableColumns(rf, md?.model?.filters_as));
         setCalculatedFields(Array.isArray(rf)
           ? Object.fromEntries(rf.filter((f: any) => f?.calculated).map((f: any) => [f.name, f.calculated]))
           : {});
@@ -1113,6 +1132,8 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   // Sort
   const canSort = useCallback((field: string) => !sortable || sortable.has(field), [sortable]);
 
+  const canFilter = useCallback((field: string) => !filterable || filterable(field), [filterable]);
+
   const handleSort = useCallback((field: string) => {
     if (!canSort(field)) return;
     setSort((p) => {
@@ -1395,7 +1416,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     // Search
     searchTerm, setSearchTerm,
     // Sort
-    sort, handleSort, canSort,
+    sort, handleSort, canSort, canFilter,
     // Selection
     selectedId, setSelectedId, selectedRecord, setSelectedRecord, isDirty, setIsDirty,
     selectedRowIds, setSelectedRowIds, subsetMode, setSubsetMode,

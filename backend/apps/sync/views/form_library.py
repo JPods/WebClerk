@@ -130,6 +130,7 @@ class FormLibraryCatalogView(APIView):
                 params=params,
                 headers={'X-Sync-Key': key},
                 timeout=10,
+                allow_redirects=False,     # the key goes to the address asked and no other
             )
         except http_requests.RequestException as e:
             return api_response(success=False, status_code=502, error={'code': 'library_error', 'details': f'Library connection failed: {e}'})
@@ -142,20 +143,27 @@ class FormLibraryCatalogView(APIView):
         return api_response(data=data)
 
 
+def _refused(refused):
+    return api_response(success=False, status_code=refused.status, message=refused.message,
+                        error=refused.as_error())
+
+
 class FormLibraryCheckoutView(APIView):
-    """POST — check out a form from the library connection.
+    """POST — keep a library form here as a Report.
 
-    Body: { "uuid": "...", "connection_id": N }
+    Body: { "uuid": "...", "form_data": {...} }
 
-    Pulls the form from the remote library (via the Connection endpoint),
-    saves it locally as a Report with config.library_original preserving
-    the canonical version for restore.
+    The Report is written through the save door as the person asking: who may create or change a
+    Report is what their role's access says, as for a Report typed at its own screen (L7c-003: this
+    asked only for the is_staff tick-box, and wrote beside the door). config.library_original keeps
+    the library's version for restore.
     """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        if not request.user.is_staff:
-            return api_response(success=False, status_code=403, error={'code': 'staff_required', 'details': 'Staff access required'})
+        from django.db import transaction
+        from apps.core.services.door import Actor, Refused
+        from apps.core.services.save import save_record
 
         uuid_str = request.data.get('uuid')
         form_data = request.data.get('form_data')
@@ -163,65 +171,60 @@ class FormLibraryCheckoutView(APIView):
         if not uuid_str:
             return api_response(success=False, status_code=400, error={'code': 'uuid_is_required', 'details': 'uuid is required'})
 
-        if not form_data:
+        if not isinstance(form_data, dict) or not form_data:
             return api_response(success=False, status_code=400, error={'code': 'form_data_is_required', 'details': 'form_data is required'})
 
-        # Check if we already have this form locally
-        existing = Report.objects.filter(uuid=uuid_str).first()
-
-        config = form_data.get('config', {})
-        # Preserve the library original for restore
-        config['library_original'] = {
+        config = form_data.get('config') if isinstance(form_data.get('config'), dict) else {}
+        library_original = {
             'form': config.get('form', {}),
             'checked_out_at': int(time.time() * 1000),
-            'source_uuid': uuid_str,
+            'source_uuid': str(uuid_str),
         }
+        actor = Actor.from_request(request)
+        try:
+            with transaction.atomic():
+                existing = Report.objects.filter(uuid=uuid_str).first()
+                if existing:
+                    # Local edits stay in place; only the library's copy is refreshed.
+                    values = {'uuid': str(uuid_str),
+                              'config': {**(existing.config or {}), 'library_original': library_original}}
+                    action = 'updated'
+                else:
+                    values = {'uuid': str(uuid_str),
+                              'ida': form_data.get('ida', ''),
+                              'name': form_data.get('name', ''),
+                              'target_model': form_data.get('target_model', ''),
+                              'description': form_data.get('description', ''),
+                              'category': form_data.get('category', 'form'),
+                              'output_type': form_data.get('output_type', 'screen'),
+                              'config': {**config, 'library_original': library_original}}
+                    action = 'created'
+                report = Report.objects.get(pk=save_record(actor, values, model_key='report').obj_id)
 
-        if existing:
-            # Update existing — keep local edits in place, update library_original
-            existing_config = existing.config or {}
-            existing_config['library_original'] = config['library_original']
-            existing.config = existing_config
-            existing.save(update_fields=['config', 'dt_modified', 'version'])
-            action = 'updated'
-        else:
-            # Create new local report from library
-            existing = Report.objects.create(
-                uuid=uuid_str,
-                ida=form_data.get('ida', ''),
-                name=form_data.get('name', ''),
-                target_model=form_data.get('target_model', ''),
-                description=form_data.get('description', ''),
-                category=form_data.get('category', 'form'),
-                output_type=form_data.get('output_type', 'screen'),
-                config=config,
-            )
-            action = 'created'
-
-        # Record the checkout as a Bundle
-        connection = Connection.objects.filter(
-            name='Mac-Andi', is_active=True
-        ).first()
-        if connection:
-            b = Bundle.objects.create(
-                connection=connection,
-                direction='pull',
-                model_name='report',
-                status='success',
-                config={
-                    'action': 'form_checkout',
-                    'form_uuid': uuid_str,
-                    'form_name': existing.name,
-                },
-                response={'action': action, 'local_id': existing.id},
-            )
-            b.save_payload_to_disk({'uuid': uuid_str})
+                # The checkout's own record of itself, kept once the door has taken the Report.
+                connection = Connection.objects.filter(name='Mac-Andi', is_active=True).first()
+                if connection:
+                    b = Bundle.objects.create(
+                        connection=connection,
+                        direction='pull',
+                        model_name='report',
+                        status='success',
+                        config={
+                            'action': 'form_checkout',
+                            'form_uuid': str(uuid_str),
+                            'form_name': report.name,
+                        },
+                        response={'action': action, 'local_id': report.id},
+                    )
+                    b.save_payload_to_disk({'uuid': str(uuid_str)})
+        except Refused as refused:
+            return _refused(refused)
 
         return api_response(data={
             'action': action,
-            'report_id': existing.id,
-            'uuid': str(existing.uuid),
-            'name': existing.name,
+            'report_id': report.id,
+            'uuid': str(report.uuid),
+            'name': report.name,
         })
 
 
@@ -230,20 +233,34 @@ class FormLibrarySubmitView(APIView):
 
     Body: { "report_id": N }
 
-    Packages the local Report record as a Bundle and sends it upstream.
-    For now (just us), this creates the Bundle record — Andi picks it up.
+    Packages the local Report record as a Bundle for the library. Who may: a person whose role
+    may change that Report and may create a Bundle, as the save door would judge each (L7c-004:
+    any login could store any Report's whole config as a Bundle).
     """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        from apps.core.services.door import Actor
+        from apps.core.services.role_filter import can_create
+        from apps.core.services.save import STAFF_ONLY_MODELS, may_edit
+        from apps.core.services import access
+
         report_id = request.data.get('report_id')
         if not report_id:
             return api_response(success=False, status_code=400, error={'code': 'report_id_is_required', 'details': 'report_id is required'})
 
+        actor = Actor.from_request(request)
         try:
             report = Report.objects.get(id=report_id, is_active=True)
-        except Report.DoesNotExist:
+        except (Report.DoesNotExist, TypeError, ValueError):
+            report = None
+        if report is None or not may_edit(actor, report, 'report'):
+            # One answer for a Report that is not there and one that is not theirs to send.
             return api_response(success=False, status_code=404, error={'code': 'report_not_found', 'details': 'Report not found'})
+        if not can_create(actor, 'bundle') or ('bundle' in STAFF_ONLY_MODELS and not access.is_admin(actor)):
+            message = 'Sending a form to the library makes a bundle, which your role may not create. Ask someone whose role does.'
+            return api_response(success=False, status_code=403, message=message,
+                                error={'code': 'create_not_permitted', 'details': message})
 
         connection = Connection.objects.filter(
             name='Mac-Andi', is_active=True
@@ -271,7 +288,7 @@ class FormLibrarySubmitView(APIView):
                 'action': 'form_submission',
                 'form_uuid': str(report.uuid),
                 'form_name': report.name,
-                'submitted_by': request.user.username if request.user else 'unknown',
+                'submitted_by': request.user.pk,
             },
         )
         bundle.save_payload_to_disk(payload)

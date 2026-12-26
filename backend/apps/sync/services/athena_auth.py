@@ -46,7 +46,7 @@ def register() -> None:
 
 def validate_athena(request):
     """(connection, None) for a request carrying `Authorization: Athena <token>` that
-    matches an active Connection; (None, JsonResponse) otherwise."""
+    matches an active Connection of this database; (None, JsonResponse) otherwise."""
     from apps.sync.models.connection import Connection
 
     header = request.META.get('HTTP_AUTHORIZATION', '')
@@ -56,8 +56,12 @@ def validate_athena(request):
     if not token:
         return None, JsonResponse({'error': 'Empty Athena token'}, status=401)
 
+    from apps.sync.services.connections import ConnectionNotOwned, require_own
     for connection in Connection.objects.filter(status='active', is_active=True):
         stored = athena_token(connection)
         if stored and hmac.compare_digest(stored, token):
-            return connection, None
+            try:                         # a restored copy holds the original's token: not its to answer by
+                return require_own(connection), None
+            except ConnectionNotOwned:
+                break
     return None, JsonResponse({'error': 'Athena token not recognized'}, status=403)

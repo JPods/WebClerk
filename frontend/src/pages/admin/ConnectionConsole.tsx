@@ -76,7 +76,7 @@ const ConnectionConsole: React.FC = () => {
 
   const approve = async (r: Row) => {
     try {
-      await apiClient.post(`/wcapi/sync/bundle/${encodeURIComponent(r.bundle_uuid)}/approve/`, {});
+      await apiClient.post(`/wcapi/sync/bundle/${encodeURIComponent(r.bundle_uuid)}/approve/`, { bundle_id: r.id });
       setMessage({ text: `${r.record?.order_ida || 'Order'} approved.`, kind: 'ok' });
       load();
     } catch (e: any) {

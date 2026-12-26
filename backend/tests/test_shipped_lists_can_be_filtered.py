@@ -100,3 +100,59 @@ def test_no_page_reads_actions_by_a_key_no_action_carries():
     pages = [p for ext in ('*.ts', '*.tsx') for p in (REPO / 'frontend' / 'src').rglob(ext)]
     assert pages
     assert [str(p.relative_to(REPO)) for p in pages if 'metadata__quality_type' in p.read_text()] == []
+
+
+# ── a computed column (browser pass 2026-12-26, defect 7) ─────────────────────────────────────
+
+PARTY_LISTS = ('customer', 'vendor', 'rep', 'manufacturer', 'employee')
+
+
+@pytest.fixture
+def staff_client():
+    from rest_framework.test import APIClient
+    from apps.core.models import Contact
+    from tests.utils import sign_in
+    return sign_in(APIClient(), Contact.objects.create(email='lists@example.fake', role='admin'))
+
+
+@pytest.mark.parametrize('model_name', PARTY_LISTS)
+def test_a_party_list_is_filtered_by_the_name_column_it_ships(staff_client, model_name):
+    """Every party list ships display_name as its name column. It is the company column's value,
+    so the filter box under it filters company; it answered 400 unknown_filter."""
+    model_cls = resolve_model(model_name)[0]
+    model_cls.objects.create(company='Pinnacle Supply', security_level=1)
+    model_cls.objects.create(company='Harbor Logistics', security_level=1)
+    answer = staff_client.get(f'/wcapi/{model_name}/', {'display_name__icontains': 'Pinn'})
+    assert answer.status_code == 200, answer.content
+    data = answer.json()['data']
+    rows = data.get('records') or data.get('results')
+    assert [row['company'] for row in rows] == ['Pinnacle Supply']
+    excluded = staff_client.get(f'/wcapi/{model_name}/', {'exclude__display_name__icontains': 'Pinn'})
+    assert excluded.status_code == 200, excluded.content
+    data = excluded.json()['data']
+    assert 'Pinnacle Supply' not in [row['company'] for row in data.get('records') or data.get('results')]
+
+
+def test_the_name_filter_is_judged_as_the_column_it_filters():
+    """A role that may not view company may not choose rows by display_name either."""
+    customer = resolve_model('customer')[0]
+    view = WCAPIGetView()
+    from apps.core.views.wcapi import NotViewableError
+    everything = frozenset(fl.model_leaves('customer')['leaves'])
+    assert view._parse_filters({'display_name__icontains': 'Pinn'}, 'customer', customer, everything) == {
+        'company__icontains': 'Pinn'}
+    with pytest.raises(NotViewableError):
+        view._parse_filters({'display_name__icontains': 'Pinn'}, 'customer', customer, everything - {'company'})
+
+
+def test_the_model_says_which_computed_columns_take_a_filter(staff_client):
+    """The list offers a filter box under a computed column only where the model says the filter
+    has a column to work on (frontend filterableColumns); a box under address_full or phone would
+    answer 400."""
+    answer = staff_client.get('/wcapi/_model_detail/', {'model_name': 'customer'})
+    assert answer.status_code == 200, answer.content
+    model = answer.json()['data']['model']
+    assert model['filters_as'] == {'display_name': 'company'}
+    assert 'display_name' not in [f['name'] for f in model['fields']]
+    order = staff_client.get('/wcapi/_model_detail/', {'model_name': 'order'}).json()['data']['model']
+    assert order['filters_as'] == {}
