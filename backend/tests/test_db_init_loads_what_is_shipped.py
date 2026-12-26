@@ -52,3 +52,21 @@ def test_a_spoiled_package_or_a_failed_seed_stops_it(ran, monkeypatch):
 def test_there_is_no_way_left_to_fetch(gone):
     with pytest.raises(CommandError, match='unrecognized arguments'):
         call_command('db_init', gone)
+
+
+@pytest.mark.django_db
+def test_a_refused_shipped_set_is_not_reported_as_loaded(monkeypatch, tmp_path):
+    """The real unpack_init_bundle, with one Report refused: db_init said "Loaded" and went on."""
+    import json
+    from apps.core.services.package_manifest import stamp
+    path = tmp_path / 'init-bundle.json'
+    path.write_text(json.dumps({'reports': [{'uuid': '00000000-0000-4000-8000-0000000000dd', 'ida': 'bad', 'name': 'Bad',
+                                             'security_level': 984}]}))
+    stamp(path, commit='')
+    out, registered = io.StringIO(), []
+    monkeypatch.setattr(db_init, 'call_command', lambda name, **o: call_command(name, input=str(path), stdout=out)
+                        if name == 'unpack_init_bundle' else None)
+    monkeypatch.setattr(db_init.Command, '_register_with_wchq', lambda self, url: registered.append(url) or (None, ''))
+    with pytest.raises(CommandError):
+        call_command('db_init', stdout=out)
+    assert 'Loaded:' not in out.getvalue() and registered == []
