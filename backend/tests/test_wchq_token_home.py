@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from apps.core.models import Setting
 from apps.sync.models import Connection
 from apps.sync.services.athena_auth import athena_token
+from tests.utils import sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -21,8 +22,7 @@ def upstream(db):
 
 def _login(client, django_user_model, role, **kw):
     user = django_user_model.objects.create_user(email=f'{role}@wc.test', password='x', username='', role=role, **kw)
-    client.force_login(user)
-    return client
+    return sign_in(client, user)
 
 
 def _keep(client, conn, token):

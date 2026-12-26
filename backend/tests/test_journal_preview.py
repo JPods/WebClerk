@@ -110,7 +110,7 @@ def test_the_preview_is_refused_to_a_role_that_reads_nothing_of_the_journal(clie
     grant('invoice', {'view': ['id', 'ida', 'status'], 'edit': ['status'], 'scope': {},
                       'create': False, 'delete': False})
     rep = django_user_model.objects.create_user(email='rep@test.com', password='x', username='', role='rep')
-    client.force_login(rep)
+    sign_in(client, rep)
     try:
         refused = _command(client, 'invoice', inv.pk, 'journal_preview')
         assert refused.status_code == 403, refused.content
