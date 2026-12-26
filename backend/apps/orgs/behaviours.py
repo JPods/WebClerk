@@ -128,6 +128,7 @@ class ContactBehaviour(ModelBehaviour):
         if not ctx.is_update:
             return
         from apps.core.services.door import Refused
+        self._old_links_die(ctx)
         for role in CONTACT_ROLES:
             if role in ctx.changed and ctx.was.get(role):
                 raise Refused(409, 'delink_first',
@@ -136,6 +137,20 @@ class ContactBehaviour(ModelBehaviour):
                               f'then another {role} can be chosen.',
                               {'field': role, 'id': ctx.was.get(role)})
 
+
+    @staticmethod
+    def _old_links_die(ctx: HookContext) -> None:
+        """A link handed out for a login as it was does not open the login as it becomes: when a
+        contact invited and not yet signed up is given another role or ticked is_superuser or is_staff,
+        every link made so far stops working (review of fix/w9, item 6). The token is made from
+        the password hash, so a new unusable password is a new hash."""
+        obj = ctx.obj
+        raised = ('role' in ctx.changed or ('is_superuser' in ctx.changed and obj.is_superuser is True)
+                  or ('is_staff' in ctx.changed and obj.is_staff is True))
+        if raised and obj.password and not obj.has_usable_password():     # invited, not yet accepted
+            obj.set_unusable_password()
+            ctx.messages.append('If an invitation link was sent to this contact before this change, it '
+                                'no longer works. Run Invite to sign in again.')
 
     def before_delete(self, ctx: HookContext) -> None:
         """The last superuser is deleted by nobody, and a superuser's contact by a superuser only

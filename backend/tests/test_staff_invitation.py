@@ -265,3 +265,32 @@ def test_a_mail_server_that_refuses_is_said(mail_set_up, monkeypatch):
     admin = _person('admin')
     refused = _run(admin, _make(admin))
     assert refused.status_code == 502 and 'send_failed' in str(refused.content)
+
+
+def test_a_link_handed_out_before_a_promotion_does_not_open_the_login_after_it():
+    """Review of fix/w9, item 6: with no mail an admin is handed the link; if the contact was then
+    made a superuser (or given another role) before the link was used, the old link still opened
+    the login, now a superuser's."""
+    admin, boss = _person('admin'), _person('admin', is_superuser=True, is_staff=True)
+    for who, change in ((boss, {'is_superuser': True}), (admin, {'role': 'admin'})):
+        pat = _make(admin, 'sales')
+        held = _run(admin, pat).json()['data']['result']['link']
+        saved = _as(who).put(f'/wcapi/contact/{pat.pk}/', change, format='json')
+        assert saved.status_code == 200, saved.content
+        assert 'no longer works' in str(saved.content)
+        assert _accept(held).status_code != 200, change
+        pat.refresh_from_db()
+        assert not invitation.has_login(pat)
+        # inviting again gives one that works; a change that raises nothing leaves it alone
+        fresh = _run(who, pat).json()['data']['result']['link']
+        assert _as(admin).put(f'/wcapi/contact/{pat.pk}/', {'title': 'Buyer'}, format='json').status_code == 200
+        assert _accept(fresh).status_code == 200
+
+
+def test_a_person_who_has_a_password_keeps_it_when_their_role_changes():
+    admin = _person('admin')
+    pat = _make(admin, 'sales')
+    chosen = secrets.token_urlsafe(16)
+    assert _accept(_run(admin, pat).json()['data']['result']['link'], chosen).status_code == 200
+    assert _as(admin).put(f'/wcapi/contact/{pat.pk}/', {'role': 'warehouse'}, format='json').status_code == 200
+    assert _login(pat, chosen).status_code == 200
