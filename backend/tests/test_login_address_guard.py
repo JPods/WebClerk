@@ -286,3 +286,66 @@ def test_the_contact_road_stays_shut_on_a_higher_login_and_to_outside_roles(ship
     # and nobody but the person types a password on another contact, as before
     assert _as(_person('sales')).put(f'/wcapi/contact/{customer.pk}/', {'password': uuid.uuid4().hex},
                                      format='json').status_code == 403
+
+
+def test_no_outside_login_gives_an_address_to_a_customers_person_or_a_staff_flagged_contact(shipped_roles):
+    """Review of changes A to D, finding 1: the first-address exception also let an agent or a rep
+    give an address to a customer's person who had none, and so reach that person's portal login."""
+    from apps.orgs.models import Customer, Rep
+    rep_org = Rep.objects.create(company='Northern Reps')
+    customer = Customer.objects.create(company='Riverside', rep_id=rep_org.pk)
+    rep = _person('rep', rep_id=rep_org.pk, security_level=1)
+    agent = _person('agent')
+    standing = Contact.objects.create(email=None, role='customer', name_first='Ola', customer_id=customer.pk,
+                                      security_level=1)
+    flagged = Contact.objects.create(email=None, role='user', name_first='Kit', is_staff=True, security_level=1)
+    for who in (agent, rep):
+        for owner in (standing, flagged):
+            by_contact = _as(who).put(f'/wcapi/contact/{owner.pk}/', {'email': 'given@example.com'}, format='json')
+            assert by_contact.status_code in (403, 404), (who.role, owner.name_first, by_contact.content)
+            assert _login(owner) is None
+    for owner in (standing, flagged):
+        _refused(_add_address(agent, owner)[1])
+        assert _login(owner) is None and not Email.objects.filter(contact_id=owner.pk).exists()
+    from apps.core.views.save_view import login_address_denial
+    for who in (agent, rep):
+        assert login_address_denial(who, standing) and login_address_denial(who, flagged)
+    assert login_address_denial(_person('sales'), standing) == ''            # staff still do (Q659)
+
+
+def test_whoever_promotes_a_contact_is_shown_its_other_addresses(shipped_roles):
+    """Review of changes A to D, finding 2: an address sales added to a warehouse contact becomes
+    an admin's login after a promotion and a deletion; the promotion now names it."""
+    clerk = _person('warehouse', security_level=1)
+    _rid, added = _add_address(_person('sales'), clerk)
+    assert added.status_code == 200, added.content
+    planted = Email.objects.filter(contact_id=clerk.pk).exclude(pk=Contact.objects.get(pk=clerk.pk).email_id).get().email
+    promoted = _as(_person('admin')).put(f'/wcapi/contact/{clerk.pk}/', {'role': 'admin'}, format='json')
+    assert promoted.status_code == 200, promoted.content
+    assert planted in str(promoted.content) and 'becomes the login' in str(promoted.content)
+    # nothing to show, nothing said
+    plain = _person('sales', security_level=1)
+    assert 'becomes the login' not in str(_as(_person('admin')).put(f'/wcapi/contact/{plain.pk}/', {'role': 'admin'},
+                                                                   format='json').content)
+
+
+def test_an_address_in_use_gets_the_cards_answer_on_the_contact_road(shipped_roles):
+    """Review of changes A to D, finding 3: the contact road answered 400 integrity_error with the
+    constraint name; the card answers 409 email_in_use and names the contact that has it."""
+    one, other = _person('customer', security_level=1), _person('customer', security_level=1)
+    for typed in (other.email, other.email.upper()):         # as stored (the database's own refusal), and not
+        answer = _as(_person('sales')).put(f'/wcapi/contact/{one.pk}/', {'email': typed}, format='json')
+        assert answer.status_code == 409 and 'email_in_use' in str(answer.content), answer.content
+        assert answer.json()['error']['details']['contact_id'] == other.pk
+        assert 'constraint' not in str(answer.content).lower() and _login(one) == one.email
+
+
+def test_an_unowned_record_a_contact_claims_becomes_as_visible_as_the_contact(shipped_roles):
+    """Review of changes A to D, finding 4: claimed at level 0 it stayed hidden from staff (404)."""
+    address = f'unowned-{uuid.uuid4().hex[:8]}@example.com'
+    record = Email.objects.create(email=address, security_level=0)
+    person = Contact.objects.create(email=address, role='customer', security_level=1)
+    record.refresh_from_db()
+    assert record.contact_id == person.pk and record.security_level == 1
+    seen = _as(_person('sales')).put(f'/wcapi/email/{record.pk}/', {'name': 'office'}, format='json')
+    assert seen.status_code == 200, seen.content

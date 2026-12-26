@@ -188,8 +188,11 @@ def login_address_denial(user, contact) -> str:
     staff, any employee role that may edit the record (Bill, 2026-12-25, Q659: "staff. If we make
     it admin, users will assign everyone admin"). A signed-in login from outside the company
     (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own;
-    it may give a first address to a contact that is nobody's login yet (no address, no
-    password, a portal role or none), as an agent does for a contact it has just made.
+    it may give a first address to a contact that is nobody's login yet and nobody's person
+    yet (no address, no password, a portal role or none, linked to no customer, vendor,
+    manufacturer or rep, is_staff not ticked), as an agent does for a contact it has just
+    made. A customer's person with no address is not that: public sign-up for the address
+    given would invite that contact, and whoever gave it would hold its portal login.
     A Connection is judged by its own role's access, as before."""
     from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
@@ -206,7 +209,10 @@ def login_address_denial(user, contact) -> str:
           and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
         no_login_yet = (not (getattr(contact, 'email', '') or '').strip()
                         and not (contact.password and contact.has_usable_password())
-                        and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', ''))
+                        and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', '')
+                        and not getattr(contact, 'is_staff', False)
+                        and not any(getattr(contact, f'{org}_id', None)
+                                    for org in ('customer', 'vendor', 'manufacturer', 'rep')))
         if no_login_yet:
             return ''
         return ("This address is another person's login. The company's own staff change, replace "

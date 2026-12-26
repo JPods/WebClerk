@@ -125,10 +125,15 @@ class ContactBehaviour(ModelBehaviour):
     a save still fills an empty one."""
 
     def before_save(self, ctx: HookContext) -> None:
+        if 'email' in ctx.changed:
+            # The card's answer, not the database's: the address is another contact's.
+            from apps.communications.signals import refuse_address_in_use
+            refuse_address_in_use(ctx.obj.email, ctx.obj.pk)
         if not ctx.is_update:
             return
         from apps.core.services.door import Refused
         self._old_links_die(ctx)
+        self._other_addresses_are_shown(ctx)
         for role in CONTACT_ROLES:
             if role in ctx.changed and ctx.was.get(role):
                 raise Refused(409, 'delink_first',
@@ -151,6 +156,27 @@ class ContactBehaviour(ModelBehaviour):
             obj.set_unusable_password()
             ctx.messages.append('If an invitation link was sent to this contact before this change, it '
                                 'no longer works. Run Invite to sign in again.')
+
+    @staticmethod
+    def _other_addresses_are_shown(ctx: HookContext) -> None:
+        """A contact raised to admin or superuser keeps the Email records it had, and any of them
+        becomes the login if the first is deleted. Whoever promotes is shown them (review of
+        changes A to D, finding 2): an address added while the contact was an ordinary
+        employee was not judged as an admin's."""
+        from apps.core.views.save_view import login_authority
+        obj = ctx.obj
+        was = type(obj)(role=ctx.was.get('role') or '', is_superuser=bool(ctx.was.get('is_superuser')))
+        if not login_authority(obj) or login_authority(was) == login_authority(obj):
+            return
+        from apps.communications.models import Email
+        others = list(Email.objects.filter(contact_id=obj.pk).exclude(pk=obj.email_id)
+                      .order_by('pk').values_list('email', flat=True))
+        if others:
+            ctx.messages.append(
+                f"This contact is now {'a superuser' if login_authority(obj) == 'superuser' else 'an admin'} "
+                f"and has {len(others)} other email address(es): {', '.join(others)}. If the login "
+                f"address is ever deleted, the oldest of these becomes the login. Delete any that "
+                f"is not theirs.")
 
     def before_delete(self, ctx: HookContext) -> None:
         """The last superuser is deleted by nobody, and a superuser's contact by a superuser only
