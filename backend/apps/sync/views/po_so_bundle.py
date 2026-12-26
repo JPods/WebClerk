@@ -245,10 +245,13 @@ class BundleApproveView(APIView):
         refusal = _approve_refusal(request, approved)
         if refusal is not None:
             return refusal
+        from apps.core.services.door import Actor, Refused
         try:
-            result = approve_bundle_order(approved)
+            result = approve_bundle_order(approved, Actor.from_request(request))
         except ValueError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Refused as e:                # the order cannot be released: the door's own words
+            return Response({"detail": e.message, "code": e.code, "details": e.details}, status=e.status)
         _record_actor(approved, request, 'approved')
 
         # Attempt callback to buyer with SO id

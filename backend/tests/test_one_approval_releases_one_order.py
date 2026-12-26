@@ -43,6 +43,13 @@ def _admin():
     return client
 
 
+def _made_complete(*orders):
+    """What sales adds to a received order before it can be released: our customer and our terms."""
+    from apps.orgs.models import Customer
+    customer = Customer.objects.create(company='zz Buyer')
+    Order.objects.filter(pk__in=[o.pk for o in orders]).update(customer_id=customer.pk, terms='N30')
+
+
 def _approve(client, bundle_uuid, **body):
     with mock.patch('apps.sync.views.po_so_bundle.http_requests.post'):
         return client.post(f'/wcapi/sync/bundle/{bundle_uuid}/approve/', body, format='json')
@@ -66,6 +73,7 @@ def test_the_approval_names_its_bundle_when_two_carry_one_uuid():
     for bundle_id in ids:
         assert admin.post(f'/wcapi/bundle/{bundle_id}/import/', {}, format='json').status_code == 200
     first, second = (Order.objects.get(pk=Bundle.objects.get(pk=i).response['order_id']) for i in ids)
+    _made_complete(first, second)
 
     unsaid = _approve(admin, shared)
     assert unsaid.status_code == 409 and unsaid.json()['error']['code'] == 'which_bundle', unsaid.content
@@ -89,3 +97,47 @@ def test_an_id_that_is_not_that_uuids_bundle_approves_nothing():
         admin.post(f'/wcapi/bundle/{bundle_id}/import/', {}, format='json')
     assert _approve(admin, one, bundle_id=ids[1]).status_code == 400
     assert not Order.objects.filter(status='released').exists()
+
+
+def _one_received_order(admin):
+    _conn(0)
+    one = str(uuid.uuid4())
+    bundle_id = int(_receive(_po(one, 'x'), KEYS[0])[1]['bundle_id'])
+    assert admin.post(f'/wcapi/bundle/{bundle_id}/import/', {}, format='json').status_code == 200
+    bundle = Bundle.objects.get(pk=bundle_id)
+    _made_complete(Order.objects.get(pk=bundle.response['order_id']))
+    return one, bundle
+
+
+def test_the_approval_releases_the_order_through_the_door_as_the_approver():
+    """Not by a write beside the door: the same save of status a person makes, as that person."""
+    from apps.core.services import save
+    admin = _admin()
+    one, bundle = _one_received_order(admin)
+    with mock.patch.object(save, 'save_record', wraps=save.save_record) as door:
+        assert _approve(admin, one).status_code == 200
+    [(args, kwargs)] = [(c.args, c.kwargs) for c in door.call_args_list if kwargs_model(c) == 'order']
+    actor, sent = args
+    assert actor.user.role == 'admin' and actor.kind in ('user', 'staff')
+    assert sent == {'id': bundle.response['order_id'], 'status': 'released'} or sent['status'] == 'released'
+    order = Order.objects.get(pk=bundle.response['order_id'])
+    assert order.status == 'released' and order.refs['links']['bundle'][0]['status'] == 'approved'
+
+
+def kwargs_model(call):
+    return call.kwargs.get('model_key') or (call.args[1] or {}).get('model_name')
+
+
+def test_an_order_that_cannot_be_released_refuses_the_approval_in_the_doors_words(monkeypatch):
+    from apps.transactions.services import validate_status
+    admin = _admin()
+    one, bundle = _one_received_order(admin)
+    monkeypatch.setattr(validate_status, 'incomplete', lambda obj, model_key, lines: ['customer'])
+
+    refused = _approve(admin, one)
+
+    assert refused.status_code == 409 and 'incomplete_document' in str(refused.json()), refused.content
+    order = Order.objects.get(pk=bundle.response['order_id'])
+    bundle.refresh_from_db()
+    assert order.status == 'planned' and order.refs['links']['bundle'][0]['status'] == 'pending-approval'
+    assert not bundle.response.get('approved') and bundle.config['acted_by']['verb'] == 'imported'

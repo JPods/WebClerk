@@ -113,6 +113,13 @@ def test_admin_imports_an_order_once_through_the_door(conn):
     assert bundle.status == 'success' and bundle.config['acted_by']['verb'] == 'imported'
     again = _import(client, bundle_id)
     assert again.status_code == 409 and Order.objects.count() == 1
+    # The approval releases the order as a person does at the door, so the order is first made
+    # complete by the person (a received order names no customer or terms of ours).
+    with mock.patch('apps.sync.views.po_so_bundle.http_requests.post'):
+        early = client.post(f"/wcapi/sync/bundle/{bundle.config['bundle_uuid']}/approve/", {}, format='json')
+    assert early.status_code == 409 and 'customer' in str(early.content), early.content
+    from apps.orgs.models import Customer
+    Order.objects.filter(pk=order.pk).update(customer_id=Customer.objects.create(company='zz Buyer').pk, terms='N30')
     with mock.patch('apps.sync.views.po_so_bundle.http_requests.post'):
         approved = client.post(f"/wcapi/sync/bundle/{bundle.config['bundle_uuid']}/approve/", {}, format='json')
     assert approved.status_code == 200, approved.content

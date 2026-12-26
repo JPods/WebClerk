@@ -108,11 +108,14 @@ def received_bundle(bundle_uuid: str, bundle_id=None):
 
 
 @transaction.atomic
-def approve_bundle_order(bundle: Bundle) -> Dict[str, Any]:
+def approve_bundle_order(bundle: Bundle, actor) -> Dict[str, Any]:
     """Approve the Order made from this received po_to_so bundle.
 
-    Called by the vendor's sales team. Updates the Order status
-    and returns the SO id for callback to the buyer.
+    Called by the vendor's sales team. The order is released the way a person releases one at the
+    door: a save of its status through save_record as the approving ``actor``, so the release's
+    checks, hooks, Pending and stock commitments happen once and by one path. An order that
+    cannot be released raises the door's own Refused, and nothing of the approval is kept.
+    Returns the SO id for callback to the buyer.
 
     Returns:
         {order_id, order_ida, bundle_uuid, status, connection_id}
@@ -133,8 +136,7 @@ def approve_bundle_order(bundle: Bundle) -> Dict[str, Any]:
 
     dt_now = int(time.time() * 1000)
 
-    # Update order status
-    order.status = "released"
+    from apps.core.services.save import save_record
 
     # Update bundle link status in refs
     refs = copy.deepcopy(order.refs) if isinstance(order.refs, dict) else {}
@@ -144,8 +146,9 @@ def approve_bundle_order(bundle: Bundle) -> Dict[str, Any]:
             bl["status"] = "approved"
             bl["dt_approved"] = dt_now
     refs.setdefault("links", {})["bundle"] = bundle_links
-    order.refs = refs
-    order.save(update_fields=["status", "refs", "dt_modified", "version"])
+    # The link's approval is the server's to write; the status is the approver's, by their role.
+    order = save_record(actor, {"id": order.pk, "status": "released"}, model_key="order",
+                        server_set={"refs": refs}).obj
 
     # Update bundle response with approval
     response["approved"] = True
