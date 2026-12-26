@@ -73,6 +73,7 @@ def _records(bundle) -> List[Dict[str, Any]]:
     rows = _read(bundle)
     _refuse_unlisted(rows)
     _refuse_ways_in(rows)
+    _refuse_what_no_file_brings(rows)
     if bundle.direction == 'pull':
         _refuse_outside_connection(bundle, rows)
     return rows
@@ -127,6 +128,65 @@ def _refuse_ways_in(rows: List[Dict[str, Any]]) -> None:
         shown = ' '.join(wrong[:20]) + (f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else '')
         raise Refused(409, 'authority_fields', f'{shown} Take these fields out of the rows.',
                       {'rows': len(wrong)})
+
+
+def importable_labels() -> List[str]:
+    """IMPORTABLE as the shared check names models ('core.Contact'), each with its lines' model."""
+    from apps.core.constants.model_registry import MODEL_REGISTRY
+    from apps.core.services.door import resolve_model
+    keys = [k for key in IMPORTABLE for k in (key, f'{key}_line') if k in MODEL_REGISTRY]
+    return [resolve_model(key)[0]._meta.label for key in keys]
+
+
+def as_stored(rows: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """The bundle's rows as the shared check reads them: {model label: [{column: value}]}.
+
+    The door's forms are settled: a value sent as {"mode", "value"} is its value; a pointer field
+    goes by its column (customer -> customer_id); a document's lines stand under their own model.
+    What is this route's own and never stored is left out: model_name, the exported version, the
+    client's underscore signals, and _points_to, which names a record by uuid and is judged where
+    pointers are (outside_connection). ``id`` is left out too, on purpose: the door gives every
+    imported record this database's own id, so a sender's id names nothing here, and any id a row
+    still carries (customer_id: 12) is then one the shared check refuses as outside the file."""
+    from apps.core.constants.model_registry import MODEL_REGISTRY
+    from apps.core.services.door import resolve_model
+    out: Dict[str, List[Dict[str, Any]]] = {}
+
+    def settled(model_cls, row):
+        columns = {f.name: f.attname for f in model_cls._meta.concrete_fields}
+        stored = {}
+        for key, value in row.items():
+            if key in ('model_name', 'version', 'id', POINTERS) or (isinstance(key, str) and key.startswith('_')):
+                continue
+            if isinstance(value, dict) and value and set(value) <= {'mode', 'task', 'value'}:
+                value = value.get('value')
+            stored[columns.get(key, key)] = value
+        return stored
+
+    for row in rows:
+        model_cls, _, key = resolve_model(row['model_name'])
+        mine = dict(row)
+        if isinstance(row.get('lines'), list) and f'{key}_line' in MODEL_REGISTRY:
+            line_cls = resolve_model(f'{key}_line')[0]
+            out.setdefault(line_cls._meta.label, []).extend(
+                settled(line_cls, line) for line in mine.pop('lines') if isinstance(line, dict))
+        out.setdefault(model_cls._meta.label, []).append(settled(model_cls, mine))
+    return out
+
+
+def _refuse_what_no_file_brings(rows: List[Dict[str, Any]]) -> None:
+    """The one check every importer makes (apps.core.services.row_refusals.refuse_rows, shared with
+    the demo and init loader): no secret column, no staff role or tick-box, no model outside the
+    list, no Connection, no work-to-do Pending, no journal that would not post, and no id of a
+    record the file does not hold. Called in the command's transaction, as it asks."""
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+    try:
+        refuse_rows(as_stored(rows), importable_labels())
+    except RowsRefused as refused:
+        raise Refused(409, 'rows_refused',
+                      f'This bundle is not imported. {refused}. Correct these rows and send the bundle again; '
+                      f'a row names another record by its uuid ({POINTERS}), never by an id.',
+                      {'rows': len(refused.wrong)})
 
 
 def _refuse_outside_connection(bundle, rows: List[Dict[str, Any]]) -> None:
