@@ -40,6 +40,26 @@ class Bundle(BaseModel):
     def __str__(self):
         return f"Bundle {self.id} ({self.model_name or 'general'}) for connection {self.connection.id}"
 
+    #: What a stored bundle keeps for good: which way it went and the Connection it went over. A
+    #: received bundle's rows are held to that Connection's role and scope and saved as it
+    #: (sync/services/bundle_import), so nobody's save turns a received bundle into one made here
+    #: or moves it to another Connection (review of fix/w13, P3).
+    KEPT_ONCE_STORED = (('direction', 'direction'), ('connection', 'connection_id'))
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        written = kwargs.get('update_fields')
+        if self.pk and not self._state.adding:
+            stored = type(self).objects.filter(pk=self.pk).values('direction', 'connection_id').first() or {}
+            moved = {name: [f'{name} is kept once a bundle is stored (it was {stored[column]!r}). Nobody changes '
+                            f'it; receive or make a new bundle instead.']
+                     for name, column in self.KEPT_ONCE_STORED
+                     if (written is None or name in written or column in written)
+                     and column in stored and stored[column] != getattr(self, column)}
+            if moved:
+                raise ValidationError(moved)
+        super().save(*args, **kwargs)
+
     def get_payload(self):
         """Load payload from disk. Falls back to DB field for legacy records."""
         payload_path = (self.config or {}).get("payload_path")

@@ -403,11 +403,55 @@ def _read(bundle) -> List[Dict[str, Any]]:
     return rows
 
 
+def pinned(bundle, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What a preview and each approval are of: the one rule (review of fix/w13, P3). The rows as
+    read from wherever the bundle keeps them (so its payload and payload_path), which way the
+    bundle went, and the Connection it went over with the role and scope that Connection has. A
+    change to any of these is a change of content_hash: the approvals no longer count and the
+    import is refused until the bundle is previewed and approved as it then stands. The approvals
+    themselves are signed with the run (_sign), and what the rows would change in the database is
+    pinned beside this (standing_hash)."""
+    connection = bundle.connection
+    return {'connection': bundle.connection_id, 'direction': bundle.direction,
+            'role': connection.role, 'scope': connection.scope, 'records': rows}
+
+
 def content_hash(bundle, rows: List[Dict[str, Any]]) -> str:
-    """SHA-256 of the canonical rows plus the connection: any change voids an approval."""
-    canon = json.dumps({'connection': bundle.connection_id, 'records': rows},
-                       sort_keys=True, separators=(',', ':'), default=str)
+    """SHA-256 of what is pinned: any change voids an approval."""
+    canon = json.dumps(pinned(bundle, rows), sort_keys=True, separators=(',', ':'), default=str)
     return hashlib.sha256(canon.encode()).hexdigest()
+
+
+def standing_hash(rows: List[Dict[str, Any]]) -> str:
+    """SHA-256 of what the rows meet in the database (review of fix/w13, P1): per row, the record
+    its uuid names here and that record's version, and the record each pointer resolves to. A row
+    previewed as new whose record was made since, a record edited since, a pointer that now finds
+    another record: each changes this, and what was approved is no longer what would be imported."""
+    from apps.core.services.door import resolve_model
+    met = []
+    for row in rows:
+        model_cls, _, _ = resolve_model(row['model_name'])
+        here = model_cls.objects.filter(uuid=row['uuid']).first()
+        lines = [l for l in row['lines'] if isinstance(l, dict)] if isinstance(row.get('lines'), list) else []
+        points = [(name, _found(_pointer_target(model_cls, name), target)) for name, target in sorted((row.get(POINTERS) or {}).items())]
+        points += [(f'line.{name}', _found(_line_target(name), target))
+                   for line in lines for name, target in sorted((line.get(POINTERS) or {}).items())]
+        met.append([getattr(here, 'pk', None), getattr(here, 'version', None), points])
+    return hashlib.sha256(json.dumps(met, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
+
+
+def _found(target_cls, target):
+    if target_cls is None or not any(f.name == 'uuid' for f in target_cls._meta.concrete_fields):
+        return None
+    return target_cls.objects.filter(uuid=_uuid.UUID(str(target))).values_list('pk', flat=True).first()
+
+
+def _refuse_moved_since_preview(run: Dict[str, Any], rows: List[Dict[str, Any]]) -> None:
+    if run.get('standing_hash') != standing_hash(rows):
+        raise Refused(409, 'changed_since_preview',
+                      'A record this bundle would change, make or point to has changed in WebClerk since the '
+                      'pre-import, so what was previewed is not what would be imported. Run the pre-import again '
+                      '(POST /wcapi/bundle/<id>/preview/); it is approved as it then stands.', {})
 
 
 def _sign(bundle, run: Dict[str, Any]) -> str:
@@ -724,7 +768,7 @@ def preview(ctx) -> Dict[str, Any]:
                'overwrites': sum(1 for r in results if r.get('overwrites')),
                'services': services}
     run = _run(bundle)
-    run.update({'content_hash': content_hash(bundle, rows), 'approvals': {},
+    run.update({'content_hash': content_hash(bundle, rows), 'standing_hash': standing_hash(rows), 'approvals': {},
                 'preview': {'dt': _now(), 'summary': summary, 'rows': results}})
     _store_run(bundle, run)
     return {'summary': summary, 'rows': results, 'content_hash': run['content_hash']}
@@ -753,6 +797,7 @@ def approve(ctx) -> Dict[str, Any]:
         raise Refused(409, 'preview_refusals', f'{summary["refused"]} row(s) were refused in the pre-import; '
                       f'clean them up first.', {'refused': summary['refused']})
     _refuse_changed(_changed_since_export(rows))
+    _refuse_moved_since_preview(run, rows)
     if who == 'alice' and summary.get('look_alike_rows'):
         raise Refused(409, 'look_alikes', f'{summary["look_alike_rows"]} new row(s) look like existing '
                       f'records; put the existing uuid on each row, or confirm they are new, and preview '
@@ -857,6 +902,7 @@ def run_import(ctx) -> Dict[str, Any]:
         raise Refused(409, 'approval_required', f'Waiting for {" and ".join(missing)} to approve this content '
                       f'(an approval of different content does not count).', {'waiting_for': missing})
     _refuse_changed(_changed_since_export(rows))            # a record may have moved since approval
+    _refuse_moved_since_preview(run, rows)
     created = updated = 0
     saver = writer(ctx.actor, bundle)
     for i, row in enumerate(rows):
