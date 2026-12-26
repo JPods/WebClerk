@@ -219,6 +219,12 @@ def after(ctx) -> None:
             ctx.messages.append("The cost you set is in this record's cost log for the admins to check.")
 
 
+def leaf_of(model_name: str) -> tuple:
+    """('cost.log',) for a model that holds a log, by any spelling of its name; () otherwise."""
+    at = LOG_AT.get(access.model_key(model_name) or model_name)
+    return ('.'.join(at),) if at else ()
+
+
 def log_of(key: str, values: Dict[str, Any]) -> list:
     """The record's uncleared entries, from its field values ({field: value})."""
     field, leaf = LOG_AT[key]

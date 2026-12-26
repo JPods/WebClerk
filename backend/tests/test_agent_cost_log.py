@@ -597,3 +597,38 @@ def test_with_no_admin_to_tell_the_action_is_still_opened_and_the_log_says_no_on
     row = Log.objects.get(purpose='audit', action='no_admin_to_tell')
     assert row.record_id == action.pk and 'no one' in row.config['name']
     assert _log(item)[0]['new'] == 41                          # and the cost is still in the record's log
+
+
+# ── Re-review 7: a clone starts with an empty log ─────────────────────────────────────────────
+# The clone copied cost.log, and the save door refused the copy as an invented entry, to an
+# admin as well. (Behind it: cloning a work order with lines failed for anyone, the reprice
+# hook reading a price a work order line has not.)
+
+def _agents_work_order(people, item):
+    agent = _as(people['agent'])
+    order = new_record(agent, 'workorder', {}).obj
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}, 'cost': {'unit': 12}}]},
+        model_key='workorder')
+    assert len(_log(order, 'workorder')) == 1
+    return order
+
+
+@pytest.mark.parametrize('who', ['admin', 'agent'])
+def test_a_work_order_with_an_uncleared_log_is_cloned_and_the_copy_has_no_log(who, people, item, model_defaults):
+    from apps.core.services.record_clone import clone
+    order = _agents_work_order(people, item)
+    Action.objects.filter(refs__has_key='cost_log').update(kanban_column='Complete')
+    copy = type(order).objects.get(pk=clone(_as(people[who]), 'workorder', order)['clone_id'])
+    assert copy.lines.get().cost['unit'] == 12                       # the source line's cost, copied
+    assert _log(copy, 'workorder') == []                             # not the source's entries, and no new one:
+    assert not _standing().exclude(kanban_column='Complete').exists()   # a copy's costs are not the cloner's figures
+    assert len(_log(order, 'workorder')) == 1                        # the source keeps its own
+
+
+def test_an_item_with_an_uncleared_log_is_cloned_without_it(people, item):
+    from apps.core.services.record_clone import clone
+    _set(people['agent'], item, 'item', cost={'standard': 41})
+    item.refresh_from_db()
+    copy = type(item).objects.get(pk=clone(_as(people['admin']), 'item', item)['clone_id'])
+    assert copy.cost['standard'] == 41 and _log(copy) == []

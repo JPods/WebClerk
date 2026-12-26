@@ -65,7 +65,10 @@ def first_status(model_key: str):
 def _values(record, skip) -> Dict[str, Any]:
     """The record's filled fields but `skip` and what is COUNTED, as a person would send them."""
     out = {}
-    counted = COUNTED.get(record._meta.model_name, ())
+    from apps.core.services import cost_log
+    # A copy starts with no cost log: the entries are about the source's figures, and no
+    # payload writes the log (cost_log.hold would refuse the copy, to an admin as well).
+    counted = (*COUNTED.get(record._meta.model_name, ()), *cost_log.leaf_of(record._meta.model_name))
     for field in record._meta.concrete_fields:
         name = field.attname if getattr(field, 'many_to_one', False) else field.name
         if field.name in skip or name in skip or name in counted or field.primary_key:
