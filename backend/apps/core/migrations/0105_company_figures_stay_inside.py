@@ -32,7 +32,8 @@ def forward(apps, schema_editor):
     Setting = apps.get_model('core', 'Setting')
     Log = apps.get_model('core', 'Log')
     now = int(time.time() * 1000)                                  # UTC epoch ms, as every dt_ is
-    for setting in Setting.objects.filter(purpose='wc:model').exclude(parent_model='').order_by('parent_model'):
+    # __gt='' and not exclude(''): parent_model may be null, and a Log row's model_name may not.
+    for setting in Setting.objects.filter(purpose='wc:model', parent_model__gt='').order_by('parent_model'):
         config = setting.config if isinstance(setting.config, dict) else {}
         held = config.get('access')
         if not isinstance(held, dict):
@@ -40,9 +41,9 @@ def forward(apps, schema_editor):
         access, removed = as_ruled(setting.parent_model, held)
         if access == held:
             continue
-        was, now = [(held.get('roles') or {}).get('agent'), (access.get('roles') or {}).get('agent')]
-        if was != now and isinstance(was, dict) and isinstance(now, dict):
-            print(f'  core.0105 {setting.parent_model}: agent views {now.get("view")}, edits {now.get("edit")} '
+        was, held_now = [(held.get('roles') or {}).get('agent'), (access.get('roles') or {}).get('agent')]
+        if was != held_now and isinstance(was, dict) and isinstance(held_now, dict):
+            print(f'  core.0105 {setting.parent_model}: agent views {held_now.get("view")}, edits {held_now.get("edit")} '
                   f'(was {was.get("view")}, {was.get("edit")})')
         for kind, paths in agent_lists_left(setting.parent_model, held):
             print(f'  core.0105 {setting.parent_model}: agent {kind} list left as the company wrote it '

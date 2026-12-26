@@ -271,11 +271,12 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         # Only set role to admin for superusers if they don't already have a role set
         if self.is_superuser and not self.role:
             self.role = 'admin'
+        made = self._state.adding
         super().save(*args, **kwargs)
         # After save, keep scalar comm fields and communication tables in sync. The records
         # this makes or claims must not save the contact again (communications.signals).
         from apps.communications.signals import contact_saving
-        with contact_saving(self.pk):
+        with contact_saving(self.pk, made=made):
             self._sync_primary_communication_links()
         # The orgs it is primary contact of show its name and email: they follow it.
         # An org with no primary contact takes its first one.
@@ -306,7 +307,8 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         if unowned:
             unowned.contact = self
             # As visible as the contact that now owns it (a record made here gets the same).
-            unowned.security_level = max(unowned.security_level or 0, self.security_level or 0)
+            from apps.communications.services.attention import level_with_contact
+            unowned.security_level = level_with_contact(unowned.security_level, self.security_level)
             unowned.save(update_fields=['contact', 'security_level', 'dt_modified'])
             return unowned
 
@@ -330,10 +332,8 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
             email_obj = self._find_or_create_comm_record(
                 Email,
                 {'email': normalized_email},
-                # As visible as the contact it belongs to: left at 0 it was hidden from the staff
-                # who may correct it in the email card (Q659; re-review of fix/w9, change D).
                 {'email': normalized_email, 'name': 'account', 'is_primary': True,
-                 'is_verified': False, 'security_level': self.security_level},
+                 'is_verified': False},           # its level is the contact's: take_level
             )
             if self.email_id != email_obj.id:
                 updates['email_id'] = email_obj.id

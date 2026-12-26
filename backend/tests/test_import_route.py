@@ -95,10 +95,12 @@ def test_alice_holds_look_alikes_and_athena_refuses_authority_fields(client, dja
 
     b2 = _bundle([{'model_name': 'contact', 'uuid': str(uuid.uuid4()), 'email': 'new@x.test', 'role': 'admin'}])
     sign_out(client); _client(client, django_user_model, 'boss3@wc.test', is_superuser=True, role='admin')
-    _cmd(client, b2, 'preview')
+    # Refused when the bundle is read, so by the preview, by Athena and by the import alike (B1).
+    status, _, body = _cmd(client, b2, 'preview')
+    assert status == 409 and body['error']['code'] == 'authority_fields'
     sign_out(client); _client(client, django_user_model, ATHENA, role='agent')
     status, _, body = _cmd(client, b2, 'approve')
-    assert status == 409 and body['error']['code'] in ('authority_fields', 'preview_refusals')
+    assert status == 409 and body['error']['code'] == 'authority_fields'
 
 
 def test_import_needs_both_approvals_of_this_content_and_a_superuser(client, django_user_model):
@@ -210,7 +212,7 @@ def test_a_hand_written_approval_does_not_count(client, django_user_model):
     """Fable: bundle.config is editable, so an approval must be one the route signed."""
     from apps.sync.services.bundle_import import _records, content_hash
     b = _bundle([{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'Forged'}])
-    h = content_hash(b, _records(b))
+    h = content_hash(b, _records(b), [])
     forged = {'content_hash': h, 'approvals': {n: {'content_hash': h} for n in ('alice', 'athena')}}
     Bundle.objects.filter(pk=b.pk).update(config={'import_run': forged})
     _client(client, django_user_model, 'boss7@wc.test', is_superuser=True, role='admin')

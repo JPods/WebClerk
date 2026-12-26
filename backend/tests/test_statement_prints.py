@@ -16,11 +16,13 @@ from apps.core.services.door import Actor
 
 from apps.accounts.models import Ledger
 from apps.accounts.services.aged_receivables import aged_receivables_report, customer_statement
-from apps.core.management.commands.seed_print_layouts import REPORT_LAYOUTS, STATEMENT_COMMENTS
+from tests.shipped_reports import form, report
 from apps.core.models import Setting
 from apps.transactions.models import Cash
 from tests.helpers.auth import make_authenticated_client
 from tests.test_settlement_from_journal import _customer, _invoice, _pay
+
+STATEMENT_COMMENTS = report('MVP-STATEMENT')['config']['statement']['comments']
 
 pytestmark = pytest.mark.django_db
 BACKEND = Path(__file__).resolve().parents[1]
@@ -172,15 +174,14 @@ def test_the_servers_own_customer_statement_report_is_retired():
 
 
 def test_each_install_has_one_customer_statement_and_the_browser_draws_it():
-    from apps.core.management.commands.seed_reports import REPORTS
-    found = {'seed': REPORTS}
+    found = {}
     for bundle in BUNDLES[:2]:
         data = json.loads((BACKEND / bundle).read_text())
         found[bundle] = data.get('reports') or data['data']['core.Report']
     for where, reports in found.items():
         mine = [r for r in reports if r['target_model'] == 'customer' and 'tatement' in r['name']]
         assert [r['name'] for r in mine] == ['Statement'], where
-        assert mine[0]['config']['form'] == REPORT_LAYOUTS[409], where
+        assert mine[0]['config']['form'] == form('MVP-STATEMENT'), where
         late = next(r for r in reports if r['name'] == 'Past Due Notice')
         assert late['config']['form']['sections'], where
 
@@ -223,7 +224,7 @@ def test_the_shipped_settings_assess_no_finance_charge():
 
 
 def test_the_aging_report_counts_what_is_due_soon_as_current():
-    names = [c['field'] for s in REPORT_LAYOUTS[410]['sections'] if s['type'] == 'data_table' for c in s['columns']]
+    names = [c['field'] for s in form('MVP-AGING-REPORT')['sections'] if s['type'] == 'data_table' for c in s['columns']]
     assert 'not_due' in names and 'aging.future' not in names
     old = {'form': {'sections': [{'type': 'data_table', 'columns': [
         {'field': 'financial.customer.aging.future', 'label': 'Current'}]}]}}
@@ -247,7 +248,7 @@ def test_a_stored_statement_is_corrected_and_keeps_its_own_closing_line():
     fix = _change()
     held = fix.restate(OLD_FORM)
     new = _direction().says_which_way(_release().released(held))
-    shipped = {s['type']: s for s in REPORT_LAYOUTS[409]['sections']}
+    shipped = {s['type']: s for s in form('MVP-STATEMENT')['sections']}
     sections = {s['type']: s for s in new['form']['sections']}
     assert sections['data_table'] == shipped['data_table'] and sections['totals'] == shipped['totals']
     assert sections['address_blocks']['columns'][0]['fields'][1]['field'] == 'statement.balance_due'

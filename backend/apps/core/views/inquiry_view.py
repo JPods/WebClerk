@@ -53,6 +53,7 @@ from pydantic import ValidationError as SchemaError
 
 from apps.core.models import Action, Contact, Report
 from apps.core.models.action_pydantic import InquiryForm
+from apps.core.services.access import new_record_level
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
 from common import outbound_mail
@@ -121,7 +122,8 @@ def _contact_for(email: str, fields: dict) -> tuple:
     created = contact is None
     if created:
         contact = Contact.objects.create_user(email=email, name_first=first, name_last=last.strip(),
-                                              company=fields['company'], source_name='web inquiry')
+                                              company=fields['company'], source_name='web inquiry',
+                                              security_level=new_record_level('contact'))
     else:
         blanks = {k: v for k, v in (('name_first', first), ('name_last', last.strip()),
                                     ('company', fields['company'])) if v and not getattr(contact, k)}

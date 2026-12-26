@@ -108,8 +108,9 @@ def test_the_layout_and_setting_parades_are_for_staff(path, role):
 
 
 def test_a_staff_role_walks_the_setting_parade():
-    """Read through the channel's rows (visible_queryset): the test Settings are unpublished
-    (security_level 0), which an admin sees and a sales login, like on the channel, does not."""
+    """Read through the channel's rows (visible_queryset): a sales login, like on the channel, sees the
+    installed Settings (level 1) and not one that is unpublished (security_level 0); an admin sees both."""
+    from apps.core.models import Setting
     client = _client('admin')
     manifest = client.get('/wcapi/_setting_parade_manifest/')
     assert manifest.status_code == 200
@@ -120,8 +121,14 @@ def test_a_staff_role_walks_the_setting_parade():
     assert client.get('/wcapi/_component_parade/', {'type': 'list'}).status_code == 200
 
     sales = _client('sales')
-    body = sales.get('/wcapi/_setting_parade_manifest/').json()
-    assert body.get('data', body)['total_settings'] == 0
+
+    def ids(who):
+        body = who.get('/wcapi/_setting_parade_manifest/').json()
+        return {row['id'] for group in body.get('data', body)['groups'] for row in group['settings']}
+    assert first['id'] in ids(sales)
+    assert sales.get('/wcapi/_setting_parade_preview/', {'setting_id': first['id']}).status_code == 200
+    Setting.objects.filter(pk=first['id']).update(security_level=0)
+    assert first['id'] in ids(client) and first['id'] not in ids(sales) and ids(sales)
     assert sales.get('/wcapi/_setting_parade_preview/', {'setting_id': first['id']}).status_code == 404
 
 

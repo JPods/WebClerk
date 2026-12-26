@@ -130,11 +130,6 @@ PURPOSE_EXPLANATIONS = {
         'WebClerk ecosystem — item libraries, pricing updates, and '
         'cross-company commerce.'
     ),
-    'wc:exchange_rates': (
-        'Currency exchange rate configuration — base currency, update '
-        'frequency, and rate source. Used by multi-currency transactions '
-        'to convert between currencies at the correct rate.'
-    ),
     'wc:cash_gateway': (
         'Cash gateway configuration — processor credentials, supported '
         'methods, and transaction settings. Controls how online cash '

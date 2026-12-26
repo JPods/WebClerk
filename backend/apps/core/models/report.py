@@ -1,4 +1,5 @@
 from django.db import models
+from common.levels import NEW_RECORD_LEVEL
 from common.models import BaseModel
 
 
@@ -47,6 +48,9 @@ class Report(BaseModel):
         security_level (int) — 0 = unrestricted, higher = more restricted
         is_active (bool)     — soft-enable/disable
     """
+    # Made by the installer and by seeds, not through the door, which gives this level to what a person
+    # makes: at the column's default (0, unpublished) only an admin could read it.
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
 
     name = models.CharField(max_length=255, blank=True, null=True)
     description = models.CharField(max_length=500, blank=True, null=True)

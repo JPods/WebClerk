@@ -23,6 +23,7 @@ from django.db import transaction
 from apps.sync.models.bundle import Bundle
 from apps.core.services.door import Refused
 from apps.transactions.models import Order
+from apps.transactions.services.validate_status import may_move
 
 logger = logging.getLogger(__name__)
 
@@ -84,29 +85,46 @@ def import_order(actor, bundle: Bundle, payload: Dict[str, Any]) -> Dict[str, An
             "dt_unpacked": dt_now}
 
 
+class WhichBundle(ValueError):
+    """More than one received bundle carries the uuid, and the caller did not say which."""
+
+
+def received_bundle(bundle_uuid: str, bundle_id=None):
+    """The one received bundle an approval is for, or None when there is none.
+
+    The sender chooses a bundle's uuid, so it names a bundle only together with the Connection it
+    came over; two Connections may send the same one (bundle door review B7: approving one
+    order released another). ``bundle_id`` says which; without it the uuid must name one bundle."""
+    rows = Bundle.objects.filter(config__bundle_uuid=bundle_uuid, direction="pull")
+    if bundle_id is not None:
+        try:
+            return rows.filter(pk=int(bundle_id)).first()
+        except (TypeError, ValueError):
+            return None
+    found = list(rows.order_by("pk")[:2])
+    if len(found) > 1:
+        raise WhichBundle(f"More than one received bundle carries the uuid {bundle_uuid}. Approve the one you "
+                          f"mean from the Connection Console, which names it by its id (bundle_id).")
+    return found[0] if found else None
+
+
 @transaction.atomic
-def approve_bundle_order(
-    bundle_uuid: str,
-) -> Dict[str, Any]:
-    """Approve the Order created from a po_to_so bundle.
+def approve_bundle_order(bundle: Bundle, actor) -> Dict[str, Any]:
+    """Approve the Order made from this received po_to_so bundle.
 
-    Called by the vendor's sales team. Updates the Order status
-    and returns the SO id for callback to the buyer.
-
-    Args:
-        bundle_uuid: The bundle UUID that created this Order
+    Called by the vendor's sales team. The order is released the way a person releases one at the
+    door: a save of its status through save_record as the approving ``actor``, so the release's
+    checks, hooks, Pending and stock commitments happen once and by one path. An order that
+    cannot be released raises the door's own Refused, and nothing of the approval is kept. A bundle
+    is approved once, and an order that has moved on is not brought back (validate_status.may_move).
+    Returns the SO id for callback to the buyer.
 
     Returns:
         {order_id, order_ida, bundle_uuid, status, connection_id}
     """
-    # Find the bundle by UUID in config
-    bundle = Bundle.objects.filter(
-        config__bundle_uuid=bundle_uuid,
-        direction="pull",
-    ).first()
-
-    if not bundle:
-        raise ValueError(f"Bundle with uuid {bundle_uuid} not found")
+    if bundle is None:
+        raise ValueError("No received bundle carries that uuid")
+    bundle_uuid = (bundle.config or {}).get("bundle_uuid") or ""
 
     response = bundle.response or {}
     order_id = response.get("order_id")
@@ -117,22 +135,37 @@ def approve_bundle_order(
         order = Order.objects.select_for_update().get(pk=order_id)
     except Order.DoesNotExist:
         raise ValueError(f"Order #{order_id} from bundle {bundle_uuid} not found")
+    named = order.ida or f"#{order.pk}"
+
+    # Read again under the order's lock: of two approvals at once, the second sees the first.
+    bundle.refresh_from_db()
+    response = bundle.response or {}
+    if response.get("approved"):
+        raise Refused(409, 'already_approved',
+                      f"This bundle is approved already, and its order {named} is {order.status}. Nothing was "
+                      f"changed and the buyer was not called again. To change the order's status, open the order.",
+                      {"order_id": order.pk, "status": order.status, "dt_approved": response.get("dt_approved")})
+    if not may_move('order', order.status, 'released'):
+        raise Refused(409, 'status_not_releasable',
+                      f"Order {named} is {order.status or 'without a status'}, and an order does not go from there "
+                      f"to released, so the bundle was not approved. Open the order to see what was done with it.",
+                      {"order_id": order.pk, "status": order.status})
 
     dt_now = int(time.time() * 1000)
 
-    # Update order status
-    order.status = "released"
+    from apps.core.services.save import save_record
 
     # Update bundle link status in refs
     refs = copy.deepcopy(order.refs) if isinstance(order.refs, dict) else {}
     bundle_links = refs.get("links", {}).get("bundle", [])
     for bl in bundle_links:
-        if bl.get("bundle_uuid") == bundle_uuid:
+        if bl.get("bundle_uuid") == bundle_uuid and bl.get("bundle_id", bundle.pk) == bundle.pk:
             bl["status"] = "approved"
             bl["dt_approved"] = dt_now
     refs.setdefault("links", {})["bundle"] = bundle_links
-    order.refs = refs
-    order.save(update_fields=["status", "refs", "dt_modified", "version"])
+    # The link's approval is the server's to write; the status is the approver's, by their role.
+    order = save_record(actor, {"id": order.pk, "status": "released"}, model_key="order",
+                        server_set={"refs": refs}).obj
 
     # Update bundle response with approval
     response["approved"] = True

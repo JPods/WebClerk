@@ -113,18 +113,18 @@ def test_the_browsers_packed_reply_is_the_one_the_server_gives():
 
 
 def test_the_saved_order_forms_name_the_same_figures():
-    """The forms the browser prints: seeded, shipped in the bundles, and corrected on a live database."""
+    """The forms the browser prints: shipped in the bundles, and corrected on a live database."""
     import importlib
     import json
     from pathlib import Path
-    from apps.core.management.commands.seed_print_layouts import REPORT_LAYOUTS
+    from tests.shipped_reports import form
     fix = importlib.import_module('apps.core.migrations.0093_help_sends_and_order_forms').with_order_figures
 
     def quantities(form):
         return [c['field'] for s in form['sections'] if s['type'] == 'line_items'
                 for c in s['columns'] if c['field'].startswith('quantity.')]
-    assert quantities(REPORT_LAYOUTS[412]) == ['quantity.remaining']
-    assert quantities(REPORT_LAYOUTS[413]) == ['quantity.packed']
+    assert quantities(form('MVP-PICK-TICKET')) == ['quantity.remaining']
+    assert quantities(form('MVP-PACKING-SLIP')) == ['quantity.packed']
     expect = {'pick_list': ['quantity.remaining'], 'pick_request': ['quantity.remaining'],
               'packing_slip': ['quantity.packed']}
     backend, seen = Path(rr.__file__).resolve().parents[3], 0

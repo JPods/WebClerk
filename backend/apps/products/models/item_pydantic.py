@@ -5,10 +5,10 @@ Inherits standard bases. Item has the richest prefs (import, display, shipping, 
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
 
@@ -133,7 +133,40 @@ class ItemWarranty(BaseModel):
         extra = "forbid"
 
 
+class ItemSpec(BaseModel):
+    """One free specification of an item: voltage 240 V, with the document or page that says so (Q687; Bill,
+    2026-12-26: "best as a rich object so it can point to its document ida, url or other").
+    value is data and nothing follows it. A document is named by ida, never by its number here, so the
+    spec means the same on another installation. A url is kept as text: the server never opens it."""
+    name: str = Field(min_length=1)
+    value: Union[StrictInt, StrictFloat, StrictStr]
+    unit: str = ''
+    document_ida: str = ''
+    url: str = ''
+    note: str = ''
+
+    class Config:
+        extra = "forbid"
+
+    @model_validator(mode='before')
+    @classmethod
+    def _names_what_it_takes(cls, spec):
+        unknown = sorted(set(spec) - set(cls.model_fields)) if isinstance(spec, dict) else []
+        if unknown:
+            raise ValueError(f"a spec takes {', '.join(cls.model_fields)}; not {', '.join(unknown)}. "
+                             "Put anything else in note, or make it a spec of its own")
+        return spec
+
+    @field_validator('url')
+    @classmethod
+    def _is_a_web_address(cls, url):
+        if url and not url.lower().startswith(('https://', 'http://')):
+            raise ValueError('a url starts with https:// or http://')
+        return url
+
+
 class ItemConfig(ConfigBase):
+    specs: list[ItemSpec] = Field(default_factory=list, title="Specs")
     service: Optional[dict] = None     # kind='service' billing rules — shape: item.default_service_config()
     warranty: Optional[ItemWarranty] = None
     landed_class: ItemLandedClass = Field(default_factory=ItemLandedClass, title="Landed Class")

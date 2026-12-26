@@ -202,7 +202,7 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     # Identity, authority and org scope on a contact.
     if model_key == 'contact':
         from apps.core.views.save_view import _contact_account_denial
-        denial = _contact_account_denial(user, obj, data, is_update)
+        denial = _contact_account_denial(user, obj, data, is_update, actor)
         if denial:
             denial, why = denial
             console_logger.warning("[SAVE] Contact account guard denied %s on contact #%s by user=%s",
@@ -802,6 +802,9 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
         ctx = _write(actor, obj, model_cls, model_key, norm_key,
                                     data, is_update, server_set=server_set, new=new,
                                     lines_cost_is_servers=lines_cost_is_servers)
+        if model_key == 'contact' and actor.kind == 'sync' and obj.email and (created or 'email' in ctx.changed):
+            from apps.communications.services import login_address
+            login_address.hold(obj, actor)
     # Derived work — a document's totals — happened once, on the way out of the unit, so
     # what is read back here is what the caller will be told.
     obj.refresh_from_db()
@@ -1097,7 +1100,9 @@ def _portal_priced_lines(actor: Actor, lines: list, customer_id: int) -> list:
     for line in lines:
         if not isinstance(line, dict):
             continue
-        out = {k: line[k] for k in ('id', '_delete', '_dirty') if k in line}
+        # Its uuid names the line as its id does (process_lines finds it on this document or keeps
+        # it on a new line): dropped, an order sent again had every line twice.
+        out = {k: line[k] for k in ('id', 'uuid', '_delete', '_dirty') if k in line}
         if line.get('_delete'):
             rebuilt.append(out)
             continue

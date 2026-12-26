@@ -121,6 +121,14 @@ class BootstrapView(APIView):
                 {'status': 'error', 'message': 'Company profile not configured'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        except Setting.MultipleObjectsReturned:
+            held = ', '.join(str(pk) for pk in Setting.objects.filter(
+                ida='company-profile', purpose='wc:company_profile').order_by('pk').values_list('pk', flat=True))
+            return Response(
+                {'status': 'error', 'message': f'This database holds more than one company profile (Settings {held}). '
+                                               'An admin keeps the one that is right and deletes the others.'},
+                status=status.HTTP_409_CONFLICT,
+            )
 
         prefs = setting.prefs or {}
         config = setting.config or {}

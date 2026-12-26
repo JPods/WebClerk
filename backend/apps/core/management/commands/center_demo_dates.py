@@ -7,7 +7,7 @@ Usage:
     python manage.py center_demo_dates --target 2026-12-01  # center on a specific date
 
 Only touches records tagged as demo data:
-  - refs.source = "demo-baseline"   (seed_demo_transactions)
+  - refs.source = "demo-baseline"   (records tagged before 2026-12-26)
   - refs.demo_source = "demo-baseline"  (seed_demo)
 
 Refuses to run if no demo-tagged records are found (safety gate).
@@ -213,7 +213,7 @@ class Command(BaseCommand):
                 '\nNo demo-tagged records found (refs.source or refs.demo_source '
                 f'= "{DEMO_SOURCE}").\n'
                 'This command only shifts demo data. Tag records first via '
-                'seed_demo / seed_demo_transactions.\n'
+                'load_demo_data or seed_demo.\n'
             )
             return
 

@@ -113,3 +113,41 @@ def test_a_stub_with_no_access_takes_the_default():
     _seed('action')
     setting.refresh_from_db()
     assert setting.config['access'] == access.default_access('action')
+
+
+@pytest.mark.parametrize('command, options', [('grow_access_leaves', {'apply': True}),
+                                              ('seed_model_definitions', {'force': True, 'yes': True})])
+def test_a_set_the_company_named_gains_nothing_and_is_named(chart_of_accounts, command, options):
+    """Q706 (Bill, "yes"): a leaf the model gained goes to 'all' and to the copies the rule narrowed
+    from it; all_less_private is the company's own."""
+    config = _shipped('item')
+    sets = config['access']['sets']
+    sets['all'].remove('cost.log')
+    sets.update(all_less_private=['id'], all_less_margin=['id'], all_less_cost=['id'])
+    setting = _definition('item', config)
+    held = set(sets['all'])
+
+    def run():
+        out = StringIO()
+        call_command(command, model='item', stdout=out, **options)
+        setting.refresh_from_db()
+        return out.getvalue(), setting.config['access']['sets']
+
+    said, now = run()
+    assert now['all_less_private'] == ['id']
+    assert 'cost.log' in now['all'] and 'cost.log' in now['all_less_margin'] and 'cost.log' not in now['all_less_cost']
+    line, = [line for line in said.splitlines() if 'left as the company wrote it' in line]
+    gained = len(set(now['all']) - held)
+    assert line.startswith('  item: set all_less_private left as the company wrote it, without '
+                           f'{gained} {"leaf" if gained == 1 else "leaves"}: '), line
+    again, after = run()
+    assert after == now and 'left as the company wrote it' not in again
+
+
+def test_the_line_for_a_set_left_alone_counts_what_it_does_not_name():
+    def said(n):
+        return access.sets_left_alone('item', {'sets': {'all_less_private': ['id']}}, ['id', *(f'zz.{i}' for i in range(n))])
+    assert said(0) == []
+    assert said(1) == ['item: set all_less_private left as the company wrote it, without 1 leaf: zz.0']
+    assert said(8)[0].endswith('without 8 leaves: ' + ', '.join(f'zz.{i}' for i in range(8)))
+    assert said(14)[0].endswith('without 14 leaves: ' + ', '.join(f'zz.{i}' for i in range(8)) + ' …')

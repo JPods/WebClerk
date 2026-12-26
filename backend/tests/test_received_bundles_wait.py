@@ -75,7 +75,11 @@ def test_a_replay_without_a_key_is_stored_once_and_other_content_is_not_lost(con
     first, again = _receive(payload)[1], _receive(payload)[1]
     assert again['duplicate'] is True and again['bundle_id'] == first['bundle_id']
     assert Bundle.objects.count() == 1
-    _receive({**payload, 'header': {'attention': 'Another'}})
+    # Other content under a uuid already used over this Connection is not stored beside the first:
+    # the sender is told, and sends it under its own uuid (bundle door review B7).
+    status, told = _receive({**payload, 'header': {'attention': 'Another'}})
+    assert status == 409 and told['ack'] is False and Bundle.objects.count() == 1
+    _receive({**payload, 'bundle_uuid': str(uuid.uuid4()), 'header': {'attention': 'Another'}})
     assert Bundle.objects.count() == 2
 
 
@@ -109,6 +113,13 @@ def test_admin_imports_an_order_once_through_the_door(conn):
     assert bundle.status == 'success' and bundle.config['acted_by']['verb'] == 'imported'
     again = _import(client, bundle_id)
     assert again.status_code == 409 and Order.objects.count() == 1
+    # The approval releases the order as a person does at the door, so the order is first made
+    # complete by the person (a received order names no customer or terms of ours).
+    with mock.patch('apps.sync.views.po_so_bundle.http_requests.post'):
+        early = client.post(f"/wcapi/sync/bundle/{bundle.config['bundle_uuid']}/approve/", {}, format='json')
+    assert early.status_code == 409 and 'customer' in str(early.content), early.content
+    from apps.orgs.models import Customer
+    Order.objects.filter(pk=order.pk).update(customer_id=Customer.objects.create(company='zz Buyer').pk, terms='N30')
     with mock.patch('apps.sync.views.po_so_bundle.http_requests.post'):
         approved = client.post(f"/wcapi/sync/bundle/{bundle.config['bundle_uuid']}/approve/", {}, format='json')
     assert approved.status_code == 200, approved.content
@@ -147,10 +158,22 @@ def test_a_test_bundle_is_not_imported(conn):
 
 
 def test_rows_still_need_a_superuser_and_both_approvals(conn):
-    rows = {'records': [{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'x'}]}
-    bundle_id = _receive(rows)[1]['bundle_id']
-    assert _import(_client('sales'), bundle_id).status_code == 403
-    assert _import(_client('admin', is_superuser=True), bundle_id).json()['error']['code'] == 'approval_required'
+    # A received bundle's rows are held to its Connection's role (bundle door review B6): this one
+    # may create items.
+    from apps.core.models.setting import Setting
+    from apps.core.services import access
+    Connection.objects.filter(pk=conn.pk).update(role='sales')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='item')
+    setting.config['access']['roles']['sales'] = {'view': ['id', 'name'], 'edit': ['name'], 'create': True, 'scope': {}}
+    setting.save(update_fields=['config'])
+    access.clear_cache()
+    try:
+        rows = {'records': [{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'x'}]}
+        bundle_id = _receive(rows)[1]['bundle_id']
+        assert _import(_client('sales'), bundle_id).status_code == 403
+        assert _import(_client('admin', is_superuser=True), bundle_id).json()['error']['code'] == 'approval_required'
+    finally:
+        access.clear_cache()
 
 
 def test_the_console_says_what_is_waiting(conn):

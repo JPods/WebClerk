@@ -60,7 +60,7 @@ describe('ConnectionConsole', () => {
     post.mockResolvedValue({ data: {} });
     render(<ConnectionConsole />);
     fireEvent.click(await screen.findByLabelText('Approve SO-7'));
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/sync/bundle/u2/approve/', {}));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/sync/bundle/u2/approve/', { bundle_id: 2 }));
     expect(screen.getByText('Send a purchase to a vendor')).toBeTruthy();
   });
 

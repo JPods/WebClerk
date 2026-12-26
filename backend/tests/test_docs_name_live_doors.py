@@ -1,4 +1,4 @@
-"""Three in-repo files named doors that were removed (critic/fix-w1-diff.md, change 2). What a
+"""In-repo files named doors that were removed (critic/fix-w1-diff.md, change 2). What a
 readme or a command prints as an address must be an address that answers."""
 from pathlib import Path
 
@@ -12,7 +12,6 @@ GONE = {
     'apps/products/readmes/serial_operations.md': ('/serials/receive/', '/serials/reference/', '/serials/search/',
                                                    '/serials/warranty/', '`/serials/{id}/issue/`', '`/serials/{id}/return/`'),
     'apps/products/readmes/pricing_operations.md': ('portal/js/views/customer/catalog.js',),
-    'apps/core/management/commands/seed_contact_templates.py': ('/wcapi/template-fields/',),
 }
 LIVE = ('/wcapi/serial/1/issue/', '/wcapi/serial/1/return/', '/wcapi/products/items/1/serials/',
         '/wcapi/products/serials/1/history/', '/wcapi/products/serials/1/status/', '/wcapi/_report_fields/')

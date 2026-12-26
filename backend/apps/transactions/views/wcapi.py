@@ -140,15 +140,19 @@ def _not_enumerated(actor, model_name: str, payload: dict, prefix: str = "") -> 
     """Paths in this payload that the role's edit enumeration does not name.
 
     Access is an enumeration, not a filter (Bill, 2026-09-20): a filter answers "may you
-    edit this thing", an enumeration answers "which parts of it". The block's ``edit``
-    list is already set-expanded by access.resolve_roles, so it is the list itself.
+    edit this thing", an enumeration answers "which parts of it".
     """
     from apps.core.services import access, field_leaves
 
-    block = access.block_for(actor, model_name)
-    if block is None:
+    # The list the save door keeps a payload by (save._enumerated_edit reads the same one). A whole
+    # field named in it covers what is under it: a superuser's list names every field whole (Bill,
+    # 2026-09-29). Read from the role block alone, a superuser was refused, on a document saved
+    # with its lines, what the same save without lines took, and every clone by an owner answered
+    # 403 (browser pass 2026-12-26, defect 3).
+    from apps.core.services.role_filter import get_allowed_fields
+    if access.block_for(actor, model_name) is None:
         return []                       # no block at all is handled by the caller
-    allowed = set(block.get("edit") or [])
+    allowed = set(get_allowed_fields(actor, model_name, mode="edit") or [])
     if not allowed:
         return []                       # nothing editable is also the caller's business
     accepted = frozenset(field_leaves.collections(model_name))
@@ -163,6 +167,7 @@ def _not_enumerated(actor, model_name: str, payload: dict, prefix: str = "") -> 
     # is a dict, and its leaves are not fields of the record (readme 107).
     return sorted(p for p in offered
                   if p not in allowed
+                  and not (not prefix and "." in p and p.split(".")[0] in allowed)
                   and p.rsplit(".", 1)[-1] not in _NOT_A_FIELD
                   and p.split(".")[0] not in _NOT_A_FIELD
                   and not p.split(".")[0].startswith("_"))

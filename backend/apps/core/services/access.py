@@ -152,15 +152,33 @@ def act_as_role(user, meta: dict) -> Optional[str]:
 
 
 # ── Open-read models ────────────────────────────────────────────────────
-# Settings are the React app's interface: any signed-in role reads the whole
-# record, only a superuser writes (Bill, 2026-09-18). Treat a Setting as seen by
-# every login — nothing private goes in one; credentials live on Connection
+# Settings are the React app's interface: the company's own people, and Alice, read the
+# whole record, only a superuser writes (Bill, 2026-09-18). Treat a Setting as seen by
+# every one of them — nothing private goes in one; credentials live on Connection
 # records. Not per-leaf: Setting config varies by purpose and is untyped.
+#
+# Anyone else reads the rows their role's own block names, by its scope, and of those only what
+# REP_* below leaves (company figures stay inside, 2026-12-26). A portal role reads none, block or no.
 OPEN_READ_MODELS = frozenset({'setting'})
+
+#: The Settings a rep's forms, lists and prints fetch. Not the console, admin, security, GL or cash ones.
+REP_SETTINGS = ('wc:model', 'wc:company_profile', 'wc:ui', 'wc:dd_card', 'wc:system', 'wc:page_help',
+                'wc:db_defaults', 'wc:model_related', 'wc:workbench_fields')
+#: What names a Setting: read, and chosen by, whatever its purpose.
+SETTING_NAMES = ('id', 'uuid', 'ida', 'name', 'purpose', 'parent_model', 'scope', 'status', 'is_active',
+                 'dt_created', 'dt_modified', 'version')
+#: All that a reader from outside is shown of the company profile: what a document prints, and how.
+PROFILE_SHOWN = ('config.defaults.formatting', 'config.company', 'config.logos', 'config.print_defaults')
 
 
 def is_open_read(name: str) -> bool:
     return model_key(name) in OPEN_READ_MODELS
+
+
+def reads_openly(actor, name: str) -> bool:
+    """This actor reads every row of the model, whole: an open-read model, for the company's own people
+    and Alice ("she is like staff", Bill, Q670)."""
+    return is_open_read(name) and actor.role in EMPLOYEE_ROLES + ('agent',)
 
 
 # ── Security level: the first of three read gates ───────────────────────
@@ -187,7 +205,7 @@ LEVEL_CEILING = {
 #: Alice counts what is waiting. Every other new record is stamped NEW_RECORD_LEVEL so
 #: its creator sees it (Bill, 2026-09-23).
 PUBLISHED_MODELS = frozenset({'item'})
-NEW_RECORD_LEVEL = 1
+from common.levels import NEW_RECORD_LEVEL  # noqa: E402  (the models read it too)
 
 
 def level_ceiling(actor) -> Optional[int]:
@@ -704,7 +722,10 @@ REP_SCOPES = {
     'quote': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
     'item': {'scope': {}, 'edit_scope': {}},
     'log': {'scope': {'purpose__in': ['alice', 'quiz']}, 'edit_scope': {'user_id': '$user.contact_id'}},
+    'setting': {'scope': {'purpose__in': list(REP_SETTINGS)}, 'edit_scope': {}},
 }
+#: The rep's whole block on the Setting definition, as it ships (core 0112 gives it to a stored one).
+REP_SETTING_BLOCK = {'view': ['@all'], 'edit': [], **REP_SCOPES['setting'], 'create': False, 'delete': False}
 
 
 def as_ruled(key: str, acc: dict) -> tuple:
@@ -745,7 +766,9 @@ def as_ruled(key: str, acc: dict) -> tuple:
 
 def grown(key: str, acc: dict) -> tuple:
     """``(access, added)``: the stored access with the model's current leaves added to its 'all'
-    set. Nothing else moves: a role that names its paths gets nothing new (Bill, 2026-09-27)."""
+    set and to the copies the rule narrowed from it. Nothing else moves: a role that names its paths
+    gets nothing new (Bill, 2026-09-27), nor does a set the company named itself (rules_own_set;
+    Q706, Bill: "yes"); sets_left_alone says which."""
     from apps.core.services import field_leaves as fl
     held = (acc.get('sets') or {}).get('all')
     if not isinstance(held, list):
@@ -756,10 +779,24 @@ def grown(key: str, acc: dict) -> tuple:
     sets = {**acc['sets'], 'all': sorted({*held, *added})}
     # The narrowed copies of 'all' (without_company_figures) grow with it, less what they lack.
     for name, members in acc['sets'].items():
-        if name.startswith('all' + DERIVED_SET) and isinstance(members, list):
+        if rules_own_set(name) == 'all' and isinstance(members, list):
             lacks = set(name[len('all' + DERIVED_SET):].split('_'))
             sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
+
+
+def sets_left_alone(key: str, acc: dict, added: list) -> list[str]:
+    """A line for each all_less_ set the company named itself, which grown() gave none of ``added``:
+    what the commands that grow the sets print. It counts the leaves and names the first eight.
+    None when nothing was added."""
+    lines = []
+    for name, members in sorted((acc.get('sets') or {}).items()):
+        without = [leaf for leaf in added if leaf not in (members or [])]
+        if name.startswith('all' + DERIVED_SET) and not rules_own_set(name) and without:
+            count = f"{len(without)} {'leaf' if len(without) == 1 else 'leaves'}"
+            lines.append(f"{key}: set {name} left as the company wrote it, without {count}: {', '.join(without[:8])}"
+                         + (' …' if len(without) > 8 else ''))
+    return lines
 
 
 # ── Validation ──────────────────────────────────────────────────────────

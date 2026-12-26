@@ -25,6 +25,8 @@ from django.conf import settings as dj_settings
 from django.http import JsonResponse
 from django.views import View
 
+from apps.core.services.package_manifest import PARTS
+
 logger = logging.getLogger(__name__)
 
 BUNDLE_PATH = Path(__file__).resolve().parent.parent.parent.parent / 'init-bundle.json'
@@ -39,7 +41,7 @@ def _is_hq() -> bool:
 
 
 class InitBundleView(View):
-    """Serve init-bundle.json for db_init consumers."""
+    """Serve init-bundle.json, the set this release ships."""
 
     def get(self, request):
         if not BUNDLE_PATH.exists():
@@ -95,7 +97,7 @@ class NamedBundleView(View):
             'dt_exported': datetime.now(timezone.utc).isoformat(),
             **payload,
         }
-        for key in ('settings', 'reports', 'gl_accounts'):
+        for key in PARTS:
             if key in payload:
                 payload[f'{key}_count'] = len(payload[key])
         return JsonResponse(payload, safe=False)
@@ -108,7 +110,7 @@ class NamedBundleView(View):
             shipped = json.load(f)
 
         if spec.name == 'init':
-            return {k: shipped.get(k, []) for k in ('settings', 'reports', 'gl_accounts')
+            return {k: shipped.get(k, []) for k in PARTS
                     if k in shipped}
         if spec.name == 'reports':
             return {'reports': shipped.get('reports', [])}

@@ -129,6 +129,11 @@ class OrgBase(StandardLinksMixin, RelationshipStatsMixin, StatsMixin, BaseModel)
 	COMPUTED_FROM = {"phone": "phone_id", "address_full": "address_id",
 	                 "domain": "domain_id", "display_name": "company"}
 
+	#: A computed value that is one column's own value. A list is filtered on that column when a
+	#: person filters on the value (core/views/wcapi.py, _parse_filters): every party list ships
+	#: display_name as its name column, and its filter answered 400 (browser pass 2026-12-26, defect 7).
+	COMPUTED_COLUMN = {"display_name": "company"}
+
 	@property
 	def display_name(self):
 		return self.company or ''

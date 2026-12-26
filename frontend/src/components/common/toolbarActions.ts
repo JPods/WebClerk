@@ -15,7 +15,7 @@
 import {
   FilePlus, Pencil, Save, RotateCcw, Trash,
   Trash2, Filter, List, Ban,
-  ArrowUpNarrowWide, Printer, X,
+  Printer, X,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -107,12 +107,6 @@ export const TB: Record<string, ToolbarAction> = {
     icon: Ban,
     minimal: 'Omit',
     emoji: '🚫',
-  },
-  sort: {
-    png: { button_glass: 'OrderBy', OSX: 'OrderBy' },
-    icon: ArrowUpNarrowWide,
-    minimal: 'Sort',
-    emoji: '↕',
   },
   print: {
     png: { button_glass: 'Report', OSX: 'Report' },

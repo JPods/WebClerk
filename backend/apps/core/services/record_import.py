@@ -24,9 +24,15 @@ scar records: the import appears to work and quietly creates duplicates.
 
 ## What it does to a record it finds
 
-**Baseline merge.** Scalars fill only if the target is empty. JSON fields deep-merge:
-keys the owner does not have are added; keys they have are left alone. `prefs` is
-never touched in any mode — it is the user's space.
+**Baseline merge.** Scalars fill only if the target is empty: None or ''. A 0 and a False are
+values. JSON fields deep-merge: keys the owner does not have are added; keys they have are left
+alone. `prefs` is never touched in any mode — it is the user's space.
+
+**Never on a record that exists** (but for the operator's own restore at the shell): `is_active` and
+`security_level`, or a load switches on what was switched off and shows what was hidden; and what is
+authority in a Setting (bundle_authority), or a load gives back the role access a company took away.
+A database with no contact in it is nobody's yet (the test core 0111 makes): the seeds have written a bare
+definition there, and the shipped file completes it, access included.
 
 **Foundational protection.** A record whose `metadata.foundational` is true is skipped
 unless the caller is the authority for it (`authoritative=True`, which is what the
@@ -58,6 +64,9 @@ SOVEREIGN_FIELDS = ('prefs',)
 
 # Deep-merged rather than replaced, unless replace=True.
 MERGE_FIELDS = ('config', 'metadata', 'refs', 'paths')
+
+# Decided here, by a person: written on a record being created, never on one that exists.
+DECIDED_HERE = ('is_active', 'security_level')
 
 
 class ImportRefused(Exception):
@@ -116,9 +125,19 @@ def _one_definition_per_model(rec: dict) -> dict | None:
     return None
 
 
+def _one_setting_per_name(rec: dict) -> dict | None:
+    """A Setting is known by its purpose and ida, whichever installer made it: a seed and the init
+    bundle each brought an escalation-chain and a wchq-connection, under uuids of their own."""
+    if one := _one_definition_per_model(rec):
+        return one
+    if str(rec.get('ida') or '').isdigit():
+        return None         # a Setting saved with no ida gets its row number: local, and no name (the scar above)
+    return {'purpose': rec['purpose'], 'ida': rec['ida']} if rec.get('purpose') and rec.get('ida') else None
+
+
 # Records a unique constraint identifies beyond the caller's match_on: matched on it too,
 # or importing them into a database that has its own copy refuses every one.
-CONSTRAINED = {'core.Setting': _one_definition_per_model}
+CONSTRAINED = {'core.Setting': _one_setting_per_name}
 
 
 def _match_existing(Model, rec: dict, match_on: Sequence[str]):
@@ -134,7 +153,7 @@ def _match_existing(Model, rec: dict, match_on: Sequence[str]):
     found = Model.objects.filter(**lookup).first()
     constrained = CONSTRAINED.get(Model._meta.label)
     if found is None and constrained and (identity := constrained(rec)):
-        found = Model.objects.filter(**identity).first()
+        found = Model.objects.filter(**identity).order_by('-is_active', 'pk').first()
     return found
 
 
@@ -146,6 +165,7 @@ def import_records(
     authoritative: bool = False,
     replace: bool = False,
     dry_run: bool = False,
+    operators_own: bool = False,
     uuid_pk_map: dict[str, dict[str, int]] | None = None,
     fk_fields: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -160,6 +180,8 @@ def import_records(
     uuid_pk_map  {model_label: {uuid: new_pk}} built as models are imported, so a
                  record pointing at another database's pk can be repointed.
     fk_fields    {field_name: model_label} — which fields to translate through the map.
+    operators_own the file is the operator's own, loaded at the shell (a restore from this
+                 installation's backup): the one case not held to bundle_authority.
 
     Returns {created, updated, replaced, protected, skipped, errors}.
     """
@@ -173,7 +195,52 @@ def import_records(
     fields = _concrete_fields(Model)
     uuid_pk_map = uuid_pk_map if uuid_pk_map is not None else {}
     fk_fields = fk_fields or {}
+    records = list(records)
 
+    from apps.core.models import Contact
+    decided_here = not operators_own and Contact._base_manager.exists()
+    # One transaction for the part: the shared check is asked in the transaction that writes.
+    with transaction.atomic():
+        refused = _what_no_file_brings(Model, records, fk_fields, operators_own)
+        if refused:
+            return {'created': 0, 'updated': 0, 'replaced': 0, 'protected': 0, 'skipped': 0,
+                    'errors': [*refused, f'Nothing of {model_label} in this file was loaded: correct what is '
+                                         f'listed and load it again.']}
+        return _import(Model, model_label, records, fields, match_on=match_on, authoritative=authoritative,
+                       replace=replace, dry_run=dry_run, uuid_pk_map=uuid_pk_map, fk_fields=fk_fields, decided_here=decided_here)
+
+
+def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str], operators_own: bool = False) -> list[str]:
+    """What the one check every importer makes refuses in these records (row_refusals.refuse_rows,
+    shared with the row importer and the demo loader); [] when they may come from a file.
+
+    Each record is judged as what _apply would write: its fields by column, without the sender's id
+    (this database issues its own) and without a pointer this importer repoints by uuid itself
+    (fk_fields). A record that is not an object is left to the loop, which says so."""
+    from apps.core.services import row_refusals
+    wrong: list[str] = []
+    if Model._meta.label == 'core.Setting':
+        if operators_own:
+            return []               # this installation's own settings name its own records
+        # Role access, hook points and security; refuse_rows asks the same of a Report's hooks.
+        from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
+        try:
+            refuse_authority(settings=records)
+        except AuthorityRefused as refused:
+            wrong += refused.wrong
+    columns = {f.name: f.attname for f in Model._meta.concrete_fields}
+    rows = [{columns[key]: value for key, value in rec.items()
+             if key in columns and key != 'id' and not (key in fk_fields and rec.get(f'{key}_uuid'))}
+            for rec in records if isinstance(rec, dict)]
+    try:
+        row_refusals.refuse_rows({Model._meta.label: rows}, [Model._meta.label], keeps_ids=False)
+    except row_refusals.RowsRefused as refused:
+        wrong += refused.wrong
+    return wrong
+
+
+def _import(Model, model_label: str, records: list, fields: set[str], *, match_on, authoritative, replace,
+            dry_run, uuid_pk_map, fk_fields, decided_here) -> dict[str, Any]:
     created = updated = replaced_n = protected = skipped = 0
     errors: list[str] = []
     local_map: dict[str, int] = {}
@@ -199,6 +266,8 @@ def import_records(
                 if dry_run:
                     updated += 1
                     continue
+                if decided_here:
+                    incoming = _less_what_is_decided_here(existing, incoming)
                 changed = _apply(existing, incoming, fields, replace=replace)
                 _authorize(existing)
                 with transaction.atomic(), an_import():      # one refused leaves the rest standing
@@ -261,6 +330,20 @@ def _translate_fks(rec: dict, fk_fields: dict[str, str],
     return out
 
 
+def _less_what_is_decided_here(existing, rec: dict) -> dict:
+    """The incoming record as it may be written on one that exists: without DECIDED_HERE, and with the
+    authority of a Setting (role access, hook points, the security policy) as it stands here. A
+    definition that has never had an access list takes the shipped one."""
+    rec = {key: value for key, value in rec.items() if key not in DECIDED_HERE}
+    if existing._meta.label != 'core.Setting' or not isinstance(rec.get('config'), dict):
+        return rec
+    from apps.core.services.bundle_authority import AUTHORITY_PURPOSES
+    held = existing.config if isinstance(existing.config, dict) else {}
+    if existing.purpose in AUTHORITY_PURPOSES:
+        return {key: value for key, value in rec.items() if key != 'config'} if held else rec
+    return {**rec, 'config': {**rec['config'], 'access': held['access']}} if 'access' in held else rec
+
+
 def _apply(obj, rec: dict, fields: set[str], *, replace: bool,
            creating: bool = False) -> bool:
     """Write the record onto the object. Returns whether anything changed."""
@@ -285,7 +368,7 @@ def _apply(obj, rec: dict, fields: set[str], *, replace: bool,
                 continue
         elif not replace and not creating:
             # Scalars fill only when the target is empty.
-            if getattr(obj, key, None) not in (None, '', 0):
+            if getattr(obj, key, None) not in (None, ''):
                 continue
 
         if getattr(obj, key, None) != value:

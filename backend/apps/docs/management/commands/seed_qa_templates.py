@@ -17,6 +17,7 @@ ID scheme:
   - answer ids: {question_id}-{sequence} (e.g., RCV-1-1, RCV-1-2)
   This makes every answer globally unique and traceable in metrics.
 """
+from common.levels import NEW_RECORD_LEVEL
 from django.core.management.base import BaseCommand
 from apps.docs.models.document import Document
 
@@ -240,6 +241,7 @@ class Command(BaseCommand):
                 refs=t.get('refs', {}),
                 status='active',
                 is_active=True,
+                security_level=NEW_RECORD_LEVEL,
             )
             created += 1
             q_count = len(t['config']['questions'])

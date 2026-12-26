@@ -93,7 +93,9 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
     from apps.core.services.door import as_actor
     actor = as_actor(actor)
     if access.is_open_read(model_name):
-        return data if actor.role else {}
+        if access.reads_openly(actor, model_name):
+            return data
+        return _setting_from_outside(data) if actor.role else {}
     from apps.core.services.record_serialize import strip_never_served
     allowed = get_allowed_fields(actor, model_name, mode="view")
     out = strip_never_served(model_name, filter_data_by_fields(data, allowed))
@@ -106,6 +108,19 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
             if source in allowed and name in data:
                 out[name] = data[name]
     return out
+
+
+def _setting_from_outside(data: dict) -> dict:
+    """A Setting as a rep reads it (access.REP_SETTINGS says which): the company profile as far as a
+    document prints it, and any other without the roles' access. A row that does not say its purpose is
+    cut like the profile."""
+    from apps.core.services import access
+    if data.get('purpose') in (None, '', 'wc:company_profile'):
+        return filter_data_by_fields(data, access.SETTING_NAMES + access.PROFILE_SHOWN)
+    config = data.get('config')
+    if isinstance(config, dict) and 'access' in config:
+        return {**data, 'config': {key: value for key, value in config.items() if key != 'access'}}
+    return data
 
 
 def written_record(actor, model_name: str, obj) -> dict:
@@ -367,7 +382,10 @@ def criteria_paths(actor, model_name: str) -> Optional[frozenset]:
     if actor.kind == 'public':
         return frozenset(access.public_fields(model_name))
     if access.is_open_read(model_name):
-        return None if actor.role else frozenset()
+        if access.reads_openly(actor, model_name):
+            return None
+        # Every row alike: which rows a path is hidden in is not known while they are being chosen.
+        return frozenset(access.SETTING_NAMES + access.PROFILE_SHOWN) if actor.role else frozenset()
     paths = set(get_allowed_fields(actor, model_name, mode="view"))
     if access.model_key(model_name) == 'contact' and actor.user_id:
         paths.add('id')            # a person always reaches their own contact, by its id (visible_queryset)
