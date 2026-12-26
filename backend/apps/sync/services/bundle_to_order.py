@@ -23,6 +23,7 @@ from django.db import transaction
 from apps.sync.models.bundle import Bundle
 from apps.core.services.door import Refused
 from apps.transactions.models import Order
+from apps.transactions.services.validate_status import may_move
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,8 @@ def approve_bundle_order(bundle: Bundle, actor) -> Dict[str, Any]:
     Called by the vendor's sales team. The order is released the way a person releases one at the
     door: a save of its status through save_record as the approving ``actor``, so the release's
     checks, hooks, Pending and stock commitments happen once and by one path. An order that
-    cannot be released raises the door's own Refused, and nothing of the approval is kept.
+    cannot be released raises the door's own Refused, and nothing of the approval is kept. A bundle
+    is approved once, and an order that has moved on is not brought back (validate_status.may_move).
     Returns the SO id for callback to the buyer.
 
     Returns:
@@ -133,6 +135,21 @@ def approve_bundle_order(bundle: Bundle, actor) -> Dict[str, Any]:
         order = Order.objects.select_for_update().get(pk=order_id)
     except Order.DoesNotExist:
         raise ValueError(f"Order #{order_id} from bundle {bundle_uuid} not found")
+    named = order.ida or f"#{order.pk}"
+
+    # Read again under the order's lock: of two approvals at once, the second sees the first.
+    bundle.refresh_from_db()
+    response = bundle.response or {}
+    if response.get("approved"):
+        raise Refused(409, 'already_approved',
+                      f"This bundle is approved already, and its order {named} is {order.status}. Nothing was "
+                      f"changed and the buyer was not called again. To change the order's status, open the order.",
+                      {"order_id": order.pk, "status": order.status, "dt_approved": response.get("dt_approved")})
+    if not may_move('order', order.status, 'released'):
+        raise Refused(409, 'status_not_releasable',
+                      f"Order {named} is {order.status or 'without a status'}, and an order does not go from there "
+                      f"to released, so the bundle was not approved. Open the order to see what was done with it.",
+                      {"order_id": order.pk, "status": order.status})
 
     dt_now = int(time.time() * 1000)
 

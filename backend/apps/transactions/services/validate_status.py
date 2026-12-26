@@ -321,6 +321,12 @@ def _check_preconditions(instance, model_type: str, from_status: str, to_status:
 # Main validation entry point
 # ─────────────────────────────────────────────────────────────────────────────
 
+def may_move(model_type: str, from_status: str, to_status: str) -> bool:
+    """Whether the lifecycle lets a document go from one status to the other (TRANSITIONS); staying
+    where it is moves nothing."""
+    return from_status == to_status or to_status in TRANSITIONS.get(model_type, {}).get(from_status, ())
+
+
 def validate_transition(
     instance,
     model_type: str,
@@ -363,7 +369,7 @@ def validate_transition(
         errors.append(f"Unknown current status '{from_status}' for {model_type}")
         return ValidationResult(False, errors)
 
-    if to_status not in allowed:
+    if not may_move(model_type, from_status, to_status):
         if from_status in TERMINAL:
             errors.append(f"Cannot transition from terminal status '{from_status}'")
         else:
