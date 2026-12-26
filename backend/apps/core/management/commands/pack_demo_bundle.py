@@ -145,7 +145,10 @@ class Command(BaseCommand):
             bundle['excluded_contact_count'] = len(excluded)
             total_data = 0
             for label in labels:
-                rows = export_rows(label, excluded)
+                try:
+                    rows = export_rows(label, excluded)
+                except ValueError as e:
+                    raise CommandError(f'Nothing packed. {e}') from e
                 bundle['data'][label] = rows
                 total_data += len(rows)
                 self.stdout.write(f"  {label}: {len(rows)} records")

@@ -10,11 +10,18 @@ stays valid without remapping. Use the uuid-remap loader path for non-empty data
 Two lists (BUNDLE_MODEL_LISTS, `pack_demo_bundle --all --models <name>`):
   demo         the sample company WebClerk ships
   operations   the same, and what a company that builds and maintains things keeps: projects,
-               actions, work orders, receipts, stock layers, serial units, ledger
+               actions, work orders, receipts, stock layers and their movements, serial units,
+               ledger, and the journal of what was applied (Pending)
 
-Never exported: superusers/staff, credentials, runtime logs, bank statements, connections,
-bundles, and Pending (a loaded row could be applied again, and it holds no refs to tag). Projects
-and actions are left out of the demo list because a working database's own are internal.
+Balances are recomputed from what was applied: a paid invoice loaded without its cash application
+reads open at its first recalculation, and a shipped one without its movements posts no cost of
+goods. So the operations list carries the settled Pendings of stock and cash, and the shortages.
+A Pending still waiting to be applied is work, not history: packing stops, and a file that holds
+one is refused (belongs_in_a_bundle).
+
+Never exported: superusers/staff, credentials, runtime logs, bank statements, connections, bundles,
+and every other Pending. Projects and actions are left out of the demo list because a working
+database's own are internal.
 """
 from __future__ import annotations
 
@@ -56,13 +63,14 @@ DEMO_BUNDLE_MODELS = [
 
 # Added to the demo list, each group after the model named: parents before children.
 _OPERATIONS_AFTER = {
-    "products.BillOfMaterial": ["products.InventoryLayer", "products.Serial"],
+    "products.BillOfMaterial": ["products.InventoryLayer", "products.InventoryMovement", "products.Serial"],
     "transactions.PurchaseLine": [
         "transactions.Receipt", "transactions.ReceiptLine",
         "transactions.Project", "core.Action",
         "transactions.WorkOrder", "transactions.WorkOrderLine",
     ],
     "transactions.Cash": ["accounts.Ledger"],
+    "sync.Connection": ["core.Pending"],         # last: it names its item, cash and document by number
 }
 OPERATIONS_BUNDLE_MODELS = [
     label for demo in DEMO_BUNDLE_MODELS for label in (demo, *_OPERATIONS_AFTER.get(demo, ()))]
@@ -74,11 +82,17 @@ BUNDLE_MODEL_LISTS = {"demo": DEMO_BUNDLE_MODELS, "operations": OPERATIONS_BUNDL
 INFRASTRUCTURE_MODELS = {"core.Report", "accounts.Currency", "accounts.Term", "accounts.GlAccount", "sync.Connection"}
 
 
-def demo_tables_children_first() -> list[str]:
-    """DB tables of the models any bundle may load, children before parents (for removal, which
-    takes only rows tagged with the bundle's source)."""
+def tag_column(Model) -> str:
+    """The JSON column whose demo_source names the bundle a row came from: refs, or config on the
+    one model without refs (Pending)."""
+    return 'refs' if any(f.attname == 'refs' for f in Model._meta.concrete_fields) else 'config'
+
+
+def demo_tables_children_first() -> list[tuple[str, str]]:
+    """(DB table, tag column) of the models any bundle may load, children before parents (for
+    removal, which takes only rows tagged with the bundle's source)."""
     from django.apps import apps
-    return [apps.get_model(label)._meta.db_table
+    return [(apps.get_model(label)._meta.db_table, tag_column(apps.get_model(label)))
             for label in reversed(OPERATIONS_BUNDLE_MODELS) if label not in INFRASTRUCTURE_MODELS]
 
 
@@ -235,6 +249,42 @@ def sanitize_setting(setting: dict) -> dict:
     return setting
 
 
+def belongs_in_a_bundle(purpose, dt_processed, changes) -> bool:
+    """Whether a Pending is history a bundle carries. False: another kind of work, none of the
+    bundle's. ValueError: stock or cash still waiting to be applied, which would be applied again,
+    or never, where it is loaded."""
+    from apps.core.models.pending import CASH_PURPOSES, DEFICIT_PURPOSE, INVENTORY_PURPOSES
+    if purpose == DEFICIT_PURPOSE:
+        return True             # open: the shelf is short by it. Filled: its receipt's journal reads it
+    if purpose not in (*INVENTORY_PURPOSES, *CASH_PURPOSES):
+        return False
+    if dt_processed:
+        return True
+    if isinstance(changes, dict) and changes.get('state') in ('void', 'canceled'):
+        return False
+    raise ValueError(f'{purpose} is not applied yet')
+
+
+def _export_pendings(excluded_contacts: set) -> list[dict]:
+    from apps.core.models import Pending
+    rows, waiting = [], []
+    for obj in Pending.objects.order_by('pk'):
+        try:
+            if not belongs_in_a_bundle(obj.purpose, obj.dt_processed, obj.changes):
+                continue
+        except ValueError as e:
+            waiting.append(f'{obj.pk} ({e})')
+            continue
+        row = serialize_row(obj)
+        if isinstance(row['changes'], dict) and row['changes'].get('acted_by') in excluded_contacts:
+            row['changes'] = {**row['changes'], 'acted_by': None}
+        rows.append(row)
+    if waiting:
+        raise ValueError(f"core.Pending: {len(waiting)} waiting to be applied; apply or cancel them, then pack: "
+                         f"{', '.join(waiting[:10])}")
+    return rows
+
+
 def export_rows(label: str, excluded_contacts: set) -> list[dict]:
     from django.apps import apps
     Model = apps.get_model(label)
@@ -243,6 +293,8 @@ def export_rows(label: str, excluded_contacts: set) -> list[dict]:
     missing = Model.objects.filter(uuid__isnull=True).count()
     if missing:
         raise ValueError(f"{label}: {missing} rows have no uuid — every bundled record must be uuid-addressable")
+    if label == "core.Pending":
+        return [scrub_emails(row) for row in _export_pendings(excluded_contacts)]
     for obj in Model.objects.all().order_by("pk"):
         row = serialize_row(obj)
         if label == "sync.Connection":

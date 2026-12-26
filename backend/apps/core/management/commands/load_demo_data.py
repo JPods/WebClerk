@@ -168,7 +168,7 @@ class Command(BaseCommand):
         from django.contrib.auth.hashers import is_password_usable
         from django.core.management.base import CommandError
         from importlib import import_module
-        from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
+        from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS, belongs_in_a_bundle
         from apps.core.services.secret_columns import withheld_columns
 
         if preserved:
@@ -191,6 +191,13 @@ class Command(BaseCommand):
                 if Model._meta.label == 'core.Contact':
                     wrong += [f'{name}: {box} is given on this installation, never by a file'
                               for box in ('is_superuser', 'is_staff') if row.get(box)]
+                if Model._meta.label == 'core.Pending':
+                    try:
+                        kept = belongs_in_a_bundle(row.get('purpose'), row.get('dt_processed'), row.get('changes'))
+                    except ValueError:
+                        kept = False
+                    if not kept:
+                        wrong.append(f"{name}: {row.get('purpose') or 'no purpose'} is work to do, not history")
                 for column in sorted(secret & set(row)):
                     value = row[column]
                     if column == 'password' and (not value or not is_password_usable(value)):
@@ -211,7 +218,7 @@ class Command(BaseCommand):
         from django.core.management.base import CommandError
         from django.core.management.color import no_style
         from django.db import connection, transaction
-        from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS
+        from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS, tag_column
 
         loaded_models = []
         total = 0
@@ -238,10 +245,9 @@ class Command(BaseCommand):
                     values = dict(row)
                     if 'security_level' in columns and label not in INFRASTRUCTURE_MODELS:
                         values.setdefault('security_level', NEW_RECORD_LEVEL)
-                    if 'refs' in columns and label not in INFRASTRUCTURE_MODELS:
-                        refs = dict(values.get('refs') or {})
-                        refs['demo_source'] = demo_source
-                        values['refs'] = refs
+                    if label not in INFRASTRUCTURE_MODELS:
+                        tag = tag_column(Model)
+                        values[tag] = {**(values.get(tag) or {}), 'demo_source': demo_source}
                     objs.append(Model(**values))
                 if not dry_run and objs:
                     Model.objects.bulk_create(objs, batch_size=500)

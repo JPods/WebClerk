@@ -20,7 +20,7 @@ from apps.core.services.demo_bundle import demo_tables_children_first
 
 
 # Demo-data tables come from apps/core/services/demo_bundle.py (one source of truth).
-# Both loaders tag records refs.demo_source=<tag>; refs.source stays the record's lineage.
+# Both loaders tag records refs.demo_source=<tag> (a Pending has no refs: config.demo_source); refs.source stays the record's lineage.
 TAG_MATCH = "refs->>'demo_source' = %s"
 
 # Tables referencing demo records via FK (not directly tagged).
@@ -118,13 +118,14 @@ class Command(BaseCommand):
                     total += count
 
             # Then delete directly tagged records, children first
-            for table in demo_tables_children_first():
+            for table, tag_column in demo_tables_children_first():
                 if not table_exists(table):
                     continue
-                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {TAG_MATCH}", [source])
+                tagged = f"{tag_column}->>'demo_source' = %s"
+                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {tagged}", [source])
                 count = cursor.fetchone()[0]
                 if not dry_run and count > 0:
-                    cursor.execute(f"DELETE FROM {table} WHERE {TAG_MATCH}", [source])
+                    cursor.execute(f"DELETE FROM {table} WHERE {tagged}", [source])
                 results[table] = count
                 total += count
                 if count > 0:

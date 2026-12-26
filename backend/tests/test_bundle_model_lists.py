@@ -10,15 +10,15 @@ from django.core.management.base import CommandError
 
 from apps.core.models import Action
 from apps.core.services.demo_bundle import (BUNDLE_MODEL_LISTS, DEMO_BUNDLE_MODELS, OPERATIONS_BUNDLE_MODELS,
-                                            demo_tables_children_first)
+                                            demo_tables_children_first, tag_column)
 from apps.transactions.models import Project, WorkOrder
 
-ADDED = {'products.InventoryLayer', 'products.Serial', 'transactions.Receipt', 'transactions.ReceiptLine',
+ADDED = {'products.InventoryLayer', 'products.InventoryMovement', 'products.Serial', 'core.Pending', 'transactions.Receipt', 'transactions.ReceiptLine',
          'transactions.Project', 'core.Action', 'transactions.WorkOrder', 'transactions.WorkOrderLine',
          'accounts.Ledger'}
 
 
-def test_the_operations_list_is_the_demo_list_and_nine_models_more():
+def test_the_operations_list_is_the_demo_list_and_the_added_models():
     assert set(OPERATIONS_BUNDLE_MODELS) - set(DEMO_BUNDLE_MODELS) == ADDED
     assert not ADDED & set(DEMO_BUNDLE_MODELS)
     assert [m for m in OPERATIONS_BUNDLE_MODELS if m not in ADDED] == DEMO_BUNDLE_MODELS
@@ -27,10 +27,11 @@ def test_the_operations_list_is_the_demo_list_and_nine_models_more():
 
 @pytest.mark.parametrize('name', sorted(BUNDLE_MODEL_LISTS))
 def test_every_model_of_a_list_can_be_told_apart_and_tagged(name):
-    """The loader skips a row it has by uuid; removal finds a row by refs.demo_source."""
+    """The loader skips a row it has by uuid; removal finds a row by the demo_source of its tag column."""
     for label in BUNDLE_MODEL_LISTS[name]:
-        columns = {f.attname for f in apps.get_model(label)._meta.concrete_fields}
-        assert {'uuid', 'refs'} <= columns, label
+        Model = apps.get_model(label)
+        assert {'uuid', tag_column(Model)} <= {f.attname for f in Model._meta.concrete_fields}, label
+        assert tag_column(Model) == ('config' if label == 'core.Pending' else 'refs')
 
 
 def test_an_added_model_comes_after_the_models_it_points_at():
@@ -87,4 +88,4 @@ def test_the_operations_list_is_not_packed_by_tag(tmp_path):
 
 
 def test_removal_covers_every_added_table():
-    assert {apps.get_model(label)._meta.db_table for label in ADDED} <= set(demo_tables_children_first())
+    assert {apps.get_model(label)._meta.db_table for label in ADDED} <= {table for table, _ in demo_tables_children_first()}
