@@ -184,3 +184,52 @@ def test_an_older_address_nobody_is_recorded_for_does_not_wait(desk):
     assert _sign_up(address).status_code == 202
     assert mail.outbox[-1].to == [address]
     assert int(re.search(r'/accept\?c=(\d+)&t=', mail.outbox[-1].body).group(1)) == person.pk
+
+
+@pytest.fixture
+def merged(desk, tmp_path, monkeypatch):
+    """The rep's marked address on a second contact, merged by an admin into the person, who has none."""
+    from apps.core.services import record_dedup
+    monkeypatch.setattr(record_dedup, 'DEDUP_JOURNAL_DIR', tmp_path)
+    rep, person, _ = desk
+    twin = Contact.objects.create(email=None, role='customer', name_first='Ola', customer_id=person.customer_id,
+                                  security_level=1)
+    address, saved = _give(rep, twin)
+    assert saved.status_code == 200 and not login_address.is_confirmed(Contact.objects.get(pk=twin.pk)), saved.content
+    answer = _as(_person('admin')).post('/wcapi/_manage/', {
+        'action': 'merge_records',
+        'params': {'model': 'contact', 'winner_id': person.pk, 'loser_ids': [twin.pk]}}, format='json')
+    assert answer.status_code == 200, answer.content
+    assert _login(person) == address and not Contact.objects.filter(pk=twin.pk).exists()
+    return rep, person, address
+
+
+def test_a_merge_confirms_no_address(merged):
+    """Read of fix/w15, M2: the winner's save claims the Email record, and the admin merging was taken for its giver."""
+    rep, person, address = merged
+    record, mark = _mark(person)
+    assert (mark['contact_id'], mark['role'], mark['confirmed']) == (rep.pk, 'rep', False)
+    said = [c['mgs'] for c in record.comments['process'] if c.get('source') == 'login_address']
+    assert len(said) == 2 and f'contact {person.pk}' in said[-1], said
+    _sign_up(address)
+    assert not mail.outbox
+
+
+def test_an_employee_confirms_the_address_after_the_merge(merged):
+    _rep, person, address = merged
+    clerk = _person('sales')
+    _confirm_by_invite(clerk, person, _mark(person)[0])
+    assert _mark(person)[1]['confirmed_by'] == clerk.pk
+    _sign_up(address)
+    assert mail.outbox[-1].to == [address]
+
+
+def test_a_tick_by_our_own_confirms_as_the_record_changes_hands(desk):
+    """No verb acts here, so it is our own code: the owner and the tick in one save."""
+    rep, person, _ = desk
+    _give(rep, person)
+    Email.objects.filter(pk=_mark(person)[0].pk).update(contact=None)
+    record = Email.objects.get(pk=_mark(person)[0].pk)
+    record.contact_id, record.is_verified = person.pk, True
+    record.save()
+    assert _mark(person)[1]['confirmed'] is True

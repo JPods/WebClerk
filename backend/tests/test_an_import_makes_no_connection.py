@@ -68,19 +68,42 @@ def _pull(monkeypatch, answer):
     return setting_bootstrap.fetch_from_wchq('zz-not-a-token'), asked
 
 
-@pytest.mark.parametrize('status', ['active', 'paused', None])
-def test_an_admins_pull_is_recorded_over_the_wc_hq_connection_as_it_stands(monkeypatch, status):
-    import json
+def _wc_hq(**kw):
     Connection.objects.filter(ida=HQ).delete()
-    conn = Connection.objects.create(ida=HQ, name='WC_HQ', type='api', status=status) if status else None
-    row = _row()
+    return Connection.objects.create(**{'ida': HQ, 'name': 'WC_HQ', 'type': 'api', 'status': 'active', **kw})
+
+
+def test_an_admins_pull_comes_over_the_wc_hq_connection(monkeypatch):
+    import json
+    conn, row = _wc_hq(), _row()
     result, _asked = _pull(monkeypatch, _Answer(json.dumps({'settings': [row]}).encode()))
     assert result['success'] and Setting.objects.filter(uuid=row['uuid']).exists(), result
-    assert Bundle.objects.get(pk=result['bundle_id']).connection_id == (conn.pk if conn else None)
-    assert list(Connection.objects.filter(ida=HQ).values_list('status', flat=True)) == ([status] if status else [])
+    assert Bundle.objects.get(pk=result['bundle_id']).connection_id == conn.pk
+
+
+@pytest.mark.parametrize('case, said', [
+    ('missing', 'seed_connections'), ('paused', 'paused'), ('not in use', 'active'), ('another database', 'belongs to database')])
+def test_a_pull_is_refused_before_wc_hq_is_asked_without_its_connection(monkeypatch, case, said):
+    """Q688, "through a Connection". Until the read of fix/w15 the pull went ahead with it paused or missing, and
+    this file said so; the switch is the owner's, so it is honoured, and the pull neither makes it nor turns it on."""
+    import json
+    conn = _wc_hq(**({'status': 'paused'} if case == 'paused' else {'is_active': False} if case == 'not in use' else {}))
+    if case == 'missing':
+        conn.delete()
+    if case == 'another database':
+        Connection.objects.filter(pk=conn.pk).update(owned_by='zz-elsewhere')
+    before = list(Connection.objects.order_by('pk').values_list('pk', 'status', 'is_active', 'owned_by'))
+    row, bundles = _row(), Bundle.objects.count()
+
+    result, asked = _pull(monkeypatch, _Answer(json.dumps({'settings': [row]}).encode()))
+
+    assert not result['success'] and said in result['errors'][0] and not asked, (result, asked)
+    assert not Setting.objects.filter(uuid=row['uuid']).exists() and Bundle.objects.count() == bundles
+    assert list(Connection.objects.order_by('pk').values_list('pk', 'status', 'is_active', 'owned_by')) == before
 
 
 def test_a_pull_follows_no_redirect_and_takes_no_more_than_a_bundle(monkeypatch):
+    _wc_hq()
     monkeypatch.setattr(installation_init, 'LARGEST_BUNDLE', 64)
     result, asked = _pull(monkeypatch, _Answer(b'x' * 65))
     assert not result['success'] and 'more than' in result['errors'][0]

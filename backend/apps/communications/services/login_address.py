@@ -17,12 +17,14 @@ what is stored. No mark: an employee, our own code or an older install gave the 
 is taken as before.
 
 An employee confirms an address by any of: running Invite on the contact (contact~invite), ticking
-is_verified on the Email record, or typing another address there.
+is_verified on the Email record, or typing another address there. Nothing else does: a marked record
+that changes hands with its address as it was (a merge, a relink) keeps its mark, whoever moves it.
 
 An address that arrives with a contact as it is made (serial~assign makes the person a unit is
-placed with) is not marked: there was no contact before it whose login it could reach. The one
-exception is a contact a Connection makes at a customer (Q708, ``hold``): whoever sent the address
-would otherwise sign up with it into that customer's records.
+placed with) is not marked: there was no contact before it whose login it could reach. A Connection
+is the exception: every address its save sets on a contact is marked (``hold``), the contact new or
+already here, at a customer or not yet (Q708; read of fix/w15, M1). Whoever sent the address would
+otherwise sign up with it, now or once staff link the contact and give it a portal role.
 """
 from __future__ import annotations
 
@@ -72,8 +74,9 @@ def _given_from_outside(record, actor, now) -> tuple:
 
 
 def hold(contact, actor) -> None:
-    """Mark the address of a contact a Connection has just made at a customer. Written past the
-    signal: the login whose verb runs is the person importing, who did not give the address."""
+    """Mark the address a Connection's save has just set on a contact (save.save_record, the one
+    caller). Written past the signal: the login whose verb runs is the person importing, who did not
+    give the address."""
     from apps.communications.models import Email
     from apps.core.services.comment_stamp import append_comment
     pointer = type(contact).objects.filter(pk=contact.pk).values_list('email_id', flat=True).first()
@@ -97,17 +100,20 @@ def settle(record, stored, *, made_with_contact: bool) -> bool:
     user = getattr(actor, 'user', None)
     now = int(datetime.now(timezone.utc).timestamp() * 1000)
     before = _mark(stored['metadata']) if stored else {}
-    given = bool(record.contact_id and record.email) and (
-        stored is None or stored['contact_id'] != record.contact_id
-        or (stored['email'] or '').strip().lower() != record.email.lower())
+    readdressed = stored is None or (stored['email'] or '').strip().lower() != (record.email or '').strip().lower()
+    rehomed = stored is None or stored['contact_id'] != record.contact_id
     mark, said = before, ''
-    if given:
+    if before.get('confirmed') is False and not readdressed:
+        if ours and record.is_verified and not stored['is_verified']:
+            mark = {**before, 'confirmed': True, 'confirmed_by': getattr(user, 'pk', None), 'dt_confirmed': now}
+            said = f'Address {record.email} confirmed'
+        elif rehomed and record.contact_id:
+            said = (f'Address {record.email} is now at contact {record.contact_id} and still waits for an employee '
+                    f'to confirm it: run Invite on the contact, or tick is_verified here.')
+    elif record.contact_id and record.email and (readdressed or rehomed):
         mark = {}
         if not ours and not made_with_contact and getattr(user, 'pk', None) != record.contact_id:
             mark, said = _given_from_outside(record, actor, now)
-    elif before.get('confirmed') is False and ours and record.is_verified and not stored['is_verified']:
-        mark = {**before, 'confirmed': True, 'confirmed_by': getattr(user, 'pk', None), 'dt_confirmed': now}
-        said = f'Address {record.email} confirmed'
     if mark.get('confirmed') is False and record.is_verified:
         raise Refused(403, 'address_not_confirmed',
                       'An employee confirms this address, because it was given by someone from outside the company. '
@@ -119,4 +125,4 @@ def settle(record, stored, *, made_with_contact: bool) -> bool:
         history.pop(LEAF, None)
     if said:
         append_comment(record, 'process', said, user=user, source='login_address')
-    return mark != before
+    return mark != before or bool(said)
