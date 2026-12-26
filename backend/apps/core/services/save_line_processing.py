@@ -228,7 +228,8 @@ def _fill_unseen_cost(line_obj, line_data: dict, actor) -> None:
 
 
 def drop_unseen_cost(actor, model_key: str, data: dict) -> str:
-    """Take the cost off the sell lines a caller sent when their role is not shown it (Q628): zero or
+    """Take the cost off the sell lines a caller sent when their role is not shown it (Q628; who is
+    shown it is the role data's to say, price_resolver.sees_cost_and_margin): zero or
     any other figure, on a new line or a saved one. The server's own stands: _fill_unseen_cost on a new
     line, the stored one on a saved line. Lines the server built (a conversion's) do not come here.
     Returns what to tell the caller, or ''."""

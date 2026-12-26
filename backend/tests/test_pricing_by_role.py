@@ -1,6 +1,13 @@
-"""What each role is told while pricing (audit S2-105; Bill, 2026-12-25, Q628): a rep or an agent
-gets price and discount, for customers they may see, and never the company's cost or margin; an
-employee gets cost and margin where their view list on item names them."""
+"""What each role is told while pricing (audit S2-105; Bill, 2026-12-25, Q628): a rep gets price
+and discount, for customers they may see, and never the company's cost or margin; an employee
+gets cost and margin where their view list on item names them, and so does an agent (Q670,
+Bill 2026-12-25: "Q656 Alice needs price and cost, she is like staff").
+
+Rewritten to Q670 from the reading that priced an agent as a rep: the agent case of
+test_a_rep_prices_a_line_without_cost_or_margin moved to the employees' test; the three
+"not shown the cost" tests now narrow the agent's item list as they do an employee's, since
+the agent is no longer held by name; the clone test's later save does the same; and
+test_an_agent_who_sees_the_cost_sets_it_on_a_sell_line_as_an_employee_does is new."""
 import json
 
 import pytest
@@ -75,8 +82,8 @@ def _names(value):
     return {n for v in value for n in _names(v)} if isinstance(value, list) else set()
 
 
-@pytest.mark.parametrize('role', ['rep', 'agent'])
-def test_a_rep_and_an_agent_price_a_line_without_cost_or_margin(role, people, item):
+def test_a_rep_prices_a_line_without_cost_or_margin_whatever_their_item_list_names(people, item):
+    role = 'rep'                                             # its list here names margin_pct and a cost
     response = _run(people[role], 'price_lines',
                     {'items': [{'item_id': item.pk, 'qty': 1}], 'customer_id': people['mine'].pk})
     assert response.status_code == 200, response.content
@@ -86,7 +93,15 @@ def test_a_rep_and_an_agent_price_a_line_without_cost_or_margin(role, people, it
     assert not _names(data) & (COST | MARGIN)
 
 
-@pytest.mark.parametrize('role', ['sales', 'admin'])
+def test_no_role_is_named_where_prices_are_answered():
+    """Who is priced without cost was a tuple of role names in price_resolver; it is the role data."""
+    import inspect
+    source = inspect.getsource(pr)
+    assert not hasattr(pr, 'PRICED_WITHOUT_COST')
+    assert "'rep'" not in source and "'agent'" not in source and 'figures_held_from' in source
+
+
+@pytest.mark.parametrize('role', ['sales', 'admin', 'agent'])
 def test_an_employee_whose_item_list_names_them_sees_both(role, people, item):
     response = _run(people[role], 'price_lines',
                     {'items': [{'item_id': item.pk, 'qty': 1}], 'customer_id': people['theirs'].pk})
@@ -95,9 +110,10 @@ def test_an_employee_whose_item_list_names_them_sees_both(role, people, item):
     assert line['price']['margin_pct'] == 25.0
 
 
-def test_an_employee_whose_item_list_does_not_name_them_sees_neither(people, item):
-    _grant('item', 'sales', {'view': ['id', 'price.retail']})
-    response = _run(people['sales'], 'price_lines', {'items': [{'item_id': item.pk}]})
+@pytest.mark.parametrize('role', ['sales', 'agent'])
+def test_an_employee_whose_item_list_does_not_name_them_sees_neither(role, people, item):
+    _grant('item', role, {'view': ['id', 'price.retail']})
+    response = _run(people[role], 'price_lines', {'items': [{'item_id': item.pk}]})
     assert response.status_code == 200
     assert not _names(response.json()['data']) & (COST | MARGIN)
 
@@ -150,9 +166,8 @@ def _narrow(role, *models):
 @pytest.mark.parametrize('role', ['rep', 'agent', 'sales'])
 def test_a_sell_line_from_someone_not_shown_the_cost_is_saved_with_it(role, people, item, model_defaults):
     """The stored cost and margin are right whoever typed the line; the sales role here has a narrowed
-    item list and is no rep or agent (it stored cost 0 and margin 100%)."""
-    if role != 'agent':
-        _narrow(role, 'quote')
+    item list and is no rep (it stored cost 0 and margin 100%)."""
+    _narrow(role, 'quote')
     doc, line, _ = _saved_line(people[role], 'quote', {'price': {'unit': 100}}, item)
     assert line.cost['unit'] == 45.0
     assert (float(line.totals['cost']), float(line.totals['margin'])) == (90.0, 110.0)
@@ -160,8 +175,7 @@ def test_a_sell_line_from_someone_not_shown_the_cost_is_saved_with_it(role, peop
 
 @pytest.mark.parametrize('role', ['agent', 'sales'])
 def test_a_purchase_line_from_someone_not_shown_the_cost_is_not_saved_at_nothing(role, people, item, model_defaults):
-    if role != 'agent':
-        _narrow(role, 'purchase')
+    _narrow(role, 'purchase')
     doc, line, _ = _saved_line(people[role], 'purchase', {}, item)
     assert line.cost['unit'] == 45.0 and float(line.totals['amount']) == 90.0
 
@@ -171,8 +185,7 @@ def test_a_purchase_line_from_someone_not_shown_the_cost_is_not_saved_at_nothing
 def test_a_cost_sent_by_someone_not_shown_it_is_ignored_on_a_sell_line(role, cost, people, item, model_defaults):
     """New line or saved line, zero or not: the server's cost stands, and the save says so."""
     from apps.core.services.save import save_record
-    if role != 'agent':
-        _narrow(role, 'quote')
+    _narrow(role, 'quote')
     doc, line, result = _saved_line(people[role], 'quote', {'price': {'unit': 100}, 'cost': {'unit': cost}}, item)
     assert line.cost['unit'] == 45.0 and float(line.totals['margin']) == 110.0
     assert any('Not saved: the cost' in str(m) for m in result.messages)
@@ -189,6 +202,17 @@ def test_a_cost_sent_by_someone_not_shown_it_is_ignored_on_a_sell_line(role, cos
 def test_an_employee_who_sees_the_cost_still_sets_it(people, item, model_defaults):
     _, line, result = _saved_line(people['admin'], 'quote', {'price': {'unit': 100}, 'cost': {'unit': 12}}, item)
     assert line.cost['unit'] == 12 and not any('Not saved: the cost' in str(m) for m in result.messages)
+
+
+def test_an_agent_who_sees_the_cost_sets_it_on_a_sell_line_as_an_employee_does(people, item, model_defaults):
+    """What the code does with a cost an employee types on a sell line: keeps it, where their
+    role is shown cost and edits the line's cost. The agent gets the same (Q670; it was dropped
+    with a message under Q628). A sell document holds no cost log: nothing is logged."""
+    from apps.core.models import Action
+    doc, line, result = _saved_line(people['agent'], 'quote', {'price': {'unit': 100}, 'cost': {'unit': 12}}, item)
+    assert line.cost['unit'] == 12 and float(line.totals['margin']) == 176.0
+    assert not any('Not saved' in str(m) for m in result.messages)
+    assert 'log' not in (doc.cost or {}) and not Action.objects.filter(refs__has_key='cost_log').exists()
 
 
 def test_an_agent_still_types_the_vendors_price_on_a_purchase(people, item, model_defaults):
@@ -250,11 +274,13 @@ def test_a_clone_carries_the_source_lines_cost_whoever_makes_it(role, people, it
 
 
 def test_a_cost_typed_on_a_clones_lines_later_is_still_the_callers(people, item, model_defaults):
-    """Only the clone's own save carries the server's cost: the agent's next save is judged as ever."""
+    """Only the clone's own save carries the server's cost: the next save by someone not shown the
+    cost (here an agent whose item list leaves it out) is judged as ever."""
     from apps.core.services.record_clone import clone
     from apps.core.services.save import save_record
     source, _, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100, 'is_fixed': True},
                                                            'cost': {'unit': 30}}, item, customer_id=people['mine'].pk)
+    _narrow('agent', 'quote')
     agent = Actor(user=people['agent'], kind='user', source='wcapi')
     copy = type(source).objects.get(pk=clone(agent, 'quote', source)['clone_id'])
     line = copy.lines.get()
@@ -262,3 +288,14 @@ def test_a_cost_typed_on_a_clones_lines_later_is_still_the_callers(people, item,
                          model_key='quote')
     line.refresh_from_db()
     assert line.cost['unit'] == 30 and any('Not saved: the cost' in str(m) for m in result.messages)
+
+
+@pytest.mark.parametrize('role', ['admin', 'agent'])
+def test_a_sell_line_sent_without_a_cost_by_someone_shown_it_is_stored_without_one(role, people, item, model_defaults):
+    """As the code stands for an employee, and so for an agent (Q670): who is shown cost prices the
+    line first (price_lines answers the cost) and sends it; the save fills none in. Under Q628 the
+    server filled the item's cost, 45, for an agent. Whether the save should fill a cost nobody
+    sent, for everyone, is the owner's to rule (w10 report, Questions)."""
+    _, line, result = _saved_line(people[role], 'quote', {'price': {'unit': 100}}, item)
+    assert not line.cost['unit'] and float(line.totals['cost']) == 0.0
+    assert not any('Not saved' in str(m) for m in result.messages)
