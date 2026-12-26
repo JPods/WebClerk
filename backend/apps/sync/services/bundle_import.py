@@ -38,8 +38,11 @@ from django.db import transaction
 
 from apps.core.services.door import Refused
 
-#: Fields a row may not carry unless a superuser means it (Athena checks them).
+#: Fields no row may carry: authority is given in WebClerk by a person, never by a file. Read when
+#: a bundle is read, so the preview, both approvals and the import refuse alike.
 AUTHORITY_FIELDS = ('role', 'is_staff', 'is_superuser', 'security_level', 'user_permissions', 'groups')
+#: And on a contact, what makes or moves a login: a person gets one by invitation.
+LOGIN_FIELDS = ('password', 'is_active')
 #: Where a look-alike is sought, per model: the fields that make two records "the same thing".
 LOOK_ALIKE_FIELDS = {
     'item': ('sku', 'name'),
@@ -69,6 +72,7 @@ def _records(bundle) -> List[Dict[str, Any]]:
     may be imported, or the refusal that says which may not and why."""
     rows = _read(bundle)
     _refuse_unlisted(rows)
+    _refuse_ways_in(rows)
     if bundle.direction == 'pull':
         _refuse_outside_connection(bundle, rows)
     return rows
@@ -93,6 +97,36 @@ def _refuse_unlisted(rows: List[Dict[str, Any]]) -> None:
                       f'A bundle brings in only {", ".join(IMPORTABLE)}. This one also carries: {named}. '
                       f'Take those rows out; such a record is made in WebClerk by a person whose role allows it.',
                       {'models': sorted(wrong), 'rows': sorted(i for at in wrong.values() for i in at)})
+
+
+def _refuse_ways_in(rows: List[Dict[str, Any]]) -> None:
+    """No row gives authority or a login (bundle door review B1: an imported contact row set a
+    superuser's password, and nobody in the chain was told). Judged by the root of each key, as the
+    door's contact guard judges, on every row whoever imports it."""
+    from apps.core.models import Contact
+    from apps.core.services.door import resolve_model
+    from apps.core.views.save_view import _CONTACT_AUTHORITY_FIELDS, _key_root, login_address_denial
+    wrong: List[str] = []
+    for i, row in enumerate(rows):
+        key = resolve_model(row['model_name'])[2]
+        roots = {_key_root(k) for k in row}
+        refused = set(AUTHORITY_FIELDS) & roots
+        if key == 'contact':
+            refused |= (set(_CONTACT_AUTHORITY_FIELDS) | set(LOGIN_FIELDS)) & roots
+            if 'email' in roots:
+                here = Contact.objects.filter(uuid=row['uuid']).first()
+                moved = here is not None and str(row.get('email') or '').strip().lower() != (here.email or '').strip().lower()
+                if moved and ((here.password and here.has_usable_password()) or login_address_denial(None, here)):
+                    wrong.append(f'Row {i} (contact {row["uuid"]}): email is the address this person signs in '
+                                 f'with; it is changed in WebClerk by whoever may, never by a file.')
+        if refused:
+            wrong.append(f'Row {i} ({key} {row["uuid"]}): {", ".join(sorted(refused))} '
+                         f'{"is" if len(refused) == 1 else "are"} set in WebClerk by a person, never by a file. '
+                         f'A person is given a login by invitation.')
+    if wrong:
+        shown = ' '.join(wrong[:20]) + (f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else '')
+        raise Refused(409, 'authority_fields', f'{shown} Take these fields out of the rows.',
+                      {'rows': len(wrong)})
 
 
 def _refuse_outside_connection(bundle, rows: List[Dict[str, Any]]) -> None:
@@ -535,10 +569,6 @@ def approve(ctx) -> Dict[str, Any]:
                       f'records; put the existing uuid on each row, or confirm they are new, and preview '
                       f'again.', {'look_alike_rows': summary['look_alike_rows']})
     if who == 'athena':
-        carrying = sorted({f for row in rows for f in AUTHORITY_FIELDS if f in row})
-        if carrying:
-            raise Refused(409, 'authority_fields', f'Rows carry authority fields ({", ".join(carrying)}); '
-                          f'these are set by a person in WebClerk, never by an import.', {'fields': carrying})
         notes.append(f"services: {summary.get('services') or {}}")
     run['approvals'][who] = {'by': email, 'by_id': getattr(user, 'pk', None), 'dt': _now(),
                              'content_hash': current, 'notes': notes}
