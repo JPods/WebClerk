@@ -204,10 +204,12 @@ def _kill_links(contact) -> None:
 def invite_command(ctx) -> dict:
     """contact~invite: the contact is sent the link to choose a password (Bill, 2026-12-01: "the
     assignee receives a confirming email to create the account"; 2026-12-25, Q649, for our own
-    people). Who may: _may_invite. Only for a contact with no password yet. Run again when the
+    people). Who may: _may_invite. Only for a contact with no password yet. An employee who runs it
+    confirms the address; anyone else is refused while the address waits for that. Run again when the
     link has expired: the earlier link stops working and a new one goes out.
 
     {} -> {sent, why}; and for an admin when there is no smtp Connection, {link, link_note}."""
+    from apps.communications.services import login_address
     from apps.core.services import access
     from apps.core.services.door import Refused
     contact = ctx.obj
@@ -220,6 +222,12 @@ def invite_command(ctx) -> dict:
                       'active first.')
     if not contact.email:
         raise Refused(409, 'no_email', 'This contact has no email address to send the link to.')
+    confirmed = login_address.is_confirmed(contact)
+    if not confirmed and access.own_role(getattr(ctx.actor, 'user', None)) not in access.EMPLOYEE_ROLES:
+        raise Refused(409, 'address_not_confirmed',
+                      'This address was given by someone from outside the company, so an employee '
+                      'confirms it before a link to this login goes to it. Ask one to check the address '
+                      'and run Invite on this contact.')
     mail = has_mail_connection()
     if not mail and not access.is_admin(ctx.actor):
         raise Refused(503, 'no_mail_connection',
@@ -230,6 +238,8 @@ def invite_command(ctx) -> dict:
     if not within_limits(contact, sender_id=sender):
         raise Refused(429, 'invite_limit', f'{PER_CONTACT_PER_DAY} links a day go to one contact, and '
                       f'{PER_SENDER_PER_DAY} a day are sent by one person. Try again tomorrow.')
+    if not confirmed:
+        login_address.confirm(contact)      # the employee who sends the link there vouches for it
     _kill_links(contact)
     answer = {'contact_id': contact.pk, 'email': contact.email}
     if not mail:
@@ -357,10 +367,13 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
     link to choose a new password (request_reset), so "a link is on its way" is true for them;
     a contact with no login whose role is not a portal role (one of our own people, or the
     default 'user' an inquiry leaves) is sent nothing, since whoever gives the role invites; and
-    a customer's or vendor's person who has no password yet is sent the link again.
+    a customer's or vendor's person who has no password yet is sent the link again, unless the
+    address was given by someone from outside the company and no employee has confirmed it
+    (communications.services.login_address, Q678): whoever reads that mailbox is then sent nothing.
     Raises MailNotSetUp, before making anything, when no link can be sent."""
     from django.contrib.auth import get_user_model
     from django.db import transaction
+    from apps.communications.services import login_address
     from apps.core.services import access
     from apps.core.services.door import Actor
     from apps.core.services.new import new_record
@@ -388,6 +401,10 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
         request_reset(email)
         return
     elif contact.role not in access.PORTAL_ROLES:
+        return
+    elif not login_address.is_confirmed(contact):
+        logger.warning('[INVITE] sign-up for contact %s sent nothing: its address was given from outside the company '
+                       'and no employee has confirmed it (run Invite on the contact)', contact.pk)
         return
     invite(contact, reason='Someone asked to open an account for this address.', then='your account')
 

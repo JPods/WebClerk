@@ -106,7 +106,7 @@ def test_what_is_pinned_is_named_in_one_place(two_customers):
     mine, _ = two_customers
     b = _received([_customer_row(mine)], mine)
     rows = bundle_import._records(b)
-    assert set(bundle_import.pinned(b, rows)) == {'connection', 'direction', 'route', 'role', 'scope', 'records'}
+    assert set(bundle_import.pinned(b, rows, [])) == {'connection', 'direction', 'route', 'role', 'scope', 'records', 'left_out'}
 
 
 def test_an_approval_is_not_given_once_a_record_has_moved(client, django_user_model, two_customers):

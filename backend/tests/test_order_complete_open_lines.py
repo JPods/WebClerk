@@ -285,3 +285,77 @@ def test_the_shipped_order_sets_hold_the_cancel_leaf_and_the_migration_adds_it_t
     assert Setting.objects.get(pk=setting.pk).config['access'] == shipped['order']
     Setting.objects.filter(pk=setting.pk).update(config=setting.config)
     access.clear_cache()
+
+
+# ── a rep completes an order of its own (Bill, 2026-12-26, Q705: "yes reps may complete an order entry.
+#    Any missing items will have to be cleaned up by staff.") ──────────────────────────────────────────
+
+@pytest.fixture
+def reps_order(order):
+    """The order as a rep meets it: the shipped role data with lines.quantity.cancel in the set a rep edits an
+    order through (all_less_cost_margin; the files and migration core 0110 give it), our own backorder unseen."""
+    import json
+    from pathlib import Path
+    from apps.core.models import Setting
+    from apps.core.services import access
+    from apps.orgs.models import Customer, Rep
+    from apps.transactions.models import Order
+    shipped = json.loads((Path(__file__).resolve().parents[1] / 'init-bundle.json').read_text())['settings']
+    for key in ('order', 'order_line', 'action'):
+        config = next(s for s in shipped if s.get('purpose') == 'wc:model' and s.get('parent_model') == key)['config']
+        if key == 'order':
+            sets = config['access']['sets']
+            sets['all_less_cost_margin'] = sorted({*sets['all_less_cost_margin'], 'lines.quantity.cancel'})
+        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': config['access']})
+    access.clear_cache()
+    o, one = order[0], order[1]
+    mine, theirs = Rep.objects.create(company='Northern Reps'), Rep.objects.create(company='Southern Reps')
+    Customer.objects.filter(pk=o.customer_id).update(rep_id=mine.pk, security_level=1)
+    Order.objects.filter(pk=o.pk).update(rep_id=mine.pk)
+    type(one).objects.filter(order=o).update(security_level=1)
+    clients = []
+    for rep in (mine, theirs):
+        client = APIClient()
+        client.force_authenticate(user=Contact.objects.create(email=f'rep-{rep.pk}@example.com', role='rep', rep_id=rep.pk,
+                                                              security_level=1))
+        clients.append(client)
+    yield (*order, *clients)
+    access.clear_cache()
+
+
+def test_a_rep_completes_its_own_order_with_open_lines_after_confirming_them(reps_order):
+    o, one, two, widget, _g, backorder, po, rep, _other = reps_order
+    asked = _complete(rep, o)
+    assert asked.status_code == 409 and asked.json()['error']['code'] == 'open_lines', asked.content
+    assert _complete(rep, o, confirm_open_lines=1).json()['error']['code'] == 'count_changed'
+
+    done = _complete(rep, o, confirm_open_lines=2)
+
+    assert done.status_code == 200, done.content
+    for row in (o, one, two, backorder, po):
+        row.refresh_from_db()
+    assert o.status == 'complete'
+    assert [(l.quantity['active'], l.quantity['remaining'], l.quantity['cancel']) for l in (one, two)] == [(0, 0, 5), (0, 0, 3)]
+    assert backorder.status == 'canceled', 'closed though the rep does not see it'
+    assert backorder.comments['process'][-1]['user_id'] == Contact.objects.get(role='rep', rep_id=o.rep_id).pk
+    assert po.status == 'released', 'what was made from the lines is for our staff'
+
+
+def test_a_rep_does_not_complete_another_reps_order(reps_order):
+    o, one, *_rest, other = reps_order
+    assert _complete(other, o, confirm_open_lines=2).status_code == 404
+    o.refresh_from_db(), one.refresh_from_db()
+    assert o.status == 'released' and one.quantity.get('cancel') in (None, 0)
+
+
+@pytest.mark.xfail(strict=False, reason="The bundle files are JPods-init's: lines.quantity.cancel joins order's set "
+                   "all_less_cost_margin in both (Q705). Remove this mark with that change.")
+@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json'])
+def test_the_shipped_files_let_a_rep_complete_an_order_with_open_lines(name):
+    import json
+    from pathlib import Path
+    rows = json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
+    acc = next(s for s in rows if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'order')['config']['access']
+    assert acc['roles']['rep']['edit'] == ['@all_less_cost_margin']
+    assert 'lines.quantity.cancel' in acc['sets']['all_less_cost_margin']

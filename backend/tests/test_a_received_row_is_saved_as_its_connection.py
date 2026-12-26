@@ -3,7 +3,8 @@ fix/w13, M3: they were saved as the superuser who imports, so a customer's Conne
 price where the door refused the same line from that customer's login).
 
 The door's own authority decides: the role's edit list, its scope, the server's prices and totals.
-A field the role may not change refuses the row by name; nothing is dropped unsaid.
+A field the role may not change is left out of the row and named (Bill, 2026-12-26, Q680; before that
+ruling it refused the row); nothing is dropped unsaid.
 """
 import uuid
 
@@ -35,7 +36,7 @@ def test_who_saves_a_bundles_rows(two_customers):
     assert bundle_import.writer(person, made_here) is person
 
 
-def test_a_field_outside_the_roles_edit_list_refuses_the_row_by_name(client, django_user_model, two_customers):
+def test_a_field_outside_the_roles_edit_list_is_left_out_by_name(client, django_user_model, two_customers):
     mine, _ = two_customers
     b = _received([_customer_row(mine, attention='zz not theirs to set')], mine)     # the role edits company only
     _boss(client, django_user_model)
@@ -44,15 +45,23 @@ def test_a_field_outside_the_roles_edit_list_refuses_the_row_by_name(client, dja
 
     assert status == 200, body
     [row] = result['rows']
-    assert (row['action'], row['code']) == ('refused', 'not_in_edit_list'), row
-    assert 'attention' in row['reason'] and 'sales' in row['reason'] and 'zz not theirs' not in row['reason']
-    sign_out(client)
-    sign_in(client, django_user_model.objects.create_user(email=bundle_import.settings.ALICE_WC_EMAIL, password='x',
-                                                          username='', role='agent'))
-    status, _, body = _cmd(client, b, 'approve')
-    assert status == 409 and body['error']['code'] == 'preview_refusals', body
+    assert (row['action'], row['fields']) == ('update', ['company']), row
+    [left] = row['left_out']
+    assert left['fields'] == ['attention'] and left['list'] == 'edit' and left['role'] == 'sales'
+    assert 'zz not theirs' not in str(result), 'names, never values'
+    _import(client, django_user_model, b)
     mine.refresh_from_db()
-    assert mine.company == 'zz Theirs' and not mine.attention
+    assert mine.company == 'zz Theirs Ltd' and not mine.attention
+
+
+def _import(client, django_user_model, bundle):
+    boss = Contact.objects.get(is_superuser=True)
+    _approve_both(client, django_user_model, bundle)
+    sign_out(client)
+    sign_in(client, boss)
+    status, result, body = _cmd(client, bundle, 'import')
+    assert status == 200, body
+    return result
 
 
 def test_what_the_role_may_edit_is_imported(client, django_user_model, two_customers):
@@ -91,8 +100,10 @@ def _order(mine, item, **line):
             'lines': [{'uuid': str(uuid.uuid4()), '_points_to': {'item': str(item.uuid)}, 'quantity': {'active': 5}, **line}]}
 
 
-@pytest.mark.parametrize('price', [{'unit': 0.01, 'is_fixed': True}, {'unit': 10, 'discount': 99}])
-def test_a_customers_connection_does_not_set_its_own_price(client, django_user_model, a_customers_connection, price):
+@pytest.mark.parametrize('price, named', [({'unit': 0.01, 'is_fixed': True}, ['lines[0].price.is_fixed', 'lines[0].price.unit']),
+                                          ({'unit': 10, 'discount': 99}, ['lines[0].price.discount', 'lines[0].price.unit'])])
+def test_a_customers_connection_does_not_set_its_own_price(client, django_user_model, a_customers_connection, price, named):
+    """The review's order of 50.00 that was stored as 0.05 and as 0.50: the price is left out, never applied."""
     mine, item, conn = a_customers_connection
     row = _order(mine, item, price=price)
     b = Bundle.objects.create(connection=conn, direction='pull', model_name='order', payload={'records': [row]})
@@ -101,9 +112,33 @@ def test_a_customers_connection_does_not_set_its_own_price(client, django_user_m
     status, result, body = _cmd(client, b, 'preview')
 
     assert status == 200, body
-    assert result['rows'][0]['action'] == 'refused', result['rows'][0]
-    assert 'price' in result['rows'][0]['reason'] and 'customer_id' not in result['rows'][0]['reason']
+    [shown] = result['rows']
+    assert shown['action'] == 'new' and [e['fields'] for e in shown['left_out']] == [named], shown
+    assert not any('price' in name for name in shown['fields'])
     assert not Order.objects.filter(uuid=row['uuid']).exists()
+    assert _import(client, django_user_model, b)['created'] == 1
+    order = Order.objects.get(uuid=row['uuid'])
+    line = order.lines.get()
+    assert float(line.price['unit']) == 10.0 and not line.price.get('is_fixed') and not float(line.price.get('discount') or 0)
+    assert float(order.totals['total']) == 50.0, order.totals
+
+
+def test_a_price_on_an_order_already_here_is_left_out(client, django_user_model, a_customers_connection):
+    """Review, M3, third row: a line of an order in scope sent again at 0.01."""
+    mine, item, conn = a_customers_connection
+    row = _order(mine, item)
+    b = Bundle.objects.create(connection=conn, direction='pull', model_name='order', payload={'records': [row]})
+    _boss(client, django_user_model)
+    assert _cmd(client, b, 'preview')[0] == 200
+    _import(client, django_user_model, b)
+    again = {**row, 'lines': [{**row['lines'][0], 'price': {'unit': 0.01, 'is_fixed': True}, '_dirty': True}]}
+    b2 = Bundle.objects.create(connection=conn, direction='pull', model_name='order', payload={'records': [again]})
+    status, result, body = _cmd(client, b2, 'preview')
+    assert status == 200, body
+    assert result['rows'][0]['action'] == 'update' and result['rows'][0]['left_out'], result
+    _import(client, django_user_model, b2)
+    order = Order.objects.get(uuid=row['uuid'])
+    assert float(order.lines.get().price['unit']) == 10.0 and float(order.totals['total']) == 50.0
 
 
 def test_a_customers_connection_orders_at_the_servers_price(client, django_user_model, a_customers_connection):
@@ -126,11 +161,19 @@ def test_a_customers_connection_orders_at_the_servers_price(client, django_user_
     assert float(order.lines.get().price['unit']) == 10.0
 
 
-def test_a_customers_connection_names_no_customer_for_its_order(client, django_user_model, a_customers_connection):
+def test_the_customer_a_customers_connection_names_is_the_servers_to_set(client, django_user_model, a_customers_connection):
+    """Its own customer: the name is left out and the server sets the same one. Another's: the whole row
+    stays out, for it was not an order of this customer's."""
     mine, item, conn = a_customers_connection
-    row = {**_order(mine, item), '_points_to': {'customer': str(mine.uuid)}}
-    b = Bundle.objects.create(connection=conn, direction='pull', model_name='order', payload={'records': [row]})
+    other = Customer.objects.create(company='zz Other buyer', security_level=1)
+    rows = [{**_order(mine, item), '_points_to': {'customer': str(c.uuid)}} for c in (mine, other)]
+    b = Bundle.objects.create(connection=conn, direction='pull', model_name='order', payload={'records': rows})
     _boss(client, django_user_model)
     status, result, body = _cmd(client, b, 'preview')
-    assert status == 200 and result['rows'][0]['action'] == 'refused', body
-    assert 'customer_id' in result['rows'][0]['reason']
+    assert status == 200, body
+    own, others = result['rows']
+    assert own['action'] == 'new' and own['left_out'][0]['fields'] == ['_points_to.customer'], own
+    assert others['action'] == 'left_out', others
+    _import(client, django_user_model, b)
+    assert Order.objects.get(uuid=rows[0]['uuid']).customer_id == mine.pk
+    assert not Order.objects.filter(uuid=rows[1]['uuid']).exists()

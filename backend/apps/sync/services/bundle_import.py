@@ -56,8 +56,8 @@ AGENTS = {'alice': 'ALICE_WC_EMAIL', 'athena': 'ATHENA_WC_EMAIL'}
 #: The models a row of a bundle may be of: the one list, read when a bundle is read (preview,
 #: approval and import all refuse any other) and by the commands' registration. A model is added
 #: here before a bundle of it is imported. Never on it: what carries authority or the books' own
-#: rows (NEVER_IMPORTED), which no file brings.
-IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'order', 'project')
+#: rows (NEVER_IMPORTED), which no file brings. Vendor and manufacturer: Bill, 2026-12-26, Q689.
+IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'manufacturer', 'order', 'project', 'vendor')
 NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log', 'audit', 'pending', 'ledger',
                   'gl_journal', 'gl_account', 'journal_batch', 'inventory_layer')
 #: A row's pointers to other records, by uuid (see the module docstring).
@@ -83,14 +83,16 @@ def _now() -> str:
 
 def _records(bundle) -> List[Dict[str, Any]]:
     """The bundle's rows, read and judged: every caller (preview, approve, import) gets rows that
-    may be imported, or the refusal that says which may not and why."""
+    may be imported, or the refusal that says which may not and why. Every refusal here is of the
+    whole bundle: what no file brings, whoever sends it. What only this Connection's role or scope
+    does not allow is left out instead, and told: bundle_left_out.split, asked after this."""
     rows = _read(bundle)
     _refuse_unlisted(rows)
     rows = settled(rows)                # once: every check below, and the write, read these rows
     _refuse_ways_in(rows)
     _refuse_what_no_file_brings(rows)
     if bundle.direction == 'pull':
-        _refuse_outside_connection(bundle, rows)
+        _refuse_unfit_connection(bundle)
     return rows
 
 
@@ -270,82 +272,29 @@ def _refuse_what_no_file_brings(rows: List[Dict[str, Any]]) -> None:
                       {'rows': len(refused.wrong)})
 
 
-def _refuse_outside_connection(bundle, rows: List[Dict[str, Any]]) -> None:
-    """A received bundle is held to the Connection it came over (bundle door review B6): the
-    Connection is active and this database's own, and every row and every pointer is one its
-    role and scope reach. The person importing is a superuser; the sender is not.
-
-    Q680 (open): rows outside are refused here, by name. If the owner rules "list them for the
-    superuser to accept", this is the one place: return outside() for the preview to show."""
-    wrong = outside_connection(bundle, rows)
-    if wrong:
-        shown = ' '.join(wrong[:20]) + (f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else '')
-        raise Refused(409, 'outside_connection',
-                      f'Bundle {bundle.pk} is not imported: {shown} Change the Connection\'s role or scope if it '
-                      f'should reach these, or ask the sender to take them out.', {'outside': len(wrong)})
-
-
-def outside_connection(bundle, rows: List[Dict[str, Any]]) -> List[str]:
-    """What in a received bundle its Connection's role and scope do not reach, one sentence each."""
-    from apps.core.services.door import Actor, resolve_model
-    from apps.core.services.record_serialize import visible_queryset
-    from apps.core.services.role_filter import can_create
-    from apps.core.services.verbs import changeable
+def _refuse_unfit_connection(bundle) -> None:
+    """Nothing is taken in over a Connection that is not active, is another database's, or holds
+    no role (bundle door review B6). Of one that is fit, each row is held to its role and scope
+    (bundle_left_out.split)."""
+    from apps.core.services.door import Actor
     from apps.sync.services.connections import ConnectionNotOwned, require_own
     conn = bundle.connection
-    if not conn.is_active or conn.status != 'active':
-        return [f'Connection {conn.pk} ({conn.name}) is not active, so nothing it sent is taken in.']
-    try:
-        require_own(conn)
-    except ConnectionNotOwned as e:
-        return [f'{e}.']
-    sender = Actor.for_connection(conn)
-    if not sender.role:
-        return [f'Connection {conn.pk} ({conn.name}) holds no role, so its rows reach no record. '
-                f'Give it the role and scope of who sends over it.']
-    wrong: List[str] = []
-    sees: Dict[str, Any] = {}
-
-    def seen(model_key):
-        if model_key not in sees:
-            sees[model_key] = visible_queryset(model_key, actor=sender)[1]
-        return sees[model_key]
-
-    for i, row in enumerate(rows):
-        model_cls, _, key = resolve_model(row['model_name'])
-        name = f'Row {i} ({key} {row["uuid"]})'
-        pk = model_cls.objects.filter(uuid=row['uuid']).values_list('pk', flat=True).first()
-        if pk is None:
-            if not can_create(sender, key):
-                wrong.append(f'{name}: role {sender.role} may not create a {key}.')
-        elif not changeable(sender, key).filter(pk=pk).exists():
-            wrong.append(f'{name}: a record outside what role {sender.role} with this scope may change.')
-        lines = [l for l in (row.get('lines') or []) if isinstance(l, dict)] if isinstance(row.get('lines'), list) else []
-        for holder, target_of in [(row, lambda n: _pointer_target(model_cls, n))] + [(l, lambda n: _line_target(n)) for l in lines]:
-            for pointer, target in (holder.get(POINTERS) or {}).items():
-                target_cls = target_of(pointer)
-                if target_cls is None:
-                    continue                    # not a pointer this model has: the door says so
-                if not any(f.name == 'uuid' for f in target_cls._meta.concrete_fields):
-                    continue                    # nothing to point at: the door says so
-                there = target_cls.objects.filter(uuid=_uuid.UUID(str(target))).values_list('pk', flat=True).first()
-                if there is None:
-                    continue                    # an earlier row of this bundle, judged as a row
-                try:
-                    target_key = resolve_model(target_cls._meta.model_name)[2]
-                    reached = seen(target_key).filter(pk=there).exists()
-                except Refused:
-                    target_key, reached = target_cls._meta.model_name, False
-                if not reached:
-                    wrong.append(f'{name}: {POINTERS}.{pointer} names a {target_key} outside this Connection\'s scope.')
-        for path, target_key, field in TEXT_POINTERS.get(key, ()):
-            text = _at_row(row, path)
-            if not isinstance(text, str) or not text.strip():
-                continue
-            named = resolve_model(target_key)[0].objects.filter(**{f'{field}__iexact': text.strip()})
-            if named.exclude(pk__in=seen(target_key).values('pk')).exists():
-                wrong.append(f'{name}: {path} names a {target_key} outside this Connection\'s scope.')
-    return wrong
+    why = ''
+    if conn is None:
+        why = ('it came over no Connection. It is the record of a file this installation loaded itself; '
+               'manage.py import_bundle --rerun loads it again.')
+    elif not conn.is_active or conn.status != 'active':
+        why = f'Connection {conn.pk} ({conn.name}) is not active, so nothing it sent is taken in.'
+    else:
+        try:
+            require_own(conn)
+        except ConnectionNotOwned as e:
+            why = f'{e}.'
+        if not why and not Actor.for_connection(conn).role:
+            why = (f'Connection {conn.pk} ({conn.name}) holds no role, so its rows reach no record. '
+                   f'Give it the role and scope of who sends over it.')
+    if why:
+        raise Refused(409, 'outside_connection', f'Bundle {bundle.pk} is not imported: {why}', {})
 
 
 def _line_target(name: str):
@@ -419,24 +368,25 @@ def _read(bundle) -> List[Dict[str, Any]]:
     return rows
 
 
-def pinned(bundle, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+def pinned(bundle, rows: List[Dict[str, Any]], left_out: List[Dict[str, Any]]) -> Dict[str, Any]:
     """What a preview and each approval are of: the one rule (review of fix/w13, P3). The rows as
     read from wherever the bundle keeps them (so its payload and payload_path), which way the
     bundle went, the route it was stored for (Bundle.route; a payload that says another is
-    refused by _refuse_another_route), and the Connection it went over with the role and scope
-    that Connection has. A
+    refused by _refuse_another_route), the Connection it went over with the role and scope
+    that Connection has, and what of the rows is left out because of them (bundle_left_out). A
     change to any of these is a change of content_hash: the approvals no longer count and the
     import is refused until the bundle is previewed and approved as it then stands. The approvals
     themselves are signed with the run (_sign), and what the rows would change in the database is
     pinned beside this (standing_hash)."""
     connection = bundle.connection
     return {'connection': bundle.connection_id, 'direction': bundle.direction, 'route': bundle.route,
-            'role': connection.role, 'scope': connection.scope, 'records': rows}
+            'role': connection.role, 'scope': connection.scope, 'records': rows,
+            'left_out': left_out}
 
 
-def content_hash(bundle, rows: List[Dict[str, Any]]) -> str:
+def content_hash(bundle, rows: List[Dict[str, Any]], left_out: List[Dict[str, Any]]) -> str:
     """SHA-256 of what is pinned: any change voids an approval."""
-    canon = json.dumps(pinned(bundle, rows), sort_keys=True, separators=(',', ':'), default=str)
+    canon = json.dumps(pinned(bundle, rows, left_out), sort_keys=True, separators=(',', ':'), default=str)
     return hashlib.sha256(canon.encode()).hexdigest()
 
 
@@ -470,6 +420,25 @@ def _refuse_moved_since_preview(run: Dict[str, Any], rows: List[Dict[str, Any]])
                       'A record this bundle would change, make or point to has changed in WebClerk since the '
                       'pre-import, so what was previewed is not what would be imported. Run the pre-import again '
                       '(POST /wcapi/bundle/<id>/preview/); it is approved as it then stands.', {})
+
+
+def _split_as_previewed(bundle, run: Dict[str, Any], rows: List[Dict[str, Any]]):
+    """(what is written per row, what is left out) as the preview of this run showed it. Split
+    again now, and refused when it differs: a role's lists or a Connection's scope changed since
+    would import what nobody was shown, or leave out what nobody was told. What only the trial
+    save of the preview could tell is read from the run, which is signed."""
+    from apps.sync.services import bundle_left_out
+    writes, left = bundle_left_out.split(bundle, rows)
+    shown = run.get('left_out') or []
+    if run.get('preview') and [e for e in shown if not e.get('by_trial')] != left:
+        raise Refused(409, 'changed_since_preview',
+                      'What this Connection\'s role and scope allow of this bundle has changed since the pre-import, '
+                      'so what was previewed is not what would be imported. Run the pre-import again '
+                      '(POST /wcapi/bundle/<id>/preview/); it is approved as it then stands.', {})
+    for e in shown:
+        if e['whole']:
+            writes[e['row']] = None
+    return writes, shown
 
 
 def _sign(bundle, run: Dict[str, Any]) -> str:
@@ -517,28 +486,28 @@ def writer(actor, bundle):
 
 
 def _save_row(actor, row: Dict[str, Any]):
-    """One settled row through the door as ``actor``. For a Connection, a field its role may not
-    edit refuses the row by name: the door leaves such a field out and says so to a person at a
-    screen, and a file has nobody to tell, so nothing of a row is dropped unsaid."""
+    """One row, as the split left it, through the door as ``actor``. The door leaves out a field
+    a person may not edit and says so on their screen; a file has nobody to tell. What the role
+    does not allow is out of the row already and told (bundle_left_out), so a field a Connection's
+    save still drops (one the server keeps for itself, for anybody) is a fault in the row."""
     from apps.core.services import unit_of_work
     from apps.core.services.save import save_record
     sent = _row_for_door(row)
     asked = set(sent)                   # before the save: the door adds what the server sets
     result = save_record(actor, sent)
-    # What the door left out of what the row itself asked for. Not the row's uuid, which names the
-    # record and is kept by the door's own rule, nor what the server set on the way (a customer's
-    # order is stamped with its customer), which the row never carried.
-    left_out = [name for name in (getattr(result.obj, '_not_saved', None) or [])
-                if name.split('.')[0] in asked and name not in ROUTE_KEYS] if actor.kind == 'sync' else []
-    if left_out:
+    # Of what the row itself asked for. Not the row's uuid, which names the record and is kept by
+    # the door's own rule, nor what the server set on the way (a customer's order is stamped with
+    # its customer), which the row never carried.
+    dropped = [name for name in (getattr(result.obj, '_not_saved', None) or [])
+               if name.split('.')[0] in asked and name not in ROUTE_KEYS] if actor.kind == 'sync' else []
+    if dropped:
         # The save stood until now and marked work for later (a document's links and totals); it
         # is done here, inside what the refusal rolls back, not afterwards on a record that is gone.
         unit_of_work.flush()
-        raise Refused(403, 'not_in_edit_list',
-                      f'{", ".join(left_out)}: the {actor.role} role, which this Connection holds, may not set '
-                      f'{"it" if len(left_out) == 1 else "them"}. Take {"it" if len(left_out) == 1 else "them"} '
-                      f'out of the row, or add to what the role may edit if the sender should set '
-                      f'{"it" if len(left_out) == 1 else "them"}.', {'fields': left_out})
+        raise Refused(403, 'server_kept',
+                      f'{", ".join(dropped)}: WebClerk keeps {"this" if len(dropped) == 1 else "these"} itself and '
+                      f'no file sets {"it" if len(dropped) == 1 else "them"}. Take '
+                      f'{"it" if len(dropped) == 1 else "them"} out of the row.', {'fields': dropped})
     return result
 
 
@@ -554,8 +523,27 @@ def _row_for_door(row: Dict[str, Any]) -> Dict[str, Any]:
     for name, target in (row.get(POINTERS) or {}).items():
         _point(out, row['model_name'], name, target)
     if isinstance(out.get('lines'), list):
-        out['lines'] = [_line_for_door(line) for line in out['lines']]
+        from apps.sync.services.bundle_left_out import LEFT_OUT_LINE
+        out['lines'] = [_line_for_door(line) for line in out['lines'] if line != LEFT_OUT_LINE]
     return out
+
+
+def pointer_place(model_cls, name: str):
+    """Where a pointer's id goes on the row, as _point puts it: ('column', the field's column) or
+    ('link', the bucket of refs.links); None when the model has no such pointer."""
+    from apps.core.services.door import resolve_model
+    field = next((f for f in model_cls._meta.concrete_fields
+                  if f.is_relation and name in (f.name, f.attname)), None)
+    if field is not None:
+        return 'column', field.attname
+    try:
+        link_key = resolve_model(name)[1]
+    except Refused:
+        return None
+    names = {f.name for f in model_cls._meta.concrete_fields}
+    if f'{name}_id' in names:
+        return 'column', f'{name}_id'       # a plain id column named for its model (action.project_id)
+    return ('link', link_key) if 'refs' in names else None
 
 
 def _line_for_door(line):
@@ -584,24 +572,13 @@ def _point(out: Dict[str, Any], model_name: str, name: str, target) -> None:
     refs.links where the model has no such field."""
     from apps.core.services.door import resolve_model
     model_cls, _, _ = resolve_model(model_name)
-    field = next((f for f in model_cls._meta.concrete_fields
-                  if f.is_relation and name in (f.name, f.attname)), None)
-    try:
-        named_cls, link_key, _ = resolve_model(name)
-    except Refused:
-        named_cls = None
-    names = {f.name for f in model_cls._meta.concrete_fields}
-    if field is not None:
-        target_cls, key = field.related_model, field.attname
-    elif named_cls is not None and f'{name}_id' in names:
-        # A plain id column named for its model (action.project_id): a pointer all the same.
-        field, target_cls, key = True, named_cls, f'{name}_id'
-    else:
-        target_cls = named_cls
-        has_refs = 'refs' in names
-        if target_cls is None or not has_refs:
-            raise Refused(400, 'pointer_unknown', f'{POINTERS}.{name}: {model_name} has no pointer field '
-                          f'"{name}", and "{name}" is not a model it can link to.', {'pointer': name})
+    place = pointer_place(model_cls, name)
+    if place is None:
+        raise Refused(400, 'pointer_unknown', f'{POINTERS}.{name}: {model_name} has no pointer field '
+                      f'"{name}", and "{name}" is not a model it can link to.', {'pointer': name})
+    kind, key = place
+    field = next((f for f in model_cls._meta.concrete_fields if f.is_relation and f.attname == key), None)
+    target_cls = field.related_model if kind == 'column' and field is not None else resolve_model(name)[0]
     if not any(f.name == 'uuid' for f in target_cls._meta.concrete_fields):
         raise Refused(400, 'pointer_unknown', f'{POINTERS}.{name}: {target_cls.__name__} records carry '
                       f'no uuid to point at.', {'pointer': name})
@@ -610,13 +587,13 @@ def _point(out: Dict[str, Any], model_name: str, name: str, target) -> None:
         raise Refused(400, 'pointer_not_found', f'{POINTERS}.{name}: no {target_cls.__name__} carries uuid '
                       f'{target}. A row is applied in bundle order: what it points to comes before it, '
                       f'or is already here.', {'pointer': name, 'uuid': str(target)})
-    if field is not None:
+    if kind == 'column':
         out[key] = pk
         return
     refs = dict(out.get('refs') or {})
     links = dict(refs.get('links') or {})
-    rows = [r for r in (links.get(link_key) or []) if not (isinstance(r, dict) and r.get('id') == pk)]
-    links[link_key] = rows + [{'id': pk}]
+    rows = [r for r in (links.get(key) or []) if not (isinstance(r, dict) and r.get('id') == pk)]
+    links[key] = rows + [{'id': pk}]
     refs['links'] = links
     out['refs'] = refs
 
@@ -641,13 +618,14 @@ def _look_alikes(model_key: str, row: Dict[str, Any]) -> List[Dict[str, Any]]:
     return list(found.values())
 
 
-def _changed_since_export(rows: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
+def _changed_since_export(rows: List[Dict[str, Any]], writes: List[Any]) -> Dict[int, Dict[str, Any]]:
     """Rows exported at a version their record has since moved past: {row: {exported, current}}.
-    A row with no version was not exported from here and is not compared."""
+    A row with no version was not exported from here and is not compared, nor is a row that is
+    left out (None in ``writes``): it writes over nothing."""
     from apps.core.services.door import resolve_model
     moved: Dict[int, Dict[str, Any]] = {}
     for i, row in enumerate(rows):
-        if row.get('version') in (None, ''):
+        if row.get('version') in (None, '') or writes[i] is None:
             continue
         model_cls, _, _ = resolve_model(row['model_name'])
         current = model_cls.objects.filter(uuid=row['uuid']).values_list('version', flat=True).first()
@@ -692,8 +670,9 @@ def fields_of(row: Dict[str, Any], existing=None) -> List[str]:
         for leaf in _leaves(value, key):
             if existing is None or not _same(_at(existing, leaf), _at_row(row, leaf)):
                 names.append(leaf)
+    from apps.sync.services.bundle_left_out import LEFT_OUT_LINE
     for n, line in enumerate(row.get('lines') if isinstance(row.get('lines'), list) else []):
-        if isinstance(line, dict):
+        if isinstance(line, dict) and line != LEFT_OUT_LINE:
             names += [f'lines[{n}].{leaf}' for key, value in line.items() for leaf in _leaves(value, key)]
     return sorted(names)
 
@@ -715,13 +694,19 @@ def _same(stored, sent) -> bool:
 
 def preview(ctx) -> Dict[str, Any]:
     """Alice's pre-import: every row through the real door as whoever will save it (writer),
-    then all of it rolled back."""
+    then all of it rolled back. Of a received bundle, what its Connection's role or scope does not
+    allow is left out here as it will be by the import, and named: per row and in the answer's
+    ``left_out`` (bundle_left_out)."""
+    from django.db import IntegrityError
     from apps.core.models.pending import Pending
     from apps.core.services.door import resolve_model
     from apps.core.services import unit_of_work
+    from apps.sync.services import bundle_left_out
     _require_superuser(ctx.actor)
     bundle = ctx.obj
     rows = _records(bundle)
+    writes, left = bundle_left_out.split(bundle, rows)
+    left = list(left)
     saver = writer(ctx.actor, bundle)
     results, services = [], {}
     # Look-alikes against the data as it stands, before any row of this bundle changes it.
@@ -730,10 +715,21 @@ def preview(ctx) -> Dict[str, Any]:
         model_cls, model_key, _ = resolve_model(row['model_name'])
         existing = model_cls.objects.filter(uuid=row['uuid']).first()
         known_by_row[i] = existing is not None
-        fields_by_row[i] = fields_of(row, existing)
-        if not known_by_row[i]:
+        fields_by_row[i] = fields_of(writes[i], existing) if writes[i] is not None else []
+        if not known_by_row[i] and writes[i] is not None:
             alikes_by_row[i] = _look_alikes(model_key, row)
-    moved = _changed_since_export(rows)
+    moved = _changed_since_export(rows, writes)
+
+    def leave_out(i, which, why):
+        # Found by the trial save alone; approve and import read it from the signed run.
+        writes[i] = None
+        left.append({**bundle_left_out.entry(i, rows[i], saver.role, whole=True, which=which, why=why), 'by_trial': True})
+
+    def left_out_entry(entry):
+        why = next(e for e in left if e['row'] == entry['row'] and e['whole'])
+        return {**{k: v for k, v in entry.items() if k in ('row', 'model', 'uuid')}, 'action': 'left_out', 'fields': [],
+                'reason': why['why'], 'widen': why['list'], 'role': why['role']}
+
     from django.db import connection
     told_later = len(connection.run_on_commit)
     sid = transaction.savepoint()
@@ -752,10 +748,19 @@ def preview(ctx) -> Dict[str, Any]:
                 entry['look_alikes'] = alikes_by_row[i]
             if i in moved:
                 entry['changed_since_export'] = moved[i]
+            if writes[i] is not None:
+                # It may point to a row the trial has left out since the split was made.
+                outside = bundle_left_out.points_at_left_out(row, rows[:i], writes[:i])
+                if outside:
+                    leave_out(i, *outside)
+            if writes[i] is None:
+                results.append(left_out_entry(entry))
+                continue
+            lost = [name for e in left if e['row'] == i for name in e['fields']]
             before = Pending.objects.order_by('-pk').values_list('pk', flat=True).first() or 0
             try:
                 with transaction.atomic():
-                    result = _save_row(saver, row)
+                    result = _save_row(saver, writes[i])
                     # What the row's save marked for later (a document's links and totals) is
                     # done here, inside what is rolled back: left marked, it ran after the
                     # rollback, against a record that was no longer there.
@@ -765,12 +770,26 @@ def preview(ctx) -> Dict[str, Any]:
                 if result.messages:
                     entry['messages'] = list(result.messages)
             except Refused as e:
+                outside = bundle_left_out.by_the_door(e, lost) if saver.kind == 'sync' else None
+                if outside:
+                    leave_out(i, *outside)
+                    results.append(left_out_entry(entry))
+                    continue
                 entry.update({'action': 'refused', 'code': e.code, 'reason': e.message})
+            except IntegrityError:
+                if not lost:
+                    raise
+                leave_out(i, 'edit', f'it cannot be saved without {", ".join(lost)}, which the role may not edit')
+                results.append(left_out_entry(entry))
+                continue
             written = (Pending.objects.filter(pk__gt=before).values_list('purpose', flat=True))
             for purpose in written:
                 entry.setdefault('services', {}).setdefault(purpose or 'pending', 0)
                 entry['services'][purpose or 'pending'] += 1
                 services[purpose or 'pending'] = services.get(purpose or 'pending', 0) + 1
+            named = [{k: e[k] for k in ('fields', 'list', 'role', 'why')} for e in left if e['row'] == i]
+            if named:
+                entry['left_out'] = named
             results.append(entry)
     finally:
         transaction.savepoint_rollback(sid)     # nothing the preview did stays
@@ -784,12 +803,14 @@ def preview(ctx) -> Dict[str, Any]:
                'look_alike_rows': sum(1 for r in results if r.get('look_alikes')),
                'changed_since_export': len(moved),
                'overwrites': sum(1 for r in results if r.get('overwrites')),
+               **bundle_left_out.counts(left),
                'services': services}
     run = _run(bundle)
-    run.update({'content_hash': content_hash(bundle, rows), 'standing_hash': standing_hash(rows), 'approvals': {},
+    run.update({'content_hash': content_hash(bundle, rows, left), 'left_out': left, 'standing_hash': standing_hash(rows), 'approvals': {},
                 'preview': {'dt': _now(), 'summary': summary, 'rows': results}})
     _store_run(bundle, run)
-    return {'summary': summary, 'rows': results, 'content_hash': run['content_hash']}
+    return {'summary': summary, 'rows': results, 'left_out': bundle_left_out.lines_of(left),
+            'content_hash': run['content_hash']}
 
 
 def approve(ctx) -> Dict[str, Any]:
@@ -805,7 +826,8 @@ def approve(ctx) -> Dict[str, Any]:
                       'their own login.', {})
     rows = _records(bundle)
     run = _run(bundle)
-    current = content_hash(bundle, rows)
+    writes, left = _split_as_previewed(bundle, run, rows)
+    current = content_hash(bundle, rows, left)
     if not run.get('preview') or run.get('content_hash') != current:
         raise Refused(409, 'preview_required', 'Run the pre-import on this content first '
                       '(POST /wcapi/bundle/<id>/preview/).', {})
@@ -814,12 +836,18 @@ def approve(ctx) -> Dict[str, Any]:
     if summary.get('refused'):
         raise Refused(409, 'preview_refusals', f'{summary["refused"]} row(s) were refused in the pre-import; '
                       f'clean them up first.', {'refused': summary['refused']})
-    _refuse_changed(_changed_since_export(rows))
+    if all(row is None for row in writes):
+        raise Refused(409, 'nothing_to_import', 'Every row of this bundle is left out: the role and scope of its '
+                      'Connection allow none of them (the preview says why for each). Widen them if they should, and '
+                      'run the pre-import again.', {'left_out_rows': len(writes)})
+    _refuse_changed(_changed_since_export(rows, writes))
     _refuse_moved_since_preview(run, rows)
     if who == 'alice' and summary.get('look_alike_rows'):
         raise Refused(409, 'look_alikes', f'{summary["look_alike_rows"]} new row(s) look like existing '
                       f'records; put the existing uuid on each row, or confirm they are new, and preview '
                       f'again.', {'look_alike_rows': summary['look_alike_rows']})
+    if left:
+        notes.append(f"left out: {summary.get('left_out_rows')} row(s), {summary.get('left_out_fields')} field(s)")
     if who == 'athena':
         notes.append(f"services: {summary.get('services') or {}}")
     run['approvals'][who] = {'by': email, 'by_id': getattr(user, 'pk', None), 'dt': _now(),
@@ -896,10 +924,12 @@ def _may_ask_import(actor) -> bool:
 
 def run_import(ctx) -> Dict[str, Any]:
     """A superuser has every row applied through the door, all or nothing, once Alice and Athena
-    have approved exactly this content: a received bundle's rows as its Connection (writer), a
+    have approved exactly this content, less what the preview showed as left out because the
+    Connection's role or scope does not allow it, which the admins are then told: a received bundle's rows as its Connection (writer), a
     bundle made here as the superuser. A received bundle that names its type (an order, episodes,
     coaching feedback) is taken in by a person instead (_import_typed)."""
     from apps.core.services.caused_by import an_import
+    from apps.sync.services import bundle_left_out
     payload = ctx.obj.get_payload()
     _refuse_another_route(ctx.obj, payload)
     if isinstance(payload, dict) and _typed(str(payload.get('type') or '')):
@@ -908,7 +938,7 @@ def run_import(ctx) -> Dict[str, Any]:
     bundle = ctx.obj
     rows = _records(bundle)
     run = _run(bundle)
-    current = content_hash(bundle, rows)
+    current = content_hash(bundle, rows, run.get('left_out') or [])
     done = run.get('imported') or {}
     if done.get('content_hash') == current:
         # Imported once (bundle door review B5): a second run would put the bundle's values back
@@ -916,15 +946,18 @@ def run_import(ctx) -> Dict[str, Any]:
         raise Refused(409, 'already_imported', f'Bundle {bundle.pk} was imported on {done.get("dt")} by '
                       f'{done.get("by") or "a superuser"}; it is not imported twice. To bring these records in again, '
                       f'send a new bundle: it is previewed and approved as it then stands.', {'imported': done.get('dt')})
+    writes, left = _split_as_previewed(bundle, run, rows)
     missing = [n for n in AGENTS if (run['approvals'].get(n) or {}).get('content_hash') != current]
     if missing:
         raise Refused(409, 'approval_required', f'Waiting for {" and ".join(missing)} to approve this content '
                       f'(an approval of different content does not count).', {'waiting_for': missing})
-    _refuse_changed(_changed_since_export(rows))            # a record may have moved since approval
+    _refuse_changed(_changed_since_export(rows, writes))    # a record may have moved since approval
     _refuse_moved_since_preview(run, rows)
     created = updated = 0
     saver = writer(ctx.actor, bundle)
-    for i, row in enumerate(rows):
+    for i, row in enumerate(writes):
+        if row is None:
+            continue                            # left out, as previewed and approved
         try:
             with an_import():
                 result = _save_row(saver, row)
@@ -937,7 +970,11 @@ def run_import(ctx) -> Dict[str, Any]:
                        'created': created, 'updated': updated, 'content_hash': current}
     _store_run(bundle, run)
     type(bundle).objects.filter(pk=bundle.pk).update(status='success')
-    return {'created': created, 'updated': updated}
+    told = bundle_left_out.counts(left)
+    return {'created': created, 'updated': updated, **told,
+            'left_out_action_id': bundle_left_out.tell(bundle, left, getattr(ctx.actor, 'user', None)),
+            'process_note': f'bundle~import: {created} made, {updated} changed, {told["left_out_rows"]} row(s) and '
+                            f'{told["left_out_fields"]} field(s) left out'}
 
 
 def write_digest(day: str | None = None) -> Dict[str, Any]:
@@ -981,12 +1018,18 @@ def register() -> None:
     from apps.core.services.verbs import CONTACT_POSTS, NEW_DOCUMENT_POSTS, Holds, register_command
     # What the bundles we take in hold (IMPORTABLE, held when a bundle is read), and what the door
     # posts when each is saved.
-    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, 'order_line', 'ai_assistant.episode')))
-    register_command('bundle', 'preview', preview, says=('content_hash',), shows={'summary': 'payload', 'rows': 'payload'},
+    # The first org or document saved on an installation with no account defaults brings the shipped ones
+    # (installation_init.ensure_defined): the chart, and the WC_HQ Connection that bundle is kept on.
+    FIRST_USE = ('connection', 'gl_account')
+    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, *FIRST_USE, 'order_line',
+                                    'ai_assistant.episode')))
+    register_command('bundle', 'preview', preview, says=('content_hash',),
+                     shows={'summary': 'payload', 'rows': 'payload', 'left_out': 'payload'},
                      posts=TAKEN_IN)
     # The approvers reach the staff-only bundle for this one command, and only this one.
     register_command('bundle', 'approve', approve, admit=is_approver,
                      says=('approved_by', 'content_hash', 'waiting_for'))
     register_command('bundle', 'import', run_import, admit=_may_ask_import, posts=TAKEN_IN,
                      refused=Holds('bundle', tells=('details',)),      # why the door refused one of its rows
-                     says=('created', 'updated', 'skipped', 'recorded', 'order_id', 'order_ida', 'lines_created', 'dt_unpacked'))
+                     says=('created', 'updated', 'skipped', 'recorded', 'order_id', 'order_ida', 'lines_created', 'dt_unpacked',
+                           'left_out_rows', 'left_out_fields', 'left_out_action_id'))

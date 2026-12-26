@@ -141,3 +141,50 @@ def test_an_order_that_cannot_be_released_refuses_the_approval_in_the_doors_word
     bundle.refresh_from_db()
     assert order.status == 'planned' and order.refs['links']['bundle'][0]['status'] == 'pending-approval'
     assert not bundle.response.get('approved') and bundle.config['acted_by']['verb'] == 'imported'
+
+
+@pytest.mark.parametrize('moved_to', ['canceled', 'in-progress', 'complete', 'released'])
+def test_a_second_approval_is_refused_and_leaves_the_order_where_it_is(moved_to):
+    """Final read of fix/w13, F2: a retry set the order back to released and called the buyer again."""
+    admin = _admin()
+    one, bundle = _one_received_order(admin)
+    assert _approve(admin, one).status_code == 200
+    Order.objects.filter(pk=bundle.response['order_id']).update(status=moved_to)
+    bundle.refresh_from_db()
+    before = bundle.response
+
+    with mock.patch('apps.sync.views.po_so_bundle.http_requests.post') as called:
+        again = admin.post(f'/wcapi/sync/bundle/{one}/approve/', {}, format='json')
+
+    assert again.status_code == 409 and 'already_approved' in str(again.json()), again.content
+    assert 'approved already' in str(again.json()) and not called.called
+    assert Order.objects.get(pk=bundle.response['order_id']).status == moved_to
+    bundle.refresh_from_db()
+    assert bundle.response == before
+
+
+@pytest.mark.parametrize('status', ['canceled', 'in-progress', 'complete'])
+def test_a_first_approval_does_not_bring_back_an_order_that_moved_on(status):
+    admin = _admin()
+    one, bundle = _one_received_order(admin)
+    Order.objects.filter(pk=bundle.response['order_id']).update(status=status)
+
+    refused = _approve(admin, one)
+
+    assert refused.status_code == 409 and 'status_not_releasable' in str(refused.json()), refused.content
+    assert status in str(refused.json())
+    assert Order.objects.get(pk=bundle.response['order_id']).status == status
+    bundle.refresh_from_db()
+    assert not bundle.response.get('approved')
+
+
+@pytest.mark.parametrize('status', ['planned', 'signoff-request', 'on-hold', 'released'])
+def test_an_order_the_status_rule_lets_go_to_released_is_approved(status):
+    """Released by hand first: the approval still marks the bundle and tells the buyer."""
+    admin = _admin()
+    one, bundle = _one_received_order(admin)
+    Order.objects.filter(pk=bundle.response['order_id']).update(status=status)
+    assert _approve(admin, one).status_code == 200
+    assert Order.objects.get(pk=bundle.response['order_id']).status == 'released'
+    bundle.refresh_from_db()
+    assert bundle.response['approved'] is True

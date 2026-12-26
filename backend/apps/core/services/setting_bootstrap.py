@@ -128,9 +128,11 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
                     'errors': [f'WC_HQ answered with more than {LARGEST_BUNDLE // (1024 * 1024)} MB; not loaded']}
         bundle_data = json.loads(raw.decode('utf-8'))
         from apps.core.services import bundle_import
+        from apps.core.services.alice_connections import hq_connection
         from apps.core.services.bundle_authority import AuthorityRefused
         try:
-            result = bundle_import.run('settings', bundle_data, source='wchq', load='settings', whole=True)
+            result = bundle_import.run('settings', bundle_data, source='wchq', load='settings', whole=True,
+                                       connection=hq_connection())
         except AuthorityRefused as refused:
             return {'success': False, 'created': 0, 'updated': 0, 'errors': refused.wrong}
         result['success'] = not result['errors']

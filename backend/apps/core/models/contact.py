@@ -271,11 +271,12 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         # Only set role to admin for superusers if they don't already have a role set
         if self.is_superuser and not self.role:
             self.role = 'admin'
+        made = self._state.adding
         super().save(*args, **kwargs)
         # After save, keep scalar comm fields and communication tables in sync. The records
         # this makes or claims must not save the contact again (communications.signals).
         from apps.communications.signals import contact_saving
-        with contact_saving(self.pk):
+        with contact_saving(self.pk, made=made):
             self._sync_primary_communication_links()
         # The orgs it is primary contact of show its name and email: they follow it.
         # An org with no primary contact takes its first one.

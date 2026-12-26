@@ -4,7 +4,8 @@ list, B5, B6 and the preview of B1).
 - Only the listed models come in; the commands' registration reads the same list.
 - The preview says, per row, the model, whether it makes or changes a record, and every field.
 - A bundle imported once is not imported again.
-- A received bundle is held to its Connection: active, this database's own, and inside its role and scope.
+- A received bundle is held to its Connection: active and this database's own, or it is refused; a row outside
+  the Connection's role or scope is left out and told (Bill, 2026-12-26, Q680; before that ruling it was refused).
 """
 import uuid
 
@@ -191,41 +192,48 @@ def _customer_row(customer, **kw):
     return {'model_name': 'customer', 'uuid': str(customer.uuid), 'company': customer.company + ' Ltd', **kw}
 
 
+def _split(bundle):
+    from apps.sync.services import bundle_left_out
+    return bundle_left_out.split(bundle, bundle_import._records(bundle))
+
+
 def test_a_row_inside_the_connections_scope_is_read(two_customers):
     mine, _ = two_customers
     b = _received([_customer_row(mine)], mine)
-    assert bundle_import.outside_connection(b, bundle_import._read(b)) == []
-    assert len(bundle_import._records(b)) == 1
+    writes, left = _split(b)
+    assert left == [] and writes == bundle_import._records(b)
 
 
-def test_a_row_outside_the_connections_scope_is_refused_by_name(two_customers, client, django_user_model):
+def test_a_row_outside_the_connections_scope_is_left_out_by_name(two_customers, client, django_user_model):
+    """Q680: it refused the whole bundle; it is now the one row that stays out."""
     mine, other = two_customers
     b = _received([_customer_row(mine), _customer_row(other)], mine)
     _boss(client, django_user_model)
-    for verb in ('preview', 'import'):
-        status, _, body = _cmd(client, b, verb)
-        assert status == 409 and body['error']['code'] == 'outside_connection', body
-        assert f'Row 1 (customer {other.uuid})' in body['message'] and 'Row 0' not in body['message']
+    status, result, body = _cmd(client, b, 'preview')
+    assert status == 200, body
+    assert [r['action'] for r in result['rows']] == ['update', 'left_out']
+    [said] = result['left_out']
+    assert f'Row 1 (customer {other.uuid})' in said and 'scope' in said
     other.refresh_from_db()
     assert other.company == 'zz Another'
 
 
-def test_a_pointer_outside_the_connections_scope_is_refused(two_customers):
+def test_a_pointer_outside_the_connections_scope_leaves_its_row_out(two_customers):
     mine, other = two_customers
+    _grant('order', 'sales', {'view': ['id', 'customer_id'], 'edit': ['customer_id'], 'create': True, 'scope': {}})
     order = {'model_name': 'order', 'uuid': str(uuid.uuid4()), '_points_to': {'customer': str(other.uuid)}}
-    b = _received([order], mine)
-    wrong = bundle_import.outside_connection(b, bundle_import._read(b))
-    assert any("_points_to.customer names a customer outside this Connection's scope" in w for w in wrong), wrong
+    writes, [left] = _split(_received([order], mine))
+    assert writes == [None] and left['whole'] and left['list'] == 'scope'
+    assert "_points_to.customer names a customer outside this Connection's scope" in left['why']
     inside = {**order, '_points_to': {'customer': str(mine.uuid)}}
-    b2 = _received([inside], mine, name='Partner 2')
-    assert not any('_points_to' in w for w in bundle_import.outside_connection(b2, bundle_import._read(b2)))
+    writes, left = _split(_received([inside], mine, name='Partner 2'))
+    assert left == [] and writes[0]['_points_to'] == inside['_points_to']
 
 
-def test_a_new_record_the_connections_role_may_not_create_is_refused(two_customers):
+def test_a_new_record_the_connections_role_may_not_create_is_left_out(two_customers):
     mine, _ = two_customers
-    b = _received([_item()], mine)
-    wrong = bundle_import.outside_connection(b, bundle_import._read(b))
-    assert wrong == [f'Row 0 (item {bundle_import._read(b)[0]["uuid"]}): role sales may not create a item.']
+    writes, [left] = _split(_received([_item()], mine))
+    assert writes == [None] and (left['list'], left['why']) == ('create', 'role sales may not create a item')
 
 
 @pytest.mark.parametrize('conn, says', [({'status': 'paused'}, 'not active'), ({'role': ''}, 'holds no role'),

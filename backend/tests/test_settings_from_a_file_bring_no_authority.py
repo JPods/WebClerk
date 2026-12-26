@@ -3,7 +3,7 @@ importer: bundle_authority.refuse_authority).
 
 - A file brings no role access, hook points or hooks but exactly the shipped ones.
 - The settings upload is a superuser's, as writing a Setting is, and loads the whole file or nothing.
-- The server fetches nothing from WC_HQ on its own, and a fetch a person asks for goes to WC_HQ only.
+- The server fetches nothing from WC_HQ on its own.
 """
 import json
 import uuid
@@ -110,6 +110,54 @@ def test_a_setting_is_judged_by_what_it_is_here_not_by_the_files_word():
     refuse_authority(settings=[{'uuid': 'zz-not-a-uuid', 'purpose': 'wc:console', 'config': {'zz': 1}}])
 
 
+def _access_as_shipped(model):
+    rows = json.loads((bundle_authority.BACKEND / 'init-bundle.json').read_text())['settings']
+    row = next(r for r in rows if r.get('purpose') == 'wc:model' and r.get('parent_model') == model)
+    assert '@all' in json.dumps(row['config']['access']), 'the case is a list that fits any model'
+    return row
+
+
+@pytest.mark.parametrize('target', ['invoice', 'connection'])
+def test_one_models_shipped_access_does_not_land_on_another_models_setting(target, tmp_path, settings):
+    """Final read of fix/w13, F1: the loader finds the Setting by uuid, whatever model the row names."""
+    settings.WORK_DIR = tmp_path
+    item = _access_as_shipped('item')
+    stored = Setting.objects.get(purpose='wc:model', parent_model=target, is_active=True)
+    before = json.dumps(stored.config, sort_keys=True)
+    row = {**item, 'uuid': str(stored.uuid)}
+    with pytest.raises(AuthorityRefused) as refused:
+        refuse_authority(settings=[_plain(), row])
+    assert len(refused.value.wrong) == 1
+    assert f'the {target} Setting here' in refused.value.wrong[0] and 'for item' in refused.value.wrong[0]
+
+    with pytest.raises(AuthorityRefused):
+        bundle_import.run('settings', {'settings': [row]}, source='test', load='settings')
+    stored.refresh_from_db()
+    assert json.dumps(stored.config, sort_keys=True) == before
+
+
+@pytest.mark.parametrize('here', [True, False])
+def test_a_shipped_uuid_does_not_carry_its_access_to_another_models_name(here):
+    """The second form: item's shipped uuid and access, on a row that says connection."""
+    item = _access_as_shipped('item')
+    Setting.objects.filter(purpose='wc:model', parent_model='item').update(
+        uuid=item['uuid'] if here else uuid.uuid4())
+    for said in ('connection', None, ''):
+        with pytest.raises(AuthorityRefused):
+            refuse_authority(settings=[{**item, 'parent_model': said}])
+    refuse_authority(settings=[item])
+
+
+def test_a_setting_without_access_may_write_no_model_its_own_way():
+    """The company profile is written with None, '' or 'setting' for its model; it still merges."""
+    profile = _plain(purpose='wc:company_profile')
+    here = Setting(uuid=profile['uuid'], ida=profile['ida'], name='zz', purpose='wc:company_profile', config={})
+    here._setting_create_authorized = True
+    here.save()
+    for said in (None, '', 'setting'):
+        refuse_authority(settings=[{**profile, 'parent_model': said}])
+
+
 def test_the_operators_own_file_at_the_shell_restores_access(tmp_path, settings):
     settings.WORK_DIR = tmp_path
     row = _plain(purpose='wc:model', parent_model='item', config={'access': GRANT})
@@ -161,48 +209,15 @@ def test_a_superusers_upload_brings_no_role_access(tmp_path, settings):
 def test_the_running_server_asks_nobody(monkeypatch):
     from apps.core.services import bundle_catalogue
     monkeypatch.setitem(bundle_catalogue.DEFINITION_BUNDLES, 'zz_kind', ('settings', lambda: False))
-    monkeypatch.setattr(installation_init, 'fetch_from_hq', lambda *a, **k: pytest.fail('WC_HQ was asked'))
+    import socket
+    monkeypatch.setattr(socket.socket, 'connect', lambda *a, **k: pytest.fail('the server asked the network'))
     monkeypatch.setattr(installation_init, 'load_from_disk', lambda *a, **k: (None, 'no shipped bundle'))
     installation_init.reset_asked('zz_kind')
     assert installation_init.ensure_defined('zz_kind') is False
 
 
 def test_a_missing_role_map_brings_the_company_profile_and_no_role_access():
-    bundle, source, err = installation_init.get_bundle('gls', offline=True)
-    assert source == 'disk' and not err
+    bundle, err = installation_init.get_bundle('gls')
+    assert not err
     assert {s['purpose'] for s in bundle['settings']} == {'wc:company_profile'}
     assert not any(bundle_authority.setting_authority(s) for s in bundle['settings'])
-
-
-@pytest.mark.parametrize('endpoint, says', [('http://webclerk.com', 'https only'),
-                                            ('https://elsewhere.invalid', 'is not WC_HQ')])
-def test_a_fetch_goes_to_wc_hq_over_https_only(monkeypatch, endpoint, says):
-    from apps.core.services import alice_connections
-    monkeypatch.setattr(alice_connections, '_hq_base_url', lambda: 'https://webclerk.com')
-    monkeypatch.setattr(alice_connections, 'bundle_url', lambda name: (endpoint + '/wcapi/get/bundle_init.json', ''))
-    monkeypatch.setattr(installation_init.urllib.request, 'build_opener',
-                        lambda *a, **k: pytest.fail('a request was made'))
-    bundle, err = installation_init.fetch_from_hq('init')
-    assert bundle is None and says in err
-
-
-def test_a_redirect_is_not_followed():
-    import urllib.error
-    with pytest.raises(urllib.error.URLError, match='not followed'):
-        installation_init._NoRedirect().redirect_request(None, None, 302, 'Found', {}, 'https://elsewhere.invalid/')
-
-
-def test_an_answer_larger_than_a_bundle_is_not_loaded(monkeypatch):
-    class Answer:
-        status = 200
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def read(self, n): return b'x' * n
-
-    class Opener:
-        def open(self, req, timeout=None): return Answer()
-
-    monkeypatch.setattr(installation_init, 'LARGEST_BUNDLE', 1024)
-    monkeypatch.setattr(installation_init.urllib.request, 'build_opener', lambda *a, **k: Opener())
-    bundle, err = installation_init.fetch_from_hq('init', url='https://webclerk.com/wcapi/get/bundle_init.json')
-    assert bundle is None and 'more than' in err

@@ -288,9 +288,11 @@ def test_the_contact_road_stays_shut_on_a_higher_login_and_to_outside_roles(ship
                                      format='json').status_code == 403
 
 
-def test_no_outside_login_gives_an_address_to_a_customers_person_or_a_staff_flagged_contact(shipped_roles):
+def test_no_agent_gives_an_address_to_a_customers_person_and_nobody_outside_to_a_staff_flagged_contact(shipped_roles):
     """Review of changes A to D, finding 1: the first-address exception also let an agent or a rep
-    give an address to a customer's person who had none, and so reach that person's portal login."""
+    give an address to a customer's person who had none, and so reach that person's portal login.
+    Bill, 2026-12-26 (Q678, "yes they may"): a rep may, for its own customer's person; what that
+    address may open is held in test_a_rep_gives_a_missing_address.py."""
     from apps.orgs.models import Customer, Rep
     rep_org = Rep.objects.create(company='Northern Reps')
     customer = Customer.objects.create(company='Riverside', rep_id=rep_org.pk)
@@ -299,8 +301,8 @@ def test_no_outside_login_gives_an_address_to_a_customers_person_or_a_staff_flag
     standing = Contact.objects.create(email=None, role='customer', name_first='Ola', customer_id=customer.pk,
                                       security_level=1)
     flagged = Contact.objects.create(email=None, role='user', name_first='Kit', is_staff=True, security_level=1)
-    for who in (agent, rep):
-        for owner in (standing, flagged):
+    for who, owners in ((agent, (standing, flagged)), (rep, (flagged,))):
+        for owner in owners:
             by_contact = _as(who).put(f'/wcapi/contact/{owner.pk}/', {'email': 'given@example.com'}, format='json')
             assert by_contact.status_code in (403, 404), (who.role, owner.name_first, by_contact.content)
             assert _login(owner) is None
@@ -308,8 +310,13 @@ def test_no_outside_login_gives_an_address_to_a_customers_person_or_a_staff_flag
         _refused(_add_address(agent, owner)[1])
         assert _login(owner) is None and not Email.objects.filter(contact_id=owner.pk).exists()
     from apps.core.views.save_view import login_address_denial
-    for who in (agent, rep):
-        assert login_address_denial(who, standing) and login_address_denial(who, flagged)
+    assert login_address_denial(agent, standing) and login_address_denial(agent, flagged)
+    assert login_address_denial(rep, flagged) and login_address_denial(rep, standing) == ''
+    assert login_address_denial(rep, standing, a_file=True), 'a file gets no more than before'
+    another = Customer.objects.create(company='Lakeside')
+    standing.customer_id = another.pk
+    standing.save()
+    assert login_address_denial(rep, standing), 'not the rep\'s customer'
     assert login_address_denial(_person('sales'), standing) == ''            # staff still do (Q659)
 
 

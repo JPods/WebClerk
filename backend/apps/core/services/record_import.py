@@ -60,17 +60,6 @@ SOVEREIGN_FIELDS = ('prefs',)
 MERGE_FIELDS = ('config', 'metadata', 'refs', 'paths')
 
 
-#: Not put to the shared row check (row_refusals.refuse_rows), and why. A Setting's and a Report's
-#: config is free JSON, and the check's reader of ids in JSON refuses this release's own shipped
-#: files: the company profile's config.tax.collect_tax_ids, a tick-box, "is not an id"; a seeded
-#: version number and a report's config.aging_buckets are "a number under a name bundle_references
-#: does not know". What a Setting or a Report from a file may hold is judged by
-#: bundle_authority.refuse_authority, asked here for every Setting and Report loaded (the value
-#: is its argument), and by core/services/bundle_import for a whole file before any of it is written.
-#: Take a label off this list when the shared check can read its rows.
-JUDGED_BY_THEIR_OWN_RULE = {'core.Setting': 'settings', 'core.Report': 'reports'}
-
-
 class ImportRefused(Exception):
     """The import cannot proceed as asked — say why rather than guess."""
 
@@ -208,16 +197,16 @@ def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str], operat
     (this database issues its own) and without a pointer this importer repoints by uuid itself
     (fk_fields). A record that is not an object is left to the loop, which says so."""
     from apps.core.services import row_refusals
-    if Model._meta.label in JUDGED_BY_THEIR_OWN_RULE:
-        # Every Setting and Report this loader takes is put to that rule here, whoever calls it.
-        from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
+    wrong: list[str] = []
+    if Model._meta.label == 'core.Setting':
         if operators_own:
-            return []
+            return []               # this installation's own settings name its own records
+        # Role access, hook points and security; refuse_rows asks the same of a Report's hooks.
+        from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
         try:
-            refuse_authority(**{JUDGED_BY_THEIR_OWN_RULE[Model._meta.label]: records})
+            refuse_authority(settings=records)
         except AuthorityRefused as refused:
-            return list(refused.wrong)
-        return []
+            wrong += refused.wrong
     columns = {f.name: f.attname for f in Model._meta.concrete_fields}
     rows = [{columns[key]: value for key, value in rec.items()
              if key in columns and key != 'id' and not (key in fk_fields and rec.get(f'{key}_uuid'))}
@@ -225,8 +214,8 @@ def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str], operat
     try:
         row_refusals.refuse_rows({Model._meta.label: rows}, [Model._meta.label], keeps_ids=False)
     except row_refusals.RowsRefused as refused:
-        return list(refused.wrong)
-    return []
+        wrong += refused.wrong
+    return wrong
 
 
 def _import(Model, model_label: str, records: list, fields: set[str], *, match_on, authoritative, replace,
