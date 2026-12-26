@@ -107,6 +107,15 @@ def test_a_definition_that_names_no_model_is_passed_by(name):
     assert _config(pk) == before and not Log.objects.filter(action='access_narrowed', record_id=pk).exists()
 
 
+# ── core 0106 ────────────────────────────────────────────────────────────────
+
+def test_0106_passes_a_role_whose_block_is_a_word():
+    pk = _store('ai_message', access={'roles': {'accounting': '*', 'sales': _block('id', 'kind')}})
+    for _ in range(2):
+        _migrate('core', '0106_employees_view_a_messages_purpose')
+        assert _config(pk)['access']['roles'] == {'accounting': '*', 'sales': _block('id', 'kind', 'purpose')}
+
+
 # ── core 0107 ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('model, leaf', [
