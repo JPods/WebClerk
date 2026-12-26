@@ -62,7 +62,11 @@ def report_authority(row: dict) -> dict[str, Any]:
 
 
 def _keys(row: dict) -> list[tuple]:
-    """How a row is known in a shipped file: by its uuid, and a definition by its model."""
+    """How a row is known in a shipped file: by its uuid. A Setting that carries role access is known
+    by its purpose and model only: access is written for one model, and a uuid beside another
+    model's name would pass that model's access as this one's (review of fix/w13, F1)."""
+    if 'config.access' in setting_authority(row):
+        return [('definition', row['purpose'], row['parent_model'])] if row.get('purpose') and row.get('parent_model') else []
     keys = [('uuid', str(row['uuid']))] if row.get('uuid') else []
     if row.get('purpose') and row.get('parent_model'):
         keys.append(('definition', row['purpose'], row['parent_model']))
@@ -106,8 +110,17 @@ def refuse_authority(settings: Iterable[dict] = (), reports: Iterable[dict] = ()
                                  f'{row.get("purpose")!r}. A file does not change what a Setting is; send '
                                  f'the row with the purpose the record has')
                     continue
+            else:
+                here = {}
             carried = authority(row)
             if not carried:
+                continue
+            if here and 'config.access' in carried and row.get('parent_model') != here['parent_model']:
+                # The loader finds the record by uuid and merges into it, whatever model the row names.
+                wrong.append(f'setting {row.get("ida") or row.get("name") or row["uuid"]}: its uuid is the '
+                             f'{here["parent_model"] or "(no model)"} Setting here and the row brings role access '
+                             f'for {row.get("parent_model") or "(no model)"}. Role access is written for one model; '
+                             f'send the row with the uuid of that model\'s Setting')
                 continue
             if any((key, _canon(carried)) in _shipped()[kind] for key in _keys(row)):
                 continue
