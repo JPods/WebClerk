@@ -25,6 +25,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+#: The documents whose lines carry a selling price, priced by the document's customer and price
+#: level. The one list: the after-save below, clone (record_clone), <line>~reprice and its
+#: registration (recalc_commands) all ask it. A purchase's, a work order's, a requisition's and a
+#: receipt's lines have no selling price: changing the party on one reprices nothing.
+PRICED = ('quote', 'order', 'invoice')
+#: Their line models, by door key.
+PRICED_LINES = tuple(f'{key}_line' for key in PRICED)
 #: The header fields whose change reprices the lines.
 REPRICE_ON = frozenset({'customer', 'price_level'})
 
@@ -32,8 +39,8 @@ REPRICE_ON = frozenset({'customer', 'price_level'})
 def reprice_lines(ctx) -> Dict[str, Any] | None:
     """The document's after_save: reprice its sell lines; the detail appended to ctx.messages."""
     obj = ctx.obj
-    if not hasattr(obj, 'price_level') or not hasattr(obj, 'customer_id') or not hasattr(obj, 'lines'):
-        return None                                   # not a sell-side document
+    if ctx.model_key not in PRICED:
+        return None                                   # not a sell document: its lines have no price
     if not (REPRICE_ON & set(ctx.changed)):
         return None
     if not ctx.is_update and getattr(obj, 'parent_id', None):
@@ -59,6 +66,9 @@ def reprice_line(line, doc) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     The one per-line path: the document's after_save loops over it; <line>~reprice calls it."""
     from apps.products.services.price_resolver import flag_below_margin, resolve_price
     from apps.transactions.models.base_line_model import line_item_id
+    if doc._meta.model_name not in PRICED:
+        raise ValueError(f'{doc._meta.model_name} lines have no selling price to resolve; only '
+                         f'{", ".join(PRICED)} lines are repriced.')
     price = line.price if isinstance(line.price, dict) else {}
     qty = line.quantity if isinstance(line.quantity, dict) else {}
     why = _kept_why(price, qty)
