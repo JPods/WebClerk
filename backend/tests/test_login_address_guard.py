@@ -340,6 +340,37 @@ def test_an_address_in_use_gets_the_cards_answer_on_the_contact_road(shipped_rol
         assert 'constraint' not in str(answer.content).lower() and _login(one) == one.email
 
 
+@pytest.mark.parametrize('which', ['login', 'second'])
+def test_an_address_in_use_names_its_contact_only_to_a_caller_who_could_read_that_contact(shipped_roles, which):
+    """Final review 5: a portal customer changing their own address to one another contact has,
+    its login or a second address, was answered with that contact's number, in the message and
+    in the details. They are told the address cannot be used, and no more; staff still get the
+    number, which the email card opens."""
+    from apps.orgs.models import Customer
+    mine, theirs = (Customer.objects.create(company=name, security_level=1) for name in ('My Company', 'Another Company'))
+    me = _person('customer', security_level=1, customer_id=mine.pk)
+    other = _person('customer', security_level=1, customer_id=theirs.pk)
+    typed = other.email
+    if which == 'second':
+        typed = f'second-{uuid.uuid4().hex[:8]}@example.com'
+        Email.objects.create(contact=other, email=typed)
+    assert _as(me).get(f'/wcapi/contact/{other.pk}/').json()['data']['record'] is None   # not theirs to read
+
+    answer = _as(me).put(f'/wcapi/contact/{me.pk}/', {'email': typed.upper()}, format='json')
+
+    assert answer.status_code == 409 and answer.json()['error']['code'] == 'email_in_use', answer.content
+    assert answer.json()['error']['details'] == {'field': 'email', 'email': typed.upper()}
+    assert str(other.pk) not in answer.json()['message'] and 'cannot be used here' in answer.json()['message']
+    assert _login(me) == me.email
+    # their own email card, the other road to the same refusal
+    mine = Email.objects.get(contact_id=me.pk)
+    card = _as(me).put(f'/wcapi/email/{mine.pk}/', {'email': typed}, format='json')
+    assert card.status_code in (403, 404, 409), card.content                  # whatever their role may do there,
+    assert 'contact_id' not in str(card.content) and f'#{other.pk}' not in str(card.content)   # no number
+    staff = _as(_person('sales')).put(f'/wcapi/contact/{me.pk}/', {'email': typed}, format='json')
+    assert staff.status_code == 409 and staff.json()['error']['details']['contact_id'] == other.pk
+
+
 def test_an_unowned_record_a_contact_claims_becomes_as_visible_as_the_contact(shipped_roles):
     """Review of changes A to D, finding 4: claimed at level 0 it stayed hidden from staff (404)."""
     address = f'unowned-{uuid.uuid4().hex[:8]}@example.com'

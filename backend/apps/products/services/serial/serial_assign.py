@@ -122,9 +122,13 @@ def _contact_for(ctx, data: dict, holder):
 def _portal_contact_for(data: dict, holder):
     """A portal person: (the contact to attach or None, whether it was made, the contact left for
     staff or None). Nothing here refuses by whose the address is: that would say whose it is."""
+    from django.db.models import Q
     from apps.core.models import Contact
     email = _typed(data)[0]
-    known = Contact.objects.filter(email__iexact=email).first() if email else None
+    # Known by any address a contact has, the login or another (its Email records): a secondary
+    # address made a new contact here, which was refused email_in_use with that contact's number.
+    known = (Contact.objects.filter(Q(email__iexact=email) | Q(emails__email__iexact=email)).order_by('pk').first()
+             if email else None)
     if known is None:
         return _new_contact(data, holder), True, None
     theirs = (holder is not None and not _is_ours(known)
