@@ -1,18 +1,17 @@
 """The row importer asks the one check every importer makes before anything is written (bundle door
 review B1, B2; apps.core.services.row_refusals.refuse_rows, which the demo and init loader owns).
 
-These tests need that module: fix/w13 merges after jpods-init.
+The module is imported plainly: were it dropped or renamed, these tests fail, they do not skip.
 """
 import uuid
 
 import pytest
 
-row_refusals = pytest.importorskip('apps.core.services.row_refusals')
-
-from apps.orgs.models import Customer                                  # noqa: E402
-from apps.sync.models import Bundle, Connection                         # noqa: E402
-from apps.sync.services import bundle_import                            # noqa: E402
-from apps.sync.services.bundle_import import Refused                    # noqa: E402
+from apps.core.services import row_refusals
+from apps.orgs.models import Customer
+from apps.sync.models import Bundle, Connection
+from apps.sync.services import bundle_import
+from apps.sync.services.bundle_import import Refused
 
 pytestmark = pytest.mark.django_db
 
