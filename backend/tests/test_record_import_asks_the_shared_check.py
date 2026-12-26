@@ -35,7 +35,7 @@ def test_a_setting_is_judged_by_its_own_rule_and_the_list_says_so(monkeypatch):
     """The shared check's reader of ids in JSON refuses this release's own Settings and Reports; until
     it can read them, each is held by bundle_authority alone. Two labels, named, with the reason."""
     from apps.core.services import record_import
-    assert record_import.JUDGED_BY_THEIR_OWN_RULE == ('core.Setting', 'core.Report')
+    assert set(record_import.JUDGED_BY_THEIR_OWN_RULE) == {'core.Setting', 'core.Report'}
     asked = []
     monkeypatch.setattr(row_refusals, 'refuse_rows', lambda *a, **k: asked.append(a))
     result = import_records('core.Setting', [{'uuid': str(uuid.uuid4()), 'ida': 'zz-probe', 'name': 'zz Probe',
@@ -72,3 +72,41 @@ def test_this_releases_own_files_pass_the_shared_check(name):
         result = load_bundle(bundle)
     refused = [e for e in result['errors'] if 'chart of accounts' not in e]
     assert not refused, refused[:5]
+
+
+GRANT = {'roles': {'support': {'view': ['id'], 'edit': ['id'], 'delete': True}}}
+
+
+def test_every_setting_it_loads_is_put_to_the_authority_rule():
+    """Whoever calls it: the loader itself asks bundle_authority.refuse_authority."""
+    rows = [{'uuid': str(uuid.uuid4()), 'ida': 'zz-plain', 'name': 'zz plain', 'purpose': 'zz:probe', 'config': {'zz': 'a'}},
+            {'uuid': str(uuid.uuid4()), 'ida': 'zz-grant', 'name': 'zz grant', 'purpose': 'wc:model', 'parent_model': 'item',
+             'config': {'access': GRANT}}]
+
+    result = import_records('core.Setting', rows, match_on=('uuid',))
+
+    assert result['created'] == 0 and result['updated'] == 0, result
+    assert 'zz-grant' in result['errors'][0] and 'config.access' in result['errors'][0] and 'Nothing' in result['errors'][-1]
+    assert not Setting.objects.filter(purpose='zz:probe').exists()
+    roles = Setting.objects.get(purpose='wc:model', parent_model='item', is_active=True).config['access']['roles']
+    assert 'support' not in roles
+
+
+def test_every_report_it_loads_is_put_to_the_authority_rule():
+    from apps.core.models import Report
+    row = {'uuid': str(uuid.uuid4()), 'ida': 'zz-hooked', 'name': 'zz hooked', 'purpose': 'zz-probe',
+           'config': {'hooks': {'model': 'item', 'before': [{'set': {'name': 'zz'}}]}}}
+
+    result = import_records('core.Report', [row], match_on=('uuid',))
+
+    assert result['created'] == 0 and 'config.hooks' in result['errors'][0], result
+    assert not Report.objects.filter(ida='zz-hooked').exists()
+
+
+def test_the_authority_rule_is_asked_with_the_records(monkeypatch):
+    asked = []
+    monkeypatch.setattr(bundle_authority, 'refuse_authority', lambda **rows: asked.append(rows))
+    setting = {'uuid': str(uuid.uuid4()), 'ida': 'zz-probe', 'name': 'zz Probe', 'purpose': 'zz:probe', 'config': {}}
+    import_records('core.Setting', [setting], match_on=('uuid',))
+    import_records('core.Setting', [setting], match_on=('uuid',), operators_own=True)
+    assert asked == [{'settings': [setting]}], "once: not for the operator's own file at the shell"

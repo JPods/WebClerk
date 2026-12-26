@@ -101,7 +101,9 @@ def _load(record, bundle) -> dict[str, Any]:
 
 def _whole_or_not(config: dict, bundle) -> dict[str, Any]:
     from django.db import transaction
-    loader, options = _loaders()[config['load']], config.get('options') or {}
+    loader, options = _loaders()[config['load']], dict(config.get('options') or {})
+    if config.get('operators_own') and config['load'] == 'settings':
+        options['operators_own'] = True         # record_import asks the same rule of each Setting
     if not config.get('whole'):
         return loader(bundle, **options)
     with transaction.atomic():

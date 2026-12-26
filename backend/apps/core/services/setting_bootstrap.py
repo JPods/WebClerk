@@ -38,6 +38,7 @@ def import_settings_bundle(
     bundle_data: dict | list,
     force_foundational: bool = False,
     force_replace: bool = False,
+    operators_own: bool = False,
 ) -> dict[str, Any]:
     """Import a settings bundle — create or update Setting records.
 
@@ -66,6 +67,7 @@ def import_settings_bundle(
         match_on=('uuid',),
         authoritative=force_foundational,
         replace=force_replace,
+        operators_own=operators_own,
     )
 
 

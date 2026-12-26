@@ -65,9 +65,10 @@ MERGE_FIELDS = ('config', 'metadata', 'refs', 'paths')
 #: files: the company profile's config.tax.collect_tax_ids, a tick-box, "is not an id"; a seeded
 #: version number and a report's config.aging_buckets are "a number under a name bundle_references
 #: does not know". What a Setting or a Report from a file may hold is judged by
-#: bundle_authority.refuse_authority, which core/services/bundle_import asks for every file.
+#: bundle_authority.refuse_authority, asked here for every Setting and Report loaded (the value
+#: is its argument), and by core/services/bundle_import for a whole file before any of it is written.
 #: Take a label off this list when the shared check can read its rows.
-JUDGED_BY_THEIR_OWN_RULE = ('core.Setting', 'core.Report')
+JUDGED_BY_THEIR_OWN_RULE = {'core.Setting': 'settings', 'core.Report': 'reports'}
 
 
 class ImportRefused(Exception):
@@ -156,6 +157,7 @@ def import_records(
     authoritative: bool = False,
     replace: bool = False,
     dry_run: bool = False,
+    operators_own: bool = False,
     uuid_pk_map: dict[str, dict[str, int]] | None = None,
     fk_fields: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -170,6 +172,8 @@ def import_records(
     uuid_pk_map  {model_label: {uuid: new_pk}} built as models are imported, so a
                  record pointing at another database's pk can be repointed.
     fk_fields    {field_name: model_label} — which fields to translate through the map.
+    operators_own the file is the operator's own, loaded at the shell (a restore from this
+                 installation's backup): the one case not held to bundle_authority.
 
     Returns {created, updated, replaced, protected, skipped, errors}.
     """
@@ -187,7 +191,7 @@ def import_records(
 
     # One transaction for the part: the shared check is asked in the transaction that writes.
     with transaction.atomic():
-        refused = _what_no_file_brings(Model, records, fk_fields)
+        refused = _what_no_file_brings(Model, records, fk_fields, operators_own)
         if refused:
             return {'created': 0, 'updated': 0, 'replaced': 0, 'protected': 0, 'skipped': 0,
                     'errors': [*refused, f'Nothing of {model_label} in this file was loaded: correct what is '
@@ -196,7 +200,7 @@ def import_records(
                        replace=replace, dry_run=dry_run, uuid_pk_map=uuid_pk_map, fk_fields=fk_fields)
 
 
-def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str]) -> list[str]:
+def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str], operators_own: bool = False) -> list[str]:
     """What the one check every importer makes refuses in these records (row_refusals.refuse_rows,
     shared with the row importer and the demo loader); [] when they may come from a file.
 
@@ -205,6 +209,14 @@ def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str]) -> lis
     (fk_fields). A record that is not an object is left to the loop, which says so."""
     from apps.core.services import row_refusals
     if Model._meta.label in JUDGED_BY_THEIR_OWN_RULE:
+        # Every Setting and Report this loader takes is put to that rule here, whoever calls it.
+        from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
+        if operators_own:
+            return []
+        try:
+            refuse_authority(**{JUDGED_BY_THEIR_OWN_RULE[Model._meta.label]: records})
+        except AuthorityRefused as refused:
+            return list(refused.wrong)
         return []
     columns = {f.name: f.attname for f in Model._meta.concrete_fields}
     rows = [{columns[key]: value for key, value in rec.items()
