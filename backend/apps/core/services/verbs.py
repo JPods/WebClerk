@@ -504,6 +504,8 @@ def before(ctx: HookContext) -> None:
     """Code, then user. Either may refuse with ``Refused``."""
     behaviour_for(ctx.model_key).hook('before', ctx)
     _user_hook(ctx, 'pre')
+    from apps.core.services import cost_log
+    cost_log.before(ctx)            # an agent's cost is read before the verb and logged after it
 
 
 def after(ctx: HookContext) -> None:
@@ -513,6 +515,8 @@ def after(ctx: HookContext) -> None:
     what the failing hook wrote is rolled back to its own savepoint, and the admins get a
     critical action that stays open until the hook is fixed.
     """
+    from apps.core.services import cost_log
+    cost_log.after(ctx)             # not a hook: a cost that cannot be logged fails the verb
     layers = (('code', lambda: behaviour_for(ctx.model_key).hook('after', ctx)),
               ('user', lambda: _user_hook(ctx, 'post')))
     for layer, run in layers:
@@ -619,24 +623,59 @@ def _after_hook_failed(ctx: HookContext, layer: str, error: str) -> None:
         _REPORTING_FAULT.reset(token)
 
 
+def admins_to_tell():
+    """The people an admin action is for (Q664: "the admins"): active contacts whose role is
+    admin, and active superusers, the first five. Never an agent login, whatever flag it
+    carries: an agent ticked superuser on an older install (S2-017) is not a person who runs
+    the installation, and the action may be about what that very login did."""
+    from django.db.models import Q
+    from apps.core.models import Contact
+    return list(Contact.objects.filter(Q(role='admin') | Q(is_superuser=True), is_active=True)
+                .exclude(role='agent').order_by('pk')[:5])
+
+
+def open_admin_action(*, source: str, title: str, description: str, priority: int, refs: dict) -> int:
+    """Open an Action for the admins to act on, written by the system through the save door: the
+    one way the server raises something to the people who run the installation (a failing after
+    hook; costs set by an agent, services/cost_log.py). Returns the action's id.
+
+    With no admin to give it to, the Action is still opened, assigned to no one, and that is
+    said where it will be found: an error in the server log and a row in the Log (purpose
+    audit, action no_admin_to_tell) naming the Action."""
+    from apps.core.services.save import save_record
+    admins = [{'id': c.pk} for c in admins_to_tell()]
+    action_id = save_record(Actor.system(source=source), {
+        'action': {'en': title},
+        'description': {'en': description},
+        'priority': priority,
+        'kanban_column': 'Backlog',
+        'assigned_to': admins,
+        'refs': refs,
+    }, model_key='action').obj_id
+    if not admins:
+        from apps.core.models.log import Log
+        console_logger.error('[ADMIN ACTION] action %s (%s) has no one to go to: no active contact has '
+                             'role admin and no active superuser is a person. Title: %s', action_id, source, title)
+        Log.write('audit', 'no_admin_to_tell', model_name='action', record_id=action_id,
+                  name=f'Action {action_id} is assigned to no one: no active admin or superuser to tell',
+                  details={'source': source, 'title': title,
+                           'fix': 'Give a person the role admin (or tick superuser), then assign this action.'})
+    return action_id
+
+
 def _open_fault_action(ctx: HookContext, point: str, layer: str, message: str) -> None:
     """One open critical action per failing hook, assigned to the admins, until it is fixed.
     A repeat failure while it is open adds nothing — the action already says so."""
-    from apps.core.models import Action, Contact
-    from apps.core.services.save import save_record
+    from apps.core.models import Action
     key = f'{point}:{layer}'
     if Action.objects.filter(refs__hook_fault__key=key).exclude(kanban_column='Complete').exists():
         return
-    admins = [{'id': c.pk} for c in
-              Contact.objects.filter(is_superuser=True, is_active=True).order_by('pk')[:5]]
-    save_record(Actor.system(source='hook'), {
-        'action': {'en': f'Fix the {layer} after hook at {point}'},
-        'description': {'en': f'{message}\n\nThe {ctx.verb} of {ctx.model_key} '
-                              f'#{getattr(ctx.obj, "pk", None)} was kept. This action stays '
-                              f'open until the hook is fixed.'},
-        'priority': 4,                      # critical
-        'kanban_column': 'Backlog',
-        'assigned_to': admins,
-        'refs': {'hook_fault': {'key': key, 'point': point, 'layer': layer,
-                                'record_id': getattr(ctx.obj, 'pk', None)}},
-    }, model_key='action')
+    open_admin_action(
+        source='hook',
+        title=f'Fix the {layer} after hook at {point}',
+        description=(f'{message}\n\nThe {ctx.verb} of {ctx.model_key} '
+                     f'#{getattr(ctx.obj, "pk", None)} was kept. This action stays '
+                     f'open until the hook is fixed.'),
+        priority=4,                         # critical
+        refs={'hook_fault': {'key': key, 'point': point, 'layer': layer,
+                             'record_id': getattr(ctx.obj, 'pk', None)}})

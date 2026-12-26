@@ -36,7 +36,7 @@ class AliceObservation(BaseModel):
         ('console', 'Console Capture'),
         ('escalation', 'Escalation to Claude'),
         ('pii-correction', 'PII Correction'),
-        ('bill-question', 'Question for Bill'),
+        ('bill-question', 'Question for the owner'),
         ('correction', 'Proposed Correction'),   # services/data_cleanup.py: confirmed or refused by a person
     ]
     SOURCE_CHOICES = [

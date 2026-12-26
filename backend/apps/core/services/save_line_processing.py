@@ -214,22 +214,26 @@ def _settle_new_line_item(line_obj, model_key: str) -> None:
     line_obj.item_fk_id = item.pk
 
 
-def _fill_unseen_cost(line_obj, line_data: dict, actor) -> None:
-    """A new line from someone who is not shown the cost (price_resolver.sees_cost_and_margin,
-    Q628) names none, so the server puts the item's own on it. Without this a sell line would cost
-    nothing and read 100% margin, and a purchase line would be saved at 0."""
-    from apps.products.services.price_resolver import resolve_cost, sees_cost_and_margin
-    if actor is None or not line_obj.item_fk_id or sees_cost_and_margin(actor)[0]:
+def _fill_unsent_cost(line_obj, line_data: dict) -> None:
+    """A new line that reaches here with no cost.unit gets the item's own (resolve_cost), whoever
+    saves it: the server is the source of the figure and the screen's is a preview. That is a
+    line whose caller sent none, and a line whose caller's cost was taken off before here (a role
+    not shown cost, drop_unseen_cost; a role that may not edit the leaf). A cost a permitted
+    caller typed stands, 0 included. Without this a sell line cost nothing and read 100% margin,
+    and a purchase line was saved at 0 (it was filled only for a login not shown cost, Q628)."""
+    from apps.products.services.price_resolver import resolve_cost
+    if not line_obj.item_fk_id:
         return
     sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
-    if sent.get('unit') is None:
+    if sent.get('unit') in (None, ''):
         held = line_obj.cost if isinstance(line_obj.cost, dict) else {}
         line_obj.cost = {**held, 'unit': float(resolve_cost(line_obj.item_fk_id).unit)}
 
 
 def drop_unseen_cost(actor, model_key: str, data: dict) -> str:
-    """Take the cost off the sell lines a caller sent when their role is not shown it (Q628): zero or
-    any other figure, on a new line or a saved one. The server's own stands: _fill_unseen_cost on a new
+    """Take the cost off the sell lines a caller sent when their role is not shown it (Q628; who is
+    shown it is the role data's to say, price_resolver.sees_cost_and_margin): zero or
+    any other figure, on a new line or a saved one. The server's own stands: _fill_unsent_cost on a new
     line, the stored one on a saved line. Lines the server built (a conversion's) do not come here.
     Returns what to tell the caller, or ''."""
     from apps.products.services.price_resolver import sees_cost_and_margin
@@ -393,7 +397,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 line_obj.line_number = next_number
                 next_number += 10
             _settle_new_line_item(line_obj, model_key)
-            _fill_unseen_cost(line_obj, line_data, actor)
+            _fill_unsent_cost(line_obj, line_data)
             if norm_model == 'receipt':
                 require_warehouse(line_obj)
             _serial_note(line_obj, line_key, None, notes)

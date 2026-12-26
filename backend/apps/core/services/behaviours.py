@@ -45,6 +45,8 @@ class HookContext:
     changed: FrozenSet[str] = frozenset()   # fields whose value this verb changed
     was: Dict[str, Any] = field(default_factory=dict)   # a save: each field's value before it
     linked: bool = False                    # a communication record linked back to its contact
+    costs_are_servers: bool = False         # this save's costs are the server's own copy (a clone)
+    cost_watch: Any = None                  # cost_log.before's reading, for cost_log.after
     messages: List[str] = field(default_factory=list)
 
     @property
@@ -291,6 +293,14 @@ class ActionBehaviour(ModelBehaviour):
     alternate name (Bill, 2026-09-24)."""
 
     SIGNALS = {'_attachments': list}          # document ids to link (KanbanBoardPage)
+
+    def hook(self, moment: str, ctx: HookContext) -> None:
+        """Before any verb on an action: the standing cost.log Action is kept from the logins
+        it is about (cost_log.keep), one rule for save, delete and every command."""
+        if moment == 'before':
+            from apps.core.services import cost_log
+            cost_log.keep(ctx)
+        super().hook(moment, ctx)
 
     def before_save(self, ctx: HookContext) -> None:
         """An action's project is its project_id; project_name and project_ida are the project's,

@@ -480,7 +480,7 @@ def default_access(key: str) -> dict:
     if key == 'campaign':
         # Bill, 2026-11-28: "campaigns view everyone, edit sales, admin+".
         from apps.support.services.campaigns import access as campaign_access
-        return without_company_figures(key, campaign_access())[0]
+        return as_ruled(key, campaign_access())[0]
     leaves = sorted(fl.model_leaves(key)['leaves'])
     full = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True, 'delete': True}
     agent = dict(full, delete=False)
@@ -508,11 +508,7 @@ def default_access(key: str) -> dict:
                                 if p in leaf_set or p.startswith('price.$user')]
         for role in portal_roles:
             roles[role] = dict(portal)
-    if key == 'ledger':
-        # An agent reads no one's receivables: with a ledger block it read every customer's
-        # aging (L2c-022; the w3 review, 2026-12-25).
-        roles.pop('agent')
-    return without_company_figures(key, {'sets': {'all': leaves}, 'roles': roles})[0]
+    return as_ruled(key, {'sets': {'all': leaves}, 'roles': roles})[0]
 
 
 # ── The company's own figures stay inside (Q562, Q571, Q628; finding S2-001) ──────────────
@@ -521,37 +517,109 @@ def default_access(key: str) -> dict:
 #: whoever buys for us) reads. Margin and commission on them are still the company's.
 VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receipt_line',
                                  'requisition', 'requisition_line'})
-FIGURE_KINDS = ('cost', 'margin', 'commission')
+#: What stays inside the company: three kinds of figure, and the staff's internal process comments.
+FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
 DERIVED_SET = '_less_'
+#: Operations, where each cost an agent sets is logged on the record for the users to clear
+#: (Q656, Bill 2026-12-25: "yes Alice can set costs, but should alert the user when she must.
+#: Users need to fix their data"; services/cost_log.py): stock, what is built and what it is built
+#: from. A Pending explains their stock moves and carries the same unit cost. An agent views cost
+#: everywhere staff does (Q670); these are the models where setting it is an anomaly to be checked.
+AGENT_COST_MODELS = frozenset({'item', 'inventory_layer', 'workorder', 'workorder_line',
+                               'bill_of_material', 'serial', 'pending'})
+#: Untyped leaves shown whole that carry a cost inside, where no leaf name can say so: a stock
+#: move's Pending holds unit_cost in `changes` (int1 review 4).
+OPAQUE_COST = {'pending': frozenset({'changes'})}
 
 
-def figure_kind(path: str) -> Optional[str]:
+def figure_kind(path: str, key: str = '') -> Optional[str]:
     """'cost', 'margin' or 'commission' when a leaf path names one of the company's own figures
     or lies under one (cost.unit, lines.totals.margin, stats.values.avg_margin_pct,
-    events.unit_cost, commission.reps); None otherwise. `costs` (shipping.costs.customer: what the
-    customer is charged for freight) is not our cost."""
-    for part in str(path).split('.'):
-        if 'margin' in part:
+    events.unit_cost, commission.reps); profit is margin by another name (project.profit,
+    profit_velocity). 'process' for the internal process comments at any depth
+    (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
+    which holds them. None otherwise. `costs` (shipping.costs.customer: what the customer is
+    charged for freight) is not our cost. ``key``, the model, adds the leaves OPAQUE_COST names
+    for it."""
+    if path in OPAQUE_COST.get(key, ()):
+        return 'cost'
+    parts = str(path).split('.')
+    for i, part in enumerate(parts):
+        if 'margin' in part or 'profit' in part:
             return 'margin'
         if 'commission' in part:
             return 'commission'
         if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
             return 'cost'
+        if part == 'comments' and parts[i + 1:i + 2] in ([], ['process']):
+            return 'process'
     return None
 
 
 def figures_held_from(role: str, key: str) -> frozenset:
-    """The kinds of company figure a role may not view on a model. Employees: none (as shipped).
-    A rep or an agent: cost and margin (Q571, Q628; a rep still reads commission). Anyone else is
-    outside the company (customer, buyer, vendor, manufacturer, assignee, a guest, a role this
-    code does not know): cost, margin and commission (Q562). On a buying document the cost is the
+    """The kinds (FIGURE_KINDS) a role may not view on a model. Employees: none (as shipped). An
+    agent: none either, on documents as in operations (Q670, Bill 2026-12-25: "Q656 Alice needs
+    price and cost, she is like staff"; this widens Q656 and overrides Q628 for the agent alone).
+    A rep: cost and margin (Q571, Q628; a rep still reads commission; whether they keep the
+    process comments is not ruled, so they do). Anyone else is outside the company (customer,
+    buyer, vendor, manufacturer, assignee, a guest, a role this code does not know): cost, margin,
+    commission and the internal process comments (Q562). On a buying document the cost is the
     vendor's price, so it is held from no one."""
-    if role in EMPLOYEE_ROLES:
+    if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
-    kinds = {'cost', 'margin'} if role in ('rep', 'agent') else set(FIGURE_KINDS)
+    kinds = {'cost', 'margin'} if role == 'rep' else set(FIGURE_KINDS)
     if key in VENDOR_PRICE_MODELS:
         kinds.discard('cost')
     return frozenset(kinds)
+
+
+def rules_own_set(name: str) -> Optional[str]:
+    """The set a narrowed copy was made from, when the name is one the rule itself writes: the
+    set's name, DERIVED_SET, then only kinds of figure ('all_less_cost_margin' → 'all'). None for
+    any other name: 'all_less_private' is a set its company named, and is theirs."""
+    base, found, lacks = str(name).partition(DERIVED_SET)
+    kinds = lacks.split('_') if found else []
+    return base if base and kinds and all(kind in FIGURE_KINDS for kind in kinds) else None
+
+
+def _agent_as_staff(acc: dict) -> tuple:
+    """``(access, left)``: the agent's lists pointed back at the sets they were narrowed from
+    (Q670), and the agent lists that were left alone, as [(kind, list)].
+
+    The rule only takes away, so a definition written while an agent was held from cost and
+    margin points the agent at a narrowed copy ('@all_less_cost_margin'); it now views what the
+    set's other holders view. Only the agent, and only a pointer the rule itself made
+    (rules_own_set): a list that names its leaves, or points at a set its company made and
+    named, is the company's own and is left, and is reported so the migrations can say so. A
+    copy the rule made that no role points at any more is removed; a company's set never is."""
+    import copy
+    acc = copy.deepcopy(acc or {})
+    sets, roles = acc.get('sets') or {}, acc.get('roles') or {}
+    block = roles.get('agent')
+    left = []
+    if isinstance(block, dict):
+        for kind in ('view', 'edit'):
+            paths = block.get(kind)
+            if not isinstance(paths, list):
+                continue
+            moved = ['@' + rules_own_set(p[1:]) if isinstance(p, str) and p.startswith('@')
+                     and rules_own_set(p[1:]) in sets else p for p in paths]
+            whole = [p for p in moved if isinstance(p, str) and p.startswith('@') and p[1:] in sets
+                     and DERIVED_SET not in p]
+            if paths and not whole:                           # names its leaves, or a company's own set
+                left.append((kind, paths))
+            block[kind] = moved
+    used = {p[1:] for b in roles.values() if isinstance(b, dict) for kind in ('view', 'edit')
+            for p in (b.get(kind) if isinstance(b.get(kind), list) else []) if isinstance(p, str) and p.startswith('@')}
+    for name in [n for n in sets if rules_own_set(n) and n not in used]:
+        del sets[name]
+    return acc, left
+
+
+def agent_lists_left(key: str, acc: dict) -> list:
+    """[(kind, list)]: the agent's view and edit lists that as_ruled leaves as the company wrote
+    them (Q670 widens only what the rule narrowed). For the migrations to print."""
+    return _agent_as_staff(acc)[1]
 
 
 def without_company_figures(key: str, acc: dict) -> tuple:
@@ -579,7 +647,7 @@ def without_company_figures(key: str, acc: dict) -> tuple:
         if not isinstance(members, list):
             continue
         for kinds in sorted({held[r] for r in using if held[r]}, key=sorted):
-            lost = [m for m in members if figure_kind(m) in kinds]
+            lost = [m for m in members if figure_kind(m, key) in kinds]
             if not lost:
                 continue
             alike = [r for r in using if held[r] == kinds]
@@ -602,7 +670,7 @@ def without_company_figures(key: str, acc: dict) -> tuple:
             for p in paths:
                 if isinstance(p, str) and p.startswith('@'):
                     kept.append('@' + renamed.get((role, p[1:]), p[1:]))
-                elif isinstance(p, str) and figure_kind(p) in held[role]:
+                elif isinstance(p, str) and figure_kind(p, key) in held[role]:
                     removed.setdefault(role, set()).add(p)
                 else:
                     kept.append(p)
@@ -610,6 +678,69 @@ def without_company_figures(key: str, acc: dict) -> tuple:
     if sets:
         acc['sets'] = sets
     return acc, {role: sorted(lost) for role, lost in removed.items()}
+
+
+#: Said in place of leaves when a role's whole block on a model is taken away.
+WHOLE_BLOCK = '(the whole block)'
+#: Said in place of a leaf when a role's right to create records of a model is taken away.
+CREATE_RIGHT = '(the right to create)'
+#: What a rep does not make (Q669, Bill 2026-12-25: "rep no"): an invoice. The door asks the create
+#: right of a command that makes one (order~to_invoice and the like), so this is where it is held.
+REP_CREATES_NO = frozenset({'invoice'})
+
+
+#: The rows a rep works, by model: their own customers and what is sold to them, the actions
+#: that name them, every item (the catalogue they quote from), their own Alice log. The one
+#: statement of it: init-bundle.json carries exactly these (the agreement test holds every
+#: shipped bundle to as_ruled), and a rep block that names no scope is given them.
+_REP_OWN = {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'}
+REP_SCOPES = {
+    'action': {'scope': {'refs__links__rep__contains': [{'id': '$user.contact_id'}]}, 'edit_scope': {}},
+    'contact': {'scope': {'customer__rep_id__in': '$user.org_ids.rep'},
+                'edit_scope': {'customer__rep_id__in': '$user.org_ids.rep'}},
+    'customer': {'scope': {'rep_id__in': '$user.org_ids.rep'}, 'edit_scope': {'rep_id__in': '$user.org_ids.rep'}},
+    'invoice': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'order': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'quote': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'item': {'scope': {}, 'edit_scope': {}},
+    'log': {'scope': {'purpose__in': ['alice', 'quiz']}, 'edit_scope': {'user_id': '$user.contact_id'}},
+}
+
+
+def as_ruled(key: str, acc: dict) -> tuple:
+    """``(access, removed)``: a model's access dict as the rulings leave it; ``removed`` is
+    {role: [leaves, or WHOLE_BLOCK]}. The one statement of the shipped role rules: a new
+    install's defaults (default_access), the stored definitions (core migration 0105) and the
+    four shipped bundles (tests/test_company_figures_stay_inside.py holds each to it) all come
+    from here. Running it again changes nothing.
+
+    - a rep creates no invoice (Q669: REP_CREATES_NO);
+    - the company's figures and process comments stay inside (without_company_figures), and an
+      agent is inside for them, as staff is (Q670: _agent_as_staff);
+    - an agent has no block on the ledger: with one it read every customer's receivables
+      (L2c-022; the w3 review, 2026-12-25);
+    - nor has a rep whose ledger block names no scope, which read the same (the w3 re-review,
+      change 1). A rep's block with a written scope is the company's own decision and stays;
+    - a rep's block that names no scope, on a model a rep works (REP_SCOPES), is given the
+      shipped one: without a scope it reads no rows (role_filter), and a rep with no customers,
+      orders or quotes cannot work (the w10 review, b). Nothing is listed in ``removed`` for it.
+    """
+    acc, removed = without_company_figures(key, _agent_as_staff(acc)[0])
+    roles = acc.get('roles') or {}
+    rep = roles.get('rep')
+    if key in REP_SCOPES and isinstance(rep, dict) and 'scope' not in rep:
+        import copy
+        roles['rep'] = {**rep, **copy.deepcopy({k: v for k, v in REP_SCOPES[key].items() if k not in rep})}
+    if key in REP_CREATES_NO and isinstance(roles.get('rep'), dict) and roles['rep'].get('create'):
+        roles['rep'] = {**roles['rep'], 'create': False}
+        removed['rep'] = sorted([*removed.get('rep', []), CREATE_RIGHT])
+    if key == 'ledger':
+        for role in ('agent', 'rep'):
+            block = roles.get(role)
+            if role in roles and (role == 'agent' or not isinstance(block, dict) or 'scope' not in block):
+                del roles[role]
+                removed[role] = [WHOLE_BLOCK]
+    return acc, removed
 
 
 def grown(key: str, acc: dict) -> tuple:
@@ -627,7 +758,7 @@ def grown(key: str, acc: dict) -> tuple:
     for name, members in acc['sets'].items():
         if name.startswith('all' + DERIVED_SET) and isinstance(members, list):
             lacks = set(name[len('all' + DERIVED_SET):].split('_'))
-            sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf) not in lacks)})
+            sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
 
 

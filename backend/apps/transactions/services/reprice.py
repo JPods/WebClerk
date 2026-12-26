@@ -59,6 +59,8 @@ def reprice_line(line, doc) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     The one per-line path: the document's after_save loops over it; <line>~reprice calls it."""
     from apps.products.services.price_resolver import flag_below_margin, resolve_price
     from apps.transactions.models.base_line_model import line_item_id
+    if not hasattr(line, 'price'):
+        return None, None                             # a work order line carries a cost and no price
     price = line.price if isinstance(line.price, dict) else {}
     qty = line.quantity if isinstance(line.quantity, dict) else {}
     why = _kept_why(price, qty)

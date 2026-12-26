@@ -318,44 +318,44 @@ def _get_receivable_aging(params: Dict[str, Any]) -> Dict[str, Any]:
 
 def _get_summary_by_period(params: Dict[str, Any]) -> Dict[str, Any]:
     """Return period totals across core transaction families."""
-    from apps.core.services.report_executors import get_summary_by_period
+    from apps.core.services.report_registry import run_report
 
-    return get_summary_by_period(params)
+    return run_report("summary_by_period", params, _acting_actor(params))
 
 
 def _get_sales_by_customer_month(params: Dict[str, Any]) -> Dict[str, Any]:
     """Return sales grouped by customer and month."""
-    from apps.core.services.report_executors import get_sales_by_customer_month
+    from apps.core.services.report_registry import run_report
 
-    return get_sales_by_customer_month(params)
+    return run_report("sales_by_customer_month", params, _acting_actor(params))
 
 
 def _get_sales_by_manufacturer_month(params: Dict[str, Any]) -> Dict[str, Any]:
     """Return sales grouped by manufacturer and month."""
-    from apps.core.services.report_executors import get_sales_by_manufacturer_month
+    from apps.core.services.report_registry import run_report
 
-    return get_sales_by_manufacturer_month(params)
+    return run_report("sales_by_manufacturer_month", params, _acting_actor(params))
 
 
 def _get_sales_by_customer_year(params: Dict[str, Any]) -> Dict[str, Any]:
     """Return year-over-year sales grouped by customer and year."""
-    from apps.core.services.report_executors import get_sales_by_customer_year
+    from apps.core.services.report_registry import run_report
 
-    return get_sales_by_customer_year(params)
+    return run_report("sales_by_customer_year", params, _acting_actor(params))
 
 
 def _get_inventory_usage_by_month(params: Dict[str, Any]) -> Dict[str, Any]:
     """Return inventory usage grouped by item and month."""
-    from apps.core.services.report_executors import get_inventory_usage_by_month
+    from apps.core.services.report_registry import run_report
 
-    return get_inventory_usage_by_month(params)
+    return run_report("inventory_usage_by_month", params, _acting_actor(params))
 
 
 def _get_inventory_yearly_summary(params: Dict[str, Any]) -> Dict[str, Any]:
     """Return yearly inventory usage summary and valuation metrics."""
-    from apps.core.services.report_executors import get_inventory_yearly_summary
+    from apps.core.services.report_registry import run_report
 
-    return get_inventory_yearly_summary(params)
+    return run_report("inventory_yearly_summary", params, _acting_actor(params))
 
 
 def _get_report_registry(params: Dict[str, Any]) -> Dict[str, Any]:
@@ -375,7 +375,7 @@ def _recorded_run(params: Dict[str, Any], output: str, run) -> Dict[str, Any]:
     report = report_use.report_named(key) if key else None
     asked = params.get('report_params')
     try:
-        result = run(params)
+        result = run(params, _acting_actor(params))
     except Exception as e:
         report_use.record(report, user, output=output, filters=asked, ok=False,
                           reason=str(e) or type(e).__name__, key=key)

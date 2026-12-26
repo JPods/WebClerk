@@ -18,7 +18,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
-from common.schemas.transaction_envelopes import LineContact
+from common.schemas.transaction_envelopes import LineContact, cost_log_field
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -116,6 +116,7 @@ class SerialConfig(ConfigBase):
     days_on_plan: int = 0
     floor_plan: FloorPlan = Field(default_factory=FloorPlan)
     actions: list[SerialActionEntry] = Field(default_factory=list, description="Embedded action history — self-contained on the serial record")
+    cost_log: Optional[list] = cost_log_field()      # config.cost is a number, so its log is beside it
 
     class Config:
         extra = "forbid"

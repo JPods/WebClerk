@@ -232,3 +232,56 @@ def test_a_work_order_made_from_an_order_names_its_item_and_the_books_agree():
     made = WorkOrderLine.objects.get(metadata__source__order_line_id=line.pk)
     assert made.item.get('item_id') == item.pk
     assert not [g for g in commitment_gaps(item.pk) if g['bucket'] == 'on_wo']
+
+
+# ── The shipped role data lets the command write what it writes (w10, asked by w11) ───────────
+# init-bundle's order edit set `all` had no lines.quantity.cancel, so order~complete on an order
+# with open lines answered 403 for every role, admin included. The tests above run on the
+# seed's sets, which are built from the schema and had the leaf.
+
+@pytest.mark.parametrize('role', ['admin', 'sales'])
+def test_an_admin_and_a_sales_login_complete_an_order_with_open_lines_on_the_shipped_role_data(role, order):
+    import json
+    from pathlib import Path
+    from apps.core.models import Setting
+    from apps.core.services import access
+    shipped = json.loads((Path(__file__).resolve().parents[1] / 'init-bundle.json').read_text())['settings']
+    for key in ('order', 'order_line', 'action'):            # the command also closes the order's backorder action
+        config = next(s for s in shipped if s.get('purpose') == 'wc:model' and s.get('parent_model') == key)['config']
+        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': config['access']})
+    access.clear_cache()
+    o, one, two, _w, _g, backorder, _po = order
+    type(one).objects.filter(order=o).update(security_level=1)        # level 0 is seen by an admin alone
+    Action.objects.filter(pk=backorder.pk).update(security_level=1)
+    try:
+        response = _complete(_client(role), o, confirm_open_lines=2)
+        assert response.status_code == 200, response.content
+        one.refresh_from_db()
+        assert (one.quantity['remaining'], one.quantity['cancel'], one.quantity['is_complete']) == (0, 5, True)
+    finally:
+        access.clear_cache()
+
+
+@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json'])
+def test_the_shipped_order_sets_hold_the_cancel_leaf_and_the_migration_adds_it_to_a_stored_one(name):
+    import importlib
+    import json
+    from pathlib import Path
+    from django.apps import apps
+    from apps.core.models import Setting
+    from apps.core.services import access
+    shipped = {s['parent_model']: s['config']['access'] for s in
+               json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
+               if s.get('purpose') == 'wc:model' and s.get('parent_model') in ('order', 'order_line')}
+    assert 'lines.quantity.cancel' in shipped['order']['sets']['all']
+    assert 'quantity.cancel' in shipped['order_line']['sets']['all']
+    assert 'lines.quantity.cancel' not in shipped['order']['sets']['rep_edit']      # a rep is given nothing
+    setting = Setting.objects.get(purpose='wc:model', parent_model='order')
+    old = {**shipped['order'], 'sets': {k: [leaf for leaf in v if leaf != 'lines.quantity.cancel']
+                                        for k, v in shipped['order']['sets'].items()}}
+    Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': old})
+    importlib.import_module('apps.core.migrations.0110_order_cancel_leaf').forward(apps, None)
+    assert Setting.objects.get(pk=setting.pk).config['access'] == shipped['order']
+    Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+    access.clear_cache()

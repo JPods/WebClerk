@@ -395,27 +395,28 @@ def flag_below_margin(item, result: PriceResolution, customer_id: Optional[int] 
 
 
 # ---------------------------------------------------------------------------
-# Callers' doors: what a person asking gets (audit S2-105; Bill, 2026-12-25, Q628).
+# Callers' doors: what a person asking gets (audit S2-105; Bill, 2026-12-25, Q628, Q670).
 # resolve_price and resolve_cost above answer our own code and hide nothing.
 # ---------------------------------------------------------------------------
 
-#: Roles that price without the company's cost or margin, whatever their item list names (Q628).
-PRICED_WITHOUT_COST = ('rep', 'agent')
 #: What each answer calls the company's cost, and its margin.
 _COST_KEYS = ('unit_cost', 'cost_basis', 'unit', 'basis')
 _MARGIN_KEYS = ('margin_pct', 'margin_floor', 'below_margin_floor')
 
 
 def sees_cost_and_margin(actor) -> tuple[bool, bool]:
-    """(cost, margin): what this actor is shown while pricing. Each shows only where the role's
-    view list on item names it, and never to a rep or an agent."""
+    """(cost, margin): what this actor is shown while pricing. The role data says, and no role is
+    named here: each shows only where the rulings let the role view that kind of figure on an
+    item (access.figures_held_from: a rep is held from both, Q628; an agent from neither, as
+    staff, Q670) and the role's view list on item names it."""
     if not actor.is_guarded:
         return True, True
-    if actor.role in PRICED_WITHOUT_COST:
-        return False, False
+    from apps.core.services import access
     from apps.core.services.role_filter import get_allowed_fields
+    held = access.figures_held_from(actor.role, 'item')
     named = set(get_allowed_fields(actor, 'item'))
-    return {f'cost.{basis}' for basis in COST_BASES} <= named, 'margin_pct' in named
+    return ('cost' not in held and {f'cost.{basis}' for basis in COST_BASES} <= named,
+            'margin' not in held and 'margin_pct' in named)
 
 
 def _shown(sees: tuple[bool, bool], figures: dict) -> dict:

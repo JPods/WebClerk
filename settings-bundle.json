@@ -3628,9 +3628,9 @@
           "lead_response_days": 20
         },
         "logos": {
-          "icon": "media/company/logos/jpods-favicon.png",
-          "primary": "media/company/logos/jpods-logo-primary.png",
-          "watermark": "media/company/logos/jpods-stamp.png",
+          "icon": "",
+          "primary": "",
+          "watermark": "",
           "dark_theme": "",
           "email_banner": ""
         },
@@ -3651,23 +3651,23 @@
         },
         "company": {
           "fax": "",
-          "name": "JPods LLC",
-          "email": "info@jpods.com",
-          "phone": "612.555.0181",
-          "tax_id": "99-3850233",
+          "name": "Demo Company",
+          "email": "info@demo.fake",
+          "phone": "+15555550100",
+          "tax_id": "",
           "address": {
-            "zip": "74135",
-            "city": "Tulsa",
+            "zip": "00000",
+            "city": "Demo City",
             "state": "OK",
             "country": "US",
-            "street1": "3939 E 60th PL",
+            "street1": "100 Demo Street",
             "street2": ""
           },
           "tagline": "",
-          "website": "jpods.com",
-          "legal_name": "JPods LLC",
-          "address_full": "3939 E 60th PL, Tulsa, OK 74135",
-          "address_receiving": "3941 E 60th PL, Tulsa, OK 74135",
+          "website": "www.demo.fake",
+          "legal_name": "Demo Company",
+          "address_full": "100 Demo Street, Demo City, OK 00000",
+          "address_receiving": "102 Demo Street, Demo City, OK 00000",
           "registration_number": ""
         },
         "pricing": {
@@ -7377,7 +7377,15 @@
                 "retrospection"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "refs__links__rep__contains": [
+                  {
+                    "id": "$user.contact_id"
+                  }
+                ]
+              },
+              "edit_scope": {}
             },
             "admin": {
               "edit": [
@@ -10270,7 +10278,7 @@
             "body": "The message content — feedback text, question, observation, etc.",
             "kind": "Message type: feedback, help_lookup, chat, question, answer, observation, directive, forward.",
             "parent": "Links replies in a thread. Self-FK.",
-            "sender": "Who sent it — user login name or agent name (alice, allie, noelle, etc.).",
+            "sender": "Who sent it — user login name or agent name (alice, noelle, etc.).",
             "status": "pending = unprocessed. read = seen. reviewed = classified. actioned = task created. forwarded = sent on. resolved = done.",
             "context": "What the sender was looking at: model, field, page, component, source_path.",
             "subject": "Short subject line. Auto-generated from context if blank.",
@@ -20226,7 +20234,13 @@
                 "password"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -22642,7 +22656,13 @@
                 "tax_exempt_code"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -36513,7 +36533,15 @@
                 "metadata"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -40070,7 +40098,9 @@
                 "velocity_category"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {},
+              "edit_scope": {}
             },
             "admin": {
               "edit": [
@@ -44364,53 +44394,6 @@
         },
         "access": {
           "roles": {
-            "rep": {
-              "edit": [],
-              "view": [
-                "id",
-                "uuid",
-                "ida",
-                "dt_created",
-                "dt_modified",
-                "version",
-                "is_active",
-                "security_level",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "config",
-                "is_deleted",
-                "is_archived",
-                "is_locked",
-                "metadata",
-                "refs",
-                "prefs",
-                "actions",
-                "comments",
-                "health_rating",
-                "discount_potential",
-                "dt_discount_due",
-                "dt_due",
-                "dt_journaled",
-                "dt_recorded",
-                "dt_applied",
-                "is_cleared",
-                "is_void",
-                "source",
-                "model_name",
-                "parent_id",
-                "org",
-                "invoice",
-                "term",
-                "gl_account",
-                "value_available",
-                "value_original"
-              ],
-              "create": false,
-              "delete": false
-            },
             "admin": {
               "edit": [
                 "is_active",
@@ -48902,7 +48885,15 @@
                 "shipping"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -56476,8 +56467,6 @@
                 "intent",
                 "logistics",
                 "slug",
-                "profit",
-                "profit_velocity",
                 "config",
                 "dt_start",
                 "dt_end",
@@ -56633,8 +56622,6 @@
                 "intent",
                 "logistics",
                 "slug",
-                "profit",
-                "profit_velocity",
                 "config",
                 "dt_start",
                 "dt_end",

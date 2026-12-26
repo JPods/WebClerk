@@ -37,12 +37,22 @@ def strip_never_served(model_name: str, data):
 
 
 def is_never_served(model_name: str, path: str) -> bool:
-    """Is a dotted path one no answer carries (NEVER_SERVED, NEVER_SERVED_LEAVES), or beneath one?
-    What is never served is never filtered, searched or ordered on either, by anyone."""
-    from apps.core.services import access
-    if path.split('.', 1)[0] in NEVER_SERVED:
+    """Is a dotted path one no answer carries (NEVER_SERVED, NEVER_SERVED_LEAVES), a column on the
+    one list of secret columns (services/secret_columns.py), or beneath one of those? None of them
+    is filtered, searched, ordered on or printed, by anyone, a superuser included: rows chosen by a
+    secret say what it holds, a piece at a time."""
+    from apps.core.services import access, secret_columns
+    head = path.split('.', 1)[0]
+    if head in NEVER_SERVED:
         return True
-    kept = NEVER_SERVED_LEAVES.get(access.model_key(model_name) or model_name, ())
+    key = access.model_key(model_name) or model_name
+    try:
+        model_cls = registry.resolve(key)
+    except Exception:  # noqa: BLE001 - not a registered model: it has no secret column listed
+        model_cls = None
+    if model_cls is not None and head in secret_columns.withheld_columns(model_cls):
+        return True
+    kept = NEVER_SERVED_LEAVES.get(key, ())
     return any(path == leaf or path.startswith(f'{leaf}.') for leaf in kept)
 
 

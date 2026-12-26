@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from apps.core.services.door import Actor
+
 from apps.accounts.models import Ledger
 from apps.accounts.services.aged_receivables import aged_receivables_report, customer_statement
 from apps.core.management.commands.seed_print_layouts import REPORT_LAYOUTS, STATEMENT_COMMENTS
@@ -146,7 +148,7 @@ def test_the_servers_vendor_statement_prints_with_a_payment():
     _report('Vendor Statement', 'vendor', {'template': 'vendor_statement'})
     seller = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
     Cash.objects.create(amount=Decimal('25.00'), vendor_id=seller.pk)
-    html = render_report('Vendor Statement', 'vendor', seller.pk, fmt='html')['html']
+    html = render_report('Vendor Statement', 'vendor', seller.pk, fmt='html', actor=Actor.system('test'))['html']
     assert 'Recent Payments' in html and '25.00' in html
 
 

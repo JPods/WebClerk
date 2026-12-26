@@ -914,7 +914,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     _results_are_computed(model_key, data)
     _tick_boxes_are_booleans(model_key, data)
     snapshot = _snapshot(obj)
+    from apps.core.services import cost_log
     _assign(obj, data, model_cls, model_key, norm_key, is_update)
+    cost_log.hold(actor, model_key, obj, snapshot)     # the log only loses entries, and only to a person
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
     _terms_are_named(obj, snapshot)
     _price_level_is_named(obj, snapshot)
@@ -924,7 +926,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # The branch — WC2's `Case of` on the table, dispatched by name — and then the
     # user's hook for this slot. Everything after the base is what every model gets.
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
-                      is_update=is_update, changed=_changed(obj, snapshot), was=snapshot)
+                      is_update=is_update, changed=_changed(obj, snapshot), was=snapshot,
+                      costs_are_servers=lines_cost_is_servers)   # a clone's costs are a copy, not the caller's figures
     not_saved = not_saved_message(actor, obj)
     if not_saved:
         ctx.messages.append(not_saved)

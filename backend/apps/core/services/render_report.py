@@ -31,6 +31,7 @@ from django.db.models import Q
 from django.utils.html import conditional_escape
 
 from apps.core.services import select_lists
+from apps.core.services.door import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +176,7 @@ def _extract_line_fields(line) -> Dict[str, Any]:
 
     if isinstance(item_data, dict):
         item_name = item_data.get("name", "") or item_data.get("description", "")
-        item_number = item_data.get("number", "") or item_data.get("ida", "")
+        item_number = item_data.get("ida_item", "")          # a line names its item by ida_item (LineItem)
     else:
         item_name = ""
         item_number = ""
@@ -292,26 +293,24 @@ def _load_single_record(model_name: str, record_id: int) -> Dict[str, Any]:
     return data
 
 
-class ReportRefused(Exception):
-    """A list report this caller may not run as asked: it would choose rows by, or print, a field
-    their role may not view (Q626: refused with the limit named, never printed with a blank)."""
+class ReportRefused(Refused):
+    """A report this caller may not run as asked: it would choose rows by, or print, a field
+    their role may not view (Q626: refused with the limit named, never printed with a blank).
+    A door's refusal (403 field_not_viewable), so every caller answers it the same way."""
 
     def __init__(self, model_name: str, fields, use: str):
         self.fields = sorted(set(fields))
         self.model_name = model_name
         named = ', '.join(self.fields)
-        super().__init__(f'This report is not available to your role: it would {use} {named} on '
+        super().__init__(403, 'field_not_viewable',
+                         f'This report is not available to your role: it would {use} {named} on '
                          f'{model_name}, which your role may not view. An admin can add the field to '
-                         f"your role's view list.")
+                         f"your role's view list.", extra={'fields': self.fields})
 
 
 #: Columns the generic list never prints.
 _LIST_SKIPS = frozenset({"ida", "id", "uuid", "metadata", "refs", "prefs", "actions", "comments", "is_archived",
                          "dt_modified", "version", "security_level", "health_rating"})
-_LOOKUPS = frozenset({
-    "exact", "iexact", "contains", "icontains", "in", "gt", "gte", "lt", "lte", "startswith", "istartswith",
-    "endswith", "iendswith", "range", "isnull", "regex", "iregex", "has_key", "has_keys", "has_any_keys",
-    "contained_by", "overlap", "len", "date", "year", "month", "day"})
 
 
 def _list_columns(model_cls) -> List[str]:
@@ -323,14 +322,6 @@ def _list_columns(model_cls) -> List[str]:
     return names[:8]
 
 
-def _filter_path(key: str) -> str:
-    """The field path a filter key chooses rows by: its lookup left off, dotted."""
-    parts = [p for p in key.split("__")]
-    while len(parts) > 1 and parts[-1] in _LOOKUPS:
-        parts.pop()
-    return ".".join(parts)
-
-
 def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_columns: bool = True) -> List:
     """The rows of a list report: those the caller's role shows them (visible_queryset), chosen
     and printed only by fields the role may view. A report is a list like any other (Q626).
@@ -338,7 +329,7 @@ def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_colu
     text or form prints none of them)."""
     from apps.core.services.field_projection import criteria_paths
     from apps.core.services.record_serialize import visible_queryset
-    from apps.core.views.wcapi import WCAPIGetView
+    from apps.core.views.wcapi import NotViewableError, QUERY_WORDS, UnknownFilterError, WCAPIGetView
     model_cls = _get_model_class(model_name)
     if not model_cls:
         raise ValueError(f"Unknown model: {model_name}")
@@ -346,19 +337,24 @@ def _load_list_data(model_name: str, filters: Optional[Dict], actor, prints_colu
         raise ValueError("A list report is run by someone: pass the actor")
 
     criteria = criteria_paths(actor, model_name)
-    may = lambda path: WCAPIGetView._may_choose_by(model_name, model_cls, path, criteria)
-    hidden = [_filter_path(key) for key in (filters or {}) if not may(_filter_path(key))]
-    if hidden:
-        raise ReportRefused(model_name, hidden, 'choose rows by')
+    # The list read's own parser and check (wcapi._parse_filters): one reading of a filter key.
+    # It follows no link to another record's fields, and names what a role may not view.
+    door = WCAPIGetView()
+    asked = filters or {}
+    not_filters = sorted(set(asked) & QUERY_WORDS)
+    if not_filters:
+        raise UnknownFilterError(model_name, not_filters, {f.name for f in model_cls._meta.get_fields()})
+    try:
+        parsed = door._parse_filters(asked, model_name, model_cls, criteria)
+    except NotViewableError as e:
+        raise ReportRefused(model_name, e.keys, 'choose rows by') from e
     printed = [name for name in (_list_columns(model_cls) if prints_columns else [])
                if model_cls._meta.get_field(name).get_internal_type() != 'JSONField']   # a branch prints blank
-    hidden = [name for name in printed if not may(name)]
+    hidden = [name for name in printed if not door._may_choose_by(model_name, model_cls, name, criteria)]
     if hidden:
         raise ReportRefused(model_name, hidden, 'print')
 
-    qs = visible_queryset(model_name, actor=actor)[1].filter(is_active=True)
-    for key, val in (filters or {}).items():
-        qs = qs.filter(**{key: val})
+    qs = door._apply_filters(visible_queryset(model_name, actor=actor)[1].filter(is_active=True), parsed, model_name)
     return list(qs[:5000])  # Safety cap
 
 
@@ -1268,6 +1264,67 @@ _TEMPLATE_MAP = {
 }
 
 
+# What each layout prints of one record: the record's own paths, then its lines' (Q626: a role
+# that may not view one of them is refused the report, with the field named). Paths are written as
+# a role's view list writes them; {party} is the document's counterparty block (bill_to, vendor).
+# The loaders also read keys the models do not declare (item.name, physical.hs_code): no list can
+# name those, so _printed_paths leaves them out.
+_HEAD = ("ida", "dt_created")
+_PARTY = ("refs.links", "attention", "addresses.{party}.full_address")
+_SELL_TOTALS = ("totals.amount", "totals.tax", "totals.shipping", "totals.total")
+_ITEM = ("item.ida_item", "item.name", "item.description")
+_SELL_LINES = _ITEM + ("quantity.active", "price.unit", "totals.amount")
+_LAYOUT_PRINTS = {
+    _template_invoice: (_HEAD + _PARTY + _SELL_TOTALS + ("totals.balance", "terms", "status", "phones.{party}.number",
+                                                         "emails.{party}.email", "conditions_description"), _SELL_LINES),
+    _template_pick_list: (_HEAD + ("refs.links",), _ITEM + ("item.bin", "quantity.remaining")),
+    _template_packing_slip: (_HEAD + _PARTY + ("status",), _ITEM + ("quantity.active",)),
+    _template_purchase_order: (_HEAD + _PARTY + ("terms", "conditions_description"),
+                               _ITEM + ("quantity.active", "cost.unit", "totals.cost")),
+    _template_order_confirmation: (_HEAD + _PARTY + _SELL_TOTALS + ("terms", "conditions_description"), _SELL_LINES),
+    _template_customs_proforma: (_HEAD + _PARTY + ("terms",), _SELL_LINES + (
+        "physical.hs_code", "physical.country_of_origin", "physical.weight")),
+    _template_generic: (_HEAD + ("status", "refs.links", "terms", "totals.total", "totals.balance"),
+                        ("line_number",) + _SELL_LINES),
+}
+#: A report with text of its own prints the record's number and date above it, and nothing else.
+_OWN_TEXT_PRINTS = (_HEAD, ())
+#: The Vendor Statement: the vendor, the bills we owe them and our last payments.
+_STATEMENT_PRINTS = {"vendor": ("ida", "company", "address_id"),
+                     "receipt": ("ida", "dt_created", "terms", "totals.total", "totals.balance"),
+                     "cash": ("ida", "dt_created", "amount")}
+
+
+def _printed_paths(model_name: str, record_paths, line_paths=()) -> List[str]:
+    """The declared paths as leaves (or branches) of this model: a line's path is the record's
+    lines.<path>, as a role's list on the document names it."""
+    from apps.core.services import access
+    from apps.core.services.field_leaves import model_leaves
+    from common.schemas.aspects import counterparty_role
+    key = access.model_key(model_name) or model_name
+    party = counterparty_role(key) or ""
+    leaves = model_leaves(key)["leaves"]
+    asked = [p.format(party=party) for p in record_paths] + [f"lines.{p}" for p in line_paths]
+    return [p for p in dict.fromkeys(asked) if p in leaves or any(leaf.startswith(f"{p}.") for leaf in leaves)]
+
+
+def _refuse_unviewed(model_name: str, actor, record_paths, line_paths=()) -> None:
+    """ReportRefused unless the caller's role views everything the layout prints of the record. The
+    check is the list read's (_may_choose_by), so a report and a list refuse the same fields."""
+    from apps.core.services.field_projection import criteria_paths
+    from apps.core.views.wcapi import WCAPIGetView
+    if actor is None:
+        raise ValueError("A report is run by someone: pass the actor")
+    model_cls = _get_model_class(model_name)
+    if not model_cls:
+        raise ValueError(f"Unknown model: {model_name}")
+    criteria = criteria_paths(actor, model_name)
+    hidden = [path for path in _printed_paths(model_name, record_paths, line_paths)
+              if not WCAPIGetView._may_choose_by(model_name, model_cls, path, criteria)]
+    if hidden:
+        raise ReportRefused(model_name, hidden, "print")
+
+
 def _resolve_template_key(report_name: str, report_data: Dict,
                           category: str) -> str:
     """Determine which built-in template to use."""
@@ -1425,8 +1482,9 @@ def render_report(
     """
     Render a report to PDF (or HTML).
 
-    ``actor`` is who runs it. A list run (no record) needs one: its rows and columns are the
-    actor's (ReportRefused when the report uses a field their role may not view).
+    ``actor`` is who runs it, and every run of stored records needs one: the rows are the
+    actor's, and a report that would choose rows by or print a field their role may not view is
+    refused (ReportRefused), for one record as for a list (Q626).
 
     Parameters
     ----------
@@ -1470,10 +1528,15 @@ def render_report(
     elif template_key == "statement" and record_id:
         if effective_model != "vendor":
             raise ValueError("A customer's statement prints in the browser: use the customer's Statement report")
-        data = _load_statement_data(record_id)
+        data = _load_statement_data(record_id, actor)
     elif template_key == "commission_report":
         data = _load_commission_data(effective_model, record_id, filters, actor)
     elif record_id:
+        if getattr(report_def, 'content', '') or '':
+            prints = _OWN_TEXT_PRINTS
+        else:
+            prints = _LAYOUT_PRINTS[_TEMPLATE_MAP.get(template_key, _template_generic)]
+        _refuse_unviewed(effective_model, actor, *prints)
         data = _load_single_record(effective_model, record_id)
     else:
         generic = not (getattr(report_def, 'content', '') or '') and template_key not in _TEMPLATE_MAP
@@ -1530,10 +1593,15 @@ def render_report(
     }
 
 
-def _load_statement_data(record_id: int) -> Dict[str, Any]:
-    """A vendor, the bills we owe them (receipts) and the last payments, for the Vendor Statement.
-    A customer's statement has one source, aged_receivables.customer_statement, and the browser draws it."""
+def _load_statement_data(record_id: int, actor) -> Dict[str, Any]:
+    """A vendor, the bills we owe them (receipts) and the last payments, for the Vendor Statement:
+    the rows the caller's role shows them, and only for a role that views what it prints of each
+    (Q626). A customer's statement has one source, aged_receivables.customer_statement, and the
+    browser draws it."""
+    from apps.core.services.record_serialize import visible_queryset
     from common.json_lookups import totals_balance
+    for model_name, paths in _STATEMENT_PRINTS.items():
+        _refuse_unviewed(model_name, actor, paths)
     vendor = _get_model_class("vendor").objects.filter(id=record_id).first()
     if not vendor:
         raise ValueError(f"vendor id={record_id} not found")
@@ -1544,11 +1612,11 @@ def _load_statement_data(record_id: int) -> Dict[str, Any]:
         "contact_name": getattr(vendor, "name", "") or vendor.ida or "",
         "address_full": vendor.address_full or "",
         "invoices": list(
-            _get_model_class("receipt").objects.filter(**owed)
+            visible_queryset("receipt", actor=actor)[1].filter(**owed)
             .annotate(_balance=totals_balance())
             .exclude(_balance=0).exclude(_balance=None)
             .order_by("dt_created")[:500]),
-        "cash_entries": list(_get_model_class("cash").objects.filter(**owed).order_by("-dt_created")[:20]),
+        "cash_entries": list(visible_queryset("cash", actor=actor)[1].filter(**owed).order_by("-dt_created")[:20]),
         "as_of_date": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d"),
     }
 

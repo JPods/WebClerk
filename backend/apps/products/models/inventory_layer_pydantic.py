@@ -9,6 +9,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
+from common.schemas.transaction_envelopes import cost_log_field
 
 
 # -- .config ----------------------------------------------------------------
@@ -82,6 +83,7 @@ class InventoryLayerCost(BaseModel):
     currency: str = Field("USD", title="Currency", json_schema_extra={'widget': 'text', 'readonly': True})
     exchange_rate: float = Field(1.0, title="Exchange Rate",
                                  json_schema_extra={'widget': 'number', 'precision': 6, 'readonly': True})
+    log: Optional[list] = cost_log_field()
 
     class Config:
         extra = "allow"

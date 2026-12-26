@@ -1,4 +1,4 @@
-"""Seed the "Questions for Bill" pipeline.
+"""Seed the "Questions for the owner" pipeline.
 
 Creates:
 1. A Setting record for the databrowser saved search (actions where
@@ -21,7 +21,7 @@ from apps.core.models import Setting
 
 
 class Command(BaseCommand):
-    help = 'Seed the Questions for Bill pipeline — saved search + observation category'
+    help = 'Seed the Questions for the owner pipeline — saved search + observation category'
 
     def handle(self, *args, **options):
         # 1. Saved search preset for actions that are questions for Bill
@@ -29,7 +29,7 @@ class Command(BaseCommand):
         _, created = Setting.authorized_update_or_create(
             ida=preset_ida,
             defaults={
-                'name': 'Questions for Bill',
+                'name': 'Questions for the owner',
                 'purpose': 'wc:search',
                 'parent_model': 'Action',
                 'is_active': True,
@@ -51,7 +51,7 @@ class Command(BaseCommand):
                     'description': (
                         'Questions that neither Alice nor Claude can answer. '
                         'Domain knowledge, business decisions, priorities — '
-                        'things only Bill knows.'
+                        'things only the owner knows.'
                     ),
                 },
             },
@@ -74,11 +74,11 @@ class Command(BaseCommand):
                     'extra_categories': [
                         {
                             'key': 'bill-question',
-                            'label': 'Question for Bill',
+                            'label': 'Question for the owner',
                             'description': (
                                 'A question that Alice and Claude both '
                                 'tried to answer but could not. Requires '
-                                'Bill\'s domain knowledge or decision.'
+                                'the owner\'s domain knowledge or decision.'
                             ),
                         },
                         {
@@ -99,10 +99,10 @@ class Command(BaseCommand):
         self.stdout.write(f'  {status}: extra categories "{cat_ida}"')
 
         self.stdout.write(self.style.SUCCESS(
-            '\nQuestions for Bill pipeline ready.\n'
+            '\nQuestions for the owner pipeline ready.\n'
             '\nHow to use:\n'
             '  Alice:  alice_observe(event="bill-question", model_name="action",\n'
             '            message="...", data={"tried": [...], "why_bill": "..."})\n'
             '  Claude: Create Action with metadata.source="question-for-bill"\n'
-            '  Bill:   /db/action → saved search "Questions for Bill"\n'
+            '  Owner:  /db/action → saved search "Questions for the owner"\n'
         ))
