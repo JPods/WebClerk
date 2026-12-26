@@ -81,8 +81,8 @@ def test_the_demo_list_is_the_default_and_packs_no_project(tmp_path):
     assert bundle['models'] == DEMO_BUNDLE_MODELS == list(bundle['data'])
 
 
-def test_the_operations_list_is_not_packed_by_tag(tmp_path):
-    with pytest.raises(CommandError, match='needs --all'):
+def test_packing_every_row_is_asked_for(tmp_path):
+    with pytest.raises(CommandError, match='say so with --all'):
         call_command('pack_demo_bundle', '--models', 'operations', '--output', str(tmp_path / 'x.json'))
 
 

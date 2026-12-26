@@ -16,7 +16,8 @@ pytestmark = pytest.mark.django_db
 
 def _load(tmp_path, data, models=None, **more):
     path = tmp_path / 'bundle.json'
-    path.write_text(json.dumps({'mode': 'preserve_ids', 'models': models or list(data), 'data': data, **more}))
+    path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'loader-test', 'models': models or list(data),
+                                'data': data, **more}))
     call_command('load_demo_data', input=str(path), data_only=not more.get('settings'))
 
 
@@ -36,7 +37,7 @@ def _contact(**more):
     ({'core.Contact': [_contact(is_superuser=True)]}, None, 'is_superuser is given on this installation'),
     ({'core.Contact': [_contact(is_staff=True)]}, None, 'is_staff is given on this installation'),
     ({'core.Contact': [_contact(password=make_password(uuid.uuid4().hex))]}, None, 'password is a secret'),
-    ({'sync.Connection': [{'id': 990004, 'uuid': str(uuid.uuid4()), 'encryption': {'key': 'x'}}]}, None,
+    ({'sync.Connection': [{'id': 990004, 'uuid': str(uuid.uuid4()), 'ida': 'conn-carrier-x', 'status': 'draft', 'encryption': {'key': 'x'}}]}, None,
      'encryption is a secret'),
 ], ids=['session', 'setting', 'unlisted', 'column', 'superuser', 'staff', 'password', 'secret'])
 def test_the_whole_load_is_refused_and_nothing_is_written(tmp_path, data, models, says):
@@ -53,13 +54,14 @@ def test_a_plain_bundle_loads(tmp_path):
     assert not Contact.objects.get(pk=990002).has_usable_password()
 
 
-@pytest.mark.parametrize('row, says', [({'is_superuser': True}, 'is_superuser is given on this installation'),
-                                       ({'nickname': 'P'}, 'not a column: nickname')])
-def test_the_by_uuid_route_is_held_to_the_same(tmp_path, row, says):
-    """The file chooses its route, so the older one is no way round."""
+@pytest.mark.parametrize('more, says', [({'mode': 'by_uuid'}, "its mode is 'by_uuid'"), ({'mode': None}, 'its mode is None'),
+                                        ({'demo_source_tag': ' '}, 'no demo_source_tag'),
+                                        ({'demo_source_tag': 'demo-baseline'}, "sample company's tag.*transactions.Project")])
+def test_one_route_and_every_dataset_goes_by_a_tag_of_its_own(tmp_path, more, says):
+    """The file chose the older route, which kept half of a refused dataset and made no ledger."""
     with pytest.raises(CommandError, match=says):
-        _load(tmp_path, {'contact': [_contact(**row)]}, mode='by_uuid')
-    assert not Contact.objects.filter(email='pat@example.fake').exists()
+        _load(tmp_path, {'transactions.Project': [_project()]}, **more)
+    assert not Project.objects.filter(pk=990001).exists()
 
 
 def test_a_refused_bundle_writes_no_setting_either(tmp_path):
@@ -71,12 +73,184 @@ def test_a_refused_bundle_writes_no_setting_either(tmp_path):
     assert not Setting.objects.filter(purpose='wc:refused').exists()
 
 
-def test_what_the_packer_writes_by_tag_loads_again(tmp_path):
-    person = Contact.objects.create(email='tagged@example.fake', role='customer')
-    Contact.objects.filter(pk=person.pk).update(refs={**(person.refs or {}), 'source': 'demo-baseline'})
-    out = tmp_path / 'by_tag.json'
-    call_command('pack_demo_bundle', output=str(out))
-    assert [row['email'] for row in json.loads(out.read_text())['data']['contact']] == ['tagged@example.fake']
-    Contact.objects.filter(pk=person.pk).delete()
-    call_command('load_demo_data', input=str(out), data_only=True)
-    assert Contact.objects.filter(email='tagged@example.fake').exists()
+# ── what a file may not give: a role, a connection, somebody else's record, a posting ─────────
+
+@pytest.mark.parametrize('role', ['superuser', 'admin', 'accounting', 'support', 'agent', 'rep', ' Superuser', 'boss'])
+def test_no_contact_comes_with_a_staff_role(tmp_path, role):
+    with pytest.raises(CommandError, match='role .* is given on this installation'):
+        _load(tmp_path, {'core.Contact': [_contact(role=role)]})
+    assert not Contact.objects.filter(pk=990002).exists()
+
+
+@pytest.mark.parametrize('role', ['customer', 'vendor', 'user', '', None])
+def test_the_portal_roles_do(tmp_path, role):
+    _load(tmp_path, {'core.Contact': [_contact(**({} if role is None else {'role': role}))]})
+    assert Contact.objects.filter(pk=990002).exists()
+
+
+def _connection(**more):
+    return {'id': 990004, 'uuid': str(uuid.uuid4()), 'ida': 'conn-carrier-x', 'name': 'X', 'type': 'api', 'status': 'draft', **more}
+
+
+@pytest.mark.parametrize('more', [{'ida': 'conn-mail'}, {'status': 'active'}, {'status': None}, {'role': 'accounting'},
+                                  {'scope': {'vendor': [1]}}, {'owned_by': 'another database'}])
+def test_only_a_draft_carrier_template_comes_as_a_connection(tmp_path, more):
+    from apps.sync.models import Connection
+    with pytest.raises(CommandError, match='only a draft carrier template'):
+        _load(tmp_path, {'sync.Connection': [_connection(**more)]})
+    _load(tmp_path, {'sync.Connection': [_connection()]})
+    assert Connection.objects.get(pk=990004).status == 'draft'
+
+
+@pytest.fixture
+def real():
+    """A customer of this installation, their contact and an open invoice."""
+    from apps.orgs.models import Customer
+    from apps.transactions.models import Invoice
+    customer = Customer.objects.create(company='Real')
+    return {'customer': customer.pk, 'contact': Contact.objects.create(email='real@example.fake').pk,
+            'invoice': Invoice.objects.create(customer_id=customer.pk).pk}
+
+
+def _row(pk=990010, **more):
+    return {'id': pk, 'uuid': str(uuid.uuid4()), **more}
+
+
+@pytest.mark.parametrize('label, row, says', [
+    ('core.Contact', lambda r: _contact(role='customer', customer_id=r['customer']), 'customer_id {customer} names a orgs.OrgBase'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'id': r['customer']}]}}), 'refs.links.customer.id'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'id': str(r['customer'])}]}}), 'refs.links.customer.id'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [r['customer']]}}), 'refs.links.customer {customer}'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'friend': [{'id': 5}]}}), 'a record of no kind bundle_references knows'),
+    ('communications.Email', lambda r: _row(email='x@example.fake', contact_id=r['contact']), 'contact_id {contact} names a core.Contact'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=r['customer']), 'customer_id {customer}'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', parent_id=r['invoice']), 'a record of no kind bundle_references knows'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', parent_model='invoice', parent_id=r['invoice']), 'parent_id {invoice} names a transactions.Invoice'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', refs={'invoice_ids': [r['invoice']]}), 'refs.invoice_ids {invoice}'),
+    ('transactions.Invoice', lambda r: _row(company={'id': r['customer']}), 'company.id {customer}'),
+    ('accounts.GlJournal', lambda r: _row(source_model='invoice', source_id=r['invoice']), 'source_id {invoice}'),
+    ('core.Pending', lambda r: _row(purpose='cash-application', dt_processed=1, model_name='invoice', record_id=str(r['invoice']),
+                                    changes={'state': 'applied', 'amount': 100}), 'record_id {invoice}'),
+    ('core.Pending', lambda r: _row(purpose='cash-application', dt_processed=1,
+                                    changes={'state': 'applied', 'amount': 100, 'invoice_id': r['invoice']}), 'changes.invoice_id {invoice}'),
+    ('core.Action', lambda r: _row(assigned_to=[{'id': r['contact']}]), 'assigned_to.id {contact}'),
+    ('core.Action', lambda r: _row(parent_action_id=str(uuid.uuid4())), 'parent_action_id'),
+], ids=lambda v: v if isinstance(v, str) else '')
+def test_a_row_names_no_record_outside_its_file(tmp_path, real, label, row, says):
+    """Loaded, each took hold of a record of this installation: its balance, its portal, its mail."""
+    from apps.core.models.pending import Pending
+    from apps.orgs.models import OrgBase
+    owed = OrgBase.objects.get(pk=real['customer']).financial
+    waiting = Pending.objects.count()
+    with pytest.raises(CommandError) as refused:
+        _load(tmp_path, {label: [row(real)]})
+    assert says.format(**real) in str(refused.value)
+    assert OrgBase.objects.get(pk=real['customer']).financial == owed and Pending.objects.count() == waiting
+
+
+def test_the_loader_knows_what_every_id_column_of_a_bundle_names():
+    """A column it does not know is refused with any number in it: a new one is added to bundle_references."""
+    from django.apps import apps
+    from django.db import models
+    from apps.core.services.bundle_references import _SAID_BY, references
+    from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
+    unknown = [(label, f.attname) for label in OPERATIONS_BUNDLE_MODELS
+               for f in apps.get_model(label)._meta.concrete_fields
+               if f.attname.endswith('_id') and not f.is_relation and isinstance(f, models.IntegerField)
+               and f.attname[:-3] not in _SAID_BY
+               and any(ref.label is None for ref in references(label, {f.attname: 7}))]
+    assert not unknown
+
+
+def _entry(pk, debit=0, credit=0, **more):
+    return _row(pk, account='1000-cash', debit=debit, credit=credit, batch_id='b1', ida='J', dt_document=1_700_000_000_000, **more)
+
+
+@pytest.fixture
+def cash_account():
+    from apps.accounts.models import GlAccount
+    return GlAccount.objects.get_or_create(ida='1000-cash', defaults={'name': 'Cash', 'type': 'asset'})[0]
+
+
+def test_a_journal_that_would_not_post_does_not_load(tmp_path, cash_account, monkeypatch):
+    from apps.accounts.models import GlJournal
+    from apps.accounts.services import period_close
+
+    def refused(rows, says):
+        with pytest.raises(CommandError, match=says):
+            _load(tmp_path, {'accounts.GlJournal': rows})
+        assert not GlJournal.objects.filter(pk__in=(990020, 990021)).exists()
+
+    refused([_entry(990020, debit=5)], 'debits and credits differ by 5.00')
+    refused([_entry(990020, debit=float('nan'))], 'debits and credits differ')
+    refused([_entry(990020, debit=5), {**_entry(990021, credit=5), 'account': '9999-none'}], '9999-none is not an active account')
+    with monkeypatch.context() as closed:
+        closed.setattr(period_close, 'closed_through', lambda: 1_700_000_000_000)
+        refused([_entry(990020, debit=5), _entry(990021, credit=5)], 'dated in a closed period')
+    _load(tmp_path, {'accounts.GlJournal': [_entry(990020, debit=5), _entry(990021, credit=5)]})
+    assert GlJournal.objects.filter(pk__in=(990020, 990021)).count() == 2
+
+
+def test_money_marked_processed_and_never_applied_does_not_load(tmp_path):
+    with pytest.raises(CommandError, match='cash-application is work to do, not history'):
+        _load(tmp_path, {'core.Pending': [_row(purpose='cash-application', dt_processed=1, changes={'state': 'pending'})]})
+
+
+def test_a_dataset_that_puts_the_books_out_does_not_load(tmp_path):
+    """A cash that says nothing of it is left, with no application to show for it."""
+    from apps.transactions.models import Cash
+    org = _row(990030, org_type='customer', company='Theirs')
+    with pytest.raises(CommandError, match='The books do not balance with it'):
+        _load(tmp_path, {'orgs.OrgBase': [org], 'transactions.Cash': [
+            _row(990031, amount='70.00', available='0.00', type='cash-in', customer_id=990030)]})
+    assert not Cash.objects.filter(pk=990031).exists()
+
+
+def test_a_load_refused_at_its_end_leaves_no_setting_behind(tmp_path):
+    """The settings were merged into the company's before the data could still be refused."""
+    from apps.core.models import Setting
+    setting = {'uuid': str(uuid.uuid4()), 'ida': 'refused-2', 'name': 'Refused', 'scope': 'system',
+               'purpose': 'wc:refused', 'parent_model': '', 'config': {}}
+    Project.objects.create(pk=990001, name='Mine')
+    with pytest.raises(CommandError, match='ids .990001. are used by other records'):
+        _load(tmp_path, {'transactions.Project': [_project()]}, settings=[setting])
+    assert not Setting.objects.filter(purpose='wc:refused').exists()
+    assert Project.objects.get(pk=990001).name == 'Mine'
+
+
+def test_a_dry_run_writes_nothing(tmp_path):
+    path = tmp_path / 'bundle.json'
+    path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'loader-test',
+                                'data': {'transactions.Project': [_project()]}}))
+    call_command('load_demo_data', input=str(path), dry_run=True)
+    assert not Project.objects.filter(pk=990001).exists()
+
+
+def test_one_refusal_names_every_row_that_is_wrong():
+    """Every importer asks refuse_rows, each with the models it takes (the received-bundle review)."""
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+    refuse_rows({'core.Contact': [_contact()]}, ['core.Contact'])
+    with pytest.raises(RowsRefused) as refused:
+        refuse_rows({'core.Contact': [{'uuid': f'u{n}', 'email': 'a@example.fake', 'is_staff': True} for n in range(25)],
+                     'core.Setting': [{}]}, ['core.Contact'])
+    assert len(refused.value.wrong) == 26 and 'core.Contact u24' in refused.value.wrong[-1]
+    assert str(refused.value).endswith('(and 6 more)')
+
+
+@pytest.mark.parametrize('password', [make_password('x'), {'mode': 'update', 'value': 'x'}, ['x'], 'plain'])
+def test_a_password_in_any_form_is_refused(password):
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+    with pytest.raises(RowsRefused, match='password is a secret'):
+        refuse_rows({'core.Contact': [_contact(password=password)]}, ['core.Contact'])
+
+
+def test_packing_leaves_out_what_the_bundle_does_not_hold(tmp_path):
+    """A pointer at a deleted record would name whoever has that number where it is loaded."""
+    kept = Contact.objects.create(email='kept@example.fake', role='support')
+    Contact.objects.filter(pk=kept.pk).update(refs={'links': {'invoice': [{'id': 987654321}],
+                                                                                     'contact': [{'id': kept.pk}]}})
+    out = tmp_path / 'packed.json'
+    call_command('pack_demo_bundle', '--all', '--output', str(out))
+    [row] = [r for r in json.loads(out.read_text())['data']['core.Contact'] if r['id'] == kept.pk]
+    assert row['refs']['links'] == {'invoice': [], 'contact': [{'id': kept.pk}]}
+    assert row['role'] == 'user'

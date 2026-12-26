@@ -138,7 +138,7 @@ def test_other_kinds_of_work_are_left_behind_and_a_shortage_is_kept(tmp_path):
                                  {'purpose': 'cash-application', 'dt_processed': 0, 'changes': {'state': 'pending'}}])
 def test_a_file_cannot_plant_work_to_be_done(tmp_path, row):
     path = tmp_path / 'planted.json'
-    path.write_text(json.dumps({'mode': 'preserve_ids', 'models': ['core.Pending'], 'data': {
+    path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'planted', 'models': ['core.Pending'], 'data': {
         'core.Pending': [{'id': 990001, 'uuid': str(uuid.uuid4()), **row}]}}))
     with pytest.raises(CommandError, match='is work to do, not history'):
         call_command('load_demo_data', input=str(path), data_only=True)

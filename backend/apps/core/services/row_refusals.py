@@ -1,0 +1,144 @@
+"""What no file may bring into this installation, whoever sent it: one check for every importer.
+
+    refuse_rows({'core.Contact': [row, …], …}, allowed)
+
+A row is {column: the value to be stored}: plain values, as the record will hold them. An importer that
+takes the door's forms or pointers (``{"mode": …}``, ``_points_to``) settles them first. It writes
+nothing, and raises one RowsRefused that names every row that is wrong and why (``wrong`` is the whole
+list; the message shows the first twenty).
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Collection
+
+from apps.core.services.access import PORTAL_ROLES
+
+#: The roles a contact in a file may have: the portal's, and none. A staff role is authority over the
+#: installation, which is given there (add_owner, an invitation).
+FILE_ROLES = (*PORTAL_ROLES, 'user', '')
+SHOWN = 20
+
+
+class RowsRefused(ValueError):
+    def __init__(self, wrong: list[str]):
+        self.wrong = list(wrong)
+        more = f' (and {len(self.wrong) - SHOWN} more)' if len(self.wrong) > SHOWN else ''
+        super().__init__('; '.join(self.wrong[:SHOWN]) + more)
+
+
+def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
+    """Raise RowsRefused unless every row may come from a file.
+
+    ``data``     the file's rows by model label ('core.Contact'), all of them: a row may name another
+                 only when it is here too, by the id it has here.
+    ``allowed``  the labels this importer takes.
+
+    Refused: a model not allowed; a key that is no column; is_superuser, is_staff, a staff role, a usable
+    password or another secret column; a Connection but a draft carrier template; a Pending that is work
+    to do; an id, wherever in the row it stands, of a record the file does not hold (bundle_references);
+    a journal that would not post: one-sided, in a closed period, or on no active account.
+
+    Call it in the transaction that writes: with journal rows it holds the periods open until that ends.
+    """
+    from django.apps import apps
+    from apps.core.services import bundle_references
+    wrong = [f'{label}: this file may not carry this model' for label in data if label not in allowed]
+    known = {label: rows for label, rows in data.items() if label in allowed}
+    for label, rows in known.items():
+        Model = apps.get_model(label)
+        columns = {f.attname for f in Model._meta.concrete_fields}
+        for row in rows:
+            unknown = sorted(set(row) - columns)
+            if unknown:
+                wrong.append(f"{_name(label, row)}: not a column: {', '.join(unknown)}")
+            wrong += [f'{_name(label, row)}: {why}' for why in (*_ways_in(Model, row), *_not_history(label, row))]
+    wrong += [f'{_name(label, row)}: {ref.path} {ref.value} names '
+              + (f'a {ref.label} that is not in the file' if ref.label else 'a record of no kind bundle_references knows')
+              for label, row, ref in bundle_references.outside(known)]
+    wrong += _would_not_post(known.get('accounts.GlJournal') or [], known.get('accounts.GlAccount') or [])
+    if wrong:
+        raise RowsRefused(wrong)
+
+
+def _name(label: str, row: dict) -> str:
+    return f"{label} {row.get('id') or row.get('uuid') or row.get('ida') or '(unnamed)'}"
+
+
+def _ways_in(Model, row: dict):
+    from django.contrib.auth.hashers import is_password_usable
+    from apps.core.services.secret_columns import withheld_columns
+    label = Model._meta.label
+    if label == 'core.Contact':
+        for box in ('is_superuser', 'is_staff'):
+            if row.get(box):
+                yield f'{box} is given on this installation, never by a file'
+        if (row.get('role') or '') not in FILE_ROLES:
+            yield f"role {row['role']} is given on this installation, never by a file"
+    for column in sorted(withheld_columns(Model) & set(row)):
+        value = row[column]
+        if value and not (column == 'password' and isinstance(value, str) and not is_password_usable(value)):
+            yield f'{column} is a secret, which no file carries'
+    if label == 'sync.Connection' and not is_carrier_template(row):
+        yield 'only a draft carrier template with no role comes from a file'
+
+
+def _not_history(label: str, row: dict):
+    if label != 'core.Pending':
+        return
+    try:
+        kept = is_history(row.get('purpose'), row.get('dt_processed'), row.get('changes'))
+    except ValueError:
+        kept = False
+    if not kept:
+        yield f"{row.get('purpose') or 'no purpose'} is work to do, not history"
+
+
+def is_history(purpose, dt_processed, changes) -> bool:
+    """Whether a Pending is history a file may carry. False: another kind of work, none of a
+    file's. ValueError: stock or cash still waiting to be applied, which would be applied again,
+    or never, where it is loaded."""
+    from apps.core.models.pending import CASH_PURPOSES, DEFICIT_PURPOSE, INVENTORY_PURPOSES
+    if purpose == DEFICIT_PURPOSE:
+        return True             # open: the shelf is short by it. Filled: its receipt's journal reads it
+    if purpose not in (*INVENTORY_PURPOSES, *CASH_PURPOSES):
+        return False
+    if dt_processed:
+        if purpose in CASH_PURPOSES and (changes or {}).get('state') not in ('applied', 'void', 'canceled'):
+            raise ValueError(f'{purpose} is marked processed and was never applied')
+        return True
+    if isinstance(changes, dict) and changes.get('state') in ('void', 'canceled'):
+        return False
+    raise ValueError(f'{purpose} is not applied yet')
+
+
+def is_carrier_template(row: dict) -> bool:
+    """The one kind of Connection a file may carry: a carrier's, still a draft, with no role, no scope
+    and no owner. Anything more is a way in, or stops the installation's own connection."""
+    return bool(str(row.get('ida') or '').startswith('conn-carrier-') and row.get('status') == 'draft'
+                and not (row.get('role') or row.get('scope') or row.get('owned_by')))
+
+
+def _would_not_post(rows: list[dict], their_accounts: list[dict]) -> list[str]:
+    """What GlJournal.save and the posting services hold an entry to: an active account (here, or in the
+    file and not here), an open period, and debits equal to credits for each document (or, where a row
+    names none, each batch)."""
+    if not rows:
+        return []
+    from apps.accounts.models import GlAccount
+    from apps.accounts.services.period_close import closed_through, hold_periods
+    hold_periods()
+    closed, here = closed_through(), dict(GlAccount.objects.values_list('ida', 'is_active'))
+    active = {**{a.get('ida'): a.get('is_active', True) for a in their_accounts}, **here}
+    wrong, net = [], defaultdict(float)
+    for row in rows:
+        name = _name('accounts.GlJournal', row)
+        if not active.get(row.get('account')):
+            wrong.append(f"{name}: {row.get('account') or 'no account'} is not an active account here")
+        if not (row.get('dt_document') or 0) > closed:
+            wrong.append(f'{name}: it is dated in a closed period' if closed else f'{name}: it has no document date')
+        source = (row.get('source_model'), row['source_id']) if row.get('source_id') else \
+            ('batch', row.get('batch_id') or row.get('ida'))
+        net[source] += float(row.get('debit') or 0) - float(row.get('credit') or 0)
+    return wrong + [f'the journal of {model} {pk}: debits and credits differ by {out:.2f}'
+                    for (model, pk), out in net.items() if not abs(out) < 0.005]

@@ -157,6 +157,16 @@ def test_a_database_with_no_posting_roles_is_told_to_be_filled_first():
     assert not Invoice.objects.exists()
 
 
+@pytest.mark.django_db
+def test_the_next_document_of_each_kind_has_a_number_of_its_own():
+    """The demo holds payments to 1035-c and work order 1001-wo; its settings said 1029 and 1001 were next."""
+    from common.ida import DOCUMENT_SEQUENCES, next_document_ida
+    _installed()
+    call_command('load_demo_data', input=str(BUNDLE))
+    for name in DOCUMENT_SEQUENCES:
+        assert not apps.get_model('transactions', name).objects.filter(ida=next_document_ida(name)).exists(), name
+
+
 def test_the_demos_stock_is_there_before_it_is_sold():
     """The opening count was dated after the sales: a September balance sheet had -4,468.83 of inventory."""
     data = json.loads(BUNDLE.read_text())['data']

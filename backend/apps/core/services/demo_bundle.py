@@ -2,10 +2,11 @@
 
 Used by:
   pack_demo_bundle --all          export every row of these models from the current DB
-  load_demo_data --preserve-ids   load into an EMPTY database keeping original primary keys
+  load_demo_data                  load it, with its original primary keys, where those are free
 
-Keeping original PKs means every FK column, refs.links id, and line `item.item_id`
-stays valid without remapping. Use the uuid-remap loader path for non-empty databases.
+Keeping original PKs means every FK column, refs.links id, and line `item.item_id` stays valid without
+remapping. A pointer at a record the bundle does not hold is left out when it is packed, and refused
+when it is loaded (bundle_references).
 
 Two lists (BUNDLE_MODEL_LISTS, `pack_demo_bundle --all --models <name>`):
   demo         the sample company WebClerk ships, with its stock layers and their movements, the count
@@ -20,7 +21,7 @@ Balances are recomputed from what was applied: a paid invoice loaded without its
 reads open at its first recalculation, and a shipped one without its movements posts no cost of
 goods. So both lists carry the settled Pendings of stock and cash, and the shortages.
 A Pending still waiting to be applied is work, not history: packing stops, and a file that holds
-one is refused (belongs_in_a_bundle).
+one is refused (is_history).
 
 Never exported: superusers/staff, credentials, runtime logs, bank statements, connections, bundles,
 and every other Pending. Projects and actions are left out of the demo list because a working
@@ -32,6 +33,8 @@ import hashlib
 import re
 from decimal import Decimal
 from datetime import datetime, date
+
+from apps.core.services.row_refusals import FILE_ROLES, is_carrier_template, is_history
 
 # Dependency order: parents before children.
 DEMO_BUNDLE_MODELS = [
@@ -100,9 +103,6 @@ def demo_tables_children_first() -> list[tuple[str, str]]:
     return [(apps.get_model(label)._meta.db_table, tag_column(apps.get_model(label)))
             for label in reversed(OPERATIONS_BUNDLE_MODELS) if label not in INFRASTRUCTURE_MODELS]
 
-
-# Columns that point at a contact; references to excluded (privileged) contacts become 0/None.
-CONTACT_REF_COLUMNS = {"contact_id", "user_id", "created_by_id", "owner_id"}
 
 # What a bundle carries where a contact's password was: Django reads it as "no password".
 NO_PASSWORD = "!"
@@ -212,6 +212,8 @@ def sanitize_contact(row: dict) -> dict:
     row["password"] = NO_PASSWORD
     row["is_superuser"] = False
     row["is_staff"] = False
+    if (row.get("role") or "") not in FILE_ROLES:
+        row["role"] = "user"
     row["last_login"] = None
     row["config"], row["metadata"], row["prefs"] = strip_contact_history(
         row.get("config"), row.get("metadata"), row.get("prefs"))
@@ -280,28 +282,12 @@ class _LeftOut:
                 if isinstance(entries, list) else entries for channel, entries in comments.items()}
 
 
-def belongs_in_a_bundle(purpose, dt_processed, changes) -> bool:
-    """Whether a Pending is history a bundle carries. False: another kind of work, none of the
-    bundle's. ValueError: stock or cash still waiting to be applied, which would be applied again,
-    or never, where it is loaded."""
-    from apps.core.models.pending import CASH_PURPOSES, DEFICIT_PURPOSE, INVENTORY_PURPOSES
-    if purpose == DEFICIT_PURPOSE:
-        return True             # open: the shelf is short by it. Filled: its receipt's journal reads it
-    if purpose not in (*INVENTORY_PURPOSES, *CASH_PURPOSES):
-        return False
-    if dt_processed:
-        return True
-    if isinstance(changes, dict) and changes.get('state') in ('void', 'canceled'):
-        return False
-    raise ValueError(f'{purpose} is not applied yet')
-
-
 def _export_pendings(left_out: _LeftOut) -> list[dict]:
     from apps.core.models import Pending
     rows, waiting = [], []
     for obj in Pending.objects.order_by('pk'):
         try:
-            if not belongs_in_a_bundle(obj.purpose, obj.dt_processed, obj.changes):
+            if not is_history(obj.purpose, obj.dt_processed, obj.changes):
                 continue
         except ValueError as e:
             waiting.append(f'{obj.pk} ({e})')
@@ -320,7 +306,6 @@ def _export_pendings(left_out: _LeftOut) -> list[dict]:
 def export_rows(label: str, excluded_contacts: set) -> list[dict]:
     from django.apps import apps
     Model = apps.get_model(label)
-    nullable = {f.attname: f.null for f in Model._meta.concrete_fields}
     rows = []
     missing = Model.objects.filter(uuid__isnull=True).count()
     if missing:
@@ -336,11 +321,10 @@ def export_rows(label: str, excluded_contacts: set) -> list[dict]:
             row["assigned_to"] = [p for p in row["assigned_to"] or [] if not left_out.is_one(p)]
             row["created_by"] = row["updated_by"] = None
         if label == "sync.Connection":
-            # Only carrier templates ship in the demo, and never with credentials.
-            if not (row.get("ida") or "").startswith("conn-carrier-"):
+            row.pop("encryption", None)     # keys live there, and never leave a server
+            row["owned_by"] = ""            # which database uses it: not the one it is packed for
+            if not is_carrier_template(row):
                 continue
-            # Keys live in encryption, which never leaves a server.
-            row.pop("encryption", None)
         if label == "core.Contact":
             if obj.pk in excluded_contacts:
                 continue
@@ -350,8 +334,5 @@ def export_rows(label: str, excluded_contacts: set) -> list[dict]:
         if label.startswith("communications.") and label != "communications.Touch":
             if row.get("contact_id") in excluded_contacts:
                 continue
-        for col in CONTACT_REF_COLUMNS & row.keys():
-            if row[col] in excluded_contacts:
-                row[col] = None if nullable.get(col) else 0
         rows.append(row)
     return [scrub_emails(r) for r in rows]
