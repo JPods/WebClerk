@@ -167,6 +167,15 @@ _CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
 _CONTACT_LOGIN_FIELDS = ('password', 'role')
 
 
+def login_authority(contact) -> str:
+    """'superuser', 'admin' or '': the authority this contact's login carries, as the door reads
+    it (the tick-box, or the role trimmed and in lower case). The one reader for the login rule."""
+    role = (getattr(contact, 'role', '') or '').strip().lower()
+    if getattr(contact, 'is_superuser', False) or role == 'superuser':
+        return 'superuser'
+    return 'admin' if role == 'admin' else ''
+
+
 def login_address_denial(user, contact) -> str:
     """Why this user may not move this contact's login address; '' when this rule lets them.
 
@@ -178,20 +187,28 @@ def login_address_denial(user, contact) -> str:
     Every other contact (a customer's or vendor's person, an ordinary employee): the company's own
     staff, any employee role that may edit the record (Bill, 2026-12-25, Q659: "staff. If we make
     it admin, users will assign everyone admin"). A signed-in login from outside the company
-    (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own.
+    (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own;
+    it may give a first address to a contact that is nobody's login yet (no address, no
+    password, a portal role or none), as an agent does for a contact it has just made.
     A Connection is judged by its own role's access, as before."""
-    from apps.core.services.access import EMPLOYEE_ROLES, own_role
+    from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
-    if getattr(contact, 'is_superuser', False) or (getattr(contact, 'role', '') or '') == 'superuser':
+    held = login_authority(contact)
+    if held == 'superuser':
         if role != 'superuser':
             return ("This address is a superuser's login. Only a superuser changes, replaces or "
                     "deletes it; ask one.")
-    elif (getattr(contact, 'role', '') or '').strip().lower() == 'admin':
+    elif held == 'admin':
         if role not in ('superuser', 'admin'):
             return ("This address is an admin's login. Only an admin or a superuser changes, "
                     "replaces or deletes it; ask one.")
     elif (user is not None and getattr(user, 'is_authenticated', False)
           and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
+        no_login_yet = (not (getattr(contact, 'email', '') or '').strip()
+                        and not (contact.password and contact.has_usable_password())
+                        and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', ''))
+        if no_login_yet:
+            return ''
         return ("This address is another person's login. The company's own staff change, replace "
                 "or delete it; ask them.")
     return ''
@@ -288,7 +305,7 @@ def _contact_account_denial(user, obj, data, is_update):
     a superuser's contact).
     Admins (superuser, or own role admin — not is_staff) are otherwise unrestricted. Everyone else:
       - password: own contact only (never set on create — accounts come from an invitation)
-      - email: may be set on a new contact; changed only on their own contact
+      - email: may be set on a new contact; changed as login_address_denial allows (staff, Q659)
       - privilege fields: never
       - org scope fields: never on their own contact (prevents self re-homing into another org)
     """
@@ -327,11 +344,10 @@ def _contact_account_denial(user, obj, data, is_update):
     for field in _CONTACT_AUTHORITY_FIELDS:
         if field in roots:
             return roots[field], ''
-    if not is_self:
-        if 'password' in roots:
-            return roots['password'], ''
-        if is_update and 'email' in roots and (data.get('email') or '') != (getattr(obj, 'email', '') or ''):
-            return roots['email'], ''
+    # Another person's email is judged above by login_address_denial, the same rule the email
+    # card asks: any employee role for a customer, vendor or ordinary employee (Q659).
+    if not is_self and 'password' in roots:
+        return roots['password'], ''
     # Org scope is authority, not a preference: it decides what the account can see.
     # Checked on every path — own record, someone else's, and on create — because
     # re-homing another contact or pre-provisioning one inside an org is the same
