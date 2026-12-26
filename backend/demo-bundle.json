@@ -432548,7 +432548,9 @@
         "sort_order": 91,
         "explanation": "Standalone HTML+JS tool. Drop bundle.json from GL Journal Export, pick your accounting program, download the formatted file. Remembers your choice. No server needed. Like Statement Sorter but outbound.",
         "paths": {},
-        "config": {},
+        "config": {
+          "screen_url": "/tools/journal_formatter.html"
+        },
         "editor_type": "plain",
         "content": ""
       },

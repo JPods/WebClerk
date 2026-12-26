@@ -115157,16 +115157,7 @@
       "explanation": "Standalone HTML+JS tool. Drop bundle.json from GL Journal Export, pick your accounting program, download the formatted file. Remembers your choice. No server needed. Like Statement Sorter but outbound.",
       "paths": {},
       "config": {
-        "route": "/tools/journal_formatter.html",
-        "formats": [
-          "QuickBooks Desktop (IIF)",
-          "QuickBooks Online (CSV)",
-          "Xero (CSV)",
-          "Sage 50/100 (CSV)",
-          "FreshBooks (CSV)",
-          "Generic CSV"
-        ],
-        "external_tool": true
+        "screen_url": "/tools/journal_formatter.html"
       },
       "metadata": {
         "flow": {},

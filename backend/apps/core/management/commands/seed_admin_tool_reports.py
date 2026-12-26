@@ -209,20 +209,12 @@ ADMIN_TOOLS = [
         'role_required': '',
         'sort_order': 91,
         'config': {
-            'route': '/tools/journal_formatter.html',
-            'external_tool': True,
-            'formats': [
-                'QuickBooks Desktop (IIF)',
-                'QuickBooks Online (CSV)',
-                'Xero (CSV)',
-                'Sage 50/100 (CSV)',
-                'FreshBooks (CSV)',
-                'Generic CSV',
-            ],
+            'screen_url': '/tools/journal_formatter.html',
         },
         'explanation': (
             'Standalone HTML+JS tool. Drop bundle.json from GL Journal Export, '
-            'pick your accounting program, download the formatted file. '
+            'pick your accounting program (QuickBooks Desktop or Online, Xero, Sage 50/100, FreshBooks, or a plain CSV), '
+            'download the formatted file. '
             'Remembers your choice. No server needed. Like Statement Sorter but outbound.'
         ),
     },

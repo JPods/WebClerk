@@ -7,7 +7,6 @@ These appear in the Reports dialog (Cmd+P) when viewing a contact record.
 Usage:
     python manage.py seed_contact_templates
 """
-import re
 from django.core.management.base import BaseCommand
 from apps.core.models.report import Report
 
@@ -201,10 +200,6 @@ class Command(BaseCommand):
         existing = 0
 
         for tpl in TEMPLATES:
-            # Extract tokens from body for discoverability
-            tokens = sorted(set(re.findall(r'\{\{(\w+(?:\.\w+)*)\}\}', tpl["config"]["body"])))
-            config = {**tpl["config"], "tokens_used": tokens}
-
             obj, was_created = Report.objects.get_or_create(
                 ida=tpl["ida"],
                 defaults={
@@ -214,7 +209,7 @@ class Command(BaseCommand):
                     "output_type": tpl["output_type"],
                     "category": tpl["category"],
                     "sort_order": tpl["sort_order"],
-                    "config": config,
+                    "config": tpl["config"],
                 },
             )
             if was_created:
