@@ -430,3 +430,16 @@ def test_a_purchase_line_sent_without_a_cost_is_received_at_the_items_cost(role,
     convert_record(Actor(user=people[role], kind='user', source='wcapi'), 'purchase', doc.pk, 'receipt')
     layers, avg = _stock_after(item)
     assert layers == [45.0] and avg == 45.0
+
+
+@pytest.mark.parametrize('sent', [{}, {'cost': {'unit': 12}}], ids=['no cost', 'typed 12'])
+def test_a_rep_whose_item_list_names_every_leaf_is_still_held_by_the_rule_at_the_save_door(sent, people, item, model_defaults):
+    """The save-door tests above narrow the rep's item list first, so they would pass if the rule
+    itself stopped holding a rep (re-review, question 6). Here the list is '@all': only
+    access.figures_held_from keeps the rep's typed cost off the line."""
+    _grant('item', 'rep', {'view': ['@all']})
+    _as_the_rule_leaves('quote', 'rep')
+    assert pr.sees_cost_and_margin(Actor(user=people['rep'], kind='user', source='wcapi')) == (False, False)
+    _, line, result = _saved_line(people['rep'], 'quote', {'price': {'unit': 100}, **sent}, item)
+    assert line.cost['unit'] == 45.0 and float(line.totals['margin']) == 110.0
+    assert any('Not saved: the cost' in str(m) for m in result.messages) == bool(sent)
