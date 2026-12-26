@@ -34,16 +34,17 @@ def _refusal(records):
 
 def test_the_importer_calls_the_shared_check_with_its_own_list(monkeypatch):
     seen = {}
-    monkeypatch.setattr(row_refusals, 'refuse_rows', lambda data, allowed: seen.update(data=data, allowed=list(allowed)))
+    monkeypatch.setattr(row_refusals, 'refuse_rows', lambda data, allowed, *, keeps_ids: seen.update(data=data, allowed=list(allowed), keeps_ids=keeps_ids))
     row = _item(sku='ZZ-1')
     bundle_import._records(_bundle([row]))
     assert seen['data'] == {'products.Item': [{'uuid': row['uuid'], 'name': 'zz Widget', 'sku': 'ZZ-1'}]}
     assert set(seen['allowed']) == set(bundle_import.importable_labels())
+    assert seen['keeps_ids'] is False, 'the door gives each record its own id here'
     assert 'sync.Connection' not in seen['allowed'] and 'core.Setting' not in seen['allowed']
 
 
 def test_a_refusal_of_the_shared_check_stops_preview_approval_and_import(monkeypatch):
-    def refuse(data, allowed):
+    def refuse(data, allowed, *, keeps_ids):
         raise row_refusals.RowsRefused(['products.Item zz: a fault the shared check found'])
     monkeypatch.setattr(row_refusals, 'refuse_rows', refuse)
     refusal = _refusal([_item()])

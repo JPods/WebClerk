@@ -150,12 +150,14 @@ def as_stored(rows: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     still carries (customer_id: 12) is then one the shared check refuses as outside the file."""
     from apps.core.constants.model_registry import MODEL_REGISTRY
     from apps.core.services.door import resolve_model
+    from apps.core.services.save import DEFAULT_LANGUAGE, _wrap_i18n
     out: Dict[str, List[Dict[str, Any]]] = {}
 
     def settled(model_cls, row):
         columns = {f.name: f.attname for f in model_cls._meta.concrete_fields}
         stored = {}
-        for key, value in row.items():
+        # A bare string for a translated field is that field in a language, as the door stores it.
+        for key, value in _wrap_i18n(model_cls, row, DEFAULT_LANGUAGE).items():
             if key in ('model_name', 'version', 'id', POINTERS) or (isinstance(key, str) and key.startswith('_')):
                 continue
             if isinstance(value, dict) and value and set(value) <= {'mode', 'task', 'value'}:
@@ -181,7 +183,8 @@ def _refuse_what_no_file_brings(rows: List[Dict[str, Any]]) -> None:
     record the file does not hold. Called in the command's transaction, as it asks."""
     from apps.core.services.row_refusals import RowsRefused, refuse_rows
     try:
-        refuse_rows(as_stored(rows), importable_labels())
+        # keeps_ids=False: the door gives every imported record this database's own id.
+        refuse_rows(as_stored(rows), importable_labels(), keeps_ids=False)
     except RowsRefused as refused:
         raise Refused(409, 'rows_refused',
                       f'This bundle is not imported. {refused}. Correct these rows and send the bundle again; '
