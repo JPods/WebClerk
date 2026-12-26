@@ -25,6 +25,11 @@ class Document(BaseModel):
     - Added indexes on security_level, status, name.
     """
 
+    # A document's body is its whole text and cannot be sent in parts: the per-save limit of one
+    # field (common.models.MAX_SAVE_FIELD_SIZE) does not apply to it; the request limit does.
+    # The verb map (manage.py verb_map --write-document) passed 15,000 bytes at integration.
+    json_cap_overrides = {'body': None}
+
     target_model = models.CharField(
         max_length=255, blank=True, null=True, db_index=True,
         help_text="Model this document is linked to (e.g. 'invoice', 'item', 'contact')",
