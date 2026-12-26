@@ -2,7 +2,7 @@
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
  "version": 3,
- "commit": "2f2ab91f94f4b4c0107792c7a2aeb4e9c6e6d789",
+ "commit": "204e6fd7ba5df5c8dc14baa96aa86fe9e693a007",
  "dt_packed": "2026-12-26T18:56:55Z",
  "files": {
   "init-bundle.json": {

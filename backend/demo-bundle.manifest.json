@@ -2,7 +2,7 @@
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
  "version": 3,
- "commit": "2f2ab91f94f4b4c0107792c7a2aeb4e9c6e6d789",
+ "commit": "204e6fd7ba5df5c8dc14baa96aa86fe9e693a007",
  "dt_packed": "2026-12-26T18:56:56Z",
  "files": {
   "demo-bundle.json": {
