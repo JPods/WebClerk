@@ -71,6 +71,42 @@ def test_a_new_person_and_an_address_for_someone_with_no_login_come_in():
     assert len(rows) == 2
 
 
+def _a_customers_person(**kw):
+    from apps.orgs.models import Customer
+    return Contact.objects.create(role='customer', customer_id=Customer.objects.create(company='zz Buyer').pk, **kw)
+
+
+def test_the_address_of_a_person_invited_and_not_yet_signed_in_is_not_moved():
+    """Review of fix/w13, M4: public sign-up for the new address would send it the link to choose the
+    password. The one rule (login_address_denial) is asked as for a login from outside the company."""
+    invited = _a_customers_person(email='zz-invited@example.com')
+    assert not invited.password, 'invited: no password chosen yet'
+    refusal = _refusal([_row(invited, email='zz-elsewhere@example.com')])
+    assert refusal.code == 'authority_fields' and 'signs in' in refusal.message
+    assert f'Row 0 (contact {invited.uuid})' in refusal.message
+
+
+def test_the_address_of_an_invited_person_is_not_removed_either():
+    invited = _a_customers_person(email='zz-invited@example.com')
+    assert _refusal([_row(invited, email='')]).code == 'authority_fields'
+
+
+def test_a_customers_person_with_no_address_is_not_given_one_by_a_file():
+    person = _a_customers_person(email='')
+    refusal = _refusal([_row(person, email='zz-first@example.com')])
+    assert refusal.code == 'authority_fields' and 'signs in' in refusal.message
+
+
+def test_the_one_rule_is_asked_as_an_outside_login_would_be(monkeypatch):
+    from apps.core.views import save_view
+    asked = []
+    monkeypatch.setattr(save_view, 'login_address_denial',
+                        lambda user, contact, **how: asked.append((user, contact.pk, how)) or '')
+    person = Contact.objects.create(email='zz-any@example.com', name_first='Zz')
+    bundle_import._records(_bundle([_row(person, email='zz-moved@example.com'), _row(person, name_first='Same address')]))
+    assert asked == [(None, person.pk, {'a_file': True})]
+
+
 def test_a_row_of_another_model_carries_no_authority_either():
     refusal = _refusal([{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'zz', 'security_level': 9}])
     assert refusal.code == 'authority_fields'

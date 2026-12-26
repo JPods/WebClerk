@@ -116,7 +116,8 @@ def _refuse_ways_in(rows: List[Dict[str, Any]]) -> None:
     door's contact guard judges, on every row whoever imports it."""
     from apps.core.models import Contact
     from apps.core.services.door import resolve_model
-    from apps.core.views.save_view import _CONTACT_AUTHORITY_FIELDS, _key_root, login_address_denial
+    from apps.core.views import save_view
+    from apps.core.views.save_view import _CONTACT_AUTHORITY_FIELDS, _key_root
     wrong: List[str] = []
     for i, row in enumerate(rows):
         key = resolve_model(row['model_name'])[2]
@@ -127,9 +128,12 @@ def _refuse_ways_in(rows: List[Dict[str, Any]]) -> None:
             if 'email' in roots:
                 here = Contact.objects.filter(uuid=row['uuid']).first()
                 moved = here is not None and str(row.get('email') or '').strip().lower() != (here.email or '').strip().lower()
-                if moved and ((here.password and here.has_usable_password()) or login_address_denial(None, here)):
+                # The one rule for a login address, asked as for a login from outside the company
+                # (a_file) for every address a row would add, change or remove on a contact here.
+                if moved and save_view.login_address_denial(None, here, a_file=True):
                     wrong.append(f'Row {i} (contact {row["uuid"]}): email is the address this person signs in '
-                                 f'with; it is changed in WebClerk by whoever may, never by a file.')
+                                 f'with, or would be invited at; it is changed in WebClerk by the company\'s own '
+                                 f'staff, never by a file.')
         if refused:
             wrong.append(f'Row {i} ({key} {row["uuid"]}): {", ".join(sorted(refused))} '
                          f'{"is" if len(refused) == 1 else "are"} set in WebClerk by a person, never by a file. '

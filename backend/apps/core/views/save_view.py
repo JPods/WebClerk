@@ -176,7 +176,7 @@ def login_authority(contact) -> str:
     return 'admin' if role == 'admin' else ''
 
 
-def login_address_denial(user, contact) -> str:
+def login_address_denial(user, contact, *, a_file: bool = False) -> str:
     """Why this user may not move this contact's login address; '' when this rule lets them.
 
     The one rule for every path that moves a login address: the contact's own ``email``, and a
@@ -193,7 +193,12 @@ def login_address_denial(user, contact) -> str:
     manufacturer or rep, is_staff not ticked), as an agent does for a contact it has just
     made. A customer's person with no address is not that: public sign-up for the address
     given would invite that contact, and whoever gave it would hold its portal login.
-    A Connection is judged by its own role's access, as before."""
+    A Connection is judged by its own role's access, as before.
+
+    ``a_file``: a row of a bundle is asking, not a login (review of fix/w13, M4). A file is judged
+    as a login from outside the company, whoever imports it: it moves no address that is a login or
+    could become one by sign-up (an invited person with no password yet counts), and may give a
+    first address only to a contact that is nobody's login and nobody's person yet."""
     from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
     held = login_authority(contact)
@@ -205,8 +210,8 @@ def login_address_denial(user, contact) -> str:
         if role not in ('superuser', 'admin'):
             return ("This address is an admin's login. Only an admin or a superuser changes, "
                     "replaces or deletes it; ask one.")
-    elif (user is not None and getattr(user, 'is_authenticated', False)
-          and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
+    elif a_file or (user is not None and getattr(user, 'is_authenticated', False)
+                    and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
         no_login_yet = (not (getattr(contact, 'email', '') or '').strip()
                         and not (contact.password and contact.has_usable_password())
                         and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', '')
