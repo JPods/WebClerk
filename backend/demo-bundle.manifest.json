@@ -1,17 +1,16 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 1,
- "commit": "0f20d7ab9905ce336e7399d5a5523d8b95cdc7c2",
- "dt_packed": "2026-12-26T18:16:07Z",
+ "version": 2,
+ "commit": "c12ba35496619efc6be83aa9fc2e7a647eacebc5",
+ "dt_packed": "2026-12-26T18:22:49Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "5185c4ebfb59ed1ebb8c34caea40f8fdb712f8bc73478da45ae60ad586285199",
-   "bytes": 11621714
+   "sha256": "ee013cd82acbe7a43a1287cb89bf16cf4763edd492c809f207a39b8b6bb5ebd2",
+   "bytes": 11590838
   }
  },
  "counts": {
-  "accounts.Currency": 10,
   "accounts.GlAccount": 60,
   "accounts.GlJournal": 229,
   "accounts.Term": 12,
@@ -357,18 +356,6 @@
    "N60",
    "N90",
    "Prepaid"
-  ],
-  "accounts.Currency": [
-   "1",
-   "10",
-   "2",
-   "3",
-   "4",
-   "5",
-   "6",
-   "7",
-   "8",
-   "9"
   ]
  }
 }

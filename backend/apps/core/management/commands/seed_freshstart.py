@@ -52,11 +52,6 @@ SEED_SEQUENCE = [
     # GL defaults into items/orgs/cash methods
     ('seed_gl_defaults',        {}),
 
-    # Documents — system docs
-    ('seed_wc3_commerce_docs',  {}),
-    ('seed_wc3_operations_docs', {}),
-    ('seed_wc3_system_docs',    {}),
-
     # DBSR explanations + health manifest (must run after all other seeds)
     ('seed_dbsr_explanations',  {}),
     ('seed_dbsr_document',      {}),

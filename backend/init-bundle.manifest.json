@@ -1,16 +1,17 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 1,
- "commit": "0f20d7ab9905ce336e7399d5a5523d8b95cdc7c2",
- "dt_packed": "2026-12-26T18:16:06Z",
+ "version": 2,
+ "commit": "c12ba35496619efc6be83aa9fc2e7a647eacebc5",
+ "dt_packed": "2026-12-26T18:22:49Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "08324aae25c83d6bf06807dc97ee64f404a9100fc6a63c204e41799f18d924b2",
-   "bytes": 3704399
+   "sha256": "4a1a2cd10633aaab14303a6fa80f92b1cc1d89c56b1c5480a64cd2e312f14a97",
+   "bytes": 3707348
   }
  },
  "counts": {
+  "accounts.Currency": 10,
   "core.Report": 116,
   "core.Setting": 99
  },
@@ -246,6 +247,18 @@
    "search-unusual-transactions",
    "wchq-rpt-packing-slip-md",
    "wchq-rpt-pick-list-md"
+  ],
+  "accounts.Currency": [
+   "BRL",
+   "CAD",
+   "CNY",
+   "EUR",
+   "GBP",
+   "JPY",
+   "MXN",
+   "THB",
+   "TWD",
+   "USD"
   ]
  }
 }

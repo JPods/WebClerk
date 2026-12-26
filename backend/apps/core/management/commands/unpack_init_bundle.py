@@ -14,7 +14,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.core.services.package_manifest import PackageRefused, read
+from apps.core.services.package_manifest import PARTS, PackageRefused, read
 
 
 class Command(BaseCommand):
@@ -44,10 +44,9 @@ class Command(BaseCommand):
             return
 
         dry_run = options['dry_run']
-        counts = {k: len(bundle.get(k) or []) for k in ('settings', 'reports', 'gl_accounts')}
+        counts = {k: len(bundle.get(k) or []) for k in PARTS}
         self.stdout.write(
-            f"\nInit bundle: {counts['settings']} settings, {counts['reports']} reports, "
-            f"{counts['gl_accounts']} gl accounts")
+            '\nInit bundle: ' + ', '.join(f"{n} {key.replace('_', ' ')}" for key, n in counts.items()))
         self.stdout.write(
             f"Source: {payload.get('source', bundle.get('source', '?'))} — "
             f"{payload.get('dt_exported', bundle.get('dt_exported', '?'))}")
@@ -59,7 +58,7 @@ class Command(BaseCommand):
             result = bundle_import.run('init', bundle, source=str(input_path))
 
         label = 'Dry run' if dry_run else 'Result'
-        for key in ('settings', 'reports', 'gl_accounts'):
+        for key in PARTS:
             part = result[key]
             self.stdout.write(
                 f"{label} — {key}: {part['created']} created, {part['updated']} updated")

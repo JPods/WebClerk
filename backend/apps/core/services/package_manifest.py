@@ -20,8 +20,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-#: The keys of an init file that hold records, and their models.
-PARTS = {'settings': 'core.Setting', 'reports': 'core.Report', 'gl_accounts': 'accounts.GlAccount'}
+#: The keys of an init file that hold records, and their models, in the order they are loaded.
+PARTS = {'gl_accounts': 'accounts.GlAccount', 'currencies': 'accounts.Currency', 'settings': 'core.Setting',
+         'reports': 'core.Report'}
 #: Of these models each record is listed by name: they are what running code asks for.
 DEFINITIONS = ('core.Setting', 'core.Report', 'accounts.GlAccount', 'accounts.Term', 'accounts.Currency', 'docs.Document')
 WHAT = {

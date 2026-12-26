@@ -64,7 +64,7 @@ def unwrap_envelope(payload: Any) -> dict | None:
 
 
 def _carries_records(payload: dict) -> bool:
-    return any(k in payload for k in ('settings', 'reports', 'gl_accounts'))
+    return any(k in payload for k in package_manifest.PARTS)
 
 
 def fetch_from_hq(name: str = 'init', *, url: str | None = None,
@@ -147,12 +147,9 @@ def get_bundle(name: str = 'init', *, offline: bool = False,
 # derives or receives the same uuid for the same record — uuid is the identity.
 # (For data two systems created independently, a natural key is required instead;
 # apps/core/services/record_import.py carries the scar that says why.)
-BUNDLE_PARTS = (
-    # bundle key      model label           the recommended set is the authority
-    ('gl_accounts',   'accounts.GlAccount'),
-    ('settings',      'core.Setting'),
-    ('reports',       'core.Report'),
-)
+BUNDLE_PARTS = tuple(package_manifest.PARTS.items())
+#: A currency is its code, whoever made the record: a company that has its own USD keeps it.
+MATCH_ON = {'currencies': ('code',)}
 
 #: The parts of the shipped init file that each named bundle is (None: all of it).
 DISK_PARTS = {'reports': {'reports'}, 'settings': {'settings'}, 'gls': {'gl_accounts', 'settings'}}
@@ -181,7 +178,7 @@ def load_bundle(bundle: dict, *, dry_run: bool = False) -> dict[str, Any]:
             continue
         part = import_records(
             model_label, records,
-            match_on=('uuid',),
+            match_on=MATCH_ON.get(key, ('uuid',)),
             authoritative=True,      # the recommended set owns foundational records
             dry_run=dry_run,
         )

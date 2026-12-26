@@ -2,8 +2,141 @@
   "version": "1.0",
   "source": "pack_init_bundle",
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
+  "currencies_count": 10,
   "settings_count": 99,
   "reports_count": 116,
+  "currencies": [
+    {
+      "uuid": "785db897-c767-4a06-b4e2-697276946c01",
+      "ida": "BRL",
+      "code": "BRL",
+      "name": "Brazilian Real",
+      "symbol": "R$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "03037894-f26f-4f79-90d7-06cc42e579d3",
+      "ida": "CAD",
+      "code": "CAD",
+      "name": "Canadian Dollar",
+      "symbol": "CA$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "ed433fe1-a5c0-42d9-936d-6727207dd7ff",
+      "ida": "CNY",
+      "code": "CNY",
+      "name": "Yuan Renminbi",
+      "symbol": "CN¥",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "7ee807e2-2a67-40d9-912e-342e6cf99574",
+      "ida": "EUR",
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "€",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "0705dbeb-e93e-4f7a-8e8d-acdb8bd5948b",
+      "ida": "GBP",
+      "code": "GBP",
+      "name": "Pound Sterling",
+      "symbol": "£",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "0c7d904d-9d98-43c3-8b6c-a480f586c2f2",
+      "ida": "JPY",
+      "code": "JPY",
+      "name": "Yen",
+      "symbol": "¥",
+      "precision": 0,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "83abce42-51fe-4c55-b91a-b4da711fc655",
+      "ida": "MXN",
+      "code": "MXN",
+      "name": "Mexican Peso",
+      "symbol": "MX$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "1dba0e8c-6d18-44cd-a2aa-36e0c7a5a55b",
+      "ida": "THB",
+      "code": "THB",
+      "name": "Baht",
+      "symbol": "฿",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "4b6a2755-7cde-43d2-9f12-f3160cd2e59a",
+      "ida": "TWD",
+      "code": "TWD",
+      "name": "New Taiwan Dollar",
+      "symbol": "NT$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    },
+    {
+      "uuid": "d04628f1-39ae-4ec0-86f3-d7dcddcae87b",
+      "ida": "USD",
+      "code": "USD",
+      "name": "US Dollar",
+      "symbol": "$",
+      "precision": 2,
+      "is_active": true,
+      "security_level": 1,
+      "metadata": {
+        "foundational": true
+      }
+    }
+  ],
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",

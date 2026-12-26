@@ -94,6 +94,16 @@ def _serialize_gl_account(account) -> dict | None:
     return rec
 
 
+def pack_currencies() -> dict:
+    from apps.accounts.models import Currency
+
+    return {'currencies': [
+        {'uuid': str(c.uuid), 'ida': c.ida or c.code, 'code': c.code, 'name': c.name, 'symbol': c.symbol,
+         'precision': c.precision, 'is_active': True, 'security_level': c.security_level,
+         'metadata': {'foundational': True}}
+        for c in Currency.objects.filter(is_active=True).order_by('code')]}
+
+
 def pack_settings() -> dict:
     from apps.core.models.setting import Setting
 
@@ -149,6 +159,7 @@ def pack_init() -> dict:
     # No chart: a new database takes its chart from a chart file (install_chart), which also
     # writes the role map into the company profile.
     bundle = {}
+    bundle.update(pack_currencies())
     bundle.update(pack_settings())
     bundle.update(pack_reports())
     return bundle
