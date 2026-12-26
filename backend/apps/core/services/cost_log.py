@@ -40,7 +40,8 @@ as every dt here), and why it is here. A work order line's cost is logged on its
 - No payload writes the log (hold, asked by the save door of every caller): an entry is never
   added or edited by anyone. A person whose role edits the leaf clears entries by saving the log
   without them; that is their statement that the data is fixed. An agent login clears nothing,
-  whatever its role data, the role it acts as or its superuser flag.
+  whatever its role data, the role it acts as or its superuser flag; nor does a Connection or
+  any other caller that is not a person.
 
 If the entry cannot be written the save fails with it: a cost set by an agent that no one is told
 of is what the ruling forbids.
@@ -76,6 +77,12 @@ def _is_agent_login(actor) -> bool:
     access check and is still an agent here."""
     return (getattr(actor, 'kind', None) in ('user', 'staff')
             and getattr(getattr(actor, 'user', None), 'role', None) == 'agent')
+
+
+def _is_person(actor) -> bool:
+    """A signed-in login that is not an agent's: who clears the log (Q666: "the users clear"). A
+    Connection, a visitor or an agent login is not one, whatever its role data lets it edit."""
+    return getattr(actor, 'kind', None) in ('user', 'staff') and not _is_agent_login(actor)
 
 
 #: A leaf under one of these is a record of past changes, not a figure (cost.history, the log).
@@ -468,11 +475,11 @@ def hold(actor, model_key: str, obj, snapshot: Dict[str, Any]) -> None:
                           f'{field}.{leaf} is the log of the costs an agent set. The server writes its '
                           f'entries; no one adds or edits one. To clear entries you have checked, save '
                           f'the log without them (an empty list clears it).', {'field': f'{field}.{leaf}'})
-        if _is_agent_login(actor):
+        if not _is_person(actor):
             raise Refused(403, 'cost_log_cleared_by_people',
                           f'{field}.{leaf} is cleared by the people who own the data, once they have '
-                          f'checked the cost: an agent login does not clear it. Send your change without '
-                          f'{field}.{leaf}, or with it as it is stored.', {'field': f'{field}.{leaf}'})
+                          f'checked the cost: an agent login or a connection does not clear it. Send your '
+                          f'change without {field}.{leaf}, or with it as it is stored.', {'field': f'{field}.{leaf}'})
     if isinstance(held, dict) and leaf in held and not now:
         del held[leaf]
 

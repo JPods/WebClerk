@@ -664,3 +664,20 @@ def test_an_item_with_an_uncleared_log_is_cloned_without_it(people, item):
     item.refresh_from_db()
     copy = type(item).objects.get(pk=clone(_as(people['admin']), 'item', item)['clone_id'])
     assert copy.cost['standard'] == 41 and _log(copy) == []
+
+
+def test_a_connection_does_not_clear_the_log_whatever_its_role_edits(people, item):
+    """Final review f: the hold refused only an agent login. Q666: the users clear it."""
+    import copy
+    from types import SimpleNamespace
+    from apps.core.services.door import Refused
+    _set(people['agent'], item, 'item', cost={'standard': 3})
+    item.refresh_from_db()
+    stored = {'cost': copy.deepcopy(item.cost)}
+    item.cost = {k: v for k, v in item.cost.items() if k != 'log'}             # what its save would leave
+    connection = Actor.for_connection(SimpleNamespace(pk=1))
+    with pytest.raises(Refused) as refused:
+        cost_log.hold(connection, 'item', item, stored)
+    assert refused.value.code == 'cost_log_cleared_by_people' and 'connection' in refused.value.message
+    cost_log.hold(_as(people['admin']), 'item', item, stored)                  # a person clears it
+    assert 'log' not in item.cost
