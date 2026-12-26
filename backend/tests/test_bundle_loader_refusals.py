@@ -122,6 +122,21 @@ def _row(pk=990010, **more):
     ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'id': str(r['customer'])}]}}), 'refs.links.customer.id'),
     ('core.Contact', lambda r: _contact(refs={'links': {'customer': [r['customer']]}}), 'refs.links.customer {customer}'),
     ('core.Contact', lambda r: _contact(refs={'links': {'friend': [{'id': 5}]}}), 'a record of no kind bundle_references knows'),
+    ('core.Contact', lambda r: _contact(refs={'friend': [{'id': 5}]}), 'refs.friend.id 5 names a record of no kind'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'pk': r['customer']}]}}), 'refs.links.customer.pk {customer}'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'deeper': {'id': r['customer']}}]}}), 'refs.links.customer.deeper.id'),
+    ('core.Contact', lambda r: _contact(refs={'customer': r['customer']}), 'refs.customer {customer} names a orgs.OrgBase'),
+    ('core.Contact', lambda r: _contact(config={'customerId': r['customer']}), 'config.customerId {customer} names a orgs.OrgBase'),
+    ('core.Contact', lambda r: _contact(config={'theirs': r['customer']}), 'config.theirs {customer} is a number under a name'),
+    ('transactions.Invoice', lambda r: _row(company={'id': r['customer'], 'type': 'invoice'}), 'company.id {customer} names a orgs.OrgBase'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=True), 'customer_id True is not an id'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=1.0), 'customer_id 1.0 is not an id'),
+    ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=str(r['customer'])), "customer_id '{customer}' is not an id"),
+    ('transactions.Cash', lambda r: _row(amount='70.00', parent_model='invoice', parent_id=True), 'parent_id True is not an id'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'id': True}]}}), 'refs.links.customer.id True is not an id'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [True]}}), 'refs.links.customer True is not an id'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'id': 1.0}]}}), 'refs.links.customer.id 1.0 is not an id'),
+    ('core.Contact', lambda r: _contact(refs={'links': {'customer': [{'id': ' 1 '}]}}), "refs.links.customer.id ' 1 ' is not an id"),
     ('communications.Email', lambda r: _row(email='x@example.fake', contact_id=r['contact']), 'contact_id {contact} names a core.Contact'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=r['customer']), 'customer_id {customer}'),
     ('transactions.Cash', lambda r: _row(amount='70.00', parent_id=r['invoice']), 'a record of no kind bundle_references knows'),
@@ -191,6 +206,17 @@ def test_a_journal_that_would_not_post_does_not_load(tmp_path, cash_account, mon
     assert GlJournal.objects.filter(pk__in=(990020, 990021)).count() == 2
 
 
+def test_every_whole_number_column_of_a_bundle_is_known():
+    """One that is neither a figure nor an id of a known kind is refused with any number in it."""
+    from django.apps import apps
+    from django.db import models
+    from apps.core.services.bundle_references import references
+    from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
+    assert not [(label, f.attname) for label in OPERATIONS_BUNDLE_MODELS
+                for f in apps.get_model(label)._meta.concrete_fields if isinstance(f, models.IntegerField)
+                and any(ref.fault for ref in references(label, {f.attname: 7}))]
+
+
 def test_money_marked_processed_and_never_applied_does_not_load(tmp_path):
     with pytest.raises(CommandError, match='cash-application is work to do, not history'):
         _load(tmp_path, {'core.Pending': [_row(purpose='cash-application', dt_processed=1, changes={'state': 'pending'})]})
@@ -254,3 +280,21 @@ def test_packing_leaves_out_what_the_bundle_does_not_hold(tmp_path):
     [row] = [r for r in json.loads(out.read_text())['data']['core.Contact'] if r['id'] == kept.pk]
     assert row['refs']['links'] == {'invoice': [], 'contact': [{'id': kept.pk}]}
     assert row['role'] == 'user'
+
+
+def test_packing_stops_at_a_number_it_does_not_know_and_mends_an_id_kept_as_text(tmp_path):
+    out = tmp_path / 'packed.json'
+    pat = Contact.objects.create(email='pat@example.fake')
+    Contact.objects.filter(pk=pat.pk).update(refs={'links': {'contact': [{'id': str(pat.pk)}]}})
+    call_command('pack_demo_bundle', '--all', '--output', str(out))
+    [row] = [r for r in json.loads(out.read_text())['data']['core.Contact'] if r['id'] == pat.pk]
+    assert row['refs']['links'] == {'contact': [{'id': pat.pk}]}
+    Contact.objects.filter(pk=pat.pk).update(config={'theirs': 7})
+    with pytest.raises(CommandError, match='Nothing packed. core.Contact .*config.theirs 7 is a number under a name'):
+        call_command('pack_demo_bundle', '--all', '--output', str(out))
+
+
+def test_a_lines_item_is_held_under_both_its_names():
+    from apps.core.services.bundle_references import references
+    assert [(r.path, r.label) for r in references('transactions.InvoiceLine', {'item': {'item_id': 7, 'id_num': 7}})] == [
+        ('item.item_id', 'products.Item'), ('item.id_num', 'products.Item')]

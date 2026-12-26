@@ -30,7 +30,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core.models.setting import Setting
-from apps.core.services.bundle_references import outside
+from apps.core.services.bundle_references import NOT_AN_ID, outside
 from apps.core.services.demo_bundle import (BUNDLE_MODEL_LISTS, export_rows, privileged_contact_ids,
                                             sanitize_setting)
 
@@ -106,7 +106,14 @@ class Command(BaseCommand):
             except ValueError as e:
                 raise CommandError(f'Nothing packed. {e}') from e
             self.stdout.write(f"  {label}: {len(bundle['data'][label])} records")
-        left_out = Counter()
+        left_out, faults = Counter(), []
+        for label, row, ref in outside(bundle['data']):
+            if ref.fault == NOT_AN_ID and isinstance(ref.value, str) and ref.value.isascii() and ref.value.isdigit():
+                ref.put(int(ref.value))      # an id kept as text; whether its record is here is asked below
+            elif ref.fault:
+                faults.append(f"{label} {row['id']}: {ref.path} {ref.value!r} {ref.fault}")
+        if faults:
+            raise CommandError('Nothing packed. ' + '; '.join(faults[:20]) + (f' (and {len(faults) - 20} more)' if len(faults) > 20 else ''))
         for label, _row, ref in outside(bundle['data']):
             ref.leave_out()
             left_out[f"{label} {ref.path} → {ref.label or 'no kind named'}"] += 1

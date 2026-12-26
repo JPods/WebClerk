@@ -5,11 +5,17 @@ has that number where it is loaded: a cash row could move a real customer's bala
 could be given a real customer's portal (review of the loader, 2026-12-26, 1). The loader refuses a
 file that holds one; the packer leaves them out and says how many.
 
-An id is a foreign key, a plain ``*_id`` column, or a leaf of a JSON envelope: ``*_id``, ``*_ids``,
-``*_by``, an entry of ``refs.links.<kind>`` (the bare id, or its ``id``), or the ``id`` under ``company``, ``assigned_to`` and the
-like. What kind of record it names is read from the name, or from the field beside it that says
-(``parent_id`` with ``parent_model``). A name this module does not know is not guessed: the loader
-refuses it, so a new one is added here.
+Every whole number in a row is an id unless this module knows it for something else: a figure
+(FIGURES, _MEASURE, NUMBERS), or an entry's number in its own row's list. What kind of record an id names is
+read from the name it is kept under (``customer_id``, ``refs.links.invoice``, ``company.id``), and only
+where that name is of no kind (``parent_id``, ``source_id``, an entry of ``children``) from the field
+beside it that says. An entry's own ``type`` never overrides the name it is kept under.
+
+An id is an integer, and in a text column a string of digits. The database stores ``true`` as 1 and
+``"5"`` as 5, so any other form of a number in an id's place is a fault (NOT_AN_ID), never skipped; so is
+a number under a name this module does not know (UNLISTED), and a new one is added here.
+
+Not seen: a number written as text under a name that says nothing of an id ("zip": "55401").
 """
 from __future__ import annotations
 
@@ -30,7 +36,8 @@ _ALIASES = {
     **dict.fromkeys(('sales_tax', 'cost_tax', 'tax_code', 'tax_lookup', 'tax_service'), _TAX),
     'layer': 'products.InventoryLayer', 'bom': 'products.BillOfMaterial', 'allocation': 'transactions.Order',
     'source_cash': 'transactions.Cash', 'source_pending': 'core.Pending', 'outbound_touch': 'communications.Touch',
-    'original_quote_line': 'transactions.QuoteLine', 'gl': 'accounts.GlJournal',
+    'original_quote_line': 'transactions.QuoteLine', 'gl': 'accounts.GlJournal', 'reversal_of': 'accounts.GlJournal',
+    'from_order': 'transactions.Order', 'from': _CONTACT, 'to': _CONTACT,       # Touch refs.parents
 }
 #: A line of the row's own document, or of the row's own kind when it is a line.
 _OWN_LINE = ('line', 'parent_line', 'root_line', 'of_line')
@@ -42,6 +49,32 @@ _SAID_BY = {'parent': ('parent_model',), 'source': ('source_model', 'source_type
             'record': ('model_name', 'record_model', 'target_model', 'parent_model'), 'line': ('line_model',)}
 #: Lists of bare ids whose name does not end in _ids.
 _BARE_LISTS = ('parents', 'children')
+#: What an entry is kept under when that says no kind, so the entry does, by one of _ENTRY_SAYS.
+_ANY_KIND = ('parent', 'parents', 'child', 'children', 'source', 'original', 'record')
+_ENTRY_SAYS = ('model_name', 'model', 'type')
+#: JSON columns of figures: a number in one is an amount, unless its name is an id's or a kind's.
+FIGURES = frozenset(('totals', 'price', 'cost', 'quantity', 'metrics', 'finance', 'shipping', 'financial', 'commission',
+                     'physical', 'tax', 'stats', 'relationship_stats', 'count'))
+#: Groups inside them that count or cost by kind (shipping.costs.customer, touches.email).
+_BY_KIND = frozenset(('costs', 'minimums', 'touches', 'counts', 'commissions', 'issued', 'received', 'expenses', 'rebates'))
+#: Words that make a name a measure's, wherever it is kept ("unit_cost", "deficit_qty", "days_due"). An
+#: id's ending or a kind's name is asked first, so "count_id" and "order" are never measures.
+_MEASURE = re.compile(r'(^|_)(dt|date|days|hours|minutes|seconds|duration|period|year|month|qty|quantity|count|amount|value|total|'
+                      r'sum|balance|cost|price|rate|margin|percent|pct|weight|width|height|length|size|version|rev|'
+                      r'sequence|precision|priority|difficulty|progress|limit|offset|accessed|used)(_|$)')
+#: The other numbers that are no record's id, by name.
+NUMBERS = frozenset((
+    # columns
+    'security_level', 'health_rating', 'sort_order', 'day_cut_off_invoice', 'day_cut_off_due', 'division',
+    'line_increment', 'line_number', 'burndown', 'profit_velocity', 'impact', 'plan', 'attempts', 'linkage',
+    # envelopes
+    'taxable', 'recorded', 'claimed', 'difference', 'consume', 'active', 'remaining', 'on_hand', 'on_in', 'on_po', 'on_qt', 'on_so', 'on_wo', 'on_rc',
+    # a report's form
+    'cols', 'lines_page_1', 'lines_following', 'max_description_lines', 'checked_out_at',
+))
+#: Kinds whose own value is a text: refs.links.customer.phone is a number to call.
+_TEXTS = ('phone', 'email', 'address', 'domain')
+NOT_AN_ID, UNLISTED = 'is not an id', 'is a number under a name bundle_references does not know'
 
 
 @dataclass
@@ -52,6 +85,7 @@ class Reference:
     by_uuid: bool
     put: Callable[[Any], None]      # another id in its place
     leave_out: Callable[[], None]
+    fault: str = ''                 # NOT_AN_ID or UNLISTED: no reference at all
 
 
 def _snake(name: str) -> str:
@@ -78,15 +112,26 @@ def kind(name) -> Optional[str]:
 
 
 def _number(value) -> Optional[int]:
-    """The id a value is, or None where it is empty or no number ('OB', '{{id}}', a map)."""
-    if value is None or isinstance(value, (bool, dict, list)):
-        return None
+    """The id a value is stored as, whatever its form, or None where it is empty or no number ('OB', '{{id}}')."""
+    if isinstance(value, bool):
+        return int(value)
     try:
         return int(value) or None
-    except ValueError:
-        return None
+    except (TypeError, ValueError):
+        pass
     except OverflowError:                       # Infinity: no record's id, and not nothing
         return -1
+    try:
+        return -1 if isinstance(value, str) and float(value) else None      # '5.0', '1e3', 'nan'
+    except ValueError:
+        return None
+
+
+def _fault(value, text: bool = False) -> str:
+    """'' for an integer, or in a text column digits; NOT_AN_ID for any other form of a number."""
+    if type(value) is int or (text and isinstance(value, str) and value.isascii() and value.isdigit()):
+        return ''
+    return NOT_AN_ID
 
 
 def _own_line(label: str) -> str:
@@ -109,42 +154,47 @@ def _named(name: str, beside: dict, label: str) -> tuple[bool, Optional[str]]:
 
 def _entry_kind(container: str, entry: dict, path: str) -> tuple[bool, Optional[str]]:
     """The same for a JSON entry's own ``id``, by the name it is kept under."""
-    links = re.search(r'(^|\.)links\.[^.]+$', path)
-    if links:
-        return True, kind(container)
-    for key in ('model_name', 'model', 'type'):
-        if isinstance(entry.get(key), str) and kind(entry[key]):
-            return True, kind(entry[key])
-    if container == 'company':
-        return True, _ORG
-    if path.endswith('actions.items'):
-        return True, 'core.Action'
-    if container.endswith('_by'):
-        return True, _CONTACT
     if '.' not in path and container in ('actions', 'events'):
         return False, None                      # the row's own list, numbered by itself
-    if container == 'lines':
+    if container == 'lines' and not path.endswith('children_active.lines'):
         return False, None                      # lines kept in a document's JSON number themselves
-    known = kind(container) or (kind(container.removesuffix('s')) if container.endswith('s') else None)
-    return known is not None, known
+    if path.endswith('actions.items'):
+        return True, 'core.Action'
+    if container == 'company':
+        return True, _ORG
+    if container in _ANY_KIND:
+        return True, next((kind(entry[key]) for key in _ENTRY_SAYS if kind(entry.get(key))), None)
+    return True, _CONTACT if container.endswith('_by') else _one_of(container)
 
 
-def _leaf(holder: dict, key: str, path: str, label, value, entry_of: Optional[list] = None) -> Reference:
-    def leave_out():
-        if entry_of is not None:                # the entry is about the record that is not there
-            entry_of[:] = [e for e in entry_of if e is not holder]
-        else:
-            holder.pop(key, None)
-    return Reference(path, label, value, False, lambda new: holder.__setitem__(key, new), leave_out)
+def _one_of(name: str) -> Optional[str]:
+    """The kind of a name, singular or plural."""
+    return kind(name) or kind(name.removesuffix('s')) or kind(name.removesuffix('es'))
 
 
-def _in_list(values: list, value, path: str, label) -> Reference:
-    def put(new):
-        values[:] = [new if v == value else v for v in values]
-
-    def leave_out():
-        values[:] = [v for v in values if v != value]
-    return Reference(path, label, value, False, put, leave_out)
+def _json_leaf(key: str, holder: dict, container: str, path: str, label: str, listed: bool) -> tuple[bool, Optional[str], bool]:
+    """(whether a number here is an id, the model it names, whether the name itself says it is an id)."""
+    name = _snake(key)
+    if name in ('id', 'pk', 'id_num'):          # item.id_num: a line's item, beside its item_id
+        is_one, named = _entry_kind(container, holder, path)
+        return is_one, named, True
+    if name == 'by' or name.endswith('_by'):
+        return True, _CONTACT, True
+    if name.endswith('_id'):
+        return (*_named(name[:-3], holder, label), True)
+    if name.endswith('_ids'):
+        return True, kind(name[:-4]), True
+    if container == 'links':                    # refs.links.<kind>: an entry may be the bare id
+        return True, _one_of(name), True
+    column = path.split('.')[0]
+    if column == 'relations' or (name in _BARE_LISTS and listed):
+        return True, _ORG if column == 'relations' else None, True
+    named = _one_of(name) if listed else kind(name)
+    if named and not (column in FIGURES and container in _BY_KIND):
+        return True, named, column == 'refs' and name.removesuffix('s') not in _TEXTS
+    if column in FIGURES or name in NUMBERS or _MEASURE.search(name):
+        return False, None, False
+    return True, None, False
 
 
 def _in_json(node, label: str, path: str, container: str, entry_of: Optional[list] = None) -> Iterator[Reference]:
@@ -154,31 +204,50 @@ def _in_json(node, label: str, path: str, container: str, entry_of: Optional[lis
         return
     if not isinstance(node, dict):
         return
-    for key, value in node.items():
-        here = f'{path}.{key}'
-        if key == 'id':
-            if _number(value) is not None:
-                is_one, named = _entry_kind(container, node, path)
-                if is_one:
-                    yield _leaf(node, key, here, named, value, entry_of)
-        elif key.endswith('_id') or ((key == 'by' or key.endswith('_by')) and not isinstance(value, (dict, list, str))):
-            if _number(value) is not None:
-                is_one, named = _named(key[:-3], node, label) if key.endswith('_id') else (True, _CONTACT)
-                if is_one:
-                    yield _leaf(node, key, here, named, value)
-        elif key.endswith('_ids') or key in _BARE_LISTS:
-            of_orgs = path == 'relations'
-            maps = value if isinstance(value, dict) else {key.removesuffix('_ids'): value}
-            for name, ids in maps.items():
-                for one in dict.fromkeys(v for v in ids if _number(v) is not None) if isinstance(ids, list) else ():
-                    yield _in_list(ids, one, here, _ORG if of_orgs else kind(name))
-        elif container == 'links':              # refs.links.<kind>: an entry may be the bare id
-            if _number(value) is not None:
-                yield _leaf(node, key, here, kind(key), value)
-            for one in dict.fromkeys(v for v in value if _number(v) is not None) if isinstance(value, list) else ():
-                yield _in_list(value, one, here, kind(key))
-        if isinstance(value, (dict, list)):
-            yield from _in_json(value, label, here, key)
+    for key, value in list(node.items()):
+        here, listed = f'{path}.{key}', isinstance(value, list)
+        is_one, named, says_so = _json_leaf(str(key), node, container, path, label, listed)
+        for one in ([v for v in value if not isinstance(v, (dict, list))] if listed else
+                    [value] if is_one and not isinstance(value, dict) else ()):
+            if is_one and (ref := _judged(one, named, says_so, here)):
+                _reach(ref, node, key, value, entry_of if key in ('id', 'pk') else None)
+                yield ref
+        yield from _in_json(value, label, here, str(key))
+
+
+def _judged(value, named: Optional[str], says_so: bool, path: str) -> Optional[Reference]:
+    """The reference a scalar is, or None where it is no number, or a figure by its form."""
+    if value is None or _number(value) is None:
+        return None
+    if says_so:
+        fault = _fault(value)
+    elif isinstance(value, (bool, str)):        # a flag or a text, under a name that is no id's
+        return None
+    elif named:
+        fault = _fault(value)
+    elif float(value).is_integer():
+        fault = UNLISTED
+    else:
+        return None
+    return Reference(path, named, value, False, lambda new: None, lambda: None, fault)
+
+
+def _reach(ref: Reference, holder: dict, key: str, value, entry_of: Optional[list]) -> None:
+    """How the reference is changed, and left out: its key, its place in a list, or its whole entry."""
+    def put(new):
+        if isinstance(value, list):
+            value[:] = [new if v is ref.value or (type(v) is type(ref.value) and v == ref.value) else v for v in value]
+        else:
+            holder[key] = new
+
+    def leave_out():
+        if isinstance(value, list):
+            value[:] = [v for v in value if type(v) is not type(ref.value) or v != ref.value]
+        elif entry_of is not None:              # the entry is about the record that is not there
+            entry_of[:] = [e for e in entry_of if e is not holder]
+        else:
+            holder.pop(key, None)
+    ref.put, ref.leave_out = put, leave_out
 
 
 def references(label: str, row: dict) -> list[Reference]:
@@ -193,23 +262,39 @@ def references(label: str, row: dict) -> list[Reference]:
         empty = None if f.null else '' if isinstance(f, (models.CharField, models.TextField)) else 0
         put = (lambda new, n=name: row.__setitem__(n, new))
         clear = (lambda n=name, e=empty: row.__setitem__(n, e))
+        text = isinstance(f, (models.CharField, models.TextField))
         if f.is_relation:
             by_uuid = f.target_field.attname == 'uuid'
-            if by_uuid or _number(value) is not None:
-                out.append(Reference(name, f.related_model._meta.concrete_model._meta.label, value, by_uuid, put, clear))
+            if by_uuid or _number(value) is not None or not isinstance(value, int):
+                out.append(Reference(name, f.related_model._meta.concrete_model._meta.label, value, by_uuid, put, clear,
+                                     '' if by_uuid else _fault(value)))
         elif isinstance(f, models.JSONField):
             out += _in_json(value, label, name, name)
-        elif name.endswith(('_id', '_by')) and _number(value) is not None:
-            is_one, named = _named(name[:-3], row, label) if name.endswith('_id') else (True, _CONTACT)
-            if is_one:
-                out.append(Reference(name, named, value, False, put, clear))
+        elif isinstance(f, models.IntegerField) or (text and name.endswith('_id')):
+            if name.endswith('_id'):
+                is_one, named = _named(name[:-3], row, label)
+            else:
+                is_one, named = _is_column_of_ids(name)
+            if is_one and (_number(value) is not None or not (text or value == 0)):
+                out.append(Reference(name, named, value, False, put, clear,
+                                     _fault(value, text) or ('' if named or name.endswith('_id') else UNLISTED)))
     return out
 
 
-def outside(data: dict) -> list[tuple[str, dict, Reference]]:
-    """(label, row, reference) of each reference to a record the bundle does not hold."""
-    ids = {label: {row.get('id') for row in rows} for label, rows in data.items()}
+def _is_column_of_ids(name: str) -> tuple[bool, Optional[str]]:
+    if name.endswith('_by'):
+        return True, _CONTACT
+    if kind(name):
+        return True, kind(name)
+    return not (name in NUMBERS or _MEASURE.search(name)), None
+
+
+def outside(data: dict, held: bool = True) -> list[tuple[str, dict, Reference]]:
+    """(label, row, reference) of each reference to a record the bundle does not hold, and of each
+    number that is no reference at all (``fault``). ``held`` False: the rows are stored under other ids,
+    so no numeric id in them names one of them."""
+    ids = {label: {row.get('id') for row in rows if type(row.get('id')) is int} if held else set() for label, rows in data.items()}
     uuids = {label: {str(row.get('uuid')) for row in rows} for label, rows in data.items()}
     return [(label, row, ref) for label, rows in data.items() for row in rows for ref in references(label, row)
-            if (str(ref.value) not in uuids.get(ref.label, ()) if ref.by_uuid
-                else _number(ref.value) not in ids.get(ref.label, ()))]
+            if ref.fault or (str(ref.value) not in uuids.get(ref.label, ()) if ref.by_uuid
+                             else _number(ref.value) not in ids.get(ref.label, ()))]

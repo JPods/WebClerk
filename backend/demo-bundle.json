@@ -99156,7 +99156,7 @@
             "difficulty": 30,
             "assigned_to": [
               {
-                "id": "22",
+                "id": 22,
                 "name": "Dana Zimmerman"
               }
             ],
@@ -304504,16 +304504,7 @@
           "precision": 2,
           "remaining": 4.0,
           "is_blanket": false,
-          "is_complete": false,
-          "children_active": {
-            "sum": 7.0,
-            "lines": [
-              {
-                "id": 243,
-                "active": 7.0
-              }
-            ]
-          }
+          "is_complete": false
         },
         "cost": {
           "tax": 0.0,
@@ -402574,8 +402565,8 @@
           "parents": {
             "to": null,
             "rep": null,
-            "from": 8,
-            "action": 31052,
+            "from": null,
+            "action": null,
             "vendor": null,
             "contact": null,
             "customer": null,
@@ -402729,7 +402720,7 @@
             "to": 10697,
             "rep": null,
             "from": null,
-            "action": 31052,
+            "action": null,
             "vendor": null,
             "contact": 10697,
             "customer": null,
@@ -402899,8 +402890,8 @@
           "parents": {
             "to": 10697,
             "rep": null,
-            "from": 8,
-            "action": 31052,
+            "from": null,
+            "action": null,
             "vendor": null,
             "contact": 10697,
             "customer": null,
@@ -403054,8 +403045,8 @@
           "parents": {
             "to": 10697,
             "rep": null,
-            "from": 8,
-            "action": 31052,
+            "from": null,
+            "action": null,
             "vendor": null,
             "contact": 10697,
             "customer": null,
@@ -403210,8 +403201,8 @@
           "parents": {
             "to": 10697,
             "rep": null,
-            "from": 8,
-            "action": 31052,
+            "from": null,
+            "action": null,
             "vendor": null,
             "contact": 10697,
             "customer": null,
@@ -404051,8 +404042,8 @@
           "parents": {
             "to": 10697,
             "rep": null,
-            "from": 8,
-            "action": 31052,
+            "from": null,
+            "action": null,
             "vendor": null,
             "contact": 10697,
             "customer": null,
@@ -404205,8 +404196,8 @@
           "parents": {
             "to": 10697,
             "rep": null,
-            "from": 8,
-            "action": 31052,
+            "from": null,
+            "action": null,
             "vendor": null,
             "contact": 10697,
             "customer": null,

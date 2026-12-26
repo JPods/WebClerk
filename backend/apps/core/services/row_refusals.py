@@ -53,7 +53,8 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str]) -> None:
             if unknown:
                 wrong.append(f"{_name(label, row)}: not a column: {', '.join(unknown)}")
             wrong += [f'{_name(label, row)}: {why}' for why in (*_ways_in(Model, row), *_not_history(label, row))]
-    wrong += [f'{_name(label, row)}: {ref.path} {ref.value} names '
+    wrong += [f'{_name(label, row)}: {ref.path} {ref.value!r} {ref.fault}' if ref.fault else
+              f'{_name(label, row)}: {ref.path} {ref.value} names '
               + (f'a {ref.label} that is not in the file' if ref.label else 'a record of no kind bundle_references knows')
               for label, row, ref in bundle_references.outside(known)]
     wrong += _would_not_post(known.get('accounts.GlJournal') or [], known.get('accounts.GlAccount') or [])
