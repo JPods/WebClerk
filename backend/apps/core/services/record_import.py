@@ -47,6 +47,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Iterable, Sequence
 
+from django.db import transaction
+
 from apps.core.services.caused_by import an_import
 
 logger = logging.getLogger(__name__)
@@ -199,7 +201,7 @@ def import_records(
                     continue
                 changed = _apply(existing, incoming, fields, replace=replace)
                 _authorize(existing)
-                with an_import():
+                with transaction.atomic(), an_import():      # one refused leaves the rest standing
                     existing.save()
                 if replace:
                     replaced_n += 1
@@ -214,7 +216,7 @@ def import_records(
                 obj = Model()
                 _apply(obj, incoming, fields, replace=True, creating=True)
                 _authorize(obj)
-                with an_import():
+                with transaction.atomic(), an_import():
                     obj.save()
                 created += 1
 

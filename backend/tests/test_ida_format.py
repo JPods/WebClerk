@@ -71,3 +71,19 @@ def test_yearly_reset_starts_over_in_a_new_year_and_saving_a_bad_format_is_refus
     company.config = {**company.config, 'sequences': {'invoice': {'tag': 'inv', 'format': '{tag}'}}}
     with pytest.raises(ValidationError, match='needs {number}'):
         company.save()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('form, brought, comes', [('{number}-{tag}', ['1035-c', '1002-c', 'odd'], '1036-c'),
+                                                  ('{number}-{tag}', ['900-c'], '1029-c'),
+                                                  ('C{yy}{number}', ['1035-c'], None)])
+def test_the_next_number_comes_after_the_highest_brought(form, brought, comes):
+    from apps.core.models import Setting
+    from common.ida import next_document_ida, number_after
+    sequences = {'cash': {'tag': 'c', 'pad': 4, 'next': 1029, 'format': form}}
+    Setting.objects.filter(purpose='wc:company_profile').delete()
+    profile = Setting(ida='profile', name='Company', scope='system', purpose='wc:company_profile', config={'sequences': sequences})
+    profile._setting_create_authorized = True
+    profile.save()
+    number_after({'cash': brought, 'invoice': ['7-inv']})
+    assert next_document_ida('cash') == comes or comes is None and next_document_ida('cash').endswith('1030')

@@ -13,14 +13,14 @@ Uses raw SQL to bypass post_save/post_delete signals that trigger
 inventory pending, Alice LLM calls, and other side effects.
 Deletion order respects foreign key dependencies (children first).
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
 from apps.core.services.demo_bundle import demo_tables_children_first
 
 
 # Demo-data tables come from apps/core/services/demo_bundle.py (one source of truth).
-# Both loaders tag records refs.demo_source=<tag>; refs.source stays the record's lineage.
+# Both loaders tag records refs.demo_source=<tag> (a Pending has no refs: config.demo_source); refs.source stays the record's lineage.
 TAG_MATCH = "refs->>'demo_source' = %s"
 
 # Tables referencing demo records via FK (not directly tagged).
@@ -43,16 +43,19 @@ FK_CLEANUP = [
     ('erosion', 'contact_id', 'contacts'),
     # Item dependents
     ('products_itemxref', 'item_id', 'products_item'),
-    ('products_inventorylayer', 'item_id', 'products_item'),
     ('products_siteinventory', 'item_id', 'products_item'),
     ('products_inventorymovement', 'item_id', 'products_item'),
-    ('products_serial', 'item_id', 'products_item'),
     ('products_catalogline', 'item_id', 'products_item'),
     ('products_itemusage', 'item_id', 'products_item'),
     ('products_service', 'item_id', 'products_item'),
     ('products_variant', 'item_id', 'products_item'),
     ('products_specification', 'item_id', 'products_item'),
 ]
+
+# What a person made on a sample item: a unit has its own life and a layer is their stock, so
+# neither goes with the item. One without the bundle's tag stops the removal.
+# (table, what it is called). Serial.item_id is a plain number: no foreign key would stop it.
+KEPT_ON_ITEMS = [('products_serial', 'serial'), ('products_inventorylayer', 'stock layer')]
 
 # A ledger row names its record by parent_id and model_name, with no foreign key; raw SQL fires no
 # receiver (cash_door._on_record_deleted), so they are removed here.
@@ -82,6 +85,20 @@ class Command(BaseCommand):
             return cursor.fetchone()[0] is not None
 
         with transaction.atomic():
+            blocked = []
+            for table, called in KEPT_ON_ITEMS:
+                cursor.execute(
+                    f"SELECT id FROM {table} WHERE item_id IN (SELECT id FROM products_item WHERE {TAG_MATCH}) "
+                    f"AND COALESCE(refs->>'demo_source', '') <> %s ORDER BY id", [source, source])
+                ids = [row[0] for row in cursor.fetchall()]
+                if ids:
+                    shown = ', '.join(map(str, ids[:10])) + (f' and {len(ids) - 10} more' if len(ids) > 10 else '')
+                    blocked.append(f'{called} {shown}')
+            if blocked:
+                raise CommandError(
+                    f"Nothing removed. These were made here on items of '{source}', not loaded with it: "
+                    f"{'; '.join(blocked)}. Delete them first, or keep the data.")
+
             # First, clean up FK-referenced records that aren't directly tagged.
             cleanup = [(child, parent, f"{fk_col} IN (SELECT id FROM {parent} WHERE {TAG_MATCH})")
                        for child, fk_col, parent in FK_CLEANUP]
@@ -101,13 +118,14 @@ class Command(BaseCommand):
                     total += count
 
             # Then delete directly tagged records, children first
-            for table in demo_tables_children_first():
+            for table, tag_column in demo_tables_children_first():
                 if not table_exists(table):
                     continue
-                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {TAG_MATCH}", [source])
+                tagged = f"{tag_column}->>'demo_source' = %s"
+                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {tagged}", [source])
                 count = cursor.fetchone()[0]
                 if not dry_run and count > 0:
-                    cursor.execute(f"DELETE FROM {table} WHERE {TAG_MATCH}", [source])
+                    cursor.execute(f"DELETE FROM {table} WHERE {tagged}", [source])
                 results[table] = count
                 total += count
                 if count > 0:
