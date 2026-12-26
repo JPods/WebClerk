@@ -85,3 +85,28 @@ def test_dedup_removes_no_superusers_contact():
     assert _superusers_stay(Contact, [pat.pk]) is None
     assert f'#{boss.pk}' in _superusers_stay(Contact, [pat.pk, boss.pk])['error']
     assert _superusers_stay(Customer, [boss.pk]) is None        # another model's ids are not contacts
+
+
+def test_a_merge_gives_no_superuser_a_login_address_as_an_admin():
+    """Re-review, change B: a superuser's contact with no address took the loser's as its login."""
+    boss, admin = _boss(), _person('admin')
+    bare = Contact.objects.create(email=None, role='admin', is_superuser=True, is_staff=True, name_first='Bo')
+    sam = _person('sales')
+    answer = _merge(admin, bare, sam)
+    assert answer.status_code == 403 and 'login_address_guard' in str(answer.content), answer.content
+    assert Contact.objects.values_list('email', flat=True).get(pk=bare.pk) is None
+    assert Contact.objects.filter(pk=sam.pk).exists()                 # nothing merged, nothing deleted
+    address = sam.email
+    assert _merge(boss, bare, sam).status_code == 200                 # a superuser may
+    assert Contact.objects.values_list('email', flat=True).get(pk=bare.pk) == address
+
+
+def test_a_merge_copies_no_role():
+    admin = _person('admin')
+    blank = Contact.objects.create(email=f'blank-{uuid.uuid4().hex[:8]}@example.com', role='', name_first='Al')
+    loser = _person('admin', title='Buyer')
+    merged = _merge(admin, blank, loser)
+    assert merged.status_code == 200, merged.content
+    blank.refresh_from_db()
+    assert blank.role == '' and blank.title == 'Buyer'
+    assert 'role' not in merged.json()['data']['fields_updated']

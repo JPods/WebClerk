@@ -306,6 +306,23 @@ def merge_records(actor, model_name, winner_id, loser_ids, merge_strategy='fill_
         raise
 
 
+def _login_stays(actor, Model, winner) -> None:
+    """A merge that would give the winning contact another login address asks the rule the
+    contact's own email asks (save_view.login_address_denial): the contact is mid-save when its
+    Email record is made, so the Email signals do not judge it (re-review of fix/w9, change B)."""
+    from django.contrib.auth import get_user_model
+    if Model is not get_user_model():
+        return
+    stored = Model.objects.filter(pk=winner.pk).values_list('email', flat=True).first()
+    if (stored or '').strip().lower() == (winner.email or '').strip().lower():
+        return
+    from apps.core.services.door import Refused
+    from apps.core.views.save_view import login_address_denial
+    why = login_address_denial(actor.user, winner) if actor.is_guarded else ''
+    if why:
+        raise Refused(403, 'login_address_guard', why, {'field': 'email', 'contact_id': winner.pk})
+
+
 def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     """
     Merge loser records into the winner and delete the losers.
@@ -354,6 +371,7 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
         'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'dt_joined',
         'version', 'is_active', 'is_archived',
         'password', 'is_superuser', 'is_staff', 'last_login',
+        'role',     # authority is given through the save door, never taken from a loser
         'metadata', 'refs', 'prefs', 'actions', 'comments', 'config',
     }
 
@@ -400,6 +418,11 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     existing_merged = config.get('merged_records', [])
     config['merged_records'] = existing_merged + merged_data
     winner.config = config
+    _login_stays(actor, Model, winner)
+    # Not through the save door: the merge copies raw column values (foreign-key ids, whole
+    # JSON columns) and config.merged_records, which the door's payload reader would filter by
+    # the role's edit list, deep-merge and re-validate per model. What the door guards on a
+    # contact and a merge could change is asked here by name: the login address, and no role.
     winner.save()
 
     return {
