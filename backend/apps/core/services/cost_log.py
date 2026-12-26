@@ -151,12 +151,12 @@ def _line_model(model_key: str):
 
 
 def _filled(line) -> Dict[str, Any]:
-    """What a new line holds of cost when nobody set one: the item's own, which the save fills
-    (save_line_processing._fill_unsent_cost, the same resolve_cost). A new line at that figure,
-    typed or filled, is no anomaly; one at another figure is."""
-    from apps.products.services.price_resolver import resolve_cost
-    item_id = getattr(line, 'item_fk_id', None)
-    return {'cost.unit': float(resolve_cost(item_id).unit)} if item_id else {}
+    """What a new line holds of cost when nobody set one: the figure the save fills
+    (save_line_processing.filled_cost, the one function). A new line at that figure, typed or
+    filled, is no anomaly; one at another figure is."""
+    from apps.core.services.save_line_processing import filled_cost
+    unit = filled_cost(line)
+    return {} if unit is None else {'cost.unit': unit}
 
 
 class Watch:
