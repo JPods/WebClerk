@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from django.db import transaction
 
+from apps.core.services import cost_log
 from apps.core.services.behaviours import HookContext, behaviour_for
 from apps.core.services.door import Actor, Refused, acts
 
@@ -317,6 +318,7 @@ class UndeclaredAnswer(Exception):
 
 
 @acts
+@cost_log.in_act
 def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dict):
     """A command on a record: code before → user before → base → flush → code after → user
     after, in one transaction, on the record locked. The base may register work for after
@@ -504,7 +506,6 @@ def before(ctx: HookContext) -> None:
     """Code, then user. Either may refuse with ``Refused``."""
     behaviour_for(ctx.model_key).hook('before', ctx)
     _user_hook(ctx, 'pre')
-    from apps.core.services import cost_log
     cost_log.before(ctx)            # an agent's cost is read before the verb and logged after it
 
 
@@ -515,7 +516,6 @@ def after(ctx: HookContext) -> None:
     what the failing hook wrote is rolled back to its own savepoint, and the admins get a
     critical action that stays open until the hook is fixed.
     """
-    from apps.core.services import cost_log
     cost_log.after(ctx)             # not a hook: a cost that cannot be logged fails the verb
     layers = (('code', lambda: behaviour_for(ctx.model_key).hook('after', ctx)),
               ('user', lambda: _user_hook(ctx, 'post')))

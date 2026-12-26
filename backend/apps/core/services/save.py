@@ -49,6 +49,7 @@ from apps.core.services.behaviours import HookContext
 from apps.core.services.door import Actor, Refused, SaveResult, resolve_model
 from apps.core.services.defaults import fill_defaults
 from apps.core.services.dt_fields import SYSTEM_DT_FIELDS, system_dt_coaching
+from apps.core.services import cost_log
 from apps.core.services.unit_of_work import flush, unit_of_work
 
 console_logger = logging.getLogger('console')
@@ -751,6 +752,7 @@ def _changed(obj, snapshot: Dict[str, Any]) -> frozenset:
 # ── the door ──────────────────────────────────────────────────────────
 
 @transaction.atomic
+@cost_log.in_act
 def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
                 record_id=None, expected_version=None,
                 server_set: Optional[Dict[str, Any]] = None, new: bool = False,

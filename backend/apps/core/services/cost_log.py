@@ -25,6 +25,18 @@ as every dt here), and why it is here. A work order line's cost is logged on its
   after hook uses): opened when an entry is written and none is open, so a bulk load raises one,
   and raised again after it was completed or canceled when a new entry arrives.
 
+- Whichever record the agent saved (final review 3): a cost on an item, a stock layer, a work
+  order, a BOM or a serial that changes because of an agent login's act is logged on the record
+  that holds it, from what was stored before against what is stored after. An agent's receipt
+  line values a layer and moves the item's average through the Pending applier; an agent's
+  order line cost is copied into a work order it spawns. Neither names a record that holds a
+  log, so ``Act`` reads each such record when it is first written during the act (pre_save, and
+  recalc_average_cost's update) and ``settle`` compares at the end of the outermost verb. A
+  record made in the act is measured against the figure it would hold had nobody set one (a
+  new line: filled_cost; a layer or a serial: the item's cost; a BOM line: its component's), and
+  an item is logged when the act valued its stock at another figure. A sale by an agent, which
+  moves the average by using layers up, sets no cost and logs nothing.
+
 - No payload writes the log (hold, asked by the save door of every caller): an entry is never
   added or edited by anyone. A person whose role edits the leaf clears entries by saving the log
   without them; that is their statement that the data is fixed. An agent login clears nothing,
@@ -35,6 +47,9 @@ of is what the ruling forbids.
 """
 from __future__ import annotations
 
+import contextvars
+import functools
+from contextlib import contextmanager
 from typing import Any, Dict, Optional
 
 from apps.core.services import access
@@ -211,12 +226,214 @@ def before(ctx) -> None:
 
 
 def after(ctx) -> None:
-    """Asked by verbs.after once the verb has stood: what it changed of cost is logged. Not one
-    of the after hooks, whose failure leaves the save standing: if the entry cannot be written
-    the verb fails with it."""
-    if ctx.cost_watch is not None and ctx.obj is not None and ctx.obj.pk is not None:
-        if ctx.cost_watch.log_changes(ctx.obj):
+    """Asked by verbs.after once the verb has stood: what it changed of cost is logged, on the
+    record it named and on every other record that holds a log (settle). Not one of the after
+    hooks, whose failure leaves the save standing: if the entry cannot be written the verb fails
+    with it."""
+    current = _ACT.get()
+    if ctx.obj is not None and ctx.obj.pk is not None:
+        key = access.model_key(ctx.model_key) or ctx.model_key
+        if ctx.cost_watch is not None and ctx.cost_watch.log_changes(ctx.obj):
             ctx.messages.append("The cost you set is in this record's cost log for the admins to check.")
+        if current is not None and key in LOG_AT and (ctx.cost_watch is not None or ctx.costs_are_servers):
+            current.own[(key, ctx.obj.pk)] = ctx.verb       # its own Watch read it, or its costs are a copy
+    told = settle()
+    if told:
+        ctx.messages.append(f"What this did set a cost on {', '.join(told)}: each is in that record's "
+                            f"cost log for the admins to check.")
+
+
+# ── an agent's act: the costs it changes on records it did not name ──────────
+
+_ACT: contextvars.ContextVar = contextvars.ContextVar('wc_agent_cost_act', default=None)
+
+
+class Born:
+    """A record made in the act: nothing was stored before. ``expected`` is what it would hold of
+    cost had nobody set one, read as it was made."""
+
+    def __init__(self, expected: Dict[str, Any]):
+        self.expected = expected
+
+
+class Act:
+    """One act of an agent login, from the outermost door entry to its end: every record that
+    holds a log (and a work order's lines), read as stored when the act first writes it."""
+
+    def __init__(self, actor):
+        self.actor = actor
+        self.depth = 0                      # door entries open, one inside another
+        self.seen: Dict[tuple, tuple] = {}  # (key, pk) -> (model, figures stored before | Born)
+        self.own: Dict[tuple, str] = {}     # (key, pk) -> verb: the record a verb named, logged by its Watch
+        self.costed: set = set()            # items whose stock the act valued at a figure nobody expected
+        self.settling = False
+
+
+@contextmanager
+def act(actor):
+    """Open an agent login's act, unless one is open (a save inside a command is the same act).
+    Anyone else's act is not watched. Always closed on the way out, refused or not."""
+    if _ACT.get() is not None or not _is_agent_login(actor):
+        yield _ACT.get()
+        return
+    token = _ACT.set(Act(actor))
+    try:
+        yield _ACT.get()
+    finally:
+        _ACT.reset(token)
+
+
+def in_act(fn):
+    """A door entry ``fn(actor, …)`` (save_record, delete_record, run_command): the act is open
+    while it runs, and knows how deep it is, so only the outermost verb settles."""
+    @functools.wraps(fn)
+    def run(actor, *args, **kwargs):
+        with act(actor) as current:
+            if current is None:
+                return fn(actor, *args, **kwargs)
+            current.depth += 1
+            try:
+                return fn(actor, *args, **kwargs)
+            finally:
+                current.depth -= 1
+    return run
+
+
+_KEYS: Dict[type, Optional[str]] = {}
+
+
+def _lines_of() -> Dict[str, str]:
+    """{line key: its document's key} for the documents that hold a log and whose lines carry cost."""
+    return {line_key: key for key in LOG_AT for _model, _fk, line_key in [_line_model(key)] if line_key}
+
+
+def _watched_key(model) -> Optional[str]:
+    """The key of a model whose records an act reads: one that holds a log, or a line of one."""
+    if model not in _KEYS:
+        key = access.model_key(model._meta.model_name)
+        _KEYS[model] = key if key in LOG_AT or key in _lines_of() else None
+    return _KEYS[model]
+
+
+def _expected_at_birth(key: str, obj) -> Dict[str, Any]:
+    """What a record made in an act would hold of cost had nobody set one: a layer's unit and a
+    serial's cost are the item's own (resolve_cost), a BOM line's snapshot its component's. A
+    work order line is measured at settle (_filled); an item and a work order hold none."""
+    from apps.products.services.price_resolver import resolve_cost
+    if key in ('inventory_layer', 'serial') and obj.item_id:
+        return {'cost.unit_po' if key == 'inventory_layer' else 'config.cost': float(resolve_cost(obj.item_id).unit)}
+    if key == 'bill_of_material' and obj.child_item_id:
+        from apps.products.models.bill_of_material import component_unit_cost
+        unit = component_unit_cost(obj.child_item)
+        return {'cost_snapshot': None if unit is None else float(unit)}
+    return {}
+
+
+def about_to_write(model, pk) -> None:
+    """Asked before a record is written by anything inside an agent's act (pre_save; a queryset
+    update that sets a cost calls it itself, inventory_layers.recalc_average_cost): the first
+    time, its cost figures are read as stored."""
+    current = _ACT.get()
+    if current is None or pk is None:
+        return
+    key = _watched_key(model)
+    if key is None or (key, pk) in current.seen:
+        return
+    stored = model.objects.filter(pk=pk).first()
+    if stored is not None:
+        current.seen[(key, pk)] = (model, _figures(key, _values(stored)))
+
+
+def _on_pre_save(sender, instance, raw=False, **_kwargs) -> None:
+    if not raw:
+        about_to_write(sender, instance.pk)
+
+
+def _on_post_save(sender, instance, created=False, raw=False, **_kwargs) -> None:
+    current = _ACT.get()
+    if current is None or raw or not created:
+        return
+    key = _watched_key(sender)
+    if key is not None and (key, instance.pk) not in current.seen:
+        current.seen[(key, instance.pk)] = (sender, Born(_expected_at_birth(key, instance)))
+
+
+def _born_changes(key: str, born: Born, now: Dict[str, Any]) -> list:
+    """What a record made in the act holds that nobody expected. A layer's unit counts at any
+    figure, nothing included: stock valued at nothing is the worst of them. A serial or a BOM
+    line with no cost has had none set. A layer is measured against its item's cost even when
+    its receipt line names a purchase line at another price: who typed that price is not known
+    (a purchase holds no log), and a receipt is where a cost becomes the value of stock."""
+    return [(path, None, now.get(path)) for path, value in sorted(born.expected.items())
+            if not _same(value, now.get(path)) and (key == 'inventory_layer' or not _empty(now.get(path)))]
+
+
+def _line_changes(line, was, now: Dict[str, Any]) -> list:
+    """A line's changes as its document logs them: a new line is measured against what the save
+    fills (the rule Watch._line_changes keeps for a document the agent named)."""
+    if isinstance(was, Born):
+        found = [(path, None, new) for path, _, new in _changed(_filled(line), now)
+                 if not _empty(new) or path == 'cost.unit']
+    else:
+        found = _changed(was, now)
+    label = f'line {line.line_number or line.pk}'
+    return [(f'{label} {path}', old, new) for path, old, new in found]
+
+
+def settle() -> list:
+    """Log what the agent's act changed of cost on the records it did not name, from what was
+    stored before against what is stored now; asked at the end of the outermost verb (after) and
+    of a _manage action. Returns what was logged, as words ('item 12'). Layers and serials
+    before items: an item's figures (its average, its last cost) are logged when the act valued
+    its stock at a figure nobody expected, and not when the act only used stock up."""
+    current = _ACT.get()
+    if current is None or current.settling or current.depth > 1 or not current.seen:
+        return []
+    current.settling = True
+    try:
+        lines_of, told = _lines_of(), []
+        for at in sorted(current.seen, key=lambda at: (at[0] == 'item', at)):
+            key, pk = at
+            if key == 'item' and pk not in current.costed:
+                continue                                    # kept: a later layer in this act may cost it
+            model, was = current.seen.pop(at)
+            stored = model.objects.filter(pk=pk).first()
+            if stored is None:
+                continue
+            now = _figures(key, _values(stored))
+            target_key, target = key, stored
+            if key in lines_of:
+                target_key = lines_of[key]
+                target = getattr(stored, _line_model(target_key)[1][:-len('_id')])
+                if (target_key, target.pk) in current.own:
+                    continue                                # its document's own Watch read its lines
+                changes = _line_changes(stored, was, now)
+            elif current.own.get(at) == 'save':
+                continue                                    # the save named it: its Watch logged every figure
+            elif isinstance(was, Born):
+                changes = _born_changes(key, was, now)
+            else:
+                changes = _changed(was, now)
+                if at in current.own:                       # a command named it: only what its Watch leaves to the server
+                    changes = [c for c in changes if c[0] in SERVERS_IN_A_COMMAND.get(key, ())]
+            if not changes:
+                continue
+            if getattr(stored, 'item_id', None) and key != 'item':
+                current.costed.add(stored.item_id)
+            _log(current.actor, target_key, target, changes)
+            told.append(f'{target_key} {getattr(target, "ida", None) or target.pk}')
+        return told
+    finally:
+        current.settling = False
+
+
+def _connect() -> None:
+    from django.db.models.signals import post_save, pre_save
+    pre_save.connect(_on_pre_save, dispatch_uid='cost_log.about_to_write')
+    post_save.connect(_on_post_save, dispatch_uid='cost_log.born')
+
+
+_connect()
 
 
 def leaf_of(model_name: str) -> tuple:
