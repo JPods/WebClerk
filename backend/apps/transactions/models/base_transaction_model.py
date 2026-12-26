@@ -142,8 +142,8 @@ def default_shipping() -> Dict[str, Any]:
             "unit": "lbs"
         },
         "package_count": 0,
-        "dt_shipped": "",            # ISO 8601 UTC — when last package shipped
-        "dt_delivered": "",          # ISO 8601 UTC — carrier delivery confirmation
+        "dt_shipped": "",            # epoch ms UTC — when last package shipped
+        "dt_delivered": "",          # epoch ms UTC — carrier delivery confirmation
         "notes": ""
     }
 

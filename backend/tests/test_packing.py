@@ -207,6 +207,7 @@ def test_the_screen_reads_its_lines_and_boxes_through_the_door_and_a_customer_do
 # The stored sets are written, not built from the schema as the seed's are, so a new leaf is in
 # none of them until it is added.
 
+MIGRATION = 'apps.core.migrations.0113_packing_leaves'
 NEW = [f'shipping.packages.{leaf}' for leaf in (
     'id', 'parent_id', 'dt_packed', 'goods_weight', 'weighed', 'weight_confirmed', 'items.line_id')]
 
@@ -257,7 +258,77 @@ def test_the_shipped_sets_hold_the_leaves_of_a_box_and_the_migration_adds_them_t
     old = {**shipped, 'sets': {k: [leaf for leaf in v if leaf not in NEW] for k, v in shipped['sets'].items()}}
     Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': old})
     try:
-        importlib.import_module('apps.core.migrations.0111_packing_leaves').forward(apps, None)
+        importlib.import_module(MIGRATION).forward(apps, None)
         assert Setting.objects.get(pk=setting.pk).config['access'] == shipped
     finally:
         access.clear_cache()
+
+
+def test_the_migration_leaves_a_set_the_company_named_alone_and_says_so_once(capsys):
+    """Q706 (Bill, "yes"): only a set the rule itself named takes the leaves."""
+    import importlib
+    from django.apps import apps
+    from apps.core.models import Setting
+    from apps.core.services import access
+    held = ['id', 'shipping.packages.weight']
+    setting = Setting.objects.get(purpose='wc:model', parent_model='order')
+    Setting.objects.filter(pk=setting.pk).update(config={'access': {'roles': {}, 'sets': {
+        'all': held, 'all_less_cost_margin': held, 'all_less_private': held, 'all_less_margin': ['id']}}})
+    try:
+        importlib.import_module(MIGRATION).forward(apps, None)
+        grown = sorted([*held, *NEW])
+        assert Setting.objects.get(pk=setting.pk).config['access']['sets'] == {
+            'all': grown, 'all_less_cost_margin': grown, 'all_less_private': held, 'all_less_margin': ['id']}
+        assert 'order: set all_less_private left as the company wrote it' in capsys.readouterr().out
+        importlib.import_module(MIGRATION).forward(apps, None)
+        assert 'core.0113 order' not in capsys.readouterr().out
+    finally:
+        access.clear_cache()
+
+
+# ── A copy of a document, and a packer who is outside the company ────────────
+
+def test_a_copy_of_a_packed_order_or_a_shipped_invoice_has_no_boxes_and_is_not_shipped():
+    from apps.transactions.models import Invoice, Order
+    order, [line] = _order((_item('BOLT', weight=2), 10))
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
+    shipped = _do(order, 'ship', shipping_data={'carrier': 'UPS', 'tracking_number': 'T1', 'freight_cost': 9})
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 1}])
+    for model, pk in ((Order, order.pk), (Invoice, shipped['invoice_id'])):
+        answer = run_command(Actor.system(source='command'), 'clone', model._meta.model_name, pk, {})
+        copied = model.objects.get(pk=answer['clone_id']).shipping
+        assert (copied['packages'], copied['package_count'], copied['status']) == ([], 0, ''), model
+        assert not copied['dt_shipped'] and not copied['weight'].get('gross') and not copied['costs'].get('actual'), model
+
+
+@pytest.mark.parametrize('role', ['customer', 'rep'])
+@pytest.mark.parametrize('verb', ['pick', 'pack', 'unpack', 'packing'])
+def test_the_bench_is_the_companys_own(role, verb):
+    order, _lines = _order((_item('BOLT'), 10))
+    answer = _client(role).post(f'/wcapi/order/{order.pk}/{verb}/', {}, format='json')
+    assert answer.status_code == 403 and 'command_not_permitted' in str(answer.content), answer.content
+
+
+def test_a_locked_order_is_shown_and_not_packed():
+    order, [line] = _order((_item('BOLT'), 10))
+    client = _client()
+    locked = client.post(f'/wcapi/order/{order.pk}/lock/', {'reason': 'Credit hold'}, format='json')
+    assert locked.status_code == 200, locked.content
+    assert client.post(f'/wcapi/order/{order.pk}/packing/', {}, format='json').status_code == 200
+    answer = client.post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': line.pk, 'quantity': 1}]}, format='json')
+    assert answer.status_code in (403, 409) and 'Credit hold' in str(answer.content), answer.content
+    assert _boxes(order) == []
+
+
+def test_shipping_moves_stock_by_a_pending_and_a_completed_order_has_nothing_to_pack():
+    from apps.core.models import Pending
+    item = _item('BOLT')
+    order, [line] = _order((item, 10))
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
+    before = Pending.objects.count()
+    _do(order, 'ship')
+    assert Pending.objects.count() > before
+    item.refresh_from_db()
+    assert item.quantity['on_hand'] == 494
+    _do(order, 'complete', confirm_open_lines=1)
+    assert _refused(order, 'pack', items=[{'line_id': line.pk, 'quantity': 1}]) == 'more_than_left'

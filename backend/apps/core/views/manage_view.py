@@ -889,7 +889,7 @@ _ACTION_DISPATCH = {
     # ── Document Conversion Chain ──
     "get_conversion_history": lambda p: __import__('apps.transactions.services.convert.convert', fromlist=['get_conversion_history']).get_conversion_history(p['transaction_id'], p['model_name']),
     # ── Shipping / Packing Workflow ──
-    # Thin callers of order~pick and order~pack (services/order_commands.py).
+    # Thin callers of order~pick and order~ship (services/order_commands.py).
     "generate_pick_list": lambda p: _door_command(p, 'pick', 'order', p['order_id'], {})['lines'],
     "ship_order": lambda p: _door_command(p, 'ship', 'order', p['order_id'],
                                           {k: p[k] for k in ('shipping_data', 'contact_id') if k in p}),

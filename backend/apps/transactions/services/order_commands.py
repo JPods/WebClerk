@@ -107,7 +107,7 @@ def register() -> None:
                      makes=('invoice',),
                      posts=('invoice_line', 'action', 'time_entry', 'time_sheet',
                             *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
-    # Packing is the company's own work: a customer who may edit their order does not pack it.
+    # Picking and packing are the company's own work: a customer who may edit their order does neither.
     register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over'), roles=OPERATIONS_ROLES)
     register_command('order', 'unpack', unpack, says=('order_id', 'unpacked'), roles=OPERATIONS_ROLES)
     to_pack = Holds('order_line', by='line_id', says=('line_id',), shows={
@@ -121,5 +121,5 @@ def register() -> None:
     picked = Holds('order_line', by='line_id', says=('line_id',), shows={
         'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
         'qty': 'quantity.remaining', 'bin_location': 'item:quantity.on_hand', 'warehouse': 'item:quantity.on_hand'})
-    register_command('order', 'pick', pick, says=('order_id',), holds={'lines': picked})
+    register_command('order', 'pick', pick, says=('order_id',), holds={'lines': picked}, roles=OPERATIONS_ROLES)
     register_command('order', 'packed', packed, says=('order_id',), shows={'lines': 'lines.quantity.staged'})
