@@ -2,7 +2,8 @@
 
     POST /wcapi/bundle/<id>/preview/   Alice's pre-import: a real run through the door, rolled back
     POST /wcapi/bundle/<id>/approve/   Alice, then Athena — each pinned to the content hash
-    POST /wcapi/bundle/<id>/import/    a superuser applies every row through the door, all or nothing
+    POST /wcapi/bundle/<id>/import/    a superuser applies every row through the door, all or nothing;
+                                       a received bundle's rows are saved as its Connection's role
 
 The data is cleaned outside WebClerk (with AI, DynamicCatalogs, other services); WebClerk parses
 no file. A bundle's payload is ``{"records": [{"model_name": "...", "uuid": "...", ...fields,
@@ -424,6 +425,45 @@ def _require_superuser(actor) -> None:
                       'An automatic import needs a signed-off Connection with a token.', {})
 
 
+def writer(actor, bundle):
+    """Who a bundle's rows are saved as (review of fix/w13, M3). A received bundle: the Connection
+    it came over, so the door's own authority holds each row to that Connection's role (its create
+    right, its edit list, its scope, the field behaviours, hooks, and the prices and totals the
+    server computes), exactly as for a save over the Connection. The superuser decides that the
+    bundle is imported; they do not lend it their rights. A bundle made here is the company's own
+    file and is saved as the person importing it."""
+    if bundle.direction != 'pull':
+        return actor
+    from apps.core.services.door import Actor
+    return Actor.for_connection(bundle.connection)
+
+
+def _save_row(actor, row: Dict[str, Any]):
+    """One settled row through the door as ``actor``. For a Connection, a field its role may not
+    edit refuses the row by name: the door leaves such a field out and says so to a person at a
+    screen, and a file has nobody to tell, so nothing of a row is dropped unsaid."""
+    from apps.core.services import unit_of_work
+    from apps.core.services.save import save_record
+    sent = _row_for_door(row)
+    asked = set(sent)                   # before the save: the door adds what the server sets
+    result = save_record(actor, sent)
+    # What the door left out of what the row itself asked for. Not the row's uuid, which names the
+    # record and is kept by the door's own rule, nor what the server set on the way (a customer's
+    # order is stamped with its customer), which the row never carried.
+    left_out = [name for name in (getattr(result.obj, '_not_saved', None) or [])
+                if name.split('.')[0] in asked and name not in ROUTE_KEYS] if actor.kind == 'sync' else []
+    if left_out:
+        # The save stood until now and marked work for later (a document's links and totals); it
+        # is done here, inside what the refusal rolls back, not afterwards on a record that is gone.
+        unit_of_work.flush()
+        raise Refused(403, 'not_in_edit_list',
+                      f'{", ".join(left_out)}: the {actor.role} role, which this Connection holds, may not set '
+                      f'{"it" if len(left_out) == 1 else "them"}. Take {"it" if len(left_out) == 1 else "them"} '
+                      f'out of the row, or add to what the role may edit if the sender should set '
+                      f'{"it" if len(left_out) == 1 else "them"}.', {'fields': left_out})
+    return result
+
+
 def _row_for_door(row: Dict[str, Any]) -> Dict[str, Any]:
     """The settled row as the door takes it: its exported version dropped (it would read as a
     stale edit) and each pointer put where the door reads it. The sender's id and the source's
@@ -593,14 +633,15 @@ def _same(stored, sent) -> bool:
 
 
 def preview(ctx) -> Dict[str, Any]:
-    """Alice's pre-import: every row through the real door, then all of it rolled back."""
+    """Alice's pre-import: every row through the real door as whoever will save it (writer),
+    then all of it rolled back."""
     from apps.core.models.pending import Pending
     from apps.core.services.door import resolve_model
     from apps.core.services import unit_of_work
-    from apps.core.services.save import save_record
     _require_superuser(ctx.actor)
     bundle = ctx.obj
     rows = _records(bundle)
+    saver = writer(ctx.actor, bundle)
     results, services = [], {}
     # Look-alikes against the data as it stands, before any row of this bundle changes it.
     known_by_row, alikes_by_row, fields_by_row = {}, {}, {}
@@ -633,7 +674,7 @@ def preview(ctx) -> Dict[str, Any]:
             before = Pending.objects.order_by('-pk').values_list('pk', flat=True).first() or 0
             try:
                 with transaction.atomic():
-                    result = save_record(ctx.actor, _row_for_door(row))
+                    result = _save_row(saver, row)
                     # What the row's save marked for later (a document's links and totals) is
                     # done here, inside what is rolled back: left marked, it ran after the
                     # rollback, against a record that was no longer there.
@@ -772,11 +813,11 @@ def _may_ask_import(actor) -> bool:
 
 
 def run_import(ctx) -> Dict[str, Any]:
-    """A superuser applies every row through the door, all or nothing, once Alice and Athena
-    have approved exactly this content. A received bundle that names its type (an order, episodes,
+    """A superuser has every row applied through the door, all or nothing, once Alice and Athena
+    have approved exactly this content: a received bundle's rows as its Connection (writer), a
+    bundle made here as the superuser. A received bundle that names its type (an order, episodes,
     coaching feedback) is taken in by a person instead (_import_typed)."""
     from apps.core.services.caused_by import an_import
-    from apps.core.services.save import save_record
     payload = ctx.obj.get_payload()
     if isinstance(payload, dict) and _typed(str(payload.get('type') or '')):
         return _import_typed(ctx, payload)
@@ -798,10 +839,11 @@ def run_import(ctx) -> Dict[str, Any]:
                       f'(an approval of different content does not count).', {'waiting_for': missing})
     _refuse_changed(_changed_since_export(rows))            # a record may have moved since approval
     created = updated = 0
+    saver = writer(ctx.actor, bundle)
     for i, row in enumerate(rows):
         try:
             with an_import():
-                result = save_record(ctx.actor, _row_for_door(row))
+                result = _save_row(saver, row)
         except Refused as e:                    # all or nothing: the command's transaction unwinds
             raise Refused(e.status, e.code, f'Row {i} ({row["model_name"]} {row["uuid"]}): {e.message} '
                           f'Nothing was imported.', {'row': i, 'details': e.details})
