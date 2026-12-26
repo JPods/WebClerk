@@ -722,6 +722,12 @@ class WCAPIGetView(APIView):
             
             # Validate field name (before __lookup)
             field_base = key.split('__')[0]
+            # A computed value that is one column's own (OrgBase.display_name is company) is
+            # filtered on that column, and judged as that column.
+            column = (getattr(ModelCls, 'COMPUTED_COLUMN', None) or {}).get(field_base)
+            if column and field_base not in field_names:
+                key = column + key[len(field_base):]
+                field_base = column
             # Django FK fields: parent_item_id → parent_item is the field name
             if field_base not in field_names and field_base.endswith('_id'):
                 fk_name = field_base[:-3]  # strip _id suffix
@@ -1734,6 +1740,11 @@ class ModelDetailView(APIView):
                     "model": {
                         "model_name": model_key,
                         "fields": fields,
+                        # Computed values a list is filtered by, each on the column it is
+                        # (_parse_filters); under any other computed column no filter is offered.
+                        "filters_as": {name: column
+                                       for name, column in (getattr(ModelCls, 'COMPUTED_COLUMN', None) or {}).items()
+                                       if _reachable(column, allowed)},
                         # What a list's From/To filters: the definition's config.period_field.
                         "period_field": _period_field(model_key),
                     }

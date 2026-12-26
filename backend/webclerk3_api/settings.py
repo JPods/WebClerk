@@ -7,7 +7,7 @@ from sentry_sdk.integrations.django import DjangoIntegration
 
 import common.decimals  # noqa: F401  sets the one rounding rule (half-up) for the process — readme 111
 from common import signing_key
-from common.this_database import redis_name, refuse_borrowed_folders
+from common.this_database import connection_age, redis_name, refuse_borrowed_folders
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -217,7 +217,7 @@ _local_db_cfg = {
     'HOST': config('LOCAL_DATABASE_HOST', default='localhost'),
     'PORT': config('LOCAL_DATABASE_PORT', default='5432'),
     'ATOMIC_REQUESTS': False,
-    'CONN_MAX_AGE': 600,
+    'CONN_MAX_AGE': connection_age(sys.argv),
     'CONN_HEALTH_CHECKS': True,
 }
 
@@ -254,7 +254,7 @@ if DATABASES['default']['ENGINE'].endswith('postgresql'):
         'HOST': DATABASES['default'].get('HOST', 'localhost'),
         'PORT': DATABASES['default'].get('PORT', '5432'),
         'ATOMIC_REQUESTS': False,
-        'CONN_MAX_AGE': 600,
+        'CONN_MAX_AGE': connection_age(sys.argv),
     }
 
 # ── Alice's conversion database (separate from commerce_expert) ─────

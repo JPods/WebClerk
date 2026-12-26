@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errMsg, sortableColumns } from './useDataBrowser';
+import { errMsg, filterableColumns, sortableColumns } from './useDataBrowser';
 
 describe('sortableColumns', () => {
   it('offers a sort on a table column, a link by either name, and nothing else', () => {
@@ -14,6 +14,27 @@ describe('sortableColumns', () => {
   });
   it('offers none when the model named no fields', () => {
     expect(sortableColumns(undefined).size).toBe(0);
+  });
+});
+
+describe('filterableColumns', () => {
+  const fields = [
+    { name: 'ida', type: 'CharField' },
+    { name: 'company', type: 'CharField' },
+    { name: 'customer', type: 'ForeignKey' },
+    { name: 'totals', type: 'JSONField' },
+    { name: 'margin', type: 'Calculated', calculated: { formula: 'a - b' } },
+  ];
+  it('offers a filter under a table column, a link by either name, and a leaf inside a column', () => {
+    const can = filterableColumns(fields, {});
+    expect(['ida', 'customer', 'customer_id', 'totals.total', 'totals.lines[0].amount'].map(can)).toEqual([true, true, true, true, true]);
+  });
+  it('offers one under a computed value the model filters on a column, and under no other', () => {
+    // Browser pass 2026-12-26, defect 7: the box under display_name answered 400 on five party lists.
+    const can = filterableColumns(fields, { display_name: 'company' });
+    expect(can('display_name')).toBe(true);
+    expect(['address_full', 'phone', 'margin'].map(can)).toEqual([false, false, false]);
+    expect(filterableColumns(fields, undefined)('display_name')).toBe(false);
   });
 });
 
