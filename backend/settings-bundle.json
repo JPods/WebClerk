@@ -84472,6 +84472,28 @@
               "create": true,
               "delete": true,
               "edit_scope": {}
+            },
+            "rep": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {
+                "purpose__in": [
+                  "wc:model",
+                  "wc:company_profile",
+                  "wc:ui",
+                  "wc:dd_card",
+                  "wc:system",
+                  "wc:page_help",
+                  "wc:db_defaults",
+                  "wc:model_related",
+                  "wc:workbench_fields"
+                ]
+              },
+              "edit_scope": {},
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
