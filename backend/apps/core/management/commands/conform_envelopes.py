@@ -50,8 +50,16 @@ def _set_if_empty(obj, field, value, changes, label):
         changes[f'{label} → {field}'] += 1
 
 
+ORG_KEYS = ('customer', 'vendor', 'manufacturer', 'rep', 'employee', 'other_org')
+
+
 def _relocate(key, obj, env, changes):
     """Move misplaced values into their proper home. Mutates env (dict of envelopes)."""
+    for name in ('prefs', 'metadata'):              # a nested value goes alone, not all of userdefined with it
+        own = (env.get(name) or {}).get('userdefined') if isinstance(env.get(name), dict) else None
+        for uk in [k for k, v in own.items() if isinstance(v, (dict, list))] if isinstance(own, dict) else []:
+            del own[uk]
+            changes[f'{name}.userdefined.{uk} (nested)'] += 1
     config = env.get('config') if isinstance(env.get('config'), dict) else None
     refs = env.get('refs') if isinstance(env.get('refs'), dict) else None
 
@@ -89,6 +97,16 @@ def _relocate(key, obj, env, changes):
         for ck in ('editor_type', 'description'):
             if ck in config:
                 _set_if_empty(obj, ck, config.pop(ck), changes, f'config.{ck}')
+        if config.get('confirm_message') and not config.get('confirm'):
+            config['confirm'] = config.pop('confirm_message')
+            changes['config.confirm_message → config.confirm'] += 1
+    elif key in ORG_KEYS and 'ship_via' in config:      # what orgs 0014 did for the rows it found
+        ship_via = str(config.pop('ship_via') or '').strip().lower()
+        block = config.get('defaults') if isinstance(config.get('defaults'), dict) else {}
+        fields = block.get('fields') if isinstance(block.get('fields'), dict) else {}
+        if ship_via and not fields.get('ship_via'):
+            config['defaults'] = {**block, 'fields': {**fields, 'ship_via': ship_via}}
+            changes['config.ship_via → config.defaults.fields.ship_via'] += 1
     elif key == 'setting':
         layout = config.get('layout') if isinstance(config.get('layout'), dict) else {}
         if isinstance(layout.get('list'), list):   # pre-2026-08-18 format: a bare column list
