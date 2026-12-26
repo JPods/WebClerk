@@ -916,6 +916,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     from apps.core.services import cost_log
     agents_cost = cost_log.watch(actor, model_key, obj, data, snapshot)
     _assign(obj, data, model_cls, model_key, norm_key, is_update)
+    cost_log.hold(actor, model_key, obj, snapshot)     # the log only loses entries, and only to a person
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
     _terms_are_named(obj, snapshot)
     _price_level_is_named(obj, snapshot)

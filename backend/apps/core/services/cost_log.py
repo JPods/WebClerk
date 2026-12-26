@@ -21,6 +21,11 @@ as every dt here), and why it is here. A work order line's cost is logged on its
   after hook uses): opened when an entry is written and none is open, so a bulk load raises one,
   and raised again after it was completed when a new entry arrives.
 
+- No payload writes the log (hold, asked by the save door of every caller): an entry is never
+  added or edited by anyone. A person whose role edits the leaf clears entries by saving the log
+  without them; that is their statement that the data is fixed. An agent login clears nothing,
+  whatever its role data, the role it acts as or its superuser flag.
+
 If the entry cannot be written the save fails with it: a cost set by an agent that no one is told
 of is what the ruling forbids.
 """
@@ -207,6 +212,33 @@ def log_of(key: str, values: Dict[str, Any]) -> list:
     held = values.get(field)
     entries = held.get(leaf) if isinstance(held, dict) else None
     return list(entries) if isinstance(entries, list) else []
+
+
+def hold(actor, model_key: str, obj, snapshot: Dict[str, Any]) -> None:
+    """The save door's rule for the log, asked once the payload is on the record and before
+    anything is stored, whatever shape the payload took (the field whole, a dotted path, a
+    delete): against what was stored, the log may only have lost entries, and only to a person.
+    An emptied log leaves no key, so the list filter on the leaf stays true."""
+    from apps.core.services.door import Refused
+    key = access.model_key(model_key) or model_key
+    if key not in LOG_AT:
+        return
+    field, leaf = LOG_AT[key]
+    held = getattr(obj, field, None)
+    was, now = log_of(key, snapshot), log_of(key, {field: held})
+    if actor.is_guarded and now != was:
+        if any(entry not in was for entry in now):
+            raise Refused(403, 'cost_log_is_the_servers',
+                          f'{field}.{leaf} is the log of the costs an agent set. The server writes its '
+                          f'entries; no one adds or edits one. To clear entries you have checked, save '
+                          f'the log without them (an empty list clears it).', {'field': f'{field}.{leaf}'})
+        if _is_agent_login(actor):
+            raise Refused(403, 'cost_log_cleared_by_people',
+                          f'{field}.{leaf} is cleared by the people who own the data, once they have '
+                          f'checked the cost: an agent login does not clear it. Send your change without '
+                          f'{field}.{leaf}, or with it as it is stored.', {'field': f'{field}.{leaf}'})
+    if isinstance(held, dict) and leaf in held and not now:
+        del held[leaf]
 
 
 def _kept(value):

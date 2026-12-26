@@ -335,3 +335,94 @@ def test_no_one_dresses_an_action_as_the_standing_one(people, item, standing):
         save_record(_as(people[who]), {'refs': mark, 'refs.cost_log': mark['cost_log']}, model_key='action',
                     record_id=made.pk, expected_version=Action.objects.get(pk=made.pk).version)
     assert list(_standing()) == [standing]
+
+
+# ── the users clear the log; no one writes it ─────────────────────────────────────────────────
+# Q666: "a running log the users clear." Clearing is a person's statement that the data is fixed.
+
+@pytest.fixture
+def logged(people, item):
+    """An item with two uncleared entries."""
+    _set(people['agent'], item, 'item', cost={'standard': 4.25, 'last': 4.5})
+    assert [e['path'] for e in _log(item)] == ['cost.last', 'cost.standard']
+    return item
+
+
+@pytest.mark.parametrize('role', ['admin', 'sales'])
+def test_a_person_whose_role_edits_cost_clears_entries_one_or_all(people, logged, role, grant_sales_items):
+    last, standard = _log(logged)
+    _set(people[role], logged, 'item', cost={'log': [standard]})                  # checked cost.last: clear it
+    assert _log(logged) == [standard]
+    _set(people[role], logged, 'item', cost={'log': []})
+    logged.refresh_from_db()
+    assert 'log' not in logged.cost                                               # no key: the list filter drops it
+    assert (logged.cost['standard'], logged.cost['last']) == (4.25, 4.5)          # clearing changes no cost
+
+
+def test_a_person_whose_role_does_not_edit_the_log_does_not_clear_it(people, logged):
+    from tests.test_line_level import _grant
+    _grant('item', 'sales', {'view': ['@all'], 'edit': ['name'], 'scope': {}})
+    result = _set(people['sales'], logged, 'item', cost={'log': []}, name='Renamed')
+    assert len(_log(logged)) == 2 and logged.name == 'Renamed'
+    assert any('Not saved' in str(m) for m in result.messages)
+
+
+def _agent_actors(people):
+    """The agent login as itself, acting as an employee role, and ticked superuser (S2-017)."""
+    flagged = Contact.objects.create(email='flagged@cost.fake', role='agent', is_staff=True, is_superuser=True)
+    return {'agent': _as(people['agent']),
+            'acting as sales': Actor(user=people['agent'], kind='user', source='wcapi', acting_as='sales'),
+            'superuser flag': _as(flagged)}
+
+
+@pytest.mark.parametrize('who', ['agent', 'acting as sales', 'superuser flag'])
+@pytest.mark.parametrize('payload', [{'cost': {'log': []}}, {'cost.log': []}, {'cost': {'log': 'cleared'}}],
+                         ids=['whole', 'dotted', 'not a list'])
+def test_an_agent_login_clears_nothing_whatever_its_role_data_or_flags(people, logged, who, payload, grant_sales_items):
+    from apps.core.services.door import Refused
+    before = _log(logged)
+    with pytest.raises(Refused) as refused:
+        save_record(_agent_actors(people)[who], payload, model_key='item', record_id=logged.pk,
+                    expected_version=logged.version)
+    assert refused.value.status == 403 and refused.value.code == 'cost_log_cleared_by_people'
+    assert 'as it is stored' in refused.value.message                             # coaches what to send
+    assert _log(logged) == before
+
+
+@pytest.mark.parametrize('who', ['agent', 'superuser flag', 'admin'])
+def test_no_one_adds_or_edits_an_entry(people, logged, who):
+    from apps.core.services.door import Refused
+    actor = {**_agent_actors(people), 'admin': _as(people['admin'])}[who]
+    last, standard = _log(logged)
+    invented = {**standard, 'path': 'cost.avg', 'new': 1}
+    for log in ([last, {**standard, 'new': 40}], [last, standard, invented], [invented]):
+        with pytest.raises(Refused) as refused:
+            save_record(actor, {'cost': {'log': log}}, model_key='item', record_id=logged.pk,
+                        expected_version=logged.version)
+        assert refused.value.code == 'cost_log_is_the_servers'
+    assert _log(logged) == [last, standard]
+    with pytest.raises(Refused) as refused:                                       # nor is a record born with one
+        save_record(actor, {'name': 'New part', 'cost': {'log': [invented]}}, model_key='item')
+    assert refused.value.code == 'cost_log_is_the_servers'
+
+
+def test_an_agent_goes_on_saving_a_record_that_has_entries_and_the_form_may_echo_the_log(people, logged):
+    logged.refresh_from_db()
+    _set(people['agent'], logged, 'item', cost={**logged.cost, 'standard': 6}, purpose='restock')
+    assert [(e['path'], e['old'], e['new'], e['times']) for e in _log(logged)] == \
+        [('cost.last', 45, 4.5, 1), ('cost.standard', 40, 6, 2)]
+
+
+def test_a_serials_log_is_held_the_same_way(people, item):
+    from apps.core.services.door import Refused
+    from apps.products.models import Serial
+    from apps.products.services.serial.serial_receive import receive_unit
+    unit = Serial.objects.get(pk=receive_unit(_as(people['agent']), item.pk, 'SN-COST-9', cost=19.5)['serial_id'])
+    with pytest.raises(Refused) as refused:
+        save_record(_as(people['agent']), {'config': {'cost_log': []}}, model_key='serial', record_id=unit.pk,
+                    expected_version=unit.version)
+    assert refused.value.code == 'cost_log_cleared_by_people'
+    save_record(_as(people['admin']), {'config': {'cost_log': []}}, model_key='serial', record_id=unit.pk,
+                expected_version=unit.version)
+    unit.refresh_from_db()
+    assert 'cost_log' not in unit.config and unit.config['cost'] == 19.5
