@@ -49,6 +49,13 @@ LOOK_ALIKE_FIELDS = {
     'email': ('email',), 'phone': ('number',), 'warehouse': ('code', 'name'),
 }
 AGENTS = {'alice': 'ALICE_WC_EMAIL', 'athena': 'ATHENA_WC_EMAIL'}
+#: The models a row of a bundle may be of: the one list, read when a bundle is read (preview,
+#: approval and import all refuse any other) and by the commands' registration. A model is added
+#: here before a bundle of it is imported. Never on it: what carries authority or the books' own
+#: rows (NEVER_IMPORTED), which no file brings.
+IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'order', 'project')
+NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log', 'audit', 'pending', 'ledger',
+                  'gl_journal', 'gl_account', 'journal_batch', 'inventory_layer')
 #: A row's pointers to other records, by uuid (see the module docstring).
 POINTERS = '_points_to'
 
@@ -58,6 +65,128 @@ def _now() -> str:
 
 
 def _records(bundle) -> List[Dict[str, Any]]:
+    """The bundle's rows, read and judged: every caller (preview, approve, import) gets rows that
+    may be imported, or the refusal that says which may not and why."""
+    rows = _read(bundle)
+    _refuse_unlisted(rows)
+    if bundle.direction == 'pull':
+        _refuse_outside_connection(bundle, rows)
+    return rows
+
+
+def _refuse_unlisted(rows: List[Dict[str, Any]]) -> None:
+    """Only the listed models come in by a bundle (bundle door review B2: any registered model
+    was taken, a Connection and a Setting among them)."""
+    from apps.core.services.door import resolve_model
+    wrong: Dict[str, List[int]] = {}
+    for i, row in enumerate(rows):
+        try:
+            key = resolve_model(str(row['model_name']))[2]      # the registry's key
+        except Refused:
+            key = str(row['model_name'])[:60]
+        if key not in IMPORTABLE:
+            wrong.setdefault(key, []).append(i)
+    if wrong:
+        named = '; '.join(f'{key} (row {", ".join(map(str, at[:10]))}{", ..." if len(at) > 10 else ""})'
+                          for key, at in sorted(wrong.items()))
+        raise Refused(409, 'model_not_importable',
+                      f'A bundle brings in only {", ".join(IMPORTABLE)}. This one also carries: {named}. '
+                      f'Take those rows out; such a record is made in WebClerk by a person whose role allows it.',
+                      {'models': sorted(wrong), 'rows': sorted(i for at in wrong.values() for i in at)})
+
+
+def _refuse_outside_connection(bundle, rows: List[Dict[str, Any]]) -> None:
+    """A received bundle is held to the Connection it came over (bundle door review B6): the
+    Connection is active and this database's own, and every row and every pointer is one its
+    role and scope reach. The person importing is a superuser; the sender is not.
+
+    Q680 (open): rows outside are refused here, by name. If the owner rules "list them for the
+    superuser to accept", this is the one place: return outside() for the preview to show."""
+    wrong = outside_connection(bundle, rows)
+    if wrong:
+        shown = ' '.join(wrong[:20]) + (f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else '')
+        raise Refused(409, 'outside_connection',
+                      f'Bundle {bundle.pk} is not imported: {shown} Change the Connection\'s role or scope if it '
+                      f'should reach these, or ask the sender to take them out.', {'outside': len(wrong)})
+
+
+def outside_connection(bundle, rows: List[Dict[str, Any]]) -> List[str]:
+    """What in a received bundle its Connection's role and scope do not reach, one sentence each."""
+    from apps.core.services.door import Actor, resolve_model
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.role_filter import can_create
+    from apps.core.services.verbs import changeable
+    from apps.sync.services.connections import ConnectionNotOwned, require_own
+    conn = bundle.connection
+    if not conn.is_active or conn.status != 'active':
+        return [f'Connection {conn.pk} ({conn.name}) is not active, so nothing it sent is taken in.']
+    try:
+        require_own(conn)
+    except ConnectionNotOwned as e:
+        return [f'{e}.']
+    sender = Actor.for_connection(conn)
+    if not sender.role:
+        return [f'Connection {conn.pk} ({conn.name}) holds no role, so its rows reach no record. '
+                f'Give it the role and scope of who sends over it.']
+    wrong: List[str] = []
+    sees: Dict[str, Any] = {}
+
+    def seen(model_key):
+        if model_key not in sees:
+            sees[model_key] = visible_queryset(model_key, actor=sender)[1]
+        return sees[model_key]
+
+    for i, row in enumerate(rows):
+        model_cls, _, key = resolve_model(row['model_name'])
+        name = f'Row {i} ({key} {row["uuid"]})'
+        pk = model_cls.objects.filter(uuid=row['uuid']).values_list('pk', flat=True).first()
+        if pk is None:
+            if not can_create(sender, key):
+                wrong.append(f'{name}: role {sender.role} may not create a {key}.')
+        elif not changeable(sender, key).filter(pk=pk).exists():
+            wrong.append(f'{name}: a record outside what role {sender.role} with this scope may change.')
+        lines = [l for l in (row.get('lines') or []) if isinstance(l, dict)] if isinstance(row.get('lines'), list) else []
+        for holder, target_of in [(row, lambda n: _pointer_target(model_cls, n))] + [(l, lambda n: _line_target(n)) for l in lines]:
+            for pointer, target in (holder.get(POINTERS) or {}).items():
+                target_cls = target_of(pointer)
+                if target_cls is None:
+                    continue                    # not a pointer this model has: the door says so
+                if not any(f.name == 'uuid' for f in target_cls._meta.concrete_fields):
+                    continue                    # nothing to point at: the door says so
+                there = target_cls.objects.filter(uuid=_uuid.UUID(str(target))).values_list('pk', flat=True).first()
+                if there is None:
+                    continue                    # an earlier row of this bundle, judged as a row
+                try:
+                    target_key = resolve_model(target_cls._meta.model_name)[2]
+                    reached = seen(target_key).filter(pk=there).exists()
+                except Refused:
+                    target_key, reached = target_cls._meta.model_name, False
+                if not reached:
+                    wrong.append(f'{name}: {POINTERS}.{pointer} names a {target_key} outside this Connection\'s scope.')
+    return wrong
+
+
+def _line_target(name: str):
+    from apps.products.models import Item
+    return Item if name == 'item' else None
+
+
+def _pointer_target(model_cls, name: str):
+    """The model a row's pointer names, as _point reads it; None when it names none."""
+    from apps.core.services.door import resolve_model
+    field = next((f for f in model_cls._meta.concrete_fields
+                  if f.is_relation and name in (f.name, f.attname)), None)
+    try:
+        named = resolve_model(name)[0]
+    except Refused:
+        named = None
+    if field is None:
+        return named
+    # order.customer is kept as an org: the customer it names is judged as a customer.
+    return named if named is not None and issubclass(named, field.related_model) else field.related_model
+
+
+def _read(bundle) -> List[Dict[str, Any]]:
     payload = bundle.get_payload() if hasattr(bundle, 'get_payload') else None
     if payload is None:
         from apps.sync.services.bundle_storage import load_payload_by_path
@@ -250,6 +379,56 @@ def _refuse_changed(moved: Dict[int, Dict[str, Any]]) -> None:
                       f'and export again, or drop the row.', {'rows': sorted(moved)})
 
 
+def _leaves(value, at: str = '') -> List[str]:
+    """The dotted names of what a row carries: a JSON branch by its leaves, a list as one."""
+    if isinstance(value, dict) and value:
+        return [name for k, v in value.items() for name in _leaves(v, f'{at}.{k}' if at else str(k))]
+    return [at]
+
+
+def _at(obj, path: str):
+    value = getattr(obj, path.split('.')[0], None)
+    for part in path.split('.')[1:]:
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def fields_of(row: Dict[str, Any], existing=None) -> List[str]:
+    """The names of every field a row would write: on a new record all it carries; on a record
+    already here, those whose value differs from what is stored. Names only, never values: the
+    preview is kept on the bundle and read by everyone who approves. A document's lines are
+    named whole (lines[n].leaf): they are matched when the row is applied, not here."""
+    names: List[str] = []
+    for key, value in row.items():
+        if key in ('model_name', 'uuid', 'id', 'version', 'lines'):
+            continue
+        if key == POINTERS:
+            names += [f'{POINTERS}.{name}' for name in (value or {})]
+            continue
+        for leaf in _leaves(value, key):
+            if existing is None or not _same(_at(existing, leaf), _at_row(row, leaf)):
+                names.append(leaf)
+    for n, line in enumerate(row.get('lines') if isinstance(row.get('lines'), list) else []):
+        if isinstance(line, dict):
+            names += [f'lines[{n}].{leaf}' for key, value in line.items() for leaf in _leaves(value, key)]
+    return sorted(names)
+
+
+def _at_row(row: Dict[str, Any], path: str):
+    value: Any = row
+    for part in path.split('.'):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _same(stored, sent) -> bool:
+    if stored == sent:
+        return True
+    if stored in (None, '', {}, []) and sent in (None, '', {}, []):
+        return True
+    return not isinstance(sent, (dict, list)) and str(stored) == str(sent)
+
+
 def preview(ctx) -> Dict[str, Any]:
     """Alice's pre-import: every row through the real door, then all of it rolled back."""
     from apps.core.models.pending import Pending
@@ -261,10 +440,12 @@ def preview(ctx) -> Dict[str, Any]:
     rows = _records(bundle)
     results, services = [], {}
     # Look-alikes against the data as it stands, before any row of this bundle changes it.
-    known_by_row, alikes_by_row = {}, {}
+    known_by_row, alikes_by_row, fields_by_row = {}, {}, {}
     for i, row in enumerate(rows):
         model_cls, model_key, _ = resolve_model(row['model_name'])
-        known_by_row[i] = model_cls.objects.filter(uuid=row['uuid']).exists()
+        existing = model_cls.objects.filter(uuid=row['uuid']).first()
+        known_by_row[i] = existing is not None
+        fields_by_row[i] = fields_of(row, existing)
         if not known_by_row[i]:
             alikes_by_row[i] = _look_alikes(model_key, row)
     moved = _changed_since_export(rows)
@@ -275,8 +456,13 @@ def preview(ctx) -> Dict[str, Any]:
         for i, row in enumerate(rows):
             model_cls, model_key, _ = resolve_model(row['model_name'])
             known = known_by_row[i]
+            # Per row: the model, whether it makes a record or changes one, and every field it
+            # would write (bundle door review B1: "update" and a count said nothing of a password).
             entry: Dict[str, Any] = {'row': i, 'model': model_key, 'uuid': str(row['uuid']),
-                                     'action': 'update' if known else 'new'}
+                                     'action': 'update' if known else 'new', 'fields': fields_by_row[i]}
+            if known and row.get('version') in (None, ''):
+                # Not exported from here, so nothing tells whether the record has moved since.
+                entry['overwrites'] = True
             if alikes_by_row.get(i):
                 entry['look_alikes'] = alikes_by_row[i]
             if i in moved:
@@ -312,6 +498,7 @@ def preview(ctx) -> Dict[str, Any]:
                'refused': sum(1 for r in results if r['action'] == 'refused'),
                'look_alike_rows': sum(1 for r in results if r.get('look_alikes')),
                'changed_since_export': len(moved),
+               'overwrites': sum(1 for r in results if r.get('overwrites')),
                'services': services}
     run = _run(bundle)
     run.update({'content_hash': content_hash(bundle, rows), 'approvals': {},
@@ -439,6 +626,13 @@ def run_import(ctx) -> Dict[str, Any]:
     rows = _records(bundle)
     run = _run(bundle)
     current = content_hash(bundle, rows)
+    done = run.get('imported') or {}
+    if done.get('content_hash') == current:
+        # Imported once (bundle door review B5): a second run would put the bundle's values back
+        # over whatever has been changed here since, on approvals given for the first.
+        raise Refused(409, 'already_imported', f'Bundle {bundle.pk} was imported on {done.get("dt")} by '
+                      f'{done.get("by") or "a superuser"}; it is not imported twice. To bring these records in again, '
+                      f'send a new bundle: it is previewed and approved as it then stands.', {'imported': done.get('dt')})
     missing = [n for n in AGENTS if (run['approvals'].get(n) or {}).get('content_hash') != current]
     if missing:
         raise Refused(409, 'approval_required', f'Waiting for {" and ".join(missing)} to approve this content '
@@ -500,9 +694,9 @@ def is_approver(actor) -> bool:
 
 def register() -> None:
     from apps.core.services.verbs import CONTACT_POSTS, NEW_DOCUMENT_POSTS, Holds, register_command
-    # What the bundles we take in hold. A bundle of another model is declared here before it is imported.
-    TAKEN_IN = (*CONTACT_POSTS, *NEW_DOCUMENT_POSTS, 'action', 'bill_of_material', 'order', 'order_line', 'project',
-                'ai_assistant.episode')
+    # What the bundles we take in hold (IMPORTABLE, held when a bundle is read), and what the door
+    # posts when each is saved.
+    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, 'order_line', 'ai_assistant.episode')))
     register_command('bundle', 'preview', preview, says=('content_hash',), shows={'summary': 'payload', 'rows': 'payload'},
                      posts=TAKEN_IN)
     # The approvers reach the staff-only bundle for this one command, and only this one.

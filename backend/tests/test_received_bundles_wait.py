@@ -147,6 +147,15 @@ def test_a_test_bundle_is_not_imported(conn):
 
 
 def test_rows_still_need_a_superuser_and_both_approvals(conn):
+    # A received bundle's rows are held to its Connection's role (bundle door review B6): this one
+    # may create items.
+    from apps.core.models.setting import Setting
+    from apps.core.services import access
+    Connection.objects.filter(pk=conn.pk).update(role='sales')
+    setting = Setting.objects.get(purpose='wc:model', parent_model='item')
+    setting.config['access']['roles']['sales'] = {'view': ['id', 'name'], 'edit': ['name'], 'create': True, 'scope': {}}
+    setting.save(update_fields=['config'])
+    access.clear_cache()
     rows = {'records': [{'model_name': 'item', 'uuid': str(uuid.uuid4()), 'name': 'x'}]}
     bundle_id = _receive(rows)[1]['bundle_id']
     assert _import(_client('sales'), bundle_id).status_code == 403
