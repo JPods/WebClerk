@@ -5,8 +5,9 @@ install) reads a stored set — the model's leaves as they were when the install
 field added later is in no list (Bill, 2026-09-20: "a leaf added later is in no list until someone
 adds it"). The door then ignores it on save, silently: on wc_demo the workorder's kind (and the new
 line leaves physical.layer_id, physical.warehouse_id, shipping.warehouse_id) could not be written.
-Bill, 2026-09-27: a command that grows '@all'. Only the 'all' set grows; a role whose lists name
-paths one by one (rep, sales) gets nothing new without an admin's grant.
+Bill, 2026-09-27: a command that grows '@all'. Only the 'all' set and the copies the rule narrowed from it
+grow; a role whose lists name paths one by one (rep, sales) gets nothing new without an admin's grant,
+nor does a set the company named itself (all_less_private), which is printed (Q706).
 
     manage.py grow_access_leaves [--model workorder]     # show what would be added
     manage.py grow_access_leaves --apply
@@ -35,7 +36,8 @@ class Command(BaseCommand):
             key = setting.parent_model
             config = dict(setting.config or {})
             try:
-                acc, added = access.grown(key, config.get('access') or {})
+                held = config.get('access') or {}
+                acc, added = access.grown(key, held)
             except (LookupError, AttributeError) as e:
                 self.stdout.write(self.style.WARNING(f"{key}: leaves unreadable ({e}) — skipped"))
                 continue
@@ -44,6 +46,8 @@ class Command(BaseCommand):
             grown += 1
             self.stdout.write(f"  {key}/sets/all: +{len(added)} — {', '.join(added[:8])}"
                               + (' …' if len(added) > 8 else ''))
+            for line in access.sets_left_alone(key, held, added):
+                self.stdout.write(f'  {line}')
             if not apply_changes:
                 continue
             problems = access.validate_access(key, acc)
