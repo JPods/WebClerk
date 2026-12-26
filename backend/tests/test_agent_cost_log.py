@@ -82,7 +82,7 @@ def test_the_admins_are_told_by_one_standing_action_however_many_records_change(
     for it in items:
         _set(people['agent'], it, 'item', cost={'standard': 3})
     action = _standing().get()
-    assert [p['id'] for p in action.assigned_to] == [people['owner'].pk]          # the admins, as a hook fault's is
+    assert [p['id'] for p in action.assigned_to] == [people['admin'].pk, people['owner'].pk]   # role admin and the superuser who is a person (Q664)          # the admins, as a hook fault's is
     assert action.priority == 3 and action.kanban_column == 'Backlog'
     said = action.description['en']
     assert '/wcapi/item/?cost__log__isnull=false' in said                         # how to list them
@@ -275,7 +275,7 @@ def test_a_failing_after_hook_still_opens_its_action_the_same_way(people):
     pk = verbs.open_admin_action(source='hook', title='Fix the user after hook at item.save.post',
                                  description='x', priority=4, refs={'hook_fault': {'key': 'k'}})
     action = Action.objects.get(pk=pk)
-    assert action.priority == 4 and [p['id'] for p in action.assigned_to] == [people['owner'].pk]
+    assert action.priority == 4 and [p['id'] for p in action.assigned_to] == [people['admin'].pk, people['owner'].pk]   # role admin and the superuser who is a person (Q664)
     import inspect
     assert 'open_admin_action(' in inspect.getsource(verbs._open_fault_action)
     assert 'open_admin_action(' in inspect.getsource(cost_log._tell_admins)
@@ -568,3 +568,32 @@ def test_a_record_with_a_log_saves_back_as_stored_and_a_person_clears_it_either_
     save_record(admin, payload, model_key=key, record_id=record.pk, expected_version=record.version)
     assert _log(record, key) == ([ENTRY] if how == 'echo' else [])
     assert how == 'echo' or leaf not in getattr(record, field)
+
+
+# ── Re-review 5: the Action goes to the admins who are people (Q664) ──────────────────────────
+# It went to active superusers only: with admins of role admin and no superuser it was assigned
+# to no one, and an agent login ticked superuser was itself an assignee.
+
+def _assignees():
+    return [int(a['id']) for a in (_standing().get().assigned_to or [])]
+
+
+def test_the_action_goes_to_role_admin_and_to_superusers_who_are_people_never_to_an_agent(people, item):
+    Contact.objects.filter(pk=people['agent'].pk).update(is_superuser=True)        # an older install's agent
+    retired = Contact.objects.create(email='gone@cost.fake', role='admin', is_active=False)
+    other = Contact.objects.create(email='root@cost.fake', role='sales', is_superuser=True, is_active=True)
+    _set(people['agent'], item, 'item', cost={'standard': 41})
+    assert sorted(_assignees()) == sorted([people['admin'].pk, people['owner'].pk, other.pk])
+    assert people['agent'].pk not in _assignees() and retired.pk not in _assignees()
+
+
+def test_with_no_admin_to_tell_the_action_is_still_opened_and_the_log_says_no_one_has_it(people, item):
+    from apps.core.models.log import Log
+    Contact.objects.exclude(pk=people['agent'].pk).update(role='sales', is_superuser=False)
+    Contact.objects.filter(pk=people['agent'].pk).update(is_superuser=True)
+    _set(people['agent'], item, 'item', cost={'standard': 41})
+    action = _standing().get()                                # not dropped
+    assert not action.assigned_to
+    row = Log.objects.get(purpose='audit', action='no_admin_to_tell')
+    assert row.record_id == action.pk and 'no one' in row.config['name']
+    assert _log(item)[0]['new'] == 41                          # and the cost is still in the record's log
