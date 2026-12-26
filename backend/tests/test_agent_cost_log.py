@@ -3,8 +3,9 @@ clears it, and the admins are told by one standing Action (Q656, Q664, Q666).
 
 Bill, 2026-12-25: "yes Alice can set costs, but should alert the user when she must. Users need
 to fix their data." Q664: "yes and there should be a cost.log anomolies". Q666: "I think a running
-log the users clear." Quotes, orders and invoices do not change: a cost typed on a sell line is
-still dropped (Q628), so there is nothing to log.
+log the users clear." The log is for operations. On quotes, orders and invoices an agent's typed
+cost is kept as an employee's is (Q670: "Alice needs price and cost, she is like staff") and
+is not logged: those documents hold no cost log.
 
 Rewritten to the rulings from the per-record Action these tests first held (the w10 review, and
 Q664 and Q666 after it): what was asserted of an Action's text is asserted of the log's entries.
@@ -181,7 +182,9 @@ def test_an_agent_sets_a_work_order_lines_cost_and_it_is_logged_on_the_work_orde
     save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
         {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='workorder')
     line = order.lines.get()
-    assert line.cost['unit'] == 45.0                         # the item's cost, set by the server: no one typed it
+    # As an employee's line (Q670): who is shown cost prices the line on the screen and sends it;
+    # none was sent, so none is stored. (Under Q628 the server filled 45 for an agent.)
+    assert not line.cost.get('unit')
     assert _log(order, 'workorder') == [] and not _standing().exists()
     order.refresh_from_db()
     save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
@@ -189,31 +192,42 @@ def test_an_agent_sets_a_work_order_lines_cost_and_it_is_logged_on_the_work_orde
     line.refresh_from_db()
     assert line.cost['unit'] == 12                           # was refused under the stricter reading
     entry, = _log(order, 'workorder')
-    assert (entry['path'], entry['old'], entry['new']) == (f'line {line.line_number} cost.unit', 45.0, 12)
+    assert (entry['path'], entry['new']) == (f'line {line.line_number} cost.unit', 12) and not entry['old']
 
 
 def test_a_cost_the_server_filled_or_left_at_nothing_is_not_said_to_be_the_agents(people, item, model_defaults):
-    """A new work order line sent with an empty cost is priced by the server; nothing → 0 is no change."""
+    """Nothing → 0 is no change; and where an agent's item list leaves cost out, the server prices
+    its new line (as for anyone not shown cost) and that figure is the server's, not the agent's."""
+    from tests.test_line_level import _grant
     agent = _as(people['agent'])
     order = new_record(agent, 'workorder', {}).obj
     save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
         {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2},
          'cost': {'unit': None, 'freight': 0, 'handling': 0}}]}, model_key='workorder')
-    assert order.lines.get().cost['unit'] == 45.0
     assert _log(order, 'workorder') == [] and not _standing().exists()
+    held = access.model_access('item')['agent']
+    _grant('item', 'agent', {**held, 'view': ['id', 'ida', 'name'], 'edit': []})
+    other = new_record(agent, 'workorder', {}).obj
+    save_record(agent, {'id': other.pk, 'version': other.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='workorder')
+    assert other.lines.get().cost['unit'] == 45.0
+    assert _log(other, 'workorder') == [] and not _standing().exists()
 
 
-def test_a_cost_an_agent_types_on_a_sell_line_is_still_dropped_and_nothing_is_logged(people, item, model_defaults):
-    """Q628 stands on quotes, orders and invoices: the agent's lists name no cost there."""
+def test_a_cost_an_agent_types_on_a_sell_line_is_kept_as_an_employees_is_and_nothing_is_logged(people, item, model_defaults):
+    """Q670: an agent is as staff for cost, on documents too, so its typed cost on a sell line is
+    kept as an employee's is (this test held Q628: dropped, with a message). The log is for
+    operations: a quote, an order and an invoice hold none."""
     agent = _as(people['agent'])
     quote = new_record(agent, 'quote', {}).obj
     result = save_record(agent, {'id': quote.pk, 'version': quote.version, 'lines': [
         {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2},
          'price': {'unit': 100}, 'cost': {'unit': 12}}]}, model_key='quote')
-    assert quote.lines.get().cost['unit'] == 45.0
-    assert any('Not saved: the cost' in str(m) for m in result.messages)
+    assert quote.lines.get().cost['unit'] == 12
+    assert not any('Not saved: the cost' in str(m) for m in result.messages)
     quote.refresh_from_db()
     assert 'log' not in (quote.cost or {}) and not _standing().exists()
+    assert 'quote' not in cost_log.LOG_AT and access.figures_held_from('agent', 'quote') == frozenset()
 
 
 def test_an_agent_acting_as_an_employee_role_is_still_an_agent_setting_a_cost(people, item, grant_sales_items):
