@@ -187,9 +187,11 @@ def login_address_denial(user, contact) -> str:
     Every other contact (a customer's or vendor's person, an ordinary employee): the company's own
     staff, any employee role that may edit the record (Bill, 2026-12-25, Q659: "staff. If we make
     it admin, users will assign everyone admin"). A signed-in login from outside the company
-    (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own.
+    (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own;
+    it may give a first address to a contact that is nobody's login yet (no address, no
+    password, a portal role or none), as an agent does for a contact it has just made.
     A Connection is judged by its own role's access, as before."""
-    from apps.core.services.access import EMPLOYEE_ROLES, own_role
+    from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
     held = login_authority(contact)
     if held == 'superuser':
@@ -202,6 +204,11 @@ def login_address_denial(user, contact) -> str:
                     "replaces or deletes it; ask one.")
     elif (user is not None and getattr(user, 'is_authenticated', False)
           and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
+        no_login_yet = (not (getattr(contact, 'email', '') or '').strip()
+                        and not (contact.password and contact.has_usable_password())
+                        and (getattr(contact, 'role', '') or '').strip().lower() in PORTAL_ROLES + ('user', ''))
+        if no_login_yet:
+            return ''
         return ("This address is another person's login. The company's own staff change, replace "
                 "or delete it; ask them.")
     return ''

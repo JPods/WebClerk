@@ -230,3 +230,23 @@ def test_staff_still_add_a_second_address_to_a_customer_and_a_superuser_to_a_sup
     _rid, answer = _add_address(_boss(), boss)
     assert answer.status_code == 200, answer.content
     assert Email.objects.filter(contact_id=customer.pk).count() == 2 and _login(customer) == customer.email
+
+
+def test_an_agent_gives_a_first_address_to_a_contact_that_is_nobodys_login_yet(shipped_roles):
+    """Re-review, change C: an agent could make a contact over HTTP and then give it no address."""
+    agent = _person('agent')
+    made = _as(agent).post('/wcapi/contact/', {}, format='json')
+    assert made.status_code == 200, made.content
+    fresh = Contact.objects.get(pk=made.json()['data']['id'])
+    assert not fresh.email
+    _rid, answer = _add_address(agent, fresh)
+    assert answer.status_code == 200, answer.content
+    assert _login(fresh)
+    # once it is a login the agent moves it no further, and a staff contact was never open to it
+    _refused(_as(agent).put(f'/wcapi/email/{_login_record(fresh).pk}/', {'email': 'elsewhere@example.com'}, format='json'))
+    clerk = Contact.objects.create(email=None, role='warehouse', name_first='Cy', security_level=1)
+    _refused(_add_address(agent, clerk)[1])
+    had_password = Contact.objects.create(email=None, role='customer', name_first='Di', security_level=1)
+    had_password.set_password(uuid.uuid4().hex)
+    had_password.save()
+    _refused(_add_address(agent, had_password)[1])
