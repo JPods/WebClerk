@@ -387,3 +387,31 @@ def test_a_vendor_statement_holds_only_what_the_role_views_and_the_rows_it_shows
     data = rr._load_statement_data(seller.pk, actor)
     assert [r.pk for r in data['invoices']] == [shown.pk] and held.pk not in [r.pk for r in data['invoices']]
     assert len(data['cash_entries']) == 1
+
+
+@pytest.mark.django_db
+def test_a_printed_document_shows_each_lines_item_number(client, model_defaults):
+    """The loader read item.number, which no line has: a line names its item by item.ida_item,
+    so every server-printed document had an empty item number column (the w10 review, 6). Read
+    from the page the server makes the PDF from."""
+    from apps.core.models import Contact, Report
+    from apps.core.services.door import Actor
+    from apps.core.services.new import new_record
+    from apps.core.services.save import save_record
+    from tests.conftest import ItemFactory
+    admin = Contact.objects.create(email='admin@print.fake', role='admin', is_staff=True)
+    item = ItemFactory(ida='PART-7781', name='Bracket')
+    type(item).objects.filter(pk=item.pk).update(security_level=1, price={'base': 10})
+    actor = Actor(user=admin, kind='user', source='wcapi')
+    order = new_record(actor, 'order', {}).obj
+    save_record(actor, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='order')
+    assert order.lines.get().item['ida_item'] == 'PART-7781'
+    Report.objects.create(name='Order Confirmation', target_model='order', is_active=True, output_type='print',
+                          ida='R-OC-7781', config={'template': 'order_confirmation'})
+    from apps.core.services import render_report as rr
+    printed = rr.render_report('Order Confirmation', 'order', order.pk, fmt='html', actor=actor)['html']
+    assert 'PART-7781' in printed
+    client.force_login(admin)                                # and the same document prints over HTTP
+    assert client.get('/wcapi/report/run/', {'report': 'Order Confirmation', 'model': 'order',
+                                             'id': order.pk}).status_code == 200

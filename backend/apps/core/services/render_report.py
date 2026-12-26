@@ -176,7 +176,7 @@ def _extract_line_fields(line) -> Dict[str, Any]:
 
     if isinstance(item_data, dict):
         item_name = item_data.get("name", "") or item_data.get("description", "")
-        item_number = item_data.get("number", "") or item_data.get("ida", "")
+        item_number = item_data.get("ida_item", "")          # a line names its item by ida_item (LineItem)
     else:
         item_name = ""
         item_number = ""
@@ -1267,12 +1267,12 @@ _TEMPLATE_MAP = {
 # What each layout prints of one record: the record's own paths, then its lines' (Q626: a role
 # that may not view one of them is refused the report, with the field named). Paths are written as
 # a role's view list writes them; {party} is the document's counterparty block (bill_to, vendor).
-# The loaders also read keys the models do not declare (item.number, item.name, physical.hs_code):
-# no list can name those, so _printed_paths leaves them out.
+# The loaders also read keys the models do not declare (item.name, physical.hs_code): no list can
+# name those, so _printed_paths leaves them out.
 _HEAD = ("ida", "dt_created")
 _PARTY = ("refs.links", "attention", "addresses.{party}.full_address")
 _SELL_TOTALS = ("totals.amount", "totals.tax", "totals.shipping", "totals.total")
-_ITEM = ("item.number", "item.ida", "item.name", "item.description")
+_ITEM = ("item.ida_item", "item.name", "item.description")
 _SELL_LINES = _ITEM + ("quantity.active", "price.unit", "totals.amount")
 _LAYOUT_PRINTS = {
     _template_invoice: (_HEAD + _PARTY + _SELL_TOTALS + ("totals.balance", "terms", "status", "phones.{party}.number",
