@@ -7,8 +7,12 @@ through the save door, an Action is opened for the admins: the record, each cost
 new value, and who set it. It is the mechanism a failing after hook uses (verbs.open_admin_action),
 not a second one. While a record's action is open, a further change is added to it.
 
-Only what the agent's own payload named is reported: a figure the server worked out in the same
-save is not the agent's. If the action cannot be written the save fails with it: a cost set by an
+Only a figure the agent's own payload named is reported, with its old and new value: a figure the
+server worked out in the same save is not the agent's, and a list kept under cost (an item's
+cost.history) is not a figure. Each entry is this change alone: when (UTC), who, the record, the
+figures. An action that is full, complete, inactive or unassigned takes no more: the next change
+opens a new one, so the state or size of an alert never refuses the agent's save and never hides
+a later change. If the action cannot be written at all the save fails with it: a cost set by an
 agent and told to no one is what the ruling forbids.
 """
 from __future__ import annotations
@@ -30,25 +34,56 @@ def _is_agent_login(actor) -> bool:
             and getattr(getattr(actor, 'user', None), 'role', None) == 'agent')
 
 
+#: A leaf under one of these is a record of past changes, not a figure (item cost.history).
+NOT_FIGURES = frozenset({'history'})
+EMPTY = (None, '', {}, [])
+
+
 def _cost_leaves(key: str, values: Dict[str, Any], heads) -> Dict[str, Any]:
-    """{dotted path: value} for each cost leaf under the top-level fields in ``heads``."""
+    """{dotted path: value} for each cost figure under the top-level fields in ``heads``: single
+    values only. A list (cost.history, cost.components) is not one figure and is left out."""
     out: Dict[str, Any] = {}
 
     def walk(path: str, value) -> None:
         if isinstance(value, dict) and value:
             for name, inner in value.items():
-                walk(f'{path}.{name}', inner)
-        elif access.figure_kind(path, key) == 'cost':
+                if name not in NOT_FIGURES:
+                    walk(f'{path}.{name}', inner)
+        elif not isinstance(value, list) and access.figure_kind(path, key) == 'cost':
             out[path] = value
 
     for name in heads:
-        if name in values:
+        if name in values and name not in NOT_FIGURES:
             walk(name, values[name])
     return out
 
 
+def _nested(payload: dict) -> dict:
+    """A payload with its dotted keys opened ('cost.standard': 5 is {'cost': {'standard': 5}})."""
+    out: Dict[str, Any] = {}
+    for key, value in (payload or {}).items():
+        parts = str(key).split('.')
+        node = out
+        for part in parts[:-1]:
+            if not isinstance(node.get(part), dict):
+                node[part] = {}
+            node = node[part]
+        node[parts[-1]] = value
+    return out
+
+
+def _empty(value) -> bool:
+    if value in EMPTY:
+        return True
+    try:
+        return float(value) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _same(a, b) -> bool:
-    if a in (None, '', {}, []) and b in (None, '', {}, []):
+    """Nothing, an empty value and zero are one: nothing → 0 is no change of cost."""
+    if _empty(a) and _empty(b):
         return True
     try:
         return abs(float(a) - float(b)) < 1e-9
@@ -56,9 +91,12 @@ def _same(a, b) -> bool:
         return a == b
 
 
-def _heads(payload: dict) -> set:
-    """The top-level fields a payload names ('cost.standard' and {'cost': {…}} both name cost)."""
-    return {str(k).split('.', 1)[0] for k in payload} if isinstance(payload, dict) else set()
+def _set_by_sender(sent: Dict[str, Any], old: Dict[str, Any], new: Dict[str, Any]) -> list:
+    """[(path, old, new)] for the figures the payload itself named and the save changed. A figure
+    sent empty that the server then filled (a new line priced from its item) is the server's."""
+    return [(path, old.get(path), value) for path, value in sorted(new.items())
+            if path in sent and not _same(old.get(path), value)
+            and not (_empty(sent[path]) and not _empty(value))]
 
 
 def _values(obj) -> Dict[str, Any]:
@@ -79,13 +117,15 @@ class Watch:
     """What an agent's save may change of cost, read before the save and compared after it."""
 
     def __init__(self, actor, model_key: str, obj, data: dict, snapshot: Dict[str, Any]):
-        self.actor, self.key, self.data = actor, access.model_key(model_key) or model_key, data
-        self.heads = _heads(data) - {'lines'}
+        self.actor, self.key = actor, access.model_key(model_key) or model_key
+        sent = _nested({k: v for k, v in (data or {}).items() if k != 'lines'})
+        self.heads = set(sent)
+        self.sent = _cost_leaves(self.key, sent, self.heads)
         self.before = _cost_leaves(self.key, snapshot, self.heads)
         self.line_model, self.line_fk, self.line_key = _line_model(self.key)
         self.lines_before: Dict[int, Dict[str, Any]] = {}
-        sent = data.get('lines') if isinstance(data.get('lines'), list) else []
-        self.sent_lines = [line for line in sent if isinstance(line, dict)]
+        lines = data.get('lines') if isinstance(data.get('lines'), list) else []
+        self.sent_lines = [line for line in lines if isinstance(line, dict)]
         if self.line_model and self.sent_lines and obj.pk:
             self.lines_before = {line.pk: _values(line)
                                  for line in self.line_model.objects.filter(**{self.line_fk: obj.pk})}
@@ -94,32 +134,31 @@ class Watch:
         from apps.core.services.save_line_processing import _is_new_line
         if not (self.line_model and self.sent_lines):
             return []
-        named = {}                                  # line id -> the fields its payload named
-        new_heads: set = set()
+        named: Dict[int, dict] = {}                  # a saved line's id -> what its payload sent
+        new_sent: Dict[str, Any] = {}                # what the payloads of new lines sent, together
         for line in self.sent_lines:
+            sent = _nested({k: v for k, v in line.items() if k != 'id'})
             if _is_new_line(line.get('id')):
-                new_heads |= _heads(line)
+                new_sent.update(_cost_leaves(self.line_key, sent, set(sent)))
             else:
                 try:
-                    named[int(line['id'])] = _heads(line)
+                    named[int(line['id'])] = _cost_leaves(self.line_key, sent, set(sent))
                 except (TypeError, ValueError):
                     continue
         changes = []
         for line in self.line_model.objects.filter(**{self.line_fk: obj.pk}).order_by('line_number', 'pk'):
             was = self.lines_before.get(line.pk)
-            heads = named.get(line.pk, set()) if was is not None else new_heads
-            old = _cost_leaves(self.line_key, was or {}, heads)
-            new = _cost_leaves(self.line_key, _values(line), heads)
+            sent = named.get(line.pk, {}) if was is not None else new_sent
+            heads = {path.split('.', 1)[0] for path in sent}
+            found = _set_by_sender(sent, _cost_leaves(self.line_key, was or {}, heads),
+                                   _cost_leaves(self.line_key, _values(line), heads))
             label = f'line {line.line_number or line.pk}'
-            changes += [(f'{label} {path}', old.get(path), value) for path, value in sorted(new.items())
-                        if not _same(old.get(path), value)]
+            changes += [(f'{label} {path}', old, new) for path, old, new in found]
         return changes
 
     def raise_changes(self, obj) -> Optional[int]:
         """Open (or add to) the record's action when the save changed a cost. Returns its id."""
-        new = _cost_leaves(self.key, _values(obj), self.heads)
-        changes = [(path, self.before.get(path), value) for path, value in sorted(new.items())
-                   if not _same(self.before.get(path), value)]
+        changes = _set_by_sender(self.sent, self.before, _cost_leaves(self.key, _values(obj), self.heads))
         changes += self._line_changes(obj)
         if not changes:
             return None
@@ -146,7 +185,7 @@ def told_of(actor, model_key: str, obj, changes: list) -> Optional[int]:
 
 
 def _shown(value) -> str:
-    return 'nothing' if value in (None, '', {}, []) else str(value)
+    return 'nothing' if value in EMPTY else str(value)[:40]
 
 
 def _who(actor) -> str:
@@ -156,27 +195,54 @@ def _who(actor) -> str:
     return said + (f', acting as {actor.acting_as}' if getattr(actor, 'acting_as', None) else '')
 
 
+#: The most figures one save's entry lists (the rest are counted), and the most text one action
+#: holds before the next change opens a new one. Both far under what one save may send for a
+#: field (common.models.MAX_SAVE_FIELD_SIZE): an alert never grows until its own save is refused.
+MOST_LINES = 30
+MOST_TEXT = 4000
+
+
+def _entry(actor, label: str, changes: list) -> str:
+    """This change and nothing else: when (UTC), who, the record, each figure old → new."""
+    from datetime import datetime, timezone
+    when = datetime.now(tz=timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+    lines = [f'  {path}: {_shown(old)} → {_shown(new)}' for path, old, new in changes[:MOST_LINES]]
+    if len(changes) > MOST_LINES:
+        lines.append(f'  and {len(changes) - MOST_LINES} more cost figures on this record')
+    return f'{when}: {_who(actor)} set cost on {label}:\n' + '\n'.join(lines)
+
+
+def _takes_more(action) -> bool:
+    """May a further change be added to this action: it is still in front of someone (active,
+    not complete, assigned), and has room. Otherwise the change opens a new one, so no state an
+    alert is left in makes a later change go unseen or refuses the agent's save."""
+    text = (action.description or {}).get('en', '') if isinstance(action.description, dict) else ''
+    return bool(action.is_active and action.kanban_column != 'Complete' and action.assigned_to
+                and len(text) <= MOST_TEXT)
+
+
 def _open(actor, key: str, obj, changes: list) -> int:
     from apps.core.models import Action
     from apps.core.services import verbs
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     label = f'{key} {getattr(obj, "ida", "") or ""} (#{obj.pk})'.replace('  ', ' ')
-    said = f'{_who(actor)} set cost on {label}:\n' + '\n'.join(
-        f'  {path}: {_shown(old)} → {_shown(new)}' for path, old, new in changes)
-    open_one = (Action.objects.filter(**{f'refs__{REFS_KEY}__model': key, f'refs__{REFS_KEY}__record_id': obj.pk})
-                .exclude(kanban_column='Complete').order_by('-pk').first())
-    if open_one:
-        text = (open_one.description or {}).get('en', '') if isinstance(open_one.description, dict) else ''
-        save_record(Actor.system(source='cost-alert'), {'description': {'en': f'{text}\n\n{said}'}},
-                    model_key='action', record_id=open_one.pk, expected_version=open_one.version)
-        return open_one.pk
+    said = _entry(actor, label, changes)
+    latest = (Action.objects.filter(**{f'refs__{REFS_KEY}__model': key, f'refs__{REFS_KEY}__record_id': obj.pk})
+              .order_by('-pk').first())
+    if latest is not None and _takes_more(latest):
+        mark = dict((latest.refs or {}).get(REFS_KEY) or {})
+        mark['by'] = sorted({*(mark.get('by') or []), actor.user.pk})
+        save_record(Actor.system(source='cost-alert'),
+                    {'description': {'en': f'{latest.description["en"]}\n\n{said}'}, 'refs': {REFS_KEY: mark}},
+                    model_key='action', record_id=latest.pk, expected_version=latest.version)
+        return latest.pk
     return verbs.open_admin_action(
         source='cost-alert',
         title=f'Check the cost an agent set: {label}',
-        description=(f'{said}\n\nAn agent may set cost in operations (Q656). Check each figure against '
-                     f'your own records and correct the {key} if it is wrong, then complete this action. '
-                     f'Further changes by an agent are added here while it is open.'),
+        description=(f'An agent may set cost in operations (Q656). Check each figure against your own '
+                     f'records and correct the {key} if it is wrong, then complete this action. Further '
+                     f'changes by an agent are added here while it is open.\n\n{said}'),
         priority=PRIORITY,
-        refs={REFS_KEY: {'model': key, 'record_id': obj.pk},
+        refs={REFS_KEY: {'model': key, 'record_id': obj.pk, 'by': [actor.user.pk]},
               'links': {key: [{'id': obj.pk}]}})

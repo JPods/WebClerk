@@ -182,3 +182,58 @@ def test_an_agent_login_that_is_also_a_superuser_still_raises_the_alert(people, 
     item.refresh_from_db()
     assert item.cost['standard'] == 4.25
     assert 'cost.standard: 40 → 4.25' in _alerts('item', item.pk).get().description['en']
+
+
+def test_many_cost_changes_on_one_item_all_save_and_no_alert_copies_the_cost_history(people, item):
+    """The item's own cost.history lies under cost, so it was printed whole, before and after,
+    into one action: the eleventh change was refused for the size of a description the agent
+    never sent (review change 1)."""
+    from common.models import MAX_SAVE_FIELD_SIZE
+    history = [{'dt': 1760000000000 + n, 'cost': n, 'source': 'receipt'} for n in range(60)]
+    type(item).objects.filter(pk=item.pk).update(cost={**item.cost, 'history': history})
+    for n in range(1, 201):
+        item.refresh_from_db()
+        _set(people['agent'], item, 'item',
+             cost={**item.cost, 'standard': 40 + n, 'history': item.cost['history'] + [{'dt': n, 'cost': 40 + n}]})
+    item.refresh_from_db()
+    assert item.cost['standard'] == 240                          # every one saved
+    alerts = list(_alerts('item', item.pk))
+    assert len(alerts) > 1                                        # a full action takes no more: a new one opens
+    text = '\n'.join(a.description['en'] for a in alerts)
+    assert 'history' not in text
+    assert all(f'cost.standard: {39 + n} → {40 + n}' in text for n in (1, 11, 100, 200))   # none lost
+    assert all(len(a.description['en'].encode()) < MAX_SAVE_FIELD_SIZE for a in alerts)
+
+
+def test_an_alert_entry_is_this_change_alone_with_its_time_in_utc(people, item):
+    import re
+    _set(people['agent'], item, 'item', cost={**item.cost, 'standard': 4.25})
+    said = _alerts('item', item.pk).get().description['en']
+    entry = said.split('\n\n')[-1].splitlines()
+    assert re.match(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC: Alice Agent \(agent login #\d+\) set cost on item ', entry[0])
+    assert entry[1:] == ['  cost.standard: 40 → 4.25']
+
+
+def test_a_cost_the_server_filled_or_left_at_nothing_is_not_said_to_be_the_agents(people, item, model_defaults):
+    """A new work order line sent with an empty cost is priced by the server; nothing → 0 is no change."""
+    agent = _as(people['agent'])
+    order = new_record(agent, 'workorder', {}).obj
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2},
+         'cost': {'unit': None, 'freight': 0, 'handling': 0}}]}, model_key='workorder')
+    assert order.lines.get().cost['unit'] == 45.0
+    assert not _alerts().exists()
+
+
+@pytest.mark.parametrize('state', [{'kanban_column': 'Complete'}, {'is_active': False}, {'assigned_to': []}])
+def test_an_alert_no_longer_in_front_of_anyone_takes_no_more_and_refuses_nothing(people, item, state):
+    """Whatever state the record's alert is left in, the next change saves and is seen."""
+    _set(people['agent'], item, 'item', cost={**item.cost, 'standard': 4.25})
+    first = _alerts('item', item.pk).get()
+    Action.objects.filter(pk=first.pk).update(**state)
+    _set(people['agent'], item, 'item', cost={'standard': 5})
+    item.refresh_from_db()
+    assert item.cost['standard'] == 5
+    second = _alerts('item', item.pk).exclude(pk=first.pk).get()
+    assert 'cost.standard: 4.25 → 5' in second.description['en']
+    assert second.is_active and second.kanban_column == 'Backlog' and second.assigned_to
