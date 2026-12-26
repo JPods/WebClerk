@@ -636,6 +636,7 @@ DOOR_TARGETS = {
     # Every action moved must be one they may edit; the project only one they can see.
 }
 DOOR_CREATES = {
+    "spawn_workorder": 'workorder',     # it makes one: a role that may not, by hand, does not here
 }
 
 
