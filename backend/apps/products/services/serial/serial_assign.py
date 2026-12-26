@@ -189,6 +189,10 @@ def assign(ctx) -> Dict[str, Any]:
     first_time = not links.get('contact')
     if contact is not None:
         links['contact'] = [link_entry(contact, 'contact')]
+    else:
+        # The unit has left whoever had it: they no longer read it or claim on it, though the
+        # new person is not attached until staff finish. The warranty began at the first placing.
+        links.pop('contact', None)
     refs['links'] = links
     serial.refs = refs
     warranty = dict(serial.warranty) if isinstance(serial.warranty, dict) else {}

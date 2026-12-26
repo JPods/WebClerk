@@ -129,3 +129,27 @@ def test_staff_still_get_the_whole_answer(portal):
         vendor.pk, 'vendor', False, 'has_another_role')
     serial.refresh_from_db()
     assert serial.site['contact'] == 'Samuel Stored-Name'
+
+
+def test_a_unit_moved_to_a_stranger_leaves_the_person_who_had_it(portal, django_capture_on_commit_callbacks):
+    customer, client = portal
+    _strangers()
+    serial = _unit(customer, 11)
+    with django_capture_on_commit_callbacks(execute=True):
+        result(_place(client, serial, 'first.person@example.com'))
+    first = Contact.objects.get(email='first.person@example.com')
+    had_it = APIClient()
+    had_it.force_authenticate(user=first)
+    assert had_it.get(f'/wcapi/serial/{serial.pk}/').json()['data']['record']['id'] == serial.pk
+    serial.refresh_from_db()
+    began = serial.warranty['dt_start']
+
+    result(_place(client, serial, 'sam@supplier.example'))
+
+    serial.refresh_from_db()
+    assert not serial.refs['links'].get('contact') and 'contact_id' not in serial.site
+    assert serial.warranty['dt_start'] == began                          # the warranty does not start again
+    assert had_it.get(f'/wcapi/serial/{serial.pk}/').json()['data']['record'] is None
+    assert had_it.get('/wcapi/serial/').json()['data']['results'] == []
+    assert run(had_it, 'serial', serial.pk, 'claim').status_code in (403, 404)
+    assert not Action.objects.filter(action_type='claim', refs__links__serial__contains=[{'id': serial.pk}]).exists()
