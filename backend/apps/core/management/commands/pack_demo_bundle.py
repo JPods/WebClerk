@@ -104,6 +104,9 @@ class Command(BaseCommand):
         if options['models'] != 'demo' and not options['all']:
             raise CommandError(f"--models {options['models']} needs --all: tagged records are packed "
                                f"from the demo list only.")
+        if options['models'] != 'demo' and demo_source == 'demo-baseline':
+            raise CommandError("demo-baseline is the sample company's tag, and removal takes every record that "
+                               "carries it: name this dataset with --demo-source.")
         bundle = {
             'version': '1.0',
             'source': 'pack_demo_bundle',

@@ -131,7 +131,7 @@ CONTACT_HISTORY_KEYS = {
 }
 
 # Email domains allowed to appear verbatim in a public bundle.
-_ALLOWED_EMAIL_DOMAIN = re.compile(r"(\.fake|\.test|\.invalid|\.local|example\.(com|org|net)|jpods\.com|webclerk\.com)$", re.I)
+_ALLOWED_EMAIL_DOMAIN = re.compile(r"(\.fake|\.test|\.invalid|\.local|example\.(com|org|net))$", re.I)
 _EMAIL = re.compile(r"([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+)((?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 
 
@@ -249,6 +249,32 @@ def sanitize_setting(setting: dict) -> dict:
     return setting
 
 
+class _LeftOut:
+    """The people a bundle leaves out, as a row may name them: by id, by email, by name."""
+
+    def __init__(self, contact_ids: set):
+        from apps.core.models import Contact
+        self.ids, self.names = set(contact_ids), set()
+        for email, attention, first, last in Contact.objects.filter(pk__in=self.ids).values_list(
+                'email', 'attention', 'name_first', 'name_last'):
+            full = ' '.join(part for part in (first, last) if part)
+            self.names |= {str(name).strip().lower() for name in (email, attention, full) if name}
+
+    def is_one(self, person) -> bool:
+        if not isinstance(person, dict):
+            return str(person or '').strip().lower() in self.names
+        return person.get('id') in self.ids or any(
+            str(person.get(key) or '').strip().lower() in self.names for key in ('email', 'attention'))
+
+    def comments(self, comments):
+        """The comments with what was said kept, and the system named where one of them wrote it."""
+        if not isinstance(comments, dict):
+            return comments
+        return {channel: [{**e, 'user': 'system', 'user_id': None}
+                          if isinstance(e, dict) and e.get('user_id') in self.ids else e for e in entries]
+                if isinstance(entries, list) else entries for channel, entries in comments.items()}
+
+
 def belongs_in_a_bundle(purpose, dt_processed, changes) -> bool:
     """Whether a Pending is history a bundle carries. False: another kind of work, none of the
     bundle's. ValueError: stock or cash still waiting to be applied, which would be applied again,
@@ -265,7 +291,7 @@ def belongs_in_a_bundle(purpose, dt_processed, changes) -> bool:
     raise ValueError(f'{purpose} is not applied yet')
 
 
-def _export_pendings(excluded_contacts: set) -> list[dict]:
+def _export_pendings(left_out: _LeftOut) -> list[dict]:
     from apps.core.models import Pending
     rows, waiting = [], []
     for obj in Pending.objects.order_by('pk'):
@@ -276,8 +302,9 @@ def _export_pendings(excluded_contacts: set) -> list[dict]:
             waiting.append(f'{obj.pk} ({e})')
             continue
         row = serialize_row(obj)
-        if isinstance(row['changes'], dict) and row['changes'].get('acted_by') in excluded_contacts:
+        if isinstance(row['changes'], dict) and row['changes'].get('acted_by') in left_out.ids:
             row['changes'] = {**row['changes'], 'acted_by': None}
+        row['comments'] = left_out.comments(row['comments'])
         rows.append(row)
     if waiting:
         raise ValueError(f"core.Pending: {len(waiting)} waiting to be applied; apply or cancel them, then pack: "
@@ -293,10 +320,16 @@ def export_rows(label: str, excluded_contacts: set) -> list[dict]:
     missing = Model.objects.filter(uuid__isnull=True).count()
     if missing:
         raise ValueError(f"{label}: {missing} rows have no uuid — every bundled record must be uuid-addressable")
+    left_out = _LeftOut(excluded_contacts)
     if label == "core.Pending":
-        return [scrub_emails(row) for row in _export_pendings(excluded_contacts)]
+        return [scrub_emails(row) for row in _export_pendings(left_out)]
     for obj in Model.objects.all().order_by("pk"):
         row = serialize_row(obj)
+        if "comments" in row:
+            row["comments"] = left_out.comments(row["comments"])
+        if label == "core.Action":
+            row["assigned_to"] = [p for p in row["assigned_to"] or [] if not left_out.is_one(p)]
+            row["created_by"] = row["updated_by"] = None
         if label == "sync.Connection":
             # Only carrier templates ship in the demo, and never with credentials.
             if not (row.get("ida") or "").startswith("conn-carrier-"):
