@@ -212,9 +212,9 @@ def _answer_part(actor, part, value: dict) -> dict:
 
 
 def _answer_rows(actor, part, value):
+    """The rows a part holds of another model: those the caller could read, each projected."""
     if part.of:
         return _rows_by_model(actor, part, value)
-    """The rows a part holds of another model: those the caller could read, each projected."""
     if isinstance(value, dict):
         rows = _answer_rows(actor, part, [value])
         return rows[0] if rows else None
