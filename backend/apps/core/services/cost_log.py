@@ -14,10 +14,11 @@ as every dt here), and why it is here. A work order line's cost is logged on its
   every save and every command passes. The payload's shape is not read. A figure the server
   works out itself (totals, a new line filled at its item's cost) is not the agent's, and a list
   kept under cost (cost.history, the log itself) is no figure.
-- The log is bounded, so it never refuses a save: a further change to the same figure by the same
-  login updates its uncleared entry (``old`` stays what it was before the first of them, ``new``
-  and ``dt`` are the latest, ``times`` counts them), and past MOST_ENTRIES the oldest are folded
-  into one entry that says how many.
+- The log is bounded, so it never refuses a save, and nothing an agent does later drops or
+  hides an uncleared entry: a further change to the same figure by the same login updates its
+  entry (``old`` stays what it was before the first of them, ``new`` and ``dt`` are the latest,
+  ``times`` counts them, ``low`` and ``high`` keep the least and most it was set to), and when
+  MOST_ENTRIES figures are held they stay and further figures are counted in one 'more' entry.
 - An empty log is no key at all, so the records with uncleared entries are an ordinary list
   filter on the leaf: ?cost__log__isnull=false (config__cost_log on a BOM and a serial).
 - The admins are told by ONE standing Action (verbs.open_admin_action, the mechanism a failing
@@ -46,8 +47,9 @@ REFS_KEY = 'cost_log'
 LOG_AT = {'item': ('cost', 'log'), 'inventory_layer': ('cost', 'log'), 'workorder': ('cost', 'log'),
           'bill_of_material': ('config', 'cost_log'), 'serial': ('config', 'cost_log')}
 WHY = 'set by an agent'
-#: The most entries a log holds; older ones fold into one (about 10 KB at most, under what one
-#: save may send for a field, so a form that sends the cost back whole is not refused either).
+#: The most figures a log holds; further ones are counted in one 'more' entry (about 12 KB at
+#: most, under what one save may send for a field, so a form that sends the cost back whole is
+#: not refused either).
 MOST_ENTRIES = 50
 PRIORITY = 3            # high (1 low … 4 critical)
 
@@ -266,40 +268,63 @@ def _who(actor) -> str:
     return (name or getattr(user, 'email', '') or f'login #{user.pk}')[:60]
 
 
-def _folded(entries: list) -> list:
-    """At most MOST_ENTRIES: the oldest beyond that become one entry that counts them."""
-    if len(entries) <= MOST_ENTRIES:
-        return entries
-    old, kept = entries[:len(entries) - MOST_ENTRIES + 1], entries[len(entries) - MOST_ENTRIES + 1:]
-    return [{'dt': max(e.get('dt') or 0 for e in old), 'path': 'earlier', 'old': None, 'new': None,
-             'by': old[-1].get('by'), 'by_name': old[-1].get('by_name'),
-             'times': sum(int(e.get('times') or 1) for e in old),
-             'why': 'earlier changes set by an agent, folded: the log holds its latest '
-                    f'{MOST_ENTRIES - 1} figures'}] + kept
+#: The path of the one entry that says the log is full and counts what it could not list.
+MORE = 'more'
+MOST_NAMED = 10
+
+
+def _number(value):
+    try:
+        return None if value is None or isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _log(actor, key: str, obj, changes: list) -> int:
     """Write the changes into the record's log and see that the admins are told. The server's
     own stamp beside the save, in its transaction (as a comment's is, action_comment.add_public):
-    no payload carries it and no size rule is asked of it."""
+    no payload carries it and no size rule is asked of it.
+
+    Nothing an agent does later drops or hides an uncleared entry. A figure has one entry per
+    login: its ``old`` stays what it was before the first change, ``new`` and ``dt`` are the
+    latest, ``times`` counts them, and ``low`` and ``high`` are the least and most it was set to,
+    so a cost set to 0.01 and back to 40 still shows the 0.01. When the log holds MOST_ENTRIES
+    figures the oldest stay as they are and a further figure is counted in one last entry
+    (path 'more') that names the first few: the record then needs every cost checked."""
     import time
     field, leaf = LOG_AT[key]
     stored = type(obj).objects.filter(pk=obj.pk).values_list(field, flat=True).first()
     held = dict(stored) if isinstance(stored, dict) else {}
-    entries = [e for e in (held.get(leaf) or []) if isinstance(e, dict)]
+    entries = [dict(e) for e in (held.get(leaf) or []) if isinstance(e, dict)]
+    more = next((e for e in entries if e.get('path') == MORE), None)
+    entries = [e for e in entries if e is not more]
     now, by = int(time.time() * 1000), actor.user.pk
     for path, old, new in changes:
-        earlier = next((e for e in entries if e.get('path') == path and e.get('by') == by), None)
-        if earlier is not None:                      # the same figure, not yet cleared: one entry
-            entries.remove(earlier)
-            entry = {**earlier, 'dt': now, 'new': _kept(new), 'times': int(earlier.get('times') or 1) + 1}
-        else:
+        entry = next((e for e in entries if e.get('path') == path and e.get('by') == by), None)
+        set_to = _number(new)
+        if entry is not None:                        # the same figure, not yet cleared: its one entry
+            entry.update(dt=now, new=_kept(new), times=int(entry.get('times') or 1) + 1)
+            if set_to is not None:
+                was = [v for v in (_number(entry.get('low')), _number(entry.get('high')), _number(entry.get('new'))) if v is not None]
+                entry['low'], entry['high'] = min([*was, set_to]), max([*was, set_to])
+        elif len(entries) < MOST_ENTRIES:
             entry = {'dt': now, 'path': path, 'old': _kept(old), 'new': _kept(new), 'by': by,
                      'by_name': _who(actor), 'times': 1, 'why': WHY}
+            if set_to is not None:
+                entry['low'] = entry['high'] = set_to
             if getattr(actor, 'acting_as', None):
                 entry['acting_as'] = str(actor.acting_as)[:40]
-        entries.append(entry)
-    held[leaf] = _folded(entries)
+            entries.append(entry)
+        else:                                        # full: the entries held stay; this one is counted
+            more = more or {'path': MORE, 'old': None, 'new': None, 'times': 0, 'figures': []}
+            names = list(more.get('figures') or [])
+            if path not in names and len(names) < MOST_NAMED:
+                names.append(path)
+            count = int(more.get('times') or 0) + 1
+            more.update(dt=now, by=by, by_name=_who(actor), times=count, figures=names,
+                        why=f'the log is full ({MOST_ENTRIES} figures): {count} more change(s) set by an agent '
+                            f'are not listed. Check every cost on this record, then clear the log.')
+    held[leaf] = entries + ([more] if more else [])
     type(obj).objects.filter(pk=obj.pk).update(**{field: held})
     setattr(obj, field, held)
     _tell_admins()
@@ -325,7 +350,9 @@ def _tell_admins() -> None:
                      "record's cost.log: the figure, old and new value, who and when. Entries are waiting "
                      f'to be checked. List the records that have them: {how_to_list()}. On each, check '
                      'the figure against your own records, correct the cost if it is wrong, and clear the '
-                     'entries you have dealt with (save the log without them). Complete this action when '
+                     'entries you have dealt with (save the log without them). A log holds '
+                     f"{MOST_ENTRIES} figures; an entry named 'more' on a record says further changes were "
+                     'made there than are listed, so check every cost on it. Complete this action when '
                      'none are left; it is raised again when an agent next sets a cost.'),
         priority=PRIORITY,
         refs={REFS_KEY: {'standing': True}})

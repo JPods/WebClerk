@@ -120,15 +120,44 @@ def test_many_changes_to_one_item_all_save_and_the_log_stays_small_and_copies_no
     assert _standing().count() == 1
 
 
-def test_a_log_with_more_figures_than_it_holds_folds_the_oldest_and_counts_them(people, item):
-    type(item).objects.filter(pk=item.pk).update(cost={**item.cost, 'log': [
-        {'dt': n, 'path': f'line {n} cost.unit', 'old': 1, 'new': 2, 'by': 0, 'by_name': 'x', 'times': 1, 'why': 'set by an agent'}
-        for n in range(1, cost_log.MOST_ENTRIES + 1)]})
-    _set(people['agent'], item, 'item', cost={'standard': 4.25})
+# Re-review 3: the cap folded the OLDEST entries away, so an agent pushed a real entry out with
+# throwaway figures (and a 60-line work order lost its first 11), and a cost set back to where
+# it started left "old 40, new 40" with the 0.01 it had been in between nowhere. These replace
+# test_a_log_with_more_figures_than_it_holds_folds_the_oldest_and_counts_them.
+
+def test_a_full_log_keeps_its_oldest_entries_and_counts_what_it_could_not_list(people, item):
+    _set(people['agent'], item, 'item', cost={'standard': 0.01})
+    _set(people['agent'], item, 'item', cost={'custom': {f'invented_{n}': n for n in range(1, 61)}})
     log = _log(item)
-    assert len(log) == cost_log.MOST_ENTRIES
-    assert log[0]['path'] == 'earlier' and log[0]['times'] == 2 and 'folded' in log[0]['why']
-    assert log[-1]['path'] == 'cost.standard'
+    assert log[0]['path'] == 'cost.standard' and (log[0]['old'], log[0]['new']) == (40, 0.01)   # still there
+    assert len(log) == cost_log.MOST_ENTRIES + 1
+    more = log[-1]
+    assert more['path'] == cost_log.MORE and more['times'] == 11 and len(more['figures']) == cost_log.MOST_NAMED
+    assert 'Check every cost on this record' in more['why']
+    _set(people['agent'], item, 'item', cost={'standard': 0.02, 'last': 1})    # a held figure still updates; a new one is counted
+    log = _log(item)
+    assert (log[0]['new'], log[0]['times']) == (0.02, 2) and log[-1]['times'] == 12 and len(log) == cost_log.MOST_ENTRIES + 1
+    assert "an entry named 'more'" in _standing().get().description['en']
+
+
+def test_a_work_order_with_more_costed_lines_than_the_log_holds_keeps_its_first_lines(people, item, model_defaults):
+    agent = _as(people['agent'])
+    order = new_record(agent, 'workorder', {}).obj
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -n, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 1}, 'cost': {'unit': 100 + n}}
+        for n in range(1, 61)]}, model_key='workorder')
+    log = _log(order, 'workorder')
+    first = order.lines.order_by('line_number', 'pk').first()
+    assert log[0]['path'] == f'line {first.line_number} cost.unit'
+    assert len(log) == cost_log.MOST_ENTRIES + 1 and log[-1]['path'] == cost_log.MORE and log[-1]['times'] == 10
+
+
+def test_a_cost_set_back_to_where_it_started_still_shows_what_it_was_set_to(people, item):
+    _set(people['agent'], item, 'item', cost={'standard': 0.01})
+    _set(people['agent'], item, 'item', cost={'standard': 40})
+    entry, = _log(item)
+    assert (entry['old'], entry['new'], entry['times']) == (40, 40, 2)
+    assert (entry['low'], entry['high']) == (0.01, 40)
 
 
 def test_the_records_with_uncleared_entries_are_an_ordinary_list_filter_on_the_leaf(client, people, item):
