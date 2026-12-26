@@ -1097,7 +1097,9 @@ def _portal_priced_lines(actor: Actor, lines: list, customer_id: int) -> list:
     for line in lines:
         if not isinstance(line, dict):
             continue
-        out = {k: line[k] for k in ('id', '_delete', '_dirty') if k in line}
+        # Its uuid names the line as its id does (process_lines finds it on this document or keeps
+        # it on a new line): dropped, an order sent again had every line twice.
+        out = {k: line[k] for k in ('id', 'uuid', '_delete', '_dirty') if k in line}
         if line.get('_delete'):
             rebuilt.append(out)
             continue
