@@ -20,6 +20,13 @@ def contact_attention(contact_id) -> Optional[str]:
     return None if value is None else (value or '')[:100]
 
 
+def level_with_contact(own, contact_level) -> int:
+    """The level of a record that a contact owns: at least the contact's. The one rule: a new Email
+    record (Email.save), one a contact claims (Contact, contact_maintenance), and raise_installed_levels.
+    Left at the column's default, 0, an address was hidden from the staff who may correct it (Q659)."""
+    return max(own or 0, contact_level or 0)
+
+
 def take_attention(record, kwargs: dict) -> None:
     """Before a record saves: its attention becomes its contact's. A record with no contact
     keeps what it has. A partial save (update_fields) writes the attention as well."""
