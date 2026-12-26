@@ -292,6 +292,14 @@ class ActionBehaviour(ModelBehaviour):
 
     SIGNALS = {'_attachments': list}          # document ids to link (KanbanBoardPage)
 
+    def hook(self, moment: str, ctx: HookContext) -> None:
+        """Before any verb on an action: a cost alert is kept from the login it reports
+        (cost_alert.keep), one rule for save, delete and every command."""
+        if moment == 'before':
+            from apps.core.services import cost_alert
+            cost_alert.keep(ctx)
+        super().hook(moment, ctx)
+
     def before_save(self, ctx: HookContext) -> None:
         """An action's project is its project_id; project_name and project_ida are the project's,
         copied here so a list can show and group by them. Choosing a project fills both; a name

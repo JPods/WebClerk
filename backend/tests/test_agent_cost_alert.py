@@ -237,3 +237,70 @@ def test_an_alert_no_longer_in_front_of_anyone_takes_no_more_and_refuses_nothing
     second = _alerts('item', item.pk).exclude(pk=first.pk).get()
     assert 'cost.standard: 4.25 → 5' in second.description['en']
     assert second.is_active and second.kanban_column == 'Backlog' and second.assigned_to
+
+
+# The agent could edit its own alert: rewrite it, unassign it, complete it or deactivate it, and
+# later changes then went to an action nobody was looking at (review change 2).
+
+@pytest.fixture
+def alert(people, item):
+    _set(people['agent'], item, 'item', cost={**item.cost, 'standard': 4.25})
+    return _alerts('item', item.pk).get()
+
+
+@pytest.mark.parametrize('change', [
+    {'description': {'en': 'Nothing to see.'}},
+    {'assigned_to': []},
+    {'kanban_column': 'Complete'},
+    {'is_active': False},
+], ids=['edit', 'unassign', 'complete', 'deactivate'])
+def test_the_agent_may_not_change_or_close_the_alert_of_its_own_cost(people, item, alert, change):
+    from apps.core.services.door import Refused
+    with pytest.raises(Refused) as refused:
+        save_record(_as(people['agent']), change, model_key='action', record_id=alert.pk,
+                    expected_version=alert.version)
+    assert refused.value.status == 403 and refused.value.code == 'cost_alert_is_the_admins'
+    assert 'action~comment' in refused.value.message                 # coaches what it may do
+    kept = Action.objects.get(pk=alert.pk)
+    assert (kept.description, kept.assigned_to, kept.kanban_column, kept.is_active) == \
+        (alert.description, alert.assigned_to, alert.kanban_column, alert.is_active)
+    _set(people['agent'], item, 'item', cost={'standard': 5})        # and the next change is seen there
+    assert 'cost.standard: 4.25 → 5' in Action.objects.get(pk=alert.pk).description['en']
+
+
+def test_the_agent_may_not_delete_its_alert_nor_run_a_command_that_changes_it(people, alert):
+    from apps.core.services.delete import delete_record
+    from apps.core.services.door import Refused
+    from apps.core.services.verbs import run_command
+    from tests.test_line_level import _grant
+    _grant('action', 'agent', {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': True, 'delete': True})
+    for attempt in (lambda: delete_record(_as(people['agent']), 'action', alert.pk),
+                    lambda: run_command(_as(people['agent']), 'clock_in', 'action', alert.pk, {})):
+        with pytest.raises(Refused) as refused:
+            attempt()
+        assert refused.value.code == 'cost_alert_is_the_admins'
+    assert Action.objects.filter(pk=alert.pk).exists()
+
+
+def test_the_agent_may_say_why_on_its_alert_and_an_admin_works_it_as_any_action(people, alert):
+    from apps.core.services.verbs import run_command
+    said = run_command(_as(people['agent']), 'comment', 'action', alert.pk, {'text': 'Vendor quote of today.'})
+    assert said['entry']['mgs'] == 'Vendor quote of today.'
+    alert.refresh_from_db()
+    save_record(_as(people['admin']), {'kanban_column': 'Complete'}, model_key='action', record_id=alert.pk,
+                expected_version=alert.version)
+    assert Action.objects.get(pk=alert.pk).kanban_column == 'Complete'
+
+
+def test_no_one_dresses_an_action_as_a_records_cost_alert(people, item, alert):
+    """With the mark, an action of the agent's own would take the changes meant for the admins.
+    The mark is no leaf of the action, so the save door drops it (this held before the review; the
+    test keeps it so)."""
+    mark = {'cost_alert': {'model': 'item', 'record_id': item.pk}}
+    for who in ('agent', 'admin'):
+        made = save_record(_as(people[who]), {'action': {'en': 'x'}, 'refs': mark}, model_key='action').obj
+        save_record(_as(people[who]), {'refs': mark, 'refs.cost_alert': mark['cost_alert']}, model_key='action',
+                    record_id=made.pk, expected_version=Action.objects.get(pk=made.pk).version)
+    assert list(_alerts()) == [alert]
+    _set(people['agent'], item, 'item', cost={'standard': 5})
+    assert 'cost.standard: 4.25 → 5' in Action.objects.get(pk=alert.pk).description['en']

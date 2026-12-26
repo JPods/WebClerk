@@ -184,6 +184,40 @@ def told_of(actor, model_key: str, obj, changes: list) -> Optional[int]:
     return _open(actor, key, obj, changes)
 
 
+#: The one thing the login an alert reports may do to it: say something (action~comment only adds).
+MAY_SAY = frozenset({'comment'})
+
+
+def _mark(refs) -> dict:
+    mark = refs.get(REFS_KEY) if isinstance(refs, dict) else None
+    return mark if isinstance(mark, dict) else {}
+
+
+def keep(ctx) -> None:
+    """The action door's rule for a cost alert, asked before every verb on an action (save,
+    delete, each command: ActionBehaviour.hook), by what the action is: an alert is not changed,
+    closed, unassigned, deactivated or deleted by a login whose cost it reports (its ``by``), nor
+    by any login whose cost is alerted (_is_agent_login, the one test of that). Such a login may
+    add a comment, which only adds. Everyone else works the alert as any action: it is theirs to
+    check and complete.
+
+    The mark itself (refs.cost_alert) is no leaf of the action, so no role's edit list holds it
+    and the save door drops it from any payload: only the server writes it
+    (tests/test_agent_cost_alert.py holds that)."""
+    from apps.core.services.door import Refused
+    actor = ctx.actor
+    if not actor.is_guarded or ctx.verb in MAY_SAY:
+        return
+    stored = ctx.was.get('refs') if ctx.verb == 'save' else getattr(ctx.obj, 'refs', None)
+    mark = _mark(stored)
+    if mark and (_is_agent_login(actor) or actor.user_id in (mark.get('by') or [])):
+        raise Refused(403, 'cost_alert_is_the_admins',
+                      f'This action tells the admins of a cost set on {mark.get("model")} '
+                      f'#{mark.get("record_id")} by an agent login. It is theirs to check, change and '
+                      f'complete. You may add a comment to it (action~comment) to say why the cost was set.',
+                      {'action_id': getattr(ctx.obj, 'pk', None), 'may': sorted(MAY_SAY)})
+
+
 def _shown(value) -> str:
     return 'nothing' if value in EMPTY else str(value)[:40]
 
