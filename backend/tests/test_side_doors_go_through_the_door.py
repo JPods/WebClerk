@@ -144,10 +144,16 @@ def test_an_admin_sends_over_any_connection():
 
 # ── M3 bundle approval ──────────────────────────────────────────────────
 
-def _received_bundle():
+def _received_bundle(complete=True):
+    """A received order; ``complete``: with what sales adds before it can be released (our customer and terms) and a line."""
+    from apps.orgs.models import Customer
     from apps.sync.models import Bundle, Connection
-    from apps.transactions.models import Order
+    from apps.transactions.models import Order, OrderLine
     order = Order.objects.create(ida='SO-BUNDLE', status='planned', security_level=1)
+    if complete:
+        customer = Customer.objects.create(company='zz Buyer', security_level=1)
+        Order.objects.filter(pk=order.pk).update(customer_id=customer.pk, terms='N30')
+        OrderLine.objects.create(order=order, line_number=1, quantity={'active': 3}, price={'unit': 4.0})
     conn = Connection.objects.create(name='Buyer', type='api', status='active')
     Bundle.objects.create(connection=conn, direction='pull', model_name='order',
                           config={'bundle_uuid': 'b-uuid-1'}, response={'order_id': order.pk})
@@ -180,6 +186,21 @@ def test_sales_and_admin_approve_a_bundle(role):
     assert response.status_code == 200, response.content
     order.refresh_from_db()
     assert order.status == 'released'
+
+
+@pytest.mark.parametrize('role', ['sales', 'admin'])
+def test_an_incomplete_received_order_is_not_approved(role):
+    from apps.sync.models import Bundle
+    if role == 'sales':
+        _grant('order', 'sales', {'view': ['id', 'status', 'ida'], 'edit': ['status'], 'scope': {}})
+    order = _received_bundle(complete=False)
+    response, post = _approve(role)
+    assert response.status_code == 409 and not post.called, response.content
+    said = str(response.json())
+    assert 'incomplete_document' in said and 'no customer, no terms, no line' in said and 'add what it lacks' in said
+    order.refresh_from_db()
+    bundle = Bundle.objects.get(config__bundle_uuid='b-uuid-1')
+    assert order.status == 'planned' and not bundle.response.get('approved') and 'acted_by' not in bundle.config
 
 
 # ── M4 form restore ─────────────────────────────────────────────────────
