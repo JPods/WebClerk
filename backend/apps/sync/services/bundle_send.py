@@ -80,7 +80,7 @@ def handle_bundle_out(pending: Pending) -> bool:
     }
 
     try:
-        resp = requests.post(endpoint, json=body, headers=headers, timeout=30)
+        resp = requests.post(endpoint, json=body, headers=headers, timeout=30, allow_redirects=False)
     except requests.RequestException as e:
         _log_attempt(pending, f"connection error: {e}")
         return False

@@ -130,6 +130,7 @@ class FormLibraryCatalogView(APIView):
                 params=params,
                 headers={'X-Sync-Key': key},
                 timeout=10,
+                allow_redirects=False,     # the key goes to the address asked and no other
             )
         except http_requests.RequestException as e:
             return api_response(success=False, status_code=502, error={'code': 'library_error', 'details': f'Library connection failed: {e}'})

@@ -182,7 +182,7 @@ class POToSOSendView(APIView):
 
         try:
             resp = http_requests.post(
-                endpoint, json=body, headers=headers, timeout=30,
+                endpoint, json=body, headers=headers, timeout=30, allow_redirects=False,
             )
         except http_requests.RequestException as e:
             bundle.status = "error"
@@ -275,7 +275,7 @@ class BundleApproveView(APIView):
                     try:
                         resp = http_requests.post(
                             callback_url, json=callback_body,
-                            headers=callback_headers, timeout=15,
+                            headers=callback_headers, timeout=15, allow_redirects=False,
                         )
                         result["callback_sent"] = resp.status_code == 200
                     except http_requests.RequestException:
