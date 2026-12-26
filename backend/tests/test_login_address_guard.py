@@ -333,10 +333,11 @@ def test_an_address_in_use_gets_the_cards_answer_on_the_contact_road(shipped_rol
     """Review of changes A to D, finding 3: the contact road answered 400 integrity_error with the
     constraint name; the card answers 409 email_in_use and names the contact that has it."""
     one, other = _person('customer', security_level=1), _person('customer', security_level=1)
-    answer = _as(_person('sales')).put(f'/wcapi/contact/{one.pk}/', {'email': other.email.upper()}, format='json')
-    assert answer.status_code == 409 and 'email_in_use' in str(answer.content), answer.content
-    assert answer.json()['error']['details']['contact_id'] == other.pk
-    assert 'constraint' not in str(answer.content).lower() and _login(one) == one.email
+    for typed in (other.email, other.email.upper()):         # as stored (the database's own refusal), and not
+        answer = _as(_person('sales')).put(f'/wcapi/contact/{one.pk}/', {'email': typed}, format='json')
+        assert answer.status_code == 409 and 'email_in_use' in str(answer.content), answer.content
+        assert answer.json()['error']['details']['contact_id'] == other.pk
+        assert 'constraint' not in str(answer.content).lower() and _login(one) == one.email
 
 
 def test_an_unowned_record_a_contact_claims_becomes_as_visible_as_the_contact(shipped_roles):
