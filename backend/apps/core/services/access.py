@@ -787,12 +787,14 @@ def grown(key: str, acc: dict) -> tuple:
 
 def sets_left_alone(key: str, acc: dict, added: list) -> list[str]:
     """A line for each all_less_ set the company named itself, which grown() gave none of ``added``:
-    what the commands that grow the sets print. None when nothing was added."""
+    what the commands that grow the sets print. It counts the leaves and names the first eight.
+    None when nothing was added."""
     lines = []
     for name, members in sorted((acc.get('sets') or {}).items()):
         without = [leaf for leaf in added if leaf not in (members or [])]
         if name.startswith('all' + DERIVED_SET) and not rules_own_set(name) and without:
-            lines.append(f"{key}: set {name} left as the company wrote it, without {', '.join(without[:8])}"
+            count = f"{len(without)} {'leaf' if len(without) == 1 else 'leaves'}"
+            lines.append(f"{key}: set {name} left as the company wrote it, without {count}: {', '.join(without[:8])}"
                          + (' …' if len(without) > 8 else ''))
     return lines
 

@@ -125,6 +125,7 @@ def test_a_set_the_company_named_gains_nothing_and_is_named(chart_of_accounts, c
     sets['all'].remove('cost.log')
     sets.update(all_less_private=['id'], all_less_margin=['id'], all_less_cost=['id'])
     setting = _definition('item', config)
+    held = set(sets['all'])
 
     def run():
         out = StringIO()
@@ -136,6 +137,17 @@ def test_a_set_the_company_named_gains_nothing_and_is_named(chart_of_accounts, c
     assert now['all_less_private'] == ['id']
     assert 'cost.log' in now['all'] and 'cost.log' in now['all_less_margin'] and 'cost.log' not in now['all_less_cost']
     line, = [line for line in said.splitlines() if 'left as the company wrote it' in line]
-    assert line.startswith('  item: set all_less_private left as the company wrote it, without ') and 'cost.log' in line
+    gained = len(set(now['all']) - held)
+    assert line.startswith('  item: set all_less_private left as the company wrote it, without '
+                           f'{gained} {"leaf" if gained == 1 else "leaves"}: '), line
     again, after = run()
     assert after == now and 'left as the company wrote it' not in again
+
+
+def test_the_line_for_a_set_left_alone_counts_what_it_does_not_name():
+    def said(n):
+        return access.sets_left_alone('item', {'sets': {'all_less_private': ['id']}}, ['id', *(f'zz.{i}' for i in range(n))])
+    assert said(0) == []
+    assert said(1) == ['item: set all_less_private left as the company wrote it, without 1 leaf: zz.0']
+    assert said(8)[0].endswith('without 8 leaves: ' + ', '.join(f'zz.{i}' for i in range(8)))
+    assert said(14)[0].endswith('without 14 leaves: ' + ', '.join(f'zz.{i}' for i in range(8)) + ' …')
