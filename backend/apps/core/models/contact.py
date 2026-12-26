@@ -305,7 +305,9 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         unowned = model_cls.objects.filter(contact__isnull=True, **lookup_kwargs).first()
         if unowned:
             unowned.contact = self
-            unowned.save(update_fields=['contact', 'dt_modified'])
+            # As visible as the contact that now owns it (a record made here gets the same).
+            unowned.security_level = max(unowned.security_level or 0, self.security_level or 0)
+            unowned.save(update_fields=['contact', 'security_level', 'dt_modified'])
             return unowned
 
         payload = {'contact': self, **create_kwargs}

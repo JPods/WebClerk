@@ -337,3 +337,14 @@ def test_an_address_in_use_gets_the_cards_answer_on_the_contact_road(shipped_rol
     assert answer.status_code == 409 and 'email_in_use' in str(answer.content), answer.content
     assert answer.json()['error']['details']['contact_id'] == other.pk
     assert 'constraint' not in str(answer.content).lower() and _login(one) == one.email
+
+
+def test_an_unowned_record_a_contact_claims_becomes_as_visible_as_the_contact(shipped_roles):
+    """Review of changes A to D, finding 4: claimed at level 0 it stayed hidden from staff (404)."""
+    address = f'unowned-{uuid.uuid4().hex[:8]}@example.com'
+    record = Email.objects.create(email=address, security_level=0)
+    person = Contact.objects.create(email=address, role='customer', security_level=1)
+    record.refresh_from_db()
+    assert record.contact_id == person.pk and record.security_level == 1
+    seen = _as(_person('sales')).put(f'/wcapi/email/{record.pk}/', {'name': 'office'}, format='json')
+    assert seen.status_code == 200, seen.content
