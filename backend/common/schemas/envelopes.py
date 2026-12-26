@@ -426,6 +426,12 @@ class RefsBase(BaseModel):
     demo_source: str = ''                 # demo bundle tag — remove_demo_data deletes by it
 
 
+def without_bundle_tag(refs) -> dict:
+    """These refs for a copy of the record. The copy is the person's own work, so the tag of the
+    bundle its source was loaded from does not go with it: remove_demo_data deletes by that tag."""
+    return {k: v for k, v in (refs if isinstance(refs, dict) else {}).items() if k != 'demo_source'}
+
+
 # ═══════════════════════════════════════════════════════════════════════
 # Financial mixin — transactions + cash_entries only
 # ═══════════════════════════════════════════════════════════════════════

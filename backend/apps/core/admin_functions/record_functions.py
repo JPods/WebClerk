@@ -5,6 +5,7 @@ Naming: {verb}_{noun}_{qualifier}
 """
 from django.apps import apps
 from apps.core.admin_functions import register
+from common.schemas.envelopes import without_bundle_tag
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +209,8 @@ def _copy_records(params: dict) -> dict:
                 original.uuid = None
             if hasattr(original, 'ida'):
                 original.ida = ''
+            if hasattr(original, 'refs'):
+                original.refs = without_bundle_tag(original.refs)
             original.save()
             created_ids.append(original.id)
         except Model.DoesNotExist:

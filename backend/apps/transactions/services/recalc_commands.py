@@ -13,8 +13,6 @@ from typing import Any, Dict
 #: Documents with lines and totals; their line models, by door key.
 DOCUMENTS = ('quote', 'order', 'invoice', 'purchase', 'workorder', 'receipt')
 LINES = ('quote_line', 'order_line', 'invoice_line', 'purchase_line', 'workorder_line', 'receipt_line')
-#: Sell-side lines: priced by the document's customer and price level.
-PRICED_LINES = ('quote_line', 'order_line', 'invoice_line')
 
 
 def recalc(ctx) -> Dict[str, Any]:
@@ -138,7 +136,7 @@ def register() -> None:
         register_command(model_key, 'recalc', line_recalc, says=('message',),
                          holds={'line': Holds(model_key, shows={'line_id': 'id'}),
                                 'totals': Holds(document, says=('lines_recalculated',), shows=RECALC_SHOWS)})
-    from apps.transactions.services.reprice import repriced_shows
+    from apps.transactions.services.reprice import PRICED_LINES, repriced_shows
     for model_key in PRICED_LINES:
         register_command(model_key, 'reprice', line_reprice, says=('repriced', 'note', 'resolved_by'),
                          shows=repriced_shows(), posts=('action',))

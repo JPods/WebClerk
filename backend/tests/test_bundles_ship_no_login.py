@@ -34,13 +34,12 @@ def test_a_shipped_bundle_holds_no_usable_password(path):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('mode', [['--all'], []])
-def test_packing_never_writes_one(tmp_path, django_user_model, mode):
+def test_packing_never_writes_one(tmp_path, django_user_model):
     person = django_user_model.objects.create_user(email='pat@example.fake', password='x', username='', role='customer')
     person.refs = {**(person.refs or {}), 'roles': ['user_customer'], 'source': 'demo-baseline'}
     person.save()
     out = tmp_path / 'packed.json'
-    call_command('pack_demo_bundle', *mode, '--output', str(out))
+    call_command('pack_demo_bundle', '--all', '--output', str(out))
     data = json.loads(out.read_text())['data']
-    [row] = [r for r in data.get('core.Contact') or data['contact'] if r['id'] == person.pk]
+    [row] = [r for r in data['core.Contact'] if r['id'] == person.pk]
     assert not is_password_usable(row['password'])

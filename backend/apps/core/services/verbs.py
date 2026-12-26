@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from django.db import transaction
 
+from apps.core.services import cost_log
 from apps.core.services.behaviours import HookContext, behaviour_for
 from apps.core.services.door import Actor, Refused, acts
 
@@ -317,6 +318,7 @@ class UndeclaredAnswer(Exception):
 
 
 @acts
+@cost_log.in_act
 def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dict):
     """A command on a record: code before → user before → base → flush → code after → user
     after, in one transaction, on the record locked. The base may register work for after
@@ -504,7 +506,6 @@ def before(ctx: HookContext) -> None:
     """Code, then user. Either may refuse with ``Refused``."""
     behaviour_for(ctx.model_key).hook('before', ctx)
     _user_hook(ctx, 'pre')
-    from apps.core.services import cost_log
     cost_log.before(ctx)            # an agent's cost is read before the verb and logged after it
 
 
@@ -515,7 +516,6 @@ def after(ctx: HookContext) -> None:
     what the failing hook wrote is rolled back to its own savepoint, and the admins get a
     critical action that stays open until the hook is fixed.
     """
-    from apps.core.services import cost_log
     cost_log.after(ctx)             # not a hook: a cost that cannot be logged fails the verb
     layers = (('code', lambda: behaviour_for(ctx.model_key).hook('after', ctx)),
               ('user', lambda: _user_hook(ctx, 'post')))
@@ -663,12 +663,24 @@ def open_admin_action(*, source: str, title: str, description: str, priority: in
     return action_id
 
 
+def open_admin_actions(**marked):
+    """The Actions carrying this mark that the admins still have to work: active, not in the
+    Complete column, and their status neither complete nor canceled. The one test of "open" for
+    an Action the server raises to the admins and reuses while it stands (a failing hook's, the
+    cost log's): one that an admin completed, canceled or deactivated is done with, and the next
+    event raises a new one (final review 4: a canceled one stayed "open" for ever, in the Backlog
+    column, and every later cost was told to no one)."""
+    from apps.core.models import Action
+    from apps.core.services import access
+    return (Action.objects.filter(is_active=True, **marked).exclude(kanban_column='Complete')
+            .exclude(status__in=access.PORTAL_CLOSED_ACTION_STATUSES))
+
+
 def _open_fault_action(ctx: HookContext, point: str, layer: str, message: str) -> None:
     """One open critical action per failing hook, assigned to the admins, until it is fixed.
     A repeat failure while it is open adds nothing — the action already says so."""
-    from apps.core.models import Action
     key = f'{point}:{layer}'
-    if Action.objects.filter(refs__hook_fault__key=key).exclude(kanban_column='Complete').exists():
+    if open_admin_actions(refs__hook_fault__key=key).exists():
         return
     open_admin_action(
         source='hook',

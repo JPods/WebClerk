@@ -123,3 +123,55 @@ def test_the_log_is_off_unless_asked(settings, tmp_path, django_capture_on_commi
     with django_capture_on_commit_callbacks(execute=True):
         _received()
     assert not settings.BALANCE_EVENT_LOG_PATH.exists()
+
+
+# ── Lines stored at no cost (final review 7) ─────────────────────────────────
+
+def _line_at(doc_key, unit, item, status='released', **line_fields):
+    from apps.transactions import models as tx
+    Doc, Line = {'purchase': (tx.Purchase, tx.PurchaseLine), 'order': (tx.Order, tx.OrderLine),
+                 'quote': (tx.Quote, tx.QuoteLine), 'workorder': (tx.WorkOrder, tx.WorkOrderLine)}[doc_key]
+    doc = Doc.objects.create(ida=f'{doc_key[:2].upper()}-ZERO-{Doc.objects.count()}', status=status)
+    cost = {} if unit is None else {'unit': unit}
+    return Line.objects.create(**{doc_key: doc}, line_number=10, item_fk=item,
+                               item={'item_id': item.pk, 'ida_item': item.ida}, quantity={'active': 2},
+                               cost=cost, **line_fields)
+
+
+@pytest.mark.parametrize('doc_key', ['purchase', 'order', 'quote', 'workorder'])
+def test_an_open_line_stored_at_no_cost_on_an_item_that_has_one_is_listed_for_the_users(doc_key):
+    """Stored at 0 by the code before the fill, such a line is received or built at 0 and the
+    layer and the average follow. Nothing rewrites it (a typed 0 looks the same): it is listed."""
+    from apps.core.services.balance_checker import check_balances
+    from apps.products.models import Item
+    costed = Item.objects.create(name='Costed', ida='ZC-1', cost={'standard': 40, 'last': 45})
+    free = Item.objects.create(name='Free', ida='ZC-2')
+    zero = _line_at(doc_key, 0, costed)
+    unset = _line_at(doc_key, None, costed)
+    _line_at(doc_key, 12, costed)                               # has a cost
+    _line_at(doc_key, 0, free)                                  # the item costs nothing either
+    _line_at(doc_key, 0, costed, status='complete')             # closed: it flows nowhere now
+    _line_at(doc_key, 0, costed, status='canceled')
+    done = _line_at(doc_key, 0, costed)
+    type(done).objects.filter(pk=done.pk).update(quantity={'active': 2, 'is_complete': True})
+
+    result = check_balances(scope=('inventory',))
+
+    listed = [f for f in result['findings'] if f['check'] == 'line_cost_zero']
+    assert sorted(f['record_id'] for f in listed) == sorted([zero.pk, unset.pk])
+    one = next(f for f in listed if f['record_id'] == zero.pk)
+    assert one['model'] == f'{doc_key}_line' and one['field'] == 'cost.unit'
+    assert (one['have'], one['expect']) == (0.0, 45.0) and one['ida'] in one['message']
+    assert 'ZC-1 costs 45' in one['message'] and 'Set the cost' in one['message']      # it coaches
+    assert result['counts']['line_cost_zero'] == 2 and result['checked']['line_costs']['lines'] >= 5
+    zero.refresh_from_db()
+    assert zero.cost == {'unit': 0} or not zero.cost.get('unit')                      # read-only: nothing rewritten
+
+
+def test_lines_at_no_cost_are_data_to_fix_and_no_imbalance():
+    from apps.core.services.balance_checker import check_balances
+    from apps.products.models import Item
+    costed = Item.objects.create(name='Costed', ida='ZC-3', cost={'standard': 40, 'last': 45})
+    _line_at('quote', 0, costed)
+    result = check_balances(scope=('inventory',), item_id=costed.pk)
+    assert [f['check'] for f in result['findings']] == ['line_cost_zero'] and result['balanced'] is True

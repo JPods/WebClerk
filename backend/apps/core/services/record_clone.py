@@ -10,8 +10,8 @@ leaves no empty record behind, and a copy that would lack a required value is re
 is missing rather than saved half-made.
 
 What a copy does not take from its source: id, uuid, ida, dates, version, journal mark, parent
-link, totals (the save computes them), commission accrual, applied cash, and the system's own
-metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
+link, totals (the save computes them), commission accrual, applied cash, the tag of the bundle it
+was loaded from (refs.demo_source), and the system's own metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
 model's is its first listed status. refs.cloned_from {model, id, ida} is
 written by the door. A sell document's lines are priced again by the customer (reprice.reprice_line);
 a line a person fixed keeps its price.
@@ -21,6 +21,8 @@ from __future__ import annotations
 import copy
 from decimal import Decimal
 from typing import Any, Dict, List
+
+from common.schemas.envelopes import without_bundle_tag
 
 #: Documents and their line model's foreign key to the header.
 CHILDREN_MAP = {
@@ -32,9 +34,6 @@ CHILDREN_MAP = {
 }
 #: The models a clone is made of (each registers <model>~clone).
 CLONEABLE = tuple(CHILDREN_MAP) + ('action',)
-#: The documents whose lines carry a selling price, priced again for the copy's customer. A
-#: purchase's and a work order's lines have none (cloning one with an item answered 500).
-PRICED = ('quote', 'order', 'invoice')
 #: Never copied: identity, time, the journal, the parent, and what the save computes.
 SKIP_FIELDS = {
     'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'version', 'dt_journaled', 'dt_approved',
@@ -95,7 +94,7 @@ def _line_payload(line, fk: str) -> Dict[str, Any]:
     values = {k: copy.deepcopy(getattr(line, k)) for k in LINE_COPY
               if getattr(line, k, None) not in (None, '', [], {})}
     _fresh_commission(values)
-    refs = dict(values.get('refs') or {})
+    refs = without_bundle_tag(values.get('refs'))
     refs.pop('links', None)                           # derived by the line's own save (item, contact)
     source = refs.pop('source', None)
     if source:
@@ -189,7 +188,7 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         lines = [{**_line_payload(line, fk), '_dirty': True}
                  for line in line_cls.objects.filter(**{f'{fk}_id': source.pk}).order_by('line_number', 'pk')]
     cloned_from = {'model': model_key, 'id': source.pk, 'ida': getattr(source, 'ida', '') or ''}
-    refs = dict(values.pop('refs', None) or {})
+    refs = without_bundle_tag(values.pop('refs', None))
     refs['cloned_from'] = cloned_from
     requires = tuple(getattr(behaviour, 'NEW_REQUIRES', ()) or ())
     # The lines' cost is the server's copy of the source's, not a figure the caller typed: it
@@ -225,8 +224,9 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         # those entries are the answer's ``repriced``, and its messages are sentences.
         said = list(getattr(result, 'messages', None) or [])
         repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
+        # Only a sell document's lines are priced again for the copy's customer (reprice.PRICED).
+        from apps.transactions.services.reprice import PRICED, reprice_line
         if lines and model_key in PRICED:
-            from apps.transactions.services.reprice import reprice_line
             for line in obj.lines.all().order_by('line_number', 'pk'):
                 outcome, entry = reprice_line(line, obj)
                 if outcome == 'repriced':
@@ -254,7 +254,7 @@ def clone_command(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     from apps.core.services.verbs import NEW_DOCUMENT_POSTS, Holds
-    from apps.transactions.services.reprice import repriced_shows
+    from apps.transactions.services.reprice import PRICED, repriced_shows
     for model_key in CLONEABLE:
         # A repriced entry is of the copy, which the caller just made: its lines as the document's
         # own leaves, so a role that reads the document's lines reads them here.

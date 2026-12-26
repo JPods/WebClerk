@@ -1,14 +1,31 @@
-"""Demo bundle definition — the one list of what a WebClerk sample dataset contains.
+"""Demo bundle definition — the one place that says what a WebClerk sample dataset contains.
 
 Used by:
   pack_demo_bundle --all          export every row of these models from the current DB
-  load_demo_data --preserve-ids   load into an EMPTY database keeping original primary keys
+  load_demo_data                  load it, with its original primary keys, where those are free
 
-Keeping original PKs means every FK column, refs.links id, and line `item.item_id`
-stays valid without remapping. Use the uuid-remap loader path for non-empty databases.
+Keeping original PKs means every FK column, refs.links id, and line `item.item_id` stays valid without
+remapping. A pointer at a record the bundle does not hold is left out when it is packed, and refused
+when it is loaded (bundle_references).
 
-Never exported: superusers/staff, credentials, runtime logs, bank statements,
-internal projects/actions, connections, bundles.
+Two lists (BUNDLE_MODEL_LISTS, `pack_demo_bundle --all --models <name>`):
+  demo         the sample company WebClerk ships, with its stock layers and their movements, the count
+               work order that opened its stock, and the journal of what was applied (Pending)
+  operations   the same, and what a company that builds and maintains things keeps: projects,
+               actions, receipts, serial units
+
+The ledger is an echo of its documents, so no bundle carries it: the loader makes it again from the
+invoices, receipts and cash it loaded.
+
+Balances are recomputed from what was applied: a paid invoice loaded without its cash application
+reads open at its first recalculation, and a shipped one without its movements posts no cost of
+goods. So both lists carry the settled Pendings of stock and cash, and the shortages.
+A Pending still waiting to be applied is work, not history: packing stops, and a file that holds
+one is refused (is_history).
+
+Never exported: superusers/staff, credentials, runtime logs, bank statements, connections, bundles,
+and every other Pending. Projects and actions are left out of the demo list because a working
+database's own are internal.
 """
 from __future__ import annotations
 
@@ -16,6 +33,8 @@ import hashlib
 import re
 from decimal import Decimal
 from datetime import datetime, date
+
+from apps.core.services.row_refusals import FILE_ROLES, is_carrier_template, is_history
 
 # Dependency order: parents before children.
 DEMO_BUNDLE_MODELS = [
@@ -32,6 +51,8 @@ DEMO_BUNDLE_MODELS = [
     "products.Item",
     "products.Catalog",
     "products.BillOfMaterial",
+    "products.InventoryLayer",
+    "products.InventoryMovement",
     "transactions.Quote",
     "transactions.QuoteLine",
     "transactions.Order",
@@ -40,27 +61,48 @@ DEMO_BUNDLE_MODELS = [
     "transactions.InvoiceLine",
     "transactions.Purchase",
     "transactions.PurchaseLine",
+    "transactions.WorkOrder",
+    "transactions.WorkOrderLine",
     "transactions.Cash",
     "accounts.GlJournal",
     "communications.Touch",
     "docs.Tag",
     "core.Report",
     "sync.Connection",           # carrier connection templates only, never credentials
+    "core.Pending",              # last: it names its item, cash and document by number
 ]
+
+# Added to the demo list, each group after the model named: parents before children.
+_OPERATIONS_AFTER = {
+    "products.InventoryMovement": ["products.Serial"],
+    "transactions.PurchaseLine": [
+        "transactions.Receipt", "transactions.ReceiptLine",
+        "transactions.Project", "core.Action",
+    ],
+}
+OPERATIONS_BUNDLE_MODELS = [
+    label for demo in DEMO_BUNDLE_MODELS for label in (demo, *_OPERATIONS_AFTER.get(demo, ()))]
+
+#: What `pack_demo_bundle --all --models` may be asked for.
+BUNDLE_MODEL_LISTS = {"demo": DEMO_BUNDLE_MODELS, "operations": OPERATIONS_BUNDLE_MODELS}
 
 # Loaded with the bundle but system infrastructure (like Settings): never tagged or removed as demo data.
 INFRASTRUCTURE_MODELS = {"core.Report", "accounts.Currency", "accounts.Term", "accounts.GlAccount", "sync.Connection"}
 
 
-def demo_tables_children_first() -> list[str]:
-    """DB tables of demo-data models, children before parents (for removal)."""
+def tag_column(Model) -> str:
+    """The JSON column whose demo_source names the bundle a row came from: refs, or config on the
+    one model without refs (Pending)."""
+    return 'refs' if any(f.attname == 'refs' for f in Model._meta.concrete_fields) else 'config'
+
+
+def demo_tables_children_first() -> list[tuple[str, str]]:
+    """(DB table, tag column) of the models any bundle may load, children before parents (for
+    removal, which takes only rows tagged with the bundle's source)."""
     from django.apps import apps
-    return [apps.get_model(label)._meta.db_table
-            for label in reversed(DEMO_BUNDLE_MODELS) if label not in INFRASTRUCTURE_MODELS]
+    return [(apps.get_model(label)._meta.db_table, tag_column(apps.get_model(label)))
+            for label in reversed(OPERATIONS_BUNDLE_MODELS) if label not in INFRASTRUCTURE_MODELS]
 
-
-# Columns that point at a contact; references to excluded (privileged) contacts become 0/None.
-CONTACT_REF_COLUMNS = {"contact_id", "user_id", "created_by_id", "owner_id"}
 
 # What a bundle carries where a contact's password was: Django reads it as "no password".
 NO_PASSWORD = "!"
@@ -94,7 +136,7 @@ CONTACT_HISTORY_KEYS = {
 }
 
 # Email domains allowed to appear verbatim in a public bundle.
-_ALLOWED_EMAIL_DOMAIN = re.compile(r"(\.fake|\.test|\.invalid|\.local|example\.(com|org|net)|jpods\.com|webclerk\.com)$", re.I)
+_ALLOWED_EMAIL_DOMAIN = re.compile(r"(\.fake|\.test|\.invalid|\.local|example\.(com|org|net))$", re.I)
 _EMAIL = re.compile(r"([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+)((?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 
 
@@ -170,6 +212,8 @@ def sanitize_contact(row: dict) -> dict:
     row["password"] = NO_PASSWORD
     row["is_superuser"] = False
     row["is_staff"] = False
+    if (row.get("role") or "") not in FILE_ROLES:
+        row["role"] = "user"
     row["last_login"] = None
     row["config"], row["metadata"], row["prefs"] = strip_contact_history(
         row.get("config"), row.get("metadata"), row.get("prefs"))
@@ -212,22 +256,75 @@ def sanitize_setting(setting: dict) -> dict:
     return setting
 
 
+class _LeftOut:
+    """The people a bundle leaves out, as a row may name them: by id, by email, by name."""
+
+    def __init__(self, contact_ids: set):
+        from apps.core.models import Contact
+        self.ids, self.names = set(contact_ids), set()
+        for email, attention, first, last in Contact.objects.filter(pk__in=self.ids).values_list(
+                'email', 'attention', 'name_first', 'name_last'):
+            full = ' '.join(part for part in (first, last) if part)
+            self.names |= {str(name).strip().lower() for name in (email, attention, full) if name}
+
+    def is_one(self, person) -> bool:
+        if not isinstance(person, dict):
+            return str(person or '').strip().lower() in self.names
+        return person.get('id') in self.ids or any(
+            str(person.get(key) or '').strip().lower() in self.names for key in ('email', 'attention'))
+
+    def comments(self, comments):
+        """The comments with what was said kept, and the system named where one of them wrote it."""
+        if not isinstance(comments, dict):
+            return comments
+        return {channel: [{**e, 'user': 'system', 'user_id': None}
+                          if isinstance(e, dict) and e.get('user_id') in self.ids else e for e in entries]
+                if isinstance(entries, list) else entries for channel, entries in comments.items()}
+
+
+def _export_pendings(left_out: _LeftOut) -> list[dict]:
+    from apps.core.models import Pending
+    rows, waiting = [], []
+    for obj in Pending.objects.order_by('pk'):
+        try:
+            if not is_history(obj.purpose, obj.dt_processed, obj.changes):
+                continue
+        except ValueError as e:
+            waiting.append(f'{obj.pk} ({e})')
+            continue
+        row = serialize_row(obj)
+        if isinstance(row['changes'], dict) and row['changes'].get('acted_by') in left_out.ids:
+            row['changes'] = {**row['changes'], 'acted_by': None}
+        row['comments'] = left_out.comments(row['comments'])
+        rows.append(row)
+    if waiting:
+        raise ValueError(f"core.Pending: {len(waiting)} waiting to be applied; apply or cancel them, then pack: "
+                         f"{', '.join(waiting[:10])}")
+    return rows
+
+
 def export_rows(label: str, excluded_contacts: set) -> list[dict]:
     from django.apps import apps
     Model = apps.get_model(label)
-    nullable = {f.attname: f.null for f in Model._meta.concrete_fields}
     rows = []
     missing = Model.objects.filter(uuid__isnull=True).count()
     if missing:
         raise ValueError(f"{label}: {missing} rows have no uuid — every bundled record must be uuid-addressable")
+    left_out = _LeftOut(excluded_contacts)
+    if label == "core.Pending":
+        return [scrub_emails(row) for row in _export_pendings(left_out)]
     for obj in Model.objects.all().order_by("pk"):
         row = serialize_row(obj)
+        if "comments" in row:
+            row["comments"] = left_out.comments(row["comments"])
+        if label == "core.Action":
+            row["assigned_to"] = [p for p in row["assigned_to"] or [] if not left_out.is_one(p)]
+            row["created_by"] = row["updated_by"] = None
         if label == "sync.Connection":
-            # Only carrier templates ship in the demo, and never with credentials.
-            if not (row.get("ida") or "").startswith("conn-carrier-"):
+            row.pop("encryption", None)     # keys live there, and never leave a server
+            row["owned_by"] = ""            # which database uses it: not the one it is packed for
+            if not is_carrier_template(row):
                 continue
-            # Keys live in encryption, which never leaves a server.
-            row.pop("encryption", None)
         if label == "core.Contact":
             if obj.pk in excluded_contacts:
                 continue
@@ -237,8 +334,5 @@ def export_rows(label: str, excluded_contacts: set) -> list[dict]:
         if label.startswith("communications.") and label != "communications.Touch":
             if row.get("contact_id") in excluded_contacts:
                 continue
-        for col in CONTACT_REF_COLUMNS & row.keys():
-            if row[col] in excluded_contacts:
-                row[col] = None if nullable.get(col) else 0
         rows.append(row)
     return [scrub_emails(r) for r in rows]

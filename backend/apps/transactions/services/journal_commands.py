@@ -159,6 +159,9 @@ def register() -> None:
     moved = Holds('invoice', by='invoice_id',
                   shows={'currency': 'finance.exchange_currency', 'captured_rate': 'finance.exchange_rate',
                          'current_rate': 'finance.exchange_rate', 'amount': 'totals.total'})
+    # The charges no line carries, by kind: each is the receipt's own leaf of that name.
+    unallocated = Holds('receipt', shows={
+        kind: f'totals.unallocated.{kind}' for kind in ('duty', 'freight', 'handling', 'vat')})
     answers = {
         'invoice': dict(says=('created', 'invoice_ida', 'messages'), shows={'commission_accrued': 'commission.total'},
                         holds={'postings': posted}),
@@ -169,8 +172,10 @@ def register() -> None:
         'receipt': dict(says=('created', 'receipt_ida', 'messages'),
                         shows={'inventory': 'totals.total', 'payable': 'totals.total',
                                'received_not_billed': 'totals.total'},
-                        holds={'unallocated': Holds('receipt', shows={
-                            kind: f'totals.unallocated.{kind}' for kind in ('duty', 'freight', 'handling', 'vat')})}),
+                        holds={'unallocated': unallocated},
+                        # The refusal that asks the person to confirm lists the same charges: the
+                        # screen opens its "post unallocated" dialog from them (WorkflowSelect).
+                        refused=Holds('receipt', holds={'unallocated': unallocated})),
         'workorder': dict(says=('created', 'workorder_ida', 'events', 'messages', 'status')),
     }
     for model_key, answer in answers.items():

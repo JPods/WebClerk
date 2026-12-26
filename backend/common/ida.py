@@ -141,3 +141,33 @@ def next_document_ida(model_name: str) -> str:
         # Queryset update: advancing a counter is not a settings edit.
         Setting.objects.filter(pk=company.pk).update(config=config)
     return format_document_ida(number, sequence, on=today)
+
+
+def number_after(taken: dict) -> None:
+    """Move each sequence past the highest number already taken: {sequence key: [ida, …]}, for records
+    that came in with an ida of their own (a bundle). Never back: a skipped number is only a gap. An
+    ida the sequence's own format could not have written is no number of its."""
+    import re
+    import string
+    from django.db import transaction
+    from apps.core.models import Setting
+
+    with transaction.atomic():
+        company = (Setting.objects.select_for_update()
+                   .filter(purpose='wc:company_profile', is_active=True).first())
+        sequences = dict((company.config or {}).get('sequences') or {}) if company else {}
+        moved = False
+        for key, idas in taken.items():
+            sequence = sequences.get(key)
+            if not isinstance(sequence, dict):
+                continue
+            digits = {'yy': '[0-9]{2}', 'yyyy': '[0-9]{4}', 'mm': '[0-9]{2}',
+                      'number': '([0-9]+)', 'tag': re.escape(sequence.get('tag') or '')}
+            form = re.compile(''.join(re.escape(text) + (digits[field] if field else '') for text, field, _, _
+                                      in string.Formatter().parse(sequence.get('format') or DEFAULT_FORMAT)))
+            numbers = [int(found.group(1)) for ida in idas if (found := form.fullmatch(ida or ''))]
+            if numbers and max(numbers) >= int(sequence.get('next') or 1):
+                sequences[key] = {**sequence, 'next': max(numbers) + 1}
+                moved = True
+        if moved:
+            Setting.objects.filter(pk=company.pk).update(config={**company.config, 'sequences': sequences})

@@ -432,6 +432,52 @@ def test_a_purchase_line_sent_without_a_cost_is_received_at_the_items_cost(role,
     assert layers == [45.0] and avg == 45.0
 
 
+def _purchase_at(user, item, unit, level=1):
+    """A purchase of the item at this unit cost, saved through the door: (purchase, its line)."""
+    from apps.orgs.models import Vendor
+    doc, line, _ = _saved_line(user, 'purchase', {'cost': {'unit': unit}}, item,
+                               vendor_id=Vendor.objects.create(company=f'Named Vendor {unit}').pk)
+    type(doc).objects.filter(pk=doc.pk).update(security_level=level)
+    return doc, line
+
+
+@pytest.mark.usefixtures('chart_of_accounts')
+@pytest.mark.parametrize('sent, unit', [({}, 30.0), ({'cost': {'unit': 12}}, 12.0), ({'cost': {'unit': 0}}, 0.0)],
+                         ids=['no cost', 'typed 12', 'typed 0'])
+@pytest.mark.parametrize('role', ['admin', 'agent'])
+def test_a_receipt_line_that_names_its_purchase_line_and_sends_no_cost_is_received_at_the_purchases_cost(
+        role, sent, unit, people, item, model_defaults):
+    """Final review 6: purchase line 30, item cost 45; the receipt line was stored at 45 and that
+    became the layer. A typed cost stands, 0 included."""
+    from apps.products.models import Warehouse
+    wh = Warehouse.objects.create(name='Named WH', code='NAMEDWH')
+    type(item).objects.filter(pk=item.pk).update(quantity={'on_hand': 0, 'on_po': 0, 'on_rc': 0, 'allocated': 0, 'available': 0})
+    _purchase, bought = _purchase_at(people['admin'], item, 30)
+    doc, line, _ = _saved_line(people[role], 'receipt', {
+        'warehouse_id': wh.pk, 'refs': {'source': {'purchase_line_id': bought.pk}}, **sent}, item)
+    assert line.cost['unit'] == unit
+    layers, _avg = _stock_after(item)
+    assert layers == [unit]
+
+
+@pytest.mark.usefixtures('chart_of_accounts')
+def test_a_purchase_line_of_another_item_or_one_the_caller_cannot_read_fills_at_the_items_cost(people, item, model_defaults):
+    from apps.products.models import Warehouse
+    from tests.conftest import ItemFactory
+    wh = Warehouse.objects.create(name='Other WH', code='OTHERWH')
+    other = ItemFactory()
+    other.cost = {'standard': 7, 'last': 8}
+    other.save()
+    _doc, of_another_item = _purchase_at(people['admin'], other, 30)
+    _doc, line, _ = _saved_line(people['admin'], 'receipt', {
+        'warehouse_id': wh.pk, 'refs': {'source': {'purchase_line_id': of_another_item.pk}}}, item)
+    assert line.cost['unit'] == 45.0                                   # not that line's 30
+    _doc, above_them = _purchase_at(people['admin'], item, 31, level=5)   # above what an agent reads
+    _doc, line, _ = _saved_line(people['agent'], 'receipt', {
+        'warehouse_id': wh.pk, 'refs': {'source': {'purchase_line_id': above_them.pk}}}, item)
+    assert line.cost['unit'] == 45.0                                   # a purchase they cannot open tells them nothing
+
+
 @pytest.mark.parametrize('sent', [{}, {'cost': {'unit': 12}}], ids=['no cost', 'typed 12'])
 def test_a_rep_whose_item_list_names_every_leaf_is_still_held_by_the_rule_at_the_save_door(sent, people, item, model_defaults):
     """The save-door tests above narrow the rep's item list first, so they would pass if the rule
