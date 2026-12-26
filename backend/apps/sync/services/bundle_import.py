@@ -63,6 +63,12 @@ NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log'
 POINTERS = '_points_to'
 #: The keys of a row that are this route's own, not columns.
 ROUTE_KEYS = ('model_name', 'uuid', 'version', 'lines')
+#: The underscore keys a row and a line may carry: the ones this importer settles or hands to the
+#: line door itself (review of fix/w13, M2). Every other underscore key is a signal that tells the
+#: door to do something (_party_from, _attachments, _unlock); a file does not, so it is refused by
+#: name, and a signal invented later is refused until it is added here.
+ROW_SIGNALS = (POINTERS,)
+LINE_SIGNALS = (POINTERS, '_dirty', '_delete')
 
 
 def _now() -> str:
@@ -151,22 +157,27 @@ def settled(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     is x; any other edit form is refused, since a file carries values. What means nothing here is
     dropped: the sender's ``id`` (a record is named by its uuid, a line too) and the system's own
     stamps, which the door sets by its own events. This route's keys stay as they are: model_name,
-    uuid, version, lines (each settled the same way against the line's model) and _points_to.
+    uuid, version, lines (each settled the same way against the line's model) and the underscore
+    keys on ROW_SIGNALS and LINE_SIGNALS; any other underscore key is refused by name.
     A key that is no column (a dotted path, a mistyped name) stays too, and is refused by name by
     the shared check (_refuse_what_no_file_brings)."""
     from apps.core.constants.model_registry import MODEL_REGISTRY
     from apps.core.services.door import resolve_model
     from apps.core.services.dt_fields import SYSTEM_DT_FIELDS
     wrong: List[str] = []
+    signals: List[str] = []
 
-    def one(model_cls, holder, name):
+    def one(model_cls, holder, name, allowed):
         columns = {n: f.attname for f in model_cls._meta.concrete_fields for n in (f.name, f.attname)}
         out: Dict[str, Any] = {}
         named: Dict[str, str] = {}
         for key, value in holder.items():
             if key == 'id' or key in SYSTEM_DT_FIELDS:
                 continue
-            if not isinstance(key, str) or key in ROUTE_KEYS or key.startswith('_'):
+            if key.startswith('_') and key not in allowed:
+                signals.append(f'{name}: {key[:60]}.')
+                continue
+            if key in ROUTE_KEYS or key.startswith('_'):
                 out[key] = value
                 continue
             column = columns.get(key, key)
@@ -188,12 +199,18 @@ def settled(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for i, row in enumerate(rows):
         model_cls, _, key = resolve_model(row['model_name'])
         name = f'Row {i} ({key} {row["uuid"]})'
-        mine = one(model_cls, row, name)
+        mine = one(model_cls, row, name, ROW_SIGNALS)
         if isinstance(row.get('lines'), list) and f'{key}_line' in MODEL_REGISTRY:
             line_cls = resolve_model(f'{key}_line')[0]
-            mine['lines'] = [one(line_cls, line, f'{name} line {n}') if isinstance(line, dict) else line
+            mine['lines'] = [one(line_cls, line, f'{name} line {n}', LINE_SIGNALS) if isinstance(line, dict) else line
                              for n, line in enumerate(row['lines'])]
         rows_out.append(mine)
+    if signals:
+        shown = ' '.join(signals[:20]) + (f' (and {len(signals) - 20} more)' if len(signals) > 20 else '')
+        raise Refused(409, 'signal_refused',
+                      f'{shown} A key that begins with an underscore tells the door to do something, and a file '
+                      f'does not. A row may carry {", ".join(ROW_SIGNALS)}; a line {", ".join(LINE_SIGNALS)}. '
+                      f'Take the others out and send the bundle again.', {'rows': len(signals)})
     if wrong:
         shown = ' '.join(wrong[:20]) + (f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else '')
         raise Refused(409, 'row_not_settled', f'{shown} Correct these rows and send the bundle again.',
