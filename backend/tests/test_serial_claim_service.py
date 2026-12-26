@@ -223,3 +223,59 @@ def test_a_claims_facts_are_declared_and_no_save_writes_them(unit):
     assert response.status_code == 200, response.content
     action.refresh_from_db()
     assert action.config['serial'] == facts
+
+
+def _config_is_valid(action):
+    from apps.core.services.save_envelope import validate_envelope
+    return validate_envelope(action, 'action') == []
+
+
+@pytest.mark.parametrize('verb, body', [('service', {}), ('claim', {}), ('resolve', {'outcome': 'to-customer'})])
+def test_notes_that_are_no_text_are_refused_and_nothing_is_written(unit, verb, body):
+    """Review of fix/w21, F2: they were stored as sent, and every later save of the config was refused."""
+    serial, *_ = unit
+    client = _client()
+    if verb != 'claim':
+        assert _run(client, serial, 'claim').status_code == 200
+    before = (type(serial).objects.get(pk=serial.pk).status, [(a.pk, a.status, a.config) for a in Action.objects.order_by('pk')])
+    response = _run(client, serial, verb, **body, notes=['leaks'])
+    assert response.status_code == 400 and 'notes' in response.json()['message'], response.content
+    assert before == (type(serial).objects.get(pk=serial.pk).status,
+                      [(a.pk, a.status, a.config) for a in Action.objects.order_by('pk')])
+
+
+@pytest.mark.parametrize('claimed', [False, True])
+def test_empty_notes_are_no_notes(unit, claimed):
+    serial, *_ = unit
+    client = _client()
+    if claimed:
+        assert _run(client, serial, 'claim', notes=None).status_code == 200
+    assert _run(client, serial, 'service', notes=None).status_code == 200
+    [action] = Action.objects.filter(purpose__in=('warranty-claim', 'serial-service'))
+    assert action.config['serial']['service']['notes'] == '' and _config_is_valid(action)
+
+
+@pytest.mark.parametrize('days, covered', [(30, True), (-30, False)])
+def test_a_warranty_end_kept_as_a_number_is_read_as_its_date(unit, days, covered):
+    """serial_ops stored epoch ms: the unit read as out of warranty, and the claim's config broke its schema."""
+    serial, *_ = unit
+    end = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=days)
+    type(serial).objects.filter(pk=serial.pk).update(warranty={'days': 365, 'dt_end': int(end.timestamp() * 1000)})
+    assert _run(_client(), serial, 'claim').status_code == 200
+    action = Action.objects.get(purpose='warranty-claim')
+    facts = action.config['serial']
+    assert facts['in_warranty'] is covered and facts['chargeable'] is not covered
+    assert datetime.fromisoformat(facts['warranty_end']) == end and _config_is_valid(action)
+
+
+def test_facts_the_schema_does_not_declare_are_not_recorded():
+    from apps.core.services.door import Refused
+    from apps.products.services.serial.serial_service import _record_facts
+    action = Action.objects.create(action={'en': 'Claim'})
+    for facts in ({'outcome': 'banana'}, {'in_warranty': 'yes'}, {'serial_id': '7'}, {'warranty_end': 5}, {'color': 'red'},
+                  {'opened_by': {'id': '7'}}, {'service': {'notes': None}}):
+        with pytest.raises(Refused) as refused:
+            _record_facts(action, facts)
+        assert refused.value.status == 400 and next(iter(facts)) in refused.value.message
+    action.refresh_from_db()
+    assert 'serial' not in (action.config or {})

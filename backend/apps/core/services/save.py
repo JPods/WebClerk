@@ -291,6 +291,7 @@ KEPT_QUIETLY: frozenset = frozenset()
 
 def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
     """(data without the server-kept leaves, the ones the payload tried to change)."""
+    from apps.core.services.save_field_assignment import _normalize_envelope
     paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
     if not paths or not data:
         return data, []
@@ -322,10 +323,21 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
         sent, found = None, False
         if path in data:
             sent, found = data.pop(path), True
-        if isinstance(data.get(top), dict) and leaf in data[top]:
-            branch = dict(data[top])
+        # The field in the form it will be assigned: {mode, value} is its value, and a delete
+        # takes every leaf with it. So would a list, which is no value for such a field.
+        envelope = _normalize_envelope(data.get(top))
+        value = envelope.get('value')
+        if isinstance(value, list):
+            raise Refused(400, 'envelope_invalid', f'{top} is an object, not a list. Send only the leaves that change.',
+                          {'field': top})
+        if (envelope.get('mode') or envelope.get('task')) == 'delete':
+            if stored not in (None, '', {}, []):
+                del data[top]
+                changed.append(path)
+        elif isinstance(value, dict) and leaf in value:
+            branch = dict(value)
             sent, found = branch.pop(leaf), True
-            data[top] = branch
+            data[top] = {**envelope, 'value': branch} if envelope is data[top] else branch
         for key in beneath(path):                  # config.quarantine.sanitized and the like
             if differs(key, path, stored, data.pop(key)):
                 changed.append(key)

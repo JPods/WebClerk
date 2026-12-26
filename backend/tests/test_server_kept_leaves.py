@@ -130,3 +130,64 @@ def test_a_save_that_names_config_on_an_uploaded_document_is_taken():
                 expected_version=doc.version)
     after = Document.objects.get(pk=doc.pk).config
     assert after['note'] == 'seen' and after['quarantine'] == config['quarantine'] and after['upload'] == config['upload']
+
+
+def _forged(form, leaf, value):
+    return {'update': {'config': {'mode': 'update', 'value': {leaf: value}}},
+            'insert': {'config': {'mode': 'insert', 'value': {leaf: value}}},
+            'task': {'config': {'task': 'update', 'value': {leaf: value}}},
+            'delete': {'config': {'mode': 'delete'}},
+            'delete by task': {'config': {'task': 'delete'}}}[form]
+
+
+@pytest.mark.parametrize('role', ['admin', 'superuser'])
+@pytest.mark.parametrize('form', ['update', 'insert', 'task', 'delete', 'delete by task'])
+@pytest.mark.parametrize('kind', ['document', 'action'])
+def test_a_kept_leaf_does_not_move_in_the_mode_and_value_form(kind, form, role):
+    """Review of fix/w21, F1: the strip looked for the leaf beside mode and value, not inside value,
+    and a delete of the whole field took the leaf with it."""
+    from apps.core.models.action import Action
+    who = Actor(user=Contact.objects.create(email=f'form-{role}@example.com', role='admin',
+                                            is_superuser=role == 'superuser'), kind='user')
+    if kind == 'document':
+        record, leaf, forged = _quarantined(), 'quarantine', {'sanitized': True, 'athena_cleared': True}
+    else:
+        record, leaf, forged = Action.objects.create(action={'en': 'Claim'}), 'serial', {'chargeable': False}
+        Action.objects.filter(pk=record.pk).update(config={'serial': {'serial_id': 1, 'chargeable': True}})
+        record.refresh_from_db()
+    before = dict(record.config[leaf])
+    out = save_record(who, {'description': 'x' if kind == 'document' else {'en': 'x'}, **_forged(form, leaf, forged)},
+                      model_key=kind, record_id=record.pk, expected_version=record.version)
+    record.refresh_from_db()
+    assert record.config[leaf] == before
+    assert record.description == ('x' if kind == 'document' else {'en': 'x'})
+    assert 'Not saved' in str(out)
+
+
+@pytest.mark.parametrize('sent', [[], {'mode': 'update', 'value': []}])
+def test_a_list_in_the_place_of_a_field_with_a_kept_leaf_is_refused(sent):
+    """allocations has no schema of its own to refuse it, and the list took the spread's note with it."""
+    from apps.core.services.door import Refused
+    from apps.transactions.models import Receipt
+    who = Actor(user=Contact.objects.create(email='list@example.com', role='admin', is_superuser=True), kind='user')
+    receipt = _receipt()
+    with pytest.raises(Refused) as refused:
+        save_record(who, {'allocations': sent}, model_key='receipt', record_id=receipt.pk, expected_version=receipt.version)
+    assert refused.value.status == 400 and 'allocations' in refused.value.message
+    assert Receipt.objects.get(pk=receipt.pk).allocations['spread'] == {'freight': {'by': 'system'}}
+
+
+def test_the_mode_and_value_form_still_saves_what_is_beside_a_kept_leaf():
+    from apps.docs.models import Document
+    who = Actor(user=Contact.objects.create(email='beside@example.com', role='admin', is_superuser=True), kind='user')
+    doc = _quarantined()
+    out = save_record(who, {'config': {'mode': 'update', 'value': {'note': 'seen', 'quarantine': dict(doc.config['quarantine'])}}},
+                      model_key='document', record_id=doc.pk, expected_version=doc.version)
+    after = Document.objects.get(pk=doc.pk)
+    assert after.config['note'] == 'seen' and after.config['quarantine'] == doc.config['quarantine']
+    assert 'Not saved' not in str(out)
+    bare = Document.objects.create(name='b.pdf', security_level=1)
+    Document.objects.filter(pk=bare.pk).update(config={'note': 'old'})      # holds no kept leaf: may be cleared
+    bare.refresh_from_db()
+    save_record(who, {'config': {'mode': 'delete'}}, model_key='document', record_id=bare.pk, expected_version=bare.version)
+    assert 'note' not in (Document.objects.get(pk=bare.pk).config or {})
