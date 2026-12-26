@@ -97,6 +97,7 @@ REPORTS = [
     # ── QA / Inspections ──
     {'target_model': 'question_answer', 'name': 'Condition Report', 'description': 'QA condition report with photos and answers', 'output_type': 'print', 'category': 'report', 'sort_order': 1, 'config': {'template': 'condition_report', 'route': '/transactions/qa/print/{parent_model}/{parent_id}'}},
     {'target_model': 'question_answer', 'name': 'Inspection Checklist', 'description': 'Blank inspection checklist for field use', 'output_type': 'print', 'category': 'report', 'sort_order': 2, 'config': {'template': 'inspection_checklist'}},
+    {'target_model': 'question_answer', 'name': 'Checklist Signoff', 'description': 'What was signed off: each question, its answer, who answered, who signed and for whom', 'output_type': 'print', 'category': 'report', 'sort_order': 3, 'config': {'template': 'checklist_signoff'}},
     {'target_model': 'question_answer', 'name': 'QA Summary Export', 'description': 'CSV export of QA responses', 'output_type': 'export', 'category': 'export', 'sort_order': 20, 'config': {'template': 'qa_export'}},
 
     # ── Warehouse ──

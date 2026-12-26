@@ -27967,6 +27967,11 @@
               "comments.public.user_id",
               "confidential",
               "config.answered_by",
+              "config.answers.answer",
+              "config.answers.id",
+              "config.answers.is_active",
+              "config.answers.rev",
+              "config.answers.uuid",
               "config.asked_by",
               "config.check_count",
               "config.checkpoints.hash",
@@ -28028,6 +28033,7 @@
               "config.last_result",
               "config.last_sign",
               "config.note",
+              "config.pass_threshold",
               "config.quarantine.actions_taken",
               "config.quarantine.alice_cleared",
               "config.quarantine.alice_cleared_at",
@@ -29053,6 +29059,14 @@
             {
               "label": "Serial trends",
               "value": "serial-trends"
+            },
+            {
+              "label": "Checklist",
+              "value": "checklist"
+            },
+            {
+              "label": "Standard answers",
+              "value": "standard-answers"
             }
           ],
           "confidential": [
@@ -73028,7 +73042,7 @@
               "actions.when",
               "actions.who",
               "answer",
-              "answer_id",
+              "answer_ids",
               "answered_by.dt",
               "answered_by.email",
               "answered_by.id",
@@ -73050,11 +73064,36 @@
               "comments.public.time",
               "comments.public.user",
               "comments.public.user_id",
+              "config.checklist.answers.answer",
+              "config.checklist.answers.id",
+              "config.checklist.answers.rev",
+              "config.checklist.answers.uuid",
+              "config.checklist.category",
+              "config.checklist.corrects",
+              "config.checklist.rev",
+              "config.checklist.set",
+              "config.checklist.typed",
+              "config.checklist.uuid",
               "config.is_new",
+              "config.signoff.answered",
+              "config.signoff.by",
+              "config.signoff.entries.answer",
+              "config.signoff.entries.answer_ids",
+              "config.signoff.entries.answered_by",
+              "config.signoff.entries.dt_completed",
+              "config.signoff.entries.id",
+              "config.signoff.entries.question",
+              "config.signoff.entries.question_id",
+              "config.signoff.entries.rev",
+              "config.signoff.for_id",
+              "config.signoff.for_name",
+              "config.signoff.note",
+              "config.signoff.open",
+              "config.signoff.sha256",
               "count_accessed",
-              "document",
               "document_id",
               "dt_approved",
+              "dt_completed",
               "dt_created",
               "dt_last_used",
               "dt_modified",
@@ -73135,6 +73174,7 @@
               "refs.source.quote_line_id",
               "refs.source.type",
               "refs.tags",
+              "round",
               "search_vector",
               "security_level",
               "sequence",
@@ -73286,8 +73326,8 @@
                   "label": "count_accessed"
                 },
                 {
-                  "field": "document",
-                  "label": "document"
+                  "field": "document_id",
+                  "label": "document_id"
                 },
                 {
                   "field": "health_rating",
@@ -73390,8 +73430,8 @@
                           "label": "count_accessed"
                         },
                         {
-                          "field": "document",
-                          "label": "document"
+                          "field": "document_id",
+                          "label": "document_id"
                         },
                         {
                           "field": "health_rating",
@@ -73603,7 +73643,7 @@
                 "health_rating",
                 "question",
                 "answer",
-                "document",
+                "document_id",
                 "parent_model",
                 "parent_id",
                 "sequence",
@@ -73692,12 +73732,6 @@
             "type": "json-tree",
             "label": "comments"
           },
-          "document": {
-            "type": "lookup",
-            "label": "document",
-            "model": "document",
-            "display": "name"
-          },
           "metadata": {
             "type": "json-tree",
             "label": "metadata"
@@ -73709,10 +73743,6 @@
           "sequence": {
             "type": "number",
             "label": "sequence"
-          },
-          "answer_id": {
-            "type": "number",
-            "label": "answer id"
           },
           "is_active": {
             "type": "boolean",
@@ -73805,6 +73835,15 @@
           "dt_completed": {
             "type": "date",
             "label": "dt completed"
+          },
+          "document_id": {
+            "type": "lookup",
+            "model": "document",
+            "label": "document id"
+          },
+          "round": {
+            "type": "number",
+            "label": "round"
           }
         },
         "enrichment": {},
@@ -73847,6 +73886,10 @@
             {
               "label": "Question",
               "value": "question"
+            },
+            {
+              "label": "Signoff",
+              "value": "signoff"
             }
           ]
         },
@@ -73860,9 +73903,9 @@
               "purpose",
               "question",
               "answer",
-              "document",
+              "document_id",
               "question_id",
-              "answer_id",
+              "answer_ids",
               "answered_by",
               "sequence",
               "count_accessed",

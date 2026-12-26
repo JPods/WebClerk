@@ -1156,6 +1156,48 @@ def _template_customs_proforma(data: Dict, company: Dict) -> str:
 # Generic fallback template (table of model fields)
 # ---------------------------------------------------------------------------
 
+def _template_checklist_signoff(data: Dict, company: Dict) -> str:
+    """What was signed, from the signoff's own copy (docs/services/checklists.py): later answers and
+    a changed set do not reach it. The hash is worked out again here, so a changed copy says so."""
+    from apps.docs.services.checklists import fingerprint
+    row = data.get("record")
+    signed = (getattr(row, "config", None) or {}).get("signoff")
+    if not signed:
+        raise ValueError("This record is not a signoff: print the row whose purpose is signoff")
+    entries = signed.get("entries") or []
+    rows = "".join(f"""<tr>
+            <td>{_safe(e.get('question'))}</td>
+            <td>{_safe(e.get('answer')) or '<em>open</em>'}</td>
+            <td>{_safe((e.get('answered_by') or {}).get('email'))}</td>
+            <td>{_date_str(e.get('dt_completed'))}</td>
+        </tr>""" for e in entries)
+    table = f"""<table class="data-table">
+        <thead><tr><th>Question</th><th style="width:25%">Answer</th><th style="width:18%">Answered by</th>
+            <th style="width:12%">Date</th></tr></thead>
+        <tbody>{rows}</tbody>
+    </table>""" if entries else ""
+    same = fingerprint(entries) == signed.get("sha256")
+    signed_for = f"""<td><span class="meta-label">For:</span> {_safe(signed.get('for_name'))}</td>""" if signed.get("for_name") else ""
+    note = f"""<p><span class="meta-label">Note:</span> {_safe_lines(signed.get('note'))}</p>""" if signed.get("note") else ""
+    header = _render_header(company, row.question or "Signoff", data.get("ida", ""), _date_str(row.dt_completed))
+    return f"""<!DOCTYPE html><html><head><style>{_BASE_CSS}</style></head><body>
+    {header}
+    <table class="meta-table"><tr>
+        <td><span class="meta-label">Record:</span> {_safe(row.parent_model)} {_safe(row.parent_id)}</td>
+        <td><span class="meta-label">Round:</span> {_safe(row.round)}</td>
+        <td><span class="meta-label">Signed by:</span> {_safe(signed.get('by'))}</td>
+        {signed_for}
+    </tr></table>
+    {note}
+    {table}
+    <div class="footer">
+        {_safe(signed.get('answered'))} answered, {_safe(signed.get('open'))} open.
+        {'This is what was signed' if same else '<strong>THIS IS NOT WHAT WAS SIGNED: the copy was changed</strong>'}
+        (sha256 {_safe(signed.get('sha256'))}).
+    </div>
+    </body></html>"""
+
+
 def _template_generic(data: Dict, company: Dict, report_name: str) -> str:
     header = _render_header(company, report_name, data.get("ida", ""),
                             data.get("dt_created", ""))
@@ -1261,6 +1303,7 @@ _TEMPLATE_MAP = {
     "commission_report": _template_commission_report,
     "broker_commission_report": _template_commission_report,
     "statement": _template_statement,
+    "checklist_signoff": _template_checklist_signoff,
 }
 
 
@@ -1284,6 +1327,8 @@ _LAYOUT_PRINTS = {
     _template_order_confirmation: (_HEAD + _PARTY + _SELL_TOTALS + ("terms", "conditions_description"), _SELL_LINES),
     _template_customs_proforma: (_HEAD + _PARTY + ("terms",), _SELL_LINES + (
         "physical.hs_code", "physical.country_of_origin", "physical.weight")),
+    _template_checklist_signoff: (("ida", "question", "answer", "answered_by", "dt_completed", "round", "parent_model",
+                                   "parent_id", "config.signoff"), ()),
     _template_generic: (_HEAD + ("status", "refs.links", "terms", "totals.total", "totals.balance"),
                         ("line_number",) + _SELL_LINES),
 }

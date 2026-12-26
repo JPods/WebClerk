@@ -53,9 +53,7 @@ def test_feedback_is_log_rows_not_counters(invoice_definition):
 
 
 def test_qa_ids_are_unique_and_follow_on():
-    from apps.docs.services.qa_service import QAService
-    service = QAService()
-    service.get_or_create_counters()
+    from apps.docs.services import checklists as service
     first = service.allocate_ids('question', 3)
     second = service.allocate_ids('question', 2)
     assert len(first) == 3 and second == [first[-1] + 1, first[-1] + 2]

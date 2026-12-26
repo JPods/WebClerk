@@ -1,0 +1,311 @@
+"""Checklists asked in rounds, answered by id, signed off and tallied (Bill, 2026-12-26, Q695, Q697)."""
+import uuid
+
+import pytest
+from django.core.management import call_command
+from rest_framework.test import APIClient
+
+from apps.core.models import Action, Contact
+from apps.core.services.door import Actor
+from apps.core.services.save import save_record
+from apps.docs.models import Document, QuestionAnswer
+from apps.docs.services import checklists
+
+pytestmark = pytest.mark.django_db
+
+
+def _person(role='admin', **fields):
+    return Contact.objects.create(email=f'{role}-{uuid.uuid4().hex[:8]}@example.com', role=role, **fields)
+
+
+def _post(user, path, **body):
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client.post(f'/wcapi/{path}/', body, format='json')
+
+
+def _ok(response):
+    assert response.status_code == 200, response.content
+    return response.json()['data']['result']
+
+
+def _refused(response, status, code):
+    assert response.status_code == status and code in str(response.content), response.content
+
+
+def _patch(user, entry, **body):
+    client = APIClient()
+    client.force_authenticate(user=user)
+    entry.refresh_from_db()
+    return client.patch(f'/wcapi/question_answer/{entry.pk}/', {'version': entry.version, **body}, format='json')
+
+
+def _save_set(questions, pk=None, name='Installation', purpose=checklists.TEMPLATE, branch='questions'):
+    data = {'name': name, 'status': 'active', 'purpose': purpose, 'config': {branch: questions}}
+    if pk:
+        data.update(id=pk, version=Document.objects.get(pk=pk).version)
+    return save_record(Actor.system(source='test'), data, model_key='document').obj
+
+
+@pytest.fixture
+def bill():
+    return _person(attention='Bill')
+
+
+@pytest.fixture
+def the_set():
+    return _save_set([{'question': 'Is the column plumb?', 'answers': ['Yes', 'No', 'Damaged']},
+                      {'question': 'Is the panel sound?', 'answers': ['Yes', 'Damaged']}])
+
+
+@pytest.fixture
+def job():
+    return Action.objects.create(action={'en': 'Install column 4'}, status='open')
+
+
+def _ask(user, job, the_set, **more):
+    return _ok(_post(user, f'action/{job.pk}/ask_set', document_id=the_set.pk, **more))
+
+
+def _round(job, number=1):
+    return list(QuestionAnswer.objects.filter(parent_model='action', parent_id=job.pk, purpose='checklist',
+                                              round=number).order_by('sequence'))
+
+
+def _id(words):
+    return next(a['id'] for a in checklists.standard_answers().values() if a['answer'] == words)
+
+
+def _answer(user, entry, **body):
+    return _post(user, f'question_answer/{entry.pk}/answer', **body)
+
+
+def _sign(user, job, the_set=None, **body):
+    return _post(user, f'action/{job.pk}/sign_off', **({'document_id': the_set.pk} if the_set else {}), **body)
+
+
+# ── ids ──
+
+def test_a_saved_set_has_ids_and_one_answer_is_one_id_everywhere(the_set):
+    first, second = the_set.config['questions']
+    assert first['id'] != second['id'] and first['uuid'] and first['rev'] == 1
+    assert set(first['answer_ids']) & set(second['answer_ids']) == {_id('Yes'), _id('Damaged')}
+    assert len(checklists.standard_answers()) == 3
+
+
+def test_words_change_keeps_the_id_and_a_dropped_question_stays_inactive(the_set):
+    first, second = the_set.config['questions']
+    again = _save_set([{**first, 'question': 'Is the column vertical?'}], pk=the_set.pk)
+    kept = {q['id']: q for q in again.config['questions']}
+    assert kept[first['id']]['rev'] == 2 and kept[first['id']]['uuid'] == first['uuid']
+    assert kept[second['id']]['is_active'] is False
+
+
+def test_a_copied_set_keeps_question_ids_and_a_foreign_id_is_given_anew(the_set):
+    first = the_set.config['questions'][0]
+    copy = _save_set([dict(first)], name='Copy')
+    assert copy.config['questions'][0]['id'] == first['id']
+    foreign = _save_set([{'id': first['id'], 'uuid': str(uuid.uuid4()), 'question': 'From elsewhere?',
+                          'answers': ['Yes']}], name='Foreign')
+    assert foreign.config['questions'][0]['id'] != first['id']
+    assert foreign.config['questions'][0]['answer_ids'] == [_id('Yes')]
+
+
+def test_an_answer_id_that_is_not_listed_and_a_second_list_are_refused(the_set):
+    from apps.core.services.door import Refused
+    with pytest.raises(Refused) as e:
+        _save_set([{'question': 'Q?', 'answer_ids': [999999]}], name='Bad')
+    assert e.value.code == 'answer_not_listed'
+    with pytest.raises(Refused) as e:
+        _save_set([{'answer': 'Maybe'}], name='Second', purpose=checklists.ANSWERS, branch='answers')
+    assert e.value.code == 'one_list_of_answers'
+
+
+def test_the_shipped_sets_seed_twice_and_keep_their_ids():
+    call_command('seed_qa_templates')
+    ids = {d.pk: [q['id'] for q in d.config['questions']] for d in checklists._documents(checklists.TEMPLATE)}
+    call_command('seed_qa_templates', force=True)
+    assert ids == {d.pk: [q['id'] for q in d.config['questions']] for d in checklists._documents(checklists.TEMPLATE)}
+    assert len(ids) == 7 and all(isinstance(i, int) for row in ids.values() for i in row)
+
+
+# ── rounds and answers ──
+
+def test_asking_twice_before_an_answer_makes_one_round_and_after_it_two(bill, job, the_set):
+    assert _ask(bill, job, the_set)['made'] is True
+    assert _ask(bill, job, the_set) == {'round': 1, 'asked': 2, 'made': False}
+    _ok(_answer(bill, _round(job)[0], answer_ids=[_id('Yes')]))
+    assert _ask(bill, job, the_set)['round'] == 2
+
+
+def test_what_was_asked_stays_when_the_set_changes_or_goes(bill, job, the_set):
+    _ask(bill, job, the_set)
+    pk, first = the_set.pk, the_set.config['questions'][0]
+    _save_set([{**first, 'question': 'Changed?'}], pk=pk)
+    Document.objects.filter(pk=pk).delete()
+    entry = _round(job)[0]
+    assert entry.question == 'Is the column plumb?' and entry.document_id == pk
+    _ok(_answer(bill, entry, answer_ids=[_id('Yes')]))
+
+
+def test_an_answer_keeps_its_ids_words_and_who(bill, job, the_set):
+    _ask(bill, job, the_set)
+    entry = _round(job)[0]
+    _ok(_answer(bill, entry, answer_ids=[_id('No'), _id('Damaged')], text='bolt sheared'))
+    entry.refresh_from_db()
+    assert entry.answer_ids == [_id('No'), _id('Damaged')] and entry.answer == 'No; Damaged; bolt sheared'
+    assert entry.answered_by['id'] == bill.pk and entry.dt_completed and entry.status == 'complete'
+    _ok(_answer(bill, entry, text=' yes '))                # a standard answer typed is that answer
+    entry.refresh_from_db()
+    assert entry.answer_ids == [_id('Yes')] and entry.config['checklist']['typed'] == ''
+    second = _round(job)[1]
+    _refused(_answer(bill, second, answer_ids=[_id('No')]), 400, 'answer_not_offered')
+    _refused(_answer(bill, second), 400, 'text_required')
+
+
+def test_a_save_does_not_answer_or_move_an_asked_entry(bill, job, the_set):
+    _ask(bill, job, the_set)
+    entry = _round(job)[0]
+    _refused(_patch(bill, entry, answer='Yes'), 400, 'answer_by_command')
+    _refused(_patch(bill, entry, parent_id=1), 400, 'answer_by_command')
+    before = (entry.question_id, entry.round, entry.document_id)
+    _patch(bill, entry, question_id=1, round=9, answer_ids=[1], document_id=5)
+    entry.refresh_from_db()
+    assert (entry.question_id, entry.round, entry.document_id) == before and entry.answer_ids == []
+
+
+# ── signoff ──
+
+def test_signing_for_someone_keeps_both_names_the_call_and_the_open_items(bill, job, the_set):
+    _ask(bill, job, the_set)
+    _ok(_answer(bill, _round(job)[0], answer_ids=[_id('Yes')]))
+    done = _ok(_sign(bill, job, the_set, for_name='Jane Doe', note='approved by phone'))
+    assert (done['answered'], done['open'], done['action_complete']) == (1, 1, True)
+    row = QuestionAnswer.objects.get(pk=done['signoff_id'])
+    signed = row.config['signoff']
+    assert row.answered_by['id'] == bill.pk and signed['for_name'] == 'Jane Doe'
+    assert [e['answer'] for e in signed['entries']] == ['Yes', '']
+    assert signed['sha256'] == checklists.fingerprint(checklists.as_signed(_round(job)))
+    job.refresh_from_db()
+    for record in (row, job):
+        assert any('Jane Doe' in c['mgs'] and 'approved by phone' in c['mgs'] for c in record.comments['process'])
+    assert job.status == 'complete' and job.kanban_column == 'Complete' and job.dt_completed
+
+
+def test_a_signed_round_is_not_changed_deleted_or_signed_again(bill, job, the_set):
+    _ask(bill, job, the_set)
+    entry = _round(job)[0]
+    done = _ok(_sign(bill, job, the_set))
+    row = QuestionAnswer.objects.get(pk=done['signoff_id'])
+    _refused(_answer(bill, entry, answer_ids=[_id('Yes')]), 409, 'signed_off')
+    _refused(_sign(bill, job, the_set), 409, 'signed_off')
+    client = APIClient()
+    client.force_authenticate(user=bill)
+    for record in (entry, row):
+        _refused(_patch(bill, record, status='open'), 409, 'signed_off')
+        _refused(client.delete(f'/wcapi/question_answer/{record.pk}/'), 409, 'signed_off')
+    assert QuestionAnswer.objects.filter(pk__in=[entry.pk, row.pk]).count() == 2
+
+
+def test_a_signoff_is_not_made_by_a_save(bill, job):
+    entry = QuestionAnswer.objects.create(purpose='checklist', question='?', status='open')
+    _refused(_patch(bill, entry, purpose='signoff'), 400, 'signoff_by_command')
+
+
+def test_a_correction_starts_from_what_was_signed(bill, job, the_set):
+    _ask(bill, job, the_set)
+    _refused(_post(bill, f'action/{job.pk}/ask_set', document_id=the_set.pk, corrects=1), 409, 'round_not_signed')
+    _ok(_answer(bill, _round(job)[0], answer_ids=[_id('Yes')]))
+    _ok(_sign(bill, job, the_set))
+    assert _ask(bill, job, the_set, corrects=1)['round'] == 2
+    first, second = _round(job, 2)
+    assert first.answer_ids == [_id('Yes')] and second.answer_ids == []
+    _refused(_post(bill, f'action/{job.pk}/ask_set', document_id=the_set.pk, corrects=1), 409, 'already_corrected')
+
+
+def test_an_action_is_complete_when_its_last_set_is_signed_and_signs_with_none(bill, job, the_set):
+    other = _save_set([{'question': 'Site clean?', 'answers': ['Yes']}], name='Close out')
+    _ask(bill, job, the_set)
+    _ask(bill, job, other)
+    assert _ok(_sign(bill, job, the_set))['action_complete'] is False
+    job.refresh_from_db()
+    assert job.status == 'open'
+    assert _ok(_sign(bill, job, other))['action_complete'] is True
+    plain = Action.objects.create(action={'en': 'Call the city'}, status='open')
+    assert _ok(_sign(bill, plain))['action_complete'] is True
+    assert _ok(_sign(bill, plain))['round'] == 2           # reopened work may be signed again
+
+
+def test_a_portal_login_neither_asks_nor_signs_nor_tallies(job, the_set):
+    customer = _person('customer')
+    for path in (f'action/{job.pk}/ask_set', f'action/{job.pk}/sign_off', 'question_answer/tally'):
+        assert _post(customer, path, document_id=the_set.pk).status_code in (403, 404), path
+
+
+def test_a_locked_document_still_takes_a_checklist_and_its_signoff():
+    from apps.transactions.services.document_lock import COMMANDS_WHILE_LOCKED
+    assert {'ask_set', 'sign_off'} <= COMMANDS_WHILE_LOCKED
+
+
+# ── the tally ──
+
+def test_the_tally_counts_over_records_and_gives_a_corrected_round_way(bill, job, the_set):
+    other = Action.objects.create(action={'en': 'Install column 5'}, status='open')
+    plumb = the_set.config['questions'][0]['id']
+    for where, words in ((job, 'Damaged'), (other, 'Yes')):
+        _ask(bill, where, the_set)
+        _ok(_answer(bill, _round(where)[0], answer_ids=[_id(words)]))
+    _ok(_sign(bill, job, the_set))
+    _ask(bill, job, the_set, corrects=1)
+    _ok(_answer(bill, _round(job, 2)[0], answer_ids=[_id('Yes')], text='shimmed'))
+
+    def counts(**body):
+        rows = _ok(_post(bill, f'document/{the_set.pk}/tally', question_id=plumb, **body))['questions']
+        return [(r['asked'], r['signed'], {a['answer']: a['count'] for a in r['answers']}, r['typed']) for r in rows]
+
+    typed = [{'answer': 'shimmed', 'count': 1}]
+    assert counts() == [(2, 0, {'Yes': 2}, typed)]
+    assert counts(rounds='all') == [(3, 1, {'Yes': 2, 'Damaged': 1}, typed)]
+    assert len(counts(by='parent')) == 2 and len(counts(by='month')) == 1
+    _ask(bill, other, the_set)                                 # a repeat counts beside the first
+    assert counts()[0][0] == 3
+
+
+# ── what the panel reads (frontend ChecklistPanel.tsx) ──
+
+def test_the_lists_give_the_panel_its_sets_and_its_rounds(bill, job, the_set):
+    _ask(bill, job, the_set)
+    client = APIClient()
+    client.force_authenticate(user=bill)
+    sets = client.get('/wcapi/document/', {'purpose': 'checklist', 'is_active': 'true'})
+    assert [r['id'] for r in sets.json()['data']['results']] == [the_set.pk], sets.content
+    rows = client.get('/wcapi/question_answer/', {'parent_model': 'action', 'parent_id': job.pk}).json()['data']['results']
+    assert len(rows) == 2 and rows[0]['round'] == 1 and rows[0]['answer_ids'] == []
+    assert rows[0]['config']['checklist']['set'] == 'Installation'
+    assert {a['answer'] for a in rows[0]['config']['checklist']['answers']} == {'Yes', 'No', 'Damaged'}
+
+
+# ── the printed signoff ──
+
+def test_the_printed_signoff_is_what_was_signed_and_says_when_its_copy_was_changed(bill, job, the_set):
+    from apps.core.models import Report
+    from apps.core.services.render_report import render_report
+    Report.objects.get_or_create(name='Checklist Signoff', target_model='question_answer',
+                                 defaults={'output_type': 'print', 'config': {'template': 'checklist_signoff'}})
+    _ask(bill, job, the_set)
+    first = _round(job)[0]
+    _ok(_post(bill, f'question_answer/{first.pk}/answer', text='Plumb <b>now</b>'))
+    signed = _ok(_post(bill, f'action/{job.pk}/sign_off', document_id=the_set.pk, round=1, for_name='Ann Executive',
+                       note='by phone'))
+
+    def page():
+        return render_report('Checklist Signoff', 'question_answer', signed['signoff_id'], fmt='html',
+                             actor=Actor(user=bill, kind='user', source='test'))['html']
+    html = page()
+    for words in ('Is the column plumb?', 'Plumb &lt;b&gt;now&lt;/b&gt;', 'Ann Executive', 'by phone', '1 answered, 1 open',
+                  'This is what was signed'):
+        assert words in html, words
+    row = QuestionAnswer.objects.get(pk=signed['signoff_id'])
+    row.config['signoff']['entries'][0]['answer'] = 'No'
+    QuestionAnswer.objects.filter(pk=row.pk).update(config=row.config)
+    assert 'NOT WHAT WAS SIGNED' in page()

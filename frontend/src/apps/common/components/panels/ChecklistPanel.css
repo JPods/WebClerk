@@ -1,0 +1,25 @@
+.checklist-answer {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--db-text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.checklist-answer--given { color: var(--db-accent-green); }
+.checklist-sets,
+.checklist-signoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--db-border);
+}
+.checklist-signoff input {
+  flex: 1 1 180px;
+  background: var(--db-surface-alt);
+  color: inherit;
+  border: 1px solid var(--db-border);
+  padding: 2px 6px;
+}

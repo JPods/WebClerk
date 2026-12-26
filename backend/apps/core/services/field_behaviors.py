@@ -588,7 +588,10 @@ SEED_PURPOSES = {
     'address': [{'value': v, 'label': v.title()} for v in
                 ('billing', 'shipping', 'mailing', 'location', 'other')],
     'document': [{'value': v, 'label': v.title()} for v in
-                 ('attachment', 'template', 'image', 'reference', 'certificate')],
+                 ('attachment', 'template', 'image', 'reference', 'certificate', 'checklist')]
+                + [{'value': 'standard-answers', 'label': 'Standard answers'}],
+    'question_answer': [USER_DEFINED_PURPOSE, *({'value': v, 'label': v.title()} for v in
+                                                ('checklist', 'question', 'signoff'))],
     'time_entry': [{'value': 'actual', 'label': 'Actual — hours worked'}],
     'log': [
         {'value': 'audit', 'label': 'Audit — a change to an audited record'},

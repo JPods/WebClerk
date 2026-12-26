@@ -107,13 +107,47 @@ class QaEscalation(BaseModel):
 
 
 class QaTemplateDefaults(BaseModel):
-    """Per-template answer options (qa_service.create_question_group);
+    """Per-template answer options (docs/services/checklists.py);
     each question may override them."""
     allow_freeform: bool = False
     allow_multiple: bool = False
     require_image: bool = False
     image_max: int = 5
     image_types: list[str] = Field(default_factory=lambda: ['jpg', 'png', 'webp'])
+
+    class Config:
+        extra = 'forbid'
+
+
+class QaQuestion(BaseModel):
+    """One question of a checklist (config.questions[] of a Document with purpose checklist). id, uuid and rev are
+    the server's (docs/services/checklists.py)."""
+    id: Optional[int] = None
+    uuid: Optional[str] = None
+    rev: int = 1                            # raised when the words change
+    question: str = ''
+    answer_ids: list[int] = Field(default_factory=list)   # of the standard answers
+    is_active: bool = True
+    category: str = ''
+    type: str = 'select'
+    sequence: Optional[int] = None
+    allow_freeform: Optional[bool] = None
+    allow_multiple: Optional[bool] = None
+    require_image: Optional[bool] = None
+    image_max: Optional[int] = None
+    image_types: Optional[list[str]] = None
+
+    class Config:
+        extra = 'forbid'
+
+
+class QaStandardAnswer(BaseModel):
+    """One standard answer (config.answers[] of the one Document with purpose standard-answers)."""
+    id: Optional[int] = None
+    uuid: Optional[str] = None
+    rev: int = 1
+    answer: str = ''
+    is_active: bool = True
 
     class Config:
         extra = 'forbid'
@@ -192,9 +226,11 @@ class DocumentConfig(ConfigBase):
     wchq_bundle_id: Optional[int] = None
     wchq_dt_posted: Optional[str] = None    # ISO UTC
 
-    # -- question templates (docs/services/qa_service.py) --
+    # -- checklists (docs/services/checklists.py): a set's questions, or the standard answers --
     template: Optional[QaTemplateDefaults] = None
-    questions: list[dict] = Field(default_factory=list)
+    questions: list[dict] = Field(default_factory=list)   # QaQuestion; a training quiz keeps its own shape
+    answers: list[QaStandardAnswer] = Field(default_factory=list)
+    pass_threshold: int | None = None    # percent, on a seeded set
 
     # -- Athena integrity manifest (support/scheduler/tasks.py, athena_sign) --
     checkpoints: list[AthenaCheckpoint] = Field(default_factory=list)

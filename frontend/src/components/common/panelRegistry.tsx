@@ -6,6 +6,7 @@
  * Models declare their tabs in layout JSON; the registry resolves the component.
  * Add new panels here — no switch statements in detail pages.
  */
+import { ChecklistPanel } from '@/apps/common/components/panels/ChecklistPanel';
 import type { ReactElement } from 'react';
 import type { ChannelDef } from '@/apps/common/components/panels/CommentsPanel';
 
@@ -299,9 +300,8 @@ const registry: Record<string, PanelRenderer> = {
   })),
 
   // The record's questions and answers (docs.question_answer; the layouts' tab is named qa — Bill, 2026-11-05).
-  qa: (ctx) => wrap(createElement(LinkedRecordsPanel, {
-    linkedModel: 'question_answer', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byParent: true,
-    defaultCollapsed: false,
+  qa: (ctx) => wrap(createElement(ChecklistPanel, {
+    parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data,
   })),
 
   // "+ link": every model as a button; one click lists it in refs.links and opens its tab.

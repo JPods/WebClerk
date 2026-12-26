@@ -31,7 +31,10 @@ class Marked(dict):
 def _data():
     party = {'links': {'contact': {'name': MARK}}}
     row = Marked(refs=party, finance={'commission': 1}, dt_created=1)
-    return Marked(lines=[Marked()], records=[row], invoices=[row], cash_entries=[row], refs=party,
+    signed = SimpleNamespace(question=MARK, dt_completed=1, parent_model=MARK, parent_id=1, round=1, config={'signoff': {
+        'by': MARK, 'for_name': MARK, 'note': MARK, 'sha256': MARK, 'answered': 1, 'open': 0,
+        'entries': [{'question': MARK, 'answer': MARK, 'answered_by': {'email': MARK}, 'dt_completed': 1}]}})
+    return Marked(record=signed, lines=[Marked()], records=[row], invoices=[row], cash_entries=[row], refs=party,
                   totals={}, filters={'rep_name': MARK, 'period_start': MARK, 'period_end': MARK}, model=None)
 
 

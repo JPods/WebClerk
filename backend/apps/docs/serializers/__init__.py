@@ -1,10 +1,5 @@
 """Docs app serializers."""
 
-from .question_answer_serializer import (
-    QuestionAnswerSerializer,
-    QuestionAnswerCreateSerializer,
-    QuestionAnswerUpdateSerializer,
-)
 from .linkage_entry_serializer import (
     LinkageEntrySerializer,
     LinkageEntryCreateSerializer,
@@ -14,10 +9,6 @@ from .linkage_entry_serializer import (
 )
 
 __all__ = [
-    # QuestionAnswer
-    'QuestionAnswerSerializer',
-    'QuestionAnswerCreateSerializer',
-    'QuestionAnswerUpdateSerializer',
     # LinkageEntry
     'LinkageEntrySerializer',
     'LinkageEntryCreateSerializer',

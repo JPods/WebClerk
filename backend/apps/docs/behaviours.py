@@ -12,6 +12,8 @@ class DocumentBehaviour(ModelBehaviour):
     def before_save(self, ctx: HookContext) -> None:
         from apps.docs.services import document_owner
         document_owner.stamp(ctx.obj)
+        from apps.docs.services import checklists
+        checklists.on_document_save(ctx)          # a checklist's questions and answers get their ids
 
 
 class QuestionAnswerBehaviour(ModelBehaviour):
@@ -20,9 +22,35 @@ class QuestionAnswerBehaviour(ModelBehaviour):
     answer is known. It belongs to the record it was asked in by parent_model, parent_id."""
     GENERIC_PARENT = ('parent_model', 'parent_id')
 
+    #: What a save may carry on an entry of a signed round: its address, version and comments.
+    SAVE_KEYS_WHEN_SIGNED = frozenset({'id', 'uuid', 'version', 'model_name', 'comments'})
+    #: What only ask_set and answer write on an entry a set asked.
+    BY_COMMAND = ('purpose', 'question', 'answer', 'answered_by', 'status', 'dt_completed',
+                  'parent_model', 'parent_id', 'sequence')
+
+    def hook(self, moment: str, ctx: HookContext) -> None:
+        """A signed round stays as it was signed, whatever the verb (checklists.py)."""
+        if moment == 'before' and ctx.obj is not None and ctx.obj.pk:
+            from apps.docs.services import checklists
+            stored = type(ctx.obj).objects.filter(pk=ctx.obj.pk).first()
+            only_comments = ctx.verb == 'save' and not (
+                {k.split('.')[0] for k in ctx.data if not k.startswith('_')} - self.SAVE_KEYS_WHEN_SIGNED)
+            if stored is not None and not only_comments and ctx.verb not in ('get', 'comment'):
+                checklists.refuse_if_signed(stored)
+        super().hook(moment, ctx)
+
     def before_save(self, ctx: HookContext) -> None:
         from apps.core.services.door import Refused
         obj = ctx.obj
+        if obj.purpose == 'signoff' and ctx.was.get('purpose') != 'signoff':
+            raise Refused(400, 'signoff_by_command',
+                          'A signoff is made with sign_off on the record, not by a save.', {'command': 'sign_off'})
+        if obj.round:
+            changed = sorted(set(ctx.changed) & set(self.BY_COMMAND))
+            if changed:
+                raise Refused(400, 'answer_by_command',
+                              'A checklist entry is answered with question_answer~answer, which records who '
+                              'answered and when.', {'command': 'answer', 'fields': changed})
         if obj.purpose != 'question':
             return
         sent = (ctx.data or {}).get('config')
