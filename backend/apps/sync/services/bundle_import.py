@@ -61,6 +61,8 @@ NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log'
                   'gl_journal', 'gl_account', 'journal_batch', 'inventory_layer')
 #: A row's pointers to other records, by uuid (see the module docstring).
 POINTERS = '_points_to'
+#: The keys of a row that are this route's own, not columns.
+ROUTE_KEYS = ('model_name', 'uuid', 'version', 'lines')
 
 
 def _now() -> str:
@@ -72,6 +74,7 @@ def _records(bundle) -> List[Dict[str, Any]]:
     may be imported, or the refusal that says which may not and why."""
     rows = _read(bundle)
     _refuse_unlisted(rows)
+    rows = settled(rows)                # once: every check below, and the write, read these rows
     _refuse_ways_in(rows)
     _refuse_what_no_file_brings(rows)
     if bundle.direction == 'pull':
@@ -138,41 +141,89 @@ def importable_labels() -> List[str]:
     return [resolve_model(key)[0]._meta.label for key in keys]
 
 
-def as_stored(rows: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
-    """The bundle's rows as the shared check reads them: {model label: [{column: value}]}.
+def settled(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Each row as {column: the value to store}, settled once (review of fix/w13, M1: a row that
+    named one column twice, ``customer`` and ``customer_id``, was judged by one name and saved by
+    the other). Every check and the save read what this returns and nothing else.
 
-    The door's forms are settled: a value sent as {"mode", "value"} is its value; a pointer field
-    goes by its column (customer -> customer_id); a document's lines stand under their own model.
-    What is this route's own and never stored is left out: model_name, the exported version, the
-    client's underscore signals, and _points_to, which names a record by uuid and is judged where
-    pointers are (outside_connection). ``id`` is left out too, on purpose: the door gives every
-    imported record this database's own id, so a sender's id names nothing here, and any id a row
-    still carries (customer_id: 12) is then one the shared check refuses as outside the file."""
+    A field is named by its column (customer -> customer_id), and a row that names one column by
+    two names is refused. A value sent as the screen sends an edit, {"mode": "update", "value": x},
+    is x; any other edit form is refused, since a file carries values. What means nothing here is
+    dropped: the sender's ``id`` (a record is named by its uuid, a line too) and the system's own
+    stamps, which the door sets by its own events. This route's keys stay as they are: model_name,
+    uuid, version, lines (each settled the same way against the line's model) and _points_to.
+    A key that is no column (a dotted path, a mistyped name) stays too, and is refused by name by
+    the shared check (_refuse_what_no_file_brings)."""
+    from apps.core.constants.model_registry import MODEL_REGISTRY
+    from apps.core.services.door import resolve_model
+    from apps.core.services.dt_fields import SYSTEM_DT_FIELDS
+    wrong: List[str] = []
+
+    def one(model_cls, holder, name):
+        columns = {n: f.attname for f in model_cls._meta.concrete_fields for n in (f.name, f.attname)}
+        out: Dict[str, Any] = {}
+        named: Dict[str, str] = {}
+        for key, value in holder.items():
+            if key == 'id' or key in SYSTEM_DT_FIELDS:
+                continue
+            if not isinstance(key, str) or key in ROUTE_KEYS or key.startswith('_'):
+                out[key] = value
+                continue
+            column = columns.get(key, key)
+            if column in named:
+                wrong.append(f'{name}: {named[column]} and {key} are one column, {column}. Name it once.')
+                continue
+            named[column] = key
+            if isinstance(value, dict) and ('mode' in value or 'task' in value):
+                mode = value.get('mode') or value.get('task')
+                value = value.get('value')
+                if mode != 'update' or (isinstance(value, dict) and ('mode' in value or 'task' in value)):
+                    wrong.append(f'{name}: {key} is sent as an edit ("mode": {str(mode)[:20]!r}). A row '
+                                 f'carries the value itself.')
+                    continue
+            out[column] = value
+        return out
+
+    rows_out = []
+    for i, row in enumerate(rows):
+        model_cls, _, key = resolve_model(row['model_name'])
+        name = f'Row {i} ({key} {row["uuid"]})'
+        mine = one(model_cls, row, name)
+        if isinstance(row.get('lines'), list) and f'{key}_line' in MODEL_REGISTRY:
+            line_cls = resolve_model(f'{key}_line')[0]
+            mine['lines'] = [one(line_cls, line, f'{name} line {n}') if isinstance(line, dict) else line
+                             for n, line in enumerate(row['lines'])]
+        rows_out.append(mine)
+    if wrong:
+        shown = ' '.join(wrong[:20]) + (f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else '')
+        raise Refused(409, 'row_not_settled', f'{shown} Correct these rows and send the bundle again.',
+                      {'rows': len(wrong)})
+    return rows_out
+
+
+def as_stored(rows: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """The settled rows as the shared check takes them: {model label: [{column: value}]}, a
+    document's lines under their own model. What is this route's own and never stored is left out:
+    model_name, the exported version, and _points_to, which names a record by uuid and is judged
+    where pointers are (outside_connection). Any id a row still carries (customer_id: 12) is one
+    the shared check refuses as outside the file."""
     from apps.core.constants.model_registry import MODEL_REGISTRY
     from apps.core.services.door import resolve_model
     from apps.core.services.save import DEFAULT_LANGUAGE, _wrap_i18n
     out: Dict[str, List[Dict[str, Any]]] = {}
 
-    def settled(model_cls, row):
-        columns = {f.name: f.attname for f in model_cls._meta.concrete_fields}
-        stored = {}
+    def columns(model_cls, row):
         # A bare string for a translated field is that field in a language, as the door stores it.
-        for key, value in _wrap_i18n(model_cls, row, DEFAULT_LANGUAGE).items():
-            if key in ('model_name', 'version', 'id', POINTERS) or (isinstance(key, str) and key.startswith('_')):
-                continue
-            if isinstance(value, dict) and value and set(value) <= {'mode', 'task', 'value'}:
-                value = value.get('value')
-            stored[columns.get(key, key)] = value
-        return stored
+        return {key: value for key, value in _wrap_i18n(model_cls, row, DEFAULT_LANGUAGE).items()
+                if key not in ('model_name', 'version', 'lines') and not (isinstance(key, str) and key.startswith('_'))}
 
     for row in rows:
         model_cls, _, key = resolve_model(row['model_name'])
-        mine = dict(row)
         if isinstance(row.get('lines'), list) and f'{key}_line' in MODEL_REGISTRY:
             line_cls = resolve_model(f'{key}_line')[0]
             out.setdefault(line_cls._meta.label, []).extend(
-                settled(line_cls, line) for line in mine.pop('lines') if isinstance(line, dict))
-        out.setdefault(model_cls._meta.label, []).append(settled(model_cls, mine))
+                columns(line_cls, line) for line in row['lines'] if isinstance(line, dict))
+        out.setdefault(model_cls._meta.label, []).append(columns(model_cls, row))
     return out
 
 
@@ -357,13 +408,11 @@ def _require_superuser(actor) -> None:
 
 
 def _row_for_door(row: Dict[str, Any]) -> Dict[str, Any]:
-    """The row as the door takes it: named by uuid, never by id; an exported version dropped
-    (it would read as a stale edit), and the source's system stamps dropped: the door refuses
-    them (Bill, 2026-09-28), and an imported record is created, modified and journalized here,
-    by its own events. The bundle keeps the source's stamps."""
-    from apps.core.services.dt_fields import SYSTEM_DT_FIELDS
-    out = {k: v for k, v in row.items()
-           if k not in ('id', 'version', POINTERS) and k not in SYSTEM_DT_FIELDS}
+    """The settled row as the door takes it: its exported version dropped (it would read as a
+    stale edit) and each pointer put where the door reads it. The sender's id and the source's
+    system stamps are gone already (settled): an imported record is created, modified and
+    journalized here, by its own events. The bundle keeps the source's stamps."""
+    out = {k: v for k, v in row.items() if k not in ('version', POINTERS)}
     for name, target in (row.get(POINTERS) or {}).items():
         _point(out, row['model_name'], name, target)
     if isinstance(out.get('lines'), list):
