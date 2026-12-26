@@ -38,6 +38,7 @@ ASSIGNEE = 'assignee'
 def _make_assignee(contact, serial, holder, sender_id=None) -> dict:
     """Give a contact with no role the assignee role, and invite them. {'role', 'invited', 'why'}."""
     from django.db import transaction
+    from apps.communications.services import login_address
     from apps.core.models import Contact
     from apps.core.services import invitation
     from common import outbound_mail
@@ -52,6 +53,8 @@ def _make_assignee(contact, serial, holder, sender_id=None) -> dict:
         return {'role': ASSIGNEE, 'invited': False, 'why': 'has_login'}
     if not contact.email:
         return {'role': ASSIGNEE, 'invited': False, 'why': 'no_email'}
+    if not login_address.is_confirmed(contact):   # an employee runs contact~invite, which confirms it
+        return {'role': ASSIGNEE, 'invited': False, 'why': 'address_not_confirmed'}
     nowhere = outbound_mail.destination_now().why
     if nowhere:            # demo data and no demo address: the person placing it is told on screen
         return {'role': ASSIGNEE, 'invited': False, 'why': nowhere}

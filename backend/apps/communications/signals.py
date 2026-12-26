@@ -33,15 +33,20 @@ _saving = threading.local()
 
 
 @contextmanager
-def contact_saving(contact_id):
+def contact_saving(contact_id, *, made: bool = False):
+    """``made``: this save is the one that makes the contact."""
     ids = getattr(_saving, 'ids', None)
     if ids is None:
-        ids = _saving.ids = set()
+        ids, _saving.made = set(), set()
+        _saving.ids = ids
     ids.add(contact_id)
+    if made:
+        _saving.made.add(contact_id)
     try:
         yield
     finally:
         ids.discard(contact_id)
+        _saving.made.discard(contact_id)
 
 
 def _refresh(contact_id, *, login: bool = False) -> None:
@@ -124,6 +129,18 @@ def _remember_contact(sender, instance, **kwargs):
         if instance.pk else None)
 
 
+def _mark_giver(sender, instance, update_fields=None, **kwargs):
+    """Who gave a contact its address is kept on the Email record (services/login_address.py)."""
+    from apps.communications.services import login_address
+    stored = (sender.objects.filter(pk=instance.pk).values('contact_id', 'email', 'metadata', 'is_verified').first()
+              if instance.pk else None)
+    changed = login_address.settle(instance, stored,
+                                   made_with_contact=instance.contact_id in (getattr(_saving, 'made', None) or ()))
+    # A save that names its fields and not these would leave the mark unwritten: _after_save writes it.
+    instance._mark_unwritten = bool(changed and update_fields is not None
+                                    and not {'metadata', 'comments'} <= set(update_fields))
+
+
 def _guard_login(sender, instance, **kwargs):
     """An email another contact already has is refused, naming that contact to whoever may read it.
 
@@ -185,6 +202,9 @@ def _is_login(contact_id, email_pk) -> bool:
 
 def _after_save(sender, instance, **kwargs):
     email = sender.__name__ == 'Email'
+    if getattr(instance, '_mark_unwritten', False):
+        sender.objects.filter(pk=instance.pk).update(metadata=instance.metadata, comments=instance.comments)
+        instance._mark_unwritten = False
     old = getattr(instance, '_cache_old_contact_id', None)
     _refresh(instance.contact_id,
              login=email and bool(instance.contact_id) and _is_login(instance.contact_id, instance.pk))
@@ -209,6 +229,7 @@ def register_communication_signals() -> None:
         pre_save.connect(_remember_contact, sender=model, dispatch_uid=f'{uid}-pre')
         if model is Email:
             pre_save.connect(_guard_login, sender=model, dispatch_uid=f'{uid}-login')
+            pre_save.connect(_mark_giver, sender=model, dispatch_uid=f'{uid}-giver')
             pre_delete.connect(_remember_login, sender=model, dispatch_uid=f'{uid}-was-login')
         post_save.connect(_after_save, sender=model, dispatch_uid=f'{uid}-post')
         post_delete.connect(_after_delete, sender=model, dispatch_uid=f'{uid}-delete')

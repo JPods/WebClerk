@@ -129,6 +129,11 @@ class ContactBehaviour(ModelBehaviour):
             # The card's answer, not the database's: the address is another contact's.
             from apps.communications.signals import refuse_address_in_use
             refuse_address_in_use(ctx.obj.email, ctx.obj.pk, ctx.actor)
+            from apps.communications.services.login_address import by_our_own
+            if ctx.is_update and ctx.obj.email and not by_our_own(ctx.actor) and ctx.actor.user_id != ctx.obj.pk:
+                ctx.messages.append(f'{ctx.obj.email} is kept as this person\'s address. It opens no login until one '
+                                    f'of the company\'s employees confirms it (Invite on this contact): ask one if '
+                                    f'they should be able to sign in.')
         if not ctx.is_update:
             return
         from apps.core.services.door import Refused
