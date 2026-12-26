@@ -31,6 +31,8 @@ alone. `prefs` is never touched in any mode — it is the user's space.
 **Never on a record that exists** (but for the operator's own restore at the shell): `is_active` and
 `security_level`, or a load switches on what was switched off and shows what was hidden; and what is
 authority in a Setting (bundle_authority), or a load gives back the role access a company took away.
+A database with no contact in it is nobody's yet (the test core 0111 makes): the seeds have written a bare
+definition there, and the shipped file completes it, access included.
 
 **Foundational protection.** A record whose `metadata.foundational` is true is skipped
 unless the caller is the authority for it (`authoritative=True`, which is what the
@@ -195,6 +197,8 @@ def import_records(
     fk_fields = fk_fields or {}
     records = list(records)
 
+    from apps.core.models import Contact
+    decided_here = not operators_own and Contact._base_manager.exists()
     # One transaction for the part: the shared check is asked in the transaction that writes.
     with transaction.atomic():
         refused = _what_no_file_brings(Model, records, fk_fields, operators_own)
@@ -203,7 +207,7 @@ def import_records(
                     'errors': [*refused, f'Nothing of {model_label} in this file was loaded: correct what is '
                                          f'listed and load it again.']}
         return _import(Model, model_label, records, fields, match_on=match_on, authoritative=authoritative,
-                       replace=replace, dry_run=dry_run, uuid_pk_map=uuid_pk_map, fk_fields=fk_fields, operators_own=operators_own)
+                       replace=replace, dry_run=dry_run, uuid_pk_map=uuid_pk_map, fk_fields=fk_fields, decided_here=decided_here)
 
 
 def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str], operators_own: bool = False) -> list[str]:
@@ -236,7 +240,7 @@ def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str], operat
 
 
 def _import(Model, model_label: str, records: list, fields: set[str], *, match_on, authoritative, replace,
-            dry_run, uuid_pk_map, fk_fields, operators_own) -> dict[str, Any]:
+            dry_run, uuid_pk_map, fk_fields, decided_here) -> dict[str, Any]:
     created = updated = replaced_n = protected = skipped = 0
     errors: list[str] = []
     local_map: dict[str, int] = {}
@@ -262,7 +266,7 @@ def _import(Model, model_label: str, records: list, fields: set[str], *, match_o
                 if dry_run:
                     updated += 1
                     continue
-                if not operators_own:
+                if decided_here:
                     incoming = _less_what_is_decided_here(existing, incoming)
                 changed = _apply(existing, incoming, fields, replace=replace)
                 _authorize(existing)

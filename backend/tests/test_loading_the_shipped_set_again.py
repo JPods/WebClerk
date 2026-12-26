@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from apps.accounts.models import Currency
-from apps.core.models import Report, Setting
+from apps.core.models import Contact, Report, Setting
 from apps.core.services.package_manifest import stamp
 from apps.core.services.record_import import import_records
 
@@ -29,6 +29,12 @@ def _file(tmp_path, bundle):
     path.write_text(json.dumps(bundle))
     stamp(path, commit='')
     return str(path)
+
+
+@pytest.fixture
+def in_use(db):
+    """Somebody works here: what is switched off, hidden or allowed is their decision."""
+    return Contact.objects.create(email='someone@used.fake')
 
 
 # ── 1: a refused set is an error ─────────────────────────────────────────────────────────────
@@ -61,7 +67,7 @@ def test_a_file_with_no_records_is_an_error(tmp_path):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('replace', [False, True])
-def test_a_role_the_company_removed_does_not_come_back(replace):
+def test_a_role_the_company_removed_does_not_come_back(in_use, replace):
     row = next(s for s in _shipped()['settings'] if s['purpose'] == 'wc:model' and s['parent_model'] == 'order')
     here = Setting.objects.filter(purpose='wc:model', parent_model='order', is_active=True).first() \
         or Setting.authorized_create(ida=row['ida'], purpose='wc:model', parent_model='order', name=row['name'],
@@ -80,7 +86,7 @@ def test_a_role_the_company_removed_does_not_come_back(replace):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('purpose', ['wc:security'])
-def test_a_security_setting_here_is_left_as_it_is(purpose):
+def test_a_security_setting_here_is_left_as_it_is(in_use, purpose):
     row = next(s for s in _shipped()['settings'] if s['purpose'] == purpose)
     Setting.objects.filter(purpose=purpose).delete()
     here = Setting.authorized_create(ida=row['ida'], purpose=purpose, name=row['name'], scope='system',
@@ -91,10 +97,30 @@ def test_a_security_setting_here_is_left_as_it_is(purpose):
     assert here.config == {'ours': True}
 
 
+@pytest.mark.django_db
+def test_a_new_installation_ends_with_the_access_that_ships():
+    """The seeds write a bare definition first (admin, agent, superuser): the shipped set completes it."""
+    Setting.objects.filter(purpose__in=('wc:model', 'wc:company_profile')).delete()     # conftest's own
+    call_command('seed_freshstart', stdout=io.StringIO())
+    seeded = {s.parent_model: set(((s.config or {}).get('access') or {}).get('roles') or {})
+              for s in Setting.objects.filter(purpose='wc:model')}
+    call_command('unpack_init_bundle', stdout=io.StringIO())
+    wrong = []
+    for row in _shipped()['settings']:
+        if row['purpose'] != 'wc:model':
+            continue
+        want = (row['config'].get('access') or {}).get('roles') or {}
+        here = Setting.objects.get(purpose='wc:model', parent_model=row['parent_model'], is_active=True)
+        got = (here.config.get('access') or {}).get('roles') or {}
+        wrong += [(row['parent_model'], role) for role in want
+                  if role not in got or (role not in seeded.get(row['parent_model'], ()) and got[role] != want[role])]
+    assert wrong == []
+
+
 # ── 3: what the company switched off or hid stays so ─────────────────────────────────────────
 
 @pytest.mark.django_db
-def test_what_is_switched_off_or_hidden_stays_so_and_zero_is_a_value():
+def test_what_is_switched_off_or_hidden_stays_so_and_zero_is_a_value(in_use):
     rows = [r for r in _shipped()['currencies'] if r['code'] in ('THB', 'EUR', 'USD')]
     assert all(r['is_active'] is True and r['security_level'] == 1 for r in rows)
     import_records('accounts.Currency', rows, match_on=('code',), authoritative=True)
@@ -109,7 +135,7 @@ def test_what_is_switched_off_or_hidden_stays_so_and_zero_is_a_value():
 
 
 @pytest.mark.django_db
-def test_replacing_a_definition_switches_nothing_on():
+def test_replacing_a_definition_switches_nothing_on(in_use):
     row = {'uuid': '00000000-0000-4000-8000-0000000000bb', 'ida': 'zz', 'name': 'zz', 'purpose': 'wc:zz_test',
            'scope': 'system', 'config': {'a': 1}, 'is_active': True, 'security_level': 1}
     here = Setting.authorized_create(uuid=row['uuid'], ida='zz', name='zz', purpose='wc:zz_test', scope='system',
