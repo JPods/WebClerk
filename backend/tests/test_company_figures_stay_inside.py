@@ -422,3 +422,35 @@ def test_the_migration_adds_purpose_to_a_stored_employee_list():
     roles = Setting.objects.get(pk=setting.pk).config['access']['roles']
     assert roles['sales']['view'] == ['id', 'kind', 'purpose'] and roles['admin']['view'] == ['@all']
     access.clear_cache()
+
+
+# ── a rep's rows: the shipped scopes, one statement (the w10 review, b) ────────────────────────
+# A block with no scope is no rows for anyone but an employee, so the demo bundle's rep, whose
+# blocks named none, saw no customer, order, quote or invoice.
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_every_shipped_rep_block_on_a_model_a_rep_works_has_the_shipped_scope(name):
+    blocks = {key: acc['roles']['rep'] for key, acc in _models(BUNDLES[name])
+              if key in access.REP_SCOPES and isinstance((acc.get('roles') or {}).get('rep'), dict)}
+    assert {'customer', 'contact', 'order', 'invoice'} <= set(blocks), sorted(blocks)
+    wrong = {key: block.get('scope', 'no scope') for key, block in blocks.items()
+             if block.get('scope', 'no scope') != access.REP_SCOPES[key]['scope']}
+    assert not wrong, wrong
+
+
+def test_the_rep_scopes_init_bundle_ships_are_the_rules_own():
+    shipped = {key: {k: acc['roles']['rep'].get(k) for k in ('scope', 'edit_scope')}
+               for key, acc in _models(BUNDLES['backend/init-bundle.json'])
+               if isinstance((acc.get('roles') or {}).get('rep'), dict)}
+    assert shipped == access.REP_SCOPES
+
+
+def test_the_rule_gives_a_rep_block_with_no_scope_the_shipped_one_and_keeps_a_written_one():
+    block = {'view': ['id', 'ida'], 'edit': ['ida']}
+    ruled, removed = access.as_ruled('order', {'roles': {'rep': dict(block), 'sales': dict(block)}})
+    assert ruled['roles']['rep'] == {**block, **access.REP_SCOPES['order']} and removed == {}
+    assert ruled['roles']['sales'] == block                                     # an employee's is left as it is
+    assert access.as_ruled('order', ruled) == (ruled, {})                       # running it again changes nothing
+    written = {'roles': {'rep': dict(block, scope={'rep_id': 7})}}
+    assert access.as_ruled('order', written) == (written, {})                   # the company's own decision stays
+    assert 'scope' not in access.as_ruled('shipment', {'roles': {'rep': dict(block)}})[0]['roles']['rep']

@@ -7377,7 +7377,15 @@
                 "retrospection"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "refs__links__rep__contains": [
+                  {
+                    "id": "$user.contact_id"
+                  }
+                ]
+              },
+              "edit_scope": {}
             },
             "admin": {
               "edit": [
@@ -20226,7 +20234,13 @@
                 "password"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -22642,7 +22656,13 @@
                 "tax_exempt_code"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -36513,7 +36533,15 @@
                 "metadata"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -40070,7 +40098,9 @@
                 "velocity_category"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {},
+              "edit_scope": {}
             },
             "admin": {
               "edit": [
@@ -48855,7 +48885,15 @@
                 "shipping"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [

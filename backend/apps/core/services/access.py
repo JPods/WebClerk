@@ -631,6 +631,24 @@ def without_company_figures(key: str, acc: dict) -> tuple:
 WHOLE_BLOCK = '(the whole block)'
 
 
+#: The rows a rep works, by model: their own customers and what is sold to them, the actions
+#: that name them, every item (the catalogue they quote from), their own Alice log. The one
+#: statement of it: init-bundle.json carries exactly these (the agreement test holds every
+#: shipped bundle to as_ruled), and a rep block that names no scope is given them.
+_REP_OWN = {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'}
+REP_SCOPES = {
+    'action': {'scope': {'refs__links__rep__contains': [{'id': '$user.contact_id'}]}, 'edit_scope': {}},
+    'contact': {'scope': {'customer__rep_id__in': '$user.org_ids.rep'},
+                'edit_scope': {'customer__rep_id__in': '$user.org_ids.rep'}},
+    'customer': {'scope': {'rep_id__in': '$user.org_ids.rep'}, 'edit_scope': {'rep_id__in': '$user.org_ids.rep'}},
+    'invoice': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'order': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'quote': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'item': {'scope': {}, 'edit_scope': {}},
+    'log': {'scope': {'purpose__in': ['alice', 'quiz']}, 'edit_scope': {'user_id': '$user.contact_id'}},
+}
+
+
 def as_ruled(key: str, acc: dict) -> tuple:
     """``(access, removed)``: a model's access dict as the rulings leave it; ``removed`` is
     {role: [leaves, or WHOLE_BLOCK]}. The one statement of the shipped role rules: a new
@@ -642,10 +660,17 @@ def as_ruled(key: str, acc: dict) -> tuple:
     - an agent has no block on the ledger: with one it read every customer's receivables
       (L2c-022; the w3 review, 2026-12-25);
     - nor has a rep whose ledger block names no scope, which read the same (the w3 re-review,
-      change 1). A rep's block with a written scope is the company's own decision and stays.
+      change 1). A rep's block with a written scope is the company's own decision and stays;
+    - a rep's block that names no scope, on a model a rep works (REP_SCOPES), is given the
+      shipped one: without a scope it reads no rows (role_filter), and a rep with no customers,
+      orders or quotes cannot work (the w10 review, b). Nothing is listed in ``removed`` for it.
     """
     acc, removed = without_company_figures(key, acc)
     roles = acc.get('roles') or {}
+    rep = roles.get('rep')
+    if key in REP_SCOPES and isinstance(rep, dict) and 'scope' not in rep:
+        import copy
+        roles['rep'] = {**rep, **copy.deepcopy({k: v for k, v in REP_SCOPES[key].items() if k not in rep})}
     if key == 'ledger':
         for role in ('agent', 'rep'):
             block = roles.get(role)

@@ -24455,7 +24455,13 @@
                 "tax_exempt_code"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -38568,7 +38574,15 @@
                 "metadata"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -41991,7 +42005,9 @@
                 "velocity_category"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {},
+              "edit_scope": {}
             },
             "admin": {
               "edit": [
@@ -49771,7 +49787,15 @@
                 "shipping"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
@@ -58661,7 +58685,15 @@
                 "dt_due"
               ],
               "create": false,
-              "delete": false
+              "delete": false,
+              "scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              },
+              "edit_scope": {
+                "rep_id__in": "$user.org_ids.rep",
+                "customer__rep_id__in": "$user.org_ids.rep"
+              }
             },
             "admin": {
               "edit": [
