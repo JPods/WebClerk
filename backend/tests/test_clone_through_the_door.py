@@ -182,3 +182,36 @@ def test_an_invoice_is_cloned_and_writes_what_its_clone_declares():
     copy = Invoice.objects.get(pk=response.json()['data']['result']['clone_id'])
     [line] = list(copy.lines.all())
     assert copy.pk != source.pk and line.quantity['active'] == 2 and line.price['unit'] == 12.0
+
+
+def test_an_owner_clones_an_order_that_holds_what_the_door_gives_every_order(order):
+    """Browser pass 2026-12-26, defect 3: Clone answered 403 for the owner on every order and quote.
+    A superuser's edit list names each field whole, so the copy offered prefs and shipping as they
+    stood, and the check of a document saved with its lines read the role block's leaves alone:
+    prefs.search, shipping.ship_to and the like are under no leaf. The earlier tests clone as role
+    admin, whose list is leaves, so the same values were left out before the check saw them."""
+    from tests.utils import sign_in
+    from apps.transactions.models import Order
+    o, _item = order
+    Order.objects.filter(pk=o.pk).update(
+        prefs={'tags': [], 'pinned': False, 'search': [], 'userdefined': {}},
+        shipping={'packages': [], 'ship_to': {'company': 'Clone Co', 'city_state_zip': 'Tulsa, OK 74112'}})
+    owner = Contact.objects.create_superuser(email='owner-clone@example.fake', name_first='O', name_last='Owner')
+    client = sign_in(APIClient(), owner)
+    response = client.post(f'/wcapi/order/{o.pk}/clone/', {}, format='json')
+    assert response.status_code == 200, response.content
+    copy = Order.objects.get(pk=response.json()['data']['result']['clone_id'])
+    assert copy.shipping['ship_to']['company'] == 'Clone Co' and copy.lines.count() == 1
+
+
+def test_a_superuser_saves_with_its_lines_what_it_saves_without_them(order):
+    """The one list: what the door keeps for a superuser (every field, whole) is what the check of
+    a document saved with its lines admits. A line's own fields are still its listed leaves."""
+    from apps.core.services.door import Actor
+    from apps.transactions.views.wcapi import _not_enumerated
+    owner = Actor(user=Contact.objects.create_superuser(email='owner-save@example.fake', name_first='O', name_last='Owner'))
+    admin = Actor(user=Contact.objects.create(email='admin-save@example.fake', role='admin'))
+    header = {'prefs': {'search': [], 'userdefined': {}}, 'shipping': {'ship_to': {}}}
+    assert _not_enumerated(owner, 'order', header) == []
+    assert _not_enumerated(admin, 'order', header) == ['prefs.search', 'prefs.userdefined', 'shipping.ship_to']
+    assert _not_enumerated(owner, 'order', {'no_such': {'leaf': 1}}, prefix='lines.') == ['lines.no_such.leaf']

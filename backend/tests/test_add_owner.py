@@ -207,6 +207,28 @@ def test_an_empty_database_on_a_demo_server_loads_the_demo_data(monkeypatch, loa
     assert loads == ['load_demo_data'] and Contact.objects.get(email=EMAIL).is_superuser
 
 
+def test_the_demo_data_is_marked_demo_in_the_step_that_loads_it(monkeypatch, loads, settings):
+    """Browser pass 2026-12-26, defect 5: .env said demo, the company profile said nothing, so a
+    new demo install was treated as live until mark_data_set was run by hand."""
+    from apps.core.services import data_set
+    Contact.objects.exclude(role='agent').delete()
+    settings.DATA_SET_KIND = 'demo'
+    settings.PORTAL_URL, settings.DEBUG = 'http://localhost:5173', True      # as install.sh writes a demo's .env
+    assert data_set.database_kind() == '' and not data_set.is_demo()
+    _run(link=True, data='demo')
+    assert loads == ['load_demo_data']
+    assert data_set.database_kind() == 'demo' and data_set.is_demo()
+
+
+def test_a_new_company_is_not_marked(monkeypatch, loads, settings):
+    from apps.core.services import data_set
+    Contact.objects.exclude(role='agent').delete()
+    settings.DATA_SET_KIND = 'live'
+    settings.PORTAL_URL = 'https://name.example.com'
+    _run(link=True, data='company')
+    assert data_set.database_kind() == '' and data_set.data_set_kind() == 'live'
+
+
 def test_an_answer_that_is_not_what_the_server_was_installed_for_is_refused(monkeypatch, loads, settings):
     Contact.objects.exclude(role='agent').delete()
     settings.DATA_SET_KIND = 'live'
