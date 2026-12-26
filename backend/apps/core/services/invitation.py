@@ -273,12 +273,15 @@ def uninvite_command(ctx) -> dict:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import CONTACT_POSTS, register_command
     # `email` is the contact's own column and leaves as a read would let it. `link` and `link_note`
-    # are given only to an admin, and only when nothing could be emailed (invite_command).
+    # are given only to an admin, and only when nothing could be emailed (invite_command). Each
+    # saves the contact (a new unusable password kills earlier links), which posts what any
+    # contact save posts.
     register_command('contact', 'invite', invite_command,
-                     says=('contact_id', 'sent', 'why', 'link', 'link_note', 'messages'))
-    register_command('contact', 'uninvite', uninvite_command, says=('contact_id', 'withdrawn', 'messages'))
+                     says=('contact_id', 'sent', 'why', 'link', 'link_note', 'messages'), posts=CONTACT_POSTS[1:])
+    register_command('contact', 'uninvite', uninvite_command, says=('contact_id', 'withdrawn', 'messages'),
+                     posts=CONTACT_POSTS[1:])
 
 
 def request_reset(email: str) -> bool:
