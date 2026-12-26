@@ -95,3 +95,77 @@ def test_the_save_that_fills_a_new_record_may_name_its_ida(actors):
     with pytest.raises(Refused) as refused:
         save_record(actors['admin'], {'model_name': 'action', 'id': made.obj_id, 'ida': 'CHANGED'})
     assert refused.value.code == 'ida_locked'
+
+
+def _claimed():
+    action = _action()
+    Action.objects.filter(pk=action.pk).update(config={'serial': {'serial_id': 1, 'chargeable': True}})
+    action.refresh_from_db()
+    return action
+
+
+def _unlock_logs(record):
+    from apps.core.models.log import Log
+    return list(Log.objects.filter(purpose='audit', action='unlocked', record_id=record.pk))
+
+
+@pytest.mark.parametrize('payload', [
+    {'config': {'serial': {'chargeable': False}}},
+    {'config.serial.chargeable': False},
+    {'config': {'mode': 'update', 'value': {'serial': {'chargeable': False}}}}])
+def test_a_superuser_changes_a_leaf_the_server_keeps_and_it_is_logged(actors, payload):
+    """Bill, 2026-12-26: "There will be reasons Superusers many need to change protected fields.
+    They are accountable for errors that create." """
+    action = _claimed()
+    save_record(actors['su'], {'model_name': 'action', 'id': action.pk, '_unlock': ['config.serial'], **payload})
+    action.refresh_from_db()
+    assert action.config['serial'] == {'serial_id': 1, 'chargeable': False}
+    [log] = _unlock_logs(action)
+    assert log.user_id == actors['su'].user_id
+    assert log.config['changes'] == {'config.serial': {'from': {'serial_id': 1, 'chargeable': True},
+                                                       'to': {'serial_id': 1, 'chargeable': False}}}
+
+
+def test_a_superuser_clears_a_field_whose_kept_leaves_they_unlock(actors):
+    action = _claimed()
+    save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'config': {'mode': 'delete'},
+                               '_unlock': ['config.serial']})
+    action.refresh_from_db()
+    assert 'serial' not in (action.config or {}) and len(_unlock_logs(action)) == 1
+
+
+def test_without_the_unlock_the_leaf_stays_and_the_message_says_how(actors):
+    action = _claimed()
+    out = save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'config': {'serial': {'chargeable': False}}})
+    action.refresh_from_db()
+    assert action.config['serial']['chargeable'] is True and _unlock_logs(action) == []
+    assert 'Not saved: config.serial' in str(out) and '_unlock' in str(out)
+
+
+def test_an_admin_does_not_unlock_a_kept_leaf(actors):
+    action = _claimed()
+    with pytest.raises(Refused) as refused:
+        save_record(actors['admin'], {'model_name': 'action', 'id': action.pk, '_unlock': ['config.serial'],
+                                      'config': {'serial': {'chargeable': False}}})
+    assert refused.value.code == 'unlock_superuser_only'
+
+
+def test_a_kept_leaf_is_unlocked_only_on_its_own_model(actors):
+    with pytest.raises(Refused) as refused:
+        save_record(actors['su'], {'model_name': 'action', 'id': _action().pk, '_unlock': ['config.quarantine']})
+    assert refused.value.code == 'unlock_unknown'
+
+
+def test_what_an_unlocked_leaf_holds_is_still_checked(actors):
+    with pytest.raises(Refused):
+        save_record(actors['su'], {'model_name': 'action', 'id': _claimed().pk, '_unlock': ['config.serial'],
+                                   'config': {'serial': {'outcome': 'banana'}}})
+
+
+def test_an_unlocked_ida_is_logged_and_an_unlock_that_changes_nothing_is_not(actors):
+    action = _action()
+    save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'ida': action.ida, '_unlock': ['ida']})
+    assert _unlock_logs(action) == []
+    save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'ida': 'A-LOGGED', '_unlock': ['ida']})
+    [log] = _unlock_logs(action)
+    assert log.config['changes']['ida']['to'] == 'A-LOGGED'

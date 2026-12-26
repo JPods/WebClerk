@@ -60,8 +60,8 @@ class CarrierBase(BaseModel):
     index: Optional[int] = Field(None, alias='_index',
                                  description="The record's position in the array it arrived in.")
     unlock: List[str] = Field(default_factory=list, alias='_unlock',
-                              description="Locked fields a superuser changes in this save: ida or a "
-                                          "system dt_ (Bill, 2026-09-29). Only a superuser may send it, "
+                              description="Locked fields a superuser changes in this save: ida, a "
+                                          "system dt_ (Bill, 2026-09-29) or a leaf the server keeps (2026-12-26). Only a superuser may send it, "
                                           "and only for fields that are locked.")
     parent: Optional[Union[ParentLink, List[ParentLink]]] = Field(
         None, alias='_parent',
