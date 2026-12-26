@@ -45,13 +45,14 @@ def test_a_command_declares_real_models_and_real_leaves(model_key, verb):
             resolve_model(other)
         once = [*part.says, *part.tells, *part.shows, *part.holds]
         assert len(once) == len(set(once)), f'{model_key}~{verb}: a key is declared twice in {part.model}'
-    for other in (*spec['writes'], *spec['posts']):
+    for other in (*spec['writes'], *spec['makes'], *spec['posts']):
         if '.' in other:
             from django.apps import apps
             apps.get_model(other)           # a table with no registry key, named as Django names it
         else:
             resolve_model(other)
-    assert not set(spec['writes']) & set(spec['posts']), f'{model_key}~{verb}: a model is in writes and in posts'
+    named = [*spec['writes'], *spec['makes'], *spec['posts']]
+    assert len(named) == len(set(named)), f'{model_key}~{verb}: a model is declared twice in writes, makes, posts'
     assert model_key not in spec['writes'], f'{model_key}~{verb}: its own model needs no declaring'
 
 

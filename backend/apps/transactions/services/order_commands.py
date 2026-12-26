@@ -92,7 +92,8 @@ def register() -> None:
     # A shipment makes the invoice of what was packed, through the conversion (convert.register).
     register_command('order', 'ship', ship, says=('invoice_id', 'invoice_ida', 'lines_shipped', 'order_status'),
                      shows={'lines_remaining': 'lines.quantity.remaining'},
-                     posts=('invoice', 'invoice_line', 'action', 'time_entry', 'time_sheet',
+                     makes=('invoice',),
+                     posts=('invoice_line', 'action', 'time_entry', 'time_sheet',
                             *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
     register_command('order', 'pack', pack, says=('order_id', 'lines_packed', 'total_qty_packed'))
     # A pick line is the order line, with where the item's stock is: the bin and warehouse go to

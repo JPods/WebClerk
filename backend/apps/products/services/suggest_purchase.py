@@ -382,5 +382,5 @@ def register() -> None:
                      says=('purchase_id', 'purchase_ida', 'vendor_id', 'line_count'),
                      # the entries the caller sent that cannot be bought, each with why
                      refused=Holds('vendor', holds={'refused': Holds('vendor', says=('entry', 'item_id', 'qty', 'why'))}),
-                     shows={'total': 'purchase:totals.total'}, posts=('purchase', 'purchase_line', 'item', 'setting'))
+                     shows={'total': 'purchase:totals.total'}, makes=('purchase',), posts=('purchase_line', 'item', 'setting'))
 

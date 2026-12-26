@@ -39,7 +39,7 @@ def may_write(model_key: str, spec: dict) -> set:
     if model_key.endswith('_line'):
         own.append(model_key[:-len('_line')])
     out = set()
-    for name in (*own, *spec['writes'], *spec['posts'], *DOOR_KEEPS):
+    for name in (*own, *spec['writes'], *spec['makes'], *spec['posts'], *DOOR_KEEPS):
         out |= _labels(name)
     return out
 
@@ -54,7 +54,7 @@ def _note(model) -> None:
     label = model._meta.concrete_model._meta.label_lower
     if label not in _allowed[id(spec)]:
         _found.append(f'{key[0]}~{key[1]} wrote {label}, which its registration does not declare '
-                      f'(register_command writes= or posts=)')
+                      f'(register_command writes=, makes= or posts=)')
 
 
 def _watch(key, spec) -> None:

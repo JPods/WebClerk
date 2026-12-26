@@ -238,12 +238,14 @@ def command_spec(model_key: str, base: Callable, *,
                  says: Tuple[str, ...] = (), tells: Tuple[str, ...] = (),
                  shows: Optional[Mapping[str, str]] = None,
                  holds: Optional[Mapping[str, Holds]] = None, refused: Optional[Holds] = None,
-                 writes: Tuple[str, ...] = (), posts: Tuple[str, ...] = ()) -> dict:
+                 writes: Tuple[str, ...] = (), makes: Tuple[str, ...] = (),
+                 posts: Tuple[str, ...] = ()) -> dict:
     """One command as the registry holds it. What each word means is in register_command."""
     return {'base': base, 'needs_record': needs_record, 'public': public, 'admit': admit,
             'roles': tuple(roles) if roles is not None else None,
             'answer': Holds(model_key, says=tuple(says), tells=tuple(tells), shows=dict(shows or {}), holds=dict(holds or {})),
-            'refused': refused or Holds(model_key), 'writes': tuple(writes), 'posts': tuple(posts)}
+            'refused': refused or Holds(model_key), 'writes': tuple(writes), 'makes': tuple(makes),
+            'posts': tuple(posts)}
 
 
 def register_command(model_key: str, verb: str, base: Callable, **declared) -> None:
@@ -269,6 +271,11 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
     payments apply_balance moves, the hours add_time bills). The caller's role must edit each,
     or the command is refused before it runs; the command picks its rows from
     ``changeable(actor, model)``, the rows the caller could change by a save.
+
+    ``makes``: the other models the command makes a new record of on the caller's word (the
+    invoice order~to_invoice and order~ship make; Q669). The caller's role must have the create
+    right on each, or the command is refused before its base runs: a role that may not make an invoice
+    by hand does not make one by converting an order.
 
     ``posts``: the other models the command's own bookkeeping writes, which no caller edits by
     hand (a pending, a ledger row, a GL entry, a stock layer)."""
@@ -350,6 +357,8 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
         admitted = bool(spec.get('admit')) and spec['admit'](actor)
         obj = (_command_record(actor, model_key, record_id, admitted=admitted)
                if spec['needs_record'] else None)
+        if actor.is_guarded:
+            _may_make(actor, verb, model_key, spec)
         ctx = HookContext(actor=actor, verb=verb, model_key=model_key, obj=obj,
                           data=dict(payload or {}), is_update=obj is not None)
         try:
@@ -384,6 +393,18 @@ def _declared(model_key: str, verb: str, spec: dict, result) -> None:
         raise UndeclaredAnswer(
             f'{model_key}~{verb} answered with {", ".join(missing)}, which its registration does not '
             f'declare. Say what each is in register_command (says, shows or holds; verbs.Holds).')
+
+
+def _may_make(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
+    """The caller may create each record the command makes (``makes``). Asked once the record is
+    found to be theirs to change, so a caller who may not change the order is told that first."""
+    from apps.core.services.role_filter import can_create
+    unmade = [m for m in spec.get('makes') or () if not can_create(actor, m)]
+    if unmade:
+        a = lambda word: f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"  # noqa: E731
+        raise Refused(403, 'create_not_permitted',
+                      f'{verb} on {a(model_key)} makes {" and ".join(a(m) for m in unmade)}, which your role may '
+                      f'not create. Ask someone whose role does.', {'command': verb, 'makes': unmade})
 
 
 def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:

@@ -714,4 +714,5 @@ def register() -> None:
     for source, target in PAIRS:
         register_command(source, f"to_{target}", _to(target),
                          says=(f'{target}_id', f'{target}_ida', 'lines_saved', 'cash_entries_forwarded', 'messages'),
-                         posts=(target, f'{target}_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
+                         makes=(target,),
+                         posts=(f'{target}_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
