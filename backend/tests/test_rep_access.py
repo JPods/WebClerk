@@ -153,3 +153,42 @@ def test_selling_roles_do_not_write_the_catalogue():
         assert not block.get('edit'), f"{role} should not edit items"
         assert not block.get('create'), f"{role} should not create items"
         assert not block.get('delete'), f"{role} should not delete items"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json'])
+def test_the_migrations_let_the_shipped_rep_complete_an_order_and_see_no_cost_log(name):
+    """Q705 (Bill, 2026-12-26): "yes reps may complete an order entry. Any missing items will have to be
+    cleaned up by staff." Completing cuts each open line and writes lines.quantity.cancel as the rep.
+    On the shipped definitions as an installed database holds them: without the new leaves."""
+    import importlib
+    import json
+    from pathlib import Path
+
+    from django.db.migrations.loader import MigrationLoader
+
+    from apps.core.models.setting import Setting
+    new = {'order': 'lines.quantity.cancel', 'item': 'cost.log'}
+    rows = json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
+    before = {}
+    for key, leaf in new.items():
+        held = next(s for s in rows if s.get('purpose') == 'wc:model' and s.get('parent_model') == key)['config']['access']
+        before[key] = {**held, 'sets': {k: [p for p in v if p != leaf] for k, v in held['sets'].items()}}
+        setting = Setting.objects.get(purpose='wc:model', parent_model=key)
+        Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': before[key]})
+    try:
+        for step in ('0107_cost_log_access_leaves', '0110_order_cancel_leaf'):
+            then = MigrationLoader(None).project_state([('core', step)]).apps
+            importlib.import_module(f'apps.core.migrations.{step}').forward(then, None)
+        access.clear_cache()
+        rep = access.model_access('order')['rep']
+        assert 'lines.quantity.cancel' in rep['edit'] and 'lines.quantity.cancel' in rep['view']
+        item = access.model_access('item')
+        assert 'cost.log' in item['admin']['view'] and 'cost.log' not in [*item['rep']['view'], *item['rep']['edit']]
+        # What the bundle must say for a new install to match: the leaf in these two sets, and nothing else.
+        sets = before['order']['sets']
+        assert Setting.objects.get(purpose='wc:model', parent_model='order').config['access'] == {
+            **before['order'], 'sets': {**sets, **{k: sorted([*sets[k], 'lines.quantity.cancel'])
+                                                  for k in ('all', 'all_less_cost_margin')}}}
+    finally:
+        access.clear_cache()
