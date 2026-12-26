@@ -56,8 +56,8 @@ AGENTS = {'alice': 'ALICE_WC_EMAIL', 'athena': 'ATHENA_WC_EMAIL'}
 #: The models a row of a bundle may be of: the one list, read when a bundle is read (preview,
 #: approval and import all refuse any other) and by the commands' registration. A model is added
 #: here before a bundle of it is imported. Never on it: what carries authority or the books' own
-#: rows (NEVER_IMPORTED), which no file brings.
-IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'order', 'project')
+#: rows (NEVER_IMPORTED), which no file brings. Vendor and manufacturer: Bill, 2026-12-26, Q689.
+IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'manufacturer', 'order', 'project', 'vendor')
 NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log', 'audit', 'pending', 'ledger',
                   'gl_journal', 'gl_account', 'journal_batch', 'inventory_layer')
 #: A row's pointers to other records, by uuid (see the module docstring).
@@ -1015,7 +1015,11 @@ def register() -> None:
     from apps.core.services.verbs import CONTACT_POSTS, NEW_DOCUMENT_POSTS, Holds, register_command
     # What the bundles we take in hold (IMPORTABLE, held when a bundle is read), and what the door
     # posts when each is saved.
-    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, 'order_line', 'ai_assistant.episode')))
+    # The first org or document saved on an installation with no account defaults brings the shipped ones
+    # (installation_init.ensure_defined): the chart, and the WC_HQ Connection that bundle is kept on.
+    FIRST_USE = ('connection', 'gl_account')
+    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, *FIRST_USE, 'order_line',
+                                    'ai_assistant.episode')))
     register_command('bundle', 'preview', preview, says=('content_hash',),
                      shows={'summary': 'payload', 'rows': 'payload', 'left_out': 'payload'},
                      posts=TAKEN_IN)
