@@ -161,6 +161,19 @@ def test_0110_a_stored_all_set_learns_the_cancelled_quantity(model, leaf):
         assert _config(pk)['access'] == {'sets': {'all': ['id', leaf], 'rep_edit': ['id']}, 'roles': {'admin': _block('@all')}}
 
 
+def test_0110_gives_the_leaf_to_the_set_a_rep_edits_orders_through_and_to_no_other_that_lacks_cost():
+    """Q705 (Bill): "yes reps may complete an order entry". A set for people outside the company gains nothing."""
+    outside = 'all_less_cost_margin_commission_process'
+    sets = {'all': ['id'], 'all_less_cost_margin': ['id'], outside: ['id'], 'all_less_cost_private': ['id']}
+    order = _store('order', access={'sets': sets, 'roles': {'rep': _block('@all_less_cost_margin', edit=['@all_less_cost_margin'])}})
+    line = _store('order_line', access={'sets': sets, 'roles': {}})
+    leaf = 'lines.quantity.cancel'
+    for _ in range(2):
+        _migrate('core', '0110_order_cancel_leaf')
+        assert _config(order)['access']['sets'] == {**sets, 'all': ['id', leaf], 'all_less_cost_margin': ['id', leaf]}
+        assert _config(line)['access']['sets'] == {**sets, 'all': ['id', 'quantity.cancel']}
+
+
 # ── accounts 0025, products 0030 and 0032 ────────────────────────────────────
 
 def test_0025_removes_the_gl_export_tool_and_no_other_report():
@@ -340,12 +353,13 @@ def test_the_releases_data_steps_run_in_order_on_a_used_database(capsys):
     said = capsys.readouterr().out
     for line in ('core.0105 order: customer loses 1: totals.margin', 'core.0105 order: rep loses 2: lines.cost.unit, totals.margin',
                  f'core.0105 invoice: rep loses 1: {access.CREATE_RIGHT}', f'core.0105 ledger: agent loses 1: {access.WHOLE_BLOCK}',
-                 'core.0110 order: lines.quantity.cancel added to the stored sets'):
+                 'core.0110 order: lines.quantity.cancel added to the stored sets',
+                 'core.0110 order: a rep may complete an order with open lines, all_less_cost_margin has lines.quantity.cancel'):
         assert line in said, said
 
     held = _config(order)['access']
     assert held['sets'] == {'all': [*leaves[:2], 'lines.cost.unit', 'lines.quantity.cancel', 'totals.margin'],
-                            'all_less_cost_margin': ['id', 'ida']}
+                            'all_less_cost_margin': ['id', 'ida', 'lines.quantity.cancel']}
     assert held['roles']['agent'] == _block('@all', edit=['@all'])
     assert held['roles']['rep'] == {'view': ['@all_less_cost_margin'], 'edit': [], 'create': True, **access.REP_SCOPES['order']}
     assert _config(order)['layout']['list']['default']['columns'] == [{'field': 'ida'}]
