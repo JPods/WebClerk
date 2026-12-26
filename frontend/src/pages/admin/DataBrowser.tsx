@@ -711,7 +711,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           }} />
           <ToolbarIcon action={TB.showSubset} title="Show Selected" active={db.subsetMode === 'show'} onClick={() => db.setSubsetMode(db.subsetMode === 'show' ? 'all' : 'show')} />
           <ToolbarIcon action={TB.omit} title="Omit Selected" active={db.subsetMode === 'omit'} onClick={() => db.setSubsetMode(db.subsetMode === 'omit' ? 'all' : 'omit')} />
-          <ToolbarIcon action={TB.sort} title="Sort" onClick={() => {}} />
           <ToolbarIcon action={TB.print} title="Reports" onClick={() => setShowReportsDialog(db.selectedId ? 'detail' : 'list')} />
           {/* Apply to Selection — bulk set field values on selected rows */}
           {db.selectedRowIds.size > 0 && (
