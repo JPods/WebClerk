@@ -235,7 +235,14 @@ def ingest_episodes(episodes: list, review_status: str = 'raw') -> dict:
 
             if existing:
                 incoming_dt = ep_data.get('dt_created', 0)
-                if incoming_dt > existing.dt_created:
+                # Only the instance that made an episode updates it (bundle door review B8): one
+                # made here, or by another instance, is not rewritten by whoever sends its id.
+                if existing.source_instance is None or source_inst != existing.source_instance:
+                    logger.warning("Episode %s was not updated: it was not made by the instance that sent it",
+                                   episode_id)
+                    skipped += 1
+                elif incoming_dt > existing.dt_created:
+                    content_changed = False
                     for field in (
                         'episode_type', 'domain', 'title', 'narrative',
                         'principle', 'actors', 'outcome', 'severity',
@@ -243,16 +250,16 @@ def ingest_episodes(episodes: list, review_status: str = 'raw') -> dict:
                         'dt_start', 'dt_end',
                     ):
                         val = ep_data.get(field)
-                        if val is not None:
+                        if val is not None and getattr(existing, field) != val:
                             setattr(existing, field, val)
-                    if source_inst:
-                        existing.source_instance = source_inst
+                            content_changed = True
                     # Recall count: keep the higher value
                     incoming_recall = ep_data.get('recall_count', 0)
                     if incoming_recall > existing.recall_count:
                         existing.recall_count = incoming_recall
-                    # Don't overwrite review status on update —
-                    # once reviewed, it stays reviewed
+                    # A review was of the text as it then read: changed text is reviewed again.
+                    if content_changed:
+                        existing.review_status = 'raw'
                     existing.dt_modified = now_ms
                     existing.save()
                     updated += 1
