@@ -318,6 +318,7 @@ def register() -> None:
     for verb, base in (('clock_in', clock_in), ('clock_out', clock_out),
                        ('clock_change', clock_change), ('clock_remove', clock_remove)):
         register_command('action', verb, base, says=('span_id',),
-                         holds={'entries': pieces, 'running': mine, 'stopped': stopped}, posts=('time_entry',))
+                         holds={'entries': pieces, 'running': mine, 'stopped': stopped}, posts=('time_entry',),
+                         refused=Holds('action', holds={'running': mine}))     # the caller's other running clocks
     # one's own contact, which an employee may not edit; the command refuses any other
     register_command('contact', 'clocks', clocks, admit=_is_person, says=('now',), holds={'running': mine})

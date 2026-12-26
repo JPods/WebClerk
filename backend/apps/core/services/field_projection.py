@@ -20,7 +20,11 @@ from typing import TYPE_CHECKING, Iterable, Optional
 if TYPE_CHECKING:
     from django.contrib.auth.models import AbstractUser
 
+import logging
+
 from apps.core.services.role_filter import get_allowed_fields
+
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -208,6 +212,8 @@ def _answer_part(actor, part, value: dict) -> dict:
 
 
 def _answer_rows(actor, part, value):
+    if part.of:
+        return _rows_by_model(actor, part, value)
     """The rows a part holds of another model: those the caller could read, each projected."""
     if isinstance(value, dict):
         rows = _answer_rows(actor, part, [value])
@@ -236,7 +242,77 @@ def _answer_rows(actor, part, value):
             for row in rows if mine(row) or id(row) in kept]
 
 
+def _rows_by_model(actor, part, value):
+    """Rows of several models, each naming its own (``Holds.of``): every row is judged as a row
+    of the model it names, and one that names none we know is left out."""
+    import dataclasses
+    from apps.core.services.door import Refused, resolve_model
+    one = isinstance(value, dict)
+    out = []
+    for row in ([value] if one else value if isinstance(value, list) else []):
+        if not isinstance(row, dict):
+            continue
+        try:
+            model_key = resolve_model(str(row.get(part.of) or ''))[1]
+        except Refused:
+            continue
+        kept = _answer_rows(actor, dataclasses.replace(part, model=model_key, of=''), [row])
+        out.extend(kept)
+    return (out[0] if out else None) if one else out
+
+
 _PLAIN = (str, int, float, bool, type(None))
+
+
+def _is_plain(value) -> bool:
+    from decimal import Decimal
+    plain = _PLAIN + (Decimal,)
+    return isinstance(value, plain) or (isinstance(value, (list, tuple)) and all(isinstance(i, plain) for i in value))
+
+
+def refusal_not_declared(model_key: str, verb: str, key: str) -> None:
+    """A refusal carried rows its command does not declare: they are not sent, and this says so
+    in the log. The test suite fails on it (tests/command_writes.py)."""
+    logger.error('[DOOR] %s~%s refused with %r, which its registration does not declare (register_command '
+                 'refused=); it was left out of the answer', model_key, verb, key)
+
+
+def refusal_answer(actor, model_key: str, verb: str, value, otherwise):
+    """The details of a refusal a command raised, as its caller is shown them.
+
+    A refusal coaches, mostly in plain words, and those pass. Where it lists records (the
+    invoices that stop an order closing, the lines still open) it is an answer like any other:
+    the command declares the rows (``register_command(refused=...)``) and they pass the same
+    projection, so a caller reads in a refusal only what they could read by asking. Rows that
+    are not declared are left out and logged. ``otherwise`` stands in for details that are
+    neither words nor a declared row.
+    """
+    from apps.core.services.door import as_actor
+    from apps.core.services.verbs import COMMANDS
+    actor = as_actor(actor)
+    if not actor.is_guarded or _is_plain(value):
+        return value
+    if not isinstance(value, dict):
+        refusal_not_declared(model_key, verb, '(details)')
+        return otherwise
+    import dataclasses
+    from apps.core.services.verbs import EVERY_REFUSAL_SHOWS
+    part = COMMANDS[(model_key, verb)]['refused']
+    part = dataclasses.replace(part, shows={**EVERY_REFUSAL_SHOWS, **part.shows})
+    declared = set(part.says) | set(part.tells) | set(part.shows) | set(part.holds) | _keys(part)
+    # A plain word passes unless the command says it shows a leaf; rows pass only as declared.
+    rows = {k: v for k, v in value.items() if k in declared and (k in part.shows or not _is_plain(v))}
+    for missing in undeclared_in(part, rows):
+        refusal_not_declared(model_key, verb, missing)
+    out = _answer_part(actor, part, rows)
+    for key, item in value.items():
+        if key in rows:
+            continue
+        if _is_plain(item):
+            out[key] = item
+        else:
+            refusal_not_declared(model_key, verb, str(key))
+    return out
 
 
 def undeclared_in(part, value, at: str = '') -> list:

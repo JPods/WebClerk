@@ -377,8 +377,10 @@ def _vendor_seen_only(actor) -> bool:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
     register_command('vendor', 'to_purchase', to_purchase, admit=_vendor_seen_only,
                      says=('purchase_id', 'purchase_ida', 'vendor_id', 'line_count'),
+                     # the entries the caller sent that cannot be bought, each with why
+                     refused=Holds('vendor', holds={'refused': Holds('vendor', says=('entry', 'item_id', 'qty', 'why'))}),
                      shows={'total': 'purchase:totals.total'}, posts=('purchase', 'purchase_line', 'item', 'setting'))
 

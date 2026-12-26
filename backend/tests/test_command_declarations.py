@@ -26,7 +26,7 @@ def _is_leaf(model_key: str, leaf: str) -> bool:
 
 
 def _parts(spec):
-    return list(spec['answer'].nested())
+    return [*spec['answer'].nested(), *spec['refused'].nested()]
 
 
 def test_there_are_commands_to_walk():

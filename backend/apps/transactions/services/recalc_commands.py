@@ -92,11 +92,15 @@ def close(ctx) -> Dict[str, Any]:
                     .exclude(status__in=INVOICE_GONE).order_by('pk'))
         if live:
             posted = [i for i in live if i.dt_journaled]
-            named = ', '.join(i.ida or f'#{i.pk}' for i in live[:8])
+            # The sentence names only the invoices this caller could read; the count is the order's.
+            from apps.core.services.record_serialize import visible_queryset
+            readable = set(visible_queryset('invoice', actor=ctx.actor)[1].filter(pk__in=[i.pk for i in live])
+                           .values_list('pk', flat=True))
+            named = ', '.join(i.ida or f'#{i.pk}' for i in live[:8] if i.pk in readable)
             how = (f' {len(posted)} of them are journalized: unjournalize each, then void it.' if posted
                    else ' Void each invoice first.')
             raise Refused(409, 'order_has_invoices',
-                          f'This order has {len(live)} invoice(s) ({named}), so it cannot be canceled.{how} '
+                          f'This order has {len(live)} invoice(s){f" ({named})" if named else ""}, so it cannot be canceled.{how} '
                           'To end an order that was partly invoiced, use order~complete.',
                           {'invoices': [{'id': i.pk, 'ida': i.ida, 'status': i.status,
                                          'journalized': bool(i.dt_journaled)} for i in live]})
@@ -141,4 +145,6 @@ def register() -> None:
     for model_key in CLOSES:
         # What was released is the lines' open quantities; the backorders closed are action ids.
         register_command(model_key, 'close', close, says=('closed', 'already_closed', 'lines', 'backorders_closed'),
-                         shows={'released': 'lines.quantity.remaining'}, posts=('item', 'action'))
+                         shows={'released': 'lines.quantity.remaining'}, posts=('item', 'action'),
+                         # The invoices that stop an order closing: each to a caller who could read it.
+                         refused=Holds(model_key, holds={'invoices': Holds('invoice', by='id', says=('journalized',))}))

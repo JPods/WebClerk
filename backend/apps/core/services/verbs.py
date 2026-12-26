@@ -178,6 +178,9 @@ class Holds:
 
     ``model``  the model the part is of. A key of the part that names one of that model's columns
                needs no declaring: it leaves as a read of that model would let it.
+    ``of``     the key of a row that names its model, when the rows are of several (the purchases
+               and work orders made from an order). Each row is then judged as a row of the
+               model it names, and ``model`` is only the first of them.
     ``by``     the key of the part that holds the row's id. Given, a row the caller could not read
                is left out. Not given, the part is of no stored row (a preview, a sum).
     ``mine``   the key of the part that holds the contact the row belongs to. A row that is the
@@ -199,6 +202,7 @@ class Holds:
                is what the command is for (a journal preview is its GL entries).
     """
     model: str
+    of: str = ''
     by: str = ''
     mine: str = ''
     says: Tuple[str, ...] = ()
@@ -215,6 +219,9 @@ class Holds:
             yield from part.nested()
 
 
+#: What any command's refusal may carry, with the leaf of the command's model it is: a document
+#: that is locked refuses every command on it with its lock entry (document_lock).
+EVERY_REFUSAL_SHOWS = {'lock': 'metadata.health.lock'}
 #: What the door posts when a party's document or payment is saved: the party's ledger rows, and
 #: its balances on the organization.
 PARTY_POSTS = ('ledger', 'customer')
@@ -230,13 +237,13 @@ def command_spec(model_key: str, base: Callable, *,
                  admit: Optional[Callable] = None, roles: Optional[Tuple[str, ...]] = None,
                  says: Tuple[str, ...] = (), tells: Tuple[str, ...] = (),
                  shows: Optional[Mapping[str, str]] = None,
-                 holds: Optional[Mapping[str, Holds]] = None,
+                 holds: Optional[Mapping[str, Holds]] = None, refused: Optional[Holds] = None,
                  writes: Tuple[str, ...] = (), posts: Tuple[str, ...] = ()) -> dict:
     """One command as the registry holds it. What each word means is in register_command."""
     return {'base': base, 'needs_record': needs_record, 'public': public, 'admit': admit,
             'roles': tuple(roles) if roles is not None else None,
             'answer': Holds(model_key, says=tuple(says), tells=tuple(tells), shows=dict(shows or {}), holds=dict(holds or {})),
-            'writes': tuple(writes), 'posts': tuple(posts)}
+            'refused': refused or Holds(model_key), 'writes': tuple(writes), 'posts': tuple(posts)}
 
 
 def register_command(model_key: str, verb: str, base: Callable, **declared) -> None:
@@ -252,6 +259,11 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
 
     ``says``, ``tells``, ``shows``, ``holds``: what the answer carries beside the record's own columns, as
     ``Holds`` describes for the command's own model.
+
+    ``refused``: what the details of the command's refusals hold, as a ``Holds`` of the
+    command's model. A refusal coaches with plain words, which need no declaring; rows of
+    records (the invoices that stop an order closing) leave only as declared here, to a caller
+    who could read them (field_projection.refusal_answer).
 
     ``writes``: the other models whose records the command changes on the caller's word (the
     payments apply_balance moves, the hours add_time bills). The caller's role must edit each,
@@ -340,12 +352,19 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
                if spec['needs_record'] else None)
         ctx = HookContext(actor=actor, verb=verb, model_key=model_key, obj=obj,
                           data=dict(payload or {}), is_update=obj is not None)
-        before(ctx)
-        result = spec['base'](ctx)
-        flush()
-        if ctx.obj is not None and ctx.obj.pk is not None:
-            ctx.obj.refresh_from_db()
-        after(ctx)
+        try:
+            before(ctx)
+            result = spec['base'](ctx)
+            flush()
+            if ctx.obj is not None and ctx.obj.pk is not None:
+                ctx.obj.refresh_from_db()
+            after(ctx)
+        except Refused as refusal:
+            # What a refusal tells is an answer too: the same projection, in this one place.
+            from apps.core.services.field_projection import refusal_answer
+            refusal.details = refusal_answer(actor, model_key, verb, refusal.details, refusal.message)
+            refusal.extra = refusal_answer(actor, model_key, verb, refusal.extra, {})
+            raise
         _process_note(ctx, result)
         _declared(model_key, verb, spec, result)
     return result

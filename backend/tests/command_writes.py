@@ -2,7 +2,7 @@
 
 A command's registration says which other models it changes (``writes``: on the caller's word,
 so the door checks the caller's edit right first) and which its own bookkeeping writes
-(``posts``). This holds each command to that: while a command's base runs, a row saved, updated
+(``posts``), and what rows its refusals list (``refused``). This holds each command to that: while a command's base runs, a row saved, updated
 or deleted in a model it did not declare fails the test that ran it. Loaded for the whole suite
 by the root conftest; ``tests/test_command_declarations.py`` walks the registry itself.
 """
@@ -104,7 +104,16 @@ def _commands_write_what_they_declare():
             _wrapped.add(id(spec))
             _watch(key, spec)
     _found.clear()
+    from apps.core.services import field_projection
+    said = field_projection.refusal_not_declared
+
+    def noted(model_key, verb, key):
+        _found.append(f'{model_key}~{verb} refused with {key!r}, which its registration does not declare '
+                      f'(register_command refused=)')
+        said(model_key, verb, key)
+    field_projection.refusal_not_declared = noted
     yield
+    field_projection.refusal_not_declared = said
     found = sorted(set(_found))
     _found.clear()
     assert not found, '\n'.join(found)
