@@ -802,7 +802,7 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
         ctx = _write(actor, obj, model_cls, model_key, norm_key,
                                     data, is_update, server_set=server_set, new=new,
                                     lines_cost_is_servers=lines_cost_is_servers)
-        if created and model_key == 'contact' and actor.kind == 'sync' and obj.customer_id:
+        if model_key == 'contact' and actor.kind == 'sync' and obj.email and (created or 'email' in ctx.changed):
             from apps.communications.services import login_address
             login_address.hold(obj, actor)
     # Derived work — a document's totals — happened once, on the way out of the unit, so

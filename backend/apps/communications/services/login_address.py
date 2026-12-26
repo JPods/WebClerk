@@ -20,9 +20,10 @@ An employee confirms an address by any of: running Invite on the contact (contac
 is_verified on the Email record, or typing another address there.
 
 An address that arrives with a contact as it is made (serial~assign makes the person a unit is
-placed with) is not marked: there was no contact before it whose login it could reach. The one
-exception is a contact a Connection makes at a customer (Q708, ``hold``): whoever sent the address
-would otherwise sign up with it into that customer's records.
+placed with) is not marked: there was no contact before it whose login it could reach. A Connection
+is the exception: every address its save sets on a contact is marked (``hold``), the contact new or
+already here, at a customer or not yet (Q708; read of fix/w15, M1). Whoever sent the address would
+otherwise sign up with it, now or once staff link the contact and give it a portal role.
 """
 from __future__ import annotations
 
@@ -72,8 +73,9 @@ def _given_from_outside(record, actor, now) -> tuple:
 
 
 def hold(contact, actor) -> None:
-    """Mark the address of a contact a Connection has just made at a customer. Written past the
-    signal: the login whose verb runs is the person importing, who did not give the address."""
+    """Mark the address a Connection's save has just set on a contact (save.save_record, the one
+    caller). Written past the signal: the login whose verb runs is the person importing, who did not
+    give the address."""
     from apps.communications.models import Email
     from apps.core.services.comment_stamp import append_comment
     pointer = type(contact).objects.filter(pk=contact.pk).values_list('email_id', flat=True).first()

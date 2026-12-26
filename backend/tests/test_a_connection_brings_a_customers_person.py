@@ -101,3 +101,44 @@ def test_a_contact_already_here_is_not_moved_to_another_customer(client, django_
     assert 'contact_account_guard' in str(shown['rows'][0]), shown['rows']
     here.refresh_from_db()
     assert here.customer_id == mine.pk
+
+
+def test_an_address_a_file_gives_to_a_person_already_here_opens_no_login(
+        client, django_user_model, contacts_allowed, mail_set_up):  # noqa: F811
+    """Read of fix/w15, M1. serial~assign makes a person by name alone: the customer only in refs.links, no column,
+    and a portal role. A file may give that person a first address; it was not marked, so sign-up sent the link."""
+    mine, _ = contacts_allowed
+    _grant('contact', 'sales', {'view': ['id', 'uuid', *FIELDS], 'edit': FIELDS, 'create': True, 'scope': {}})
+    here = Contact.objects.create(email=None, name_first='Zz Ola', role='assignee', security_level=1)
+    row = {'model_name': 'contact', 'uuid': str(here.uuid), 'email': 'zz-ola@example.com'}
+    _shown, result = _imported(client, django_user_model, _received([row], mine))
+    assert result['updated'] == 1
+    here.refresh_from_db()
+    assert (here.email, here.role, here.customer_id) == ('zz-ola@example.com', 'assignee', None)
+    assert Email.objects.get(pk=here.email_id).metadata['history']['address']['role'] == 'sales'
+    assert not login_address.is_confirmed(here)
+    _sign_up('zz-ola@example.com')
+    assert not mail.outbox
+
+
+def test_a_new_contact_without_a_customer_waits_too(client, django_user_model, contacts_allowed, mail_set_up):  # noqa: F811
+    """Staff link it and give it a portal role later; the address still leads nowhere until one of them confirms it."""
+    mine, _ = contacts_allowed
+    _grant('contact', 'sales', {'view': ['id', 'uuid', *FIELDS], 'edit': FIELDS, 'create': True, 'scope': {}})
+    row = {'model_name': 'contact', 'uuid': str(uuid.uuid4()), 'name_first': 'Zz Per', 'email': 'zz-per@example.com'}
+    _shown, result = _imported(client, django_user_model, _received([row], mine))
+    assert result['created'] == 1
+    made = Contact.objects.get(uuid=row['uuid'])
+    assert made.customer_id is None and not login_address.is_confirmed(made)
+    Contact.objects.filter(pk=made.pk).update(role='customer', customer_id=mine.pk)
+    _sign_up('zz-per@example.com')
+    assert not mail.outbox
+
+
+def test_a_file_that_gives_no_address_marks_nothing(client, django_user_model, contacts_allowed):
+    mine, _ = contacts_allowed
+    here = Contact.objects.create(email='zz-kit@example.com', name_first='Zz Kit', customer_id=mine.pk, security_level=1)
+    row = {'model_name': 'contact', 'uuid': str(here.uuid), 'name_first': 'Zz Kitty'}
+    _shown, result = _imported(client, django_user_model, _received([row], mine))
+    here.refresh_from_db()
+    assert (result['updated'], here.name_first) == (1, 'Zz Kitty') and login_address.is_confirmed(here)
