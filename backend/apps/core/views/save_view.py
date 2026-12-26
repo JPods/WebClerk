@@ -305,7 +305,7 @@ def _contact_account_denial(user, obj, data, is_update):
     a superuser's contact).
     Admins (superuser, or own role admin — not is_staff) are otherwise unrestricted. Everyone else:
       - password: own contact only (never set on create — accounts come from an invitation)
-      - email: may be set on a new contact; changed only on their own contact
+      - email: may be set on a new contact; changed as login_address_denial allows (staff, Q659)
       - privilege fields: never
       - org scope fields: never on their own contact (prevents self re-homing into another org)
     """
@@ -344,11 +344,10 @@ def _contact_account_denial(user, obj, data, is_update):
     for field in _CONTACT_AUTHORITY_FIELDS:
         if field in roots:
             return roots[field], ''
-    if not is_self:
-        if 'password' in roots:
-            return roots['password'], ''
-        if is_update and 'email' in roots and (data.get('email') or '') != (getattr(obj, 'email', '') or ''):
-            return roots['email'], ''
+    # Another person's email is judged above by login_address_denial, the same rule the email
+    # card asks: any employee role for a customer, vendor or ordinary employee (Q659).
+    if not is_self and 'password' in roots:
+        return roots['password'], ''
     # Org scope is authority, not a preference: it decides what the account can see.
     # Checked on every path — own record, someone else's, and on create — because
     # re-homing another contact or pre-provisioning one inside an org is the same

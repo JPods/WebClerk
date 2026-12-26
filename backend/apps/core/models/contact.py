@@ -328,8 +328,10 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
             email_obj = self._find_or_create_comm_record(
                 Email,
                 {'email': normalized_email},
+                # As visible as the contact it belongs to: left at 0 it was hidden from the staff
+                # who may correct it in the email card (Q659; re-review of fix/w9, change D).
                 {'email': normalized_email, 'name': 'account', 'is_primary': True,
-                 'is_verified': False},
+                 'is_verified': False, 'security_level': self.security_level},
             )
             if self.email_id != email_obj.id:
                 updates['email_id'] = email_obj.id

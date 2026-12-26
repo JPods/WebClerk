@@ -250,3 +250,39 @@ def test_an_agent_gives_a_first_address_to_a_contact_that_is_nobodys_login_yet(s
     had_password.set_password(uuid.uuid4().hex)
     had_password.save()
     _refused(_add_address(agent, had_password)[1])
+
+
+def _typed_on_the_contact(role):
+    """A contact whose address was typed on the contact form: its Email record is made by the
+    contact's own save and left at the level that gave it."""
+    made = Contact.objects.create(email=f'{role}-{uuid.uuid4().hex[:8]}@example.com', role=role, security_level=1)
+    return made, Email.objects.get(pk=Contact.objects.get(pk=made.pk).email_id)
+
+
+@pytest.mark.parametrize('staff', ['sales', 'warehouse', 'support', 'accounting', 'production'])
+def test_staff_correct_an_address_typed_on_the_contact_by_both_roads(shipped_roles, staff):
+    """Q659, re-review change D: sales got 404 on the email card (the record was hidden at level 0)
+    and 403 on the contact's own email, so only an admin could correct a customer's address."""
+    client = _as(_person(staff))
+    for role in ('customer', 'vendor', 'warehouse'):
+        person, record = _typed_on_the_contact(role)
+        by_card = client.put(f'/wcapi/email/{record.pk}/', {'email': f'card-{uuid.uuid4().hex[:8]}@example.com'}, format='json')
+        assert by_card.status_code == 200, (role, by_card.content)
+        assert _login(person).startswith('card-')
+        new = f'form-{uuid.uuid4().hex[:8]}@example.com'
+        by_contact = client.put(f'/wcapi/contact/{person.pk}/', {'email': new}, format='json')
+        assert by_contact.status_code == 200, (role, by_contact.content)
+        assert _login(person) == new
+
+
+def test_the_contact_road_stays_shut_on_a_higher_login_and_to_outside_roles(shipped_roles):
+    boss, admin, customer = _boss(), _person('admin'), _person('customer')
+    Contact.objects.filter(pk__in=[boss.pk, admin.pk, customer.pk]).update(security_level=1)
+    for who, owner in ((_person('sales'), boss), (_person('sales'), admin), (_person('admin'), boss),
+                       (_person('agent'), customer), (_person('agent'), admin)):
+        refused = _as(who).put(f'/wcapi/contact/{owner.pk}/', {'email': 'elsewhere@example.com'}, format='json')
+        assert refused.status_code == 403 and 'contact_account_guard' in str(refused.content), (who.role, refused.content)
+        assert _login(owner) == owner.email
+    # and nobody but the person types a password on another contact, as before
+    assert _as(_person('sales')).put(f'/wcapi/contact/{customer.pk}/', {'password': uuid.uuid4().hex},
+                                     format='json').status_code == 403
