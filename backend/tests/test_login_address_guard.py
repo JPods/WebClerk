@@ -56,9 +56,16 @@ def test_the_rule_is_one_function():
     assert login_address_denial(boss, admin) == '' and login_address_denial(_person('admin'), admin) == ''
     for who in (agent, sales, customer, None):
         assert 'admin' in login_address_denial(who, admin)
-    # everyone else's login address is not decided by this rule (Q659, with the owner)
-    for who in (boss, admin, agent, sales, customer, None):
-        assert login_address_denial(who, customer) == '' and login_address_denial(who, sales) == ''
+    # everyone else's login address: staff (Bill, 2026-12-25, Q659: "staff. If we make it admin,
+    # users will assign everyone admin"), and nobody from outside the company but the person
+    for who in (boss, admin, sales, _person('warehouse'), _person('support'), _person('accounting')):
+        assert login_address_denial(who, customer) == ''
+        assert login_address_denial(who, _person('production')) == ''
+    for role in ('customer', 'buyer', 'vendor', 'manufacturer', 'assignee', 'rep', 'agent', 'user'):
+        outsider = _person(role)
+        assert 'staff' in login_address_denial(outsider, customer), role
+        assert 'staff' in login_address_denial(outsider, sales), role
+        assert login_address_denial(outsider, outsider) == ''          # their own
 
 
 @pytest.mark.parametrize('actor_role, target', [('admin', 'superuser'), ('agent', 'superuser'), ('agent', 'admin')])
@@ -137,3 +144,55 @@ def test_the_signal_refuses_whoever_is_acting_and_fails_the_write():
     assert _login(boss) == address and Email.objects.filter(pk=record.pk, email=address).exists()
     retype(Actor.system())                      # our own code, and a superuser, may
     assert _login(boss) == 'elsewhere@example.com'
+
+
+def _shipped_roles():
+    """The role data an installation ships with (settings-bundle.json), for contact and email."""
+    import json
+    import pathlib
+    from apps.core.models import Setting
+    from apps.core.services import access
+    bundle = json.loads((pathlib.Path(__file__).resolve().parent.parent / 'settings-bundle.json').read_text())
+    for shipped in bundle['settings']:
+        if shipped.get('purpose') == 'wc:model' and shipped.get('parent_model') in ('contact', 'email'):
+            setting = Setting.objects.get(purpose='wc:model', parent_model=shipped['parent_model'])
+            setting.config = {**(setting.config or {}), 'access': shipped['config']['access']}
+            setting._setting_create_authorized = True
+            setting.save()
+    access.clear_cache()
+
+
+@pytest.fixture
+def shipped_roles(db):
+    from apps.core.services import access
+    _shipped_roles()
+    yield
+    access.clear_cache()
+
+
+def test_a_sales_login_corrects_a_customers_login_address(shipped_roles):
+    """Q659: ordinary work stays ordinary. Staff correct the address in the email card."""
+    customer = _person('customer')
+    record = _login_record(customer)
+    saved = _as(_person('sales')).put(f'/wcapi/email/{record.pk}/', {'email': 'corrected@example.com'}, format='json')
+    assert saved.status_code == 200, saved.content
+    assert _login(customer) == 'corrected@example.com'
+
+
+@pytest.mark.parametrize('role', ['customer', 'buyer', 'vendor', 'manufacturer', 'assignee', 'rep', 'agent'])
+def test_nobody_from_outside_the_company_moves_another_contacts_login_address(shipped_roles, role):
+    """Q659: customer, vendor, rep, agent and the portal roles are not staff."""
+    outsider, customer, clerk = _person(role), _person('customer'), _person('warehouse')
+    client = _as(outsider)
+    for owner in (customer, clerk):
+        address, record = owner.email, _login_record(owner)
+        by_record = client.put(f'/wcapi/email/{record.pk}/', {'email': 'elsewhere@example.com'}, format='json')
+        by_contact = client.put(f'/wcapi/contact/{owner.pk}/', {'email': 'elsewhere@example.com'}, format='json')
+        rehomed = client.put(f'/wcapi/email/{record.pk}/', {'contact_id': outsider.pk}, format='json')
+        removed = client.delete(f'/wcapi/email/{record.pk}/')
+        for answer in (by_record, by_contact, rehomed, removed):
+            assert answer.status_code in (403, 404), (role, answer.content)
+        assert _login(owner) == address
+        assert Email.objects.filter(pk=record.pk, contact_id=owner.pk, email=address).exists()
+        if role == 'agent':         # the agent role does edit Email records: the rule is what stops it
+            assert 'login_address_guard' in str(by_record.content)

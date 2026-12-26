@@ -175,9 +175,12 @@ def login_address_denial(user, contact) -> str:
     the address can ask "Forgot password?" for the new one and sign in as that contact, so:
       - a superuser's contact: a superuser only
       - an admin's contact: an admin or a superuser (own role, never act-as, never a Connection)
-    Every other contact is not decided here (customers and vendors with logins: Q659); what each
-    path already required still applies."""
-    from apps.core.services.access import own_role
+    Every other contact (a customer's or vendor's person, an ordinary employee): the company's own
+    staff, any employee role that may edit the record (Bill, 2026-12-25, Q659: "staff. If we make
+    it admin, users will assign everyone admin"). A signed-in login from outside the company
+    (customer, vendor, rep, agent, any portal role) moves nobody's login address but its own.
+    A Connection is judged by its own role's access, as before."""
+    from apps.core.services.access import EMPLOYEE_ROLES, own_role
     role = own_role(user)                 # None for nobody, a visitor or a Connection
     if getattr(contact, 'is_superuser', False) or (getattr(contact, 'role', '') or '') == 'superuser':
         if role != 'superuser':
@@ -187,6 +190,10 @@ def login_address_denial(user, contact) -> str:
         if role not in ('superuser', 'admin'):
             return ("This address is an admin's login. Only an admin or a superuser changes, "
                     "replaces or deletes it; ask one.")
+    elif (user is not None and getattr(user, 'is_authenticated', False)
+          and getattr(contact, 'pk', None) != user.pk and role not in EMPLOYEE_ROLES):
+        return ("This address is another person's login. The company's own staff change, replace "
+                "or delete it; ask them.")
     return ''
 #: The tick-boxes that are authority. Through the door each takes JSON true or false under its own
 #: name, plain or as the form sends a checkbox ({"mode": "update", "value": true}), and nothing
