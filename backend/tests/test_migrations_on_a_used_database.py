@@ -97,6 +97,16 @@ def test_0105_dates_its_log_row_when_a_role_list_needs_narrowing():
     assert _config(pk)['access']['roles']['customer']['view'] == ['id']
 
 
+@pytest.mark.parametrize('name', ['0105_company_figures_stay_inside', '0108_agent_views_figures_as_staff'])
+def test_a_definition_that_names_no_model_is_passed_by(name):
+    """parent_model may be null, and a Log row's model_name may not: 0105 stopped there."""
+    pk = _store('order', access={'roles': {'customer': _block('id', 'lines.cost.unit')}})
+    Setting.objects.filter(pk=pk).update(parent_model=None)
+    before = _config(pk)
+    _migrate('core', name)
+    assert _config(pk) == before and not Log.objects.filter(action='access_narrowed', record_id=pk).exists()
+
+
 # ── core 0107 ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('model, leaf', [
