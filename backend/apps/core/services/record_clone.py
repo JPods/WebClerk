@@ -10,8 +10,8 @@ leaves no empty record behind, and a copy that would lack a required value is re
 is missing rather than saved half-made.
 
 What a copy does not take from its source: id, uuid, ida, dates, version, journal mark, parent
-link, totals (the save computes them), commission accrual, applied cash, and the system's own
-metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
+link, totals (the save computes them), commission accrual, applied cash, the tag of the bundle it
+was loaded from (refs.demo_source), and the system's own metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
 model's is its first listed status. refs.cloned_from {model, id, ida} is
 written by the door. A sell document's lines are priced again by the customer (reprice.reprice_line);
 a line a person fixed keeps its price.
@@ -21,6 +21,8 @@ from __future__ import annotations
 import copy
 from decimal import Decimal
 from typing import Any, Dict, List
+
+from common.schemas.envelopes import without_bundle_tag
 
 #: Documents and their line model's foreign key to the header.
 CHILDREN_MAP = {
@@ -92,7 +94,7 @@ def _line_payload(line, fk: str) -> Dict[str, Any]:
     values = {k: copy.deepcopy(getattr(line, k)) for k in LINE_COPY
               if getattr(line, k, None) not in (None, '', [], {})}
     _fresh_commission(values)
-    refs = dict(values.get('refs') or {})
+    refs = without_bundle_tag(values.get('refs'))
     refs.pop('links', None)                           # derived by the line's own save (item, contact)
     source = refs.pop('source', None)
     if source:
@@ -186,7 +188,7 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         lines = [{**_line_payload(line, fk), '_dirty': True}
                  for line in line_cls.objects.filter(**{f'{fk}_id': source.pk}).order_by('line_number', 'pk')]
     cloned_from = {'model': model_key, 'id': source.pk, 'ida': getattr(source, 'ida', '') or ''}
-    refs = dict(values.pop('refs', None) or {})
+    refs = without_bundle_tag(values.pop('refs', None))
     refs['cloned_from'] = cloned_from
     requires = tuple(getattr(behaviour, 'NEW_REQUIRES', ()) or ())
     # The lines' cost is the server's copy of the source's, not a figure the caller typed: it
