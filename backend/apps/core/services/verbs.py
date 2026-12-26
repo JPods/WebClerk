@@ -324,6 +324,8 @@ def before(ctx: HookContext) -> None:
     """Code, then user. Either may refuse with ``Refused``."""
     behaviour_for(ctx.model_key).hook('before', ctx)
     _user_hook(ctx, 'pre')
+    from apps.core.services import cost_log
+    cost_log.before(ctx)            # an agent's cost is read before the verb and logged after it
 
 
 def after(ctx: HookContext) -> None:
@@ -333,6 +335,8 @@ def after(ctx: HookContext) -> None:
     what the failing hook wrote is rolled back to its own savepoint, and the admins get a
     critical action that stays open until the hook is fixed.
     """
+    from apps.core.services import cost_log
+    cost_log.after(ctx)             # not a hook: a cost that cannot be logged fails the verb
     layers = (('code', lambda: behaviour_for(ctx.model_key).hook('after', ctx)),
               ('user', lambda: _user_hook(ctx, 'post')))
     for layer, run in layers:

@@ -9,8 +9,11 @@ is an anomaly until a person has looked at it, and is written by the server to t
 record whose cost changed (LOG_AT): the figure, its old and new value, who, when (UTC, epoch ms
 as every dt here), and why it is here. A work order line's cost is logged on its work order.
 
-- Only a figure the agent's own payload named is logged: one the server worked out in the same
-  save is not the agent's, and a list kept under cost (cost.history, the log itself) is no figure.
+- What is logged is what the stored figures became: every cost figure on the record and its
+  lines is read before the verb and compared after it, at verbs.before and verbs.after, which
+  every save and every command passes. The payload's shape is not read. A figure the server
+  works out itself (totals, a new line filled at its item's cost) is not the agent's, and a list
+  kept under cost (cost.history, the log itself) is no figure.
 - The log is bounded, so it never refuses a save: a further change to the same figure by the same
   login updates its uncleared entry (``old`` stays what it was before the first of them, ``new``
   and ``dt`` are the latest, ``times`` counts them), and past MOST_ENTRIES the oldest are folded
@@ -63,36 +66,45 @@ NOT_FIGURES = frozenset({'history', 'log', 'cost_log'})
 EMPTY = (None, '', {}, [])
 
 
-def _cost_leaves(key: str, values: Dict[str, Any], heads) -> Dict[str, Any]:
-    """{dotted path: value} for each cost figure under the top-level fields in ``heads``: single
-    values only. A list (cost.history, cost.components) is not one figure and is left out."""
+#: Figures the server works out and writes itself, in a save and in a command alike: a document's
+#: and a line's totals (the totals engine), what a stock event recorded, the tax worked from a
+#: rate, a header's sums of its lines, a line's unit in the base currency. No payload sets these
+#: (save._results_are_computed; the engines overwrite them), so a change in one is not the
+#: agent's figure; the figure it was worked from is logged.
+SERVERS_HEADS = frozenset({'totals', 'events'})
+SERVERS_LEAVES = frozenset({'cost.total', 'cost.tax', 'cost.unit_base', 'cost.amount', 'tax.cost'})
+#: Leaves under a cost branch that say how a figure is kept or taxed and are no amount.
+NOT_AMOUNTS = frozenset({'precision', 'is_fixed', 'currency', 'basis', 'tax_code', 'tax_code_id', 'tax_lookup_id'})
+#: In a command, also what the stock services keep on an item: a command carries no item cost.
+SERVERS_IN_A_COMMAND = {'item': frozenset({'cost.avg', 'cost.last', 'cost.landed'})}
+#: Verbs that set no cost of the caller's: a new record is the server's defaults, a deleted one is gone.
+NOT_WATCHED = frozenset({'new', 'delete', 'get'})
+
+
+def _servers(path: str, key: str, verb: str) -> bool:
+    return (path.split('.', 1)[0] in SERVERS_HEADS or path in SERVERS_LEAVES
+            or path.rsplit('.', 1)[-1].startswith('line_sum') or path.rsplit('.', 1)[-1] in NOT_AMOUNTS
+            or (verb != 'save' and path in SERVERS_IN_A_COMMAND.get(key, ())))
+
+
+def _figures(key: str, values: Dict[str, Any], verb: str = 'save') -> Dict[str, Any]:
+    """{dotted path: value} for every cost figure a record holds, from its stored field values:
+    single values only (a list, cost.history or the log itself, is a record of changes and not a
+    figure), less what the server works out itself."""
     out: Dict[str, Any] = {}
 
     def walk(path: str, value) -> None:
-        if isinstance(value, dict) and value:
+        if isinstance(value, dict):
             for name, inner in value.items():
                 if name not in NOT_FIGURES:
                     walk(f'{path}.{name}', inner)
-        elif not isinstance(value, list) and access.figure_kind(path, key) == 'cost':
+        elif (not isinstance(value, list) and access.figure_kind(path, key) == 'cost'
+              and not _servers(path, key, verb)):
             out[path] = value
 
-    for name in heads:
-        if name in values and name not in NOT_FIGURES:
-            walk(name, values[name])
-    return out
-
-
-def _nested(payload: dict) -> dict:
-    """A payload with its dotted keys opened ('cost.standard': 5 is {'cost': {'standard': 5}})."""
-    out: Dict[str, Any] = {}
-    for key, value in (payload or {}).items():
-        parts = str(key).split('.')
-        node = out
-        for part in parts[:-1]:
-            if not isinstance(node.get(part), dict):
-                node[part] = {}
-            node = node[part]
-        node[parts[-1]] = value
+    for name, value in values.items():
+        if name not in NOT_FIGURES:
+            walk(name, value)
     return out
 
 
@@ -115,16 +127,15 @@ def _same(a, b) -> bool:
         return a == b
 
 
-def _set_by_sender(sent: Dict[str, Any], old: Dict[str, Any], new: Dict[str, Any]) -> list:
-    """[(path, old, new)] for the figures the payload itself named and the save changed. A figure
-    sent empty that the server then filled (a new line priced from its item) is the server's."""
-    return [(path, old.get(path), value) for path, value in sorted(new.items())
-            if path in sent and not _same(old.get(path), value)
-            and not (_empty(sent[path]) and not _empty(value))]
+def _changed(old: Dict[str, Any], new: Dict[str, Any]) -> list:
+    """[(path, old, new)] for each figure whose stored value differs, one that is gone included."""
+    return [(path, old.get(path), new.get(path)) for path in sorted({*old, *new})
+            if not _same(old.get(path), new.get(path))]
 
 
 def _values(obj) -> Dict[str, Any]:
-    return {f.name: getattr(obj, f.attname, None) for f in obj._meta.concrete_fields}
+    import copy
+    return {f.name: copy.deepcopy(getattr(obj, f.attname, None)) for f in obj._meta.concrete_fields}
 
 
 def _line_model(model_key: str):
@@ -137,73 +148,73 @@ def _line_model(model_key: str):
     return get_model(name.lower()), f'{fk}_id', f'{norm}_line'
 
 
-class Watch:
-    """What an agent's save may change of cost, read before the save and compared after it."""
+def _filled(line) -> Dict[str, Any]:
+    """What a new line holds of cost when nobody set one: the item's own, which the save fills
+    (save_line_processing._fill_unsent_cost, the same resolve_cost). A new line at that figure,
+    typed or filled, is no anomaly; one at another figure is."""
+    from apps.products.services.price_resolver import resolve_cost
+    item_id = getattr(line, 'item_fk_id', None)
+    return {'cost.unit': float(resolve_cost(item_id).unit)} if item_id else {}
 
-    def __init__(self, actor, model_key: str, obj, data: dict, snapshot: Dict[str, Any]):
-        self.actor, self.key = actor, access.model_key(model_key) or model_key
-        sent = _nested({k: v for k, v in (data or {}).items() if k != 'lines'})
-        self.heads = set(sent)
-        self.sent = _cost_leaves(self.key, sent, self.heads)
-        self.before = _cost_leaves(self.key, snapshot, self.heads)
+
+class Watch:
+    """Every cost figure stored on a record and its lines, read before a verb and compared with
+    what is stored after it. The payload is not read: whatever form it took (the field whole, a
+    dotted path, the door's operation form, a line named by id or uuid) and whatever the command,
+    what counts is what the stored figures became."""
+
+    def __init__(self, ctx):
+        self.actor, self.verb = ctx.actor, ctx.verb
+        self.key = access.model_key(ctx.model_key) or ctx.model_key
+        obj = ctx.obj
+        self.before = _figures(self.key, ctx.was if ctx.verb == 'save' else _values(obj), self.verb)
         self.line_model, self.line_fk, self.line_key = _line_model(self.key)
         self.lines_before: Dict[int, Dict[str, Any]] = {}
-        lines = data.get('lines') if isinstance(data.get('lines'), list) else []
-        self.sent_lines = [line for line in lines if isinstance(line, dict)]
-        if self.line_model and self.sent_lines and obj.pk:
-            self.lines_before = {line.pk: _values(line)
+        if self.line_model and obj.pk:
+            self.lines_before = {line.pk: _figures(self.line_key, _values(line), self.verb)
                                  for line in self.line_model.objects.filter(**{self.line_fk: obj.pk})}
 
     def _line_changes(self, obj) -> list:
-        from apps.core.services.save_line_processing import _is_new_line
-        if not (self.line_model and self.sent_lines):
+        if not self.line_model:
             return []
-        named: Dict[int, dict] = {}                  # a saved line's id -> what its payload sent
-        new_sent: Dict[str, Any] = {}                # what the payloads of new lines sent, together
-        for line in self.sent_lines:
-            sent = _nested({k: v for k, v in line.items() if k != 'id'})
-            if _is_new_line(line.get('id')):
-                new_sent.update(_cost_leaves(self.line_key, sent, set(sent)))
-            else:
-                try:
-                    named[int(line['id'])] = _cost_leaves(self.line_key, sent, set(sent))
-                except (TypeError, ValueError):
-                    continue
         changes = []
         for line in self.line_model.objects.filter(**{self.line_fk: obj.pk}).order_by('line_number', 'pk'):
             was = self.lines_before.get(line.pk)
-            sent = named.get(line.pk, {}) if was is not None else new_sent
-            heads = {path.split('.', 1)[0] for path in sent}
-            found = _set_by_sender(sent, _cost_leaves(self.line_key, was or {}, heads),
-                                   _cost_leaves(self.line_key, _values(line), heads))
+            found = _changed(_filled(line) if was is None else was,
+                             _figures(self.line_key, _values(line), self.verb))
+            if was is None:                                   # a new line had no figure before
+                found = [(path, None, new) for path, _, new in found if not _empty(new) or path == 'cost.unit']
             label = f'line {line.line_number or line.pk}'
             changes += [(f'{label} {path}', old, new) for path, old, new in found]
         return changes
 
     def log_changes(self, obj) -> int:
-        """Log what the save changed of cost, on the record. Returns how many figures."""
-        changes = _set_by_sender(self.sent, self.before, _cost_leaves(self.key, _values(obj), self.heads))
+        """Log what the verb changed of cost, on the record. Returns how many figures."""
+        stored = type(obj).objects.filter(pk=obj.pk).first()
+        if stored is None:
+            return 0
+        changes = _changed(self.before, _figures(self.key, _values(stored), self.verb))
         changes += self._line_changes(obj)
         return _log(self.actor, self.key, obj, changes) if changes else 0
 
 
-def watch(actor, model_key: str, obj, data: dict, snapshot: Dict[str, Any]) -> Optional[Watch]:
-    """A Watch when an agent login saves a record that holds a log; None for anyone else and
-    anywhere else (a line is saved in its document; a Pending is written by the stock services)."""
-    key = access.model_key(model_key) or model_key
-    if key not in LOG_AT or not _is_agent_login(actor):
-        return None
-    return Watch(actor, model_key, obj, data, snapshot)
+def before(ctx) -> None:
+    """Asked by verbs.before, which every save and every command passes: an agent login about to
+    act on a record that holds a log has its cost figures read (a line is saved in its document;
+    a Pending is written by the stock services)."""
+    key = access.model_key(ctx.model_key) or ctx.model_key
+    if (key in LOG_AT and ctx.obj is not None and ctx.verb not in NOT_WATCHED
+            and not ctx.costs_are_servers and _is_agent_login(ctx.actor)):
+        ctx.cost_watch = Watch(ctx)
 
 
-def logged(actor, model_key: str, obj, changes: list) -> int:
-    """For a command that sets a cost itself (serial~stock): the same log, when the caller is an
-    agent login and a cost changed. ``changes`` is [(path, old, new)]."""
-    key = access.model_key(model_key) or model_key
-    changes = [(path, old, new) for path, old, new in changes if not _same(old, new)]
-    if key not in LOG_AT or not changes or not _is_agent_login(actor):
-        return 0
-    return _log(actor, key, obj, changes)
+def after(ctx) -> None:
+    """Asked by verbs.after once the verb has stood: what it changed of cost is logged. Not one
+    of the after hooks, whose failure leaves the save standing: if the entry cannot be written
+    the verb fails with it."""
+    if ctx.cost_watch is not None and ctx.obj is not None and ctx.obj.pk is not None:
+        if ctx.cost_watch.log_changes(ctx.obj):
+            ctx.messages.append("The cost you set is in this record's cost log for the admins to check.")
 
 
 def log_of(key: str, values: Dict[str, Any]) -> list:
@@ -243,6 +254,9 @@ def hold(actor, model_key: str, obj, snapshot: Dict[str, Any]) -> None:
 
 def _kept(value):
     """A figure as an entry keeps it: itself, or its first 40 characters."""
+    from decimal import Decimal
+    if isinstance(value, Decimal):
+        return float(value)
     return value if value is None or isinstance(value, (int, float, bool)) else str(value)[:40]
 
 

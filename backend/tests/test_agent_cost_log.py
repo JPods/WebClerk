@@ -431,3 +431,70 @@ def test_a_serials_log_is_held_the_same_way(people, item):
                 expected_version=unit.version)
     unit.refresh_from_db()
     assert 'cost_log' not in unit.config and unit.config['cost'] == 19.5
+
+
+# ── Re-review 2: the log is written from what was stored before against what is stored after ──
+# The writer read the payload its own way and missed the door's operation form ({mode, value})
+# and a line named by its uuid: the cost changed, no entry, no Action.
+
+def _paths(record, key='item'):
+    return {e['path']: (e['old'], e['new']) for e in _log(record, key)}
+
+
+def test_a_cost_set_through_the_doors_operation_form_is_logged(people, item):
+    _set(people['agent'], item, 'item', **{'cost.standard': {'mode': 'update', 'value': 7.5}})
+    _set(people['agent'], item, 'item', **{'cost.last': {'mode': 'update', 'value': 8.5}})
+    assert item.__class__.objects.get(pk=item.pk).cost['standard'] == 7.5
+    assert _paths(item) == {'cost.standard': (40, 7.5), 'cost.last': (45, 8.5)}
+    assert _standing().count() == 1
+
+
+def test_a_cost_cleared_through_the_doors_delete_form_is_logged(people, item):
+    _set(people['agent'], item, 'item', **{'cost.standard': {'mode': 'delete'}})
+    assert not item.__class__.objects.get(pk=item.pk).cost.get('standard')
+    assert _paths(item) == {'cost.standard': (40, None)}
+
+
+def test_a_boms_snapshot_and_a_serials_cost_set_through_the_operation_form_are_logged(people, item):
+    from apps.products.models import BillOfMaterial, Serial
+    from apps.products.services.serial.serial_receive import receive_unit
+    bom = BillOfMaterial.objects.create(parent_item=item, child_item=_other_item(), quantity=1, security_level=1)
+    _set(people['agent'], bom, 'bill_of_material', cost_snapshot={'mode': 'update', 'value': 3.25})
+    assert [(e['path'], e['new']) for e in _log(bom, 'bill_of_material')] == [('cost_snapshot', 3.25)]
+    unit = Serial.objects.get(pk=receive_unit(_as(people['admin']), item.pk, 'SN-COST-OP', cost=19.5)['serial_id'])
+    assert _log(unit, 'serial') == []                        # an employee received it
+    _set(people['agent'], unit, 'serial', **{'config.cost': {'mode': 'update', 'value': 2}})
+    assert [(e['path'], e['old'], e['new']) for e in _log(unit, 'serial')] == [('config.cost', 19.5, 2)]
+
+
+def _other_item():
+    from tests.conftest import ItemFactory
+    other = ItemFactory()
+    type(other).objects.filter(pk=other.pk).update(security_level=1)
+    return other
+
+
+def test_a_saved_work_order_lines_cost_set_with_the_line_named_by_uuid_is_logged(people, item, model_defaults):
+    admin, agent = _as(people['admin']), _as(people['agent'])
+    order = new_record(admin, 'workorder', {}).obj
+    save_record(admin, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}}]}, model_key='workorder')
+    line = order.lines.get()
+    assert _log(order, 'workorder') == []
+    order.refresh_from_db()
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'uuid': str(line.uuid), '_dirty': True, 'cost': {'unit': 3}}]}, model_key='workorder')
+    line.refresh_from_db()
+    assert line.cost['unit'] == 3
+    assert _paths(order, 'workorder') == {f'line {line.line_number} cost.unit': (45.0, 3)}
+
+
+def test_what_the_server_works_out_from_an_agents_figure_is_not_a_second_entry(people, item, model_defaults):
+    """Totals, sums of lines and the like follow the figure the agent set: one entry, the figure's."""
+    agent = _as(people['agent'])
+    order = new_record(agent, 'workorder', {}).obj
+    save_record(agent, {'id': order.pk, 'version': order.version, 'lines': [
+        {'id': -1, '_dirty': True, 'item': {'item_id': item.pk}, 'quantity': {'active': 2}, 'cost': {'unit': 12}}]},
+        model_key='workorder')
+    line = order.lines.get()
+    assert _paths(order, 'workorder') == {f'line {line.line_number} cost.unit': (None, 12)}

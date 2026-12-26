@@ -35,12 +35,8 @@ def stock(ctx) -> Dict[str, Any]:
         refs['source'] = {**(refs.get('source') or {}), 'receipt_line_id': int(data['receipt_line_id'])}
         type(serial).objects.filter(pk=serial.pk).update(refs=refs)
         serial.refs = refs
-    cost_before = (serial.config or {}).get('cost')
     serial.receive(cost=float(data.get('cost') or 0), warranty_days=int(data.get('warranty_days') or 0),
                    warehouse_id=data.get('warehouse_id'), notes=data.get('notes') or '')
-    # An agent's cost is logged on the serial, here as at the save door (Q656, Q666).
-    from apps.core.services import cost_log
-    cost_log.logged(ctx.actor, 'serial', serial, [('config.cost', cost_before, (serial.config or {}).get('cost'))])
     return {'serial_id': serial.pk, 'serial_ida': serial.serial_ida, 'status': serial.status}
 
 

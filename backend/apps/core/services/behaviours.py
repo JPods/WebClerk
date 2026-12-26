@@ -45,6 +45,8 @@ class HookContext:
     changed: FrozenSet[str] = frozenset()   # fields whose value this verb changed
     was: Dict[str, Any] = field(default_factory=dict)   # a save: each field's value before it
     linked: bool = False                    # a communication record linked back to its contact
+    costs_are_servers: bool = False         # this save's costs are the server's own copy (a clone)
+    cost_watch: Any = None                  # cost_log.before's reading, for cost_log.after
     messages: List[str] = field(default_factory=list)
 
     @property

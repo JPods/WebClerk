@@ -912,9 +912,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         data.update(copy.deepcopy(server_set))
     _results_are_computed(model_key, data)
     snapshot = _snapshot(obj)
-    # An agent's cost in operations is logged on the record once the save has stood (Q656, Q666).
     from apps.core.services import cost_log
-    agents_cost = cost_log.watch(actor, model_key, obj, data, snapshot)
     _assign(obj, data, model_cls, model_key, norm_key, is_update)
     cost_log.hold(actor, model_key, obj, snapshot)     # the log only loses entries, and only to a person
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
@@ -962,9 +960,6 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # keyword save below, must start from what it wrote — not overwrite it.
     obj.refresh_from_db()
     verbs.after(ctx)
-    if agents_cost is not None:
-        if agents_cost.log_changes(obj):
-            ctx.messages.append("The cost you set is in this record's cost log for the admins to check.")
     # Two-sided links: the records this one's action/document links changed list it back.
     from apps.core.services import reciprocal_links
     reciprocal_links.keep(model_key, snapshot.get('refs'), obj)
