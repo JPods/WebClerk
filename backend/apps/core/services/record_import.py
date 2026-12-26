@@ -60,6 +60,16 @@ SOVEREIGN_FIELDS = ('prefs',)
 MERGE_FIELDS = ('config', 'metadata', 'refs', 'paths')
 
 
+#: Not put to the shared row check (row_refusals.refuse_rows), and why. A Setting's and a Report's
+#: config is free JSON, and the check's reader of ids in JSON refuses this release's own shipped
+#: files: the company profile's config.tax.collect_tax_ids, a tick-box, "is not an id"; a seeded
+#: version number and a report's config.aging_buckets are "a number under a name bundle_references
+#: does not know". What a Setting or a Report from a file may hold is judged by
+#: bundle_authority.refuse_authority, which core/services/bundle_import asks for every file.
+#: Take a label off this list when the shared check can read its rows.
+JUDGED_BY_THEIR_OWN_RULE = ('core.Setting', 'core.Report')
+
+
 class ImportRefused(Exception):
     """The import cannot proceed as asked — say why rather than guess."""
 
@@ -173,7 +183,42 @@ def import_records(
     fields = _concrete_fields(Model)
     uuid_pk_map = uuid_pk_map if uuid_pk_map is not None else {}
     fk_fields = fk_fields or {}
+    records = list(records)
 
+    # One transaction for the part: the shared check is asked in the transaction that writes.
+    with transaction.atomic():
+        refused = _what_no_file_brings(Model, records, fk_fields)
+        if refused:
+            return {'created': 0, 'updated': 0, 'replaced': 0, 'protected': 0, 'skipped': 0,
+                    'errors': [*refused, f'Nothing of {model_label} in this file was loaded: correct what is '
+                                         f'listed and load it again.']}
+        return _import(Model, model_label, records, fields, match_on=match_on, authoritative=authoritative,
+                       replace=replace, dry_run=dry_run, uuid_pk_map=uuid_pk_map, fk_fields=fk_fields)
+
+
+def _what_no_file_brings(Model, records: list, fk_fields: dict[str, str]) -> list[str]:
+    """What the one check every importer makes refuses in these records (row_refusals.refuse_rows,
+    shared with the row importer and the demo loader); [] when they may come from a file.
+
+    Each record is judged as what _apply would write: its fields by column, without the sender's id
+    (this database issues its own) and without a pointer this importer repoints by uuid itself
+    (fk_fields). A record that is not an object is left to the loop, which says so."""
+    from apps.core.services import row_refusals
+    if Model._meta.label in JUDGED_BY_THEIR_OWN_RULE:
+        return []
+    columns = {f.name: f.attname for f in Model._meta.concrete_fields}
+    rows = [{columns[key]: value for key, value in rec.items()
+             if key in columns and key != 'id' and not (key in fk_fields and rec.get(f'{key}_uuid'))}
+            for rec in records if isinstance(rec, dict)]
+    try:
+        row_refusals.refuse_rows({Model._meta.label: rows}, [Model._meta.label], keeps_ids=False)
+    except row_refusals.RowsRefused as refused:
+        return list(refused.wrong)
+    return []
+
+
+def _import(Model, model_label: str, records: list, fields: set[str], *, match_on, authoritative, replace,
+            dry_run, uuid_pk_map, fk_fields) -> dict[str, Any]:
     created = updated = replaced_n = protected = skipped = 0
     errors: list[str] = []
     local_map: dict[str, int] = {}
