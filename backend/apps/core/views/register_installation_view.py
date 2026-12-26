@@ -26,6 +26,7 @@ from django.http import JsonResponse
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
+from apps.core.services.access import new_record_level
 from apps.core.views.instance_submit_view import IS_HQ
 from apps.docs.views.share_view import SharedLinkThrottle
 
@@ -135,6 +136,7 @@ class RegisterInstallationView(_HQPublic):
                 name_last=contact_data.get('name_last', ''),
                 status='active',
                 purpose='wchq-registration',
+                security_level=new_record_level('contact'),
                 config={
                     'installation_id': installation_id,
                     'onboarding': onboarding,
@@ -176,6 +178,7 @@ class RegisterInstallationView(_HQPublic):
                 org_type='customer',
                 status='active',
                 contact_id=contact.pk,
+                security_level=new_record_level('customer'),
                 config={
                     'installation_id': installation_id,
                     'industry': company_data.get('industry', ''),

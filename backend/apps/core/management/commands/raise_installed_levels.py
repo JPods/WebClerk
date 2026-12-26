@@ -11,6 +11,9 @@ only and never a row above 0, and writes one Log entry. (set_security_level sets
 Email records at 0 are reported apart. --emails, with --apply, gives each the level of its contact, as a
 new one gets; one with no contact, or whose contact is itself at 0, stays as it is.
 
+Contacts at 0 (a web inquiry's, a registration's, before those were made at 1) are only listed, with their
+customer. Some may be hidden on purpose: an admin raises each by hand, in the contact.
+
     python manage.py raise_installed_levels
     python manage.py raise_installed_levels --apply --by owner@example.com [--emails]
 """
@@ -50,6 +53,7 @@ class Command(BaseCommand):
                     counts[label] = Model._base_manager.filter(
                         pk__in=[pk for pk, _ida, _name in rows], security_level=0).update(security_level=NEW_RECORD_LEVEL)
             raised = self._emails(options['emails'])
+            self._contacts()
             if raised:
                 counts['communications.Email'] = raised
             if not options['apply']:
@@ -71,6 +75,15 @@ class Command(BaseCommand):
         if contact is None or not login_authority(contact):
             raise CommandError('--apply needs --by: the login email of an active admin or superuser here. The Log names them.')
         return contact
+
+    def _contacts(self) -> None:
+        from apps.core.models import Contact
+        rows = list(Contact._base_manager.filter(security_level=0).order_by('pk').values_list(
+            'pk', 'ida', 'name_first', 'name_last', 'customer__company'))
+        self.stdout.write(f'core.Contact: {len(rows)} at 0. Never raised here: an admin raises one in the contact itself.')
+        for pk, ida, first, last, customer in rows:
+            name = ida or f"{first or ''} {last or ''}".strip() or '(no ida or name)'
+            self.stdout.write(f"  {pk}  {name}{f', customer {customer}' if customer else ''}")
 
     def _emails(self, apply) -> int:
         from apps.communications.models import Email

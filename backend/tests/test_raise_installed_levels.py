@@ -119,3 +119,14 @@ def test_a_new_email_is_as_visible_as_its_contact_whoever_writes_it():
     maintain_contact_communications(contact_id=person.pk)
     claimed = Email.objects.get(email='nobody@example.com')
     assert (claimed.contact_id, claimed.security_level) == (person.pk, 1)
+
+
+def test_a_contact_at_0_is_listed_with_its_customer_and_never_raised(owner):
+    from apps.orgs.models import OrgBase
+    customer = OrgBase.objects.create(company='Visitor Co', org_type='customer', security_level=1)
+    hidden = Contact.objects.create(name_first='Vera', name_last='Visitor', customer=customer, security_level=0)
+    Report.objects.create(name='low', security_level=0)
+    listed = f'{hidden.pk}  {hidden.ida or "Vera Visitor"}, customer Visitor Co'
+    assert listed in _run() and f'{owner.pk}  ' not in _run().split('core.Contact:')[1]
+    assert listed in _run('--apply', '--emails', '--by', 'owner@example.com')
+    assert Contact.objects.get(pk=hidden.pk).security_level == 0

@@ -21,10 +21,17 @@ def contact_attention(contact_id) -> Optional[str]:
 
 
 def level_with_contact(own, contact_level) -> int:
-    """The level of a record that a contact owns: at least the contact's. The one rule: a new Email
-    record (Email.save), one a contact claims (Contact, contact_maintenance), and raise_installed_levels.
+    """The level of a record that a contact owns: at least the contact's. The one rule: a new
+    record (take_level), one a contact claims (Contact, contact_maintenance), and raise_installed_levels.
     Left at the column's default, 0, an address was hidden from the staff who may correct it (Q659)."""
     return max(own or 0, contact_level or 0)
+
+
+def take_level(record) -> None:
+    """Before a new email, phone, address or domain saves: as visible as its contact, whoever writes it.
+    A later save changes no level: what somebody hid stays hidden."""
+    if record._state.adding and record.contact_id:
+        record.security_level = level_with_contact(record.security_level, record.contact.security_level)
 
 
 def take_attention(record, kwargs: dict) -> None:

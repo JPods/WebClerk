@@ -332,7 +332,7 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
                 Email,
                 {'email': normalized_email},
                 {'email': normalized_email, 'name': 'account', 'is_primary': True,
-                 'is_verified': False},           # its level is the contact's: Email.save
+                 'is_verified': False},           # its level is the contact's: take_level
             )
             if self.email_id != email_obj.id:
                 updates['email_id'] = email_obj.id

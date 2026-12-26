@@ -51,11 +51,9 @@ class Email(BaseModel):
     def save(self, *args, **kwargs):
         # attention is the contact's, copied here so a list can show it (Bill, 2026-11-28:
         # "a denormalized value from the contact"). A record with no contact keeps what it has.
-        from apps.communications.services.attention import level_with_contact, take_attention
+        from apps.communications.services.attention import take_attention, take_level
         take_attention(self, kwargs)
-        # A new one is as visible as its contact, whoever writes it. A later save changes no level.
-        if self._state.adding and self.contact_id:
-            self.security_level = level_with_contact(self.security_level, self.contact.security_level)
+        take_level(self)
         super().save(*args, **kwargs)
 
     def __str__(self):
