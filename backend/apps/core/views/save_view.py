@@ -319,7 +319,17 @@ def contact_tick_box_denial(user, obj, was, is_update):
     return None
 
 
-def _contact_account_denial(user, obj, data, is_update):
+def _brings_a_customers_person(actor, data, is_update) -> bool:
+    """A Connection makes a new contact at a customer inside its own scope (Bill, 2026-12-26, Q708).
+    A contact already here is never moved to another customer by one, and a login from outside
+    names no customer on a contact at all."""
+    if is_update or actor is None or actor.kind != 'sync' or not data.get('customer_id'):
+        return False
+    from apps.core.services.record_serialize import visible_queryset
+    return visible_queryset('customer', actor=actor)[1].filter(pk=data['customer_id']).exists()
+
+
+def _contact_account_denial(user, obj, data, is_update, actor=None):
     """(field, why) for the first contact field this user may not change, else None. ``why`` is
     '' when the plain sentence says it all.
 
@@ -336,7 +346,8 @@ def _contact_account_denial(user, obj, data, is_update):
       - password: own contact only (never set on create — accounts come from an invitation)
       - email: may be set on a new contact; changed as login_address_denial allows (staff, Q659)
       - privilege fields: never
-      - org scope fields: never on their own contact (prevents self re-homing into another org)
+      - org scope fields: never on their own contact (prevents self re-homing into another org);
+        a Connection may name the customer of a contact it makes (_brings_a_customers_person)
     """
     if not (is_update and obj is not None and obj.pk == getattr(user, 'pk', None)) and _names_demo_email(obj, data or {}):
         return 'prefs.demo_email', ''
@@ -383,6 +394,8 @@ def _contact_account_denial(user, obj, data, is_update):
     # escalation by a different route.
     for field in _CONTACT_SCOPE_FIELDS:
         if field in roots and data.get(roots[field]) != getattr(obj, field, None):
+            if roots[field] == 'customer_id' and _brings_a_customers_person(actor, data, is_update):
+                continue
             return roots[field], ''
     return None
 

@@ -20,7 +20,9 @@ An employee confirms an address by any of: running Invite on the contact (contac
 is_verified on the Email record, or typing another address there.
 
 An address that arrives with a contact as it is made (serial~assign makes the person a unit is
-placed with) is not marked: there was no contact before it whose login it could reach.
+placed with) is not marked: there was no contact before it whose login it could reach. The one
+exception is a contact a Connection makes at a customer (Q708, ``hold``): whoever sent the address
+would otherwise sign up with it into that customer's records.
 """
 from __future__ import annotations
 
@@ -61,6 +63,29 @@ def confirm(contact) -> None:
     record.save()
 
 
+def _given_from_outside(record, actor, now) -> tuple:
+    """(the mark, the comment) for an address given by someone who is not our own employee."""
+    mark = {'dt': now, 'contact_id': getattr(actor.user, 'pk', None), 'role': actor.role or '', 'confirmed': False}
+    return mark, (f'Address {record.email} given by someone from outside the company (role {actor.role or "none"}). '
+                  f'It does not lead to this contact\'s login until an employee confirms it: run Invite '
+                  f'on the contact, or tick is_verified here.')
+
+
+def hold(contact, actor) -> None:
+    """Mark the address of a contact a Connection has just made at a customer. Written past the
+    signal: the login whose verb runs is the person importing, who did not give the address."""
+    from apps.communications.models import Email
+    from apps.core.services.comment_stamp import append_comment
+    pointer = type(contact).objects.filter(pk=contact.pk).values_list('email_id', flat=True).first()
+    record = Email.objects.filter(pk=pointer).first()
+    if record is None:
+        return
+    mark, said = _given_from_outside(record, actor, int(datetime.now(timezone.utc).timestamp() * 1000))
+    record.metadata.setdefault('history', {})[LEAF] = mark
+    append_comment(record, 'process', said, user=None, source='login_address')
+    Email.objects.filter(pk=record.pk).update(metadata=record.metadata, comments=record.comments, is_verified=False)
+
+
 def settle(record, stored, *, made_with_contact: bool) -> bool:
     """Set the mark on an Email about to be saved. ``stored`` is its row as it stands (None when
     new). True when the mark or its comment changed. Raises Refused when someone from outside
@@ -79,10 +104,7 @@ def settle(record, stored, *, made_with_contact: bool) -> bool:
     if given:
         mark = {}
         if not ours and not made_with_contact and getattr(user, 'pk', None) != record.contact_id:
-            mark = {'dt': now, 'contact_id': getattr(user, 'pk', None), 'role': actor.role or '', 'confirmed': False}
-            said = (f'Address {record.email} given by someone from outside the company (role {actor.role or "none"}). '
-                    f'It does not lead to this contact\'s login until an employee confirms it: run Invite '
-                    f'on the contact, or tick is_verified here.')
+            mark, said = _given_from_outside(record, actor, now)
     elif before.get('confirmed') is False and ours and record.is_verified and not stored['is_verified']:
         mark = {**before, 'confirmed': True, 'confirmed_by': getattr(user, 'pk', None), 'dt_confirmed': now}
         said = f'Address {record.email} confirmed'

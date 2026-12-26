@@ -202,7 +202,7 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     # Identity, authority and org scope on a contact.
     if model_key == 'contact':
         from apps.core.views.save_view import _contact_account_denial
-        denial = _contact_account_denial(user, obj, data, is_update)
+        denial = _contact_account_denial(user, obj, data, is_update, actor)
         if denial:
             denial, why = denial
             console_logger.warning("[SAVE] Contact account guard denied %s on contact #%s by user=%s",
@@ -802,6 +802,9 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
         ctx = _write(actor, obj, model_cls, model_key, norm_key,
                                     data, is_update, server_set=server_set, new=new,
                                     lines_cost_is_servers=lines_cost_is_servers)
+        if created and model_key == 'contact' and actor.kind == 'sync' and obj.customer_id:
+            from apps.communications.services import login_address
+            login_address.hold(obj, actor)
     # Derived work — a document's totals — happened once, on the way out of the unit, so
     # what is read back here is what the caller will be told.
     obj.refresh_from_db()
