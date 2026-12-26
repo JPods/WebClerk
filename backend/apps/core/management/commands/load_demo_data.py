@@ -114,6 +114,12 @@ class Command(BaseCommand):
         with open(input_path) as f:
             bundle = json.load(f)
 
+        data = bundle.get('data') or {}
+        preserved = options.get('preserve_ids') or bundle.get('mode') == 'preserve_ids'
+        labels = (bundle.get('models') or list(data)) if preserved else list(data)
+        if not options.get('settings_only'):
+            self._refuse_what_no_bundle_carries(data, labels, preserved)      # before the settings are written too
+
         demo_source = bundle.get('demo_source_tag', 'demo-baseline')
         self.stdout.write(f"\nBundle: {bundle.get('source', '?')}")
         self.stdout.write(f"Exported: {bundle.get('dt_exported', '?')}")
@@ -138,10 +144,8 @@ class Command(BaseCommand):
 
         # ── Data ───────────────────────────────────────────────────────
         if not options.get('settings_only'):
-            data = bundle.get('data', {})
-            if options.get('preserve_ids') or bundle.get('mode') == 'preserve_ids':
-                self._load_preserved(data, bundle.get('models') or list(data.keys()), demo_source,
-                                     dry_run=options['dry_run'])
+            if preserved:
+                self._load_preserved(data, labels, demo_source, dry_run=options['dry_run'])
             else:
                 self._load_data(data, demo_source, dry_run=options['dry_run'])
             if not options['dry_run']:
@@ -150,6 +154,52 @@ class Command(BaseCommand):
                 from apps.support.services import campaigns
                 made = campaigns.cover_stored_values()
                 self.stdout.write(f"Campaigns: {len(made)} made for source_name values the data holds")
+
+    @staticmethod
+    def _refuse_what_no_bundle_carries(data, labels, preserved):
+        """The file is a door: what it names is checked before anything is written.
+
+        It may name only the models a bundle is packed from, and every one it holds; every key of a
+        row is a column; and no row is a way in: no superuser, no staff tick-box, no usable
+        password, no other secret column. One CommandError names all that is wrong (first 20).
+        Both routes ask it: the file says which one it takes. The by-uuid route names its models by
+        MODEL_REGISTRY's keys."""
+        from django.apps import apps
+        from django.contrib.auth.hashers import is_password_usable
+        from django.core.management.base import CommandError
+        from importlib import import_module
+        from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
+        from apps.core.services.secret_columns import withheld_columns
+
+        if preserved:
+            models = {label: apps.get_model(label) for label in OPERATIONS_BUNDLE_MODELS}
+        else:
+            models = {key: getattr(import_module(module), name) for key, module, name in MODEL_REGISTRY}
+        wrong = [f'{label}: no bundle carries this model' for label in labels if label not in models]
+        wrong += [f"{label}: in data but not in the bundle's list of models" for label in data if label not in labels]
+        for label in labels:
+            Model = models.get(label)
+            if Model is None:
+                continue
+            columns = {f.attname for f in Model._meta.concrete_fields}
+            secret = withheld_columns(Model)
+            for row in data.get(label) or []:
+                name = f"{label} {row.get('id')}"
+                unknown = sorted(set(row) - columns)
+                if unknown:
+                    wrong.append(f"{name}: not a column: {', '.join(unknown)}")
+                if Model._meta.label == 'core.Contact':
+                    wrong += [f'{name}: {box} is given on this installation, never by a file'
+                              for box in ('is_superuser', 'is_staff') if row.get(box)]
+                for column in sorted(secret & set(row)):
+                    value = row[column]
+                    if column == 'password' and (not value or not is_password_usable(value)):
+                        continue
+                    if value:
+                        wrong.append(f'{name}: {column} is a secret, which no bundle carries')
+        if wrong:
+            more = f' (and {len(wrong) - 20} more)' if len(wrong) > 20 else ''
+            raise CommandError('Nothing loaded. ' + '; '.join(wrong[:20]) + more)
 
     def _load_preserved(self, data, labels, demo_source, dry_run=False):
         """Load rows with their original primary keys so every FK and JSON id stays valid.
@@ -185,7 +235,7 @@ class Command(BaseCommand):
                 for row in rows:
                     if str(row.get('uuid')) in existing_uuids:
                         continue
-                    values = {k: v for k, v in row.items() if k in columns}
+                    values = dict(row)
                     if 'security_level' in columns and label not in INFRASTRUCTURE_MODELS:
                         values.setdefault('security_level', NEW_RECORD_LEVEL)
                     if 'refs' in columns and label not in INFRASTRUCTURE_MODELS:
@@ -325,8 +375,6 @@ class Command(BaseCommand):
             fields = {}
             for field_name, value in rec.items():
                 if field_name in SKIP_ON_IMPORT:
-                    continue
-                if field_name not in model_field_names:
                     continue
 
                 # Remap FK fields to new PKs

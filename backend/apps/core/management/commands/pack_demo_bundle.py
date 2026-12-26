@@ -72,9 +72,7 @@ def _serialize_value(val):
 def _serialize_record(obj):
     """Serialize a Django model instance to a dict, keyed by field name."""
     data = {}
-    for field in obj._meta.get_fields():
-        if not hasattr(field, 'attname'):
-            continue
+    for field in obj._meta.concrete_fields:       # columns only: a contact's groups are not one
         name = field.attname
         if name in SKIP_FIELDS:
             continue
