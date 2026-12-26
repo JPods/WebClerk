@@ -15,7 +15,7 @@ import { formatDate } from '@/utils/stringUtils';
 import PublicRecord from './PublicRecord';
 
 type Rec = Record<string, any>;
-const day = (v: unknown) => (v ? formatDate(typeof v === 'number' ? v : String(v)) : '');
+const day = (v: unknown) => formatDate(v as number | null | undefined);
 
 const AssigneeConsole: React.FC = () => {
   const [units, setUnits] = useState<Rec[]>([]);

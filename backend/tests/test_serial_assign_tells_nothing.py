@@ -16,6 +16,10 @@ from tests.command_roles import login, result, run, shipped_access  # noqa: F401
 pytestmark = pytest.mark.django_db
 
 
+def _ms(when):
+    return int(when.timestamp() * 1000)
+
+
 def _unit(customer, number):
     from apps.products.models import Item, Serial
     item = Item.objects.create(name='Pump', ida=f'PUMP-{number}')
@@ -23,9 +27,9 @@ def _unit(customer, number):
     by = sold + timedelta(days=90)
     serial = Serial.objects.create(
         item_id=item.pk, item_ida=item.ida, serial_ida=f'SN-{number}', status='issued', security_level=1,
-        warranty={'days': 365, 'dt_start': by.isoformat(), 'dt_end': (by + timedelta(days=365)).isoformat(),
+        warranty={'days': 365, 'dt_start': _ms(by), 'dt_end': _ms(by + timedelta(days=365)),
                   'started_by': 'shelf-life',
-                  'shelf_life': {'days': 90, 'dt_start': sold.isoformat(), 'dt_end': by.isoformat()}})
+                  'shelf_life': {'days': 90, 'dt_start': _ms(sold), 'dt_end': _ms(by)}})
     serial.set_sale_links(customer=customer.pk)
     serial.save()
     return serial

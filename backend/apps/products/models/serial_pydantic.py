@@ -15,7 +15,7 @@ WC2 lineage: [ItemSerial] + [ItemSerialAction] tables.
 from __future__ import annotations
 
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
 from common.schemas.transaction_envelopes import LineContact, cost_log_field
@@ -111,8 +111,8 @@ class SerialConfig(ConfigBase):
     cost: float = 0.0
     price: float = 0.0
     discount: float = 0.0
-    dt_received: Optional[str] = None
-    dt_shipped: Optional[str] = None
+    dt_received: Optional[StrictInt] = None      # UTC epoch ms
+    dt_shipped: Optional[StrictInt] = None       # UTC epoch ms
     days_on_plan: int = 0
     floor_plan: FloorPlan = Field(default_factory=FloorPlan)
     actions: list[SerialActionEntry] = Field(default_factory=list, description="Embedded action history — self-contained on the serial record")

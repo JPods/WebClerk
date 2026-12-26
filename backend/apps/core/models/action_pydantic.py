@@ -206,7 +206,7 @@ class ActionSerialPerson(BaseModel):
 class ActionSerialService(BaseModel):
     by: Optional[ActionSerialPerson] = None
     notes: StrictStr = ''
-    dt: StrictStr = ''                              # UTC, ISO 8601
+    dt: Optional[StrictInt] = None            # UTC epoch ms
 
     class Config:
         extra = 'forbid'
@@ -218,7 +218,7 @@ class ActionSerial(BaseModel):
     serial_id: Optional[StrictInt] = None
     in_warranty: Optional[StrictBool] = None
     chargeable: Optional[StrictBool] = None
-    warranty_end: Optional[StrictStr] = None
+    dt_warranty_end: Optional[StrictInt] = None   # UTC epoch ms
     opened_by: Optional[ActionSerialPerson] = None
     service: Optional[ActionSerialService] = None
     outcome: Optional[Literal['to-customer', 'to-stock', 'scrapped']] = None

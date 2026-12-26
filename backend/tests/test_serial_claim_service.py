@@ -11,6 +11,10 @@ from apps.core.models.log import Log
 pytestmark = pytest.mark.django_db
 
 
+def _ms(when):
+    return int(when.timestamp() * 1000)
+
+
 @pytest.fixture(autouse=True)
 def operations_work_serials():
     """As the shipped definition and wc_demo have it: the operations roles edit serials. Action
@@ -29,7 +33,7 @@ def unit():
     invoice = Invoice.objects.create(customer_id=customer.pk, security_level=1)
     serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-100', status='issued',
                                    security_level=1,
-                                   warranty={'days': 365, 'dt_end': (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()})
+                                   warranty={'days': 365, 'dt_end': _ms(datetime.now(timezone.utc) + timedelta(days=30))})
     serial.set_sale_links(customer=customer.pk, invoice=invoice.pk)
     serial.save()
     return serial, customer, invoice
@@ -72,7 +76,7 @@ def test_a_claim_is_an_action_linking_serial_customer_and_invoice(unit):
 
 def test_out_of_warranty_the_claim_still_opens_chargeable(unit):
     serial = unit[0]
-    serial.warranty = {'days': 1, 'dt_end': (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}
+    serial.warranty = {'days': 1, 'dt_end': _ms(datetime.now(timezone.utc) - timedelta(days=1))}
     serial.save()
     response = _run(_client(), serial, 'claim')
     assert response.status_code == 200, response.content
@@ -256,8 +260,9 @@ def test_empty_notes_are_no_notes(unit, claimed):
 
 
 @pytest.mark.parametrize('days, covered', [(30, True), (-30, False)])
-def test_a_warranty_end_kept_as_a_number_is_read_as_its_date(unit, days, covered):
-    """serial_ops stored epoch ms: the unit read as out of warranty, and the claim's config broke its schema."""
+def test_a_warranty_end_is_epoch_ms_on_the_unit_and_in_the_claims_facts(unit, days, covered):
+    """Bill, 2026-12-26: "They should be stored UCT dt_". The reader took text only, so a unit stored
+    as the rule says read as out of warranty."""
     serial, *_ = unit
     end = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=days)
     type(serial).objects.filter(pk=serial.pk).update(warranty={'days': 365, 'dt_end': int(end.timestamp() * 1000)})
@@ -265,17 +270,58 @@ def test_a_warranty_end_kept_as_a_number_is_read_as_its_date(unit, days, covered
     action = Action.objects.get(purpose='warranty-claim')
     facts = action.config['serial']
     assert facts['in_warranty'] is covered and facts['chargeable'] is not covered
-    assert datetime.fromisoformat(facts['warranty_end']) == end and _config_is_valid(action)
+    assert facts['dt_warranty_end'] == _ms(end) and _config_is_valid(action)
 
 
 def test_facts_the_schema_does_not_declare_are_not_recorded():
     from apps.core.services.door import Refused
     from apps.products.services.serial.serial_service import _record_facts
     action = Action.objects.create(action={'en': 'Claim'})
-    for facts in ({'outcome': 'banana'}, {'in_warranty': 'yes'}, {'serial_id': '7'}, {'warranty_end': 5}, {'color': 'red'},
+    for facts in ({'outcome': 'banana'}, {'in_warranty': 'yes'}, {'serial_id': '7'}, {'dt_warranty_end': '2027-01-01'}, {'color': 'red'},
                   {'opened_by': {'id': '7'}}, {'service': {'notes': None}}):
         with pytest.raises(Refused) as refused:
             _record_facts(action, facts)
         assert refused.value.status == 400 and next(iter(facts)) in refused.value.message
     action.refresh_from_db()
     assert 'serial' not in (action.config or {})
+
+
+def test_every_date_a_sold_and_serviced_unit_holds_is_epoch_ms():
+    from apps.orgs.models import Customer
+    from apps.products.models import Item, Serial
+    from apps.products.services.serial import serial_ops
+    customer, item = Customer.objects.create(company='Epoch Co'), Item.objects.create(name='Pump', ida='PUMP-9')
+    serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-900', security_level=1)
+    serial.receive(warranty_days=365)
+    serial.issue_on_invoice(customer.pk, None)
+    dates = [serial.config['dt_received'], serial.config['dt_shipped'], serial.warranty['dt_start'], serial.warranty['dt_end'],
+             serial.warranty['shelf_life']['dt_start'], serial.warranty['shelf_life']['dt_end']]
+    assert all(type(ms) is int for ms in dates) and serial.config['days_on_plan'] == 0
+    assert [s.pk for s in serial_ops.warranty_due(days_ahead=500)] == [serial.pk]      # compared numbers to text: none found
+    assert serial_ops.warranty_due(days_ahead=30) == [] and serial_ops.warranty_expired() == []
+
+
+def test_the_migration_turns_stored_text_into_epoch_ms(unit):
+    import importlib
+    from django.apps import apps
+    migrate = importlib.import_module('apps.products.migrations.0034_serial_dates_are_epoch_ms').to_epoch_ms
+    serial, *_ = unit
+    text, ms = '2027-12-28T15:00:20.062907+00:00', 1830006020062
+    Serial = type(serial)
+    Serial.objects.filter(pk=serial.pk).update(
+        config={'dt_received': text, 'dt_shipped': None},
+        warranty={'days': 365, 'dt_start': ms, 'dt_end': text, 'shelf_life': {'days': 90, 'dt_start': text[:19], 'dt_end': text}})
+    action = Action.objects.create(action={'en': 'Claim'})
+    Action.objects.filter(pk=action.pk).update(config={'serial': {'warranty_end': text, 'service': {'dt': '2027-12-28T15:00:20Z', 'notes': ''}}})
+    for _ in range(2):                                # a second run changes nothing
+        migrate(apps, None)
+        serial.refresh_from_db()
+        action.refresh_from_db()
+        assert serial.config == {'dt_received': ms, 'dt_shipped': None}
+        assert serial.warranty == {'days': 365, 'dt_start': ms, 'dt_end': ms,
+                                   'shelf_life': {'days': 90, 'dt_start': 1830006020000, 'dt_end': ms}}
+        assert action.config['serial'] == {'dt_warranty_end': ms, 'service': {'dt': 1830006020000, 'notes': ''}}
+        assert _config_is_valid(action)
+    Serial.objects.filter(pk=serial.pk).update(warranty={'dt_end': 'next spring'})
+    with pytest.raises(ValueError, match=f'Serial {serial.pk} warranty.dt_end'):
+        migrate(apps, None)

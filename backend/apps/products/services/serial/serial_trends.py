@@ -12,7 +12,6 @@ If data outgrows one document record, additional sequence records are created.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone as tz
 from typing import Optional
 
 from django.db import transaction
@@ -101,15 +100,11 @@ def consolidate_serial_trends(item_id: int) -> Optional[Document]:
         # Warranty
         warranty = serial.warranty or {}
         if warranty.get('dt_end'):
-            try:
-                end_dt = datetime.fromisoformat(str(warranty['dt_end']))
-                end_ms = int(end_dt.timestamp() * 1000)
-                if end_ms > now_ms:
-                    warranty_active += 1
-                    if end_ms - now_ms < thirty_days_ms:
-                        warranty_expiring_30d += 1
-            except (ValueError, TypeError):
-                pass
+            end_ms = warranty['dt_end']
+            if end_ms > now_ms:
+                warranty_active += 1
+                if end_ms - now_ms < thirty_days_ms:
+                    warranty_expiring_30d += 1
 
         # Process actions
         dt_received_ms = None

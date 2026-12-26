@@ -281,7 +281,7 @@ const SupportPanel: React.FC<{ requests: Rec[]; onAdded: () => void }> = ({ requ
 };
 
 /* ── Units: the serialized units they hold, and who each is placed with ──── */
-const day = (v: unknown) => (v ? formatDate(String(v)) : '');
+const day = (v: unknown) => formatDate(v as number | null | undefined);
 const UnitsPanel: React.FC = () => {
   const [units, setUnits] = useState<Rec[]>([]);
   const [placing, setPlacing] = useState<Rec | null>(null);

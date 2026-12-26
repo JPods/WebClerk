@@ -9,6 +9,14 @@ from apps.core.models import Contact
 pytestmark = pytest.mark.django_db
 
 
+def _ms(when):
+    return int(when.timestamp() * 1000)
+
+
+def _when(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc)
+
+
 @pytest.fixture(autouse=True)
 def operations_work_serials():
     from tests.test_order_commands import _grant
@@ -25,11 +33,11 @@ def unit():
     by = sold + timedelta(days=90)
     serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida='SN-200', status='issued',
                                    security_level=1,
-                                   warranty={'days': 365, 'dt_start': by.isoformat(),
-                                             'dt_end': (by + timedelta(days=365)).isoformat(),
+                                   warranty={'days': 365, 'dt_start': _ms(by),
+                                             'dt_end': _ms(by + timedelta(days=365)),
                                              'started_by': 'shelf-life',
-                                             'shelf_life': {'days': 90, 'dt_start': sold.isoformat(),
-                                                            'dt_end': by.isoformat()}})
+                                             'shelf_life': {'days': 90, 'dt_start': _ms(sold),
+                                                            'dt_end': _ms(by)}})
     serial.set_sale_links(customer=customer.pk)
     serial.save()
     return serial, customer
@@ -60,9 +68,9 @@ def test_the_customer_places_the_unit_in_the_portal_and_the_warranty_starts(unit
     serial.refresh_from_db()
     assert [l['id'] for l in serial.refs['links']['contact']] == [contact.pk]
     assert serial.site['contact_id'] == contact.pk and serial.site['contact'] == 'Olive Owner'
-    start = datetime.fromisoformat(serial.warranty['dt_start'])
+    start = _when(serial.warranty['dt_start'])
     assert datetime.now(timezone.utc) - start < timedelta(minutes=5) and serial.warranty['started_by'] == 'assign'
-    assert datetime.fromisoformat(serial.warranty['dt_end']) - start == timedelta(days=365)
+    assert _when(serial.warranty['dt_end']) - start == timedelta(days=365)
     assert any('serial~assign' in c['mgs'] for c in serial.comments['process'])
 
 
@@ -152,7 +160,7 @@ def test_a_cash_category_kept_as_a_list_does_not_break_the_expense_account():
 def test_a_placement_after_the_shelf_life_changes_no_date(unit):
     serial, customer = unit
     late = dict(serial.warranty)
-    late['shelf_life'] = {**late['shelf_life'], 'dt_end': (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}
+    late['shelf_life'] = {**late['shelf_life'], 'dt_end': _ms(datetime.now(timezone.utc) - timedelta(days=1))}
     type(serial).objects.filter(pk=serial.pk).update(warranty=late)
     result = _assign(_client(role='customer', customer_id=customer.pk), serial, email='late@example.com').json()['data']['result']
     serial.refresh_from_db()
@@ -171,7 +179,7 @@ def test_issue_writes_the_shelf_life_and_twelve_months_is_a_year():
     serial.refresh_from_db()
     w = serial.warranty
     shelf = w['shelf_life']
-    sold, start, end = (datetime.fromisoformat(x) for x in (shelf['dt_start'], w['dt_start'], w['dt_end']))
+    sold, start, end = (_when(x) for x in (shelf['dt_start'], w['dt_start'], w['dt_end']))
     assert w['days'] == 365 and shelf['days'] == 90 and w['started_by'] == 'shelf-life'
     assert start - sold == timedelta(days=90) and end - start == timedelta(days=365) and shelf['dt_end'] == w['dt_start']
     assert set(shelf) == {'days', 'dt_start', 'dt_end'}

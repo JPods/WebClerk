@@ -36,8 +36,9 @@ at the customer: {customer_contact_id?} on claim and service.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+from apps.core.models.contact import now_ms
 
 CLAIM = 'warranty-claim'
 SERVICE = 'serial-service'
@@ -52,26 +53,14 @@ PUBLIC_OUTCOME = {'to-customer': 'Resolved. The unit is back with the customer.'
 CLOSED = ('complete', 'canceled')
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def in_warranty(serial, now: Optional[datetime] = None) -> bool:
+def in_warranty(serial, now: Optional[int] = None) -> bool:
     dt_end = _warranty_end(serial)
-    return dt_end is not None and (now or _now()) <= dt_end
+    return dt_end is not None and (now or now_ms()) <= dt_end
 
 
-def _warranty_end(serial) -> Optional[datetime]:
-    """warranty.dt_end as a time, or None: a text, or the epoch ms serial_ops stored."""
-    end = (serial.warranty or {}).get('dt_end') if isinstance(serial.warranty, dict) else None
-    if not end:
-        return None
-    try:
-        dt_end = (datetime.fromtimestamp(end / 1000, timezone.utc) if type(end) in (int, float)
-                  else datetime.fromisoformat(str(end)))
-    except (ValueError, OverflowError, OSError):
-        return None
-    return dt_end if dt_end.tzinfo else dt_end.replace(tzinfo=timezone.utc)
+def _warranty_end(serial) -> Optional[int]:
+    """When the warranty ends, UTC epoch ms, or None."""
+    return (serial.warranty.get('dt_end') if isinstance(serial.warranty, dict) else None) or None
 
 
 def _links(serial, *extra) -> Dict[str, List[dict]]:
@@ -218,7 +207,7 @@ def claim(ctx) -> Dict[str, Any]:
         ctx.actor, serial, CLAIM, f'Warranty claim: {serial.serial_ida}',
         ('In warranty.' if covered else 'Out of warranty: chargeable.') + (f' {notes}' if notes else ''),
         _links(serial), {'serial_id': serial.pk, 'in_warranty': covered, 'chargeable': not covered,
-                         'warranty_end': end.isoformat() if end else None}, verb='claim',
+                         'dt_warranty_end': end}, verb='claim',
         customer_contact_id=None if by_assignee else (ctx.data or {}).get('customer_contact_id'))
     # The claimant's own words are public; what staff note when they open a claim is not.
     _public(action, 'Claim opened.' + (f' {notes}' if notes and by_assignee else ''), ctx.actor)
@@ -250,11 +239,11 @@ def service(ctx) -> Dict[str, Any]:
     if opened:
         action = _open_action(
             ctx.actor, serial, SERVICE, f'Service: {serial.serial_ida}', notes or 'Service of the unit.',
-            _links(serial), {'serial_id': serial.pk, 'service': {'by': _who(ctx.actor), 'notes': notes}},
+            _links(serial), {'serial_id': serial.pk, 'service': {'by': _who(ctx.actor), 'notes': notes, 'dt': now_ms()}},
             verb='service', customer_contact_id=data.get('customer_contact_id'))
     else:
         _record_facts(action, {'service': {'by': _who(ctx.actor), 'notes': notes,
-                                           'dt': _now().strftime('%Y-%m-%dT%H:%M:%SZ')}})
+                                           'dt': now_ms()}})
         append_comment(action, 'process', 'Unit in service.' + (f' {notes}' if notes else ''),
                        user=getattr(ctx.actor, 'user', None), source='serial~service')
         Action.objects.filter(pk=action.pk).update(comments=action.comments)
