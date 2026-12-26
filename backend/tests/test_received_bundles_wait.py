@@ -75,7 +75,11 @@ def test_a_replay_without_a_key_is_stored_once_and_other_content_is_not_lost(con
     first, again = _receive(payload)[1], _receive(payload)[1]
     assert again['duplicate'] is True and again['bundle_id'] == first['bundle_id']
     assert Bundle.objects.count() == 1
-    _receive({**payload, 'header': {'attention': 'Another'}})
+    # Other content under a uuid already used over this Connection is not stored beside the first:
+    # the sender is told, and sends it under its own uuid (bundle door review B7).
+    status, told = _receive({**payload, 'header': {'attention': 'Another'}})
+    assert status == 409 and told['ack'] is False and Bundle.objects.count() == 1
+    _receive({**payload, 'bundle_uuid': str(uuid.uuid4()), 'header': {'attention': 'Another'}})
     assert Bundle.objects.count() == 2
 
 

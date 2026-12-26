@@ -104,6 +104,15 @@ class BundleReceiveView(APIView):
                 return Response({**ack, "bundle_id": str(existing.id), "duplicate": True})
 
             named = payload if isinstance(payload, dict) else {}
+            if named.get("bundle_uuid") and Bundle.objects.filter(
+                    connection=matched, direction="pull", config__bundle_uuid=named["bundle_uuid"]).exists():
+                # The uuid names the bundle to both sides (status, approval, callback): other
+                # content under a uuid already used is a new bundle and needs its own.
+                return Response(
+                    {"ack": False, "error": f"A bundle with bundle_uuid {str(named['bundle_uuid'])[:64]} was already "
+                                            "received over this Connection, with other content. Send a corrected "
+                                            "bundle under a new bundle_uuid."},
+                    status=status.HTTP_409_CONFLICT)
             bundle_config = {"idempotency_key": idempotency_key, "sequence": data.get("sequence", 0)}
             if named.get("bundle_uuid"):
                 bundle_config["bundle_uuid"] = named["bundle_uuid"]

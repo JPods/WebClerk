@@ -84,29 +84,42 @@ def import_order(actor, bundle: Bundle, payload: Dict[str, Any]) -> Dict[str, An
             "dt_unpacked": dt_now}
 
 
+class WhichBundle(ValueError):
+    """More than one received bundle carries the uuid, and the caller did not say which."""
+
+
+def received_bundle(bundle_uuid: str, bundle_id=None):
+    """The one received bundle an approval is for, or None when there is none.
+
+    The sender chooses a bundle's uuid, so it names a bundle only together with the Connection it
+    came over; two Connections may send the same one (bundle door review B7: approving one
+    order released another). ``bundle_id`` says which; without it the uuid must name one bundle."""
+    rows = Bundle.objects.filter(config__bundle_uuid=bundle_uuid, direction="pull")
+    if bundle_id is not None:
+        try:
+            return rows.filter(pk=int(bundle_id)).first()
+        except (TypeError, ValueError):
+            return None
+    found = list(rows.order_by("pk")[:2])
+    if len(found) > 1:
+        raise WhichBundle(f"More than one received bundle carries the uuid {bundle_uuid}. Approve the one you "
+                          f"mean from the Connection Console, which names it by its id (bundle_id).")
+    return found[0] if found else None
+
+
 @transaction.atomic
-def approve_bundle_order(
-    bundle_uuid: str,
-) -> Dict[str, Any]:
-    """Approve the Order created from a po_to_so bundle.
+def approve_bundle_order(bundle: Bundle) -> Dict[str, Any]:
+    """Approve the Order made from this received po_to_so bundle.
 
     Called by the vendor's sales team. Updates the Order status
     and returns the SO id for callback to the buyer.
 
-    Args:
-        bundle_uuid: The bundle UUID that created this Order
-
     Returns:
         {order_id, order_ida, bundle_uuid, status, connection_id}
     """
-    # Find the bundle by UUID in config
-    bundle = Bundle.objects.filter(
-        config__bundle_uuid=bundle_uuid,
-        direction="pull",
-    ).first()
-
-    if not bundle:
-        raise ValueError(f"Bundle with uuid {bundle_uuid} not found")
+    if bundle is None:
+        raise ValueError("No received bundle carries that uuid")
+    bundle_uuid = (bundle.config or {}).get("bundle_uuid") or ""
 
     response = bundle.response or {}
     order_id = response.get("order_id")
@@ -127,7 +140,7 @@ def approve_bundle_order(
     refs = copy.deepcopy(order.refs) if isinstance(order.refs, dict) else {}
     bundle_links = refs.get("links", {}).get("bundle", [])
     for bl in bundle_links:
-        if bl.get("bundle_uuid") == bundle_uuid:
+        if bl.get("bundle_uuid") == bundle_uuid and bl.get("bundle_id", bundle.pk) == bundle.pk:
             bl["status"] = "approved"
             bl["dt_approved"] = dt_now
     refs.setdefault("links", {})["bundle"] = bundle_links
