@@ -434430,7 +434430,25 @@
             "category": "anomaly",
             "exclude__dedup_key__icontains": "select_unlisted"
           },
-          "ordering": "-dt_created"
+          "ordering": "-dt_created",
+          "rules": [
+            {
+              "field": "category",
+              "lookup": "exact",
+              "operatorKey": "eq",
+              "value": "anomaly",
+              "combine": "",
+              "valueType": "text"
+            },
+            {
+              "field": "dedup_key",
+              "lookup": "icontains",
+              "operatorKey": "not_contains",
+              "value": "select_unlisted",
+              "combine": "AND",
+              "valueType": "text"
+            }
+          ]
         },
         "editor_type": "plain",
         "content": ""
@@ -434486,7 +434504,25 @@
             "status": "proposed",
             "category": "correction"
           },
-          "ordering": "-dt_created"
+          "ordering": "-dt_created",
+          "rules": [
+            {
+              "field": "category",
+              "lookup": "exact",
+              "operatorKey": "eq",
+              "value": "correction",
+              "combine": "",
+              "valueType": "text"
+            },
+            {
+              "field": "status",
+              "lookup": "exact",
+              "operatorKey": "eq",
+              "value": "proposed",
+              "combine": "AND",
+              "valueType": "text"
+            }
+          ]
         },
         "editor_type": "plain",
         "content": ""
