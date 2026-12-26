@@ -36,8 +36,9 @@ class Phone(BaseModel):
     def save(self, *args, **kwargs):
         # attention is the contact's, copied here so a list can show it (Bill, 2026-11-28:
         # "a denormalized value from the contact"). A record with no contact keeps what it has.
-        from apps.communications.services.attention import take_attention
+        from apps.communications.services.attention import take_attention, take_level
         take_attention(self, kwargs)
+        take_level(self)
         super().save(*args, **kwargs)
 
     def __str__(self):

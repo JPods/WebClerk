@@ -1,5 +1,6 @@
 from django.db import models
 from django.db.models import F
+from common.levels import NEW_RECORD_LEVEL
 from common.models import BaseModel
 from django.utils import timezone
 # heavily uses .refs and .metadata .config
@@ -15,6 +16,9 @@ class Tag(BaseModel):
     Heavy use of refs / metadata for dynamic attributes.
     Supports hierarchical (nested) relationships via refs.tags.children / parent.
     """
+    # Made by the installer and by seeds, not through the door, which gives this level to what a person
+    # makes: at the column's default (0, unpublished) only an admin could read it.
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
 
     name = models.CharField(max_length=255, blank=True, null=True, db_index=True)
     # status inherited from BaseModel

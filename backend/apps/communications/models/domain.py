@@ -32,8 +32,9 @@ class Domain(BaseModel):
         ]
         
     def save(self, *args, **kwargs):
-        from apps.communications.services.attention import take_attention
+        from apps.communications.services.attention import take_attention, take_level
         take_attention(self, kwargs)
+        take_level(self)
         super().save(*args, **kwargs)
 
     def __str__(self):

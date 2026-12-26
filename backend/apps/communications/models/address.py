@@ -143,8 +143,9 @@ class Address(BaseModel):
             pass
 
     def save(self, *args, **kwargs):  # type: ignore[override]
-        from apps.communications.services.attention import take_attention
+        from apps.communications.services.attention import take_attention, take_level
         take_attention(self, kwargs)
+        take_level(self)
         # Normalize country to ISO 3166-1 alpha-2
         raw_country = (getattr(self, 'country', '') or '').strip().upper()
         if raw_country and len(raw_country) > 2:

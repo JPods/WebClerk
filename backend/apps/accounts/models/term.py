@@ -1,4 +1,5 @@
 from django.db import models
+from common.levels import NEW_RECORD_LEVEL
 from common.models import BaseModel
 
 
@@ -33,6 +34,10 @@ class Term(BaseModel):
     COD / Due on Receipt:
         period_count=1, days_due=0
     """
+    # Made by the installer and by seeds, not through the door, which gives this level to what a person
+    # makes: at the column's default (0, unpublished) only an admin could read it.
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
+
     
     # Identification
     name = models.CharField(

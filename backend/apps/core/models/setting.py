@@ -1,5 +1,6 @@
 from django.db import models
 from django.db.models import Q
+from common.levels import NEW_RECORD_LEVEL
 from common.models import BaseModel
 from django.core.exceptions import ValidationError
 from apps.core.choices import SETTING_SCOPE_CHOICES
@@ -9,6 +10,10 @@ from apps.core.constants.model_registry import VALID_MODEL_NAMES, get_model_meta
 class Setting(BaseModel):
     """Configuration record — stores layouts, defaults, field access, and behavior rules:
     the structure of the application, not its data (Bill, 2026-10-28)."""
+    # Made by the installer and by seeds, not through the door, which gives this level to what a person
+    # makes: at the column's default (0, unpublished) only an admin could read it.
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
+
     # config is as big as its users need — layouts and access lists grow with use
     # (Bill, 2026-10-24); the 2 MB request limit is the only ceiling.
     json_cap_overrides = {'config': None}
