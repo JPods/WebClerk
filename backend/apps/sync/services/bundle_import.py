@@ -64,6 +64,11 @@ NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log'
 POINTERS = '_points_to'
 #: The keys of a row that are this route's own, not columns.
 ROUTE_KEYS = ('model_name', 'uuid', 'version', 'lines')
+#: Texts by which the door finds a real record and copies from it (behaviours: an action's bill-to
+#: order by its ida, its project by its name): {model: ((path in the row, model named, its field), …)}.
+#: Judged like a pointer in a received bundle (outside_connection). A text added to the door's
+#: look-ups is added here.
+TEXT_POINTERS = {'action': (('config.billable.ida', 'order', 'ida'), ('project_name', 'project', 'name'))}
 #: The underscore keys a row and a line may carry: the ones this importer settles or hands to the
 #: line door itself (review of fix/w13, M2). Every other underscore key is a signal that tells the
 #: door to do something (_party_from, _attachments, _unlock); a file does not, so it is refused by
@@ -333,6 +338,13 @@ def outside_connection(bundle, rows: List[Dict[str, Any]]) -> List[str]:
                     target_key, reached = target_cls._meta.model_name, False
                 if not reached:
                     wrong.append(f'{name}: {POINTERS}.{pointer} names a {target_key} outside this Connection\'s scope.')
+        for path, target_key, field in TEXT_POINTERS.get(key, ()):
+            text = _at_row(row, path)
+            if not isinstance(text, str) or not text.strip():
+                continue
+            named = resolve_model(target_key)[0].objects.filter(**{f'{field}__iexact': text.strip()})
+            if named.exclude(pk__in=seen(target_key).values('pk')).exists():
+                wrong.append(f'{name}: {path} names a {target_key} outside this Connection\'s scope.')
     return wrong
 
 
@@ -473,7 +485,10 @@ def _row_for_door(row: Dict[str, Any]) -> Dict[str, Any]:
     stale edit) and each pointer put where the door reads it. The sender's id and the source's
     system stamps are gone already (settled): an imported record is created, modified and
     journalized here, by its own events. The bundle keeps the source's stamps."""
-    out = {k: v for k, v in row.items() if k not in ('version', POINTERS)}
+    import copy
+    # A copy all the way down: the door fills values in as it saves (an action's config.billable),
+    # and the rows the approvals are pinned to stay as they were read (review of fix/w13, P4).
+    out = copy.deepcopy({k: v for k, v in row.items() if k not in ('version', POINTERS)})
     for name, target in (row.get(POINTERS) or {}).items():
         _point(out, row['model_name'], name, target)
     if isinstance(out.get('lines'), list):
