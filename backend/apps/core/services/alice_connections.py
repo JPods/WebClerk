@@ -139,3 +139,9 @@ def bundle_url(name: str) -> tuple[str, str]:
     base = (config.get('endpoint') or _hq_base_url()).rstrip('/')
     endpoint = (config.get('endpoints') or {}).get(name) or HQ_BUNDLE_ENDPOINTS[name]
     return base + endpoint, ''
+
+
+def hq_connection():
+    """The Connection what WC_HQ sends comes over, as it stands, or None when there is none."""
+    from apps.sync.models.connection import Connection
+    return Connection.objects.filter(ida=HQ_CONNECTION_IDA).first()

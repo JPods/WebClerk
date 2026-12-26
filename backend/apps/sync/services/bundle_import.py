@@ -280,7 +280,10 @@ def _refuse_unfit_connection(bundle) -> None:
     from apps.sync.services.connections import ConnectionNotOwned, require_own
     conn = bundle.connection
     why = ''
-    if not conn.is_active or conn.status != 'active':
+    if conn is None:
+        why = ('it came over no Connection. It is the record of a file this installation loaded itself; '
+               'manage.py import_bundle --rerun loads it again.')
+    elif not conn.is_active or conn.status != 'active':
         why = f'Connection {conn.pk} ({conn.name}) is not active, so nothing it sent is taken in.'
     else:
         try:

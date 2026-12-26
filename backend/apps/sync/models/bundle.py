@@ -10,7 +10,9 @@ from .connection import Connection  # Relative import
 
 
 class Bundle(BaseModel):
-    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name='bundles', db_column='connection_id')
+    #: Empty only on the record of a file this installation loaded itself (see save).
+    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name='bundles',
+                                   db_column='connection_id', null=True, blank=True)
     direction = models.CharField(max_length=255, choices=BUNDLE_DIRECTION_CHOICES)
     model_name = models.CharField(max_length=100, blank=True, default="", db_index=True)
     # config inherited from CoreModel
@@ -38,7 +40,7 @@ class Bundle(BaseModel):
         db_table = 'bundles'
 
     def __str__(self):
-        return f"Bundle {self.id} ({self.model_name or 'general'}) for connection {self.connection.id}"
+        return f"Bundle {self.id} ({self.model_name or 'general'}) for connection {self.connection_id or 'none'}"
 
     #: What a stored bundle keeps for good: which way it went, the Connection it went over, and
     #: the route it is imported by (config.type: an order, episodes, feedback; none for rows, which
@@ -55,6 +57,10 @@ class Bundle(BaseModel):
 
     def save(self, *args, **kwargs):
         from django.core.exceptions import ValidationError
+        from apps.core.services.bundle_import import PURPOSE
+        if self.connection_id is None and (self.purpose != PURPOSE or self.direction != 'pull'):
+            raise ValidationError({'connection': [f'A bundle goes over a Connection; name it. Only the record of a '
+                                                  f'file this installation loaded itself (purpose {PURPOSE}) has none.']})
         written = kwargs.get('update_fields')
         if self.pk and not self._state.adding:
             stored = type(self).objects.filter(pk=self.pk).values('direction', 'connection_id', 'config').first() or {}

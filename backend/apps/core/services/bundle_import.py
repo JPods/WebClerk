@@ -40,7 +40,7 @@ def _loaders() -> dict[str, Callable[..., dict]]:
 
 
 def run(name: str, bundle: dict | list, *, source: str, load: str = 'recommended',
-        whole: bool = False, operators_own: bool = False, **options) -> dict[str, Any]:
+        whole: bool = False, operators_own: bool = False, connection=None, **options) -> dict[str, Any]:
     """Load bundle `name` with loader `load` and keep the record of it. Returns the loader's
     result with bundle_id. options go to the loader (force_replace, …).
 
@@ -49,13 +49,15 @@ def run(name: str, bundle: dict | list, *, source: str, load: str = 'recommended
 
     ``operators_own``: the file is the operator's own, loaded at the shell (a restore of this
     installation's settings from its backup). Every other bundle is held to what a file may bring
-    (bundle_authority.refuse_authority): no role access, hook points or hooks but the shipped ones."""
-    from apps.core.services.alice_connections import ensure_hq_connection
+    (bundle_authority.refuse_authority): no role access, hook points or hooks but the shipped ones.
+
+    ``connection``: the one it came over, for what an admin pulled from WC_HQ. The shipped set, an
+    upload and a file at the shell came over none, and an import makes and switches on none (Q688)."""
     from apps.sync.models.bundle import Bundle
     if load not in _loaders():
         raise ValueError(f'a bundle loads as one of {", ".join(_loaders())}, not {load!r}')
     record = Bundle.objects.create(
-        connection=ensure_hq_connection(), direction='pull', purpose=PURPOSE,
+        connection=connection, direction='pull', purpose=PURPOSE,
         model_name=f'bundle_{name}', status='pending',
         size=len(json.dumps(bundle, default=str)),
         config={'source': source, 'load': load, 'options': options, 'whole': whole,
