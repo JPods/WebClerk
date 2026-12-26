@@ -98,8 +98,10 @@ def test_what_an_installation_lacks_is_loaded_under_a_free_number_and_pointers_f
 def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_and_a_second_load():
     """What was shipped, paid and posted agrees, and still does when each figure is made again."""
     from apps.accounts.models import GlJournal, Ledger
+    from apps.accounts.services.ledger_balance import write_cash_ledger
     from apps.accounts.services.terms_ledger import apply_terms_for_invoice
     from apps.core.services.balance_checker import check_balances
+    from apps.products.models import InventoryLayer, Item
     from apps.transactions.models import Cash, Invoice
     from apps.transactions.services.cash.cash_pending import refresh_cash_available
     from apps.transactions.services.pricing.totals_compute import recalculate_totals
@@ -110,10 +112,13 @@ def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_a
         return (sorted((i.pk, *(float(i.totals.get(k) or 0) for k in ('total', 'received', 'adjusted', 'balance')))
                        for i in Invoice.objects.all()),
                 sorted((c.pk, float(c.available)) for c in Cash.objects.all()),
-                sorted(Ledger.objects.values_list('model_name', 'parent_id', 'dt_due', 'value_original', 'value_available')))
+                sorted(Ledger.objects.values_list('model_name', 'parent_id', 'dt_due', 'value_original', 'value_available')),
+                sorted((i.pk, float((i.quantity or {}).get('on_hand') or 0)) for i in Item.objects.all()),
+                sorted((layer.pk, float(layer.remaining_qty())) for layer in InventoryLayer.objects.all()),
+                (GlJournal.objects.count(), round(sum(r.debit or 0 for r in GlJournal.objects.all()), 2)))
 
     _installed()
-    call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    call_command('load_demo_data', input=str(BUNDLE))                # with its settings, as add_owner loads it
     loaded = figures()
     assert len(loaded[0]) == 29 and len(loaded[2]) > 40
     assert abs(sum((r.debit or 0) - (r.credit or 0) for r in GlJournal.objects.all())) < 0.005
@@ -124,8 +129,10 @@ def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_a
     assert figures() == loaded
     for invoice in Invoice.objects.all():
         apply_terms_for_invoice(invoice, replace=True)
+    for cash in Cash.objects.all():
+        write_cash_ledger(cash)
     assert figures() == loaded
-    call_command('load_demo_data', input=str(BUNDLE), data_only=True)
+    call_command('load_demo_data', input=str(BUNDLE))
     assert figures() == loaded
 
 
@@ -148,3 +155,23 @@ def test_a_database_with_no_posting_roles_is_told_to_be_filled_first():
     with pytest.raises(CommandError, match='Nothing loaded: this database has no posting roles yet.*unpack_init_bundle'):
         call_command('load_demo_data', input=str(BUNDLE), data_only=True)
     assert not Invoice.objects.exists()
+
+
+def test_the_demos_stock_is_there_before_it_is_sold():
+    """The opening count was dated after the sales: a September balance sheet had -4,468.83 of inventory."""
+    data = json.loads(BUNDLE.read_text())['data']
+    stock = {a['ida'] for a in data['accounts.GlAccount'] if a['used_for'] == 'inventory'}
+    held = 0.0
+    for row in sorted(data['accounts.GlJournal'], key=lambda r: (r['dt_document'], r['id'])):
+        if row['account'] in stock:
+            held += (row['debit'] or 0) - (row['credit'] or 0)
+            assert held > -0.005, row['ida']
+    assert held > 1000
+    shelf = {}
+    for move in sorted(data['products.InventoryMovement'], key=lambda r: (r['dt_created'], r['id'])):
+        layer = move['inventory_layer_id']
+        shelf[layer] = shelf.get(layer, 0) + float(move['quantity'])
+        assert shelf[layer] > -0.005, move['id']
+    invoiced = {r['id']: r['dt_created'] for r in data['transactions.Invoice']}
+    assert all(r['dt_created'] >= invoiced[r['invoice_id']] for r in data['transactions.Cash'] if r['invoice_id'])
+    assert all(r['dt_document'] == invoiced[r['source_id']] for r in data['accounts.GlJournal'] if r['source_model'] == 'invoice')
