@@ -49,7 +49,7 @@ python3 -I common/signing_key.py .env    # makes this installation's signing key
 # Initialize
 python manage.py init_instance_env
 python manage.py migrate
-python manage.py add_administrator --email you@example.com --first Your --last Name
+python manage.py add_owner --email you@example.com --first Your --last Name    # the owner (a superuser); asks for the password twice, or add --link to print a one-time link instead
 python manage.py runserver
 ```
 

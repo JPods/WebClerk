@@ -166,7 +166,7 @@ def strip_contact_history(config: dict | None, metadata: dict | None, prefs: dic
 def sanitize_contact(row: dict) -> dict:
     """Strip authority, credentials and identity history. No contact ships with a password: a bundle is
     public, so one login's hash in it is that login on every installation that loads it (D3-06). A
-    person is given one by add_administrator's link or an invitation."""
+    person is given one by add_owner (typed at the shell, or its --link) or an invitation."""
     row["password"] = NO_PASSWORD
     row["is_superuser"] = False
     row["is_staff"] = False
