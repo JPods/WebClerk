@@ -222,18 +222,6 @@ def test_the_demo_seed_is_seen_by_staff(chart):
     _all_seen('item', 'bill_of_material', 'quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line')
 
 
-def test_the_demo_transactions_seeds_lines_take_the_level(item):
-    """Its lines alone: the command stops before them today (Quote.email has no setter, and its GL
-    names 1200-AR, which no chart may hold)."""
-    from apps.transactions.management.commands.seed_demo_transactions import CYCLES, Command
-    from apps.transactions.models import QuoteLine
-    quote = get_model('quote').objects.create(security_level=3)
-    Command()._create_lines(QuoteLine, 'quote', quote, [
-        {'item_obj': item, 'item_ida': 'W-1', 'qty': 2, 'unit_measure': 'each', 'unit_price': 5, 'unit_cost': 3}],
-        CYCLES[0])
-    assert quote.lines.get().security_level == 3
-
-
 def test_a_loaded_bundle_gives_lines_their_documents_level(tmp_path):
     """A row that names no level starts at 1; a line the old save left at 0 takes its document's."""
     import uuid

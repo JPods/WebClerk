@@ -156,7 +156,7 @@ ADMIN_TOOLS = [
     {
         'ida': 'admin-tool-seed-demo',
         'name': 'Seed Demo Data',
-        'description': 'Create demo contacts, items, orgs, and BOM. Foundation for seed_demo_transactions.',
+        'description': 'Create demo contacts, items, orgs, and BOM.',
         'target_model': 'setting',
         'category': 'utility',
         'output_type': 'json',
@@ -171,31 +171,7 @@ ADMIN_TOOLS = [
         },
         'explanation': (
             'Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), '
-            '5 customers, 1 vendor, and 7 contacts. All tagged refs.demo_source="demo-baseline". '
-            'Run seed_demo_transactions after this to create full transaction cycles.'
-        ),
-    },
-    {
-        'ida': 'admin-tool-seed-demo-transactions',
-        'name': 'Seed Demo Transactions',
-        'description': 'Create 3 complete transaction cycles: quote → order → invoice → cash → GL.',
-        'target_model': 'setting',
-        'category': 'utility',
-        'output_type': 'json',
-        'role_required': 'admin',
-        'sort_order': 80,
-        'config': {
-            'command': 'seed_demo_transactions',
-            'default_args': [],
-            'parameters': [
-                {'name': 'force', 'type': 'boolean', 'label': 'Delete and re-seed', 'default': False},
-            ],
-        },
-        'explanation': (
-            'Creates 3 transaction cycles using items and contacts from seed_demo: '
-            'Riverside Sports (fully paid), Metro Baseball Academy (split cash), '
-            'Eastside Little League (single installment). Each cycle: quote → order → '
-            'invoice → cash → GL journal entries. All tagged refs.demo_source="demo-baseline".'
+            '5 customers, 1 vendor, and 7 contacts. All tagged refs.demo_source="demo-baseline".'
         ),
     },
     {

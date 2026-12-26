@@ -3,7 +3,7 @@
   "source": "pack_init_bundle",
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
   "settings_count": 99,
-  "reports_count": 116,
+  "reports_count": 114,
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
@@ -123196,14 +123196,14 @@
       "uuid": "0c1eb501-e2fb-444d-a51a-8e3b3442f06b",
       "ida": "admin-tool-seed-demo",
       "name": "Seed Demo Data",
-      "description": "Create demo contacts, items, orgs, and BOM. Foundation for seed_demo_transactions.",
+      "description": "Create demo contacts, items, orgs, and BOM.",
       "target_model": "setting",
       "record_id": "",
       "output_type": "json",
       "category": "utility",
       "role_required": "admin",
       "sort_order": 70,
-      "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\". Run seed_demo_transactions after this to create full transaction cycles.",
+      "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\".",
       "paths": {},
       "config": {
         "command": "seed_demo",
@@ -123316,7 +123316,6 @@
           "cycles",
           "data",
           "demo",
-          "foundation",
           "full",
           "gloves",
           "items",
@@ -123327,173 +123326,12 @@
           "refs.source=\"demo-baseline",
           "run",
           "seed",
-          "seed_demo_transactions",
           "setting",
           "tagged",
           "training",
           "transaction",
           "utility",
           "vendor"
-        ],
-        "categories": [],
-        "depends_on": {},
-        "related_ids": []
-      },
-      "editor_type": "plain",
-      "content": "",
-      "script_before": "",
-      "script_during": "",
-      "script_after": ""
-    },
-    {
-      "uuid": "0e354dc0-b906-4b81-b49b-7cb184664f68",
-      "ida": "admin-tool-seed-demo-transactions",
-      "name": "Seed Demo Transactions",
-      "description": "Create 3 complete transaction cycles: quote → order → invoice → cash → GL.",
-      "target_model": "setting",
-      "record_id": "",
-      "output_type": "json",
-      "category": "utility",
-      "role_required": "admin",
-      "sort_order": 80,
-      "explanation": "Creates 3 transaction cycles using items and contacts from seed_demo: Riverside Sports (fully paid), Metro Baseball Academy (split payment), Eastside Little League (single payment). Each cycle: quote → order → invoice → payment → GL journal entries. All tagged refs.source=\"demo-baseline\".",
-      "paths": {},
-      "config": {
-        "command": "seed_demo_transactions",
-        "parameters": [
-          {
-            "name": "force",
-            "type": "boolean",
-            "label": "Delete and re-seed",
-            "default": false
-          }
-        ],
-        "default_args": []
-      },
-      "metadata": {
-        "flow": {},
-        "temp": [],
-        "flags": {
-          "schema_rev": 1,
-          "keywords_pending": false
-        },
-        "access": {
-          "edit": [],
-          "view": []
-        },
-        "health": {
-          "rating": 0,
-          "accuracy": 0,
-          "freshness": 0,
-          "consistency": 0,
-          "completeness": 0
-        },
-        "images": {
-          "hr": false,
-          "md": false,
-          "tn": false,
-          "source": ""
-        },
-        "source": {},
-        "history": {
-          "synced": {
-            "dt": 0,
-            "contact_id": 0
-          },
-          "created": {
-            "dt": 1788195975824,
-            "contact_id": 0
-          },
-          "accessed": {
-            "dt": 1788195975823,
-            "contact_id": 0
-          },
-          "modified": {
-            "dt": 1788195975824,
-            "contact_id": 0
-          },
-          "verified": {
-            "dt": 0,
-            "contact_id": 0
-          }
-        },
-        "publish": "",
-        "version": "1.0",
-        "erosions": [],
-        "priority": "",
-        "security": "",
-        "documents": [],
-        "resources": {
-          "required": {},
-          "allocated": {}
-        },
-        "versioning": {
-          "size_activity": {},
-          "changed_fields": [],
-          "keywords_dt_refreshed": 1788196547612
-        },
-        "audit_trail": [],
-        "explanation": "",
-        "import_data": null,
-        "userdefined": {},
-        "small_stings": [],
-        "foundational": true
-      },
-      "prefs": {
-        "tags": [],
-        "pinned": false,
-        "search": [],
-        "userdefined": {}
-      },
-      "refs": {
-        "tags": [],
-        "links": {
-          "item": [],
-          "contact": []
-        },
-        "source": null,
-        "parents": [],
-        "keywords": [
-          "0e354dc0-b906-4b81-b49b-7cb184664f68",
-          "academy",
-          "admin",
-          "admin-tool-seed-demo-transactions",
-          "baseball",
-          "complete",
-          "contacts",
-          "create",
-          "creates",
-          "cycle",
-          "cycles",
-          "demo",
-          "eastside",
-          "entries",
-          "fully",
-          "invoice",
-          "items",
-          "journal",
-          "json",
-          "league",
-          "little",
-          "metro",
-          "order",
-          "paid",
-          "cash",
-          "plain",
-          "quote",
-          "refs.source=\"demo-baseline",
-          "riverside",
-          "seed",
-          "seed_demo",
-          "setting",
-          "single",
-          "split",
-          "sports",
-          "tagged",
-          "transaction",
-          "transactions",
-          "using",
-          "utility"
         ],
         "categories": [],
         "depends_on": {},
