@@ -1,4 +1,5 @@
 from django.db import models
+from common.levels import NEW_RECORD_LEVEL
 from common.models import BaseModel
 
 
@@ -8,6 +9,9 @@ class Currency(BaseModel):
     Used for listing active currencies and storing metadata needed for
     formatting and conversion.
     """
+    # Made by the installer and by seeds, not through the door, which gives this level to what a person
+    # makes: at the column's default (0, unpublished) only an admin could read it.
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
 
     code = models.CharField(max_length=10, unique=True)  # e.g., USD, EUR
     name = models.CharField(max_length=64, blank=True, null=True)

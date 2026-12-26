@@ -15,6 +15,9 @@ An id is an integer, and in a text column a string of digits. The database store
 ``"5"`` as 5, so any other form of a number in an id's place is a fault (NOT_AN_ID), never skipped; so is
 a number under a name this module does not know (UNLISTED), and a new one is added here.
 
+A Setting and a Report are definitions (DEFINITIONS): their numbers are widths, limits and the like under
+names anybody may choose, so there an unknown name is a figure, and only an id's name or a kind's is judged.
+
 Not seen: a number written as text under a name that says nothing of an id ("zip": "55401").
 """
 from __future__ import annotations
@@ -72,6 +75,9 @@ NUMBERS = frozenset((
     # a report's form
     'cols', 'lines_page_1', 'lines_following', 'max_description_lines', 'checked_out_at',
 ))
+DEFINITIONS = ('core.Setting', 'core.Report')
+#: Tick-boxes of a definition whose names end as an id's does: true and false, and nothing else.
+_FLAGS = ('collect_tax_ids', 'track_sales_id')
 #: Kinds whose own value is a text: refs.links.customer.phone is a number to call.
 _TEXTS = ('phone', 'email', 'address', 'domain')
 NOT_AN_ID, UNLISTED = 'is not an id', 'is a number under a name bundle_references does not know'
@@ -156,6 +162,8 @@ def _entry_kind(container: str, entry: dict, path: str) -> tuple[bool, Optional[
     """The same for a JSON entry's own ``id``, by the name it is kept under."""
     if '.' not in path and container in ('actions', 'events'):
         return False, None                      # the row's own list, numbered by itself
+    if container in ('questions', 'answers') and path.startswith('config.qa_templates.'):
+        return False, None                      # a template's own numbering
     if container == 'lines' and not path.endswith('children_active.lines'):
         return False, None                      # lines kept in a document's JSON number themselves
     if path.endswith('actions.items'):
@@ -186,6 +194,8 @@ def _json_leaf(key: str, holder: dict, container: str, path: str, label: str, li
         return True, kind(name[:-4]), True
     if container == 'links':                    # refs.links.<kind>: an entry may be the bare id
         return True, _one_of(name), True
+    if label in DEFINITIONS and name == 'order':
+        return False, None, False               # the place of a tier or a section, not a document
     column = path.split('.')[0]
     if column == 'relations' or (name in _BARE_LISTS and listed):
         return True, _ORG if column == 'relations' else None, True
@@ -209,23 +219,29 @@ def _in_json(node, label: str, path: str, container: str, entry_of: Optional[lis
         is_one, named, says_so = _json_leaf(str(key), node, container, path, label, listed)
         for one in ([v for v in value if not isinstance(v, (dict, list))] if listed else
                     [value] if is_one and not isinstance(value, dict) else ()):
-            if is_one and (ref := _judged(one, named, says_so, here)):
+            if is_one and not (key in _FLAGS and isinstance(one, bool)) and (ref := _judged(one, named, says_so, here, label)):
                 _reach(ref, node, key, value, entry_of if key in ('id', 'pk') else None)
                 yield ref
         yield from _in_json(value, label, here, str(key))
 
 
-def _judged(value, named: Optional[str], says_so: bool, path: str) -> Optional[Reference]:
+def _judged(value, named: Optional[str], says_so: bool, path: str, label: str) -> Optional[Reference]:
     """The reference a scalar is, or None where it is no number, or a figure by its form."""
     if value is None or _number(value) is None:
         return None
     if says_so:
         fault = _fault(value)
-    elif isinstance(value, (bool, str)):        # a flag or a text, under a name that is no id's
-        return None
+    elif isinstance(value, bool):               # a flag, unless it stands where a record is named
+        if not named or label in DEFINITIONS:
+            return None
+        fault = NOT_AN_ID
+    elif isinstance(value, str):                # a text; digits alone, under a kind's name, are an id
+        if not named or path.split('.')[-1].removesuffix('s') in _TEXTS or not value.strip().isdigit():
+            return None
+        fault = NOT_AN_ID
     elif named:
         fault = _fault(value)
-    elif float(value).is_integer():
+    elif float(value).is_integer() and label not in DEFINITIONS:
         fault = UNLISTED
     else:
         return None

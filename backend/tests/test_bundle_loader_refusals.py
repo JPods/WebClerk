@@ -129,6 +129,8 @@ def _row(pk=990010, **more):
     ('core.Contact', lambda r: _contact(config={'customerId': r['customer']}), 'config.customerId {customer} names a orgs.OrgBase'),
     ('core.Contact', lambda r: _contact(config={'theirs': r['customer']}), 'config.theirs {customer} is a number under a name'),
     ('transactions.Invoice', lambda r: _row(company={'id': r['customer'], 'type': 'invoice'}), 'company.id {customer} names a orgs.OrgBase'),
+    ('core.Contact', lambda r: _contact(config={'order': '5'}), "config.order '5' is not an id"),
+    ('core.Contact', lambda r: _contact(config={'order': True}), 'config.order True is not an id'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=True), 'customer_id True is not an id'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=1.0), 'customer_id 1.0 is not an id'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=str(r['customer'])), "customer_id '{customer}' is not an id"),
@@ -319,6 +321,21 @@ def test_every_whole_number_column_of_a_bundle_is_known():
     assert not [(label, f.attname) for label in OPERATIONS_BUNDLE_MODELS
                 for f in apps.get_model(label)._meta.concrete_fields if isinstance(f, models.IntegerField)
                 and any(ref.fault for ref in references(label, {f.attname: 7}))]
+
+
+@pytest.mark.parametrize('label, column, number', [('communications.Touch', 'linkage_id', 5), ('core.Action', 'linkage', 5),
+                                                   ('accounts.GlJournal', 'batch_id', 'b-5')])
+def test_a_row_joins_no_group_of_this_installations_records(cash_account, label, column, number):
+    from django.apps import apps
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+
+    def judged(value):
+        row = _entry(990020, batch_id=value) if label == 'accounts.GlJournal' else _row(**{column: value})
+        with pytest.raises(RowsRefused) as refused:         # the key of no column keeps every case a refusal
+            refuse_rows({label: [{**row, 'nothing': 1}]}, [label], keeps_ids=False)
+        return [w for w in refused.value.wrong if 'is a group of records here' in w]
+    apps.get_model(label).objects.create(**{column: number}, **({'account': '1000-cash'} if label == 'accounts.GlJournal' else {}))
+    assert len(judged(number)) == 1 and not judged(type(number)(6)) and not judged(None)
 
 
 def test_money_marked_processed_and_never_applied_does_not_load(tmp_path):

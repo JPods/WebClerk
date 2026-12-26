@@ -544,11 +544,23 @@ def test_what_is_exported_for_wc_hq_is_masked(tmp_path):
     out = tmp_path / 'learning.json'
     call_command('alice_export_learning', days=1, output=str(out))
     sent = {o['id']: o for o in json.loads(out.read_text())['observations']}
-    # Only where a customer's value could be carried: ids, uuids and the times of the run are
-    # digits of their own (a timestamp ending .075553 failed this test when it read the whole file).
-    carried = json.dumps([[o['ida'], o['config'], o['metadata'], o['status']] for o in sent.values()])
-    for value in ('555', '0100', 'Springfield', 'illinois', '62701'):
-        assert value not in carried, value
+    # Field by field: each proposal leaves with its masked values and never the values themselves.
+    # (Looking for '555' in the text of the file failed whenever a time held those digits.)
+    proposals = {p.pk: p.config['cleanup'] for p in _proposals()}
+    assert {p['field'] for p in proposals.values()} >= {'number', 'city', 'state', 'zip'}
+    for pk, proposal in proposals.items():
+        assert sent[pk]['config'] == {'cleanup': {
+            'field': proposal['field'], 'method': proposal['method'],
+            'masked': {key: data_cleanup.mask(proposal[key]) for key in ('was', 'proposed')}}}, proposal['field']
+
+    def texts(value):
+        """Every text the row carries, wherever it stands: a time and an id are numbers, not texts."""
+        if isinstance(value, (dict, list)):
+            return [t for v in (value.values() if isinstance(value, dict) else value) for t in texts(v)]
+        return [value] if isinstance(value, str) else []
+    for pk, proposal in proposals.items():
+        for text in texts([sent[pk][key] for key in ('ida', 'config', 'metadata', 'status')]):
+            assert proposal['was'].strip() not in text and proposal['proposed'] not in text, proposal['field']
     row = sent[_proposal(typed.phone, 'number').pk]
     assert row['status'] == 'confirmed'
     assert row['config'] == {'cleanup': {'field': 'number', 'method': 'repair_phone',

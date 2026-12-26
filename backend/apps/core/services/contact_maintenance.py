@@ -160,11 +160,14 @@ def _ensure_comm_contact_ref(comm_obj, contact: Contact, dry_run: bool) -> bool:
     return True
 
 
-def _assign_contact_fk(comm_obj, contact_id: int, dry_run: bool) -> None:
+def _assign_contact_fk(comm_obj, contact: Contact, dry_run: bool) -> None:
     if dry_run:
         return
+    from apps.communications.services.attention import level_with_contact
     now_ms = int(timezone.now().timestamp() * 1000)
-    type(comm_obj).objects.filter(pk=comm_obj.pk).update(contact_id=contact_id, dt_modified=now_ms)
+    type(comm_obj).objects.filter(pk=comm_obj.pk).update(
+        contact_id=contact.id, dt_modified=now_ms,
+        security_level=level_with_contact(comm_obj.security_level, contact.security_level))
 
 
 def _resolve_email(contact: Contact, summary: ContactCommMaintenanceSummary, dry_run: bool, allow_reassign_owned: bool):
@@ -178,14 +181,14 @@ def _resolve_email(contact: Contact, summary: ContactCommMaintenanceSummary, dry
 
     unowned = Email.objects.filter(contact_id__isnull=True, email__iexact=value).order_by("-id").first()
     if unowned:
-        _assign_contact_fk(unowned, contact.id, dry_run=dry_run)
+        _assign_contact_fk(unowned, contact, dry_run=dry_run)
         summary.claimed_unowned += 1
         return
 
     owned_other = Email.objects.filter(email__iexact=value).exclude(contact_id=contact.id).order_by("-id").first()
     if owned_other:
         if allow_reassign_owned:
-            _assign_contact_fk(owned_other, contact.id, dry_run=dry_run)
+            _assign_contact_fk(owned_other, contact, dry_run=dry_run)
             summary.reassigned_owned += 1
         else:
             summary.skipped_owned_elsewhere += 1
@@ -215,7 +218,7 @@ def _resolve_phone(contact: Contact, summary: ContactCommMaintenanceSummary, dry
     unowned = Phone.objects.filter(contact_id__isnull=True).order_by("-id")
     for row in unowned:
         if _norm_phone(row.number) == value:
-            _assign_contact_fk(row, contact.id, dry_run=dry_run)
+            _assign_contact_fk(row, contact, dry_run=dry_run)
             summary.claimed_unowned += 1
             return
 
@@ -223,7 +226,7 @@ def _resolve_phone(contact: Contact, summary: ContactCommMaintenanceSummary, dry
     for row in owned_other:
         if _norm_phone(row.number) == value:
             if allow_reassign_owned:
-                _assign_contact_fk(row, contact.id, dry_run=dry_run)
+                _assign_contact_fk(row, contact, dry_run=dry_run)
                 summary.reassigned_owned += 1
             else:
                 summary.skipped_owned_elsewhere += 1
@@ -245,14 +248,14 @@ def _resolve_domain(contact: Contact, summary: ContactCommMaintenanceSummary, dr
 
     unowned = Domain.objects.filter(contact_id__isnull=True, path__iexact=value).order_by("-id").first()
     if unowned:
-        _assign_contact_fk(unowned, contact.id, dry_run=dry_run)
+        _assign_contact_fk(unowned, contact, dry_run=dry_run)
         summary.claimed_unowned += 1
         return
 
     owned_other = Domain.objects.filter(path__iexact=value).exclude(contact_id=contact.id).order_by("-id").first()
     if owned_other:
         if allow_reassign_owned:
-            _assign_contact_fk(owned_other, contact.id, dry_run=dry_run)
+            _assign_contact_fk(owned_other, contact, dry_run=dry_run)
             summary.reassigned_owned += 1
         else:
             summary.skipped_owned_elsewhere += 1
@@ -274,14 +277,14 @@ def _resolve_address(contact: Contact, summary: ContactCommMaintenanceSummary, d
 
     unowned = Address.objects.filter(contact_id__isnull=True).filter(Q(full__iexact=value) | Q(address1__iexact=value)).order_by("-id").first()
     if unowned:
-        _assign_contact_fk(unowned, contact.id, dry_run=dry_run)
+        _assign_contact_fk(unowned, contact, dry_run=dry_run)
         summary.claimed_unowned += 1
         return
 
     owned_other = Address.objects.filter(Q(full__iexact=value) | Q(address1__iexact=value)).exclude(contact_id=contact.id).order_by("-id").first()
     if owned_other:
         if allow_reassign_owned:
-            _assign_contact_fk(owned_other, contact.id, dry_run=dry_run)
+            _assign_contact_fk(owned_other, contact, dry_run=dry_run)
             summary.reassigned_owned += 1
         else:
             summary.skipped_owned_elsewhere += 1
@@ -304,10 +307,10 @@ def _claim_rows_from_contact_refs(contact: Contact, summary: ContactCommMaintena
             if row.contact_id == contact.id:
                 continue
             if row.contact_id in (None, 0):
-                _assign_contact_fk(row, contact.id, dry_run=dry_run)
+                _assign_contact_fk(row, contact, dry_run=dry_run)
                 summary.claimed_unowned += 1
             elif allow_reassign_owned:
-                _assign_contact_fk(row, contact.id, dry_run=dry_run)
+                _assign_contact_fk(row, contact, dry_run=dry_run)
                 summary.reassigned_owned += 1
             else:
                 summary.skipped_owned_elsewhere += 1

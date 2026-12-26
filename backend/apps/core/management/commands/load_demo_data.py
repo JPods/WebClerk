@@ -230,8 +230,7 @@ class Command(BaseCommand):
         from apps.core.services import bundle_import
         result = bundle_import.run('settings', {'settings': records}, source='demo bundle', load='settings')
         self.stdout.write(f"\nSettings: {result['created']} created, {result['updated']} updated")
-        for e in result['errors']:
-            self.stderr.write(self.style.ERROR(f"  {e}"))
+        _refuse(result['errors'], f"Nothing loaded. {len(result['errors'])} of its settings are refused:")
 
     @staticmethod
     def _number_after(data):

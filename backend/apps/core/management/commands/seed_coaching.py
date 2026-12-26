@@ -13,6 +13,7 @@ Creates:
 from django.core.management.base import BaseCommand
 from apps.core.models.setting import Setting
 from apps.docs.models.document import Document
+from common.levels import NEW_RECORD_LEVEL
 from apps.core.models.action import Action
 import time
 from apps.core.services.door import Actor
@@ -935,6 +936,7 @@ class Command(BaseCommand):
                     target_model=doc.get('target_model', ''),
                     confidential=doc.get('confidential', 'internal'),
                     dt_created=now, dt_modified=now,
+                    security_level=NEW_RECORD_LEVEL,
                 )
                 d_created += 1
             self.stdout.write(f'  Doc: {doc["name"]}')

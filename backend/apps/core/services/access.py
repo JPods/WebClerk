@@ -187,7 +187,7 @@ LEVEL_CEILING = {
 #: Alice counts what is waiting. Every other new record is stamped NEW_RECORD_LEVEL so
 #: its creator sees it (Bill, 2026-09-23).
 PUBLISHED_MODELS = frozenset({'item'})
-NEW_RECORD_LEVEL = 1
+from common.levels import NEW_RECORD_LEVEL  # noqa: E402  (the models read it too)
 
 
 def level_ceiling(actor) -> Optional[int]:
@@ -745,7 +745,9 @@ def as_ruled(key: str, acc: dict) -> tuple:
 
 def grown(key: str, acc: dict) -> tuple:
     """``(access, added)``: the stored access with the model's current leaves added to its 'all'
-    set. Nothing else moves: a role that names its paths gets nothing new (Bill, 2026-09-27)."""
+    set and to the copies the rule narrowed from it. Nothing else moves: a role that names its paths
+    gets nothing new (Bill, 2026-09-27), nor does a set the company named itself (rules_own_set;
+    Q706, Bill: "yes"); sets_left_alone says which."""
     from apps.core.services import field_leaves as fl
     held = (acc.get('sets') or {}).get('all')
     if not isinstance(held, list):
@@ -756,10 +758,22 @@ def grown(key: str, acc: dict) -> tuple:
     sets = {**acc['sets'], 'all': sorted({*held, *added})}
     # The narrowed copies of 'all' (without_company_figures) grow with it, less what they lack.
     for name, members in acc['sets'].items():
-        if name.startswith('all' + DERIVED_SET) and isinstance(members, list):
+        if rules_own_set(name) == 'all' and isinstance(members, list):
             lacks = set(name[len('all' + DERIVED_SET):].split('_'))
             sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
+
+
+def sets_left_alone(key: str, acc: dict, added: list) -> list[str]:
+    """A line for each all_less_ set the company named itself, which grown() gave none of ``added``:
+    what the commands that grow the sets print. None when nothing was added."""
+    lines = []
+    for name, members in sorted((acc.get('sets') or {}).items()):
+        without = [leaf for leaf in added if leaf not in (members or [])]
+        if name.startswith('all' + DERIVED_SET) and not rules_own_set(name) and without:
+            lines.append(f"{key}: set {name} left as the company wrote it, without {', '.join(without[:8])}"
+                         + (' …' if len(without) > 8 else ''))
+    return lines
 
 
 # ── Validation ──────────────────────────────────────────────────────────

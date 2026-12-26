@@ -13,13 +13,15 @@ import time
 from collections import defaultdict
 from typing import Collection, Optional
 
-from apps.core.services.access import PORTAL_ROLES
+from apps.core.services.access import PORTAL_ROLES, STAFF_LEVEL
 
 #: The roles a contact in a file may have: the portal's, and none. A staff role is authority over the
 #: installation, which is given there (add_owner, an invitation).
 FILE_ROLES = (*PORTAL_ROLES, 'user', '')
 #: JSON columns read by key everywhere. The others hold an object or a list, by the record's age.
 _OBJECTS = ('config', 'metadata', 'refs', 'prefs', 'comments', 'changes')
+#: A column that numbers a group, no record: a row with a group's number joins it.
+GROUPS = {'communications.Touch': 'linkage_id', 'core.Action': 'linkage', 'accounts.GlJournal': 'batch_id'}
 SHOWN = 20
 
 
@@ -43,7 +45,7 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str], *, keeps_
 
     Refused: a row or a value of the wrong type; a model not allowed; a key that is no column; is_superuser, is_staff, a staff role, a usable
     password or another secret column; a Connection but a draft carrier template; a Pending that is work
-    to do; a Report with hooks (bundle_authority); an id, wherever in the row it stands, of a record the
+    to do; a number that joins a group of records here (GROUPS); a Report with hooks (bundle_authority); an id, wherever in the row it stands, of a record the
     file does not hold, or that is no id (bundle_references); a journal entry that is not one of the
     file's own documents', or would not post: one-sided, in a closed period, or on no active account.
 
@@ -71,6 +73,8 @@ def refuse_rows(data: dict[str, list[dict]], allowed: Collection[str], *, keeps_
             if unknown:
                 wrong.append(f"{_name(label, row)}: not a column: {', '.join(unknown)}")
             wrong += [f'{_name(label, row)}: {why}' for why in (*_ways_in(Model, row), *_not_history(label, row))]
+        if label in GROUPS:
+            wrong += _joins(Model, GROUPS[label], rows)
         if keeps_ids and label not in INFRASTRUCTURE_MODELS:
             wrong += _taken(Model, rows)
     try:
@@ -134,6 +138,15 @@ def _mistyped(field, value) -> Optional[str]:
     return None
 
 
+def _joins(Model, column: str, rows: list[dict]) -> list[str]:
+    """The rows that would join a group of this installation's own records."""
+    theirs = {row[column] for row in rows if row.get(column)}
+    ours = set(Model.objects.filter(**{f'{column}__in': theirs}).exclude(uuid__in=[row['uuid'] for row in rows if row.get('uuid')])
+               .values_list(column, flat=True)) if theirs else ()
+    return [f'{_name(Model._meta.label, row)}: {column} {row[column]} is a group of records here, not of the file'
+            for row in rows if row.get(column) in ours and row[column]]
+
+
 def _taken(Model, rows: list[dict]) -> list[str]:
     """The rows whose id another record has here. The same record (its uuid) is not another."""
     here = dict(Model.objects.filter(pk__in=[r['id'] for r in rows if r.get('id')]).values_list('pk', 'uuid'))
@@ -155,6 +168,8 @@ def _ways_in(Model, row: dict):
         value = row[column]
         if value and not (column == 'password' and isinstance(value, str) and not is_password_usable(value)):
             yield f'{column} is a secret, which no file carries'
+    if not 0 <= (row.get('security_level') or 0) <= STAFF_LEVEL:
+        yield f"security_level {row['security_level']} is no level (0 to {STAFF_LEVEL}): nobody could read it"
     if label == 'sync.Connection' and not is_carrier_template(row):
         yield 'only a draft carrier template with no role comes from a file'
 
