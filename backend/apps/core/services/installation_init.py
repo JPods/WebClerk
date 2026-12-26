@@ -1,10 +1,11 @@
 """Installation init — how an installation gets what it has not been given.
 
 An installation that has no report definitions, no chart of accounts, or no
-GL role map is not broken and must not be told that it is. It asks
-www.webclerk.com for the bundle that carries what it is missing, loads it,
-and carries on. Only when the recommendation itself cannot be obtained — HQ
-unreachable *and* no shipped copy on disk — is there anything to report.
+GL role map is not broken and must not be told that it is. While it runs it
+loads what it is missing from this release's shipped copy and carries on;
+www.webclerk.com is asked for its current set when a person asks (db_init, the
+settings bootstrap), never by the server on its own. Only when no shipped copy
+is on disk is there anything to report.
 
 Three sources, in order of authority:
 
@@ -39,6 +40,30 @@ logger = logging.getLogger(__name__)
 GIT_BUNDLE_PATH = Path(__file__).resolve().parents[3] / 'init-bundle.json'
 
 FETCH_TIMEOUT = 30
+#: The most a bundle from WC_HQ may weigh. The shipped init set is under 4 MB.
+LARGEST_BUNDLE = 16 * 1024 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """WC_HQ answers at the address asked, or the fetch fails: a redirect is not followed."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError(f'it redirected to another address ({code}), which is not followed')
+
+
+def _not_hq(url: str) -> str:
+    """Why this address is not WC_HQ's, or ''. https, and the host this installation knows WC_HQ
+    by (WCHQ_URL in .env, else webclerk.com): the Connection's endpoint is shown and edited in the
+    Console, so it is not what says where WC_HQ is."""
+    from urllib.parse import urlsplit
+    from apps.core.services.alice_connections import _hq_base_url
+    asked, known = urlsplit(url), urlsplit(_hq_base_url())
+    if asked.scheme != 'https':
+        return f'bundles are fetched over https only, not from {asked.scheme or "no scheme"}://{asked.hostname or ""}'
+    if (asked.hostname or '').lower() != (known.hostname or '').lower():
+        return (f'{asked.hostname} is not WC_HQ ({known.hostname}); the WC_HQ Connection\'s endpoint was changed. '
+                f'Set it back, or load a file you trust at the shell (unpack_init_bundle --input).')
+    return ''
 
 
 # ---------------------------------------------------------------- fetching
@@ -70,7 +95,9 @@ def fetch_from_hq(name: str = 'init', *, url: str | None = None,
     """A named bundle from WC_HQ, through the Connection. Returns (bundle, error).
 
     ``url`` overrides the Connection — for an operator pointing db_init at a
-    specific host.
+    specific host, at the shell. An address taken from the Connection must be WC_HQ's own, over
+    https (bundle door review B10). Either way no redirect is followed and the answer is at most
+    LARGEST_BUNDLE.
     """
     from apps.core.services.alice_connections import bundle_url
 
@@ -78,16 +105,22 @@ def fetch_from_hq(name: str = 'init', *, url: str | None = None,
         url, err = bundle_url(name)
         if err:
             return None, err
+        err = _not_hq(url)
+        if err:
+            return None, f'WC_HQ was not asked: {err}'
 
     try:
         req = urllib.request.Request(url, headers={
             'Accept': 'application/json',
             'User-Agent': 'WebClerk3-init-bundle/1.0',
         })
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
             if resp.status != 200:
                 return None, f'WC_HQ returned HTTP {resp.status} for {url}'
-            payload = json.loads(resp.read().decode('utf-8'))
+            raw = resp.read(LARGEST_BUNDLE + 1)
+            if len(raw) > LARGEST_BUNDLE:
+                return None, f'WC_HQ answered with more than {LARGEST_BUNDLE // (1024 * 1024)} MB for {url}; not loaded'
+            payload = json.loads(raw.decode('utf-8'))
     except urllib.error.URLError as exc:
         return None, f'WC_HQ unreachable: {exc.reason}'
     except json.JSONDecodeError as exc:
@@ -224,9 +257,14 @@ def is_defined(kind: str) -> bool:
 def ensure_defined(kind: str, *, force: bool = False) -> bool:
     """Make sure this installation has ``kind`` defined.
 
-    If it does, nothing happens. If it does not, ask WC_HQ for the bundle that
-    carries it — falling back to this release's shipped copy — load it, and
-    check again. Returns whether ``kind`` is defined when this returns.
+    If it does, nothing happens. If it does not, load the part of this release's
+    shipped copy that carries it, and check again. Returns whether ``kind`` is
+    defined when this returns.
+
+    Nothing is fetched here: this runs with no person asking, in the middle of
+    someone's request, and what it loads becomes definitions (bundle door review
+    B10). WC_HQ's current set is fetched when a person asks for it: db_init at the
+    shell, or a superuser at the settings bootstrap.
 
     This never raises. A caller that truly cannot proceed without the
     definition says so itself, naming the specific thing it needed.
@@ -240,7 +278,7 @@ def ensure_defined(kind: str, *, force: bool = False) -> bool:
     _asked.add(kind)
 
     bundle_name = DEFINITION_BUNDLES[kind][0]
-    bundle, source, err = get_bundle(bundle_name)
+    bundle, source, err = get_bundle(bundle_name, offline=True)
     if bundle is None:
         logger.warning(
             '[INIT_BUNDLE] %s is not defined and the "%s" bundle could not be '
