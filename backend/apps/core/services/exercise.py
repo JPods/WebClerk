@@ -215,4 +215,8 @@ def register_exercise_commands() -> None:
     from apps.core.services.verbs import register_command
     # Not an edit of the Setting: any signed-in person of the company may do an exercise, and what
     # they may make is their role's, checked by start and by the doors it goes through.
-    register_command('setting', 'start', start, admit=lambda actor: actor.kind == 'user')
+    register_command('setting', 'start', start, admit=lambda actor: actor.kind == 'user',
+                     tells=('made', 'named'),
+                     # What an exercise makes, as the person doing it: the door checks their create right.
+                     posts=('quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line', 'action', 'item',
+                            'inventory_layer', 'products.inventorymovement'))

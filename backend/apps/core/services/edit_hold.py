@@ -59,7 +59,9 @@ def holder(model_key: str, record_id) -> Optional[dict]:
 
 
 def _answer(hold: dict, contact_id) -> dict:
-    return {'mine': hold['contact_id'] == contact_id, 'held_by': hold['name'],
+    # The holder is a contact: named to a caller who could read that contact (verbs.Holds, F6).
+    return {'mine': hold['contact_id'] == contact_id,
+            'holder': {'contact_id': hold['contact_id'], 'name': hold['name']},
             'until': _iso(hold['until']), 'minutes': hold['minutes']}
 
 
@@ -117,7 +119,9 @@ def release_command(ctx) -> dict:
 
 def register() -> None:
     from apps.core.constants.model_registry import MODEL_REGISTRY
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
+    holder_row = Holds('contact', by='contact_id', mine='contact_id', says=('contact_id',), shows={'name': 'name_first'})
     for model_key in MODEL_REGISTRY:
-        register_command(model_key, 'hold', hold_command)
-        register_command(model_key, 'release', release_command)
+        register_command(model_key, 'hold', hold_command, says=('mine', 'until', 'minutes'),
+                         holds={'holder': holder_row})
+        register_command(model_key, 'release', release_command, says=('released',))

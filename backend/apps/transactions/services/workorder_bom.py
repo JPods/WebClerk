@@ -263,5 +263,8 @@ def complete(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('workorder', 'expand', expand)
-    register_command('workorder', 'complete', complete)
+    register_command('workorder', 'expand', expand, says=('workorder_id', 'line_id', 'depth', 'lines_created'), posts=('item',))
+    from apps.core.services.verbs import Holds
+    register_command('workorder', 'complete', complete, says=('workorder_id', 'lines_applied'),
+                     holds={'made': Holds('workorder_line', says=('line_id', 'layer_id'))},
+                     posts=('inventory_layer', 'products.inventorymovement', 'item'))

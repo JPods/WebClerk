@@ -499,8 +499,15 @@ def is_approver(actor) -> bool:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
-    register_command('bundle', 'preview', preview)
+    from apps.core.services.verbs import CONTACT_POSTS, NEW_DOCUMENT_POSTS, Holds, register_command
+    # What the bundles we take in hold. A bundle of another model is declared here before it is imported.
+    TAKEN_IN = (*CONTACT_POSTS, *NEW_DOCUMENT_POSTS, 'action', 'bill_of_material', 'order', 'order_line', 'project',
+                'ai_assistant.episode')
+    register_command('bundle', 'preview', preview, says=('content_hash',), shows={'summary': 'payload', 'rows': 'payload'},
+                     posts=TAKEN_IN)
     # The approvers reach the staff-only bundle for this one command, and only this one.
-    register_command('bundle', 'approve', approve, admit=is_approver)
-    register_command('bundle', 'import', run_import, admit=_may_ask_import)
+    register_command('bundle', 'approve', approve, admit=is_approver,
+                     says=('approved_by', 'content_hash', 'waiting_for'))
+    register_command('bundle', 'import', run_import, admit=_may_ask_import, posts=TAKEN_IN,
+                     refused=Holds('bundle', tells=('details',)),      # why the door refused one of its rows
+                     says=('created', 'updated', 'skipped', 'recorded', 'order_id', 'order_ida', 'lines_created', 'dt_unpacked'))

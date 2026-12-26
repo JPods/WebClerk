@@ -504,6 +504,21 @@ def apply(ctx) -> Dict[str, Any]:
 def register_time_sheet() -> None:
     from apps.core.services.verbs import register_command
     register('time_sheet', TimeSheetBehaviour())
-    register_command('time_sheet', 'approve', approve)
-    register_command('time_sheet', 'week', week)
-    register_command('time_sheet', 'apply', apply)
+    from apps.core.services.verbs import Holds
+    # A sheet's week is its person's time entries: each part goes to a caller as their role reads
+    # time entries, and a row only when they could read that entry (F7).
+    both_cells = Holds('time_entry', says=('day', 'typed', 'clock', 'line_keys', 'entries'))
+    entries = Holds('time_entry', by='id', says=('day', 'on_line', 'is_running'),
+                    shows={'action': 'action_id', 'is_approved': 'dt_approved', 'is_billed': 'invoice_line_id',
+                           'is_applied': 'dt_applied'})
+    clock = Holds('time_entry', says=('entries',), shows={'action': 'action_id'})
+    balances = Holds('invoice_line', by='invoice_line', says=('invoice_line', 'day', 'line_key'),
+                     shows={'invoice': 'invoice_id', 'quantity': 'quantity.active', 'hours': 'quantity.active',
+                            'difference': 'quantity.active', 'action_id': 'time_entry:action_id'})
+    register_command('time_sheet', 'approve', approve, says=('approved', 'entries', 'running'),
+                     holds={'both': both_cells}, posts=('time_entry',))
+    register_command('time_sheet', 'week', week, says=('days',), shows={'lines': 'config.lines'},
+                     holds={'entries': entries, 'clock': clock, 'both': both_cells, 'invoices': balances})
+    register_command('time_sheet', 'apply', apply, says=('applied', 'hours', 'to', 'message'),
+                     # The hours go onto the order or the invoice the line names, as the server (apply, below).
+                     posts=('time_entry', 'order', 'order_line', 'invoice', 'invoice_line', 'action', 'item'))

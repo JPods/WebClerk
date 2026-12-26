@@ -55,5 +55,7 @@ def comment(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services import access
-    from apps.core.services.verbs import register_command
-    register_command('action', 'comment', comment, admit=access.is_portal)
+    from apps.core.services.verbs import Holds, register_command
+    register_command('action', 'comment', comment, admit=access.is_portal, says=('action_id', 'count'),
+                     holds={'entry': Holds('action', shows={
+                         leaf: f'comments.{CHANNEL}.{leaf}' for leaf in ('key', 'mgs', 'source', 'time', 'user', 'user_id')})})

@@ -41,7 +41,7 @@ def keep_token(ctx) -> dict:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('connection', 'athena_token', keep_token)
+    register_command('connection', 'athena_token', keep_token, says=('kept',))
 
 
 def validate_athena(request):

@@ -32,6 +32,9 @@ CHILDREN_MAP = {
 }
 #: The models a clone is made of (each registers <model>~clone).
 CLONEABLE = tuple(CHILDREN_MAP) + ('action',)
+#: The documents whose lines carry a selling price, priced again for the copy's customer. A
+#: purchase's and a work order's lines have none (cloning one with an item answered 500).
+PRICED = ('quote', 'order', 'invoice')
 #: Never copied: identity, time, the journal, the parent, and what the save computes.
 SKIP_FIELDS = {
     'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'version', 'dt_journaled', 'dt_approved',
@@ -215,8 +218,11 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
             raise Refused(403, 'clone_incomplete',
                           f'The copy would lack {", ".join(missing)}, which your role may not write; nothing was made.',
                           {'missing': missing})
-        repriced = []
-        if lines and hasattr(obj, 'price_level') and hasattr(obj, 'customer_id'):
+        # What the save itself repriced comes back as one structured message (reprice_lines):
+        # those entries are the answer's ``repriced``, and its messages are sentences.
+        said = list(getattr(result, 'messages', None) or [])
+        repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
+        if lines and model_key in PRICED:
             from apps.transactions.services.reprice import reprice_line
             for line in obj.lines.all().order_by('line_number', 'pk'):
                 outcome, entry = reprice_line(line, obj)
@@ -229,7 +235,7 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
     return {'clone_id': obj.pk, 'clone_ida': getattr(obj, 'ida', '') or '', 'model_name': model_key,
             'source_id': source.pk, 'source_ida': cloned_from['ida'],
             'lines_cloned': obj.lines.count() if lines else 0, 'repriced': repriced,
-            'not_saved': sorted(not_saved), 'messages': list(getattr(result, 'messages', None) or [])}
+            'not_saved': sorted(not_saved), 'messages': [m for m in said if isinstance(m, str)]}
 
 
 def clone_command(ctx) -> Dict[str, Any]:
@@ -244,5 +250,16 @@ def clone_command(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import NEW_DOCUMENT_POSTS, Holds
+    from apps.transactions.services.reprice import repriced_shows
     for model_key in CLONEABLE:
-        register_command(model_key, 'clone', clone_command)
+        # A repriced entry is of the copy, which the caller just made: its lines as the document's
+        # own leaves, so a role that reads the document's lines reads them here.
+        priced = model_key in PRICED
+        register_command(model_key, 'clone', clone_command,
+                         says=('clone_id', 'clone_ida', 'model_name', 'source_id', 'source_ida',
+                               'lines_cloned', 'not_saved', 'messages'),
+                         holds={'repriced': Holds(model_key, says=('resolved_by',),
+                                                  shows=repriced_shows('lines.') if priced else {})},
+                         # the copy's number, its items' quantities, and the Actions its save opens
+                         posts=(*NEW_DOCUMENT_POSTS, 'action'))

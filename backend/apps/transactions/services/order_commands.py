@@ -61,8 +61,45 @@ def packed(ctx) -> Dict[str, Any]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('order', 'complete', complete)
-    register_command('order', 'ship', ship)
-    register_command('order', 'pack', pack)
-    register_command('order', 'pick', pick)
-    register_command('order', 'packed', packed)
+    from apps.core.services.verbs import NEW_DOCUMENT_POSTS, PARTY_POSTS, Holds
+    # What was made from the lines left open (purchases, work orders) is the order's links (F7).
+    # The purchases and work orders made from the lines left open: each goes to a caller who
+    # could read it, in the answer and in the refusal that asks for confirmation (F7).
+    made_from = Holds('purchase', of='model', by='id', says=('model',))
+    # The refusal lists the open lines: the order's own lines, as the caller reads them on it.
+    open_line = Holds('order', says=('line_id',), holds={'backorders': Holds('action', by='id', says=('qty_remaining',))},
+                      shows={'line_number': 'lines.line_number', 'item': 'lines.item.ida_item',
+                             'active': 'lines.quantity.active', 'invoiced': 'lines.quantity.active',
+                             'remaining': 'lines.quantity.remaining', 'value': 'lines.totals.amount',
+                             'packed': 'lines.quantity.staged'})
+    cut = {key: f'lines.quantity.{leaf}' for key, leaf in (
+        ('active_before', 'active'), ('active', 'active'), ('invoiced', 'active'), ('remaining_before', 'remaining'),
+        ('remaining', 'remaining'), ('cancel', 'cancel'), ('packed', 'staged'))}
+    report = Holds('order', says=('order_id', 'by', 'dt', 'currency', 'backorders_closed'),
+                   shows={'value': 'totals.total'},
+                   holds={'made_from_left_open': made_from,
+                          'lines': Holds('order', says=('line_id', 'backorders_closed'), shows={
+                              **cut, 'line_number': 'lines.line_number', 'item': 'lines.item.ida_item',
+                              'value': 'lines.totals.amount'})})
+    register_command('order', 'complete', complete,
+                     says=('order_id', 'completed_lines', 'currency', 'already_complete'),
+                     shows={'value': 'totals.total'},
+                     holds={'made_from_left_open': made_from, 'report': report}, posts=('action', 'item'),
+                     refused=Holds('order', says=('open_line_count', 'currency', 'completing_does'),
+                                   shows={'value': 'totals.total'},
+                                   holds={'open_lines': open_line, 'packed_not_shipped': open_line,
+                                          'made_from_left_open': made_from}))
+    # A shipment makes the invoice of what was packed, through the conversion (convert.register).
+    register_command('order', 'ship', ship, says=('invoice_id', 'invoice_ida', 'lines_shipped', 'order_status'),
+                     shows={'lines_remaining': 'lines.quantity.remaining'},
+                     makes=('invoice',),
+                     posts=('invoice_line', 'action', 'time_entry', 'time_sheet',
+                            *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
+    register_command('order', 'pack', pack, says=('order_id', 'lines_packed', 'total_qty_packed'))
+    # A pick line is the order line, with where the item's stock is: the bin and warehouse go to
+    # a caller who reads the item's stock (F7).
+    picked = Holds('order_line', by='line_id', says=('line_id',), shows={
+        'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
+        'qty': 'quantity.remaining', 'bin_location': 'item:quantity.on_hand', 'warehouse': 'item:quantity.on_hand'})
+    register_command('order', 'pick', pick, says=('order_id',), holds={'lines': picked})
+    register_command('order', 'packed', packed, says=('order_id',), shows={'lines': 'lines.quantity.staged'})

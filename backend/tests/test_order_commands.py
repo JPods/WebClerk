@@ -78,7 +78,7 @@ def test_the_edit_scope_holds_for_a_command():
 def test_order_ship_runs_as_the_person_acting_with_its_hooks():
     order = _order()
     with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.ship_order',
-                    return_value={'invoice_id': 9, 'shipped': True}) as ship, \
+                    return_value={'invoice_id': 9, 'lines_shipped': 1}) as ship, \
          mock.patch.object(OrderBehaviour, 'before_ship', create=True) as before, \
          mock.patch.object(OrderBehaviour, 'after_ship', create=True) as after:
         response = _client().post('/wcapi/_manage/', {'action': 'ship_order', 'params': {

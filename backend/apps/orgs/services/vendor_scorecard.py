@@ -343,7 +343,11 @@ def _employees_only(actor) -> bool:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('vendor', 'score', score, admit=_employees_only)
+    # The scorecard is the vendor's financial.vendor figures, worked out from its purchases and receipts.
+    card = {key: 'financial.vendor' for key in ('on_time_pct', 'fill_rate_pct', 'quality_score', 'pricing_accuracy_pct',
+                                                'overall_score', 'details')}
+    register_command('vendor', 'score', score, admit=_employees_only, says=('vendor_id', 'period_days'),
+                     shows={**card, 'vendor_name': 'company'})
 
 
 def get_all_vendor_scores() -> list[dict]:

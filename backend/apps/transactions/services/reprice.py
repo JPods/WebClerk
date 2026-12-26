@@ -13,10 +13,13 @@ document already took some of it (quantity.remaining < quantity.active, or is_co
 A locked document never gets here: the lock refuses the party change in the before hook.
 
 The save answers with what happened, as structured detail in the hook's messages:
-``{'repriced': [{line, line_number, item, old, new, resolved_by, below_margin_floor}],
+``{'repriced': [{line, line_number, item, old, new, resolved_by}],
 'kept': [{line, line_number, why}], 'price_level': …}`` — the form says "N lines repriced to
 wholesale". A price below the margin floor is flagged as every committed price is
-(flag_below_margin: an Action, never a block).
+(flag_below_margin: an Action, never a block). The entry itself does not say so: whether a
+price sits below our floor is our margin, which a rep or an agent pricing a line is never
+told (Q628), and the entry went out to them by the save, by <line>~reprice and by clone
+(review change 5). No screen read it.
 """
 from __future__ import annotations
 
@@ -76,8 +79,14 @@ def reprice_line(line, doc) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     item_env = line.item if isinstance(line.item, dict) else {}
     return 'repriced', {'line': line.pk, 'line_number': line.line_number,
                         'item': item_env.get('ida_item') or item_env.get('ida') or item_id,
-                        'old': old, 'new': new, 'resolved_by': result.resolved_by,
-                        'below_margin_floor': result.below_margin_floor}
+                        'old': old, 'new': new, 'resolved_by': result.resolved_by}
+
+
+def repriced_shows(lines: str = '') -> Dict[str, str]:
+    """A repriced entry's keys as leaves of the line (or, with ``lines='lines.'``, of its
+    document): what a command's registration declares for it."""
+    return {'line': f'{lines}id', 'line_number': f'{lines}line_number', 'item': f'{lines}item.ida_item',
+            'old': f'{lines}price.unit', 'new': f'{lines}price.unit'}
 
 
 def _kept_why(price: Dict[str, Any], qty: Dict[str, Any]) -> str:

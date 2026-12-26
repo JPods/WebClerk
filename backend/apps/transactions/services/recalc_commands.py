@@ -92,11 +92,15 @@ def close(ctx) -> Dict[str, Any]:
                     .exclude(status__in=INVOICE_GONE).order_by('pk'))
         if live:
             posted = [i for i in live if i.dt_journaled]
-            named = ', '.join(i.ida or f'#{i.pk}' for i in live[:8])
+            # The sentence names only the invoices this caller could read; the count is the order's.
+            from apps.core.services.record_serialize import visible_queryset
+            readable = set(visible_queryset('invoice', actor=ctx.actor)[1].filter(pk__in=[i.pk for i in live])
+                           .values_list('pk', flat=True))
+            named = ', '.join(i.ida or f'#{i.pk}' for i in live[:8] if i.pk in readable)
             how = (f' {len(posted)} of them are journalized: unjournalize each, then void it.' if posted
                    else ' Void each invoice first.')
             raise Refused(409, 'order_has_invoices',
-                          f'This order has {len(live)} invoice(s) ({named}), so it cannot be canceled.{how} '
+                          f'This order has {len(live)} invoice(s){f" ({named})" if named else ""}, so it cannot be canceled.{how} '
                           'To end an order that was partly invoiced, use order~complete.',
                           {'invoices': [{'id': i.pk, 'ida': i.ida, 'status': i.status,
                                          'journalized': bool(i.dt_journaled)} for i in live]})
@@ -118,13 +122,29 @@ def close(ctx) -> Dict[str, Any]:
 INVOICE_GONE = ('void', 'delete', 'canceled')
 
 
+#: The figures recalc answers with, each the document's leaf of that name: a caller is shown the
+#: ones their role reads on the document. margin and margin_pc went to a rep and an agent as
+#: plain words, against Q571 and Q628 (review change 4).
+RECALC_SHOWS = {key: f'totals.{key}' for key in ('amount', 'tax', 'shipping', 'finance_charge', 'total',
+                                                 'balance', 'margin', 'margin_pc')}
+
+
 def register() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
     for model_key in DOCUMENTS:
-        register_command(model_key, 'recalc', recalc)
+        register_command(model_key, 'recalc', recalc, says=('lines_recalculated',), shows=RECALC_SHOWS)
     for model_key in LINES:
-        register_command(model_key, 'recalc', line_recalc)
+        document = model_key[:-len('_line')]
+        register_command(model_key, 'recalc', line_recalc, says=('message',),
+                         holds={'line': Holds(model_key, shows={'line_id': 'id'}),
+                                'totals': Holds(document, says=('lines_recalculated',), shows=RECALC_SHOWS)})
+    from apps.transactions.services.reprice import repriced_shows
     for model_key in PRICED_LINES:
-        register_command(model_key, 'reprice', line_reprice)
+        register_command(model_key, 'reprice', line_reprice, says=('repriced', 'note', 'resolved_by'),
+                         shows=repriced_shows(), posts=('action',))
     for model_key in CLOSES:
-        register_command(model_key, 'close', close)
+        # What was released is the lines' open quantities; the backorders closed are action ids.
+        register_command(model_key, 'close', close, says=('closed', 'already_closed', 'lines', 'backorders_closed'),
+                         shows={'released': 'lines.quantity.remaining'}, posts=('item', 'action'),
+                         # The invoices that stop an order closing: each to a caller who could read it.
+                         refused=Holds(model_key, holds={'invoices': Holds('invoice', by='id', says=('journalized',))}))

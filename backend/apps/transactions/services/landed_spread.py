@@ -145,5 +145,6 @@ def _said(decision: Dict[str, Any]) -> str:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
-    register_command('receipt', 'spread', spread)
+    from apps.core.services.verbs import PARTY_POSTS, register_command
+    register_command('receipt', 'spread', spread, says=('messages',),
+                     shows={'spread': 'allocations.spread', 'unallocated': 'totals.unallocated'}, posts=PARTY_POSTS)

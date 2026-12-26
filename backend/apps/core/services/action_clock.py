@@ -136,7 +136,7 @@ def running(contact_id: int) -> List[dict]:
             continue
         order, _where = bill_to(action)
         out.append({'action_id': action.pk, 'ida': action.ida, 'action': action_name(action), 'id': entry.pk,
-                    'dt_begin': entry.dt_begin, 'notes': entry.notes,
+                    'contact_id': entry.contact_id, 'dt_begin': entry.dt_begin, 'notes': entry.notes,
                     'order': (order or {}).get('ida') or '', 'company': (order or {}).get('company') or ''})
     return out
 
@@ -305,9 +305,20 @@ def _is_person(actor) -> bool:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import Holds, register_command
+    # Clock time is time entries. A person's own pieces are theirs to read whole; another person's
+    # leave only to a caller who could read that entry, through their role's view list. Everyone's
+    # name, hours and notes on the action went to a rep, who reads no time entry (review change 7).
+    pieces = Holds('time_entry', by='id', mine='contact_id',
+                   shows={'person': 'contact_id', 'is_approved': 'dt_approved', 'is_billed': 'invoice_line_id'})
+    # running(me): the caller's own running clocks, each with the action it is on.
+    mine = Holds('time_entry', by='id', mine='contact_id',
+                 shows={'action': 'action_id', 'ida': 'action_id', 'order': 'order_line_id', 'company': 'customer_id'})
+    stopped = Holds('time_entry', says=('id', 'action_id'))
     for verb, base in (('clock_in', clock_in), ('clock_out', clock_out),
                        ('clock_change', clock_change), ('clock_remove', clock_remove)):
-        register_command('action', verb, base)
+        register_command('action', verb, base, says=('span_id',),
+                         holds={'entries': pieces, 'running': mine, 'stopped': stopped}, posts=('time_entry',),
+                         refused=Holds('action', holds={'running': mine}))     # the caller's other running clocks
     # one's own contact, which an employee may not edit; the command refuses any other
-    register_command('contact', 'clocks', clocks, admit=_is_person)
+    register_command('contact', 'clocks', clocks, admit=_is_person, says=('now',), holds={'running': mine})

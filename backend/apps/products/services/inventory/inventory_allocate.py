@@ -122,5 +122,7 @@ def register() -> None:
     """Allocation is a person's manual isolation of stock: available = on_hand − allocated
     (Bill, 2026-09-19 and 2026-09-24)."""
     from apps.core.services.verbs import register_command
-    register_command('item', 'allocate', _command('allocate'))
-    register_command('item', 'unallocate', _command('unallocate'))
+    moved = dict(says=('item_id', 'verb'), shows={'qty': 'quantity.allocated', 'allocated': 'quantity.allocated',
+                                                  'available': 'quantity.available', 'on_hand': 'quantity.on_hand'})
+    register_command('item', 'allocate', _command('allocate'), **moved)
+    register_command('item', 'unallocate', _command('unallocate'), **moved)

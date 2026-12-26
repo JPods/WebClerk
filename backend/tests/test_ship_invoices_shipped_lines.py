@@ -77,3 +77,29 @@ def test_packing_more_than_is_left_to_invoice_is_refused_before_anything_is_save
         _ship(order)
 
     assert Invoice.objects.count() == before, "the header rolls back with the refusal"
+
+
+def test_a_shipment_through_the_door_makes_the_invoice_and_writes_what_it_declares():
+    """Pack and ship as a person, nothing replaced: the door runs the command, so every model
+    the shipment writes is one order~ship declares (tests/command_writes.py)."""
+    from rest_framework.test import APIClient
+    from apps.core.models import Contact
+    from apps.products.models import Item
+    from apps.transactions.models import Invoice, InvoiceLine
+    item = Item.objects.create(name='Shipped part', ida='SHIP-1', quantity={'on_hand': 20, 'on_so': 10})
+    order, a, _b = _order_with_two_lines()
+    type(order).objects.filter(pk=order.pk).update(security_level=1)
+    type(a).objects.filter(pk=a.pk).update(item={'item_id': item.pk, 'ida_item': item.ida}, item_fk=item)
+    client = APIClient()
+    client.force_authenticate(user=Contact.objects.create(email='shipper@example.com', role='admin'))
+
+    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'packed_lines': [{'line_id': a.pk, 'qty_packed': 6}]},
+                         format='json')
+    assert packed.status_code == 200, packed.content
+    shipped = client.post(f'/wcapi/order/{order.pk}/ship/', {'shipping_data': {'carrier': 'UPS'}}, format='json')
+
+    assert shipped.status_code == 200, shipped.content
+    result = shipped.json()['data']['result']
+    invoice = Invoice.objects.get(pk=result['invoice_id'])
+    [line] = list(InvoiceLine.objects.filter(invoice=invoice))
+    assert float(line.quantity['active']) == 6 and line.parent_line_id == a.pk and result['lines_shipped'] == 1

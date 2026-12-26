@@ -446,7 +446,10 @@ def receive(ctx) -> Dict[str, Any]:
 
 
 def register() -> None:
-    from apps.core.services.verbs import register_command
-    register_command('cash', 'pay', pay)
-    register_command('cash', 'refund', refund)
-    register_command('cash', 'receive', receive, needs_record=False, public=True)
+    from apps.core.services.verbs import PARTY_POSTS, register_command
+    register_command('cash', 'pay', pay, says=('is_cash_price', 'message'),
+                     shows={'surcharge': 'amount', 'charged': 'amount'}, posts=PARTY_POSTS)
+    register_command('cash', 'refund', refund, shows={'refund_cents': 'amount'},
+                     posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))
+    register_command('cash', 'receive', receive, needs_record=False, public=True, says=('status',),
+                     posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))

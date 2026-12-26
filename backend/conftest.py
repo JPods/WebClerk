@@ -11,6 +11,9 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "webclerk3_api.settings")
 
 import pytest
 
+# Every command is held to the models its registration says it writes (tests/command_writes.py).
+pytest_plugins = ['tests.command_writes']
+
 
 def _ensure_company_profile():
     """Company profile with the standard ida sequences and default Terms.

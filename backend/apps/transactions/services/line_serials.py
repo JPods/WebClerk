@@ -175,5 +175,9 @@ def in_stock(item_id: int) -> List[Dict[str, Any]]:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('invoice_line', 'serials', choose)
-    register_command('receipt_line', 'serials', received)
+    from apps.core.services.verbs import PARTY_POSTS, Holds
+    # The units are serial records: each goes to a caller who could read it, as they read it (F7).
+    units = dict(says=('line_id',), shows={'quantity': 'quantity.active'}, holds={'serials': Holds('serial', by='id')},
+                 posts=('serial', 'action', 'item', 'inventory_layer', 'products.inventorymovement', *PARTY_POSTS))
+    register_command('invoice_line', 'serials', choose, **units)
+    register_command('receipt_line', 'serials', received, **units)

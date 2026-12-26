@@ -710,6 +710,9 @@ def _to(target: str):
 def register() -> None:
     """Each PAIRS row is a verb: <source>~to_<target> (Bill, 2026-11-29). A pair not in PAIRS has no
     command; the door refuses it naming the pairs the source has."""
-    from apps.core.services.verbs import register_command
+    from apps.core.services.verbs import NEW_DOCUMENT_POSTS, PARTY_POSTS, register_command
     for source, target in PAIRS:
-        register_command(source, f"to_{target}", _to(target))
+        register_command(source, f"to_{target}", _to(target),
+                         says=(f'{target}_id', f'{target}_ida', 'lines_saved', 'cash_entries_forwarded', 'messages'),
+                         makes=(target,),
+                         posts=(f'{target}_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))

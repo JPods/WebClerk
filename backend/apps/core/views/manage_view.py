@@ -612,7 +612,7 @@ def _door_command(params, verb: str, model_key: str, record_id, payload: dict):
     from apps.core.services.field_projection import command_answer
     from apps.core.services.verbs import run_command
     actor = _acting_actor(params)
-    return command_answer(actor, model_key, run_command(actor, verb, model_key, int(record_id), payload))
+    return command_answer(actor, model_key, verb, run_command(actor, verb, model_key, int(record_id), payload))
 
 
 #: What each operations write changes, so the door can check it first (row 9, 2026-11-29):

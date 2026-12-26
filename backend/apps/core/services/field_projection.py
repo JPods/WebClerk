@@ -20,7 +20,11 @@ from typing import TYPE_CHECKING, Iterable, Optional
 if TYPE_CHECKING:
     from django.contrib.auth.models import AbstractUser
 
+import logging
+
 from apps.core.services.role_filter import get_allowed_fields
+
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -123,35 +127,222 @@ def written_record(actor, model_name: str, obj) -> dict:
     return filter_response_data(actor, model_name, data)
 
 
-def command_answer(actor, model_name: str, result):
+def command_answer(actor, model_name: str, verb: str, result):
     """What a command hands back, as the answer to its caller carries it.
 
-    A command builds its own result, and where a key of it names a column of the command's
-    model the value is that record's: it leaves as a read would let it, so a secret
-    (connection.encryption is a leaf of no role) or a leaf the role's view list holds back is
-    not handed out by a command that happens to return it. A structured value is projected
-    leaf by leaf; a plain value under a structured column (a line's quantity as one number) is
-    the command's summary of it and goes to a role that views a leaf of that column. A key
-    that names no column is the command's own word (a count, a message) and passes. Our own
-    code is not a caller.
+    A command builds its own result, and the door cannot tell from a key whose value it holds.
+    So the command's registration says (verbs.Holds), and this is the one place it is applied:
+
+    - a key that names a column of the part's model is that record's value: it leaves as a read
+      would let it, so a secret (connection.encryption is a leaf of no role) or a leaf the role's
+      view list holds back is not handed out by a command that happens to return it. A structured
+      value is projected leaf by leaf; a plain value under a structured column (a line's quantity
+      as one number) is the command's summary of it and goes to a role that views a leaf of it;
+    - a key the registration ``shows`` leaves to a caller whose view list names its leaf;
+    - a key it ``holds`` is rows of another model: each row is one the caller could read, or it
+      is left out, and its values pass that model's view list in the same way;
+    - a key it ``says`` is the command's own word (a count, a message) and passes.
+
+    Our own code is not a caller.
     """
-    from apps.core.services.door import as_actor, resolve_model
-    from apps.core.services.record_serialize import NEVER_SERVED
+    from apps.core.services.door import as_actor
+    from apps.core.services.verbs import COMMANDS
     actor = as_actor(actor)
     if not isinstance(result, dict) or not actor.is_guarded:
         return result
-    model_cls, model_key, _norm = resolve_model(model_name)
-    columns = {n for f in model_cls._meta.concrete_fields for n in (f.name, f.attname)}
-    held = {k: v for k, v in result.items() if k in columns and k not in NEVER_SERVED}
-    if not held:
-        return {k: v for k, v in result.items() if k not in columns}
-    shown = filter_response_data(actor, model_key, dict(held))
-    viewed = set(get_allowed_fields(actor, model_key, mode="view") or ())
-    for name, value in held.items():
-        if name not in shown and not isinstance(value, (dict, list)) and _reachable(name, viewed):
-            shown[name] = value
-    return {k: shown.get(k, v) for k, v in result.items()
-            if k not in columns or k in shown}
+    return _answer_part(actor, COMMANDS[(model_name, verb)]['answer'], result)
+
+
+def _columns(model_key: str) -> set:
+    from apps.core.services.door import resolve_model
+    return {n for f in resolve_model(model_key)[0]._meta.concrete_fields for n in (f.name, f.attname)}
+
+
+def _viewed(actor, model_key: str) -> frozenset:
+    return frozenset(get_allowed_fields(actor, model_key, mode="view") or ())
+
+
+def _views(leaf: str, model_key: str, viewed: frozenset) -> bool:
+    """A role views a leaf its list names, and a branch when it views every leaf under it (a
+    figure worked out from a branch tells something of each)."""
+    if in_criteria(leaf, viewed):
+        return True
+    from apps.core.services.field_leaves import model_leaves
+    under = [known for known in model_leaves(model_key)['leaves'] if known.startswith(leaf + '.')]
+    return bool(under) and all(in_criteria(known, viewed) for known in under)
+
+
+def shown_leaf(model_key: str, leaf: str) -> tuple:
+    """(model, leaf) a ``shows`` entry names: the part's own model, or ``other_model:leaf``."""
+    return tuple(leaf.split(':', 1)) if ':' in leaf else (model_key, leaf)
+
+
+def _keys(part) -> set:
+    """The ids a part's rows are scoped by: they leave with any row that does."""
+    return {part.by, part.mine, *part.names} - {''}
+
+
+def _answer_part(actor, part, value: dict) -> dict:
+    """One row of a command's answer, of ``part.model``, as this caller is shown it. A key the
+    registration does not declare does not leave (run_command refuses such an answer whole)."""
+    from apps.core.services.record_serialize import NEVER_SERVED
+    model_key = part.model
+    columns = _columns(model_key)
+    declared = set(part.says) | set(part.tells) | set(part.shows) | set(part.holds)
+    held = {k: v for k, v in value.items()
+            if k in columns and k not in declared and k not in NEVER_SERVED}
+    shown = filter_response_data(actor, model_key, dict(held)) if held else {}
+    viewed = _viewed(actor, model_key)
+    out = {}
+    for key, item in value.items():
+        if key in part.says or key in part.tells or key in _keys(part):
+            out[key] = item
+        elif key in part.shows:
+            of, leaf = shown_leaf(model_key, part.shows[key])
+            if _views(leaf, of, viewed if of == model_key else _viewed(actor, of)):
+                out[key] = item
+        elif key in part.holds:
+            out[key] = _answer_rows(actor, part.holds[key], item)
+        elif key in held:
+            if key in shown:
+                out[key] = shown[key]
+            elif not isinstance(item, (dict, list)) and _reachable(key, viewed):
+                out[key] = item
+    return out
+
+
+def _answer_rows(actor, part, value):
+    if part.of:
+        return _rows_by_model(actor, part, value)
+    """The rows a part holds of another model: those the caller could read, each projected."""
+    if isinstance(value, dict):
+        rows = _answer_rows(actor, part, [value])
+        return rows[0] if rows else None
+    if not isinstance(value, list):
+        return None
+    from apps.core.services.record_serialize import visible_queryset
+    rows = [row for row in value if isinstance(row, dict)]
+
+    def mine(row) -> bool:
+        return bool(part.mine) and actor.user_id is not None and row.get(part.mine) == actor.user_id
+
+    def seen(model_key: str, key: str) -> set:
+        ids = {row.get(key) for row in others} - {None}
+        return set(visible_queryset(model_key, actor=actor)[1].filter(pk__in=ids)
+                   .values_list('pk', flat=True)) if ids else set()
+    others = [row for row in rows if not mine(row)]
+    if part.by:
+        readable = seen(part.model, part.by)
+        others = [row for row in others if row.get(part.by) in readable]
+    for key, model_key in part.names.items():
+        readable = seen(model_key, key)
+        others = [row for row in others if row.get(key) is None or row.get(key) in readable]
+    kept = {id(row) for row in others}
+    return [copy.deepcopy(row) if mine(row) else _answer_part(actor, part, row)
+            for row in rows if mine(row) or id(row) in kept]
+
+
+def _rows_by_model(actor, part, value):
+    """Rows of several models, each naming its own (``Holds.of``): every row is judged as a row
+    of the model it names, and one that names none we know is left out."""
+    import dataclasses
+    from apps.core.services.door import Refused, resolve_model
+    one = isinstance(value, dict)
+    out = []
+    for row in ([value] if one else value if isinstance(value, list) else []):
+        if not isinstance(row, dict):
+            continue
+        try:
+            model_key = resolve_model(str(row.get(part.of) or ''))[1]
+        except Refused:
+            continue
+        kept = _answer_rows(actor, dataclasses.replace(part, model=model_key, of=''), [row])
+        out.extend(kept)
+    return (out[0] if out else None) if one else out
+
+
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def _is_plain(value) -> bool:
+    from decimal import Decimal
+    plain = _PLAIN + (Decimal,)
+    return isinstance(value, plain) or (isinstance(value, (list, tuple)) and all(isinstance(i, plain) for i in value))
+
+
+def refusal_not_declared(model_key: str, verb: str, key: str) -> None:
+    """A refusal carried rows its command does not declare: they are not sent, and this says so
+    in the log. The test suite fails on it (tests/command_writes.py)."""
+    logger.error('[DOOR] %s~%s refused with %r, which its registration does not declare (register_command '
+                 'refused=); it was left out of the answer', model_key, verb, key)
+
+
+def refusal_answer(actor, model_key: str, verb: str, value, otherwise):
+    """The details of a refusal a command raised, as its caller is shown them.
+
+    A refusal coaches, mostly in plain words, and those pass. Where it lists records (the
+    invoices that stop an order closing, the lines still open) it is an answer like any other:
+    the command declares the rows (``register_command(refused=...)``) and they pass the same
+    projection, so a caller reads in a refusal only what they could read by asking. Rows that
+    are not declared are left out and logged. ``otherwise`` stands in for details that are
+    neither words nor a declared row.
+    """
+    from apps.core.services.door import as_actor
+    from apps.core.services.verbs import COMMANDS
+    actor = as_actor(actor)
+    if not actor.is_guarded or _is_plain(value):
+        return value
+    if not isinstance(value, dict):
+        refusal_not_declared(model_key, verb, '(details)')
+        return otherwise
+    import dataclasses
+    from apps.core.services.verbs import EVERY_REFUSAL_SHOWS
+    part = COMMANDS[(model_key, verb)]['refused']
+    part = dataclasses.replace(part, shows={**EVERY_REFUSAL_SHOWS, **part.shows})
+    declared = set(part.says) | set(part.tells) | set(part.shows) | set(part.holds) | _keys(part)
+    # A plain word passes unless the command says it shows a leaf; rows pass only as declared.
+    rows = {k: v for k, v in value.items() if k in declared and (k in part.shows or not _is_plain(v))}
+    for missing in undeclared_in(part, rows):
+        refusal_not_declared(model_key, verb, missing)
+    out = _answer_part(actor, part, rows)
+    for key, item in value.items():
+        if key in rows:
+            continue
+        if _is_plain(item):
+            out[key] = item
+        else:
+            refusal_not_declared(model_key, verb, str(key))
+    return out
+
+
+def undeclared_in(part, value, at: str = '') -> list:
+    """What an answer carries that its registration does not declare, as dotted keys: a key that
+    is no column, word, shown figure or held part; a word that is not a plain value; a held part
+    that is not a row or a list of rows. Empty when the answer is what was declared."""
+    from decimal import Decimal
+    if not isinstance(value, dict):
+        return [f'{at or "(answer)"}: not a row']
+    columns = _columns(part.model)
+    plain = _PLAIN + (Decimal,)
+    out = []
+    for key, item in value.items():
+        path = f'{at}.{key}' if at else str(key)
+        if key in part.says:
+            if not (isinstance(item, plain)
+                    or (isinstance(item, (list, tuple)) and all(isinstance(i, plain) for i in item))):
+                out.append(f'{path}: a word that is not a plain value')
+        elif key in part.holds:
+            rows = [item] if isinstance(item, dict) else item
+            if rows is None:
+                continue
+            if not isinstance(rows, (list, tuple)):
+                out.append(f'{path}: not rows')
+                continue
+            for row in rows:
+                out.extend(undeclared_in(part.holds[key], row, path))
+        elif key not in part.shows and key not in part.tells and key not in columns and key not in _keys(part):
+            out.append(path)
+    return out
 
 
 # =============================================================================

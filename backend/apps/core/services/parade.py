@@ -39,4 +39,4 @@ def parade_feedback(ctx) -> dict:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('setting', 'parade_feedback', parade_feedback)
+    register_command('setting', 'parade_feedback', parade_feedback, says=('model', 'parade'), shows={'feedback': 'config'})

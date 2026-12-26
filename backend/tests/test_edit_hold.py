@@ -50,7 +50,7 @@ def test_the_second_person_is_told_who_holds_it_and_cannot_save():
     mine = _command(ann, 'hold', 'contact', target.pk)
     assert mine['mine'] is True and mine['minutes'] == 15
     theirs = _command(bob, 'hold', 'contact', target.pk)
-    assert theirs['mine'] is False and theirs['held_by'] == 'Ann Tester' and theirs['until'].endswith('Z')
+    assert theirs['mine'] is False and theirs['holder']['name'] == 'Ann Tester' and theirs['until'].endswith('Z')
 
     refused = _save(bob, 'contact', target.pk, name_last='Bob was here')
     assert refused.status_code == 423

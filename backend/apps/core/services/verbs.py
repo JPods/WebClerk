@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from typing import Any, Callable, Dict, Optional
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from django.db import transaction
 
@@ -168,18 +169,117 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
 COMMANDS: Dict[tuple, dict] = {}
 
 
-def register_command(model_key: str, verb: str, base: Callable, *,
-                     needs_record: bool = True, public: bool = False,
-                     admit: Optional[Callable] = None, reads: tuple = ()) -> None:
-    """``admit(actor) -> bool``: named actors this one command admits past the record's role
+@dataclass(frozen=True)
+class Holds:
+    """What a part of a command's answer holds of one model: a row, or a list of rows.
+
+    A command builds its own answer, in its own words, so the door cannot tell from a key whose
+    value it carries. The command says so here, once, and the door does the rest for every caller
+    (field_projection.command_answer): nothing leaves that is not declared.
+
+    ``model``  the model the part is of. A key of the part that names one of that model's columns
+               needs no declaring: it leaves as a read of that model would let it.
+    ``of``     the key of a row that names its model, when the rows are of several (the purchases
+               and work orders made from an order). Each row is then judged as a row of the
+               model it names, and ``model`` is only the first of them.
+    ``by``     the key of the part that holds the row's id. Given, a row the caller could not read
+               is left out. Not given, the part is of no stored row (a preview, a sum).
+    ``mine``   the key of the part that holds the contact the row belongs to. A row that is the
+               caller's own (their own clock time) is theirs to read whole, whatever their role
+               reads of other people's.
+    ``says``   the command's own words: a count, a message, a yes or no, an id it made. Plain
+               values, or a list of them. Never a figure of a record.
+    ``tells``  the command's own words that have a shape of their own (what an exercise made,
+               by model). As ``says``: never a figure of a record.
+    ``shows``  key -> the leaf of ``model`` it is, or is worked out from. It leaves only to a
+               caller whose view list names that leaf (a line's below-floor flag is its margin).
+               ``other_model:leaf`` when the figure is another model's (a pick line's bin is
+               the item's stock).
+    ``names``  key -> model: the key holds the id of a record of another model, which the row is
+               about (the order an hour is meant for). A row that names a record the caller could
+               not read is left out.
+    ``holds``  key -> Holds: what the part nests of another model.
+    ``needed`` a caller whose role views nothing of ``model`` is refused the command: reading it
+               is what the command is for (a journal preview is its GL entries).
+    """
+    model: str
+    of: str = ''
+    by: str = ''
+    mine: str = ''
+    says: Tuple[str, ...] = ()
+    tells: Tuple[str, ...] = ()
+    shows: Mapping[str, str] = field(default_factory=dict)
+    names: Mapping[str, str] = field(default_factory=dict)
+    holds: Mapping[str, 'Holds'] = field(default_factory=dict)
+    needed: bool = False
+
+    def nested(self):
+        """This part and every part under it."""
+        yield self
+        for part in self.holds.values():
+            yield from part.nested()
+
+
+#: What any command's refusal may carry, with the leaf of the command's model it is: a document
+#: that is locked refuses every command on it with its lock entry (document_lock).
+EVERY_REFUSAL_SHOWS = {'lock': 'metadata.health.lock'}
+#: What the door posts when a party's document or payment is saved: the party's ledger rows, and
+#: its balances on the organization.
+PARTY_POSTS = ('ledger', 'customer')
+#: What the door posts when a contact is saved: its addresses, phones, emails, domains and
+#: touches, and its organization's list of people.
+CONTACT_POSTS = ('contact', 'address', 'phone', 'email', 'domain', 'touch', 'customer')
+#: What making a document posts: its number (a Setting's counter) and its items' quantities.
+NEW_DOCUMENT_POSTS = ('setting', 'item')
+
+
+def command_spec(model_key: str, base: Callable, *,
+                 needs_record: bool = True, public: bool = False,
+                 admit: Optional[Callable] = None, roles: Optional[Tuple[str, ...]] = None,
+                 says: Tuple[str, ...] = (), tells: Tuple[str, ...] = (),
+                 shows: Optional[Mapping[str, str]] = None,
+                 holds: Optional[Mapping[str, Holds]] = None, refused: Optional[Holds] = None,
+                 writes: Tuple[str, ...] = (), makes: Tuple[str, ...] = (),
+                 posts: Tuple[str, ...] = ()) -> dict:
+    """One command as the registry holds it. What each word means is in register_command."""
+    return {'base': base, 'needs_record': needs_record, 'public': public, 'admit': admit,
+            'roles': tuple(roles) if roles is not None else None,
+            'answer': Holds(model_key, says=tuple(says), tells=tuple(tells), shows=dict(shows or {}), holds=dict(holds or {})),
+            'refused': refused or Holds(model_key), 'writes': tuple(writes), 'makes': tuple(makes),
+            'posts': tuple(posts)}
+
+
+def register_command(model_key: str, verb: str, base: Callable, **declared) -> None:
+    """``needs_record``: POST /wcapi/<model>/<id>/<command>/; otherwise the command names no
+    record. ``public``: admitted for the anonymous actor (a payment provider's event).
+
+    ``admit(actor) -> bool``: named actors this one command admits past the record's role
     gate (the import approvers, Alice and Athena, on a staff-only bundle). Everyone else is
     gated as usual; the base still decides what they may do.
 
-    ``reads``: the other models whose values the command's result holds (a journal preview
-    holds GL entries). The answer projects what is the record's own (field_projection.
-    command_answer); what the result holds of another model it cannot tell from the command's
-    own words, so the command declares it and a caller whose role views nothing of such a
-    model is refused the command."""
+    ``roles``: the only roles the command is open to (Q553: journalize is accounting's and an
+    admin's). An editable field on the record does not open it to anyone else (Q573).
+
+    ``says``, ``tells``, ``shows``, ``holds``: what the answer carries beside the record's own columns, as
+    ``Holds`` describes for the command's own model.
+
+    ``refused``: what the details of the command's refusals hold, as a ``Holds`` of the
+    command's model. A refusal coaches with plain words, which need no declaring; rows of
+    records (the invoices that stop an order closing) leave only as declared here, to a caller
+    who could read them (field_projection.refusal_answer).
+
+    ``writes``: the other models whose records the command changes on the caller's word (the
+    payments apply_balance moves, the hours add_time bills). The caller's role must edit each,
+    or the command is refused before it runs; the command picks its rows from
+    ``changeable(actor, model)``, the rows the caller could change by a save.
+
+    ``makes``: the other models the command makes a new record of on the caller's word (the
+    invoice order~to_invoice and order~ship make; Q669). The caller's role must have the create
+    right on each, or the command is refused before its base runs: a role that may not make an invoice
+    by hand does not make one by converting an order.
+
+    ``posts``: the other models the command's own bookkeeping writes, which no caller edits by
+    hand (a pending, a ledger row, a GL entry, a stock layer)."""
     if verb not in VERBS:
         raise ValueError(f'{verb} is not in VERBS; add it there first.')
     if (model_key, verb) in COMMANDS:
@@ -187,8 +287,33 @@ def register_command(model_key: str, verb: str, base: Callable, *,
         # "give allocated stock back" on item and "drop my edit hold" everywhere else, and every
         # item form's hold/release pair got a 500 (found 2026-11-03).
         raise ValueError(f'{model_key} already has a command {verb!r}; one name, one meaning.')
-    COMMANDS[(model_key, verb)] = {'base': base, 'needs_record': needs_record,
-                                   'public': public, 'admit': admit, 'reads': tuple(reads)}
+    COMMANDS[(model_key, verb)] = command_spec(model_key, base, **declared)
+
+
+def changeable(actor: Actor, model_key: str):
+    """The rows of a model this actor could change through the save door: the rows the role
+    sees, inside its edit scope, and none at all when the role edits nothing on the model. Our
+    own code is not a caller and gets every row. The one place a command picks another model's
+    records from, and where run_command finds its own."""
+    from apps.core.services.door import resolve_model
+    from apps.core.services.record_serialize import visible_queryset
+    model_cls, model_key, _norm = resolve_model(model_key)
+    if not actor.is_guarded:
+        return model_cls.objects.all()
+    from apps.core.services.role_filter import get_edit_filters, get_user_filter_config
+    if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
+        return model_cls.objects.none()
+    rows = model_cls.objects.filter(pk__in=visible_queryset(model_key, actor=actor)[1].values('pk'))
+    edit_filters = get_edit_filters(actor, model_key)
+    if edit_filters:
+        from django.db.models import Q
+        rows = rows.filter(Q(**edit_filters))
+    return rows
+
+
+class UndeclaredAnswer(Exception):
+    """A command answered with a key its registration does not declare. A fault in the command,
+    never the caller's: it is raised inside the command's transaction, so nothing is kept."""
 
 
 @acts
@@ -227,28 +352,86 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
                       f'Ask for it with a support request.', {'command': verb})
 
     if actor.is_guarded:
-        from apps.core.services.role_filter import get_allowed_fields
-        unread = [m for m in spec.get('reads') or () if not get_allowed_fields(actor, m, mode='view')]
-        if unread:
-            raise Refused(403, 'command_not_permitted',
-                          f'{verb} on a {model_key} shows {" and ".join(unread)} values, which your '
-                          f'role does not read. Ask an admin, or someone whose role does.',
-                          {'command': verb, 'reads': unread})
+        _may_run(actor, verb, model_key, spec)
 
     with transaction.atomic(), unit_of_work():
         admitted = bool(spec.get('admit')) and spec['admit'](actor)
         obj = (_command_record(actor, model_key, record_id, admitted=admitted)
                if spec['needs_record'] else None)
+        if actor.is_guarded:
+            _may_make(actor, verb, model_key, spec)
         ctx = HookContext(actor=actor, verb=verb, model_key=model_key, obj=obj,
                           data=dict(payload or {}), is_update=obj is not None)
-        before(ctx)
-        result = spec['base'](ctx)
-        flush()
-        if ctx.obj is not None and ctx.obj.pk is not None:
-            ctx.obj.refresh_from_db()
-        after(ctx)
+        try:
+            before(ctx)
+            result = spec['base'](ctx)
+            flush()
+            if ctx.obj is not None and ctx.obj.pk is not None:
+                ctx.obj.refresh_from_db()
+            after(ctx)
+        except Refused as refusal:
+            # What a refusal tells is an answer too: the same projection, in this one place.
+            from apps.core.services.field_projection import refusal_answer
+            refusal.details = refusal_answer(actor, model_key, verb, refusal.details, refusal.message)
+            refusal.extra = refusal_answer(actor, model_key, verb, refusal.extra, {})
+            raise
         _process_note(ctx, result)
+        _declared(model_key, verb, spec, result)
     return result
+
+
+def _declared(model_key: str, verb: str, spec: dict, result) -> None:
+    """Every key of the answer is one the registration declares, or the command is undone. The
+    door shows a caller only what is declared (field_projection.command_answer), so a key added
+    to an answer and not to its registration is a fault found here, by the first test that runs
+    the command, and not a value that reaches someone."""
+    if result is None:
+        return
+    from apps.core.services.field_projection import undeclared_in
+    answer = {k: v for k, v in result.items() if k != 'process_note'} if isinstance(result, dict) else result
+    missing = undeclared_in(spec['answer'], answer)
+    if missing:
+        raise UndeclaredAnswer(
+            f'{model_key}~{verb} answered with {", ".join(missing)}, which its registration does not '
+            f'declare. Say what each is in register_command (says, shows or holds; verbs.Holds).')
+
+
+def _may_make(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
+    """The caller may create each record the command makes (``makes``). Asked once the record is
+    found to be theirs to change, so a caller who may not change the order is told that first."""
+    from apps.core.services.role_filter import can_create
+    unmade = [m for m in spec.get('makes') or () if not can_create(actor, m)]
+    if unmade:
+        a = lambda word: f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"  # noqa: E731
+        raise Refused(403, 'create_not_permitted',
+                      f'{verb} on {a(model_key)} makes {" and ".join(a(m) for m in unmade)}, which your role may '
+                      f'not create. Ask someone whose role does.', {'command': verb, 'makes': unmade})
+
+
+def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
+    """What a command's registration asks of its caller, checked before the record is read or
+    locked: the roles it is open to, the models its answer is for, the models it changes."""
+    from apps.core.services.role_filter import get_allowed_fields, get_user_filter_config
+    roles = spec.get('roles')
+    if roles is not None and actor.role not in roles:
+        open_to = ', '.join(r for r in roles if r != 'superuser')
+        raise Refused(403, 'command_not_permitted',
+                      f'{verb} on a {model_key} is done by these roles: {open_to}. '
+                      f'Ask someone who has one of them.', {'command': verb, 'roles': list(roles)})
+    unread = sorted({part.model for part in spec['answer'].nested()
+                     if part.needed and not get_allowed_fields(actor, part.model, mode='view')})
+    if unread:
+        raise Refused(403, 'command_not_permitted',
+                      f'{verb} on a {model_key} shows {" and ".join(unread)} values, which your '
+                      f'role does not read. Ask an admin, or someone whose role does.',
+                      {'command': verb, 'reads': unread})
+    unwritten = [m for m in spec.get('writes') or ()
+                 if not (get_user_filter_config(actor, m) or {}).get('edit')]
+    if unwritten:
+        raise Refused(403, 'edit_not_permitted',
+                      f'{verb} on a {model_key} changes {" and ".join(unwritten)} records, which '
+                      f'your role may not change. Ask someone whose role does.',
+                      {'command': verb, 'writes': unwritten})
 
 
 #: Commands that write nothing, or that write their own process comment.
@@ -285,13 +468,9 @@ def _command_record(actor: Actor, model_key: str, record_id, admitted: bool = Fa
             raise Refused(403, 'edit_not_permitted',
                           f'Your role may not change {model_key} records.', model_key)
         # The edit scope holds for a command as for a save: wide visibility, narrow edit.
-        from apps.core.services.role_filter import get_edit_filters
-        edit_filters = get_edit_filters(actor, model_key)
-        if edit_filters:
-            from django.db.models import Q
-            if not model_cls.objects.filter(pk=record_id).filter(Q(**edit_filters)).exists():
-                raise Refused(403, 'edit_filter_denied', f'You can only change {model_key} records assigned to you.',
-                              model_key)
+        if not changeable(actor, model_key).filter(pk=record_id).exists():
+            raise Refused(403, 'edit_filter_denied', f'You can only change {model_key} records assigned to you.',
+                          model_key)
     obj = model_cls.objects.select_for_update().filter(pk=record_id).first()
     if obj is None:
         raise Refused(404, 'not_found', 'Record not found', 'Record not found')
