@@ -23,6 +23,10 @@ def test_what_an_install_leaves():
     mine.refresh_from_db()
     assert (mine.name, mine.symbol) == ('Our dollar', 'US$')            # the company's own stands
 
+    Currency.objects.filter(code='THB').update(is_active=False)
+    call_command('unpack_init_bundle')
+    assert Currency.objects.get(code='THB').is_active is False          # switched off here, and loaded again
+
     documents = Document.objects.exclude(pk__in=held)
     assert documents.count() > 10
     assert [d.ida for d in documents if not (d.body or '').strip()] == []

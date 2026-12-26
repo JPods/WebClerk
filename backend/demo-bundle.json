@@ -6,7 +6,7 @@
   "settings": [
     {
       "uuid": "973071c5-5e77-4103-9774-ffec22198d33",
-      "ida": "114",
+      "ida": "popup-choices",
       "name": "popup_choices",
       "scope": "system",
       "purpose": "wc:admin",
@@ -73113,39 +73113,24 @@
         "access": {
           "roles": {
             "rep": {
-              "edit": [],
               "view": [
-                "id",
-                "uuid",
-                "ida",
-                "dt_created",
-                "dt_modified",
-                "version",
-                "is_active",
-                "security_level",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "config",
-                "is_deleted",
-                "is_archived",
-                "metadata",
-                "refs",
-                "prefs",
-                "actions",
-                "comments",
-                "health_rating",
-                "name",
-                "scope",
-                "role",
-                "org_id",
-                "contact_id",
-                "parent_model",
-                "explanation",
-                "paths"
+                "@all"
               ],
+              "edit": [],
+              "scope": {
+                "purpose__in": [
+                  "wc:model",
+                  "wc:company_profile",
+                  "wc:ui",
+                  "wc:dd_card",
+                  "wc:system",
+                  "wc:page_help",
+                  "wc:db_defaults",
+                  "wc:model_related",
+                  "wc:workbench_fields"
+                ]
+              },
+              "edit_scope": {},
               "create": false,
               "delete": false
             },

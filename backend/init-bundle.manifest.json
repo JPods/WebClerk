@@ -1,13 +1,13 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 3,
- "commit": "204e6fd7ba5df5c8dc14baa96aa86fe9e693a007",
- "dt_packed": "2026-12-26T18:56:55Z",
+ "version": 5,
+ "commit": "d4b1e563c0590ebc70928491edfa6a9756f38284",
+ "dt_packed": "2026-12-26T20:29:28Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "6ceac2efab6e01d6d47940daddfc9ae7cb620d7b71cb535a161cc0e5493459e2",
-   "bytes": 3707746
+   "sha256": "4978e5d66ef852d0e8fc64e4f4e821fef20fec1cc54bc9d9233993946caddb24",
+   "bytes": 3708376
   }
  },
  "counts": {
@@ -30,7 +30,6 @@
  },
  "definitions": {
   "core.Setting": [
-   "114",
    "admin-console",
    "admin-tools",
    "bom",
@@ -52,6 +51,7 @@
    "gl-audit",
    "inventory",
    "p2p",
+   "popup-choices",
    "shipping-service",
    "wc-dd-card-base",
    "wc-flush",

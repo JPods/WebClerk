@@ -1,13 +1,13 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 3,
- "commit": "204e6fd7ba5df5c8dc14baa96aa86fe9e693a007",
- "dt_packed": "2026-12-26T18:56:56Z",
+ "version": 5,
+ "commit": "d4b1e563c0590ebc70928491edfa6a9756f38284",
+ "dt_packed": "2026-12-26T20:29:28Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "0f9acaa96ced88508a8cb250c0f9ed02a27200311af1d03ce4ddf73bf344c751",
-   "bytes": 11591192
+   "sha256": "d26f5896b3cc95c412706ff0b3cb960b7bde5c57906c43b96bb54cddd89ad7e4",
+   "bytes": 11590824
   }
  },
  "counts": {
@@ -57,13 +57,13 @@
  },
  "definitions": {
   "core.Setting": [
-   "114",
    "admin-console",
    "cash-gateway",
    "company-profile",
    "country_master",
    "defaults",
    "escalation-chain",
+   "popup-choices",
    "shipping-service",
    "wc-dd-card-base",
    "wc-flush",

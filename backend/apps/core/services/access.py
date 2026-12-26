@@ -152,15 +152,33 @@ def act_as_role(user, meta: dict) -> Optional[str]:
 
 
 # ── Open-read models ────────────────────────────────────────────────────
-# Settings are the React app's interface: any signed-in role reads the whole
-# record, only a superuser writes (Bill, 2026-09-18). Treat a Setting as seen by
-# every login — nothing private goes in one; credentials live on Connection
+# Settings are the React app's interface: the company's own people, and Alice, read the
+# whole record, only a superuser writes (Bill, 2026-09-18). Treat a Setting as seen by
+# every one of them — nothing private goes in one; credentials live on Connection
 # records. Not per-leaf: Setting config varies by purpose and is untyped.
+#
+# Anyone else reads the rows their role's own block names, by its scope, and of those only what
+# REP_* below leaves (company figures stay inside, 2026-12-26). A portal role reads none, block or no.
 OPEN_READ_MODELS = frozenset({'setting'})
+
+#: The Settings a rep's forms, lists and prints fetch. Not the console, admin, security, GL or cash ones.
+REP_SETTINGS = ('wc:model', 'wc:company_profile', 'wc:ui', 'wc:dd_card', 'wc:system', 'wc:page_help',
+                'wc:db_defaults', 'wc:model_related', 'wc:workbench_fields')
+#: What names a Setting: read, and chosen by, whatever its purpose.
+SETTING_NAMES = ('id', 'uuid', 'ida', 'name', 'purpose', 'parent_model', 'scope', 'status', 'is_active',
+                 'dt_created', 'dt_modified', 'version')
+#: All that a reader from outside is shown of the company profile: what a document prints, and how.
+PROFILE_SHOWN = ('config.defaults.formatting', 'config.company', 'config.logos', 'config.print_defaults')
 
 
 def is_open_read(name: str) -> bool:
     return model_key(name) in OPEN_READ_MODELS
+
+
+def reads_openly(actor, name: str) -> bool:
+    """This actor reads every row of the model, whole: an open-read model, for the company's own people
+    and Alice ("she is like staff", Bill, Q670)."""
+    return is_open_read(name) and actor.role in EMPLOYEE_ROLES + ('agent',)
 
 
 # ── Security level: the first of three read gates ───────────────────────
@@ -704,7 +722,10 @@ REP_SCOPES = {
     'quote': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
     'item': {'scope': {}, 'edit_scope': {}},
     'log': {'scope': {'purpose__in': ['alice', 'quiz']}, 'edit_scope': {'user_id': '$user.contact_id'}},
+    'setting': {'scope': {'purpose__in': list(REP_SETTINGS)}, 'edit_scope': {}},
 }
+#: The rep's whole block on the Setting definition, as it ships (core 0112 gives it to a stored one).
+REP_SETTING_BLOCK = {'view': ['@all'], 'edit': [], **REP_SCOPES['setting'], 'create': False, 'delete': False}
 
 
 def as_ruled(key: str, acc: dict) -> tuple:
