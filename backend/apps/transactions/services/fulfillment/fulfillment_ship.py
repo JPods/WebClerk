@@ -162,93 +162,80 @@ def packed_in_shipment(order) -> Dict[int, float]:
     return quantities_in(boxes_of(shipped[-1])) if shipped else {}
 
 
+def _shipping(boxes: List[dict], held: Dict[str, Any]) -> Dict[str, Any]:
+    """An invoice's shipping block with these boxes; what was recorded on it stays."""
+    on_floor = [b for b in boxes if not b.get("parent_id")]          # a pallet's weight holds its boxes'
+    return {**held, "packages": boxes, "package_count": sum(1 for b in boxes if b.get("type") != "pallet"),
+            "weight": {**(held.get("weight") or {}), "gross": round(sum(float(b.get("weight") or 0) for b in on_floor), 3)}}
+
+
 @transaction.atomic
-def ship_order(
-    order_id: int,
-    shipping_data: Dict[str, Any],
-    contact_id: Optional[int] = None,
-    *,
-    actor,
-    boxes: Optional[List[str]] = None,
-) -> Dict[str, Any]:
-    """Ship what was packed: invoice exactly those lines and quantities.
+def invoice_boxes(order, invoice, boxes: List[dict], *, actor) -> Dict[str, Any]:
+    """Make the order's packing invoice hold exactly these boxes: made, extended, cut or deleted.
 
-    Bill, 2026-09-23 (gap 4): a shipment invoices exactly the lines and quantities
-    shipped, through the one conversion engine, carrying terms, price level and rep like
-    any order→invoice. No line-less invoices.
+    The one path from boxes to an invoice (Bill, 2026-12-26, Q727). Lines come from the order through
+    the one conversion engine, carrying price, tax, terms and rep like any order→invoice (Bill,
+    2026-09-23, gap 4); the server works out the totals. ``invoice`` None makes one. With no box left
+    the invoice goes, as the server's own act: undoing a box is the packer's, whose role need not
+    delete invoices. Boxes waiting on the order are among ``boxes``, and leave the order here.
 
-    What is shipped is what is in the order's boxes (fulfillment_pack: order.shipping.packages),
-    all of them or the ``boxes`` named. The one engine (``convert_record``) builds the invoice
-    from the order as ``actor``; the packed quantity replaces each line's remaining, and the
-    invoice is saved once with its lines and its boxes. The boxes then leave the order: a box is
-    on one document.
-
-    Args:
-        order_id: PK of the source Order
-        shipping_data: {carrier, service, tracking_number, freight_cost}; the tracking number is
-            for each box that has none of its own, freight_cost is what the carrier charges us
-        contact_id: optional contact override on the invoice
-        actor: who is shipping (apps.core.services.door.Actor)
-        boxes: ids of the boxes to ship; all of them when not given
-
-    Returns:
-        {invoice_id, invoice_ida, boxes, lines_shipped, lines_remaining, order_status}
+    Returns {invoice_id, invoice_ida, messages}; the id is None when the invoice went.
     """
-    from apps.transactions.services.convert.convert import convert_record
+    from apps.core.services.delete import delete_record
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.transactions.services.convert.convert import convert_record, order_lines_for_invoice
 
-    from .fulfillment_pack import _number, _refuse, boxes_of, boxes_to_ship, keep_boxes, quantities_in
+    from .fulfillment_pack import boxes_of, keep_boxes, quantities_in, refuse_not_owed
 
-    if not isinstance(shipping_data, dict):
-        _refuse('not_a_shipment', 'shipping_data is {carrier, service, tracking_number, freight_cost}.', status=400)
-    paid = _number(shipping_data.get("freight_cost"), 'freight_cost')
-    going = copy.deepcopy(boxes_to_ship(_get_order(order_id), boxes))
-    shipped_qty = quantities_in(going)
-    shipped_lines: list = []
+    boxes = copy.deepcopy(boxes)
+    wanted = quantities_in(boxes)
+    if invoice is not None and not boxes:
+        keep_boxes(invoice, [])                          # undone: none goes back to the order
+        delete_record(Actor.system(source="command"), "invoice", invoice.pk)
+        order.refresh_from_db()
+        return {"invoice_id": None, "invoice_ida": "", "messages": []}
 
-    def take(review_lines):
-        lines = shipped_lines
-        for review in review_lines:
-            source_line_id = ((review.get("refs") or {}).get("source") or {}).get("order_line_id")
-            qty = shipped_qty.pop(source_line_id, 0)
-            if not qty:
-                continue
-            review["quantity"] = {**review["quantity"], "active": qty, "staged": qty,
-                                  "remaining": qty}
-            lines.append(review)
-        if shipped_qty:                     # boxes_to_ship checked each; the order row is locked since
-            raise RuntimeError(f"Order {order_id}: line(s) {sorted(shipped_qty)} are in a box and not in the invoice.")
-        return lines
+    was_packed = quantities_in(boxes_of(invoice)) if invoice is not None else {}
+    held = {}
+    for line in invoice.lines.all() if invoice is not None else ():
+        source_id = ((line.refs or {}).get("source") or {}).get("order_line_id")
+        if source_id and (int(source_id) in was_packed or int(source_id) in wanted):
+            held.setdefault(int(source_id), line)
+    refuse_not_owed(order, boxes, {pk: float((l.quantity or {}).get("active") or 0) for pk, l in held.items()})
 
-    tracking = str(shipping_data.get("tracking_number") or "").strip()
-    for box in going:
-        box["tracking"] = box.get("tracking") or tracking
-    on_floor = [b for b in going if not b.get("parent_id")]          # a pallet's weight holds its boxes'
-    # One save: the invoice, its shipped lines and its shipping record together — the
-    # invoice's hooks run once, and the transfer check sees the lines (plan §14a.5).
-    result = convert_record(actor, "order", order_id, "invoice", line_ids=list(shipped_qty),
-                            contact_id=contact_id, take=take, stamp={"shipping": TransactionShipping(
-                                status="shipped", carrier=str(shipping_data.get("carrier") or ""),
-                                service=str(shipping_data.get("service") or ""), packages=going,
-                                package_count=sum(1 for b in going if b.get("type") != "pallet"),
-                                weight={"gross": round(sum(float(b.get("weight") or 0) for b in on_floor), 3)},
-                                costs={"actual": paid},
-                                dt_shipped=_now_ms()).model_dump()})
+    def at_packed(lines):
+        """The engine's lines of what is in the boxes, each at its packed quantity."""
+        kept = []
+        for line in lines:
+            quantity = wanted.get(line["refs"]["source"]["order_line_id"])
+            if quantity:
+                line["quantity"] = {**line["quantity"], "active": quantity, "staged": quantity, "remaining": quantity}
+                kept.append(line)
+        return kept
 
-    order = _get_order(order_id)            # its lines' remaining moved with the invoice
-    gone = {b["id"] for b in going}
-    keep_boxes(order, [b for b in boxes_of(order) if b["id"] not in gone])
+    if invoice is None:
+        result = convert_record(actor, "order", order.pk, "invoice", line_ids=list(wanted), take=at_packed,
+                                stamp={"shipping": _shipping(boxes, TransactionShipping().model_dump())})
+        made = {"invoice_id": result["invoice_id"], "invoice_ida": result.get("invoice_ida", ""),
+                "messages": result.get("messages") or []}
+    else:
+        lines = at_packed(order_lines_for_invoice(order, [pk for pk in wanted if pk not in held]))
+        for source_id, line in held.items():
+            quantity = wanted.get(source_id, 0)
+            if not quantity:
+                lines.append({"id": line.pk, "_delete": True})
+            elif quantity != float((line.quantity or {}).get("active") or 0):
+                lines.append({"id": line.pk, "_dirty": True,
+                              "quantity": {"active": quantity, "staged": quantity, "remaining": quantity}})
+        saved = save_record(actor, {"id": invoice.pk}, model_key="invoice", server_set={
+            "shipping": _shipping(boxes, invoice.shipping or {}), **({"lines": lines} if lines else {})})
+        made = {"invoice_id": invoice.pk, "invoice_ida": saved.obj.ida or "", "messages": list(saved.messages or [])}
 
-    remaining_lines = sum(
-        1 for line in _get_order_lines(order)
-        if float(((getattr(line, "quantity", None) or {}).get("remaining", 0)) or 0) > 0)
-    return {
-        "invoice_id": result["invoice_id"],
-        "invoice_ida": result.get("invoice_ida", ""),
-        "boxes": sorted(gone, key=lambda i: (len(i), i)),
-        "lines_shipped": len(shipped_lines),
-        "lines_remaining": remaining_lines,
-        "order_status": getattr(order, "status", ""),
-    }
+    order.refresh_from_db()                              # its lines' remaining and links moved with the invoice
+    if boxes_of(order):
+        keep_boxes(order, [])
+    return made
 
 
 def get_shipment_status(order_id: int) -> Dict[str, Any]:

@@ -17,7 +17,7 @@ import type {
   PrintLayout, PrintField,
   CompanyHeaderSection, AddressBlocksSection, MetaRowSection,
   DetailFieldsSection,
-  CommentsSection, LineItemsSection, TotalsSection,
+  CommentsSection, LineItemsSection, PackagesSection, TotalsSection,
   ConditionsSection, SignatureSection, FooterSection,
   DataTableSection, ConditionalTextSection, ConditionalTextRule,
 } from './printLayoutTypes';
@@ -233,6 +233,33 @@ function renderLineItems(section: LineItemsSection, data: any): string {
   return `<table class="up-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody>${tfoot}</table>`;
 }
 
+/** The packing documents of an invoice: what is in the shipment, then one slip a box. */
+function renderPackages(section: PackagesSection, data: any): string {
+  const boxes: any[] = data?.shipping?.packages || [];
+  if (!boxes.length) return '<p>No boxes on this invoice.</p>';
+  const name = (b: any) => `${esc(b.type || 'box')} ${esc(b.id)}`;
+  const on = (b: any) => (b.parent_id ? ` on pallet ${esc(b.parent_id)}` : '');
+  const weight = (b: any) => (b.weight ? `${esc(b.weight)} lb` : '');
+  const goods = (b: any) => {
+    const held = boxes.filter((x) => x.parent_id === b.id);
+    const rows = (b.items || []).map((i: any) =>
+      `<tr><td>${esc(i.description)}</td><td style="text-align:right">${esc(i.quantity)}</td></tr>`).join('');
+    return (held.length ? `<p>holds ${held.map(name).join(', ')}</p>` : '')
+      + (rows ? `<table class="up-table"><thead><tr><th>item</th><th style="text-align:right">quantity</th></tr></thead><tbody>${rows}</tbody></table>` : '');
+  };
+  const list = boxes.map((b) => `<tr><td>${name(b)}${on(b)}</td><td>${(b.items || []).map((i: any) =>
+    `${esc(i.quantity)} ${esc(i.description)}`).join(', ')}</td><td>${weight(b)}</td><td>${esc(b.tracking)}</td></tr>`).join('');
+  const slips = boxes.map((b, n) => `<div class="up-box-slip up-group-break">
+    <div class="up-doc-title">${name(b)}</div>
+    <div class="up-doc-id">${esc(data?.ida || data?.id)} · ${n + 1} of ${boxes.length}${on(b)}</div>
+    <div class="up-addr-blocks"><div class="up-addr-col"><div class="up-addr-title">ship to</div>${esc(data?.addresses?.ship_to?.full_address)}</div>
+    <div class="up-addr-col"><div class="up-addr-title">shipment</div>${[esc(data?.shipping?.carrier), esc(b.tracking), weight(b)].filter(Boolean).join('<br>')}</div></div>
+    ${goods(b)}
+    ${section.label_area ? '<div class="up-label-area">shipping label</div>' : ''}
+  </div>`).join('');
+  return `<table class="up-table"><thead><tr><th>box</th><th>goods</th><th>weight</th><th>tracking</th></tr></thead><tbody>${list}</tbody></table>${slips}`;
+}
+
 function renderTotals(section: TotalsSection, data: any): string {
   const rows = section.rows.map(r => {
     const val = resolveField(data, r);
@@ -394,6 +421,7 @@ const RENDERERS: Record<string, (s: any, data: any, company: any) => string> = {
   detail_fields: renderDetailFields,
   comments: renderComments,
   line_items: renderLineItems,
+  packages: renderPackages,
   totals: renderTotals,
   conditions: renderConditions,
   signature: renderSignature,
@@ -431,6 +459,8 @@ body { font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; font-size:
 .up-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 11px; }
 .up-table th { border-bottom: 2px solid #333; padding: 6px 8px; font-size: 10px; font-weight: 700; color: #666; text-transform: uppercase; text-align: left; }
 .up-table td { border-bottom: 1px solid #eee; padding: 5px 8px; vertical-align: top; }
+.up-box-slip { margin-top: 24px; }
+.up-label-area { width: 4in; height: 6in; margin-top: 16px; border: 1px dashed #999; color: #999; font-size: 10px; padding: 6px; page-break-inside: avoid; }
 .up-totals-wrap { display: flex; justify-content: space-between; margin-top: 16px; gap: 24px; }
 .up-totals-left { flex: 1; font-size: 12px; color: #666; line-height: 1.6; }
 .up-totals-right { width: 280px; border-left: 2px solid #bbb; padding-left: 16px; }

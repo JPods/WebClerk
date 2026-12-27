@@ -14,7 +14,7 @@ def test_every_registered_command_is_in_the_mapping_with_its_models():
     by_verb = {r['verb']: r for r in verb_map.rows()}
     for (model, verb) in verbs.COMMANDS:
         assert model in by_verb[verb]['models']
-    assert by_verb['ship']['address'] == '/wcapi/order/<id>/ship/'
+    assert by_verb['pack']['address'] == '/wcapi/order/<id>/pack/'
     assert by_verb['receive']['address'].startswith('/wcapi/cash/_receive/')
 
 
@@ -25,7 +25,7 @@ def test_every_command_says_what_it_does():
 
 def test_the_mapping_writes_names_with_a_tilde_and_never_a_dot():
     text = verb_map.markdown()
-    assert '`order~ship`' in text and '`<model>~save`' in text
+    assert '`order~pack`' in text and '`<model>~save`' in text
     assert 'PUT or PATCH' in text and '| `<model>~new` | POST | `/wcapi/<model>/` |' in text
 
 

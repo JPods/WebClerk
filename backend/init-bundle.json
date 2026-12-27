@@ -4,7 +4,7 @@
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
   "currencies_count": 10,
   "settings_count": 99,
-  "reports_count": 116,
+  "reports_count": 117,
   "currencies": [
     {
       "uuid": "785db897-c767-4a06-b4e2-697276946c01",
@@ -115643,6 +115643,176 @@
           "reason",
           "reversal"
         ],
+        "categories": [],
+        "depends_on": {},
+        "related_ids": []
+      },
+      "editor_type": "plain",
+      "content": ""
+    },
+    {
+      "uuid": "5b0f6f0a-7a52-4c0e-9f0e-0b1f4e2c7d27",
+      "ida": "RPT-INVOICE-PACKING",
+      "name": "Packing Documents",
+      "description": "The shipment's boxes, then a packing slip for each box; no prices",
+      "target_model": "invoice",
+      "record_id": "",
+      "output_type": "print",
+      "category": "operations",
+      "role_required": "",
+      "sort_order": 30,
+      "explanation": "Prints an invoice made by packing: the list of its boxes, then one slip a box, with a blank space for the carrier's label.",
+      "paths": {},
+      "config": {
+        "form": {
+          "model": "invoice",
+          "paper": "letter",
+          "title": "Packing Documents",
+          "sections": [
+            {
+              "logo": true,
+              "type": "company_header",
+              "show_address": true,
+              "show_contact": true
+            },
+            {
+              "type": "address_blocks",
+              "columns": [
+                {
+                  "title": "Ship To",
+                  "fields": [
+                    {
+                      "field": "addresses.ship_to.company",
+                      "label": "Company"
+                    },
+                    {
+                      "field": "addresses.ship_to.attention",
+                      "label": "Attn"
+                    },
+                    {
+                      "field": "addresses.ship_to.full_address",
+                      "label": "Address"
+                    }
+                  ]
+                },
+                {
+                  "title": "Shipment",
+                  "fields": [
+                    {
+                      "field": "ida",
+                      "label": "Invoice #"
+                    },
+                    {
+                      "field": "shipping.carrier",
+                      "label": "Carrier"
+                    },
+                    {
+                      "field": "shipping.service",
+                      "label": "Service"
+                    },
+                    {
+                      "field": "shipping.dt_shipped",
+                      "label": "Shipped",
+                      "format": "date"
+                    },
+                    {
+                      "field": "shipping.package_count",
+                      "label": "Boxes"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "packages",
+              "label_area": true
+            }
+          ]
+        },
+        "template": "packing_slip",
+        "hide_prices": true,
+        "document_type": "packing_documents"
+      },
+      "metadata": {
+        "flow": {},
+        "temp": [],
+        "flags": {
+          "schema_rev": 1,
+          "keywords_pending": false
+        },
+        "access": {
+          "edit": [],
+          "view": []
+        },
+        "health": {
+          "rating": 0,
+          "accuracy": 0,
+          "freshness": 0,
+          "consistency": 0,
+          "completeness": 0
+        },
+        "images": {
+          "hr": false,
+          "md": false,
+          "tn": false,
+          "source": ""
+        },
+        "source": {},
+        "history": {
+          "synced": {
+            "dt": 0,
+            "contact_id": 0
+          },
+          "created": {
+            "dt": 1798329600000,
+            "contact_id": 0
+          },
+          "accessed": {
+            "dt": 1798329600000,
+            "contact_id": 0
+          },
+          "modified": {
+            "dt": 1798329600000,
+            "contact_id": 0
+          },
+          "verified": {
+            "dt": 0,
+            "contact_id": 0
+          }
+        },
+        "publish": "",
+        "version": "1.0",
+        "erosions": [],
+        "priority": "",
+        "security": "",
+        "documents": [],
+        "resources": {
+          "required": {},
+          "allocated": {}
+        },
+        "versioning": {},
+        "audit_trail": [],
+        "explanation": "Prints an invoice made by packing: the list of its boxes, then one slip a box, with a blank space for the carrier's label.",
+        "import_data": null,
+        "userdefined": {},
+        "foundational": true,
+        "small_stings": []
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {
+        "tags": [],
+        "links": {
+          "item": [],
+          "contact": []
+        },
+        "source": null,
+        "parents": [],
+        "keywords": [],
         "categories": [],
         "depends_on": {},
         "related_ids": []

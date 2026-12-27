@@ -42,9 +42,17 @@ def _refused(order, verb, **data):
     return caught.value.code
 
 
-def _boxes(document):
+def _waiting(document):
+    """The boxes on this document itself."""
     document.refresh_from_db()
     return document.shipping['packages']
+
+
+def _boxes(order):
+    """The order's boxes, on whatever they are: its invoices, then those on no invoice."""
+    from apps.transactions.models import Invoice
+    invoices = Invoice.objects.filter(parent_model='order', parent_id=order.pk).order_by('pk')
+    return [b for doc in (*invoices, order) for b in _waiting(doc)]
 
 
 def _client(role='admin'):
@@ -91,32 +99,33 @@ def test_goods_or_the_whole_box_come_back_out():
     assert _boxes(order) == [] and _refused(order, 'unpack', box='1') == 'no_such_box'
 
 
-def test_deleting_the_invoice_brings_its_boxes_back_and_they_ship_again():
+def test_deleting_the_invoice_brings_its_boxes_back_and_they_are_invoiced_again():
     from apps.core.services.delete import delete_record
     from apps.transactions.models import Invoice
     order, [line] = _order((_item('BOLT'), 10))
-    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
-    first = _do(order, 'ship', shipping_data={'carrier': 'ups', 'tracking_number': 'T1'})
-    assert _boxes(order) == []
-    assert _refused(order, 'unpack', box='1') == 'box_shipped'
+    first = _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}], tracking='T1')
+    assert _waiting(order) == []
     result = delete_record(Actor.system(source='command'), 'invoice', first['invoice_id'])
-    assert result.deleted and 'Back on the order' in ' '.join(result.messages)
-    assert [b['id'] for b in _boxes(order)] == ['1']
-    again = _do(order, 'ship', shipping_data={'tracking_number': 'T2'})
-    [box] = Invoice.objects.get(pk=again['invoice_id']).shipping['packages']
-    assert (box['id'], box['tracking']) == ('1', 'T2')      # not the deleted shipment's number
+    assert result.deleted and 'on no invoice: box 1' in ' '.join(result.messages)
+    assert [(b['id'], b['tracking']) for b in _waiting(order)] == [('1', '')]      # not the deleted shipment's number
+    again = _do(order, 'pack', waiting=True)
+    invoice = Invoice.objects.get(pk=again['invoice_id'])
+    assert [b['id'] for b in _waiting(invoice)] == ['1'] and invoice.lines.get().quantity['active'] == 6
+    assert _waiting(order) == [] and _refused(order, 'pack', waiting=True) == 'nothing_waiting'
 
 
-def test_one_box_ships_and_the_other_waits_and_numbers_are_not_used_twice():
+def test_a_box_that_waits_goes_with_the_next_and_numbers_are_not_used_twice():
+    from apps.core.services.delete import delete_record
+    from apps.transactions.models import Invoice
     order, [line] = _order((_item('BOLT'), 10))
-    for quantity in (6, 2):
-        _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': quantity}])
-    assert _do(order, 'ship', boxes=['2'])['boxes'] == ['2']
+    first = _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
+    delete_record(Actor.system(source='command'), 'invoice', first['invoice_id'])
+    assert _refused(order, 'pack', items=[{'line_id': line.pk, 'quantity': 5}]) == 'more_than_left'
+    made = _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 2}])
+    invoice = Invoice.objects.get(pk=made['invoice_id'])
+    assert [b['id'] for b in _waiting(invoice)] == ['1', '2'] and invoice.lines.get().quantity['active'] == 8
     line.refresh_from_db()
-    assert [b['id'] for b in _boxes(order)] == ['1'] and line.quantity['remaining'] == 8
-    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 2}])
-    assert [b['id'] for b in _boxes(order)] == ['1', '3']
-    assert _refused(order, 'ship', boxes=['9']) == 'no_such_box'
+    assert line.quantity['remaining'] == 2
 
 
 def test_full_cartons_are_made_over_every_line_of_the_item():
@@ -150,20 +159,20 @@ def test_an_item_with_no_weight_is_packed_unchecked():
     assert _boxes(order)[0]['goods_weight'] == 0 and not _boxes(order)[0]['weight_confirmed']
 
 
-def test_boxes_go_on_a_pallet_and_ship_with_it():
+def test_boxes_go_on_a_pallet_and_their_invoice_weighs_it_once():
     from apps.transactions.models import Invoice
     order, [line] = _order((_item('BOLT', weight=2), 20))
     for _ in range(3):
         _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 5}])
     _do(order, 'pack', pallet=['1', '2'])
     assert _refused(order, 'pack', pallet=['1']) == 'not_a_loose_box'
-    assert _refused(order, 'ship', boxes=['1']) == 'on_a_pallet'
-    shipped = Invoice.objects.get(pk=_do(order, 'ship', boxes=['4'])['invoice_id'])
-    assert [b['id'] for b in shipped.shipping['packages']] == ['1', '2', '4']
-    assert shipped.shipping['weight']['gross'] == 20 and shipped.shipping['package_count'] == 2
-    _do(order, 'pack', pallet=['3'])
-    _do(order, 'unpack', box='5')
-    assert [(b['id'], b['parent_id']) for b in _boxes(order)] == [('3', '')]
+    invoice = Invoice.objects.get(parent_model='order', parent_id=order.pk)
+    assert [b['id'] for b in _waiting(invoice)] == ['1', '2', '3', '4']
+    assert invoice.shipping['weight']['gross'] == 30 and invoice.shipping['package_count'] == 3
+    _do(order, 'unpack', box='4')
+    assert [(b['id'], b['parent_id']) for b in _boxes(order)] == [('1', ''), ('2', ''), ('3', '')]
+    invoice.refresh_from_db()
+    assert invoice.lines.get().quantity['active'] == 15
 
 
 def test_a_scan_finds_the_line_with_some_left_by_number_or_bar_code():
@@ -198,7 +207,8 @@ def test_the_screen_reads_its_lines_and_boxes_through_the_door_and_a_customer_do
     seen = client.post(f'/wcapi/order/{order.pk}/packing/', {}, format='json').json()['data']['result']
     [row] = seen['lines']
     assert (row['ordered'], row['packed'], row['left'], row['weight_each'], row['carton']) == (24, 4, 20, 2, 12)
-    assert seen['packages'][0]['items'][0]['quantity'] == 4
+    [shipment] = seen['shipments']
+    assert shipment['packages'][0]['items'][0]['quantity'] == 4 and shipment['closed'] == '' and seen['packages'] == []
     asked = _client('customer').post(f'/wcapi/order/{order.pk}/pack/', {'items': []}, format='json')
     assert asked.status_code in (403, 404)
 
@@ -223,7 +233,7 @@ def _shipped(name, key):
 def test_a_packer_sees_the_box_and_sets_a_weight_on_the_shipped_role_data(role):
     from apps.core.models import Setting
     from apps.core.services import access
-    for key in ('order', 'order_line', 'item'):
+    for key in ('order', 'order_line', 'item', 'invoice', 'invoice_line'):
         setting = Setting.objects.get(purpose='wc:model', parent_model=key)
         Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': _shipped('init-bundle.json', key)})
     access.clear_cache()
@@ -238,7 +248,7 @@ def test_a_packer_sees_the_box_and_sets_a_weight_on_the_shipped_role_data(role):
         packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': line.pk, 'quantity': 4}]}, format='json')
         assert packed.status_code == 200, packed.content
         seen = client.post(f'/wcapi/order/{order.pk}/packing/', {}, format='json').json()['data']['result']
-        [row], [box] = seen['lines'], seen['packages']
+        [row], [box] = seen['lines'], seen['shipments'][0]['packages']
         assert (row['packed'], row['left'], row['weight_each'], row['carton']) == (4, 20, 2, 12)
         assert (box['id'], box['goods_weight'], box['items'][0]['line_id']) == ('1', 8, line.pk)
     finally:
@@ -292,9 +302,10 @@ def test_a_copy_of_a_packed_order_or_a_shipped_invoice_has_no_boxes_and_is_not_s
     from apps.transactions.models import Invoice, Order
     order, [line] = _order((_item('BOLT', weight=2), 10))
     _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
-    shipped = _do(order, 'ship', shipping_data={'carrier': 'UPS', 'tracking_number': 'T1', 'freight_cost': 9})
-    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 1}])
-    for model, pk in ((Order, order.pk), (Invoice, shipped['invoice_id'])):
+    shipped = Invoice.objects.get(parent_model='order', parent_id=order.pk)
+    run_command(Actor.system(source='command'), 'tracking', 'invoice', shipped.pk,
+                {'carrier': 'UPS', 'freight_cost': 9, 'dt_shipped': 1790000000000})
+    for model, pk in ((Order, order.pk), (Invoice, shipped.pk)):
         answer = run_command(Actor.system(source='command'), 'clone', model._meta.model_name, pk, {})
         copied = model.objects.get(pk=answer['clone_id']).shipping
         assert (copied['packages'], copied['package_count'], copied['status']) == ([], 0, ''), model
@@ -320,13 +331,12 @@ def test_a_locked_order_is_shown_and_not_packed():
     assert _boxes(order) == []
 
 
-def test_shipping_moves_stock_by_a_pending_and_a_completed_order_has_nothing_to_pack():
+def test_packing_moves_stock_by_a_pending_and_a_completed_order_has_nothing_to_pack():
     from apps.core.models import Pending
     item = _item('BOLT')
     order, [line] = _order((item, 10))
-    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
     before = Pending.objects.count()
-    _do(order, 'ship')
+    _do(order, 'pack', items=[{'line_id': line.pk, 'quantity': 6}])
     assert Pending.objects.count() > before
     item.refresh_from_db()
     assert item.quantity['on_hand'] == 494

@@ -52,7 +52,7 @@ class TransactionsConfig(AppConfig):
         from .services import landed_spread
         landed_spread.register()
 
-        # order~complete and order~ship, the first operations writes made door commands (2026-11-29).
+        # order~complete, the first operations writes made door commands (2026-11-29).
         from .services import order_commands
         order_commands.register()
 

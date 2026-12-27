@@ -1,7 +1,7 @@
 """A rep makes no invoice from an order; an agent does (Q669: "agent yes if that is an
 instruction from the users, rep no").
 
-order~to_invoice and order~ship make an invoice, and said so nowhere the door could check: a rep,
+order~to_invoice and order~pack make an invoice, and said so nowhere the door could check: a rep,
 who may not change invoices (Q624), made one by converting or shipping an order. A command now
 declares the records it makes (register_command makes=) and the door asks the caller's create
 right on each before the command runs. No role is named in code: the shipped lists give a rep
@@ -37,7 +37,7 @@ def _document(header, line, buyer):
     return doc, row
 
 
-@pytest.mark.parametrize('model_key,verb', [('order', 'to_invoice'), ('order', 'ship'), ('quote', 'to_invoice')])
+@pytest.mark.parametrize('model_key,verb', [('order', 'to_invoice'), ('quote', 'to_invoice')])
 def test_a_rep_is_refused_every_command_that_makes_an_invoice(rep_creates_no_invoice, model_key, verb):
     buyer = rep_creates_no_invoice
     _rep, rep = rep_of(buyer)
@@ -52,15 +52,14 @@ def test_a_rep_is_refused_every_command_that_makes_an_invoice(rep_creates_no_inv
     assert not Invoice.objects.exists()
 
 
-@pytest.mark.parametrize('verb', ['to_invoice', 'ship'])
-def test_on_the_shipped_role_data_a_rep_is_refused_the_invoice(shipped_access, verb):
+def test_on_the_shipped_role_data_a_rep_is_refused_the_invoice(shipped_access):
     """The shipped lists now carry the line themselves (w10, core 0109): nothing is set by hand here."""
     assert shipped_access['invoice']['roles']['rep']['create'] is False
     buyer = OrgBase.objects.create(company='Shipped Lists Buyer', org_type='customer', is_active=True, security_level=1)
     _rep, rep = rep_of(buyer)
     order, _line = _document(Order, OrderLine, buyer)
 
-    response = run(rep, 'order', order.pk, verb)
+    response = run(rep, 'order', order.pk, 'to_invoice')
 
     assert response.status_code == 403, response.content
     body = response.json()
@@ -97,12 +96,11 @@ def test_an_agent_makes_the_invoice_and_the_records_say_who_did(rep_creates_no_i
     assert not (invoice.comments or {}).get('process')
 
 
-def test_an_agent_ships(rep_creates_no_invoice):
+def test_an_agent_packs(rep_creates_no_invoice):
     buyer = rep_creates_no_invoice
     _agent, client = login('agent')
     order, line = _document(Order, OrderLine, buyer)
-    result(run(client, 'order', order.pk, 'pack', {'items': [{'line_id': line.pk, 'quantity': 2}]}))
 
-    shipped = result(run(client, 'order', order.pk, 'ship', {'shipping_data': {'carrier': 'UPS'}}))
+    packed = result(run(client, 'order', order.pk, 'pack', {'items': [{'line_id': line.pk, 'quantity': 2}]}))
 
-    assert Invoice.objects.filter(pk=shipped['invoice_id']).exists() and shipped['lines_shipped'] == 1
+    assert Invoice.objects.get(pk=packed['invoice_id']).lines.count() == 1

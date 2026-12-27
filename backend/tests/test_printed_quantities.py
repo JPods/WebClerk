@@ -59,12 +59,11 @@ def test_an_order_part_shipped_picks_what_is_left():
 
 
 def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
-    """Bill, 2026-12-18, Q314: not everything invoiced so far. Before a shipment leaves it is what is
-    packed and waiting; after, the last shipment."""
+    """Bill, 2026-12-18, Q314: not everything invoiced so far. It is the last invoice of boxes, or
+    the boxes on none."""
     from apps.core.services.door import Actor
     from apps.core.services.verbs import run_command
     from apps.transactions.services.fulfillment.fulfillment_pack import pack
-    from apps.transactions.services.fulfillment.fulfillment_ship import ship_order
     from apps.products.models import Item
     item = Item.objects.create(name='Widget')
     order, line = _document('Order', 10)
@@ -78,14 +77,12 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
         assert float(printed) == data['lines'].get(str(line.pk), 0)      # the browser's figure is the server's
         return printed
 
-    pack(order, {'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]})
+    first = pack(order, {'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]}, Actor.system())
     assert shown() == '6'
-    ship_order(order.pk, {}, actor=Actor.system())
+    run_command(Actor.system(), 'tracking', 'invoice', first['invoice_id'], {'dt_shipped': 1790000000000})
     assert shown() == '6'
     order.refresh_from_db()
-    pack(order, {'items': [{'line_id': line.pk, 'quantity': 3}]})
-    assert shown() == '3'
-    ship_order(order.pk, {}, actor=Actor.system())
+    pack(order, {'items': [{'line_id': line.pk, 'quantity': 3}]}, Actor.system())
     assert shown() == '3'
     assert _cells('pick_list', 'order', order)[3] == '1'
 
@@ -95,6 +92,7 @@ def test_the_browsers_packed_reply_is_the_one_the_server_gives():
     while every order's packing slip printed blank (2026-12-19)."""
     import json
     from pathlib import Path
+    from apps.core.services.door import Actor
     from tests.helpers.auth import make_authenticated_client
     from apps.transactions.services.fulfillment.fulfillment_pack import pack
     from apps.products.models import Item
@@ -102,7 +100,7 @@ def test_the_browsers_packed_reply_is_the_one_the_server_gives():
     order, line = _document('Order', 10)
     line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
     line.save()
-    pack(order, {'items': [{'line_id': line.pk, 'quantity': 6}]})
+    pack(order, {'items': [{'line_id': line.pk, 'quantity': 6}]}, Actor.system())
     reply = make_authenticated_client().post(f'/wcapi/order/{order.pk}/packed/', {}, format='json')
     assert reply.status_code == 200, reply.content
     got = reply.json()

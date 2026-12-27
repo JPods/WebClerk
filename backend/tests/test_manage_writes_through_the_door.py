@@ -43,7 +43,7 @@ def _order(**kw):
     return Order.objects.create(security_level=1, **kw)
 
 
-@pytest.mark.parametrize('action', ['complete_order', 'ship_order', 'generate_pick_list',
+@pytest.mark.parametrize('action', ['complete_order', 'generate_pick_list',
                                     'spawn_workorder'])
 def test_a_role_that_cannot_edit_orders_does_not_change_one(action):
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})

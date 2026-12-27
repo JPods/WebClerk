@@ -4,7 +4,7 @@ Order Production Service — GAP-01
 Manages the fulfillment workflow: Order → Work Orders, Material Draws,
 Requisitions → Action Decision (partial/complete) → Invoice.
 
-A partial shipment is fulfillment_ship.ship_order: it invoices what was packed through the
+A partial shipment is fulfillment_ship.invoice_boxes: it invoices what was packed through the
 one conversion engine (partial_ship, a second engine with its own stock Pending, is gone).
 
 All functions are single-purpose. Called from wcapi/manage.

@@ -186,6 +186,9 @@ class InvoiceBehaviour(DocumentBehaviour):
 
     def before_save(self, ctx: HookContext) -> None:
         super().before_save(ctx)
+        if ctx.is_update and ctx.data.get('lines'):
+            from apps.transactions.services.fulfillment.fulfillment_pack import refuse_boxed_quantity
+            refuse_boxed_quantity(ctx.obj, ctx.data['lines'])
         ctx.messages.extend(stock_warnings(ctx.data.get('lines') or []))
 
     def after_save(self, ctx: HookContext) -> None:
@@ -198,7 +201,7 @@ class InvoiceBehaviour(DocumentBehaviour):
     def after_delete(self, ctx: HookContext) -> None:
         back = getattr(ctx.obj, '_boxes_returned', None)      # by the delete itself (signals.py)
         if back:
-            ctx.messages.append(f"Back on the order, still packed: box {', '.join(back)}.")
+            ctx.messages.append(f"Back on the order, still packed and on no invoice: box {', '.join(back)}.")
 
 
 class CashBehaviour(ModelBehaviour):

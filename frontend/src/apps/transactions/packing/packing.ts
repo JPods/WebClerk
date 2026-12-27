@@ -11,7 +11,7 @@ export interface Box {
   id: string; parent_id: string; type: string; tracking: string; weight: number; goods_weight: number;
   weighed: boolean; weight_confirmed: boolean; items: BoxItem[];
 }
-export interface Shipment { invoice_id: number; invoice_ida: string; packages: Box[] }
+export interface Shipment { invoice_id: number; invoice_ida: string; packages: Box[]; closed: string; carrier: string; service: string; dt_shipped: number | null }
 export interface Packing { order_id: number; lines: PackLine[]; packages: Box[]; shipments: Shipment[]; found: number | null }
 
 /** What is in the box being filled: {line id: quantity}. */

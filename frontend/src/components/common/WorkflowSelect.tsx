@@ -99,7 +99,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
       confirm: 'Post this order to an invoice?',
       params: () => ({}) },
-    // The packing screen: boxes, cartons, weights, and shipping what is packed (Bill, 2026-12-26, Q611).
+    // The packing screen: boxes, cartons, weights; closing a box invoices it (Bill, 2026-12-26, Q611, Q727).
     { key: 'pack', label: 'Pack', saveFirst: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
     // Hours meant for this order or its customer, applied to it (Q534); To Invoice then bills them.
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,

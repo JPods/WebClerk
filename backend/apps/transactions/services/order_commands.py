@@ -1,10 +1,10 @@
 """Order commands at the door (Bill, 2026-11-29: "I am for doing it now so it is structured...
 Users will need their hooks").
 
-order~complete, order~ship, order~pack, order~unpack, order~packing and order~pick run as every command does (verbs.run_command): the record must be
+order~complete, order~pack, order~unpack, order~packing and order~pick run as every command does (verbs.run_command): the record must be
 one the person sees and their role edits, within its edit scope; the row is locked; the code and
-user hooks run before and after (order~complete_pre / _post, order~ship_pre / _post); the save
-writes the audit Log, the change report. `_manage` complete_order and ship_order are thin callers.
+user hooks run before and after (order~complete_pre / _post, order~pack_pre / _post); the save
+writes the audit Log, the change report. `_manage` complete_order is a thin caller.
 """
 from __future__ import annotations
 
@@ -22,31 +22,22 @@ def complete(ctx) -> Dict[str, Any]:
     return complete_order(ctx.obj.pk, (ctx.data or {}).get('confirm_open_lines'), actor=ctx.actor)
 
 
-def ship(ctx) -> Dict[str, Any]:
-    """order~ship {shipping_data?, contact_id?, boxes?: [id]}: invoice exactly what was packed, all
-    of it or the boxes named, as the person acting (fulfillment_ship.ship_order)."""
-    from apps.transactions.services.fulfillment.fulfillment_ship import ship_order
-    data = ctx.data or {}
-    return ship_order(ctx.obj.pk, data.get('shipping_data') or {}, data.get('contact_id'), actor=ctx.actor,
-                      boxes=data.get('boxes'))
-
-
 def pack(ctx) -> Dict[str, Any]:
-    """A box, full cartons of an item, or a pallet of boxes, for order~ship to invoice
-    (fulfillment_pack.pack says what is sent)."""
+    """A box, full cartons of an item, or a pallet of boxes, put on the order's open
+    packing invoice (fulfillment_pack.pack says what is sent)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import pack as pack_boxes
-    return pack_boxes(ctx.obj, ctx.data)
+    return pack_boxes(ctx.obj, ctx.data, ctx.actor)
 
 
 def unpack(ctx) -> Dict[str, Any]:
     """{box, line_id?, quantity?}: a box undone, or goods taken out of it (fulfillment_pack.unpack)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import unpack as unpack_box
-    return unpack_box(ctx.obj, ctx.data)
+    return unpack_box(ctx.obj, ctx.data, ctx.actor)
 
 
 def tracking(ctx) -> Dict[str, Any]:
-    """order~tracking, invoice~tracking {box, tracking}: the tracking number of one box
-    (fulfillment_pack.set_tracking)."""
+    """invoice~tracking: a box's tracking number, or the shipment's carrier, service, ship date and
+    freight cost (fulfillment_pack.set_tracking)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import set_tracking
     return set_tracking(ctx.obj, ctx.data)
 
@@ -108,24 +99,23 @@ def register() -> None:
                                    shows={'value': 'totals.total'},
                                    holds={'open_lines': open_line, 'packed_not_shipped': open_line,
                                           'made_from_left_open': made_from}))
-    # A shipment makes the invoice of what was packed, through the conversion (convert.register).
-    register_command('order', 'ship', ship, says=('invoice_id', 'invoice_ida', 'boxes', 'lines_shipped', 'order_status'),
-                     shows={'lines_remaining': 'lines.quantity.remaining'},
-                     makes=('invoice',),
-                     posts=('invoice_line', 'action', 'time_entry', 'time_sheet',
-                            *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
     # Picking and packing are the company's own work: a customer who may edit their order does neither.
-    register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over'), roles=OPERATIONS_ROLES)
-    register_command('order', 'unpack', unpack, says=('order_id', 'unpacked'), roles=OPERATIONS_ROLES)
+    # Closing a box makes or extends the invoice, undoing one cuts it, through the conversion and the save.
+    invoiced = ('invoice_id', 'invoice_ida', 'messages')
+    moves = ('invoice_line', 'cash', 'accounts.erosion', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS)
+    register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over', *invoiced), roles=OPERATIONS_ROLES,
+                     makes=('invoice',), writes=('invoice',), posts=moves)
+    register_command('order', 'unpack', unpack, says=('order_id', 'unpacked', *invoiced), roles=OPERATIONS_ROLES,
+                     writes=('invoice',), posts=moves)
     to_pack = Holds('order_line', by='line_id', says=('line_id',), shows={
         'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
         'ordered': 'quantity.active', 'remaining': 'quantity.remaining', 'packed': 'quantity.staged',
         'left': 'quantity.remaining', 'weight_each': 'physical.weight', 'carton': 'item.item_id'})
     register_command('order', 'packing', packing, says=('order_id', 'found'), shows={'packages': 'shipping.packages'},
-                     holds={'lines': to_pack, 'shipments': Holds('invoice', by='invoice_id', says=('invoice_id',), shows={
-                         'invoice_ida': 'ida', 'packages': 'shipping.packages'})}, roles=OPERATIONS_ROLES)
-    for document in ('order', 'invoice'):
-        register_command(document, 'tracking', tracking, says=('box', 'tracking'), roles=OPERATIONS_ROLES)
+                     holds={'lines': to_pack, 'shipments': Holds('invoice', by='invoice_id', says=('invoice_id', 'closed'), shows={
+                         'invoice_ida': 'ida', 'packages': 'shipping.packages', 'carrier': 'shipping.carrier',
+                         'service': 'shipping.service', 'dt_shipped': 'shipping.dt_shipped'})}, roles=OPERATIONS_ROLES)
+    register_command('invoice', 'tracking', tracking, says=('invoice_id',), roles=OPERATIONS_ROLES)
     # A pick line is the order line, with where the item's stock is: the bin and warehouse go to
     # a caller who reads the item's stock (F7).
     picked = Holds('order_line', by='line_id', says=('line_id',), shows={

@@ -99,10 +99,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
                                                 # nothing; an order's open lines completed as the complete
                                                 # tick completes them, after two confirmations (order_commands.py)
-    'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
     'unpack': _command('unpack'),               # order~unpack: a box undone, or goods taken out of it
-    'tracking': _command('tracking'),           # order~tracking, invoice~tracking: the tracking number of one box
+    'tracking': _command('tracking'),           # invoice~tracking: a box's tracking number, the shipment's carrier and date
     'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'packed': _command('packed'),               # order~packed: what this shipment holds, for its slip; writes nothing
@@ -278,7 +277,7 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
     ``changeable(actor, model)``, the rows the caller could change by a save.
 
     ``makes``: the other models the command makes a new record of on the caller's word (the
-    invoice order~to_invoice and order~ship make; Q669). The caller's role must have the create
+    invoice order~to_invoice and order~pack make; Q669). The caller's role must have the create
     right on each, or the command is refused before its base runs: a role that may not make an invoice
     by hand does not make one by converting an order.
 

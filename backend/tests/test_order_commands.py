@@ -1,8 +1,8 @@
-"""order~complete and order~ship are door commands (Bill, 2026-11-29).
+"""order~complete and order~pack are door commands (Bill, 2026-11-29).
 
 The same sequence as every command: authorize (visible, role edits, edit scope), lock, the code
 and user hooks before and after, the write, the audit Log (the change report). `_manage`
-complete_order and ship_order call them and hold no logic.
+complete_order calls the first and holds no logic.
 """
 from unittest import mock
 
@@ -75,26 +75,21 @@ def test_the_edit_scope_holds_for_a_command():
     assert order.status == 'released'
 
 
-def test_order_ship_runs_as_the_person_acting_with_its_hooks():
-    order = _order()
-    with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.ship_order',
-                    return_value={'invoice_id': 9, 'lines_shipped': 1}) as ship, \
-         mock.patch.object(OrderBehaviour, 'before_ship', create=True) as before, \
-         mock.patch.object(OrderBehaviour, 'after_ship', create=True) as after:
-        response = _client().post('/wcapi/_manage/', {'action': 'ship_order', 'params': {
-            'order_id': order.pk, 'shipping_data': {'carrier': 'demo'}}}, format='json')
+def test_order_pack_invoices_as_the_person_acting():
+    order, line = _order_with_line()
+    with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.invoice_boxes',
+                    return_value={'invoice_id': 9, 'invoice_ida': '9-inv', 'messages': []}) as invoiced:
+        response = _client().post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': line.pk, 'quantity': 2}]}, format='json')
     assert response.status_code == 200, response.content
-    assert before.call_count == 1 and after.call_count == 1
-    args, kwargs = ship.call_args
-    assert args[0] == order.pk and args[1] == {'carrier': 'demo'} and kwargs['actor'].user_id is not None
+    assert invoiced.call_args.kwargs['actor'].user_id is not None
 
 
-def test_a_role_that_cannot_edit_orders_does_not_ship():
+def test_a_role_that_cannot_edit_orders_does_not_pack():
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
     order = _order()
-    with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.ship_order') as ship:
-        response = _client('warehouse').post(f'/wcapi/order/{order.pk}/ship/', {}, format='json')
-    assert response.status_code == 403 and not ship.called
+    with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.invoice_boxes') as made:
+        response = _client('warehouse').post(f'/wcapi/order/{order.pk}/pack/', {}, format='json')
+    assert response.status_code == 403 and not made.called
 
 
 # ── order~pack and order~pick ─────────────────────────────────────────────
@@ -116,8 +111,9 @@ def test_order_pack_records_the_box_with_its_hooks_and_change_report():
                                   {'items': [{'line_id': line.pk, 'quantity': 2}]}, format='json')
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and after.call_count == 1
-    order.refresh_from_db()
-    assert [i['line_id'] for b in order.shipping['packages'] for i in b['items']] == [line.pk]
+    from apps.transactions.models import Invoice
+    invoice = Invoice.objects.get(pk=response.json()['data']['result']['invoice_id'])
+    assert [i['line_id'] for b in invoice.shipping['packages'] for i in b['items']] == [line.pk]
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=order.pk).exists()
 
 

@@ -67,6 +67,7 @@ const SECTION_META: Record<string, { label: string; color: string; icon: string;
   detail_fields:   { label: 'Detail Fields',    color: '#2e7d32', icon: 'D', hasFields: true },
   comments:        { label: 'Comments',         color: '#6b7280', icon: 'C', hasFields: false },
   line_items:      { label: 'Line Items',       color: '#c05621', icon: 'L', hasFields: true },
+  packages:        { label: 'Boxes',            color: '#c05621', icon: 'B', hasFields: false },
   data_table:      { label: 'Data Table',       color: '#c05621', icon: 'T', hasFields: true },
   totals:          { label: 'Totals',           color: '#7b1fa2', icon: '$', hasFields: true },
   conditions:      { label: 'Conditions',       color: '#6b7280', icon: 'K', hasFields: false },
@@ -179,6 +180,7 @@ const PANEL_TEMPLATES: Record<string, (model: string) => PrintLayoutSection> = {
   }),
   detail_fields: () => ({ type: 'detail_fields', fields: [] }),
   comments: () => ({ type: 'comments', source: 'comments.public', label: 'Comments' }),
+  packages: () => ({ type: 'packages', label_area: true }),
   line_items: () => ({
     type: 'line_items',
     columns: [
