@@ -625,12 +625,8 @@ INTERNAL_IPS = [
 SENTRY_DSN = config('SENTRY_DSN', default='')
 
 if isinstance(SENTRY_DSN, str) and SENTRY_DSN:
-    sentry_sdk.init(
-        dsn=SENTRY_DSN,
-        integrations=[DjangoIntegration()],
-        traces_sample_rate=1.0,
-        send_default_pii=True
-    )
+    from common import error_reports
+    sentry_sdk.init(dsn=SENTRY_DSN, integrations=[DjangoIntegration()], **error_reports.options())
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(DATA_DIR, 'media')
