@@ -197,7 +197,7 @@ def _fields_outside(sender, row) -> Tuple[Dict[str, Any], List[Tuple[str, str, L
     return out, [found for found in (
         ('edit', f'set by WebClerk or an admin, not by role {sender.role}', system),
         ('edit', f'not in what role {sender.role} may edit on a {key}', edit),
-        ('view', f'role {sender.role} does not view cost, so the server sets it', view)) if found[2]]
+        ('view', f'role {sender.role} does not set cost, so the server does', view)) if found[2]]
 
 
 def _lines_allowed(sender, key, lines) -> Tuple[List[Any], List[str], List[str]]:

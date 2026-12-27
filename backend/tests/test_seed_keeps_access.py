@@ -44,6 +44,8 @@ def decided(chart_of_accounts):
     for model in ('action', 'contact'):
         config = _shipped(model)
         lost = config['access']['sets']['all'].pop()
+        for held in config['access']['sets'].values():       # what a rep edits is a copy of 'all'
+            held[:] = [leaf for leaf in held if leaf != lost]
         config['defaults'] = {**config['defaults'], 'formatting': {'currency': 'CAD'}}
         config['enrichment'] = {'panels': ['theirs']}
         del config['behaviors']['status']
@@ -60,7 +62,10 @@ def _assert_kept(setting, before, lost):
     assert after['access']['publish'] == before['access']['publish'] and after['help'] == before['help']
     sets, held = after['access']['sets'], before['access']['sets']
     assert lost in sets['all'] and set(held['all']) < set(sets['all'])
-    assert {k: v for k, v in sets.items() if k != 'all'} == {k: v for k, v in held.items() if k != 'all'}
+    grows = {k for k in held if access.rules_own_set(k) == 'all'}     # the rule's own copies grow with 'all' (Q706)
+    assert all(lost in sets[k] and set(held[k]) < set(sets[k]) for k in grows)
+    assert {k: v for k, v in sets.items() if k not in grows | {'all'}} == {
+        k: v for k, v in held.items() if k not in grows | {'all'}}
     for name in ('comments.notes', 'comments.partner', 'comments.process', 'comments.public'):
         assert after['behaviors'][name] == before['behaviors'][name]
     assert after['defaults']['formatting'] == {'currency': 'CAD'} and after['enrichment'] == {'panels': ['theirs']}

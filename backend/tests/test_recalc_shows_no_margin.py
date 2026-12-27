@@ -1,11 +1,11 @@
-"""<document>~recalc tells a caller only the totals their role reads (Q571, Q628; review change 4).
+"""<document>~recalc tells a caller only the totals their role reads (review change 4).
 
-The answer carried margin and margin_pc under its own words, so a rep, whose read of the same
-document holds no margin, was told it by the command: with the price known, margin is our cost.
+The answer carried margin and margin_pc under its own words, so a role whose read of the same
+document holds no margin was told it by the command: with the price known, margin is our cost.
 
-Q670 (2026-12-25) gives the agent the staff view of cost and margin in the shipped role data, so
-on those lists an agent is now told what sales is told; the door still reads the lists, not the
-role's name, and the rep's cases hold the rule.
+The shipped lists give an agent (Q670) and a rep (Q741) the staff view of cost and margin, so on
+those lists each is told what sales is told; the door reads the lists, not the role's name, and a
+company's own list without them holds the rule. A rep recalculates no invoice (Q624).
 """
 import pytest
 
@@ -32,9 +32,23 @@ def _document(model_key, buyer):
     return doc
 
 
-@pytest.mark.parametrize('model_key', DOCUMENTS)
-def test_recalc_tells_a_rep_the_total_and_not_the_margin(buyer, model_key):
+def _without_figures(role, model_key):
+    """A company that points this role's lists at a set of its own without cost, margin or commission."""
+    from apps.core.models import Setting
+    from apps.core.services import access
+    setting = Setting.objects.get(purpose='wc:model', parent_model=model_key)
+    acc = setting.config['access']
+    acc['sets']['our_view'] = [p for p in acc['sets']['all'] if access.figure_kind(p) not in ('cost', 'margin', 'commission')]
+    for mode in ('view', 'edit'):                                # what is edited must be viewed
+        acc['roles'][role][mode] = ['@our_view']
+    setting.save()
+    access.clear_cache()
+
+
+@pytest.mark.parametrize('model_key', ['quote', 'order'])
+def test_recalc_tells_a_rep_whose_list_leaves_it_out_the_total_and_not_the_margin(buyer, model_key):
     _person, client = rep_of(buyer)
+    _without_figures('rep', model_key)
     doc = _document(model_key, buyer)
 
     answer = result(run(client, model_key, doc.pk, 'recalc'))
@@ -46,28 +60,21 @@ def test_recalc_tells_a_rep_the_total_and_not_the_margin(buyer, model_key):
     assert doc.totals['margin'] == 40.0                                     # it was worked out and kept
 
 
-@pytest.mark.parametrize('model_key', DOCUMENTS)
-@pytest.mark.parametrize('role', ['sales', 'agent'])
-def test_recalc_still_tells_sales_the_margin_and_an_agent_as_staff(buyer, role, model_key):
+@pytest.mark.parametrize('role, model_key', [(r, m) for r in ('sales', 'agent', 'rep') for m in DOCUMENTS
+                                             if (r, m) != ('rep', 'invoice')])
+def test_recalc_tells_sales_the_margin_and_an_agent_and_a_rep_as_staff(buyer, role, model_key):
+    client = rep_of(buyer)[1] if role == 'rep' else login(role)[1]
+    buyer.refresh_from_db()
     doc = _document(model_key, buyer)
 
-    answer = result(run(login(role)[1], model_key, doc.pk, 'recalc'))
+    answer = result(run(client, model_key, doc.pk, 'recalc'))
 
     assert (answer['total'], answer['margin'], answer['margin_pc']) == (100.0, 40.0, 40.0)
 
 
 def test_a_lines_recalc_tells_a_login_the_documents_total_and_not_a_margin_its_list_leaves_out(buyer):
-    """The line's command, held to the order's list. A rep has no order_line block in the shipped
-    lists, so the case is a company that points its agent's order list at the shipped set without
-    cost and margin (the set the rep reads)."""
-    from apps.core.models import Setting
-    from apps.core.services import access
-    setting = Setting.objects.get(purpose='wc:model', parent_model='order')
-    assert setting.config['access']['roles']['rep']['view'] == ['@all_less_cost_margin']
-    for mode in ('view', 'edit'):                                # what is edited must be viewed
-        setting.config['access']['roles']['agent'][mode] = ['@all_less_cost_margin']
-    setting.save()
-    access.clear_cache()
+    """The line's command, held to the order's list."""
+    _without_figures('agent', 'order')
     doc = _document('order', buyer)
     line = doc.lines.get()
 

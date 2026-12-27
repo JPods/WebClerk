@@ -7,6 +7,8 @@ each; its plain words pass as before.
 """
 import pytest
 
+from apps.core.models import Setting
+from apps.core.services import access
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Invoice, Order, OrderLine, Purchase
 from tests.command_roles import login, rep_of, run, shipped_access  # noqa: F401
@@ -79,7 +81,17 @@ def test_closing_names_the_orders_invoices_only_to_a_caller_who_reads_them(buyer
                                      rep_id=other.pk, security_level=1, ida='INV-REFUSAL')
     body = {'status': 'canceled', 'reason': 'the customer changed their mind'}
 
+    # A rep changes no order that has an invoice (Q624): told that there is one, and not which.
     response = run(rep, 'order', order.pk, 'close', body)
+    assert response.status_code == 403 and response.json()['error']['code'] == 'order_has_invoices'
+    assert 'INV-REFUSAL' not in response.content.decode()
+
+    # An employee whose own list of invoices does not reach this one.
+    setting = Setting.objects.get(purpose='wc:model', parent_model='invoice')
+    setting.config['access']['roles']['support']['scope'] = {'id': -1}
+    setting.save()
+    access.clear_cache()
+    response = run(login('support')[1], 'order', order.pk, 'close', body)
     told = _refused(response, 'order_has_invoices')
     assert told['details'] == {'invoices': []} and 'INV-REFUSAL' not in response.content.decode()
     assert '1 invoice(s)' in response.json()['message']                     # that there is one, they are told

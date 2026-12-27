@@ -36550,7 +36550,8 @@
                 "shipping",
                 "invoice_type",
                 "refs",
-                "metadata"
+                "metadata",
+                "cost"
               ],
               "create": false,
               "delete": false,
@@ -36565,8 +36566,7 @@
                 ]
               },
               "edit_scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "rep_id__in": "$user.org_ids.rep"
               }
             },
             "admin": {
@@ -38795,7 +38795,8 @@
                 "tax",
                 "physical",
                 "price",
-                "invoice"
+                "invoice",
+                "cost"
               ],
               "create": false,
               "delete": false
@@ -40125,7 +40126,10 @@
                 "vendor",
                 "manufacturer",
                 "row_version",
-                "velocity_category"
+                "velocity_category",
+                "cost",
+                "margin_pct",
+                "margin_velocity"
               ],
               "create": false,
               "delete": false,
@@ -48912,7 +48916,8 @@
                 "source",
                 "source_name",
                 "actions",
-                "shipping"
+                "shipping",
+                "cost"
               ],
               "create": false,
               "delete": false,
@@ -48927,8 +48932,7 @@
                 ]
               },
               "edit_scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "rep_id__in": "$user.org_ids.rep"
               }
             },
             "admin": {
@@ -51126,7 +51130,8 @@
                 "tax",
                 "physical",
                 "price",
-                "order"
+                "order",
+                "cost"
               ],
               "create": false,
               "delete": false

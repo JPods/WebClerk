@@ -146,12 +146,12 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
                           {'model_name': model_key})
 
     # Row-level edit rights: wide visibility, narrow edit.
-    if is_update and not _in_edit_scope(actor, obj, model_key):
-        console_logger.info("[SAVE] Edit denied by edit_filters for %s #%s by %s",
-                            model_key, getattr(obj, 'id', '?'), actor.describe())
-        raise Refused(403, 'edit_filter_denied',
-                      'You can only edit records assigned to you.',
-                      'Record does not match your edit permissions.')
+    from apps.core.services.role_filter import edit_refusal
+    refusal = edit_refusal(actor, model_key, obj) if is_update else None
+    if refusal:
+        console_logger.info("[SAVE] Edit denied by the edit scope (%s) for %s #%s by %s",
+                            refusal[0], model_key, getattr(obj, 'id', '?'), actor.describe())
+        raise Refused(403, *refusal, {'model_name': model_key})
 
     # Models that carry authority rather than business data.
     if model_key in STAFF_ONLY_MODELS:
@@ -428,14 +428,6 @@ def _same_as_stored(obj, key: str, value) -> bool:
         return False
 
 
-def _in_edit_scope(actor: Actor, obj, model_key: str) -> bool:
-    """Is this row one the role may edit (its block's edit_scope; none = every row it sees)?"""
-    from django.db.models import Q
-    from apps.core.services.role_filter import get_edit_filters
-    edit_filters = get_edit_filters(actor, model_key)
-    return not edit_filters or type(obj).objects.filter(pk=obj.pk).filter(Q(**edit_filters)).exists()
-
-
 def may_edit(actor: Actor, obj, model_key: str) -> bool:
     """Would this door take an edit of this record from this person: the guards above, asked
     before anything is typed, so the form offers Edit only where a save can succeed. Whether the
@@ -443,10 +435,11 @@ def may_edit(actor: Actor, obj, model_key: str) -> bool:
     from apps.core.services import access
     if not actor.is_guarded:
         return True
+    from apps.core.services.role_filter import edit_refusal
     model_key = access.model_key(model_key) or model_key
     if model_key in STAFF_ONLY_MODELS and not access.is_admin(actor):
         return False
-    return bool(_edit_list(actor, obj, model_key)) and _in_edit_scope(actor, obj, model_key)
+    return bool(_edit_list(actor, obj, model_key)) and edit_refusal(actor, model_key, obj) is None
 
 
 def _edit_list(actor: Actor, obj, model_key: str) -> set:
@@ -963,6 +956,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         raise Refused(400, 'validation_failed', 'Validation failed', flat)
 
     _within_scope(actor, obj, model_key)
+    if 'customer' in ctx.changed and 'customer_id' not in (server_set or {}):
+        _rep_names_their_own_customer(actor, obj, model_key)
     ctx.messages += _post_persist(obj, data, model_key, actor=actor)
     flush()
     # The recompute wrote the document through its own instance; the after hooks, and the
@@ -1142,17 +1137,29 @@ def _within_scope(actor: Actor, obj, model_key: str) -> None:
         return
     if model_key == 'contact' and obj.pk == actor.user_id:
         return                              # a person always reaches their own contact
-    from apps.core.services.role_filter import inject_role_filters
+    from apps.core.services.role_filter import edit_refusal, inject_role_filters
     seen = type(obj).objects.filter(pk=obj.pk).filter(inject_role_filters(actor, model_key)).exists()
     # A role may see a document it may not change (a rep, Q732), so a document must also land where
     # the writer may change it: a rep neither gives one of theirs away nor takes another's.
-    if seen and (model_key not in TRANSACTION_LINE_MODELS or _in_edit_scope(actor, obj, model_key)):
+    if seen and (model_key not in TRANSACTION_LINE_MODELS or edit_refusal(actor, model_key, obj) is None):
         return
     console_logger.warning("[SAVE] %s #%s would land outside the scope of %s",
                            model_key, obj.pk, actor.describe())
     raise Refused(403, 'outside_scope',
                   f'That {model_key} would be outside what your role may reach.',
                   {'model_name': model_key})
+
+
+def _rep_names_their_own_customer(actor: Actor, obj, model_key: str) -> None:
+    """A rep who names the customer of a document, new or saved, names one of theirs (Bill, 2026-09-23).
+    Being the rep on a document lets them change it (Q739) and opens no other rep's customer: naming one
+    here would copy that customer's addresses and terms onto it. The customer a document already has, or
+    was given by the server when it was made from another, is not asked about."""
+    if actor.role != 'rep' or model_key not in TRANSACTION_LINE_MODELS or not obj.customer_id:
+        return
+    from apps.orgs.models import OrgBase
+    if not OrgBase.objects.filter(pk=obj.customer_id, rep_id__in=actor.context()['org_ids'].get('rep') or []).exists():
+        raise Refused(403, 'outside_scope', 'That customer is not one of yours.', {'model_name': model_key})
 
 
 def _saved_search_guard(actor: Actor, model_cls, model_key: str, data: dict, record_id) -> None:

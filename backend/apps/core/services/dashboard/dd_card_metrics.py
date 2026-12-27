@@ -9,7 +9,7 @@ A metric field is a concrete field ('amount') or a path into a JSON field ('tota
 A name the model lacks is refused with the path it probably meant. The rows are the ones the
 list would show this person (record_serialize.visible_queryset): a card never totals what its
 viewer cannot open. Nor does it show, or choose its rows by, a field the viewer's role does not
-view (Q571): the check is the list's own (_may_choose_by), and it is refused by name. offered()
+view (Q572): the check is the list's own (_may_choose_by), and it is refused by name. offered()
 takes the same cards out of the Setting before it is served, so a dashboard draws only what this
 login can fill.
 """

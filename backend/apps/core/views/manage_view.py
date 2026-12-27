@@ -642,10 +642,9 @@ DOOR_CREATES = {
 def _door_gate(action_name: str, params: Dict[str, Any]) -> None:
     """The door's record checks for an operations write, before its handler runs; raises Refused.
     Locks the target rows: the caller holds the transaction."""
-    from django.db.models import Q
     from apps.core.services.door import Refused, resolve_model
     from apps.core.services.record_serialize import visible_queryset
-    from apps.core.services.role_filter import can_create, get_edit_filters, get_user_filter_config
+    from apps.core.services.role_filter import can_create, edit_scope_q, get_user_filter_config
     actor = _acting_actor(params)
     for target in DOOR_TARGETS.get(action_name, ()):
         model_key, param, required = target[:3]
@@ -675,9 +674,9 @@ def _door_gate(action_name: str, params: Dict[str, Any]) -> None:
             continue
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted', f'Your role may not change {model_key} records.', model_key)
-        edit_filters = get_edit_filters(actor, model_key)
-        if edit_filters:
-            allowed = set(rows.filter(Q(**edit_filters)).values_list('pk', flat=True))
+        within = edit_scope_q(actor, model_key)
+        if within is not None:
+            allowed = set(rows.filter(within).values_list('pk', flat=True))
             refused = sorted(set(ids) - allowed)
             if refused:
                 raise Refused(403, 'edit_filter_denied',

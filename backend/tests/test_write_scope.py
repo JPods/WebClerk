@@ -5,8 +5,8 @@ only as the row was before the change. So the save door checks the written row a
 actor's role and scope, inside the transaction, and refuses the whole edit if it misses.
 
 Rep scope (Bill, 2026-09-23): a rep reaches the customers whose rep_id is theirs, and changes a
-transaction only when BOTH its own rep_id and its customer's rep_id are theirs (seeing one takes
-either, Q732: test_which_documents_a_rep_sees). A rep's
+transaction when its own rep_id is theirs (Q739; seeing one takes that or its customer's, Q732:
+test_which_documents_a_rep_sees). The customer they name on one is always their own. A rep's
 new transaction is stamped with the rep's own rep_id by the server.
 """
 import pytest

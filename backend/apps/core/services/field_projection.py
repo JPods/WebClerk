@@ -99,6 +99,8 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
     from apps.core.services.record_serialize import strip_never_served
     allowed = get_allowed_fields(actor, model_name, mode="view")
     out = strip_never_served(model_name, filter_data_by_fields(data, allowed))
+    if actor.role == 'rep' and out:
+        _own_commission(actor, out)
     # A computed value (Contact.phone, OrgBase.address_full, …) is not a column a Setting
     # names; it is served to a role that may view the field it is derived from.
     derived = _computed_from(model_name)
@@ -108,6 +110,22 @@ def filter_response_data(actor, model_name: str, data: dict) -> dict:
             if source in allowed and name in data:
                 out[name] = data[name]
     return out
+
+
+def _own_commission(actor, record: dict) -> None:
+    """A rep reads their own commission and nobody else's (Q571, Bill 2026-12-25), on a document and
+    on each of its lines, wherever a record is served. Where every entry is theirs the commission is
+    served as it stands; otherwise their own entries alone, for its total and basis are not theirs."""
+    mine = {str(pk) for pk in actor.context()['org_ids'].get('rep') or []}
+    lines = record.get('lines')
+    for part in [record, *(lines if isinstance(lines, list) else [])]:
+        held = part.get('commission') if isinstance(part, dict) else None
+        if not isinstance(held, dict):
+            continue
+        reps = held.get('reps') if isinstance(held.get('reps'), list) else []
+        own = [entry for entry in reps if isinstance(entry, dict) and str(entry.get('rep_id')) in mine]
+        if not own or len(own) != len(reps):
+            part['commission'] = {'reps': own}
 
 
 def _setting_from_outside(data: dict) -> dict:
@@ -387,6 +405,9 @@ def criteria_paths(actor, model_name: str) -> Optional[frozenset]:
         # Every row alike: which rows a path is hidden in is not known while they are being chosen.
         return frozenset(access.SETTING_NAMES + access.PROFILE_SHOWN) if actor.role else frozenset()
     paths = set(get_allowed_fields(actor, model_name, mode="view"))
+    if actor.role == 'rep':
+        # Served to a rep as their own part of it (_own_commission), so rows are not chosen by the whole.
+        paths = {p for p in paths if access.figure_kind(p, access.model_key(model_name) or '') != 'commission'}
     if access.model_key(model_name) == 'contact' and actor.user_id:
         paths.add('id')            # a person always reaches their own contact, by its id (visible_queryset)
     return frozenset(paths)

@@ -1,4 +1,4 @@
-"""A dashboard card answers with what its viewer's role may read, and nothing more (Q571, Q572).
+"""A dashboard card answers with what its viewer's role may read, and nothing more (Q572).
 
 A card's figures are held to the rule the record reads are held to: a figure on a field the role
 does not view is refused by name, a card on a model the role does not view is refused, and the
@@ -75,6 +75,20 @@ def rep(mine):
     return client
 
 
+@pytest.fixture
+def no_figures(rep):
+    """A company that holds cost and margin from its reps, by a view list of its own."""
+    from apps.core.services import access
+    for model in ('order', 'quote', 'invoice', 'customer'):
+        setting = Setting.objects.get(purpose='wc:model', parent_model=model)
+        acc = setting.config['access']
+        acc['sets']['our_view'] = [p for p in acc['sets']['all'] if access.figure_kind(p) not in ('cost', 'margin')]
+        acc['roles']['rep']['view'] = ['@our_view']
+        setting.save()
+    access.clear_cache()
+    return rep
+
+
 # ── cost and margin ──
 
 @pytest.mark.parametrize('metric', [
@@ -86,8 +100,8 @@ def rep(mine):
     {'field': 'id', 'agg': 'count', 'label': 'Count', 'exclude': {'totals__cost__gt': 200}},
 ])
 @pytest.mark.parametrize('model', ['order', 'quote', 'invoice'])
-def test_a_rep_is_refused_a_figure_made_from_cost_or_margin(rep, model, metric):
-    answer = _manage(rep, 'dd_card_metrics', {'model': model, 'metrics': [metric]})
+def test_a_role_that_views_neither_is_refused_a_figure_made_from_cost_or_margin(no_figures, model, metric):
+    answer = _manage(no_figures, 'dd_card_metrics', {'model': model, 'metrics': [metric]})
     assert answer.status_code == 403, answer.content
     assert answer.json()['error']['code'] == 'field_not_viewable'
     assert '229' not in answer.content.decode() and '40.0' not in answer.content.decode()
@@ -100,8 +114,8 @@ def test_a_rep_is_refused_a_figure_made_from_cost_or_margin(rep, model, metric):
     {'distribution': {'field': 'totals.margin_pc', 'buckets': [10], 'labels': ['<10', '>10']}},
     {'distribution': {'field': 'totals.margin_pc', 'type': 'category', 'labels': ['40.0']}},
 ])
-def test_nor_may_the_cards_own_rows_or_buckets_be_chosen_by_them(rep, params):
-    answer = _manage(rep, 'dd_card_metrics', {
+def test_nor_may_the_cards_own_rows_or_buckets_be_chosen_by_them(no_figures, params):
+    answer = _manage(no_figures, 'dd_card_metrics', {
         'model': 'order', 'metrics': [{'field': 'id', 'agg': 'count', 'label': 'Count'}], **params})
     assert answer.status_code == 403, answer.content
     assert answer.json()['error']['code'] == 'field_not_viewable'
@@ -121,6 +135,12 @@ def test_who_reads_cost_on_the_order_reads_it_on_the_card(role):
     assert figures['Cost'] == pytest.approx(229.02) and figures['Margin'] == pytest.approx(40.0)
 
 
+def test_a_rep_reads_them_on_their_own_rows(rep):
+    """Q741, Bill 2026-12-26: "reps can see cost and margins"."""
+    figures = _figures(_card(rep, 'order'))
+    assert (figures['Count'], figures['Cost'], figures['Margin']) == (1, pytest.approx(229.02), pytest.approx(40.0))
+
+
 # ── the cards a login is offered ──
 
 @pytest.mark.parametrize('role', ['rep', 'agent', 'sales', 'warehouse', 'admin'])
@@ -133,7 +153,8 @@ def test_every_card_offered_can_be_filled(cards, role):
     assert refused == {}
 
 
-def test_a_rep_is_offered_their_order_card_without_cost_or_margin(cards, rep):
+def test_a_role_that_views_neither_is_offered_the_order_card_without_them(cards, no_figures):
+    rep = no_figures
     card = _served(rep)['cards']['order']
     assert [m['label'] for m in card['metrics']] == ['Count', 'Value'] and 'distribution' not in card
     assert 'totals.cost' not in json.dumps(_served(rep)) and 'margin' not in json.dumps(_served(rep))

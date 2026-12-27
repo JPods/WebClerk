@@ -395,7 +395,7 @@ def flag_below_margin(item, result: PriceResolution, customer_id: Optional[int] 
 
 
 # ---------------------------------------------------------------------------
-# Callers' doors: what a person asking gets (audit S2-105; Bill, 2026-12-25, Q628, Q670).
+# Callers' doors: what a person asking gets (audit S2-105; Bill, Q628, Q670, Q741).
 # resolve_price and resolve_cost above answer our own code and hide nothing.
 # ---------------------------------------------------------------------------
 
@@ -407,8 +407,8 @@ _MARGIN_KEYS = ('margin_pct', 'margin_floor', 'below_margin_floor')
 def sees_cost_and_margin(actor) -> tuple[bool, bool]:
     """(cost, margin): what this actor is shown while pricing. The role data says, and no role is
     named here: each shows only where the rulings let the role view that kind of figure on an
-    item (access.figures_held_from: a rep is held from both, Q628; an agent from neither, as
-    staff, Q670) and the role's view list on item names it."""
+    item (access.figures_held_from: an agent and a rep are held from neither, as staff, Q670, Q741)
+    and the role's view list on item names it."""
     if not actor.is_guarded:
         return True, True
     from apps.core.services import access

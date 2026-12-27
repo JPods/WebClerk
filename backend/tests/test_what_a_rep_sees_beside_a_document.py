@@ -80,10 +80,10 @@ def test_every_shipped_file_carries_the_reps_block_on_reports():
 def test_the_migration_adds_the_block_and_leaves_a_companys_own():
     added = importlib.import_module('apps.core.migrations.rep_sees_their_documents_and_reports').rep_lists_reports
     assert added({'access': {'roles': {'admin': {}}}})['access']['roles']['rep'] == access.REP_REPORT_BLOCK
-    # An older shipped block named no scope, which grants no row at all.
-    assert added({'access': {'roles': {'rep': {'view': ['id']}}}})['access']['roles']['rep'] == access.REP_REPORT_BLOCK
-    own = {'access': {'roles': {'rep': {'view': ['id'], 'scope': {'ida': 'X'}}}}}
-    assert added(own) == own and added({}) == {}
+    for block in ({'view': ['id'], 'scope': {'ida': 'X'}}, {'view': ['id']}):      # with a scope or without
+        own = {'access': {'roles': {'rep': block}}}
+        assert added(own) == own
+    assert added({}) == {}
 
 
 # ── related records ──
@@ -102,6 +102,16 @@ def test_a_rep_reads_the_documents_made_from_theirs():
 
 # ── what the browser is told ──
 
+def _hold_figures_from(role, model):
+    from apps.core.models import Setting
+    setting = Setting.objects.get(purpose='wc:model', parent_model=model)
+    acc = setting.config['access']
+    acc['sets']['our_view'] = [p for p in acc['sets']['all'] if access.figure_kind(p) not in ('cost', 'margin')]
+    acc['roles'][role]['view'] = ['@our_view']
+    setting.save()
+    access.clear_cache()
+
+
 def test_the_browser_is_told_of_every_model_whether_the_role_views_it():
     models = _permissions(login('rep')[1])
     assert set(models) == set(MODEL_REGISTRY)
@@ -114,8 +124,10 @@ def test_the_browser_is_told_of_every_model_whether_the_role_views_it():
 @pytest.mark.parametrize('model', ['order', 'quote', 'invoice'])
 def test_the_browser_is_told_whether_the_role_views_cost_and_margin(model):
     figures = {'totals.cost', 'totals.margin', 'lines.totals.cost', 'lines.totals.margin'}
+    for role in ('rep', 'sales'):                                                   # Q741: a rep as well
+        assert figures <= set(_permissions(login(role)[1])[model]['view_fields']), role
+    _hold_figures_from('rep', model)
     assert not figures & set(_permissions(login('rep')[1])[model]['view_fields'])
-    assert figures <= set(_permissions(login('sales')[1])[model]['view_fields'])
 
 
 def test_employees_and_a_superuser_are_told_too():

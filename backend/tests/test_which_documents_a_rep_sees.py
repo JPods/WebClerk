@@ -1,8 +1,8 @@
 """A rep sees a quote, order or invoice when they are the rep on it OR on its customer (Q732, Bill
 2026-12-26: "both"). One rule, the scope in access.REP_SCOPES, for the list, the record, what is related
 to it, the dashboard's card and the printed report. Seeing one document opens nothing else: not the
-customer, not the customer's other documents, not the document it came from. What a rep may change is as
-it was: a document that is theirs on both."""
+customer, not the customer's other documents, not the document it came from nor one made from it. A rep
+changes a quote or order when they are the rep on it (Q739, Bill 2026-12-26)."""
 import importlib
 import json
 
@@ -67,12 +67,13 @@ def test_the_list_the_record_and_the_card_go_by_the_one_rule(world, model):
 
 
 @pytest.mark.parametrize('model', MODELS)
-def test_no_cost_or_margin_on_any_of_them(world, model):
+def test_cost_and_margin_are_shown_on_the_ones_they_see(world, model):
+    """Q741, Bill 2026-12-26: "reps can see cost and margins"."""
     for why, doc in _documents(world, model).items():
         record = _record(world['client'], model, doc.pk)
+        assert (record is None) == ('neither' in why), why
         if record is not None:
-            assert record['totals']['total'] == pytest.approx(381.7), why
-            assert not {'cost', 'margin', 'margin_pc'} & set(record['totals']) and '229.02' not in json.dumps(record), why
+            assert (record['totals']['cost'], record['totals']['margin']) == (229.02, 152.68), why
 
 
 def test_seeing_one_document_does_not_open_its_customer(world):
@@ -111,15 +112,32 @@ def test_the_report_prints_the_ones_they_see(world):
 
 
 @pytest.mark.parametrize('model', ['quote', 'order'])
-def test_a_rep_changes_only_what_is_theirs_on_both(world, model):
+def test_a_rep_changes_the_ones_they_are_on(world, model):
     for why, doc in _documents(world, model).items():
         doc.refresh_from_db()
         answer = world['client'].put(f'/wcapi/{model}/{doc.pk}/', {'version': doc.version, 'attention': 'Ann'}, format='json')
-        assert (answer.status_code == 200) == (why == 'on both'), (why, answer.content[:300])
+        assert (answer.status_code == 200) == (why in ('on the document', 'on both')), (why, answer.content[:300])
 
 
 @pytest.mark.parametrize('model', ['quote', 'order'])
-def test_nor_does_a_change_or_a_new_one_leave_it_theirs_on_one_alone(world, model):
+def test_being_on_one_document_does_not_open_another_that_refers_to_it(world, model):
+    """Q739: "Rep assigned to a document record does not give access to orders or quotes that reference
+    that document, but are not assigned to the rep"."""
+    client, theirs = world['client'], world['their_customer'].pk
+    source = Quote.objects.create(customer_id=theirs, rep_id=world['mine'], **SEEN)
+    made = {rep: MODELS[model].objects.create(customer_id=theirs, rep_id=rep, parent_model='quote', parent_id=source.pk,
+                                              refs={'links': {'quote': [{'id': source.pk}]}}, **SEEN)
+            for rep in (world['mine'], world['other'], None)}
+    assert _record(client, 'quote', source.pk)
+    for rep, doc in made.items():
+        doc.refresh_from_db()
+        answer = client.put(f'/wcapi/{model}/{doc.pk}/', {'version': doc.version, 'attention': 'Ann'}, format='json')
+        assert (bool(_record(client, model, doc.pk)), answer.status_code == 200) == ((rep == world['mine'],) * 2), (rep, answer.content)
+    assert _listed(client, model, parent_model='quote', parent_id=source.pk) == {made[world['mine']].pk}
+
+
+@pytest.mark.parametrize('model', ['quote', 'order'])
+def test_a_rep_gives_none_away_and_names_no_customer_of_another_rep(world, model):
     client, doc = world['client'], _documents(world, model)['on both']
     for change in ({'rep_id': world['other']}, {'rep_id': {'mode': 'delete'}}, {'customer_id': world['their_customer'].pk}):
         doc.refresh_from_db()
@@ -127,6 +145,20 @@ def test_nor_does_a_change_or_a_new_one_leave_it_theirs_on_one_alone(world, mode
         assert answer.status_code == 403 and answer.json()['error']['code'] == 'outside_scope', (change, answer.content)
     doc.refresh_from_db()
     assert (doc.rep_id, doc.customer_id) == (world['mine'], world['my_customer'].pk)
+    count = MODELS[model].objects.count()
+    answer = client.post(f'/wcapi/{model}/', {'customer_id': world['their_customer'].pk, 'lines': [
+        {'item': {'description': 'x'}, 'quantity': {'active': 1}, 'price': {'unit': 5}}]}, format='json')
+    assert answer.status_code in (400, 403) and MODELS[model].objects.count() == count, answer.content
+
+
+def test_an_order_made_from_a_quote_they_are_on_keeps_its_customer(world):
+    quote = Quote.objects.create(customer_id=world['their_customer'].pk, rep_id=world['mine'], status='released', terms='N30',
+                                 finance={'sales_tax_rate': 0}, **SEEN)
+    quote.lines.create(line_number=1, quantity={'active': 2, 'remaining': 2}, price={'unit': 50.0, 'precision': 2})
+    answer = world['client'].post(f'/wcapi/quote/{quote.pk}/to_order/', {}, format='json')
+    assert answer.status_code == 200, answer.content
+    order = Order.objects.get(parent_model='quote', parent_id=quote.pk)
+    assert (order.customer_id, order.rep_id) == (world['their_customer'].pk, world['mine'])
 
 
 def test_the_migration_widens_the_shipped_scope_and_leaves_a_companys_own():
@@ -136,8 +168,11 @@ def test_the_migration_widens_the_shipped_scope_and_leaves_a_companys_own():
     def held(**block):
         return {'access': {'roles': {'rep': {'view': ['id'], **block}}}}
     shipped = access.REP_SCOPES['order']
+    assert shipped['edit_scope'] == {'rep_id__in': '$user.org_ids.rep'}
     assert step(held(scope=old, edit_scope=old))['access']['roles']['rep'] == {'view': ['id'], **shipped}
-    assert step(held(scope=old))['access']['roles']['rep'] == {'view': ['id'], **shipped}      # still only what is theirs on both
+    assert step(held(scope=old))['access']['roles']['rep'] == {'view': ['id'], **shipped}
+    own = {'status': 'released'}                                                    # each is judged by itself
+    assert step(held(scope=own, edit_scope=old))['access']['roles']['rep'] == {'view': ['id'], 'scope': own, 'edit_scope': shipped['edit_scope']}
     for config in (held(scope={'rep_id__in': '$user.org_ids.rep'}), held(scope={}), held(), {'access': {'roles': {}}}, {}):
         assert step(config) == config
     done = step(held(scope=old))

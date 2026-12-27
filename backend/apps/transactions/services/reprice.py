@@ -17,8 +17,8 @@ The save answers with what happened, as structured detail in the hook's messages
 'kept': [{line, line_number, why}], 'price_level': …}`` — the form says "N lines repriced to
 wholesale". A price below the margin floor is flagged as every committed price is
 (flag_below_margin: an Action, never a block). The entry itself does not say so: whether a
-price sits below our floor is our margin, which a rep or an agent pricing a line is never
-told (Q628), and the entry went out to them by the save, by <line>~reprice and by clone
+price sits below our floor is our margin, which a role that does not
+view margin is not told, and the entry went out to it by the save, by <line>~reprice and by clone
 (review change 5). No screen read it.
 """
 from __future__ import annotations
