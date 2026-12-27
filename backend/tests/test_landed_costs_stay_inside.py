@@ -23,7 +23,8 @@ def test_the_rule_knows_a_landed_cost_from_what_a_customer_is_charged():
     assert [kind(p) for p in (*FOUR, 'totals.unallocated.vat', 'allocations.freight', 'allocations.method.duty',
                               'lines.totals.landed.duty', 'totals.landed.vat')] == ['landed'] * 9
     assert [kind(p) for p in ('totals.shipping', 'totals.tax', 'totals.other', 'allocations.discount_amount',
-                              'shipping.costs.freight', 'handling', 'config.landed_class.vat')] == [None] * 7
+                              'shipping.costs.customer', 'handling', 'config.landed_class.vat')] == [None] * 7
+    assert kind('shipping.costs.freight') == 'freight'              # what a carrier charges us: a kind of its own
     assert not [leaf for leaf in access.PORTAL_TOTALS if kind(leaf)]
 
 

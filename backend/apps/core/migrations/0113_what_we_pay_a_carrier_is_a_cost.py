@@ -81,5 +81,7 @@ def forward(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('core', '0112_rep_reads_named_settings')]
+    # The other apps' changes to stored definitions of the same release come first, in the order they were made.
+    dependencies = [('core', '0112_rep_reads_named_settings'), ('docs', '0015_checklist_purposes'),
+                    ('products', '0034_serial_dates_are_epoch_ms'), ('sync', '0017_encrypt_connection_keys')]
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]

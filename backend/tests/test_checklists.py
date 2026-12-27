@@ -123,7 +123,7 @@ def test_an_answer_id_that_is_not_listed_and_a_second_list_are_refused(the_set):
     assert e.value.code == 'one_list_of_answers'
 
 
-def test_the_shipped_sets_seed_twice_and_keep_their_ids():
+def test_the_shipped_sets_seed_twice_and_keep_their_ids(demo_data):         # --force is for demo data (Q569)
     call_command('seed_qa_templates')
     ids = {d.pk: [q['id'] for q in d.config['questions']] for d in checklists._documents(checklists.TEMPLATE)}
     call_command('seed_qa_templates', force=True)
@@ -612,7 +612,7 @@ def _old_set(name, questions, **fields):
     return doc
 
 
-def test_an_old_set_is_upgraded_once_and_is_asked_tallied_and_saved(bill, job, capsys):
+def test_an_old_set_is_upgraded_once_and_is_asked_tallied_and_saved(bill, job, capsys, demo_data):
     from apps.docs.management.commands.seed_qa_templates import TEMPLATES
     QuestionAnswer.objects.create(question='Of old', question_id=700, answer_ids=[900], purpose='checklist')
     shipped = _old_set('Receiving Inspection', [
