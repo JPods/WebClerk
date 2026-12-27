@@ -34,7 +34,7 @@ SCREENS_READ = {
     'contact_id': ('components/common/CommunicationCard.tsx', [], True),   # email_in_use, by the save road
 }
 #: What the open-lines dialog reads of the same refusal (OrderOpenLinesDialog.OpenLines).
-OPEN_LINES_DIALOG = ('open_lines', 'open_line_count', 'value', 'currency', 'packed_not_shipped',
+OPEN_LINES_DIALOG = ('open_lines', 'open_line_count', 'value', 'currency', 'open_packages',
                      'made_from_left_open', 'completing_does')
 #: Declared though no screen reads it: order~to_invoice names each short line (convert.py).
 ALSO_DECLARED = {('order', 'to_invoice'): ('short',)}
