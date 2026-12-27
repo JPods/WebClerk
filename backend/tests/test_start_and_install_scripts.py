@@ -31,14 +31,19 @@ def two_installations(tmp_path):
     for name in ('npm', 'pg_isready', 'ollama'):
         _program(tools / name, 'exit 0\n')
     _program(tools / 'curl', 'exit 0\n')
+    _program(tools / 'sleep', 'exec /bin/sleep 0.02\n')
     alive = 'for p in $%s; do kill -0 $p 2>/dev/null && [ "$(ps -o stat= -p $p | cut -c1)" != Z ] && echo $p; done; exit 0\n'
     _program(tools / 'lsof', f'case "$*" in *8000*) {alive % "ON_PORT"} ;; *) exec {_real("lsof")} "$@" ;; esac\n')
     _program(tools / 'pgrep', alive % 'CELERY')
     _program(tools / 'pkill', 'kill $CELERY\n')            # what a search of the whole computer would stop
 
-    def sleeper(folder):
+    def sleeper(folder, deaf=False):
+        """A process in ``folder``; ``deaf`` does not stop when told to, as a worker on a long job."""
         folder.mkdir(parents=True, exist_ok=True)
-        made.append(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], cwd=folder))
+        ignore = 'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); ' if deaf else ''
+        made.append(subprocess.Popen([sys.executable, '-c', f'{ignore}print("up", flush=True); import time; time.sleep(120)'],
+                                     cwd=folder, stdout=subprocess.PIPE, text=True))
+        made[-1].stdout.readline()
         return made[-1]
 
     def run(on_port=(), celery=()):
@@ -86,9 +91,40 @@ def test_another_program_on_the_port_is_named_and_left_and_nothing_starts(two_in
     assert f'process {theirs.pid}' in done.stdout and 'theirs/app/backend' in done.stdout
 
 
+def test_nothing_starts_beside_a_worker_of_ours_that_has_not_stopped(two_installations):
+    app, run, sleeper = two_installations
+    ours = sleeper(app / 'backend', deaf=True)
+    done, started = run(celery=[ours])
+    assert ours.poll() is None and started == ''
+    assert done.returncode == 1 and 'have not stopped' in done.stdout and str(ours.pid) in done.stdout
+
+
 def test_the_installer_makes_the_agent_logins_after_the_database_is_filled_and_before_the_owner():
     """init_instance_env writes the three logins to .env; the staff and roles document says the
     installer makes them. A new database is filled first."""
     commands = re.findall(r'^\s*venv/bin/python manage\.py (\w+)', (ROOT / 'install.sh').read_text(), re.M)
     order = [commands.index(c) for c in ('init_instance_env', 'migrate', 'unpack_init_bundle', 'sync_agent_logins', 'add_owner')]
     assert order == sorted(order)
+
+
+@pytest.mark.django_db
+def test_an_agent_login_that_was_made_a_superuser_is_one_no_longer(settings):
+    """Q574: an agent is never a superuser. The deploy's own step takes the flag off and says so."""
+    from io import StringIO
+    from django.core.management import call_command
+    from apps.core.models import Contact
+    for name in ('ALICE', 'ANDI', 'ATHENA'):
+        setattr(settings, f'{name}_WC_EMAIL', f'{name.lower()}@example.fake')
+        setattr(settings, f'{name}_WC_PASSWORD', f'{name.lower()}-stand-in')
+    call_command('sync_agent_logins', stdout=StringIO())
+    alice = Contact.objects.get(email='alice@example.fake')
+    alice.is_superuser = True
+    alice.save()
+    said = StringIO()
+    call_command('sync_agent_logins', stdout=said)
+    alice.refresh_from_db()
+    assert not alice.is_superuser and alice.role == 'agent' and alice.is_active
+    assert 'repaired: superuser flag taken off' in said.getvalue()
+    again = StringIO()
+    call_command('sync_agent_logins', stdout=again)
+    assert 'repaired' not in again.getvalue()

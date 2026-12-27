@@ -77,11 +77,24 @@ fi
 
 # ── What this installation left running ──────────────────────────
 
+# A worker finishes the job it is on before it stops. Two workers would each run every scheduled job,
+# so nothing starts while one is left.
 stop_own
-for _ in $(seq 1 10); do
-  if [ -z "$(own_of $(on_port_8000) $(celery_workers))" ]; then break; fi
+STILL=""
+for i in $(seq 1 60); do
+  STILL="$(own_of $(on_port_8000) $(celery_workers))"
+  if [ -z "$STILL" ]; then break; fi
+  if [ "$i" -eq 5 ]; then echo "Waiting for this installation's own processes to finish and stop..."; fi
   sleep 1
 done
+if [ -n "$STILL" ]; then
+  echo "ERROR: these processes of this installation have not stopped, so nothing was started:"
+  for pid in $STILL; do
+    echo "  process $pid: $(ps -o command= -p "$pid" 2>/dev/null)"
+  done
+  echo "They may be finishing a job. Run ./start.sh again shortly; to stop one at once: kill -9 <process>."
+  exit 1
+fi
 HELD_BY="$(on_port_8000)"
 if [ -n "$HELD_BY" ]; then
   echo "ERROR: port 8000 is in use, so WebClerk cannot start:"
