@@ -15,9 +15,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { getRecord, RecordNotFound, newRecord, saveRecord, saveTransactionWithLines } from '@/api/wcapi';
+import { getRecord, RecordNotFound, saveRecord, saveTransactionWithLines } from '@/api/wcapi';
 import { showToast } from '@/store/slices/toastSlice';
-import { useWindowManager } from '@/context/WindowManagerContext';
+import { useAddRecord } from '@/hooks/useAddRecord';
 import { useEditHold, type HeldBy } from '@/hooks/useEditHold';
 import type { DetailLayout } from '@/hooks/useDetailLayout';
 import { useFormDraft, type DraftGetter } from '@/hooks/useFormDraft';
@@ -164,7 +164,6 @@ export function useRecordForm(opts: RecordFormOptions) {
   const { modelName, recordId, layout, autoEdit, draft, onRegisterDraft,
           onRegisterActions, onEditStateChange, onAfterSave } = opts;
   const dispatch = useDispatch();
-  const windowManager = useWindowManager();
   const withLines = hasLineCard(layout);
 
   // ── Record state ─────────────────────────────────────────────────
@@ -401,14 +400,8 @@ export function useRecordForm(opts: RecordFormOptions) {
     save({ keepEditing: true, report: false, message: `${String(editData._party_from.role).replace('_', '-')} applied` });
   }, [editData, save]);
 
-  const addNew = useCallback(async () => {
-    try {
-      const { id: newId } = await newRecord(modelName);
-      if (newId) windowManager.ensureWindow(`/${modelName}/${newId}`, `${modelName} #${newId}`);
-    } catch {
-      dispatch(showToast({ message: `Failed to create ${modelName}`, type: 'error' }));
-    }
-  }, [modelName, windowManager, dispatch]);
+  const addRecord = useAddRecord();
+  const addNew = useCallback(() => addRecord(modelName), [addRecord, modelName]);
 
   // ── Communications: a phone, address or domain is edited in its own record's card ──
   const [commCard, setCommCard] = useState<{ field: string; anchor: DOMRect } | null>(null);

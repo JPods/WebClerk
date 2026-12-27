@@ -10,6 +10,7 @@ import { getUI } from "@/utils/contactUI";
 import { Link } from "react-router-dom";
 import { getRecords } from "@/api/wcapi";
 import { useAppSelector } from "@/store/hooks";
+import { useAddRecord } from "@/hooks/useAddRecord";
 import DDCard, { type DDCardConfig } from "@/components/common/DDCard";
 import DataBrowser from "@/pages/admin/DataBrowser";
 import "@/pages/admin/DataBrowser.css";
@@ -39,6 +40,12 @@ interface DDCardBaseConfig {
   dashboards: Record<string, DashboardConfig>;
 }
 
+/** The model a quick add makes a new record of ("/order?action=new" is order); null for a plain link. */
+export function quickAddModel(to: string): string | null {
+  const url = new URL(to, window.location.origin);
+  return url.searchParams.get("action") === "new" ? url.pathname.replace(/^\/|\/$/g, "") || null : null;
+}
+
 // Accent color map — hex values, applied inline so they work in any theme
 const ACCENT_MAP: Record<string, string> = {
   blue: "#2563eb",
@@ -59,6 +66,7 @@ export default function DDCardDashboard({ dashboardName }: { dashboardName: stri
   const { user } = useAppSelector((s) => s.auth);
   const [baseConfig, setBaseConfig] = useState<DDCardBaseConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const addRecord = useAddRecord();
   const [theme, setTheme] = useState<ThemeKey>(() => getUI<ThemeKey>('theme.active', 'dark'));
 
   useEffect(() => {
@@ -135,16 +143,16 @@ export default function DDCardDashboard({ dashboardName }: { dashboardName: stri
         </span>
         {quickAdds.length > 0 && (
           <div className="flex gap-1.5">
-            {quickAdds.map((qa) => (
-              <Link
-                key={qa.label}
-                to={qa.to}
-                className="rounded px-2 py-0.5 text-[10px] font-semibold shadow-sm transition hover:-translate-y-[1px] hover:shadow-md"
-                style={{ backgroundColor: ACCENT_MAP[qa.accent] || '#475569', color: '#fff' }}
-              >
-                {qa.label}
-              </Link>
-            ))}
+            {quickAdds.map((qa) => {
+              const model = quickAddModel(qa.to);
+              const look = {
+                className: "rounded px-2 py-0.5 text-[10px] font-semibold shadow-sm transition hover:-translate-y-[1px] hover:shadow-md",
+                style: { backgroundColor: ACCENT_MAP[qa.accent] || '#475569', color: '#fff' },
+              };
+              return model
+                ? <button key={qa.label} type="button" onClick={() => addRecord(model)} {...look}>{qa.label}</button>
+                : <Link key={qa.label} to={qa.to} {...look}>{qa.label}</Link>;
+            })}
           </div>
         )}
       </div>
