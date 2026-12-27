@@ -216,7 +216,7 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     # the payload or not." So it filters the input; it does not refuse the save.
     sent = data
     data, denied_fields = _enumerated_edit(actor, obj, model_key, data)
-    data, kept_denied = _strip_server_kept(obj, model_key, data)
+    data, kept_denied = _strip_server_kept(obj, model_key, data, _held_for_a_superuser(actor, obj, model_key))
     denied_fields = list(denied_fields) + kept_denied
     if server_set_fields:
         data.update(server_set_fields)
@@ -288,9 +288,9 @@ SERVER_KEPT_LEAVES = {
 KEPT_QUIETLY: frozenset = frozenset()
 
 
-def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
-    """(data without the server-kept leaves, the ones the payload tried to change)."""
-    paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
+def _strip_server_kept(obj, model_key: str, data: dict, also: tuple = ()) -> tuple:
+    """(data without the server-kept leaves and those in ``also``, the ones the payload tried to change)."""
+    paths = (*SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ()), *also)
     if not paths or not data:
         return data, []
     data = dict(data)
@@ -346,8 +346,9 @@ def not_saved_message(actor: Actor, obj) -> Optional[str]:
     if not names:
         return None
     role = actor.role or 'your'
+    who = 'a superuser' if set(TOOL_FIELDS) & set(names) else 'an admin'
     return (f"Not saved: {', '.join(names)}. The {role} role may not change "
-            f"{'it' if len(names) == 1 else 'them'}; an admin can.")
+            f"{'it' if len(names) == 1 else 'them'}; {who} can.")
 
 
 #: Payload keys that are not fields: the envelope, and the collection the door walks.
@@ -459,6 +460,19 @@ def _edit_list(actor: Actor, obj, model_key: str) -> set:
     if model_key == 'contact' and getattr(obj, 'pk', None) and obj.pk == actor.user_id:
         allowed |= set(access.SELF_CONTACT_EDIT)
     return allowed
+
+
+#: What makes a Report an admin tool: the command it runs, and the role it is assigned to (Q565).
+TOOL_FIELDS = ('config.command', 'role_required')
+
+
+def _held_for_a_superuser(actor: Actor, obj, model_key: str) -> tuple:
+    """The leaves of this record only a superuser's own login changes. On a Report: config.command, and
+    role_required once the Report has a command. Any other Report's role is an admin's to set."""
+    if (_model_key(model_key) or model_key) != 'report' or actor.is_superuser_login:
+        return ()
+    is_tool = bool(_leaf_value(getattr(obj, 'config', None) or {}, 'command'))
+    return TOOL_FIELDS if is_tool else ('config.command',)
 
 
 def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
