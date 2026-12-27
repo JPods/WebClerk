@@ -5,11 +5,14 @@
  * The Report.config holds the management command name, default args, and
  * parameter definitions. Tools run via /wcapi/_manage/ action=run_admin_tool.
  *
- * Superuser only.
+ * An admin and a superuser open it (Bill, Q731). Each tool is assigned to the role its Report names
+ * (role_required): an admin sees the admin's, a superuser every assigned one. A tool assigned to no
+ * role is shown to nobody, and the server refuses it to everyone.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { getRecords } from '@/api/wcapi';
 import { useAppSelector } from '@/store/hooks';
+import { isAdminLogin, type Login } from '@/utils/adminLogin';
 import './AdminTools.css';
 
 interface ToolParam {
@@ -33,6 +36,7 @@ interface ToolReport {
   description: string;
   explanation: string;
   config: ToolConfig;
+  role_required: string;
 }
 
 interface ToolResult {
@@ -40,6 +44,10 @@ interface ToolResult {
   args: string[];
   result: any;
 }
+
+/** The tools this login may run. */
+export const toolsFor = <T extends { role_required: string }>(tools: T[], user: Login | null | undefined): T[] =>
+  tools.filter((t) => t.role_required && (!!user?.is_superuser || t.role_required === user?.role));
 
 export default function AdminTools() {
   const { user } = useAppSelector((s) => s.auth);
@@ -61,15 +69,15 @@ export default function AdminTools() {
           is_active: true,
           order_by: 'sort_order',
         }) as any;
-        setTools((res?.results || []).map((r: any) => ({
+        setTools(toolsFor((res?.results || []).map((r: any) => ({
           id: r.id, ida: r.ida, name: r.name,
           description: r.description, explanation: r.explanation,
-          config: r.config || {},
-        })));
+          config: r.config || {}, role_required: String(r.role_required || '').trim().toLowerCase(),
+        })), user));
       } catch { setError('Failed to load tools'); }
       finally { setLoading(false); }
     })();
-  }, []);
+  }, [user]);
 
   const selectTool = useCallback((ida: string) => {
     setActiveTool(ida);
@@ -120,8 +128,8 @@ export default function AdminTools() {
     }
   }, [activeTool, tools, paramValues]);
 
-  if (!user?.is_superuser) {
-    return <div className="at-denied">Superuser access required</div>;
+  if (!isAdminLogin(user)) {
+    return <div className="at-denied">Admin Tools are for an admin or a superuser.</div>;
   }
 
   const selectedTool = tools.find(t => t.ida === activeTool);

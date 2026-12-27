@@ -1,6 +1,7 @@
 """Select lists — read and change one model field's list (select_lists.py).
 
-A login flagged is_staff changes lists (Bill, 2026-10-29: support, not police). The browser
+An admin or a superuser changes lists (Q731); a login flagged is_staff may add a value (Bill,
+2026-10-29: support, not police). The browser
 calls this when a save comes back value_not_listed and the person says yes, and from the
 select-list editor.
 

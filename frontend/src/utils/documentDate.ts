@@ -9,17 +9,17 @@
  * whether the form offers the lock button; any refusal is the server's, shown as it comes.
  */
 
+import { isAdminLogin, type Login } from './adminLogin';
+
 /** Mirrors backend save.py DOCUMENT_DATE_MODELS; the server's list is authoritative. */
 export const DOCUMENT_DATE_MODELS = ['invoice', 'cash', 'receipt', 'workorder'];
 export const DOCUMENT_DATE_FIELD = 'dt_created';
-
-interface Login { is_superuser?: boolean; role?: string | null }
 
 /** True when this login may unlock this saved, unjournalized document's date. */
 export function mayChangeDocumentDate(user: Login | null | undefined, modelName: string, record: any): boolean {
   if (!user || !DOCUMENT_DATE_MODELS.includes(modelName)) return false;
   if (!record?.id || record?.dt_journaled) return false;
-  return !!user.is_superuser || user.role === 'admin';
+  return isAdminLogin(user);
 }
 
 /** The fields this login may unlock on this record (for the form's rows). */

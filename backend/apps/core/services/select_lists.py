@@ -5,8 +5,10 @@ the dropdown, and what the door expects. They support, they do not police (Bill,
 a person who saves a value not on its list is asked first, and one click adds it (add_value).
 Code that writes a value not on the list is refused (Bill, 2026-11-04): that is a bug in the
 writer, and letting it add the value as it saved put two spellings on the lists. Code adds a
-value on purpose with add_value (a purpose it introduces), logged. A login flagged is_staff may
-change any list (Bill, 2026-10-29). A field with no list, and an empty value, are never checked.
+value on purpose with add_value (a purpose it introduces), logged. An admin or a superuser changes
+any list, by their role (Q731, 2026-12-26: "admin and superusers"); a login flagged is_staff may add
+a value it is asked about on a save (Bill, 2026-10-29) and nothing more. A field with no list, and an
+empty value, are never checked.
 
 source_name is the one list no definition stores: it is the active campaigns (Bill, 2026-11-28:
 "The list of active campaign records should comprise the source_name list";
@@ -110,16 +112,30 @@ def unlisted(name: str, values: dict[str, Any]) -> dict[str, Any]:
             if v not in (None, '') and f in listed and str(v) not in listed[f]}
 
 
-def _write(name: str, field: str, change, actor) -> list:
+def may_change(actor) -> bool:
+    """Rename, remove or reorder a list's values: an admin or a superuser (Q731), or the code."""
+    from apps.core.services import access
+    from apps.core.services.door import as_actor
+    actor = as_actor(actor)
+    return not actor.is_guarded or access.is_admin(actor)
+
+
+def may_add(actor) -> bool:
+    """Add one value to a list: whoever may change it, or a login flagged is_staff."""
+    from apps.core.services import definition
+    return may_change(actor) or definition.may_change(actor)
+
+
+def _write(name: str, field: str, change, actor, allowed=may_change) -> list:
     """Apply change(options) -> options to one field's list; returns the new list."""
     from apps.core.models import Setting
     from apps.core.models.log import Log
     from apps.core.services import definition
     from apps.core.services.door import Refused, as_actor
     key = _key(name)
-    if actor is not None and not definition.may_change(actor):
+    if actor is not None and not allowed(actor):
         raise Refused(403, 'list_edit_forbidden',
-                      f"Only staff change lists; ask a staff member to add to the {key} {field} "
+                      f"Only an admin or a superuser changes lists; ask one to change the {key} {field} "
                       f"list.", {'model_name': key, 'field': field})
     with transaction.atomic():
         model_def = (Setting.objects.select_for_update()
@@ -154,7 +170,7 @@ def add_value(name: str, field: str, value, *, actor=None, label: Optional[str] 
         if str(value) in {str(o.get('value') if isinstance(o, dict) else o) for o in options}:
             return options
         return options + [{'value': value, 'label': label or str(value)}]
-    return _write(name, field, add, actor)
+    return _write(name, field, add, actor, allowed=may_add)
 
 
 def replace_list(name: str, field: str, options: list, *, actor) -> list:

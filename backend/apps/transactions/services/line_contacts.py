@@ -62,12 +62,12 @@ def contact_ids(refs) -> Set[int]:
 
 
 def _role_is_listed(role: str, actor) -> None:
-    from apps.core.services import definition, select_lists
+    from apps.core.services import select_lists
     off = select_lists.unlisted(ROLE_LIST_MODEL, {ROLE_LIST_FIELD: role})
     if not off:
         return
     is_person = actor is not None and getattr(actor, 'kind', None) in ('user', 'staff')
-    may_add = {ROLE_LIST_FIELD: bool(is_person and definition.may_change(actor))}
+    may_add = {ROLE_LIST_FIELD: bool(is_person and select_lists.may_add(actor))}
     if not is_person:
         message = (f"'{role}' is not on the list of roles a contact can have on a line. Code wrote "
                    f"it: fix the writer, or a staff member adds the role to the list first.")
@@ -75,8 +75,8 @@ def _role_is_listed(role: str, actor) -> None:
     elif may_add[ROLE_LIST_FIELD]:
         message = f"'{role}' is not on the list of roles yet. Add it to the list and save again?"
     else:
-        message = (f"'{role}' is not on the list of roles yet. Choose a listed role, or ask a "
-                   f"staff member to add it.")
+        message = (f"'{role}' is not on the list of roles yet. Choose a listed role, or ask an "
+                   f"admin to add it.")
     raise Refused(400, 'value_not_listed', message,
                   {'model_name': ROLE_LIST_MODEL, 'unlisted': off, 'may_add': may_add})
 

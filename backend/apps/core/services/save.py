@@ -699,7 +699,7 @@ def _values_are_listed(actor: Actor, obj, snapshot: Dict[str, Any], model_key: s
     add and whether they may; Bill, 2026-10-29). Code is refused (Bill, 2026-11-04): a value code
     writes that is not on the list is a bug in the writer, not a new value; adding it as it saved
     is how 'cancelled' and 'completed' joined lists beside 'canceled' and 'complete'."""
-    from apps.core.services import definition, select_lists
+    from apps.core.services import select_lists
     changed = {f.name: getattr(obj, f.attname, None) for f in obj._meta.concrete_fields
                if getattr(obj, f.attname, None) != snapshot.get(f.name)}
     off = select_lists.unlisted(model_key, changed)
@@ -713,9 +713,9 @@ def _values_are_listed(actor: Actor, obj, snapshot: Dict[str, Any], model_key: s
                       {'model_name': model_key, 'unlisted': off, 'may_add': {}})
     from apps.support.services import campaigns
     may_add = {f: (campaigns.may_add(actor) if select_lists.owned_by_campaigns(model_key, f)
-                   else definition.may_change(actor)) for f in off}
+                   else select_lists.may_add(actor)) for f in off}
     ask = ('Add it to the list and save again?' if all(may_add.values())
-           else 'Choose a listed value, or ask a staff member to add it.')
+           else 'Choose a listed value, or ask an admin to add it.')
     raise Refused(400, 'value_not_listed', f"Not on the {model_key} list yet: {names}. {ask}",
                   {'model_name': model_key, 'unlisted': off, 'may_add': may_add})
 

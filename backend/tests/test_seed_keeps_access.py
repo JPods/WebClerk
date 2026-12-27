@@ -78,6 +78,9 @@ def test_the_admin_tools_tick_box_keeps_them_too(decided, django_user_model, arg
     """As AdminTools.tsx sends it; with no model named it is every model, and nobody is at the
     server's terminal to type yes."""
     from rest_framework.test import APIClient
+    from apps.core.models import Report
+    Report.objects.create(ida='admin-tool-seed-model-definitions', name='Seed Model Definitions', target_model='setting',
+                          category='utility', role_required='admin', config={'command': 'seed_model_definitions'})
     client = APIClient()
     client.force_authenticate(user=django_user_model.objects.create_user(
         email='admin@example.fake', password=None, role='admin', is_staff=True, is_superuser=True, security_level=1))
