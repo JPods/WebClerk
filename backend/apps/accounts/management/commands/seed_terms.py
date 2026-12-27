@@ -35,6 +35,9 @@ class Command(BaseCommand):
         parser.add_argument('--force', action='store_true', help='Delete existing and re-seed')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if options.get('force'):
+            require_disposable('delete every term')
         if options.get('force'):
             deleted, _ = Term.objects.all().delete()
             self.stdout.write(f'Deleted {deleted} existing terms')

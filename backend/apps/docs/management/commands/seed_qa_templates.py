@@ -221,6 +221,9 @@ class Command(BaseCommand):
         parser.add_argument('--force', action='store_true', help='Delete existing and re-seed')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if options.get('force'):
+            require_disposable('delete the checklist documents and write them again')
         if options.get('force'):
             idas = [t['ida'] for t in TEMPLATES]
             deleted, _ = Document.objects.filter(ida__in=idas).delete()

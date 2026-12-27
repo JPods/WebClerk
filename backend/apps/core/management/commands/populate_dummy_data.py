@@ -40,6 +40,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run']:
+            require_disposable('replace every record with invented ones')
         count = options['count']
         reset_sequences = options['reset_sequences']
         specific_apps = options.get('apps')

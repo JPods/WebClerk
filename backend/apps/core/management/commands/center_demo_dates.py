@@ -189,6 +189,9 @@ class Command(BaseCommand):
                             help='Target center date (YYYY-MM-DD). Default: today.')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if options['apply']:
+            require_disposable('move the dates of sample records')
         apply = options['apply']
         if options['target']:
             target_date = datetime.strptime(options['target'], '%Y-%m-%d').replace(

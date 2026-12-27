@@ -22,6 +22,9 @@ class Command(BaseCommand):
         parser.add_argument("--dry-run", action="store_true", help="Compute changes without saving.")
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run'] and not options['no_assign_missing']:
+            require_disposable('give a random customer to every document that has none; add --no-assign-missing to leave that out')
         dry_run = bool(options.get("dry_run"))
         assign_missing = not bool(options.get("no_assign_missing"))
         target_customers = list(options.get("target_customers") or [82, 84, 86])

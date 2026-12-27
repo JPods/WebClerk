@@ -219,7 +219,9 @@ def chart():
         GlAccount.objects.get_or_create(ida=ida, defaults={'name': ida})
 
 
-def test_the_demo_seed_is_seen_by_staff(chart):
+def test_the_demo_seed_is_seen_by_staff(monkeypatch, chart):
+    from apps.core.services import data_set
+    monkeypatch.setattr(data_set, 'data_set_kind', lambda: 'demo')
     call_command('seed_demo', stdout=io.StringIO())
     _all_seen('item', 'bill_of_material', 'quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line')
 

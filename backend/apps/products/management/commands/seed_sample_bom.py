@@ -68,6 +68,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run']:
+            require_disposable('delete every bill of materials')
         dry_run = options["dry_run"]
 
         if dry_run:

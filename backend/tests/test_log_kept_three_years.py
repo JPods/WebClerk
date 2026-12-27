@@ -160,8 +160,10 @@ def test_with_no_login_nothing_is_deleted_whatever_its_age(actor):
     assert Log.objects.filter(pk__in=[young.pk, old.pk]).count() == 2
 
 
-def test_a_shell_command_deletes_old_entries_only_for_a_named_admin(tmp_path):
+def test_a_shell_command_deletes_old_entries_only_for_a_named_admin(tmp_path, monkeypatch):
     from django.core.management import CommandError
+    from apps.core.services import data_set
+    monkeypatch.setattr(data_set, 'data_set_kind', lambda: 'demo')      # a table is dropped on demo data only
     empty = tmp_path / 'none.json'
     empty.write_text('[]')
     Log.objects.all().update(dt_created=1)          # what this database was made with

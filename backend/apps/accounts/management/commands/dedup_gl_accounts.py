@@ -6,6 +6,8 @@ class Command(BaseCommand):
     help = 'De-duplicate GL accounts by ida, keeping the most complete record.'
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        require_disposable('delete GL accounts')
         GlAccount = apps.get_model('accounts', 'GlAccount')
         duplicates = (
             GlAccount.objects.values('ida')

@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import UUIDField
 
+from apps.core.services.data_set import require_disposable
 from apps.core.services.door import Actor, acts
 from apps.core.services.named_login import named_login
 
@@ -72,6 +73,7 @@ class Command(BaseCommand):
 
         # Optionally drop existing records
         if drop:
+            require_disposable(f'delete every {model_str}')
             # A log entry is deleted only for a named admin or superuser (models/log.py).
             actor = (Actor(user=named_login(options['by']), source='command')
                      if model._meta.label == 'core.Log' else None)
