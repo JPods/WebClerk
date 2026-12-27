@@ -51,9 +51,8 @@ def update_org_financial(
 
         # Ledger-derived balances are canonical for customer/vendor orgs.
         if (org.org_type or "").lower() in {"customer", "vendor"}:
-            update_org_balances(org, save=False)
-
-        if not dry_run:
+            update_org_balances(org, save=not dry_run)
+        elif not dry_run:
             org.save(update_fields=["financial", "dt_modified"])
         return OrgFinancialUpdateResult(org_id=org.pk, status="updated")
     except Exception as exc:  # pragma: no cover - guardrail for batch runs

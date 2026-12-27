@@ -353,7 +353,7 @@ The `Pending` model is used as a **compensating transaction mechanism** across t
 |---------|--------|-----------|
 | `inventory-line-add` | Item quantity — a line added, changed or deleted | `inventory_pending_process.py` |
 | `inventory-qty-change` | Item quantity — a rebuild of the commitment buckets | `inventory_pending_process.py` |
-| `ledger-sync` | Invoice ↔ Ledger ↔ Org balance | `ledger_sync_processor.py` |
+| `ledger-sync` | Invoice ↔ Ledger ↔ Org balance | none: written processed, in one transaction with the ledger (`ledger_balance.py`) |
 
 **Long-tail risk detection**: Unprocessed Pendings older than a threshold are signals. Query `Pending.objects.filter(dt_processed=0, dt_created__lt=threshold)` to surface stuck operations, contention hotspots, and systemic issues.
 
@@ -367,22 +367,18 @@ When an invoice's total, terms or customer changes, its ledger is rebuilt once, 
 Invoice ledger rebuild
     │
     ├── Create/replace Ledger records from payment terms
-    ├── Stamp invoice.metadata.ledger (entries + dt_sync=0)
-    ├── Create Pending (purpose='ledger-sync')
-    ├── Attempt update_org_balances(org)
-    │       │
-    │       ├── Success → stamp dt_sync=now, mark Pending processed
-    │       └── Failure → both stay unprocessed for Celery
-    │
-    └── On any other exception → create retry Pending with reason
+    ├── refresh_org_balances: the invoice's customer, and the one its rows were on before
+    ├── Stamp invoice.metadata.ledger (entries + dt_sync=now)
+    └── Create Pending (purpose='ledger-sync'), already processed
 ```
 
-**Self-diagnosing metadata** (`invoice.metadata.ledger`):
-- `dt_sync > 0` → fully synced, no action needed
-- `dt_sync = 0` → ledger records written but org balance unconfirmed
-- Key absent → ledger write itself may have failed
+All of it is one transaction with the save that caused it. A failure refuses that save and says what to correct; nothing is retried later. Cash and receipts work the same way, without a Pending of this kind.
 
-**Files**: `ledger_balance.py` (creation), `ledger_sync_processor.py` (retry), `apps/transactions/services/pricing/totals_compute.py` and `apps/transactions/signals.py` (callers)
+**Self-diagnosing metadata** (`invoice.metadata.ledger`):
+- `dt_sync` → when the ledger and the org balances were written
+- `dt_sync = 0` → left by an older version: run `rebuild_invoice_ledgers`
+
+**Files**: `ledger_balance.py`, `apps/transactions/services/pricing/totals_compute.py` and `apps/transactions/signals.py` (callers)
 
 ---
 
@@ -404,7 +400,6 @@ Invoice ledger rebuild
 | Line item service | `apps/transactions/services/line_manage.py` |
 | Aging rule | `apps/accounts/services/aging.py` |
 | Pending dispatch helper | `apps/products/dispatch_pending.py` |
-| Ledger sync processor | `apps/accounts/services/ledger_sync_processor.py` |
 | Ledger balance + on_invoice_save | `apps/accounts/services/ledger_balance.py` |
 | Line signals | `apps/transactions/signals.py` |
 | URL routing | `webclerk3_api/urls.py` |

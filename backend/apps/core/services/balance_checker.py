@@ -31,6 +31,9 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   ``compute_org_summary`` / ``compute_vendor_summary``.
 - **Cash Pendings that say processed but not applied** (state still ``pending`` with
   ``dt_processed`` set): money the record promises and the books never count.
+- **Stored balances.** Each customer's and vendor's stored due (``financial``) against the sum of its
+  open ledger rows (``check_stored_due``): the financial panel and the credit check read the stored
+  figure.
 - **Pendings that should have applied and did not.** A Pending with a handler that is still
   unprocessed after ``stuck_minutes`` is money or stock that the record says moved and the
   books say did not.
@@ -52,7 +55,7 @@ from decimal import Decimal
 from django.apps import apps as dj_apps
 from django.db.models import Q
 
-from apps.core.models.pending import CASH_PURPOSES
+from apps.core.models.pending import CASH_PURPOSES, LEDGER_SYNC_PURPOSE
 
 BUCKETS = ('on_hand', 'allocated', 'on_so', 'on_po', 'on_wo', 'on_qt', 'on_in', 'on_rc', 'in_process')
 TOLERANCE = Decimal('0.0001')
@@ -241,6 +244,15 @@ def check_pendings(stuck_minutes=STUCK_MINUTES, item_id=None) -> tuple[list, dic
             f"{'receipt ' + str(c.get('receipt_id')) if c.get('receipt_id') else 'invoice ' + str(c.get('invoice_id'))}) "
             f"is marked processed but was never applied — it counts on neither side"))
 
+    # Written processed, in one transaction with the ledger and the balance it records: an open one
+    # is from an older version, whose balance update failed or whose invoice had no customer.
+    for p in ([] if item_id else Pending.objects.filter(purpose=LEDGER_SYNC_PURPOSE, dt_processed=0).order_by('pk')):
+        findings.append(_finding(
+            'pending.ledger_sync', 'pending', p.pk,
+            f"pending {p.pk} (ledger-sync, invoice {p.record_id}) was left open by an older version of "
+            f"WebClerk. Run manage.py rebuild_invoice_ledgers: it rebuilds each invoice's ledger, refreshes "
+            f"its customer's balance and closes it."))
+
     backlog = defaultdict(int)
     for purpose in (Pending.objects.filter(dt_processed=0).exclude(handled)
                     .values_list('purpose', flat=True)):
@@ -404,6 +416,35 @@ def check_ledger_rows(org_id=None) -> list:
     return findings
 
 
+def check_stored_due(org_id=None) -> list:
+    """Every customer and vendor: the stored due against the sum of its ledger rows, read as
+    ``update_org_balances`` reads them. An org with neither rows nor a stored due has nothing to
+    compare; one whose documents all moved away may still show a due, and is read."""
+    from apps.accounts.services.ledger_balance import open_documents_aging
+    Ledger = dj_apps.get_model('accounts', 'Ledger')
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    orgs = OrgBase.objects.filter(org_type__in=('customer', 'vendor'))
+    if org_id:
+        orgs = orgs.filter(pk=org_id)
+    with_rows = set(Ledger.objects.filter(model_name__in=('invoice', 'receipt'), org_id__isnull=False)
+                    .values_list('org_id', flat=True).distinct())
+    findings = []
+    for pk, ida, side, financial in orgs.order_by('pk').values_list('pk', 'ida', 'org_type', 'financial'):
+        role = (financial or {}).get(side) or {}
+        have = _d((role.get('balances') or {}).get('due'))
+        if not have and pk not in with_rows:
+            continue
+        expect = open_documents_aging(pk, side)['total']
+        if abs(have - expect) > TOLERANCE:
+            findings.append(_finding(
+                'org.stored_due', 'org', pk,
+                f"{side} {pk} ({ida}) shows {have} due; its ledger rows sum to {expect}. The financial panel "
+                f"and the credit check read the figure shown. Run manage.py reconcile_financials "
+                f"--org-id={pk}, which brings it into step.",
+                ida=ida, field=f'financial.{side}.balances.due', have=have, expect=expect))
+    return findings
+
+
 def check_orphan_applications() -> list:
     """Money still applied to a cash or document that no longer exists: the journal says it
     moved, pointing nowhere.
@@ -461,7 +502,7 @@ def check_cash(org_id=None) -> tuple[list, dict]:
         return set(qs.values_list(field, flat=True).distinct())
 
     findings = (check_cash_available(org_id) + check_document_settlement(org_id)
-                + check_ledger_rows(org_id))
+                + check_ledger_rows(org_id) + check_stored_due(org_id))
     if not org_id:
         findings += check_orphan_applications()
     customers = ids(Invoice.objects, 'customer_id') | ids(Cash.objects, 'customer_id')
@@ -518,8 +559,9 @@ def check_gl_inventory() -> tuple[list, dict]:
 
 #: Documents whose open lines carry a cost onward: into a receipt, a work order, an invoice.
 COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
-#: Checks that list data for the users to fix and are no imbalance of the books.
-ADVISORY = frozenset({'line_cost_zero'})
+#: Checks that list data for the users to fix and are no imbalance of the books. A ledger-sync left
+#: open says only that a refresh was not confirmed; a figure that is wrong is its own finding.
+ADVISORY = frozenset({'line_cost_zero', 'pending.ledger_sync'})
 
 
 def check_line_costs(item_id=None) -> tuple[list, dict]:

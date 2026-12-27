@@ -547,27 +547,18 @@ def send_cash_received_notification(sender, instance: Cash, created, **kwargs):
 
 @receiver(post_save, sender=Receipt)
 def create_receipt_ledger(sender, instance, created, **kwargs):
-    """A payable's ledger echoes the payable, as an invoice's does (Bill, 2026-09-19)."""
-    try:
-        from apps.accounts.services.ledger_balance import on_receipt_save
-        on_receipt_save(instance)
-    except Exception:
-        import logging
-        logging.getLogger('transactions.signals').warning(
-            "Failed to create ledger for receipt #%s", instance.pk, exc_info=True)
+    """A payable's ledger echoes the payable, as an invoice's does (Bill, 2026-09-19). One that
+    cannot be written fails the save: the model's save holds both in one transaction."""
+    from apps.accounts.services.ledger_balance import on_receipt_save
+    on_receipt_save(instance)
 
 
 @receiver(post_save, sender=Cash)
 def create_cash_ledger(sender, instance: Cash, created, **kwargs):
-    """Create/replace negative ledger record and update org aging balances."""
-    try:
-        from apps.accounts.services.ledger_balance import on_cash_save
-        on_cash_save(instance)
-    except Exception:
-        import logging
-        logging.getLogger('transactions.signals').warning(
-            "Failed to create ledger for cash #%s", instance.pk, exc_info=True
-        )
+    """Create/replace negative ledger record and update org aging balances. A failure fails the
+    save: the model's save holds both in one transaction."""
+    from apps.accounts.services.ledger_balance import on_cash_save
+    on_cash_save(instance)
     # Detect late-payment erosion (carrying cost)
     try:
         from apps.accounts.services.value_erosion import detect_late_payment

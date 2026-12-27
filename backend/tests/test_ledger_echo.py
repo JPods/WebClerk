@@ -91,7 +91,8 @@ def test_a_cash_ledger_that_cannot_be_rebuilt_is_left_as_it_was():
         with pytest.raises(RuntimeError):
             ledger_balance.on_cash_save(cash)
         assert _rows(cash) == before
-        Cash.objects.get(pk=cash.pk).save()              # the save stands, as it did
+        with pytest.raises(RuntimeError):                # the cash's own save fails with its ledger
+            Cash.objects.get(pk=cash.pk).save()
     assert _rows(cash) == before
 
 
