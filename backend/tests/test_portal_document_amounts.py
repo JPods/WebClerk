@@ -222,6 +222,24 @@ def test_a_line_with_stored_totals_is_answered_as_stored():
     assert lines[1] == {'amount': 99.0} and lines[2]['amount'] == 419.4
 
 
+@pytest.mark.parametrize('branch, bad', [('price', {'unit': 10, 'precision': 'two'}), ('cost', {'unit': 1, 'precision': 'two'}),
+                                         ('price', ['ten'])])
+@pytest.mark.parametrize('allocations, others', [
+    ({}, {'amount': 107.4}), ({'shipping': 10}, {'amount': 107.4}), ({'discount_percent': 10}, {'amount': 96.72}),
+    ({'discount_amount': 5}, None)])                      # an amount shared over lines one of which is unknown
+def test_a_document_with_a_line_that_cannot_be_read_opens(caplog, branch, bad, allocations, others):
+    order = _order_never_totalled_by_line()
+    Order.objects.filter(pk=order.pk).update(allocations=allocations)
+    lines = list(OrderLine.objects.filter(order=order).order_by('line_number'))
+    OrderLine.objects.filter(pk=lines[1].pk).update(**{branch: bad})
+    record = _get(_client('admin'), f'order/{order.pk}/')['record']
+    served = {line['line_number']: line['totals'] for line in record['lines']}
+    assert record['totals']['total'] == 526.8 and served[2] == {}
+    assert served[1].get('amount') == (others or {}).get('amount')
+    assert not {'shipping', 'tax', 'total', 'other'} & set(served[1])      # shares of the document are not known
+    assert str(lines[1].pk) in caplog.text and 'cannot be worked out' in caplog.text
+
+
 def test_figures_worked_out_for_the_answer_pass_the_roles_projection():
     from apps.core.services.field_projection import filter_response_data
     from apps.core.services.door import Actor

@@ -54,21 +54,54 @@ def line_totals_not_stored(obj, lines) -> Dict[Any, Dict[str, Any]]:
     A line that never went through a recalculation holds ``{}`` under a right document total (the
     sample company's quotes, orders and purchases are all so). The person editing saw the browser's
     preview; anyone reading, as when another person holds the record, saw 0.00 on every line. A line
-    with stored totals is answered as stored. When they cannot be worked out the lines are left
-    without, the reason is logged, and the screen shows no amount."""
-    from django.core.exceptions import ValidationError
-    from apps.core.services.door import Refused
-    from apps.transactions.services.pricing.totals_compute import compute_totals
+    with stored totals is answered as stored. A line that cannot be worked out is left without, the
+    reason is logged, and the screen shows no amount: a document always opens."""
     model_name = obj._meta.model_name
     missing = {line.pk for line in lines if not getattr(line, 'totals', None) and getattr(line, 'is_active', True)}
     if model_name not in TOTALS_MODELS or not missing:
         return {}
     try:
-        worked = compute_totals(obj, lines, model_name)['line_totals']
-    except (Refused, ValidationError) as e:
-        logger.warning('%s %s: its lines hold no totals and none can be worked out: %s', model_name, obj.pk, e)
+        worked = _worked_out(obj, lines, model_name)
+    except Exception as e:  # noqa: BLE001 - old and imported documents hold anything: a document always opens
+        logger.exception('%s %s: its lines hold no totals and none can be worked out: %s', model_name, obj.pk, e)
         return {}
     return {pk: totals for pk, totals in worked.items() if pk in missing}
+
+
+#: What a line's own figures give, whatever the other lines hold.
+_OF_THE_LINE_ALONE = ('discounted_unit', 'amount', 'discount', 'cost', 'margin')
+
+
+def _worked_out(obj, lines, model_name) -> Dict[Any, Dict[str, Any]]:
+    """compute_totals for every line; where a line cannot be read (a precision of "two"), for the lines
+    that can. A charge spread over the document cannot then be shared out, so those lines carry only
+    what is theirs alone, and nothing when the document's discount is itself an amount to share."""
+    from apps.transactions.services.pricing.totals_compute import compute_totals
+    try:
+        return compute_totals(obj, lines, model_name)['line_totals']
+    except Exception as whole:  # noqa: BLE001 - which line it was is found below
+        unreadable = [line for line in lines if not _readable(obj, line, model_name)]
+        if not unreadable:
+            raise
+        logger.warning('%s %s: lines %s cannot be worked out and show no amount: %s', model_name, obj.pk,
+                       ', '.join(str(line.pk) for line in unreadable), whole)
+    if _d((getattr(obj, 'allocations', None) or {}).get('discount_amount', 0)):
+        return {}
+    rest = [line for line in lines if line not in unreadable]
+    worked = compute_totals(obj, rest, model_name)['line_totals'] if rest else {}
+    return {pk: {k: totals[k] for k in _OF_THE_LINE_ALONE if k in totals} for pk, totals in worked.items()}
+
+
+def _readable(obj, line, model_name) -> bool:
+    from apps.core.services.door import Refused
+    from apps.transactions.services.pricing.totals_compute import compute_totals
+    try:
+        compute_totals(obj, [line], model_name)
+    except Refused:
+        return True                 # about the document (a charge with no product line), not this line
+    except Exception:  # noqa: BLE001 - the caller logs it, with the reason
+        return False
+    return True
 
 
 def check_preview(ctx) -> None:
