@@ -18,22 +18,9 @@ from django.core.management.base import BaseCommand
 
 from apps.core.services import access
 
-#: The rows a rep may touch: the ones carrying their rep org. The assignment is a field
-#: on the record (Bill, 2026-09-20: "We need a rep_id (not FK) and attention_rep in
-#: customer, proposal, order"), not something inferred by joining through contacts — so
-#: the scope is one indexed column on the row itself.
-#: Bill, 2026-09-23: a rep reaches the customers whose rep_id is theirs, and a transaction
-#: only when BOTH its own rep_id and its customer's rep_id are theirs.
-REP_SCOPE = {
-    'order':    {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'},
-    'quote':    {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'},
-    'customer': {'rep_id__in': '$user.org_ids.rep'},
-    # A rep does not see a customer that is not theirs — by any route (Bill, 2026-09-23).
-    # Contacts follow their customer's rep_id, not links or the contact's own; an invoice,
-    # like an order, needs both its own rep_id (carried from the order) and its customer's.
-    'contact':  {'customer__rep_id__in': '$user.org_ids.rep'},
-    'invoice':  {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'},
-}
+#: The rows a rep sees and the rows a rep changes, by model: the shipped rule itself
+#: (access.REP_SCOPES), not a second statement of it.
+REP_SCOPE = {key: access.REP_SCOPES[key] for key in ('order', 'quote', 'customer', 'contact', 'invoice')}
 
 #: Models a rep reads as sales does and never writes. A rep cannot put a line on a
 #: proposal without seeing what the item is and what it sells for (Bill, 2026-09-20: "they
@@ -86,8 +73,7 @@ class Command(BaseCommand):
                 rep['scope'] = dict(sales.get('scope') or {})
                 rep['edit_scope'] = dict(sales.get('edit_scope') or sales.get('scope') or {})
             else:
-                rep['scope'] = dict(scope)           # rows: only what is assigned to them
-                rep['edit_scope'] = dict(scope)
+                rep.update(scope)                    # rows: what they see, and what they change
             roles['rep'] = rep
 
             after_view = len(access.expand_sets(rep['view'], acc.get('sets') or {}))
@@ -96,7 +82,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  {key}/rep: view {before_view} -> {after_view}, "
                 f"edit {before_edit} -> {after_edit}, "
-                f"scope {list(scope)[0] if scope else 'as sales'}")
+                f"scope {scope['scope'] if scope else 'as sales'}")
 
             if apply_changes:
                 acc['roles'] = roles

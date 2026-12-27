@@ -711,21 +711,30 @@ REP_CREATES_NO = frozenset({'invoice'})
 #: that name them, every item (the catalogue they quote from), their own Alice log. The one
 #: statement of it: init-bundle.json carries exactly these (the agreement test holds every
 #: shipped bundle to as_ruled), and a rep block that names no scope is given them.
-_REP_OWN = {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'}
+#: A quote, order or invoice a rep SEES when they are the rep on it or on its customer (Q732, Bill
+#: 2026-12-26: "both"), and CHANGES when they are the rep on both (Bill, 2026-09-23). Seeing one opens
+#: nothing else: its customer, that customer's other documents and its parent each go by their own rep.
+_REP_SEES = {'OR': [{'rep_id__in': '$user.org_ids.rep'}, {'customer__rep_id__in': '$user.org_ids.rep'}]}
+_REP_CHANGES = {'rep_id__in': '$user.org_ids.rep', 'customer__rep_id__in': '$user.org_ids.rep'}
 REP_SCOPES = {
     'action': {'scope': {'refs__links__rep__contains': [{'id': '$user.contact_id'}]}, 'edit_scope': {}},
     'contact': {'scope': {'customer__rep_id__in': '$user.org_ids.rep'},
                 'edit_scope': {'customer__rep_id__in': '$user.org_ids.rep'}},
     'customer': {'scope': {'rep_id__in': '$user.org_ids.rep'}, 'edit_scope': {'rep_id__in': '$user.org_ids.rep'}},
-    'invoice': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
-    'order': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
-    'quote': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
+    'invoice': {'scope': _REP_SEES, 'edit_scope': _REP_CHANGES},
+    'order': {'scope': _REP_SEES, 'edit_scope': _REP_CHANGES},
+    'quote': {'scope': _REP_SEES, 'edit_scope': _REP_CHANGES},
     'item': {'scope': {}, 'edit_scope': {}},
     'log': {'scope': {'purpose__in': ['alice', 'quiz']}, 'edit_scope': {'user_id': '$user.contact_id'}},
     'setting': {'scope': {'purpose__in': list(REP_SETTINGS)}, 'edit_scope': {}},
+    # Which of them: the reports a rep may print (report_access.rep_allowance), by ReportBehaviour.
+    'report': {'scope': {}, 'edit_scope': {}},
 }
 #: The rep's whole block on the Setting definition, as it ships (core 0112 gives it to a stored one).
 REP_SETTING_BLOCK = {'view': ['@all'], 'edit': [], **REP_SCOPES['setting'], 'create': False, 'delete': False}
+#: And on the Report definition, so a document's Report menu can list what a rep prints
+#: (core rep_sees_their_documents_and_reports).
+REP_REPORT_BLOCK = {'view': ['@all'], 'edit': [], **REP_SCOPES['report'], 'create': False, 'delete': False}
 
 
 def as_ruled(key: str, acc: dict) -> tuple:

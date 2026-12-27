@@ -97,8 +97,8 @@ def test_a_rep_holds_the_sales_field_lists_not_a_narrower_copy():
     sales = access.model_access('order')['sales']
     assert block['edit'] == sales['edit']          # the same list, not a narrower copy
     assert block['view'] == sales['view']
-    assert block['scope'] == REP_SCOPE['order']    # but only their own rows
-    assert block['edit_scope'] == REP_SCOPE['order']
+    assert block['scope'] == REP_SCOPE['order']['scope']    # but only their own rows
+    assert block['edit_scope'] == REP_SCOPE['order']['edit_scope']
     assert block['delete'] is False                # a rep does not delete company records
     access.clear_cache()
 

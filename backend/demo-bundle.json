@@ -24896,6 +24896,10 @@
                           "label": "terms"
                         },
                         {
+                          "field": "rep_id",
+                          "label": "rep_id"
+                        },
+                        {
                           "field": "tax_exempt_code",
                           "label": "tax_exempt_code"
                         },
@@ -25148,6 +25152,7 @@
                 "email",
                 "price_level",
                 "terms",
+                "rep_id",
                 "tax_jurisdiction",
                 "tax_exempt_code",
                 "metadata",
@@ -37590,8 +37595,14 @@
               "create": false,
               "delete": false,
               "scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "OR": [
+                  {
+                    "rep_id__in": "$user.org_ids.rep"
+                  },
+                  {
+                    "customer__rep_id__in": "$user.org_ids.rep"
+                  }
+                ]
               },
               "edit_scope": {
                 "rep_id__in": "$user.org_ids.rep",
@@ -38064,6 +38075,10 @@
                         {
                           "field": "terms",
                           "label": "terms"
+                        },
+                        {
+                          "field": "rep_id",
+                          "label": "rep_id"
                         },
                         {
                           "type": "select",
@@ -48803,8 +48818,14 @@
               "create": false,
               "delete": false,
               "scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "OR": [
+                  {
+                    "rep_id__in": "$user.org_ids.rep"
+                  },
+                  {
+                    "customer__rep_id__in": "$user.org_ids.rep"
+                  }
+                ]
               },
               "edit_scope": {
                 "rep_id__in": "$user.org_ids.rep",
@@ -49296,6 +49317,10 @@
                         {
                           "field": "terms",
                           "label": "terms"
+                        },
+                        {
+                          "field": "rep_id",
+                          "label": "rep_id"
                         },
                         {
                           "type": "select",
@@ -56883,8 +56908,14 @@
               "create": false,
               "delete": false,
               "scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "OR": [
+                  {
+                    "rep_id__in": "$user.org_ids.rep"
+                  },
+                  {
+                    "customer__rep_id__in": "$user.org_ids.rep"
+                  }
+                ]
               },
               "edit_scope": {
                 "rep_id__in": "$user.org_ids.rep",
@@ -57356,6 +57387,10 @@
                         {
                           "field": "terms",
                           "label": "terms"
+                        },
+                        {
+                          "field": "rep_id",
+                          "label": "rep_id"
                         },
                         {
                           "type": "select",
@@ -68624,46 +68659,12 @@
         "access": {
           "roles": {
             "rep": {
-              "edit": [],
               "view": [
-                "id",
-                "uuid",
-                "ida",
-                "dt_created",
-                "dt_modified",
-                "version",
-                "is_active",
-                "security_level",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "is_deleted",
-                "is_archived",
-                "metadata",
-                "refs",
-                "prefs",
-                "actions",
-                "comments",
-                "health_rating",
-                "name",
-                "description",
-                "target_model",
-                "record_id",
-                "output_type",
-                "category",
-                "role_required",
-                "sort_order",
-                "explanation",
-                "paths",
-                "config",
-                "editor_type",
-                "content",
-                "script_before",
-                "script_during",
-                "script_after"
+                "@all"
               ],
+              "edit": [],
+              "scope": {},
+              "edit_scope": {},
               "create": false,
               "delete": false
             },

@@ -4,8 +4,9 @@ The read gates filter rows that exist. A create has no row yet, and an update wa
 only as the row was before the change. So the save door checks the written row against the
 actor's role and scope, inside the transaction, and refuses the whole edit if it misses.
 
-Rep scope (Bill, 2026-09-23): a rep reaches the customers whose rep_id is theirs, and a
-transaction only when BOTH its own rep_id and its customer's rep_id are theirs. A rep's
+Rep scope (Bill, 2026-09-23): a rep reaches the customers whose rep_id is theirs, and changes a
+transaction only when BOTH its own rep_id and its customer's rep_id are theirs (seeing one takes
+either, Q732: test_which_documents_a_rep_sees). A rep's
 new transaction is stamped with the rep's own rep_id by the server.
 """
 import pytest
@@ -30,7 +31,7 @@ def _grant_rep_on_orders():
     acc = dict(config.get('access') or {})
     acc['roles'] = {**(acc.get('roles') or {}),
                     'rep': {'view': ORDER_FIELDS, 'edit': ORDER_FIELDS, 'create': True,
-                            'scope': REP_SCOPE['order']}}
+                            **REP_SCOPE['order']}}
     config['access'] = acc
     setting.config = config
     setting.save(update_fields=['config'])
@@ -112,7 +113,7 @@ def _grant_rep(model_key, fields):
     acc = dict(config.get('access') or {})
     acc['roles'] = {**(acc.get('roles') or {}),
                     'rep': {'view': fields, 'edit': [], 'create': False,
-                            'scope': REP_SCOPE[model_key]}}
+                            **REP_SCOPE[model_key]}}
     config['access'] = acc
     setting.config = config
     setting.save(update_fields=['config'])
@@ -187,7 +188,7 @@ def test_a_rep_converts_their_quote_and_the_order_keeps_what_they_cannot_type(wo
     acc = dict(config.get('access') or {})
     acc['roles'] = {**(acc.get('roles') or {}),
                     'rep': {'view': ORDER_FIELDS, 'edit': ORDER_FIELDS, 'create': True,
-                            'scope': REP_SCOPE['quote']}}
+                            **REP_SCOPE['quote']}}
     config['access'] = acc
     setting.config = config
     setting.save(update_fields=['config'])

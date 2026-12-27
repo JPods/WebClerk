@@ -429,7 +429,7 @@ def test_a_rep_cannot_charge_another_reps_invoice(db):
 
     cash_fields = ['id', 'invoice_id', 'amount', 'method', 'purpose', 'status']
     for key, block in (('invoice', {'view': ['id', 'status'], 'edit': [], 'create': False,
-                                    'scope': REP_SCOPE['invoice']}),
+                                    **REP_SCOPE['invoice']}),
                        ('cash', {'view': cash_fields, 'edit': cash_fields, 'create': True,
                                  'scope': {}})):
         setting = Setting.objects.filter(purpose='wc:model', parent_model=key).first()

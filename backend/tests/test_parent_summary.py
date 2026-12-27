@@ -3,6 +3,7 @@ the order's; every total on the invoice is the invoice's own (Bill, 2026-11-08).
 served on the GET, never stored."""
 import pytest
 
+from apps.core.services.door import Actor
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Order, OrderLine
 from apps.transactions.services.convert.convert import convert_order_to_invoice
@@ -61,4 +62,4 @@ def test_a_document_without_a_parent_carries_none(admin_client):
     order, _line, _inv = _order_and_invoice()
     r = admin_client.get(f'/wcapi/order/{order.pk}/')
     assert r.json()['data']['record']['parent_summary'] is None
-    assert parent_summary(order) is None
+    assert parent_summary(order, Actor.system()) is None

@@ -225,7 +225,14 @@ class ReportBehaviour(ModelBehaviour):
     """A report keeps config.log.count recent uses on metadata.used (services/report_use.py):
     a whole number 0..200, refused with coaching otherwise (Bill, 2026-11-29: "Perhaps we allow
     the users to set a report.config.log.count"). The stack itself no save changes
-    (save.SERVER_KEPT_LEAVES)."""
+    (save.SERVER_KEPT_LEAVES). A rep is listed the reports a rep may print, and no other
+    (report_access.rep_allowance): the list and the run go by the one allowance."""
+
+    def rows_visible_to(self, actor, rows):
+        if actor.role != 'rep':
+            return rows
+        from apps.core.services.report_access import rep_allowance
+        return rows.filter(ida__in=rep_allowance())
 
     def before_save(self, ctx: HookContext) -> None:
         from apps.core.services.door import Refused

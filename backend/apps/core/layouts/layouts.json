@@ -5818,6 +5818,10 @@
           "label": "terms"
          },
          {
+          "field": "rep_id",
+          "label": "rep_id"
+         },
+         {
           "field": "tax_exempt_code",
           "label": "tax_exempt_code"
          },
@@ -6069,6 +6073,7 @@
      "email",
      "price_level",
      "terms",
+     "rep_id",
      "tax_jurisdiction",
      "tax_exempt_code",
      "metadata",
@@ -10497,6 +10502,10 @@
          {
           "field": "terms",
           "label": "terms"
+         },
+         {
+          "field": "rep_id",
+          "label": "rep_id"
          },
          {
           "type": "select",
@@ -15128,6 +15137,10 @@
           "label": "terms"
          },
          {
+          "field": "rep_id",
+          "label": "rep_id"
+         },
+         {
           "type": "select",
           "field": "status",
           "label": "status"
@@ -19269,6 +19282,10 @@
          {
           "field": "terms",
           "label": "terms"
+         },
+         {
+          "field": "rep_id",
+          "label": "rep_id"
          },
          {
           "type": "select",

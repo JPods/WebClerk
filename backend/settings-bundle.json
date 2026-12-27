@@ -26053,6 +26053,10 @@
                           "label": "terms"
                         },
                         {
+                          "field": "rep_id",
+                          "label": "rep_id"
+                        },
+                        {
                           "field": "tax_exempt_code",
                           "label": "tax_exempt_code"
                         },
@@ -26305,6 +26309,7 @@
                 "email",
                 "price_level",
                 "terms",
+                "rep_id",
                 "tax_jurisdiction",
                 "tax_exempt_code",
                 "metadata",
@@ -41110,8 +41115,14 @@
                 "@all_less_cost_margin"
               ],
               "scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "OR": [
+                  {
+                    "rep_id__in": "$user.org_ids.rep"
+                  },
+                  {
+                    "customer__rep_id__in": "$user.org_ids.rep"
+                  }
+                ]
               },
               "create": false,
               "delete": false,
@@ -41514,6 +41525,10 @@
                         {
                           "field": "terms",
                           "label": "terms"
+                        },
+                        {
+                          "field": "rep_id",
+                          "label": "rep_id"
                         },
                         {
                           "type": "select",
@@ -55254,8 +55269,14 @@
                 "@all_less_cost_margin"
               ],
               "scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "OR": [
+                  {
+                    "rep_id__in": "$user.org_ids.rep"
+                  },
+                  {
+                    "customer__rep_id__in": "$user.org_ids.rep"
+                  }
+                ]
               },
               "create": true,
               "delete": false,
@@ -55687,6 +55708,10 @@
                         {
                           "field": "terms",
                           "label": "terms"
+                        },
+                        {
+                          "field": "rep_id",
+                          "label": "rep_id"
                         },
                         {
                           "type": "select",
@@ -65569,8 +65594,14 @@
                 "@all_less_cost_margin"
               ],
               "scope": {
-                "rep_id__in": "$user.org_ids.rep",
-                "customer__rep_id__in": "$user.org_ids.rep"
+                "OR": [
+                  {
+                    "rep_id__in": "$user.org_ids.rep"
+                  },
+                  {
+                    "customer__rep_id__in": "$user.org_ids.rep"
+                  }
+                ]
               },
               "create": true,
               "delete": false,
@@ -65972,6 +66003,10 @@
                         {
                           "field": "terms",
                           "label": "terms"
+                        },
+                        {
+                          "field": "rep_id",
+                          "label": "rep_id"
                         },
                         {
                           "type": "select",
@@ -79388,6 +79423,16 @@
               "create": false,
               "delete": false,
               "edit_scope": {}
+            },
+            "rep": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "edit_scope": {},
+              "create": false,
+              "delete": false
             }
           },
           "publish": {

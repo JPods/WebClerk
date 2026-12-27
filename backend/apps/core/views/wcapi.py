@@ -1218,7 +1218,7 @@ class WCAPIGetView(APIView):
                 # A document's parent: its value and what is left on it, labelled as the
                 # parent's on the child's Financials (Bill, 2026-11-08). Served, never stored.
                 from apps.transactions.services.parent_summary import parent_summary
-                payload["parent_summary"] = parent_summary(obj)
+                payload["parent_summary"] = parent_summary(obj, Actor.from_request(request))
             from apps.transactions.services.browser_totals import TOTALS_MODELS, calc_context
             if self._normalize_model_key(model_key) in TOTALS_MODELS:
                 # What the browser's totals engine reads from outside the document (readme 107):

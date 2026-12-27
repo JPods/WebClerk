@@ -11,17 +11,17 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
-from django.apps import apps
-
-_PARENTS = {'quote': 'Quote', 'order': 'Order', 'invoice': 'Invoice', 'purchase': 'Purchase'}
+_PARENTS = ('quote', 'order', 'invoice', 'purchase')
 
 
-def parent_summary(obj) -> Optional[Dict[str, Any]]:
+def parent_summary(obj, actor) -> Optional[Dict[str, Any]]:
+    """The parent's figures, for a reader who sees the parent itself; None for one who does not."""
     parent_model = getattr(obj, 'parent_model', None)
     parent_id = getattr(obj, 'parent_id', None)
     if not parent_model or not parent_id or parent_model not in _PARENTS:
         return None
-    parent = apps.get_model('transactions', _PARENTS[parent_model]).objects.filter(pk=parent_id).first()
+    from apps.core.services.record_serialize import visible_queryset
+    parent = visible_queryset(parent_model, actor=actor)[1].filter(pk=parent_id).first()
     if parent is None:
         return None
     totals = parent.totals if isinstance(parent.totals, dict) else {}

@@ -13,6 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.constants.model_registry import MODEL_REGISTRY
 from apps.core.services.role_filter import (
     build_user_context,
     get_user_filter_config,
@@ -26,7 +27,9 @@ class UserPermissionsView(APIView):
     """
     Get current user's effective permissions.
     
-    Returns role information and per-model access controls.
+    Returns role information and per-model access controls: for every registered model whether the
+    role views, edits, creates and deletes it, so a screen asks only for what it can be given; and for
+    FIELD_MODELS, whose screens ask field by field, the leaves too.
     
     GET /wcapi/permissions/
     Response:
@@ -56,10 +59,10 @@ class UserPermissionsView(APIView):
     
     permission_classes = [IsAuthenticated]
     
-    # Models to include in permissions response
-    INCLUDED_MODELS = [
+    # Models sent with their leaves: the lists are long (about 23 KB a model for an admin).
+    FIELD_MODELS = [
         # Transactions
-        "order", "invoice", "quote", "purchase", "workorder",
+        "order", "invoice", "quote", "purchase", "workorder", "receipt", "requisition",
         # Orgs
         "customer", "vendor", "manufacturer",
         # Core
@@ -78,32 +81,19 @@ class UserPermissionsView(APIView):
         # Build per-model permissions
         models_perms: Dict[str, Dict[str, Any]] = {}
         
-        for model_name in self.INCLUDED_MODELS:
-            config = get_user_filter_config(actor, model_name)
-            
-            if config:
-                view_fields = get_allowed_fields(actor, model_name, mode="view")
-                edit_fields = get_allowed_fields(actor, model_name, mode="edit")
+        for model_name in MODEL_REGISTRY:
+            config = get_user_filter_config(actor, model_name) or {}
+            view_fields = get_allowed_fields(actor, model_name, mode="view")
+            edit_fields = get_allowed_fields(actor, model_name, mode="edit")
+            models_perms[model_name] = {
+                "view": bool(view_fields),
+                "edit": bool(edit_fields),
+                "create": bool(config.get("create")),
+                "delete": bool(config.get("delete")),
+            }
+            if model_name in self.FIELD_MODELS:
+                models_perms[model_name].update(view_fields=view_fields, edit_fields=edit_fields)
 
-                models_perms[model_name] = {
-                    "view": bool(view_fields),
-                    "view_fields": view_fields,
-                    "edit": bool(edit_fields),
-                    "edit_fields": edit_fields,
-                    "create": bool(config.get("create")),
-                    "delete": bool(config.get("delete")),
-                }
-            else:
-                # No config = no access
-                models_perms[model_name] = {
-                    "view": False,
-                    "view_fields": [],
-                    "edit": False,
-                    "edit_fields": [],
-                    "create": False,
-                    "delete": False,
-                }
-        
         response_data = {
             "user_id": context.get("user_id"),
             "roles": context.get("roles", []),

@@ -1143,7 +1143,10 @@ def _within_scope(actor: Actor, obj, model_key: str) -> None:
     if model_key == 'contact' and obj.pk == actor.user_id:
         return                              # a person always reaches their own contact
     from apps.core.services.role_filter import inject_role_filters
-    if type(obj).objects.filter(pk=obj.pk).filter(inject_role_filters(actor, model_key)).exists():
+    seen = type(obj).objects.filter(pk=obj.pk).filter(inject_role_filters(actor, model_key)).exists()
+    # A role may see a document it may not change (a rep, Q732), so a document must also land where
+    # the writer may change it: a rep neither gives one of theirs away nor takes another's.
+    if seen and (model_key not in TRANSACTION_LINE_MODELS or _in_edit_scope(actor, obj, model_key)):
         return
     console_logger.warning("[SAVE] %s #%s would land outside the scope of %s",
                            model_key, obj.pk, actor.describe())
