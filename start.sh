@@ -2,7 +2,7 @@
 # WebClerk launcher — starts backend (Django + Celery) and frontend (Vite)
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 BACKEND_DIR="$SCRIPT_DIR/backend"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 # Logs live in the work folder, the sibling of data/ (backend/common/work_folders.json).
@@ -13,6 +13,31 @@ mkdir -p "$LOG_DIR"
 BEAT_DIR="$(dirname "$SCRIPT_DIR")/work/celery"
 mkdir -p "$BEAT_DIR"
 
+# Several installations share a computer. This one's own processes run in its own backend folder, and
+# only those are ever stopped here: never another installation's, nor another program on the port.
+folder_of() {
+  if [ -d /proc/self ]; then readlink "/proc/$1/cwd" 2>/dev/null || true
+  else lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'; fi
+}
+
+# own_of <pid>...: those of them that are this installation's.
+own_of() {
+  local pid
+  for pid in "$@"; do
+    if [ "$(folder_of "$pid")" = "$BACKEND_DIR" ]; then echo "$pid"; fi
+  done
+}
+
+on_port_8000() { lsof -nP -tiTCP:8000 -sTCP:LISTEN 2>/dev/null || true; }
+celery_workers() { pgrep -f "celery -A webclerk3_api" 2>/dev/null || true; }
+
+stop_own() {
+  local pid
+  for pid in $(own_of $(on_port_8000) $(celery_workers)); do
+    kill "$pid" 2>/dev/null || true
+  done
+}
+
 # Track child PIDs for cleanup
 PIDS=()
 
@@ -22,8 +47,7 @@ cleanup() {
   for pid in "${PIDS[@]}"; do
     kill "$pid" 2>/dev/null || true
   done
-  # Clean up Celery processes
-  pkill -f "celery -A webclerk3_api" 2>/dev/null || true
+  stop_own
   wait 2>/dev/null
   echo "Stopped."
 }
@@ -46,13 +70,26 @@ if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
   exit 1
 fi
 
-# ── Free port 8000 if occupied ────────────────────────────────────
+if ! command -v lsof &>/dev/null; then
+  echo "ERROR: lsof is required (it says which program holds port 8000). Install it with your package manager."
+  exit 1
+fi
 
-OLD_PIDS=$(lsof -ti:8000 2>/dev/null || true)
-if [ -n "$OLD_PIDS" ]; then
-  echo "Port 8000 in use — stopping existing process"
-  echo "$OLD_PIDS" | xargs kill -TERM 2>/dev/null || true
+# ── What this installation left running ──────────────────────────
+
+stop_own
+for _ in $(seq 1 10); do
+  if [ -z "$(own_of $(on_port_8000) $(celery_workers))" ]; then break; fi
   sleep 1
+done
+HELD_BY="$(on_port_8000)"
+if [ -n "$HELD_BY" ]; then
+  echo "ERROR: port 8000 is in use, so WebClerk cannot start:"
+  for pid in $HELD_BY; do
+    echo "  process $pid, running in $(folder_of "$pid"): $(ps -o command= -p "$pid" 2>/dev/null)"
+  done
+  echo "Stop that program where it was started, then run ./start.sh again."
+  exit 1
 fi
 
 # ── Start Ollama (if installed) ───────────────────────────────────
@@ -70,9 +107,6 @@ else
 fi
 
 # ── Start Celery ──────────────────────────────────────────────────
-
-pkill -f "celery -A webclerk3_api" 2>/dev/null || true
-sleep 1
 
 cd "$BACKEND_DIR"
 venv/bin/python -m celery -A webclerk3_api worker \
