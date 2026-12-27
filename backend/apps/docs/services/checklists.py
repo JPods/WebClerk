@@ -187,6 +187,7 @@ def _answers_for(words: List[str]) -> List[int]:
     doc = _documents(ANSWERS).select_for_update().first()
     if doc is None:
         doc = Document(name='Standard answers', description='The answers every checklist draws on.',
+                       body='The one list of answers every checklist draws on. Each keeps its number for good, so an answer is counted over every job.',
                        status='active', purpose=ANSWERS, security_level=_level('document'), config={'answers': []})
     config = dict(doc.config or {})
     rows = list(config.get('answers') or [])

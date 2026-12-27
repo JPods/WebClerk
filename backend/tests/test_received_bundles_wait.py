@@ -20,6 +20,13 @@ pytestmark = pytest.mark.django_db
 KEY = 'k-' + 'q' * 30
 
 
+@pytest.fixture(autouse=True)
+def _limits_start_at_nothing():
+    """The calls a minute are counted per process: the sync tests that ran just before are not these."""
+    from django.core.cache import cache
+    cache.clear()
+
+
 @pytest.fixture
 def conn():
     c = Connection.objects.create(name='Buyer', type='api', status='active')

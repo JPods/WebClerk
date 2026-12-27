@@ -214,6 +214,7 @@ def _upgrade_sets(apps):
             from apps.core.services.access import new_record_level
             now = int(time.time() * 1000)
             Document(name='Standard answers', description='The answers every checklist draws on.', status='active',
+                     body='The one list of answers every checklist draws on. Each keeps its number for good, so an answer is counted over every job.',
                      purpose='standard-answers', ida='standard-answers', uuid=uuid.uuid4(), dt_created=now,
                      dt_modified=now, security_level=new_record_level('document'),
                      config={'answers': answers}).save_base(raw=True, force_insert=True)
