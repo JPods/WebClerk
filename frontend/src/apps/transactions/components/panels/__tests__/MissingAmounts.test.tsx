@@ -9,6 +9,8 @@ vi.mock('@/apps/common/components/panels/DbColumns', () => ({
     <table><tbody>{data.map((r: any, i: number) => (
       <tr key={i}>{columns.map((c: any) => <td key={c.key} data-col={c.key}>{c.render(r)}</td>)}</tr>))}</tbody></table>),
 }));
+// The reader may see and edit every field: what a role is held from has tests of its own.
+vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ loading: false, canViewModel: () => true, canViewField: () => true, canEditField: () => true, viewRefusal: () => null }) }));
 vi.mock('@/apps/common/components/CollapsiblePanel', () => ({ usePanelFrame: () => {} }));
 
 import MarginPanel from '../MarginPanel';
@@ -52,11 +54,11 @@ describe('CommissionPanel', () => {
 
 describe('FinancialsPanel', () => {
   it('shows no figure and no arrow for what did not come', () => {
-    const { container } = render(<FinancialsPanel totals={{} as any} />);
+    const { container } = render(<FinancialsPanel modelName="invoice" totals={{} as any} />);
     expect(text(container)).not.toMatch(/\$\d/);
     expect(container.querySelectorAll('.db-text-green, .db-text-red')).toHaveLength(0);
   });
   it('shows a true 0 balance as 0', () => {
-    expect(text(render(<FinancialsPanel totals={{ received: 0, balance: 0 } as any} />).container)).toContain('Balance$0.00');
+    expect(text(render(<FinancialsPanel modelName="invoice" totals={{ received: 0, balance: 0 } as any} />).container)).toContain('Balance$0.00');
   });
 });

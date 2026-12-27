@@ -13,7 +13,7 @@ import { formatCell } from '@/apps/common/components/panels/cellFormat';
 
 const line = (totals?: any, more: any = {}) => ({ id: 1, line_number: 1, quantity: { active: 12, remaining: 12 }, price: { unit: 8.95 }, totals, ...more });
 // Read-only, as a record another person holds is shown.
-const recordsOf = (lines: any[]) => renderHook(() => useLineCard({ lines, family: 'sell', modelName: 'order', isEditing: false, isLocked: true })).result.current.records;
+const recordsOf = (lines: any[]) => renderHook(() => useLineCard({ lines, family: 'sell', modelName: 'order', isEditing: false, isLocked: true, editsCommission: false })).result.current.records;
 
 describe('useLineCard, read-only', () => {
   it('shows the amount the server sent', () => {

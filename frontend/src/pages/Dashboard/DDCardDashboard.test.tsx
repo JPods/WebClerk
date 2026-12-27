@@ -5,9 +5,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 
 const { getRecords } = vi.hoisted(() => ({ getRecords: vi.fn() }));
 vi.mock('@/api/wcapi', () => ({ getRecords }));
-vi.mock('react-router-dom', () => ({ Link: ({ children }: any) => <a>{children}</a>, useParams: () => ({}), useLocation: () => ({ pathname: '/dashboard' }) }));
-vi.mock('react-redux', () => ({ useSelector: () => ({ role: 'rep' }) }));
+vi.mock('react-router-dom', () => ({ Link: ({ children }: any) => <a>{children}</a>, useParams: () => ({}), useNavigate: () => () => {}, useLocation: () => ({ pathname: '/dashboard' }) }));
+vi.mock('react-redux', () => ({ useSelector: () => ({ role: 'rep' }), useDispatch: () => () => {} }));
 vi.mock('@/store/hooks', () => ({ useAppSelector: () => ({ role: 'rep' }) }));
+vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ openWindow: () => {} }) }));
 vi.mock('@/components/common/DDCard', () => ({ default: ({ model, config }: any) => <p>{`${model}: ${config.metrics.map((m: any) => m.label).join()}`}</p> }));
 vi.mock('@/pages/admin/DataBrowser', () => ({ default: () => null }));
 import DDCardDashboard from './DDCardDashboard';

@@ -6,6 +6,8 @@ import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
 import { configureStore } from '@reduxjs/toolkit';
 
+// The reader may see and edit every field: what a role is held from has tests of its own.
+vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ loading: false, canViewModel: () => true, canViewField: () => true, canEditField: () => true, viewRefusal: () => null }) }));
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: () => {} }) }));
 vi.mock('@/api/axios', () => ({ default: { get: async () => ({ data: { data: {} } }), post: async () => ({ data: { data: {} } }) }, authClient: {} }));
 
