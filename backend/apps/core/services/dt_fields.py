@@ -20,6 +20,7 @@ SYSTEM_DT_FIELDS = frozenset({
     'dt_last_recalc', 'dt_last_recalled',
     'dt_period_start', 'dt_period_end',
     'dt_last_opened', 'dt_cancelled',
+    'dt_packed', 'dt_shipped', 'dt_delivered',      # a package's: order~pack and package~tracking set them
 })
 
 PLAN_DT_FIELDS = frozenset({

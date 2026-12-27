@@ -497,6 +497,7 @@ def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path, demo_da
     package.costs.update(freight=12, handling=3)
     package.insurance.update(insured=True, insured_value=100)
     package.events = [{'dt': WHEN, 'status': 'in transit', 'location': '', 'message': ''}]
+    package.status, package.dt_shipped, package.dt_delivered = 'delivered', WHEN, WHEN + 1
     package.save()
     named = {(r.path, r.label, r.value) for r in references('transactions.Package', Package.objects.values().get())}
     assert named >= {('order_id', 'transactions.Order', order.pk), ('invoice_id', 'transactions.Invoice', package.invoice_id),
@@ -511,7 +512,9 @@ def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path, demo_da
     assert not Package.objects.exists() and not Order.objects.exists()
     call_command('load_demo_data', input=str(out), data_only=True)
     loaded = Package.objects.values().get()
-    same = ('id', 'ida', 'order_id', 'invoice_id', 'customer_id', 'contents', 'measure', 'label', 'costs', 'insurance', 'events')
+    same = ('id', 'ida', 'order_id', 'invoice_id', 'customer_id', 'contents', 'measure', 'label', 'costs', 'insurance', 'events',
+            'status', 'dt_packed', 'dt_shipped', 'dt_delivered')
+    assert all(before[k] for k in same[-3:])
     assert [loaded[k] for k in same] == [before[k] for k in same] and loaded['refs']['demo_source'] == 'packages-test'
     Package.objects.get().save()
     call_command('remove_demo_data', source='packages-test')
