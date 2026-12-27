@@ -421,8 +421,12 @@ def filter_setting_layout(actor, setting_data: dict) -> dict:
     """Drop layout columns for fields this actor's role may not see.
 
     Applies to wc:model / wc:workbench_fields Settings describing parent_model.
-    A role that may see nothing on the model gets no columns.
+    A role that may see nothing on the model gets no columns. The dashboard cards (wc:dd_card)
+    are held to the same rule: a login is served the cards it can fill (dd_card_metrics.offered).
     """
+    if setting_data.get('purpose', '') == 'wc:dd_card' and isinstance(setting_data.get('config'), dict):
+        from apps.core.services.dashboard.dd_card_metrics import offered
+        return {**setting_data, 'config': offered(actor, setting_data['config'])}
     if setting_data.get('purpose', '') not in ('wc:model', 'wc:workbench_fields'):
         return setting_data
     target_model = setting_data.get('parent_model', '')

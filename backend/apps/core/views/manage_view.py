@@ -951,15 +951,15 @@ _ACTION_DISPATCH = {
     "format_address": lambda p: __import__('apps.core.services.format_address', fromlist=['format_address_full']).format_address_full(**p),
     "validate_address": lambda p: __import__('apps.core.services.format_address', fromlist=['validate_and_format']).validate_and_format(type('Addr', (), p)()),
     # ── Contact Health ──
-    "get_contact_health": lambda p: __import__('apps.core.services.contact_health', fromlist=['get_contact_health']).get_contact_health(p),
+    "get_contact_health": lambda p: __import__('apps.core.services.contact_health', fromlist=['get_contact_health']).get_contact_health(_acting_actor(p)),
     # ── Action Horizon ──
     # ── Dashboard card summaries ──
     "get_action_summary": lambda p: __import__('apps.core.services.action_report', fromlist=['get_action_summary']).get_action_summary(p),
     "get_item_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_item', fromlist=['get_item_summary']).get_item_summary(p),
     "get_inventory_log_check": lambda p: __import__('apps.products.services.inventory.log_check', fromlist=['reconcile_inventory_log']).reconcile_inventory_log(int(p.get('days', 30))),
-    "get_customer_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_customer', fromlist=['get_customer_summary']).get_customer_summary(p),
+    "get_customer_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_customer', fromlist=['get_customer_summary']).get_customer_summary(_acting_actor(p)),
     "get_vendor_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_vendor', fromlist=['get_vendor_summary']).get_vendor_summary(p),
-    "get_rep_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_rep', fromlist=['get_rep_summary']).get_rep_summary(p),
+    "get_rep_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_rep', fromlist=['get_rep_summary']).get_rep_summary(_acting_actor(p)),
     "get_pending_summary": lambda p: __import__('apps.core.services.dashboard.dashboard_pending', fromlist=['get_pending_summary']).get_pending_summary(p),
     "get_dbsr_health": lambda p: __import__('apps.core.services.dashboard.dashboard_dbsr', fromlist=['get_dbsr_health']).get_dbsr_health(p),
     "get_email_health": lambda p: __import__('apps.core.services.dashboard.dashboard_email', fromlist=['get_email_health']).get_email_health(p),
@@ -1085,15 +1085,14 @@ EMPLOYEE_DECISION_ACTIONS = frozenset({
 #: A rep's door scope is their own customers; these return everyone's.
 ALL_RECORD_REPORT_ACTIONS = frozenset({
     "get_sales_by_customer_month", "get_sales_by_customer_year", "get_sales_by_manufacturer_month",
-    "get_summary_by_period", "get_sales_pipeline", "get_sales_dashboard", "get_customer_summary",
-    "get_rep_summary", "find_serials_by_customer", "get_vendor_summary", "get_all_vendor_scores",
+    "get_summary_by_period", "get_sales_pipeline", "get_sales_dashboard",
+    "find_serials_by_customer", "get_vendor_summary", "get_all_vendor_scores",
     "compute_vendor_scorecard", "get_purchasing_dashboard", "get_map_violations_report",
     "get_inventory_usage_by_month", "get_inventory_yearly_summary", "analyze_user_patterns",
     "get_all_user_patterns", "analyze_search_patterns", "get_pending_summary", "get_dbsr_health",
     "get_email_health", "execute_report", "export_report",
-    # Company totals on the dashboards: stock value, item cost, everyone's tasks and contacts.
+    # Company totals on the dashboards: stock value, item cost, everyone's tasks.
     "get_inventory_summary", "get_velocity_report", "get_item_summary", "get_action_summary",
-    "get_contact_health",
     # One item's stock layers at cost, and the flight simulator: any customer's documents on an
     # item, with its costs and accounts.
     "get_item_inventory_summary", "get_item_by_ida", "get_sim_header_defaults",
@@ -1109,6 +1108,8 @@ AGENT_INBOX_ACTIONS = frozenset({"check_agent_inbox"})
 STAFF_SCREEN_ACTIONS = frozenset({
     "get_ui_config", "save_ui_config", "log_user_navigation", "log_user_search", "log_report_print",
     "dd_card_metrics", "search_support_qa", "ask_support_qa", "price_lines",
+    # Cards made by dd_card_metrics: the viewer's own rows, refused when their role reads none.
+    "get_customer_summary", "get_contact_health", "get_rep_summary",
 })
 
 #: What the inventory dashboard reads beside the stock it allocates: employees plus agent.
