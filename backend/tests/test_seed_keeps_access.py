@@ -97,8 +97,8 @@ def test_the_admin_tools_tick_box_keeps_them_too(decided, django_user_model, arg
         _assert_kept(*decided['contact'])
 
 
-def test_a_forced_freshstart_keeps_them_too(decided):
-    """The whole sequence, as it is run."""
+def test_a_forced_freshstart_keeps_them_too(decided, demo_data):
+    """The whole sequence, as it is run; forced, it writes the terms again, which is for demo data only (Q569)."""
     out = StringIO()
     call_command('seed_freshstart', force=True, stdout=out)
     assert 'seed_model_definitions failed' not in out.getvalue()

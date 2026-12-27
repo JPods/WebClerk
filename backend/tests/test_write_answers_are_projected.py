@@ -38,7 +38,8 @@ def world():
 def test_a_customers_save_answer_holds_what_their_read_holds(world):
     client, order = _client(world['me']), world['order']
     read = wcapi_get(client, {'model_name': 'order', 'id': order.pk}).json()['data']['record']
-    assert 'terms' not in read and 'totals' not in read              # hidden from the customer
+    assert 'terms' not in read                                       # hidden from the customer
+    assert read['totals']['total'] == 10 and not {'cost', 'margin'} & set(read['totals'])    # what they owe is not
 
     response = client.put(f'/wcapi/order/{order.pk}/', {'attention': 'Lee'}, format='json')
 
@@ -46,9 +47,9 @@ def test_a_customers_save_answer_holds_what_their_read_holds(world):
     record = response.json()['data']['record']
     assert record['attention'] == 'Lee'                              # the save went through
     assert record['id'] == order.pk
-    for hidden in ('terms', 'totals', 'customer', 'refs', 'metadata', 'comments', 'security_level'):
+    for hidden in ('terms', 'customer', 'refs', 'metadata', 'comments', 'security_level'):
         assert hidden not in record
-    assert set(record) <= set(read)
+    assert set(record) <= set(read) and set(record.get('totals') or {}) <= set(read['totals'])
 
 
 def test_an_admins_save_answer_still_holds_the_columns(world):

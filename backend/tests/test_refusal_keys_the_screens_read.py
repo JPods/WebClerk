@@ -26,6 +26,7 @@ FRONTEND = Path(__file__).resolve().parents[2] / 'frontend' / 'src'
 SCREENS_READ = {
     'unallocated': ('components/common/WorkflowSelect.tsx', [('receipt', 'journalize')], False),
     'open_lines': ('components/common/WorkflowSelect.tsx', [('order', 'complete')], False),
+    'command': ('components/common/WorkflowSelect.tsx', [], True),  # has_login: the word 'reset', when a link can be sent
     'running': ('components/clock/clock.ts',
                 [('action', v) for v in ('clock_in', 'clock_out', 'clock_change', 'clock_remove')], False),
     'id': ('components/clock/clock.ts', [], True),                  # clock_too_long: the entry's id
