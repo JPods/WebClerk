@@ -221,9 +221,9 @@ def test_the_bytes_athena_stamped_are_the_bytes_served(box):
 def test_the_file_is_chosen_in_one_place():
     """The review, the stamp and the download all take stored_content's choice."""
     import inspect
-    from apps.docs.services import athena_pass, athena_review, document_stamp
+    from apps.docs.services import athena_review, document_sanitizer, document_stamp
     from apps.docs.views import upload_view
-    for reader in (athena_pass.admit_legacy, athena_review.review, document_stamp.stored_sha256,
+    for reader in (document_sanitizer.check_stored, athena_review.review, document_stamp.stored_sha256,
                    upload_view.file_response):
         source = inspect.getsource(reader)
         assert 'stored_content(' in source and '_decode_inline_content' not in source, reader.__name__

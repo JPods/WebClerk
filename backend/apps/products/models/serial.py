@@ -1,9 +1,23 @@
 from __future__ import annotations
 
 from django.db import models
-from django.utils import timezone
+from apps.core.models.contact import now_ms
 from common.models import BaseModel
 from .warehouse import Warehouse
+
+DAY_MS = 86_400_000
+
+
+def stored_dt(serial, branch: dict, name: str, where: str):
+    """A serial's stored date, UTC epoch ms, or None when none is set. One that is no such date is refused,
+    named: read as none, it would charge a customer for a unit under warranty."""
+    from apps.core.services.door import Refused
+    from common.schemas.epoch_ms import COACHING, is_epoch_ms
+    value = branch.get(name) if isinstance(branch, dict) else None
+    if value and not is_epoch_ms(value):
+        raise Refused(409, 'serial_date_unreadable', f'Serial {serial.serial_ida}: {where}.{name} {value!r:.60} {COACHING}. '
+                      'Correct it, then try again.', {'serial_id': serial.pk, 'field': f'{where}.{name}'})
+    return value or None
 
 
 SERIAL_STATUS_CHOICES = [
@@ -97,10 +111,9 @@ class Serial(BaseModel):
         """Append action to config.actions[]: the serial carries its own history (the one
         history since SerialLog was removed, Bill 2026-10-28). Callers change the status before
         they log, so a caller that knows the old status passes it as status_before."""
-        now_ms = int(timezone.now().timestamp() * 1000)
         entry = {
             'action': action,
-            'dt': now_ms,
+            'dt': now_ms(),
             'status_before': status_before if status_before is not None else self.status,
             'status_after': self.status,
         }
@@ -131,7 +144,7 @@ class Serial(BaseModel):
         born under them (`new` with a parent, 2026-11-30); the receipt's line is refs.source."""
         cfg = self.config or default_serial_config()
         cfg['cost'] = cost
-        cfg['dt_received'] = timezone.now().isoformat()
+        cfg['dt_received'] = now_ms()
         self.config = cfg
         self.status = 'received'
         if warehouse_id:
@@ -209,23 +222,18 @@ class Serial(BaseModel):
 
     def issue_on_invoice(self, customer_id, invoice_id, sales_line_ref=None, price: float = 0.0, cost: float = 0.0, discount: float = 0.0):
         """Issue (ship) on invoice."""
-        now = timezone.now()
+        now = now_ms()
         cfg = self.config or default_serial_config()
         self.set_sale_links(customer=customer_id, invoice=invoice_id)
         cfg['sales_line_ref'] = sales_line_ref
         cfg['price'] = price
         cfg['cost'] = cost
         cfg['discount'] = discount
-        cfg['dt_shipped'] = now.isoformat()
+        cfg['dt_shipped'] = now
         # Calculate days on plan
-        dt_received = cfg.get('dt_received')
+        dt_received = stored_dt(self, cfg, 'dt_received', 'config')
         if dt_received:
-            from datetime import datetime, timezone as tz
-            try:
-                received = datetime.fromisoformat(dt_received)
-                cfg['days_on_plan'] = (now - received).days
-            except (ValueError, TypeError):
-                pass
+            cfg['days_on_plan'] = (now - dt_received) // DAY_MS
         self.config = cfg
         self.status = 'issued'
         # Start warranty
@@ -236,13 +244,12 @@ class Serial(BaseModel):
             # sale: the time the customer has to place the unit with its own customer. The
             # warranty starts at that placement (serial~assign). Not placed in time, it starts
             # when the shelf life ends. So the dates written here are the latest it can run.
-            from datetime import timedelta
             shelf = warranty.get('shelf_life') if isinstance(warranty.get('shelf_life'), dict) else {}
             shelf_days = int(shelf.get('days', self.SHELF_LIFE_DAYS))
-            start = now + timedelta(days=shelf_days)
-            warranty.update(shelf_life={'days': shelf_days, 'dt_start': now.isoformat(), 'dt_end': start.isoformat()},
-                            dt_start=start.isoformat(),
-                            dt_end=(start + timedelta(days=warranty_days)).isoformat(),
+            start = now + shelf_days * DAY_MS
+            warranty.update(shelf_life={'days': shelf_days, 'dt_start': now, 'dt_end': start},
+                            dt_start=start,
+                            dt_end=start + int(warranty_days) * DAY_MS,
                             started_by='shelf-life' if shelf_days else 'sale')
             self.warranty = warranty
         self.save()

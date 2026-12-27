@@ -83,6 +83,9 @@ class Command(BaseCommand):
                                  'The billing items name revenue accounts the chart must already hold.')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if options['force']:
+            require_disposable('rewrite the time billing items and their rates')
         force = options['force']
         created_count = 0
         updated_count = 0

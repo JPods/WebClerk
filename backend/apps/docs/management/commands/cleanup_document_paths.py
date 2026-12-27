@@ -27,6 +27,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run']:
+            require_disposable('delete documents and rewrite their paths')
         dry_run = options['dry_run']
         prefix = "[DRY RUN] " if dry_run else ""
 

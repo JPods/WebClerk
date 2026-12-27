@@ -10,7 +10,6 @@ from apps.docs.services import athena_pass
 
 pytestmark = pytest.mark.django_db
 ATHENA = 'athena@test-instance.internal'
-PNG = b'\x89PNG\r\n\x1a\n' + b'\0' * 32
 
 
 def _real_png():
@@ -19,6 +18,9 @@ def _real_png():
     out = BytesIO()
     Image.new('RGB', (4, 4)).save(out, 'PNG')
     return out.getvalue()
+
+
+PNG = _real_png()
 
 
 def _held(tmp_path, name, content, mime, status='sanitized'):
@@ -104,3 +106,55 @@ def test_the_pass_is_scheduled():
     from django.conf import settings
     assert settings.CELERY_BEAT_SCHEDULE['athena-document-pass']['task'] == \
         'apps.ai_assistant.tasks.athena_document_pass_task'
+
+
+def _infected(*args):
+    return 'infected', ['Eicar-Test (FOUND)']
+
+
+def test_clearing_scans_the_file_again_whatever_the_record_says(world, monkeypatch):
+    """Review of 01df9c58, U1: the mark that the checks passed was taken at its word."""
+    from apps.docs.services import document_sanitizer
+    good, _, _ = world
+    Contact.objects.create(email=ATHENA, role='agent')
+    monkeypatch.setattr(document_sanitizer, 'clamav_scan', _infected)
+    out = athena_pass.run()
+    assert out['cleared'] == [] and good.pk in [r['id'] for r in out['rejected']]
+    good.refresh_from_db()
+    assert not good.downloadable and good.path['storage'] == 'quarantine'
+
+
+def test_a_file_no_check_can_run_on_stays_held_and_is_tried_again(tmp_path, world, monkeypatch):
+    from apps.docs.services import document_sanitizer
+    Contact.objects.create(email=ATHENA, role='agent')
+    text = _held(tmp_path, 'notes.txt', b'plain words', 'text/plain')
+    monkeypatch.setattr(document_sanitizer, 'clamav_scan', lambda *a: ('not_run', ['virus scanner not reachable']))
+    out = athena_pass.run()
+    assert 'virus scanner not reachable' in {r['id']: r['why'] for r in out['left']}[text.pk]
+    monkeypatch.setattr(document_sanitizer, 'clamav_scan', lambda *a: ('clean', []))
+    assert text.pk in [r['id'] for r in athena_pass.run()['cleared']]
+
+
+@pytest.mark.parametrize('where', ['data', 'outside', 'link'])
+def test_only_a_file_in_the_quarantine_folder_is_released(tmp_path, world, monkeypatch, where):
+    from apps.core.services.door import Refused
+    from apps.docs.services import document_sanitizer
+    from django.conf import settings
+    settings.DATA_DIR = tmp_path / 'data'
+    (tmp_path / 'data' / 'quarantine').mkdir(parents=True)
+    target = tmp_path / 'data' / 'kept.txt' if where == 'data' else tmp_path / 'kept.txt'
+    target.write_text('not an upload')
+    key = {'data': 'kept.txt', 'outside': '../kept.txt', 'link': 'quarantine/l.txt'}[where]
+    if where == 'link':
+        (tmp_path / 'data' / 'quarantine' / 'l.txt').symlink_to(target)
+    doc = Document.objects.create(name='x.txt', mime_type='text/plain', security_level=0,
+                                  path={'storage': 'quarantine', 'key': key},
+                                  config={'inline_content_b64': 'aGVsbG8=', 'inline_encoding': 'base64',
+                                          'quarantine': {'status': 'sanitized', 'sanitized': True}})
+    with pytest.raises(Refused):
+        document_sanitizer.release(doc)
+    Contact.objects.create(email=ATHENA, role='agent')
+    monkeypatch.setattr(document_sanitizer, 'clamav_scan', lambda *a: ('clean', []))
+    assert doc.pk not in [r['id'] for r in athena_pass.run()['cleared']]
+    doc.refresh_from_db()
+    assert target.read_text() == 'not an upload' and not doc.downloadable

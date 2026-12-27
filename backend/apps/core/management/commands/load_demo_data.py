@@ -85,7 +85,7 @@ class Command(BaseCommand):
                         raise RowsRefused(['its settings are not a list of records'])
                     refuse_authority(settings=settings)
                     refuse_rows(data, OPERATIONS_BUNDLE_MODELS, keeps_ids=True)
-                    refuse_undeclared(data)
+                    refuse_undeclared(self._rows_to_write(data))
                 except (RowsRefused, AuthorityRefused) as e:
                     raise CommandError(f'Nothing loaded. {e}') from e
                 here = self._refuse_a_half_loaded_bundle(data)
@@ -154,6 +154,14 @@ class Command(BaseCommand):
                 lacking.append({**row, 'id': known})
             ids[row['id']] = known
         return lacking, ids
+
+    @classmethod
+    def _rows_to_write(cls, data):
+        """The file's rows without the infrastructure this installation has: those are kept as they are here."""
+        from django.apps import apps
+        from apps.core.services.demo_bundle import INFRASTRUCTURE_MODELS
+        return {label: cls._what_this_installation_lacks(apps.get_model(label), rows)[0]
+                if label in INFRASTRUCTURE_MODELS else rows for label, rows in data.items()}
 
     @staticmethod
     def _refuse_a_half_loaded_bundle(data):

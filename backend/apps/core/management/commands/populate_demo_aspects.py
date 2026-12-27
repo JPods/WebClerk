@@ -58,6 +58,9 @@ class Command(BaseCommand):
         parser.add_argument('--dry-run', action='store_true')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run']:
+            require_disposable('write invented addresses, emails and phones over the stored ones')
         dry_run = options['dry_run']
 
         self._populate_orgs(dry_run)

@@ -119,6 +119,14 @@ def document_file(doc) -> Optional[str]:
     return full if full.startswith(root + os.sep) else None
 
 
+def quarantined_file(doc) -> Optional[str]:
+    """The held file of a document in quarantine: its real path, links followed, inside the quarantine
+    folder; None for any other, a sub-folder included."""
+    full = document_file(doc)
+    root = os.path.realpath(os.path.join(str(settings.DATA_DIR), "quarantine"))
+    return full if full and full.startswith(root + os.sep) and os.path.isfile(full) else None
+
+
 def stored_content(doc) -> tuple[Optional[str], Optional[bytes]]:
     """What the document holds, as (file on disk, None) or (None, inline bytes); (None, None) when
     neither. The file comes first. Athena's stamp hashes this and the download serves this, so the

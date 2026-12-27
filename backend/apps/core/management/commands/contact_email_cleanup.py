@@ -16,6 +16,9 @@ class Command(BaseCommand):
         parser.add_argument("--health", action="store_true", help="Only report data health counts")
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run'] and not options['health']:
+            require_disposable('rewrite contact emails and idas')
         dry_run = options["dry_run"]
         health_only = options["health"]
 

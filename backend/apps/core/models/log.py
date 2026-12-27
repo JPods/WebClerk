@@ -3,7 +3,8 @@ Log — the one log (Bill, 2026-10-28: "Make a single log model for all logs." S
 the structure of the application; logs go here).
 
 Thin, as Pending is: CoreModel + RefsMixin, no keywords, health or lifecycle. A log row is
-written once and never changed.
+written once and never changed, and kept three years: after that an admin or a superuser may delete it
+(Bill, 2026-12-26, Q726; refuse_early_delete).
 
 - purpose  why the row was written (CoreModel: "Why this record exists"); the log definition's
            list (config.selectlists.purpose), as every model's
@@ -23,12 +24,19 @@ AliceCoachingLog, and Setting rows purpose=alice_log (916 of 1003 Settings).
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone as dt_timezone
 
 from django.db import models, transaction
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
+from django.utils import timezone
 
 from common.models import CoreModel, RefsMixin
 
 logger = logging.getLogger(__name__)
+
+#: How long an entry is kept before anyone may delete it (Bill, 2026-12-26, Q726).
+YEARS_KEPT = 3
 
 
 class Log(CoreModel, RefsMixin):
@@ -122,6 +130,42 @@ class Log(CoreModel, RefsMixin):
                          kwargs.get('model_name'), kwargs.get('record_id'), exc_info=True)
             from apps.core.models.pending import Pending
             Pending.queue_log_write(entry)
+
+
+def deletable_from(dt_created: int) -> datetime:
+    """The moment, UTC, after which an entry made at dt_created may be deleted: the same day and time
+    YEARS_KEPT years on, March 1 for an entry made on February 29."""
+    made = datetime.fromtimestamp(dt_created / 1000, tz=dt_timezone.utc)
+    try:
+        return made.replace(year=made.year + YEARS_KEPT)
+    except ValueError:
+        return made.replace(year=made.year + YEARS_KEPT, month=3, day=1)
+
+
+@receiver(pre_delete, sender=Log, dispatch_uid='core.log.refuse_early_delete')
+def refuse_early_delete(sender, instance, **kwargs):
+    """Deleting a log entry (Bill, 2026-12-26, Q726: refused to everyone, "unless 3 years old, then admin
+    can delete"). The one rule, as a pre_delete receiver, so it answers for every way a row is removed: the
+    delete door, Django admin, a _manage action, a queryset delete and a cascade. Its age is its stored
+    dt_created against the server's clock. Who: a login whose own role is admin or superuser; an act-as and
+    a Connection are neither. A shell command names that login (--by, services/named_login.py) and deletes as
+    it; with no login, as in a scheduled task, nothing is deleted."""
+    from apps.core.services.access import own_role
+    from apps.core.services.door import Refused, acting_actor
+    if not instance.dt_created:
+        raise Refused(409, 'log_kept', f'Log entry {instance.pk} was not deleted: it holds no date, so its age is '
+                      'not known.', {'id': instance.pk, 'deletable_from': None})
+    until = deletable_from(instance.dt_created)
+    said = {'id': instance.pk, 'deletable_from': int(until.timestamp() * 1000)}
+    if timezone.now() <= until:
+        raise Refused(409, 'log_kept', f'Log entry {instance.pk} was not deleted: the log says who did what, so an '
+                      f'entry is kept {YEARS_KEPT} years. An admin or a superuser may delete this one after '
+                      f'{until:%Y-%m-%d %H:%M} UTC.', said)
+    actor = acting_actor()
+    if actor is None or actor.acting_as or actor.kind not in ('user', 'staff') or own_role(actor.user) not in ('superuser', 'admin'):
+        raise Refused(403, 'log_delete_is_admins', f'Log entry {instance.pk} was not deleted: it is more than '
+                      f'{YEARS_KEPT} years old, so an admin or a superuser may delete it. Ask one of them; '
+                      'a shell command names one with --by.', said)
 
 
 __all__ = ['Log']

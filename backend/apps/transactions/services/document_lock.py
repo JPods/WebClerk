@@ -37,10 +37,15 @@ SAVE_KEYS_WHILE_LOCKED = frozenset({'id', 'version', 'model_name', 'comments'})
 LOCKED = 'locked'
 
 
+def _health(metadata) -> Dict[str, Any]:
+    """metadata.health, or {} where there is no such object."""
+    health = metadata.get('health') if isinstance(metadata, dict) else None
+    return health if isinstance(health, dict) else {}
+
+
 def lock_of(obj) -> Optional[Dict[str, Any]]:
     """The document's current lock, or None."""
-    health = ((getattr(obj, 'metadata', None) or {}).get('health') or {})
-    lock = health.get('lock')
+    lock = _health(getattr(obj, 'metadata', None)).get('lock')
     return lock if isinstance(lock, dict) and lock else None
 
 
@@ -112,17 +117,25 @@ def unlock(ctx) -> Dict[str, Any]:
     return {'id': obj.pk, 'status': obj.status, 'unlocked': closed}
 
 
+def _lock_and_history(metadata) -> tuple:
+    health = _health(metadata)
+    return health.get('lock') or None, health.get('lock_history') or None
+
+
 def refuse_if_locked(ctx, document=None) -> None:
     """Before any verb on a lockable document (or one of its lines): refuse what a lock stops.
 
     Also, locked or not, a payload never writes the lock itself or sets status 'locked'."""
+    from apps.core.services.save_field_assignment import _normalize_envelope
     data = ctx.data or {}
-    health = ((data.get('metadata') or {}).get('health') or {}) if isinstance(data.get('metadata'), dict) else {}
-    if 'lock' in health or 'lock_history' in health:
+    # Judged by what the save would store, so a whole metadata object, a dotted path and a cleared
+    # branch are one case. The payload is already on ctx.obj; ctx.was is the record before it.
+    if ctx.verb == 'save' and (_lock_and_history(ctx.was.get('metadata'))
+                               != _lock_and_history(getattr(ctx.obj, 'metadata', None))):
         raise Refused(400, 'lock_by_command',
                       'A lock is set and lifted by the lock and unlock commands, not in a save.',
                       ctx.model_key)
-    if document is None and data.get('status') == LOCKED and ctx.verb in ('save', 'new'):
+    if document is None and _normalize_envelope(data.get('status')).get('value') == LOCKED and ctx.verb in ('save', 'new'):
         raise Refused(400, 'lock_by_command',
                       f'Lock a document with POST /wcapi/{ctx.model_key}/<id>/lock/ {{"reason": "…"}}.',
                       ctx.model_key)

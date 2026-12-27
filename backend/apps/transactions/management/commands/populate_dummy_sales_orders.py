@@ -8,6 +8,8 @@ class Command(BaseCommand):
     help = 'Ensure all refs data in Order ID 22 are valid and linked to real database records'
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        require_disposable('write sample values on order 22')
         self.stdout.write('Ensuring refs data validity for Order ID 22...')
 
         try:

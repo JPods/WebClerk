@@ -192,6 +192,24 @@ def test_the_loader_knows_what_every_id_column_of_a_bundle_names():
     assert not unknown
 
 
+
+@pytest.mark.parametrize('label, column, value', [
+    ('transactions.Invoice', 'comments', {'process': [{'data': {'dt': 1, 'created': 2}}]}),       # journalized: 2 rows
+    ('products.Item', 'config', {'service': {'billing': {'rounding': {'places': 2}}}}),           # WCHQ-SUB, as seeded
+    ('transactions.WorkOrderLine', 'refs', {'bom': {'depth': 1}, 'bom_expand': {'depth': 1}}),
+    ('core.Pending', 'changes', {'layer': {'build': 8.0}})])
+def test_a_count_the_program_writes_is_no_unknown_number(label, column, value):
+    """An installation that had posted an invoice, expanded a work order or built an item could not be packed."""
+    from apps.core.services.bundle_references import references
+    assert [ref for ref in references(label, {column: value}) if ref.fault] == []
+
+
+def test_an_actions_contact_link_names_a_contact():
+    from apps.core.services.bundle_references import references
+    [ref] = references('core.Action', {'refs': {'contact_links': [{'id_contact': 7, 'dt': 1}]}})
+    assert (ref.label, ref.value, ref.fault) == ('core.Contact', 7, '')
+
+
 DAY = 1_700_000_000_000
 
 

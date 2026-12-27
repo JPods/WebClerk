@@ -14,6 +14,7 @@ Part of the save_* service cluster:
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from pydantic import ValidationError as PydanticValidationError
@@ -27,7 +28,20 @@ def _load_schema_classes(model_name: str) -> dict[str, type]:
     validator failed to load.
     """
     from common.schemas.defaults import schema_classes
-    return schema_classes(model_name)
+    classes = schema_classes(model_name)
+    if model_name == 'serial':
+        # No envelope, but a claim is judged by its dates, so they are checked as an envelope's are.
+        from common.schemas.record_aspects import SerialWarranty
+        classes['warranty'] = SerialWarranty
+    return classes
+
+
+def fields_to_check(model_name: str, keys) -> set[str]:
+    """The fields of a payload whose content validate_envelope checks. A serial's dates are checked however
+    they are sent, a dotted path (warranty.dt_end) included."""
+    if model_name == 'serial':
+        keys = {re.split(r'[.\[]', key, maxsplit=1)[0] for key in keys}
+    return set(keys) & {'metadata', 'config', 'refs', 'prefs', *(('warranty',) if model_name == 'serial' else ())}
 
 
 def validate_envelope(

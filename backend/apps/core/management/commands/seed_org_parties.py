@@ -50,6 +50,9 @@ class Command(BaseCommand):
         parser.add_argument('--dry-run', action='store_true')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run']:
+            require_disposable('rewrite the addresses, phones and emails of customers, vendors and their documents')
         dry_run = options['dry_run']
         tag = '[DRY RUN] ' if dry_run else ''
         random.seed(42)

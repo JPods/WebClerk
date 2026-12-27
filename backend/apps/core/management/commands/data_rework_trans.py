@@ -17,6 +17,8 @@ class Command(BaseCommand):
     help = 'Rework transaction data: drop existing records and create new ones with proper relationships'
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        require_disposable('delete every sales and purchase document and write invented ones')
         self.stdout.write('Starting data rework...')
 
         # Drop existing records

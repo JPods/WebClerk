@@ -32,6 +32,7 @@ Plan and review: Allie ``readmes/assessments/2026-09-22-save-door-steps-1-2.md``
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import logging
@@ -215,7 +216,13 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     # the payload or not." So it filters the input; it does not refuse the save.
     sent = data
     data, denied_fields = _enumerated_edit(actor, obj, model_key, data)
-    data, kept_denied = _strip_server_kept(obj, model_key, data)
+    obj._unlocked = _read_unlock(actor, data, obj, model_key)
+    data, kept_denied = _strip_server_kept(obj, model_key, data, obj._unlocked)
+    obj._kept_by_server = set(kept_denied)
+    obj._unlock_name = {sent_as: leaf for sent_as in kept_denied for leaf in _unlockable_leaves(model_key)
+                        if f'{_plain_key(sent_as, model_key)}.'.startswith(f'{leaf}.')}
+    obj._not_cleared = {path.split('.')[0]: path for path in kept_denied
+                        if '.' in path and path.split('.')[0] in sent and path.split('.')[0] not in data}
     denied_fields = list(denied_fields) + kept_denied
     if server_set_fields:
         data.update(server_set_fields)
@@ -242,14 +249,18 @@ def _echoes_stored(obj, key: str, value) -> bool:
         return False
 
 
-#: Leaves the server keeps, which no save from a person changes, an admin's included: written
-#: only by their own service under a row lock (a campaign's tally is the field-level case). A
-#: payload that sends one has it dropped; a changed value is named in "Not saved".
+#: Leaves the server keeps, written by their own service under a row lock (a campaign's tally is the
+#: field-level case). A payload that sends one has it dropped, an admin's included, so an old open form
+#: moves none of them; a changed value is named in "Not saved". A superuser changes one by naming it in
+#: _unlock, and the change is logged as theirs (Bill, 2026-12-26: "There will be reasons Superusers many
+#: need to change protected fields. They are accountable for errors that create").
 SERVER_KEPT_LEAVES = {
     # Which invoice line billed the hours, their approval, and a clock's own times: written by the
     # commands that bill, approve and keep the clock (transactions/services, core/services/action_clock.py),
     # so a stale form cannot restart a clock.
     'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'dt_applied', 'source', 'dt_end', 'percent_active'),
+    # What a serial's claim, service and resolve found (serial_service._record_facts).
+    'action': ('config.serial',),
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
     # Where a document's file lies: only the upload and the sanitizer write it. A save that could
     # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the
@@ -277,9 +288,29 @@ SERVER_KEPT_LEAVES = {
     'receipt': ('allocations.spread', 'totals.unallocated', 'dt_completed'),
     # The same leaves sit on every document through the shared schema; no service writes them
     # outside receipts, so the server owns them wherever they appear (the lead, 2026-11-29).
-    **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed')
+    # config.signoff: who approved the document, which its release reads. create_signoff_action and
+    # record_signoff (validate_status.py) write it.
+    **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'config.signoff')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
 }
+
+
+#: Kept leaves no one unlocks. A document's are what decides which file is checked and served: a superuser
+#: who set them would hand out a file unchecked (review of 01df9c58; Q725 asks Bill). A total is computed, so
+#: a figure sent for it is never stored. Where a bundle's payload lies is a document's path over again, and
+#: the database that uses a Connection is named by making it active or by claim_connections (the lead, 2026-12-26).
+NEVER_UNLOCKED = {
+    'document': frozenset({'path', 'config.quarantine', 'mime_type', 'config.inline_content_b64',
+                           'config.inline_encoding', 'config.inline_size_bytes'}),
+    'sync_bundle': frozenset({'config.payload_path'}),
+    'connection': frozenset({'owned_by'}),
+    **{m: frozenset({'totals.unallocated'}) for m in TRANSACTION_LINE_MODELS},
+}
+
+
+def _unlockable_leaves(model_key: str) -> tuple:
+    key = _model_key(model_key) or model_key
+    return tuple(p for p in SERVER_KEPT_LEAVES.get(key, ()) if p not in NEVER_UNLOCKED.get(key, ()))
 
 
 #: Kept leaves a form sends back as a matter of course, changed since by their own command while
@@ -287,13 +318,21 @@ SERVER_KEPT_LEAVES = {
 KEPT_QUIETLY: frozenset = frozenset()
 
 
-def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
-    """(data without the server-kept leaves, the ones the payload tried to change)."""
+def _strip_server_kept(obj, model_key: str, data: dict, unlocked=frozenset()) -> tuple:
+    """(data without the server-kept leaves, the ones the payload tried to change). Those a superuser
+    unlocked for this save stay in it."""
+    from apps.core.services.save_field_assignment import _normalize_envelope
     paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
     if not paths or not data:
         return data, []
     data = dict(data)
     changed = []
+    for top in {path.split('.')[0] for path in paths if '.' in path}:
+        envelope = _normalize_envelope(data.get(top))
+        if ((envelope.get('mode') or envelope.get('task')) != 'delete'
+                and isinstance(envelope.get('value'), list)):       # it would take every leaf with it
+            raise Refused(400, 'envelope_invalid', f'{top} is an object, not a list. Send only the leaves that change.',
+                          {'field': top})
     # A key is matched by the plain path it names: a selector inside it does not hide the leaf.
     plain = {k: _plain_key(k, model_key) for k in data
              if isinstance(k, str) and not k.startswith('_') and ('.' in k or '[' in k)}
@@ -307,6 +346,8 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
         return '[' in key or _leaf_value(stored, key[len(path) + 1:]) != value
 
     for path in paths:
+        if path in unlocked:
+            continue
         if '.' not in path:                        # a whole field, and every leaf beneath it
             stored = getattr(obj, path, None)
             if path in data and data.pop(path) != stored:
@@ -320,10 +361,18 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
         sent, found = None, False
         if path in data:
             sent, found = data.pop(path), True
-        if isinstance(data.get(top), dict) and leaf in data[top]:
-            branch = dict(data[top])
+        # The field in the form it will be assigned: {mode, value} is its value, and a delete
+        # takes every leaf with it.
+        envelope = _normalize_envelope(data.get(top))
+        value = envelope.get('value')
+        if (envelope.get('mode') or envelope.get('task')) == 'delete':
+            if stored not in (None, '', {}, []):
+                del data[top]
+                changed.append(path)
+        elif isinstance(value, dict) and leaf in value:
+            branch = dict(value)
             sent, found = branch.pop(leaf), True
-            data[top] = branch
+            data[top] = {**envelope, 'value': branch} if envelope is data[top] else branch
         for key in beneath(path):                  # config.quarantine.sanitized and the like
             if differs(key, path, stored, data.pop(key)):
                 changed.append(key)
@@ -344,9 +393,50 @@ def not_saved_message(actor: Actor, obj) -> Optional[str]:
     names = getattr(obj, '_not_saved', None)
     if not names:
         return None
+    kept = [n for n in names if n in getattr(obj, '_kept_by_server', ())]
+    theirs = [n for n in names if n not in kept]
     role = actor.role or 'your'
-    return (f"Not saved: {', '.join(names)}. The {role} role may not change "
-            f"{'it' if len(names) == 1 else 'them'}; an admin can.")
+    said = []
+    if theirs:
+        said.append(f"Not saved: {', '.join(theirs)}. The {role} role may not change "
+                    f"{'it' if len(theirs) == 1 else 'them'}; an admin can.")
+    for field_name, leaf in sorted((getattr(obj, '_not_cleared', None) or {}).items()):
+        kept = [n for n in kept if n.split('.')[0] != field_name]
+        said.append(f"Not saved: {field_name} was not cleared, and nothing in it changed: it holds {leaf}, which "
+                    f"WebClerk writes itself. Clear the other leaves by name." + _coaching(obj, [leaf]))
+    if kept:
+        said.append(f"Not saved: {', '.join(kept)}. WebClerk writes {'it' if len(kept) == 1 else 'them'} itself."
+                    + _coaching(obj, kept))
+    return ' '.join(said)
+
+
+def _coaching(obj, sent: list) -> str:
+    """How a superuser changes these, by the names _unlock takes: a key sent may lie beneath one.
+    Nothing for a leaf no one unlocks."""
+    names = sorted({obj._unlock_name[n] for n in sent if n in obj._unlock_name})
+    if not names:
+        return ''
+    return ' A superuser' + _UNLOCK_COACHING % '", "'.join(names)
+
+
+def _log_unlocked(actor: Actor, obj, model_key: str, was: dict) -> None:
+    """What an unlock changed, in the log as its superuser's: they are accountable for it (Bill, 2026-12-26)."""
+    from apps.core.models.log import Log
+
+    def shown(value):
+        text = json.dumps(value, default=str)
+        return value if len(text) <= 1000 else {'characters': len(text), 'sha256': hashlib.sha256(text.encode()).hexdigest()}
+    changes = {}
+    for path in sorted(getattr(obj, '_unlocked', None) or ()):
+        top, _, leaf = path.partition('.')
+        field = obj._meta.get_field(top)                 # a link by its id: the record itself cannot be stored in a log
+        before, after = was.get(field.name), getattr(obj, field.attname, None)
+        if leaf:
+            before, after = _leaf_value(before, leaf), _leaf_value(after, leaf)
+        if before != after:
+            changes[path] = {'from': shown(before), 'to': shown(after)}
+    if changes:                                          # in the save's transaction: no entry, no change
+        Log.write('audit', 'unlocked', user=actor.user, model_name=model_key, record_id=obj.pk, changes=changes)
 
 
 #: Payload keys that are not fields: the envelope, and the collection the door walks.
@@ -382,15 +472,16 @@ def _read_unlock(actor: Actor, data: dict, obj=None, model_key: str = '') -> set
         return set()
     if not actor.is_superuser_login and not _admin_may_unlock(actor, names, model_key):
         raise Refused(403, 'unlock_superuser_only',
-                      'Only a superuser can unlock ida or a system date. An admin can unlock '
+                      'Only a superuser can unlock ida, a system date or what WebClerk writes itself. An admin can unlock '
                       'dt_created on an invoice, cash, receipt or workorder. Leave _unlock out.',
                       {'_unlock': names})
-    unknown = sorted(n for n in names if n not in UNLOCKABLE_FIELDS)
+    unlockable = UNLOCKABLE_FIELDS | set(_unlockable_leaves(model_key))
+    unknown = sorted(n for n in names if n not in unlockable)
     if unknown:
         raise Refused(400, 'unlock_unknown',
-                      f'{", ".join(unknown)}: not a locked field. _unlock names ida or a system dt_ '
-                      f'field; every other field a superuser changes without it.',
-                      {'unknown': unknown, 'unlockable': sorted(UNLOCKABLE_FIELDS)})
+                      f'{", ".join(unknown)}: not a locked field here. _unlock names ida, a system dt_ '
+                      f'field or a leaf WebClerk writes itself; every other field a superuser changes without it.',
+                      {'unknown': unknown, 'unlockable': sorted(unlockable)})
     if ('dt_created' in names and obj is not None and getattr(obj, 'dt_journaled', 0)
             and (_model_key(model_key) in DOCUMENT_DATE_MODELS)
             and not _same_as_stored(obj, 'dt_created', data.get('dt_created', obj.dt_created))):
@@ -602,9 +693,9 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
         console_logger.error("[SAVE] Field coercion errors for %s: %s", model_key, details)
         raise Refused(400, 'invalid_field', 'Invalid field values', details)
 
-    envelope_fields = set(data.keys()) & {'metadata', 'config', 'refs', 'prefs'}
+    from apps.core.services.save_envelope import fields_to_check, validate_and_reject
+    envelope_fields = fields_to_check(model_key, data)
     if envelope_fields:
-        from apps.core.services.save_envelope import validate_and_reject
         envelope_error = validate_and_reject(obj, model_key, envelope_fields)
         if envelope_error:
             raise Refused(400, 'envelope_invalid',
@@ -968,6 +1059,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # The recompute wrote the document through its own instance; the after hooks, and the
     # keyword save below, must start from what it wrote — not overwrite it.
     obj.refresh_from_db()
+    _log_unlocked(actor, obj, model_key, snapshot)
     verbs.after(ctx)
     # Two-sided links: the records this one's action/document links changed list it back.
     from apps.core.services import reciprocal_links

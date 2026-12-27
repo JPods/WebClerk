@@ -17,7 +17,7 @@ Serial
   ├── serial_ida           → the serial number
   ├── model_ida            → model number
   ├── status               → available | issued | pending-sale | referenced | returned | scrapped | in-service
-  ├── warranty             → JSON: {days, dt_start, dt_end, date_start, date_end}
+  ├── warranty             → JSON: {days, dt_start, dt_end, started_by, shelf_life}
   ├── config               → JSON: {cost, dt_received, dt_issued, price, discount}
   ├── site                 → JSON: location/warehouse info
   ├── qr_code              → scannable code
@@ -174,10 +174,12 @@ Warranty is tracked at the serial level, not the item level:
 | Field | When Set | Value |
 |---|---|---|
 | `warranty.days` | At receive (from item default or manual) | e.g., 365 |
-| `warranty.dt_start` | At issue (sale to customer) | epoch ms of sale date |
-| `warranty.dt_end` | At issue | dt_start + (days × 86400000) |
-| `warranty.date_start` | At issue | ISO date string |
-| `warranty.date_end` | At issue | ISO date string |
+| `warranty.shelf_life` | At issue (sale to customer) | `{days, dt_start, dt_end}`: the time the customer has to place the unit |
+| `warranty.dt_start` | At issue; again at `serial~assign` in time | the end of the shelf life; the placement |
+| `warranty.dt_end` | With `dt_start` | dt_start + (days × 86400000) |
+
+Every date is UTC epoch ms (Bill, 2026-12-26). A save or a file that sends text, or seconds, is refused with what to
+send. A day with no time is entered as 23:59 local time on that day.
 
 On return: active dates cleared, `days` preserved. On re-issue: dates recalculated fresh.
 

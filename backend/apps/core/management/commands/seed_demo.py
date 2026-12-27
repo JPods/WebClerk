@@ -215,6 +215,8 @@ class Command(BaseCommand):
                             help='Delete existing demo data and re-seed')
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        require_disposable('write sample records, and with --force delete the earlier ones')
         if options.get('force'):
             self._delete_demo()
 

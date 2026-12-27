@@ -8,9 +8,10 @@ action is TimeEntry records (source clock), written by core/services/action_cloc
 """
 from __future__ import annotations
 
-from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from typing import Literal, Optional
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, field_validator
 
+from common.schemas.epoch_ms import EpochMs
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
 
 
@@ -195,7 +196,41 @@ class ActionAlice(BaseModel):
     details: dict = Field(default_factory=dict)
 
 
+class ActionSerialPerson(BaseModel):
+    id: Optional[StrictInt] = None
+    email: StrictStr = ''
+
+    class Config:
+        extra = 'forbid'
+
+
+class ActionSerialService(BaseModel):
+    by: Optional[ActionSerialPerson] = None
+    notes: StrictStr = ''
+    dt: Optional[EpochMs] = None
+
+    class Config:
+        extra = 'forbid'
+
+
+class ActionSerial(BaseModel):
+    """What a serial's claim, service and resolve commands found (products/services/serial/serial_service.py).
+    They alone write it, checked against this (_record_facts; save.SERVER_KEPT_LEAVES)."""
+    serial_id: Optional[StrictInt] = None
+    in_warranty: Optional[StrictBool] = None
+    chargeable: Optional[StrictBool] = None
+    dt_warranty_end: Optional[EpochMs] = None
+    opened_by: Optional[ActionSerialPerson] = None
+    service: Optional[ActionSerialService] = None
+    outcome: Optional[Literal['to-customer', 'to-stock', 'scrapped']] = None
+    resolved_by: Optional[ActionSerialPerson] = None
+
+    class Config:
+        extra = 'forbid'
+
+
 class ActionConfig(ConfigBase):
+    serial: Optional[ActionSerial] = None
     alice: Optional[ActionAlice] = None
     inquiry: Optional[ActionInquiry] = None
     billable: Optional[ActionBillable] = None

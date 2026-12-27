@@ -29,8 +29,10 @@ is the same in every case, and the unit shows the name they typed, never the one
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
+
+from apps.core.models.contact import now_ms
+from apps.products.models.serial import DAY_MS, stored_dt
 
 ASSIGNEE = 'assignee'
 
@@ -204,11 +206,11 @@ def assign(ctx) -> Dict[str, Any]:
     serial.refs = refs
     warranty = dict(serial.warranty) if isinstance(serial.warranty, dict) else {}
     started = False
-    now = datetime.now(timezone.utc)
-    by = (warranty.get('shelf_life') or {}).get('dt_end') if isinstance(warranty.get('shelf_life'), dict) else None
-    in_time = bool(by) and now <= datetime.fromisoformat(by)
+    now = now_ms()
+    by = stored_dt(serial, warranty.get('shelf_life'), 'dt_end', 'warranty.shelf_life')
+    in_time = bool(by) and now <= by
     if first_time and warranty.get('days') and warranty.get('started_by') == 'shelf-life' and in_time:
-        warranty.update(dt_start=now.isoformat(), dt_end=(now + timedelta(days=int(warranty['days']))).isoformat(),
+        warranty.update(dt_start=now, dt_end=now + int(warranty['days']) * DAY_MS,
                         started_by='assign')
         serial.warranty = warranty
         started = True

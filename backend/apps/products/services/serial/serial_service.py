@@ -36,8 +36,9 @@ at the customer: {customer_contact_id?} on claim and service.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+from apps.core.models.contact import now_ms
 
 CLAIM = 'warranty-claim'
 SERVICE = 'serial-service'
@@ -52,21 +53,15 @@ PUBLIC_OUTCOME = {'to-customer': 'Resolved. The unit is back with the customer.'
 CLOSED = ('complete', 'canceled')
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+def in_warranty(serial, now: Optional[int] = None) -> bool:
+    dt_end = _warranty_end(serial)
+    return dt_end is not None and (now or now_ms()) <= dt_end
 
 
-def in_warranty(serial, now: Optional[datetime] = None) -> bool:
-    end = (serial.warranty or {}).get('dt_end') if isinstance(serial.warranty, dict) else None
-    if not end:
-        return False
-    try:
-        dt_end = datetime.fromisoformat(str(end))
-    except ValueError:
-        return False
-    if dt_end.tzinfo is None:
-        dt_end = dt_end.replace(tzinfo=timezone.utc)
-    return (now or _now()) <= dt_end
+def _warranty_end(serial) -> Optional[int]:
+    """When the warranty ends, UTC epoch ms, or None."""
+    from apps.products.models.serial import stored_dt
+    return stored_dt(serial, serial.warranty, 'dt_end', 'warranty')
 
 
 def _links(serial, *extra) -> Dict[str, List[dict]]:
@@ -124,10 +119,35 @@ def _open_action(actor, serial, purpose: str, title: str, description: str, link
     return action
 
 
+def _check_facts(facts: dict) -> None:
+    """Refuse what the Action's schema does not declare: stored, it would stop every later save of the config."""
+    from pydantic import ValidationError
+    from apps.core.models.action_pydantic import ActionSerial
+    from apps.core.services.door import Refused
+    try:
+        ActionSerial.model_validate(facts)
+    except ValidationError as e:
+        wrong = {'.'.join(str(p) for p in error['loc']): error['msg'] for error in e.errors()}
+        raise Refused(400, 'serial_facts_invalid', "Nothing was recorded. Correct these and send it again: "
+                      + '; '.join(f'{name}: {why}' for name, why in wrong.items()) + '.', wrong) from e
+
+
+def _notes(data) -> str:
+    """The notes a person sent with the command; none is ''."""
+    from apps.core.services.door import Refused
+    notes = (data or {}).get('notes')
+    if notes is None:
+        return ''
+    if not isinstance(notes, str):
+        raise Refused(400, 'notes_not_text', 'Send notes as one text, or leave them out.', {'field': 'notes'})
+    return notes
+
+
 def _record_facts(action, facts: dict) -> None:
     """config.serial: what the command found (coverage, the claim it serves, the outcome). The
     command's to write, no person's, so no save sends it; the command's audit Log covers it."""
     from apps.core.models.action import Action
+    _check_facts(facts)
     config = dict(action.config or {})
     config['serial'] = {**(config.get('serial') or {}), **facts}
     Action.objects.filter(pk=action.pk).update(config=config)
@@ -179,8 +199,8 @@ def claim(ctx) -> Dict[str, Any]:
         raise Refused(409, 'not_with_a_customer',
                       f'A claim is opened on a unit a customer holds; this one is {serial.status}.',
                       {'status': serial.status})
-    covered = in_warranty(serial)
-    notes = str((ctx.data or {}).get('notes') or '')
+    covered, end = in_warranty(serial), _warranty_end(serial)
+    notes = _notes(ctx.data)
     if by_assignee:
         notes = notes.strip()[:900]   # their words go into one public entry
     before = serial.status
@@ -188,7 +208,7 @@ def claim(ctx) -> Dict[str, Any]:
         ctx.actor, serial, CLAIM, f'Warranty claim: {serial.serial_ida}',
         ('In warranty.' if covered else 'Out of warranty: chargeable.') + (f' {notes}' if notes else ''),
         _links(serial), {'serial_id': serial.pk, 'in_warranty': covered, 'chargeable': not covered,
-                         'warranty_end': (serial.warranty or {}).get('dt_end')}, verb='claim',
+                         'dt_warranty_end': end}, verb='claim',
         customer_contact_id=None if by_assignee else (ctx.data or {}).get('customer_contact_id'))
     # The claimant's own words are public; what staff note when they open a claim is not.
     _public(action, 'Claim opened.' + (f' {notes}' if notes and by_assignee else ''), ctx.actor)
@@ -213,18 +233,18 @@ def service(ctx) -> Dict[str, Any]:
     if serial.status == 'scrapped':
         raise Refused(409, 'scrapped', 'A scrapped unit is not serviced.', {'status': serial.status})
     data = ctx.data or {}
-    notes = data.get('notes', '')
+    notes = _notes(data)
     before = serial.status
     action = next(iter(_actions_on(serial)), None)
     opened = action is None
     if opened:
         action = _open_action(
             ctx.actor, serial, SERVICE, f'Service: {serial.serial_ida}', notes or 'Service of the unit.',
-            _links(serial), {'serial_id': serial.pk, 'service': {'by': _who(ctx.actor), 'notes': notes}},
+            _links(serial), {'serial_id': serial.pk, 'service': {'by': _who(ctx.actor), 'notes': notes, 'dt': now_ms()}},
             verb='service', customer_contact_id=data.get('customer_contact_id'))
     else:
         _record_facts(action, {'service': {'by': _who(ctx.actor), 'notes': notes,
-                                           'dt': _now().strftime('%Y-%m-%dT%H:%M:%SZ')}})
+                                           'dt': now_ms()}})
         append_comment(action, 'process', 'Unit in service.' + (f' {notes}' if notes else ''),
                        user=getattr(ctx.actor, 'user', None), source='serial~service')
         Action.objects.filter(pk=action.pk).update(comments=action.comments)
@@ -251,7 +271,7 @@ def resolve(ctx) -> Dict[str, Any]:
     if outcome not in OUTCOMES:
         raise Refused(400, 'outcome_required', 'Say what happens to the unit: "outcome" is one of '
                       + ', '.join(OUTCOMES) + '.', {'outcomes': list(OUTCOMES)})
-    notes = data.get('notes', '')
+    notes = _notes(data)
     before = serial.status
     if outcome == 'to-stock':
         serial.make_available()

@@ -66,6 +66,15 @@ def is_disposable() -> bool:
     return data_set_kind() in DISPOSABLE
 
 
+def require_disposable(what: str) -> None:
+    """The one refusal of a shell command that deletes or rewrites business records (Bill, Q569): it runs
+    on demo, training or dev data only. ``what`` says what the command does, as in 'delete every order'."""
+    from django.core.management.base import CommandError
+    if not is_disposable():
+        raise CommandError(f'Nothing was changed. This would {what}, and this is live data: it runs on a demo, '
+                           f'training or dev database only. {disagreement()}')
+
+
 def sources_agree() -> bool:
     """Both say live, or both say the same other kind. Nothing said, or a word that is no kind,
     is live. Outgoing mail asks this: treated as live, data that one side calls demo would mail

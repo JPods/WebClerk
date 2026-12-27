@@ -23,7 +23,7 @@ from django.db import transaction
 
 from apps.core.services import cost_log, verbs
 from apps.core.services.behaviours import HookContext
-from apps.core.services.door import Actor, Refused, resolve_model
+from apps.core.services.door import Actor, Refused, acts, resolve_model
 
 console_logger = logging.getLogger('console')
 
@@ -42,6 +42,7 @@ class DeleteResult:
         return out
 
 
+@acts
 @cost_log.in_act
 @transaction.atomic
 def delete_record(actor: Actor, model_key: str, record_id, *,

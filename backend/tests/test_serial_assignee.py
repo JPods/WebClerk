@@ -18,6 +18,10 @@ from apps.core.models.action import Action
 pytestmark = pytest.mark.django_db
 
 
+def _ms(when):
+    return int(when.timestamp() * 1000)
+
+
 @pytest.fixture(autouse=True)
 def operations_work_serials(settings):
     # The invitation limits count in the cache. A cache of this test's own, so a run neither
@@ -37,9 +41,9 @@ def _unit(customer, ida):
     sold = datetime.now(timezone.utc) - timedelta(days=30)
     by = sold + timedelta(days=90)
     serial = Serial.objects.create(item_id=item.pk, item_ida=item.ida, serial_ida=ida, status='issued', security_level=1,
-                                   warranty={'days': 365, 'dt_start': by.isoformat(),
-                                             'dt_end': (by + timedelta(days=365)).isoformat(), 'started_by': 'shelf-life',
-                                             'shelf_life': {'days': 90, 'dt_start': sold.isoformat(), 'dt_end': by.isoformat()}})
+                                   warranty={'days': 365, 'dt_start': _ms(by),
+                                             'dt_end': _ms(by + timedelta(days=365)), 'started_by': 'shelf-life',
+                                             'shelf_life': {'days': 90, 'dt_start': _ms(sold), 'dt_end': _ms(by)}})
     serial.set_sale_links(customer=customer.pk)
     serial.save()
     return serial

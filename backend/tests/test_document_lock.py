@@ -134,3 +134,48 @@ def test_any_staff_who_may_edit_the_document_locks_it(people, order):
     _lock(people['sales'], order)
     order.refresh_from_db()
     assert order.status == 'locked' and order.metadata['health']['lock']['by']['name'] == 'sam'
+
+
+FORGED = {'dt': 1, 'by': {'id': 1, 'name': 'someone else'}, 'reason': 'x'}
+
+
+@pytest.mark.parametrize('held', [True, False])
+@pytest.mark.parametrize('payload', [
+    {'metadata.health.lock': FORGED},
+    {'metadata.health.lock.by.name': 'someone else'},
+    {'metadata.health.lock_history': []},
+    {'metadata.health': {'lock': FORGED}},
+    {'metadata': {'health': {'lock_history': [FORGED]}}},
+    {'metadata.health.lock_history': 'x'},
+    {'metadata.health': 'x'},
+    {'status': {'mode': 'update', 'value': 'locked'}},
+    # Not taken by the edit list or the schema, before the lock's own rule is asked:
+    {'metadata.health': {'mode': 'update', 'value': {'lock': FORGED}}},
+    {'metadata.health.lock_history': {'mode': 'delete'}},
+    {'metadata.health': {'mode': 'delete'}},
+    {'metadata': {'mode': 'delete'}},
+    {'metadata': {'health': 'x'}},
+])
+def test_no_form_of_a_save_writes_the_lock_or_its_history(people, order, payload, held):
+    _lock(people['admin'], order)
+    run_command(people['admin'], 'unlock', 'order', order.pk, {'reason': 'agreed'})
+    if held:
+        _lock(people['admin'], order, 'again')
+    order.refresh_from_db()
+    before, status = order.metadata['health'], order.status
+    assert before['lock_history'] and bool(before.get('lock')) is held
+    refused = None
+    try:
+        save_record(people['su'], {'model_name': 'order', 'id': order.pk, **payload})
+    except Refused as e:
+        refused = e.code
+    order = Order.objects.get(pk=order.pk)
+    assert order.metadata['health'] == before and order.status == status
+    [(key, sent)] = payload.items()
+    if not (isinstance(sent, dict) and 'mode' in sent) and payload != {'metadata': {'health': 'x'}}:
+        assert refused == 'lock_by_command'
+
+
+def test_the_rest_of_metadata_is_still_saved_by_path(people, order):
+    save_record(people['su'], {'model_name': 'order', 'id': order.pk, 'metadata.health.rating': 3})
+    assert Order.objects.get(pk=order.pk).metadata['health']['rating'] == 3

@@ -40,6 +40,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        from apps.core.services.data_set import require_disposable
+        if not options['dry_run']:
+            require_disposable('replace every record with invented ones')
         count = options['count']
         reset_sequences = options['reset_sequences']
         specific_apps = options.get('apps')
@@ -55,7 +58,8 @@ class Command(BaseCommand):
         all_models = []
         exclude_apps = {'contenttypes', 'auth', 'sessions', 'admin'}
         # Reference data is real or absent, never faked (faker filled currency names with people's names)
-        exclude_models = {'accounts.Currency'}
+        # The log keeps its entries (models/log.py refuse_early_delete) and is given no invented ones
+        exclude_models = {'accounts.Currency', 'core.Log'}
         for app_config in apps.get_app_configs():
             if app_config.label in exclude_apps:
                 continue
