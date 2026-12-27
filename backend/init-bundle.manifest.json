@@ -1,18 +1,18 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 7,
- "commit": "23a1a2fb123a57fdac9f0ed0742201591dd12e92",
- "dt_packed": "2026-12-27T00:49:48Z",
+ "version": 8,
+ "commit": "0d1eadac5fa480728ad36d2ae1bc184f6622c517",
+ "dt_packed": "2026-12-27T01:31:11Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "f8eebed1ac6653937e1fb1f6fb650cafd7f68f2d16f5a08b6b47413d385f58f1",
-   "bytes": 3709588
+   "sha256": "0c1264fb2c63af2f4961d9270461cd8c87d43a002846719d95efa7b0729b8f87",
+   "bytes": 3714260
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 116,
+  "core.Report": 117,
   "core.Setting": 99
  },
  "settings": {
@@ -226,6 +226,7 @@
    "RPT-CONTACT-VERIFY",
    "RPT-CONTACT-WELCOME",
    "RPT-EMAIL-NEW",
+   "RPT-INVOICE-PACKING",
    "RPT-ORDER-COMMISSION-INVOICE",
    "RPT-ORDER-SPLIT-VENDOR",
    "admin-tool-audit-field-behaviors",
