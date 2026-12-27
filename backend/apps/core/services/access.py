@@ -68,6 +68,9 @@ CONNECTION_CONSOLE_ROLES = EMPLOYEE_ROLES
 #: Who sends over a Connection and acts in the Console (Bill, 2026-11-29: "admin only for now ...
 #: Once people are used to our connection process, we may expand access"). Widen it here.
 CONNECTION_SEND_ROLES = ('superuser', 'admin')
+#: Who enters a company's own keys on a Connection, or sees which are set. Not agent, whose shipped
+#: access edits Connections: a key is the company's account with someone outside, and spends its money.
+CONNECTION_KEY_ROLES = ('superuser', 'admin')
 #: People outside the company. A rep is not one of them (Bill, 2026-09-20: "Reps need to
 #: behave like staff"): a rep sells on the company's behalf, and being counted as portal
 #: meant the order-creation path rewrote their payload against org_ids.customer — which a

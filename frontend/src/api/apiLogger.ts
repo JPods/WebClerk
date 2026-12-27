@@ -21,7 +21,7 @@ const LOG_CONFIG = {
   // Log to console in development
   consoleLog: import.meta.env.DEV,
   // Endpoints to skip logging (to avoid infinite loops)
-  skipEndpoints: ['/api/token/refresh/'],
+  skipEndpoints: ['/api/token/refresh/', '/keep_keys/', '/reveal_key/'],   // these carry a key
   // Max body size to log (truncate large payloads)
   maxBodySize: 10000,
 };

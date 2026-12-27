@@ -48,6 +48,7 @@ def test_the_migration_moves_keys_and_drops_the_literal_self_key():
     real = Connection.objects.create(name='Real', type='api', config={'key': 'real-key', 'endpoint': 'e'})
     self_conn = Connection.objects.create(name='Self', type='internal', config={'key': 'self-connection'})
     move_keys(apps, None)
+    importlib.import_module('apps.sync.migrations.0017_encrypt_connection_keys').encrypt(apps, None)
     real.refresh_from_db(); self_conn.refresh_from_db()
     assert 'key' not in real.config and real.sync_key == 'real-key' and real.config['endpoint'] == 'e'
     assert 'key' not in self_conn.config and self_conn.sync_key == ''

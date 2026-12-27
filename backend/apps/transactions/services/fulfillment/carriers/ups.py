@@ -15,27 +15,22 @@ Connection encryption.credentials:
   account_number  — UPS shipper account number
 
 Connection config.settings:
-  label_format    — 'pdf' (default), 'gif', 'zpl', 'png'
-  test_mode       — True = use sandbox (cwu.ups.com), False = production
+  label_format    — 'gif', 'zpl', 'epl' or 'spl'; UPS makes no pdf or png label
+  test_mode       — True = use sandbox (wwwcie.ups.com), False = production
   fuel_factor     — decimal surcharge (0.0 if UPS includes it in rates)
   handling_charge — flat per-package handling
   markup_percent  — percentage markup on total
 """
 from __future__ import annotations
 
-import logging
 import time
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-import httpx
-
 from .base import (
-    Address, AddressValidation, CarrierBase, Package, Rate,
+    Address, AddressValidation, CarrierBase, Key, Package, Rate,
     Shipment, TrackingEvent, TrackingResult, register_carrier,
 )
-
-logger = logging.getLogger(__name__)
 
 PRODUCTION_BASE = 'https://onlinetools.ups.com'
 SANDBOX_BASE = 'https://wwwcie.ups.com'
@@ -65,34 +60,18 @@ UPS_SERVICES = {
 class UPSCarrier(CarrierBase):
     carrier_code = 'ups'
     carrier_name = 'UPS'
+    keys = (Key('client_id', 'Client ID'), Key('client_secret', 'Client secret'), Key('account_number', 'Account number'))
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
-        self._token: str = ''
-        self._token_expires: float = 0
-        self._test_mode = self.settings.get('test_mode', False)
-        self._base = SANDBOX_BASE if self._test_mode else PRODUCTION_BASE
+        self._base = SANDBOX_BASE if self.test_mode else PRODUCTION_BASE
 
     # -- Auth ---------------------------------------------------------------
 
     def _get_token(self) -> str:
-        """Get or refresh OAuth 2.0 bearer token."""
-        if self._token and time.time() < self._token_expires:
-            return self._token
-
-        url = f'{self._base}/security/v1/oauth/token'
-        resp = httpx.post(
-            url,
-            data={'grant_type': 'client_credentials'},
-            auth=(self.credentials['client_id'], self.credentials['client_secret']),
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        self._token = data['access_token']
-        self._token_expires = time.time() + int(data.get('expires_in', 14400)) - 60
-        return self._token
+        return self._bearer(f'{self._base}/security/v1/oauth/token', 14400,
+                            data={'grant_type': 'client_credentials'},
+                            auth=(self.credentials['client_id'], self.credentials['client_secret']))
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -111,17 +90,18 @@ class UPSCarrier(CarrierBase):
         packages: List[Package],
         ship_date: Optional[date] = None,
     ) -> List[Rate]:
-        url = f'{self._base}/api/rating/v1/Shop'
+        url = f'{self._base}/api/rating/v2409/Shoptimeintransit'
         ship_dt = (ship_date or date.today()).strftime('%Y%m%d')
 
         payload = {
             'RateRequest': {
-                'Request': {'SubVersion': '2403'},
+                'Request': {'SubVersion': '2409'},
                 'Shipment': {
                     'Shipper': {
                         'ShipperNumber': self.credentials.get('account_number', ''),
                         'Address': _ups_address(origin),
                     },
+                    'ShipmentRatingOptions': {'NegotiatedRatesIndicator': 'Y'},
                     'ShipTo': {'Address': _ups_address(destination)},
                     'ShipFrom': {'Address': _ups_address(origin)},
                     'DeliveryTimeInformation': {
@@ -133,9 +113,7 @@ class UPSCarrier(CarrierBase):
             }
         }
 
-        resp = httpx.post(url, json=payload, headers=self._headers(), timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
 
         rates = []
         rated_shipments = data.get('RateResponse', {}).get('RatedShipment', [])
@@ -145,19 +123,22 @@ class UPSCarrier(CarrierBase):
         for rs in rated_shipments:
             svc = rs.get('Service', {})
             code = svc.get('Code', '')
-            charges = rs.get('TotalCharges', {})
+            # The company's own rate when its account has one, else the list price.
+            charges = (rs.get('NegotiatedRateCharges') or {}).get('TotalCharge') or rs.get('TotalCharges') or {}
+            if not charges.get('MonetaryValue'):
+                continue                    # a service with no price is not offered free
             transit = rs.get('TimeInTransit', {}).get('ServiceSummary', {})
 
             rate = Rate(
                 carrier='ups',
                 service_code=code,
                 service_name=UPS_SERVICES.get(code, f'UPS Service {code}'),
-                base_cost=float(charges.get('MonetaryValue', 0)),
-                total_cost=float(charges.get('MonetaryValue', 0)),
+                base_cost=float(charges['MonetaryValue']),
+                total_cost=float(charges['MonetaryValue']),
                 currency=charges.get('CurrencyCode', 'USD'),
                 transit_days=int(transit.get('EstimatedArrival', {}).get('BusinessDaysInTransit', 0) or 0),
-                delivery_date=transit.get('EstimatedArrival', {}).get('Arrival', {}).get('Date', ''),
-                guaranteed=transit.get('Guaranteed', {}).get('Code', '') == 'Y',
+                delivery_date=_iso(transit.get('EstimatedArrival', {}).get('Arrival', {}).get('Date', '')),
+                guaranteed='GuaranteedIndicator' in transit,
                 raw=rs,
             )
             rate = self.apply_surcharges(rate)
@@ -177,14 +158,13 @@ class UPSCarrier(CarrierBase):
         ship_date: Optional[date] = None,
         reference: str = '',
     ) -> Shipment:
-        url = f'{self._base}/api/shipments/v2403/ship'
-        label_fmt = self.settings.get('label_format', 'pdf').upper()
-        fmt_map = {'PDF': 'PDF', 'GIF': 'GIF', 'ZPL': 'ZPL', 'PNG': 'PNG'}
-        label_code = fmt_map.get(label_fmt, 'PDF')
+        url = f'{self._base}/api/shipments/v2409/ship'
+        label_code = self._label_format({'gif': 'GIF', 'zpl': 'ZPL', 'epl': 'EPL', 'spl': 'SPL'})
 
         pkg_list = []
         for p in packages:
             pkg = _ups_package(p)
+            pkg['Packaging'] = pkg.pop('PackagingType')     # Shipping's name for Rating's PackagingType
             pkg['PackageServiceOptions'] = {}
             if p.declared_value:
                 pkg['PackageServiceOptions']['DeclaredValue'] = {
@@ -195,7 +175,7 @@ class UPSCarrier(CarrierBase):
 
         payload = {
             'ShipmentRequest': {
-                'Request': {'SubVersion': '2403'},
+                'Request': {'SubVersion': '2409', 'RequestOption': 'validate'},
                 'Shipment': {
                     'Shipper': {
                         'ShipperNumber': self.credentials.get('account_number', ''),
@@ -215,7 +195,7 @@ class UPSCarrier(CarrierBase):
                     },
                     'Service': {'Code': service_code},
                     'Package': pkg_list,
-                    'CashInformation': {
+                    'PaymentInformation': {
                         'ShipmentCharge': [{
                             'Type': '01',
                             'BillShipper': {
@@ -235,9 +215,7 @@ class UPSCarrier(CarrierBase):
             for pkg in payload['ShipmentRequest']['Shipment']['Package']:
                 pkg['ReferenceNumber'] = [{'Value': reference[:35]}]
 
-        resp = httpx.post(url, json=payload, headers=self._headers(), timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('POST', url, buys=True, json=payload, headers=self._headers(), timeout=30)
 
         ship_result = data.get('ShipmentResponse', {}).get('ShipmentResults', {})
         tracking = ship_result.get('PackageResults', [])
@@ -246,19 +224,17 @@ class UPSCarrier(CarrierBase):
 
         track_num = tracking[0].get('TrackingNumber', '') if tracking else ''
         label_img = tracking[0].get('ShippingLabel', {}).get('GraphicImage', '') if tracking else ''
-        charges = ship_result.get('ShipmentCharges', {}).get('TotalCharges', {})
-
-        import base64
-        label_bytes = base64.b64decode(label_img) if label_img else b''
+        charges = ((ship_result.get('NegotiatedRateCharges') or {}).get('TotalCharge')
+                   or ship_result.get('ShipmentCharges', {}).get('TotalCharges', {}))
 
         return Shipment(
             carrier='ups',
             tracking_number=track_num,
             service_code=service_code,
             service_name=UPS_SERVICES.get(service_code, service_code),
-            total_cost=float(charges.get('MonetaryValue', 0)),
+            total_cost=self._cost(charges.get('MonetaryValue')),
             label_format=label_code.lower(),
-            label_data=label_bytes,
+            label_data=self._label(label_img),
             ship_date=(ship_date or date.today()).isoformat(),
             raw=data,
         )
@@ -266,15 +242,13 @@ class UPSCarrier(CarrierBase):
     # -- Tracking -----------------------------------------------------------
 
     def track(self, tracking_number: str) -> TrackingResult:
-        url = f'{self._base}/api/track/v1/details/{tracking_number}'
+        url = f'{self._base}/api/track/v1/details/{self._number(tracking_number)}'
         params = {'locale': 'en_US', 'returnSignature': 'false'}
 
-        resp = httpx.get(url, params=params, headers=self._headers(), timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('GET', url, params=params, headers=self._headers(), timeout=15)
 
-        pkg = (data.get('trackResponse', {}).get('shipment', [{}])[0]
-               .get('package', [{}])[0])
+        shipment = (data.get('trackResponse', {}).get('shipment') or [{}])[0]
+        pkg = (shipment.get('package') or [{}])[0]
         activities = pkg.get('activity', [])
 
         events = []
@@ -298,7 +272,7 @@ class UPSCarrier(CarrierBase):
             tracking_number=tracking_number,
             status=current.get('description', ''),
             delivered=delivered,
-            delivery_date=pkg.get('deliveryDate', [{}])[0].get('date', '') if delivered else '',
+            delivery_date=(pkg.get('deliveryDate') or [{}])[0].get('date', '') if delivered else '',
             events=events,
             raw=data,
         )
@@ -306,7 +280,7 @@ class UPSCarrier(CarrierBase):
     # -- Address validation -------------------------------------------------
 
     def validate_address(self, address: Address) -> AddressValidation:
-        url = f'{self._base}/api/addressvalidation/v1/1'
+        url = f'{self._base}/api/addressvalidation/v2/1'
         payload = {
             'XAVRequest': {
                 'AddressKeyFormat': {
@@ -319,12 +293,7 @@ class UPSCarrier(CarrierBase):
             }
         }
 
-        try:
-            resp = httpx.post(url, json=payload, headers=self._headers(), timeout=10)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            return AddressValidation(valid=True, messages=[f'Validation unavailable: {e}'])
+        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=10)
 
         xav = data.get('XAVResponse', {})
         valid_indicator = xav.get('ValidAddressIndicator')
@@ -352,10 +321,8 @@ class UPSCarrier(CarrierBase):
     # -- Cancel -------------------------------------------------------------
 
     def cancel_shipment(self, tracking_number: str) -> bool:
-        url = f'{self._base}/api/shipments/v2403/void/1Z{tracking_number}'
-        resp = httpx.delete(url, headers=self._headers(), timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        url = f'{self._base}/api/shipments/v2409/void/cancel/{self._number(tracking_number)}'
+        data = self._send('DELETE', url, headers=self._headers(), timeout=15)
         status = data.get('VoidShipmentResponse', {}).get('SummaryResult', {}).get('Status', {})
         return status.get('Code', '') == '1'
 
@@ -363,6 +330,10 @@ class UPSCarrier(CarrierBase):
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _iso(ymd: str) -> str:
+    """UPS writes a date 20270106."""
+    return f'{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}' if len(ymd) == 8 else ymd
 
 def _ups_address(addr: Address) -> Dict[str, Any]:
     result: Dict[str, Any] = {
@@ -383,13 +354,13 @@ def _ups_package(pkg: Package) -> Dict[str, Any]:
     result: Dict[str, Any] = {
         'PackagingType': {'Code': '02'},  # 02 = Customer Supplied Package
         'PackageWeight': {
-            'UnitOfMeasurement': {'Code': 'LBS'},
+            'UnitOfMeasurement': {'Code': 'LBS', 'Description': 'Pounds'},
             'Weight': str(round(max(pkg.weight_lbs, 0.1), 1)),
         },
     }
     if pkg.length_in and pkg.width_in and pkg.height_in:
         result['Dimensions'] = {
-            'UnitOfMeasurement': {'Code': 'IN'},
+            'UnitOfMeasurement': {'Code': 'IN', 'Description': 'Inches'},
             'Length': str(round(pkg.length_in, 1)),
             'Width': str(round(pkg.width_in, 1)),
             'Height': str(round(pkg.height_in, 1)),

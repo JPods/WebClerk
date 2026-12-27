@@ -431285,7 +431285,7 @@
           "settings": {
             "test_mode": true,
             "fuel_factor": 0,
-            "label_format": "pdf",
+            "label_format": "gif",
             "markup_percent": 0,
             "handling_charge": 0
           },

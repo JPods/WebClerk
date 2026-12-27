@@ -92,22 +92,33 @@ class SpreedlyService:
         return cls.from_gateway()
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
-        """Make authenticated request to Spreedly API."""
-        resp = requests.request(
-            method,
-            f"{self.BASE}{path}",
-            auth=(self.env_key, self.access_secret),
-            json=body,
-            headers={"Content-Type": "application/json"},
-            timeout=30,
-        )
-        data = resp.json()
+        """Make authenticated request to Spreedly API. The path can hold the gateway's token, and requests puts
+        the path in the text of its errors: neither is logged, raised or kept."""
+        does = path.rsplit('/', 1)[-1].removesuffix('.json') if path.startswith('/gateways/') else path
+        try:
+            resp = requests.request(
+                method,
+                f"{self.BASE}{path}",
+                auth=(self.env_key, self.access_secret),
+                json=body,
+                headers={"Content-Type": "application/json"},
+                timeout=30,
+            )
+            data = resp.json()
+        except requests.RequestException as e:
+            logger.error('Spreedly %s %s: no answer that could be read (%s)', method, does, type(e).__name__)
+            raise GatewayUnanswered(f'The gateway gave no answer that could be read ({type(e).__name__}).') from None
         if resp.status_code >= 400:
             errors = data.get('errors', [])
-            msg = errors[0].get('message', resp.text) if errors else resp.text
-            logger.error(f"Spreedly {method} {path} → {resp.status_code}: {msg}")
-            raise SpreedlyError(msg, status_code=resp.status_code, response=data)
+            msg = self._without_keys(errors[0].get('message', resp.text) if errors else resp.text)
+            logger.error('Spreedly %s %s → %s: %s', method, does, resp.status_code, msg)
+            raise SpreedlyError(msg, status_code=resp.status_code)
         return data
+
+    def _without_keys(self, text: str) -> str:
+        for key in (self.gateway_token, self.access_secret):
+            text = text.replace(key, '[key removed]') if key else text
+        return text
 
     # ── Transactions ─────────────────────────────────────────────────
 
@@ -201,10 +212,15 @@ class SpreedlyService:
 
 
 class SpreedlyError(Exception):
-    def __init__(self, message: str, status_code: int = 0, response: dict | None = None):
+    """The gateway answered, and refused."""
+
+    def __init__(self, message: str, status_code: int = 0):
         super().__init__(message)
         self.status_code = status_code
-        self.response = response or {}
+
+
+class GatewayUnanswered(Exception):
+    """It may have done what was asked. Not a SpreedlyError: a void with no answer is not followed by a credit."""
 
 
 # Charging and refunding a Cash: services/cash/cash_commands.py (the pay and refund

@@ -40,7 +40,7 @@ class Command(BaseCommand):
         1. Generate a local installation_id (UUID from the system Setting)
         2. POST to /wcapi/register-installation/ with the installation_id
         3. WCHQ returns a unique token for this installation
-        4. Store the token in wchq-conn-downstream.encryption.athena_token
+        4. Store the token in .env (WCHQ_API_KEY)
         5. Add the token to the Athena integrity manifest
 
         If WCHQ is unreachable, generates a local provisional token

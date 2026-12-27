@@ -13,3 +13,6 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'webclerk3_api.settings')
 from django.core.wsgi import get_wsgi_application
 
 application = get_wsgi_application()
+
+from apps.sync.checks import say_at_start  # noqa: E402  (the apps are loaded above)
+say_at_start()

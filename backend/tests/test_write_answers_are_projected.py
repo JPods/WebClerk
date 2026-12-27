@@ -133,8 +133,9 @@ def test_no_command_answer_carries_a_connections_secret_even_to_an_admin(monkeyp
     from apps.core.services.verbs import COMMANDS
     from apps.sync.models import Connection
     monkeypatch.setitem(COMMANDS, ('connection', 'clocks'), _echoing('connection', 'name', 'encryption'))
-    conn = Connection.objects.create(name='Partner', type='api', status='active',
-                                     encryption={'credentials': {'sync_key': 'harmless-value'}})
+    conn = Connection(name='Partner', type='api', status='active')
+    conn.set_sync_key('harmless-value')
+    conn.save()
     boss = django_user_model.objects.create_user(email='boss@wc.test', password='x', username='',
                                                  is_superuser=True, role='admin')
 
@@ -144,7 +145,7 @@ def test_no_command_answer_carries_a_connections_secret_even_to_an_admin(monkeyp
     data = response.json()['data']
     assert data['result'] == {'name': 'Partner', 'checked': 1}
     assert data['record']['name'] == 'Partner' and 'encryption' not in data['record']
-    assert 'harmless-value' not in response.content.decode()
+    assert 'harmless-value' not in response.content.decode() and 'fernet' not in response.content.decode()
 
 
 def test_a_commands_one_number_for_a_structured_column_goes_to_a_role_that_views_it(world, monkeypatch, django_user_model):

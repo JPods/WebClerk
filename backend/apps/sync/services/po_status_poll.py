@@ -50,10 +50,10 @@ def poll_bundle_status(
     connection = bundle.connection
     conn_config = connection.config if isinstance(connection.config, dict) else {}
     endpoint = conn_config.get("endpoint", "")
-    from apps.sync.services.connections import ConnectionNotOwned, outbound_key
+    from apps.sync.services.connections import ConnectionUnavailable, outbound_key
     try:
         key = outbound_key(connection)
-    except ConnectionNotOwned as e:
+    except ConnectionUnavailable as e:
         raise ValueError(str(e))
 
     if not endpoint or not key:

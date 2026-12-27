@@ -2,7 +2,7 @@
 
 Idempotent; --dry-run shows what would change. Never prints a key.
 
-1. Connection.config.credentials → encryption.credentials (config is returned by the
+1. Connection.config.credentials → encryption.credentials, encrypted (config is returned by the
    API; encryption never leaves the server). Drops config.wchq_base_url and
    config.instance_uuid — WC_HQ url, key and identity are in .env.
 2. The WC_HQ Athena token on the wchq-conn-* Connections → WCHQ_API_KEY in .env.
@@ -19,7 +19,6 @@ from common.instance_env import read_env, remove_env, set_env
 
 WCHQ_IDAS = ('wchq-conn-upstream', 'wchq-conn-downstream')
 SMTP_ENV = ('EMAIL_HOST', 'EMAIL_PORT', 'EMAIL_HOST_USER', 'EMAIL_HOST_PASSWORD', 'EMAIL_USE_TLS')
-WCHQ_ENC = ('athena_token', 'token_source', 'dt_registered', 'installation_id')
 
 
 class Command(BaseCommand):
@@ -30,7 +29,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         from apps.sync.models import Connection
-        from apps.sync.services.connections import credentials, set_credentials
+        from apps.sync.services import connection_keys
+        from apps.sync.services.connections import set_credentials
         dry = opts['dry_run']
         env = read_env()
         env_writes, env_removes = {}, []
@@ -39,31 +39,26 @@ class Command(BaseCommand):
             # 1 + 2
             for conn in Connection.objects.all().order_by('pk'):
                 cfg = dict(conn.config or {})
-                enc = dict(conn.encryption or {}) if isinstance(conn.encryption, dict) else {}
                 notes = []
                 old = cfg.pop('credentials', None)
                 if old is not None:
                     filled = {k: v for k, v in (old or {}).items() if str(v or '').strip()}
                     if filled:
-                        merged = {**credentials(conn), **filled}
-                        conn.encryption = enc
-                        set_credentials(conn, merged)
-                        enc = conn.encryption
+                        set_credentials(conn, filled)
                     notes.append(f'config.credentials → encryption ({len(filled)} filled)')
                 for key in ('wchq_base_url', 'instance_uuid'):
                     if key in cfg:
                         cfg.pop(key); notes.append(f'config.{key} removed')
-                if conn.ida in WCHQ_IDAS and enc.get('athena_token'):
+                if conn.ida in WCHQ_IDAS and 'athena_token' in connection_keys.names_set(conn):
                     if not env.get('WCHQ_API_KEY') and 'WCHQ_API_KEY' not in env_writes:
-                        env_writes['WCHQ_API_KEY'] = enc['athena_token']
+                        env_writes['WCHQ_API_KEY'] = connection_keys.read(conn, 'athena_token')
                         notes.append('athena token → .env WCHQ_API_KEY')
-                    for key in WCHQ_ENC:
-                        enc.pop(key, None)
+                    connection_keys.write(conn, {'athena_token': None})
                     notes.append('athena token removed from encryption')
                 if notes:
                     self.stdout.write(f'  Connection {conn.pk} {conn.name}: ' + '; '.join(notes))
                     if not dry:
-                        conn.config, conn.encryption = cfg, enc
+                        conn.config = cfg
                         conn.save(update_fields=['config', 'encryption'])
 
             # 3

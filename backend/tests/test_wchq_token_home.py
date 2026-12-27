@@ -84,6 +84,7 @@ def test_the_migration_empties_the_setting(request, has_connection):
     setting = Setting.authorized_create(purpose='wc:wchq_connection', name='WCHQ', config={'subscribed': True})
     Setting.objects.filter(pk=setting.pk).update(config={'subscribed': True, 'athena_token': token})
     importlib.import_module('apps.sync.migrations.0014_wchq_token_out_of_the_setting').move_token(apps, None)
+    importlib.import_module('apps.sync.migrations.0017_encrypt_connection_keys').encrypt(apps, None)
     setting.refresh_from_db()
     assert setting.config == {'subscribed': True}
     if conn:

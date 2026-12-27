@@ -19,6 +19,7 @@ except Exception:  # pragma: no cover - optional at import time
     build = None  # type: ignore
 
 from apps.sync.models.connection import Connection
+from apps.sync.services.connections import credentials, set_credentials
 
 
 SCOPES = [
@@ -44,8 +45,8 @@ def _resolve_client_config(conn: Connection) -> Dict[str, Any]:
     Resolve client credentials with precedence:
     1) Environment variables via config.env_prefix (e.g., GCAL_PRIMARY_CLIENT_ID)
     2) Local credentials file via config.credentials_file (relative to BASE_DIR or absolute)
-    3) Inline values from conn.config
-    Never persists secrets back into the DB.
+    3) client_id and client_secret kept on the Connection, encrypted (connections.credentials);
+       redirect_uri and scopes in its config
     """
     base_cfg = (conn.config or {}).copy()
     cfg: Dict[str, Any] = {}
@@ -78,10 +79,12 @@ def _resolve_client_config(conn: Connection) -> Dict[str, Any]:
             # Let missing file surface later if nothing else provided
             pass
 
-    # 3) Inline fallback
-    for key in ('client_id', 'client_secret', 'redirect_uri', 'scopes'):
-        if key not in cfg and key in base_cfg:
-            cfg[key] = base_cfg[key]
+    # 3) The Connection's own
+    kept = credentials(conn)
+    for key, value in (('client_id', kept['client_id']), ('client_secret', kept['client_secret']),
+                       ('redirect_uri', base_cfg.get('redirect_uri')), ('scopes', base_cfg.get('scopes'))):
+        if value and not cfg.get(key):
+            cfg[key] = value
 
     # Defaults
     cfg.setdefault('scopes', SCOPES)
@@ -97,43 +100,12 @@ def _get_oauth_config(conn: Connection) -> Dict[str, Any]:
     return _resolve_client_config(conn)
 
 
-def _token_file_path(conn: Connection, cfg: Dict[str, Any]) -> Path:
-    # default token file name if using file storage
-    token_path = (conn.config or {}).get('token_path') or f".local/google_tokens_{conn.id}.json"
-    p = Path(token_path)
-    if not p.is_absolute():
-        p = Path(settings.BASE_DIR) / p
-    return p
-
-
-def _store_tokens(conn: Connection, cfg: Dict[str, Any], token_data: Dict[str, Any]) -> None:
-    storage = (conn.config or {}).get('token_storage', 'db')
-    if storage == 'file':
-        path = _token_file_path(conn, cfg)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open('w') as f:
-            json.dump(token_data, f)
-        # Do not store tokens in DB when using file storage
-        conn.status = 'authorized'
-        conn.save(update_fields=['status', 'dt_modified', 'version'])
-    else:
-        # Store in DB config under tokens
-        db_cfg = (conn.config or {}).copy()
-        db_cfg['tokens'] = token_data
-        conn.config = db_cfg
-        conn.status = 'authorized'
-        conn.save(update_fields=['config', 'status', 'dt_modified', 'version'])
-
-
-def _load_tokens(conn: Connection, cfg: Dict[str, Any]) -> Dict[str, Any]:
-    storage = (conn.config or {}).get('token_storage', 'db')
-    if storage == 'file':
-        path = _token_file_path(conn, cfg)
-        if not path.exists():
-            raise FileNotFoundError(f"Token file not found: {path}; complete OAuth first.")
-        with path.open('r') as f:
-            return json.load(f)
-    return (conn.config or {}).get('tokens') or {}
+def _store_tokens(conn: Connection, answer: Dict[str, Any]) -> None:
+    """The two tokens are kept with the Connection's other keys, encrypted. Google gives a refresh token the
+    first time only, so an answer without one leaves the one that is kept."""
+    set_credentials(conn, {k: answer[k] for k in ('token', 'refresh_token') if answer.get(k)})
+    conn.status = 'authorized'
+    conn.save(update_fields=['encryption', 'status', 'dt_modified', 'version'])
 
 
 def get_authorization_url(conn: Connection, state: Optional[str] = None) -> str:
@@ -194,21 +166,20 @@ def exchange_code_for_tokens(conn: Connection, code: str) -> Dict[str, Any]:
         'scopes': list(creds.scopes or []),
         'expiry': creds.expiry.isoformat() if getattr(creds, 'expiry', None) else None,
     }
-    # Persist tokens based on configured storage strategy
-    _store_tokens(conn, cfg, token_data)
+    _store_tokens(conn, token_data)
     return token_data
 
 
 def _build_creds_from_connection(conn: Connection):
     _ensure_google_libs()
     cfg = _get_oauth_config(conn)
-    tok = _load_tokens(conn, cfg)
-    if not tok.get('token'):
+    tok = credentials(conn)
+    if not tok['token']:
         raise ValueError('Connection has no tokens; complete OAuth first.')
     creds = Credentials(
-        token=tok.get('token'),
-        refresh_token=tok.get('refresh_token'),
-        token_uri=tok.get('token_uri'),
+        token=tok['token'],
+        refresh_token=tok['refresh_token'] or None,
+        token_uri='https://oauth2.googleapis.com/token',
         client_id=cfg['client_id'],
         client_secret=cfg['client_secret'],
         scopes=cfg.get('scopes', SCOPES),

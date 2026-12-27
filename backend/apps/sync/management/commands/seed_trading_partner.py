@@ -12,6 +12,7 @@ import secrets
 from django.core.management.base import BaseCommand
 
 from apps.sync.models.connection import Connection
+from apps.sync.services import connection_keys
 
 
 class Command(BaseCommand):
@@ -48,11 +49,11 @@ class Command(BaseCommand):
             type="api",
             defaults={
                 "status": "active",
-                "comment": (
+                "comments": {"public": [{"text": (
                     "PO→SO trading partner connection. Buyer side.\n"
                     "Send purchase orders as bundles to vendor's WC3 instance.\n"
                     "Cost on PO maps to price on SO via schema_map."
-                ),
+                )}]},
                 "config": {
                     "channel": "bundle",
                     "direction": "push",
@@ -97,11 +98,11 @@ class Command(BaseCommand):
             type="api",
             defaults={
                 "status": "active",
-                "comment": (
+                "comments": {"public": [{"text": (
                     "PO→SO trading partner connection. Vendor side.\n"
                     "Receives purchase order bundles as pending sales orders.\n"
                     "Sales team reviews and approves."
-                ),
+                )}]},
                 "config": {
                     "channel": "bundle",
                     "direction": "pull",
@@ -113,7 +114,7 @@ class Command(BaseCommand):
         )
 
         for conn in (buyer_conn, vendor_conn):
-            if created or v_created or not conn.sync_key:
+            if created or v_created or 'sync_key' not in connection_keys.names_set(conn):
                 conn.set_sync_key(shared_key)
                 conn.save(update_fields=["encryption"])
 

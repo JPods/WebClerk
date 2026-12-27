@@ -3,7 +3,7 @@
 Only active when WC_IS_HQ=true in .env. Otherwise returns 404.
 
 Authentication: Authorization: Athena <token>
-Validates against Connection records (encryption.athena_token).
+Validates against Connection records (their WC_HQ token).
 
 POST /wcapi/instance/submit/
 Body: { "model_name": "action", "record": { ... } }

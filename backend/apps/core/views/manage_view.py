@@ -128,36 +128,49 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
     Params must include 'connection_id' (Connection PK with carrier config)
     plus method-specific fields. The Connection config.carrier_code selects
-    the implementation (ups, fedex, usps, dhl).
+    the implementation (ups, fedex, usps, dhl, local).
     """
     from apps.sync.models.connection import Connection
+    from apps.core.services.door import Refused
+    from apps.transactions.services.fulfillment.carriers import base
     from apps.transactions.services.fulfillment.carriers.base import get_carrier, Address, Package
     from dataclasses import asdict
+
+    if method_name in ('create_shipment', 'cancel_shipment') and not base.LABELS_OFFERED:
+        raise Refused(409, 'labels_not_offered',
+                      'Labels are not bought or cancelled here yet: they come with the shipping screens. '
+                      'Do it with the carrier, and enter the tracking number.')
+
+    def told(answer) -> Dict[str, Any]:
+        """What the carrier said, as we read it. Its own words (raw) stay here: they can repeat the account."""
+        return {k: v for k, v in asdict(answer).items() if k != 'raw'}
 
     conn_id = params.get('connection_id')
     if not conn_id:
         raise ValueError('connection_id required — the Connection record with carrier credentials')
 
-    conn = Connection.objects.get(pk=conn_id, is_active=True)
+    conn = Connection.objects.filter(pk=conn_id).first()
+    if conn is None:
+        raise ValueError(f'No Connection {conn_id}.')
     carrier = get_carrier(conn)
 
     if method_name == 'get_rates':
-        rates = carrier.get_rates(
+        rates = carrier.rates(
             origin=Address(**params.get('origin', {})),
             destination=Address(**params.get('destination', {})),
             packages=[Package(**p) for p in params.get('packages', [])],
         )
-        return {'rates': [asdict(r) for r in rates]}
+        return {'rates': [told(r) for r in rates]}
 
     elif method_name == 'create_shipment':
-        shipment = carrier.create_shipment(
+        shipment = carrier.ship(
             origin=Address(**params.get('origin', {})),
             destination=Address(**params.get('destination', {})),
             packages=[Package(**p) for p in params.get('packages', [])],
             service_code=params.get('service_code', ''),
             reference=params.get('reference', ''),
         )
-        result = asdict(shipment)
+        result = told(shipment)
         # Don't send raw label bytes through JSON — base64 encode
         import base64
         if shipment.label_data:
@@ -166,7 +179,7 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
     elif method_name == 'track':
         tracking = carrier.track(params.get('tracking_number', ''))
-        return asdict(tracking)
+        return told(tracking)
 
     elif method_name == 'validate_address':
         validation = carrier.validate_address(Address(**params.get('address', {})))

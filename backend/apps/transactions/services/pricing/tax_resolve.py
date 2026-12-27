@@ -350,7 +350,6 @@ def get_tax_connection() -> Optional[Any]:
     Connection config expected:
         {
             "provider": "avalara" | "taxjar" | "vertex",
-            "credentials": {"api_key": "...", "account_id": "..."},
             "settings": {"test_mode": true, "company_code": "DEFAULT"},
         }
     """

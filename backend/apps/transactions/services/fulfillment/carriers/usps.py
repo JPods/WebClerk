@@ -2,7 +2,7 @@
 USPS REST API carrier implementation.
 
 USPS migrated to OAuth 2.0 REST APIs in 2024 (replacing Web Tools XML).
-Endpoints: https://api.usps.com/
+Endpoints: https://apis.usps.com/
 
 Authentication: OAuth 2.0 client credentials.
   POST /oauth2/v3/token with client_id + client_secret
@@ -12,24 +12,20 @@ Connection encryption.credentials:
   client_secret   — USPS developer app client secret
 
 Connection config.settings:
-  label_format    — 'pdf' (default), 'png'
-  test_mode       — True = sandbox (apis-cat.usps.com), False = production
+  price_type      — 'RETAIL' (default) or 'COMMERCIAL'
+  test_mode       — True = sandbox (apis-tem.usps.com), False = production
 """
 from __future__ import annotations
 
-import logging
-import time
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-import httpx
+from apps.core.services.door import Refused
 
 from .base import (
-    Address, AddressValidation, CarrierBase, Package, Rate,
+    Address, AddressValidation, CarrierBase, Key, Package, Rate,
     Shipment, TrackingEvent, TrackingResult, register_carrier,
 )
-
-logger = logging.getLogger(__name__)
 
 PRODUCTION_BASE = 'https://apis.usps.com'
 SANDBOX_BASE = 'https://apis-tem.usps.com'
@@ -38,7 +34,6 @@ USPS_SERVICES = {
     'USPS_GROUND_ADVANTAGE': 'USPS Ground Advantage',
     'PRIORITY_MAIL': 'Priority Mail',
     'PRIORITY_MAIL_EXPRESS': 'Priority Mail Express',
-    'FIRST_CLASS_MAIL': 'First-Class Mail',
     'MEDIA_MAIL': 'Media Mail',
     'PARCEL_SELECT': 'Parcel Select',
     'LIBRARY_MAIL': 'Library Mail',
@@ -49,33 +44,19 @@ USPS_SERVICES = {
 class USPSCarrier(CarrierBase):
     carrier_code = 'usps'
     carrier_name = 'USPS'
+    needs_size = True
+    keys = (Key('client_id', 'Consumer key'), Key('client_secret', 'Consumer secret'))
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
-        self._token: str = ''
-        self._token_expires: float = 0
-        self._test_mode = self.settings.get('test_mode', False)
-        self._base = SANDBOX_BASE if self._test_mode else PRODUCTION_BASE
+        self._base = SANDBOX_BASE if self.test_mode else PRODUCTION_BASE
 
     def _get_token(self) -> str:
-        if self._token and time.time() < self._token_expires:
-            return self._token
-
-        resp = httpx.post(
-            f'{self._base}/oauth2/v3/token',
-            data={
-                'grant_type': 'client_credentials',
-                'client_id': self.credentials['client_id'],
-                'client_secret': self.credentials['client_secret'],
-            },
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        self._token = data['access_token']
-        self._token_expires = time.time() + int(data.get('expires_in', 3600)) - 60
-        return self._token
+        return self._bearer(f'{self._base}/oauth2/v3/token', 3600, data={
+            'grant_type': 'client_credentials',
+            'client_id': self.credentials['client_id'],
+            'client_secret': self.credentials['client_secret'],
+        })
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -90,48 +71,36 @@ class USPSCarrier(CarrierBase):
         packages: List[Package],
         ship_date: Optional[date] = None,
     ) -> List[Rate]:
-        url = f'{self._base}/prices/v3/base-rates/search'
+        url = f'{self._base}/shipments/v3/options/search'
         ship_dt = (ship_date or date.today()).isoformat()
 
-        rates = []
-        for pkg in packages:
+        # USPS prices one piece at a time: a service's rate is its sum over the packages, and a
+        # service that will not take every package is not offered.
+        totals: Dict[str, Rate] = {}
+        for i, pkg in enumerate(packages):
             payload = {
+                'pricingOptions': [{'priceType': self.settings.get('price_type') or 'RETAIL'}],
                 'originZIPCode': origin.zip_code[:5],
                 'destinationZIPCode': destination.zip_code[:5],
-                'weight': round(max(pkg.weight_lbs, 0.1), 1),
-                'length': round(pkg.length_in or 1),
-                'width': round(pkg.width_in or 1),
-                'height': round(pkg.height_in or 1),
-                'mailClass': 'ALL',
-                'processingCategory': 'MACHINABLE',
-                'rateIndicator': 'DR',
-                'priceType': 'RETAIL',
-                'mailingDate': ship_dt,
+                'packageDescription': {
+                    'weight': round(pkg.weight_lbs, 4),
+                    'length': pkg.length_in, 'width': pkg.width_in, 'height': pkg.height_in,
+                    'mailClass': 'ALL', 'mailingDate': ship_dt,
+                },
             }
-
-            try:
-                resp = httpx.post(url, json=payload, headers=self._headers(), timeout=30)
-                resp.raise_for_status()
-                data = resp.json()
-            except Exception as e:
-                logger.warning('USPS rate request failed: %s', e)
+            data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
+            cheapest = _usps_cheapest(data)
+            if i == 0:
+                totals = cheapest
                 continue
-
-            for rate_opt in data.get('rates', []):
-                code = rate_opt.get('mailClass', '')
-                rate = Rate(
-                    carrier='usps',
-                    service_code=code,
-                    service_name=USPS_SERVICES.get(code, code),
-                    base_cost=float(rate_opt.get('price', 0)),
-                    total_cost=float(rate_opt.get('price', 0)),
-                    currency='USD',
-                    transit_days=int(rate_opt.get('deliveryDays', 0) or 0),
-                    delivery_date=rate_opt.get('scheduledDeliveryDate', ''),
-                    raw=rate_opt,
-                )
-                rate = self.apply_surcharges(rate)
-                rates.append(rate)
+            totals = {code: rate for code, rate in totals.items() if code in cheapest}
+            for code, rate in totals.items():
+                more = cheapest[code]
+                rate.base_cost = rate.total_cost = round(rate.total_cost + more.total_cost, 2)
+                rate.transit_days = max(rate.transit_days, more.transit_days)
+                rate.delivery_date = max(rate.delivery_date or '', more.delivery_date or '')
+                rate.raw = {'packages': [*rate.raw['packages'], *more.raw['packages']]}
+        rates = [self.apply_surcharges(rate) for rate in totals.values()]
 
         rates.sort(key=lambda r: r.total_cost)
         return rates
@@ -145,66 +114,40 @@ class USPSCarrier(CarrierBase):
         ship_date: Optional[date] = None,
         reference: str = '',
     ) -> Shipment:
-        url = f'{self._base}/labels/v3/label'
-        label_fmt = self.settings.get('label_format', 'pdf').upper()
-        pkg = packages[0] if packages else Package()
+        raise self._no_labels()
 
-        payload = {
-            'imageInfo': {'imageType': label_fmt, 'labelType': '4X6LABEL'},
-            'toAddress': _usps_address(destination),
-            'fromAddress': _usps_address(origin),
-            'packageDescription': {
-                'mailClass': service_code,
-                'weight': round(max(pkg.weight_lbs, 0.1), 1),
-                'processingCategory': 'MACHINABLE',
-                'rateIndicator': 'DR',
-            },
-        }
+    def cancel_shipment(self, tracking_number: str) -> bool:
+        raise self._no_labels()
 
-        resp = httpx.post(url, json=payload, headers=self._headers(), timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
-
-        import base64
-        label_b64 = data.get('labelImage', '')
-        label_bytes = base64.b64decode(label_b64) if label_b64 else b''
-
-        return Shipment(
-            carrier='usps',
-            tracking_number=data.get('trackingNumber', ''),
-            service_code=service_code,
-            service_name=USPS_SERVICES.get(service_code, service_code),
-            total_cost=float(data.get('postage', 0)),
-            label_format=label_fmt.lower(),
-            label_data=label_bytes,
-            ship_date=(ship_date or date.today()).isoformat(),
-            raw=data,
-        )
+    def _no_labels(self) -> Refused:
+        # A label is paid from a USPS payment account (CRID, MID, EPS) under a separate payment
+        # token, and answers in parts. Not built: refused before anything is sent.
+        return Refused(409, 'not_offered_by_carrier',
+                       'USPS labels are not made here yet: they need a USPS payment account as well as '
+                       'these keys. Buy or cancel the label with USPS and enter its tracking number.')
 
     def track(self, tracking_number: str) -> TrackingResult:
-        url = f'{self._base}/tracking/v3/tracking/{tracking_number}'
+        url = f'{self._base}/tracking/v3/tracking/{self._number(tracking_number)}'
         params = {'expand': 'DETAIL'}
 
-        resp = httpx.get(url, params=params, headers=self._headers(), timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._send('GET', url, params=params, headers=self._headers(), timeout=15)
 
         tracking = data.get('trackingNumber', tracking_number)
         summary = data.get('statusSummary', '')
-        delivered = 'delivered' in summary.lower()
-
         events = []
         for evt in data.get('trackingEvents', []):
             events.append(TrackingEvent(
                 timestamp=evt.get('eventTimestamp', ''),
-                status=evt.get('eventType', ''),
-                description=evt.get('eventDescription', ''),
+                status=evt.get('eventCode', ''),
+                description=evt.get('eventType', ''),
                 city=evt.get('eventCity', ''),
                 state=evt.get('eventState', ''),
-                zip_code=evt.get('eventZIPCode', ''),
+                zip_code=evt.get('eventZIP', ''),
                 country=evt.get('eventCountry', 'US'),
             ))
 
+        # The scan says Delivered; the summary may say 'could not be delivered'.
+        delivered = any(e.description.lower().startswith('delivered') for e in events)
         return TrackingResult(
             carrier='usps',
             tracking_number=tracking,
@@ -224,12 +167,7 @@ class USPSCarrier(CarrierBase):
             'ZIPCode': address.zip_code,
         }
 
-        try:
-            resp = httpx.get(url, params=params, headers=self._headers(), timeout=10)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            return AddressValidation(valid=True, messages=[f'Validation unavailable: {e}'])
+        data = self._send('GET', url, params=params, headers=self._headers(), timeout=10)
 
         addr = data.get('address', {})
         corrected = Address(
@@ -241,16 +179,26 @@ class USPSCarrier(CarrierBase):
             country='US',
         )
 
-        return AddressValidation(valid=True, corrected=corrected)
+        # DPV: Y, D and S are addresses USPS delivers to (D and S lack or miss the unit); N is not one.
+        found = (data.get('additionalInfo') or {}).get('DPVConfirmation', '')
+        return AddressValidation(valid=found in ('Y', 'D', 'S'), corrected=corrected,
+                                 messages=['The apartment or suite is missing or not known.'] if found in ('D', 'S') else [])
 
 
-def _usps_address(addr: Address) -> Dict[str, Any]:
-    return {
-        'streetAddress': addr.street1,
-        'secondaryAddress': addr.street2,
-        'city': addr.city,
-        'state': addr.state,
-        'ZIPCode': addr.zip_code[:5],
-        'firstName': addr.name.split()[0] if addr.name else '',
-        'lastName': ' '.join(addr.name.split()[1:]) if addr.name and ' ' in addr.name else addr.name,
-    }
+def _usps_cheapest(data: Dict[str, Any]) -> Dict[str, Rate]:
+    """The cheapest way to send one package by each mail class, fees included."""
+    best: Dict[str, Rate] = {}
+    options = [o for p in data.get('pricingOptions', []) for s in p.get('shippingOptions', [])
+               for o in s.get('rateOptions', [])]
+    for option in options:
+        price, detail = option.get('totalBasePrice'), (option.get('rates') or [{}])[0]
+        code = detail.get('mailClass', '')
+        if price is None or not code or (code in best and best[code].total_cost <= float(price)):
+            continue
+        promise = option.get('commitment') or {}
+        days = str(promise.get('name') or '').split(' ')[0]
+        best[code] = Rate(carrier='usps', service_code=code, service_name=USPS_SERVICES.get(code, code),
+                          base_cost=float(price), total_cost=float(price),
+                          transit_days=int(days) if days.isdigit() else 0,
+                          delivery_date=promise.get('expectedDeliveryDate', ''), raw={'packages': [option]})
+    return best

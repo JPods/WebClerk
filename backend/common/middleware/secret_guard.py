@@ -8,9 +8,10 @@ Nothing is stored and the value is never logged.
 Exempt on purpose — these are the places a password is supposed to go, and they hash it:
   - login/token endpoints and password-change endpoints
   - keys that ARE the password field of a password form (password, new_password, ...)
-  - connection~athena_token, exactly: it keeps WC_HQ's token in Connection.encryption, which
-    no read shows (sync/services/athena_auth.keep_token)
-
+  - connection~athena_token, exactly: it keeps WC_HQ's token on the Connection, encrypted, where
+    no read shows it (sync/services/athena_auth.keep_token)
+  - connection~keep_keys, exactly: a company's own keys, kept in the same place
+    (sync/services/connection_key_commands.py)
   - the ciphertext of a bundle sent to /wcapi/sync/receive/ (encrypted_payload.encrypted): random
     text, in which a pattern is found by chance. The receive view scans what it decrypts to,
     with the same scanner, before it stores anything (sync/views/bundle_sync.py)
@@ -30,7 +31,7 @@ logger = logging.getLogger("secret_guard")
 
 SCANNED_METHODS = {"POST", "PUT", "PATCH"}
 EXEMPT_PATH_PARTS = ("/token", "login", "password", "/logout")
-CREDENTIAL_DOOR = re.compile(r"/wcapi/connection/[0-9]+/athena_token/")      # fullmatch
+CREDENTIAL_DOOR = re.compile(r"/wcapi/connection/[0-9]+/(?:athena_token|keep_keys)/")      # fullmatch
 BUNDLE_DOOR = "/wcapi/sync/receive/"
 PASSWORD_FORM_KEYS = {
     "password", "password1", "password2", "new_password", "new_password1", "new_password2",

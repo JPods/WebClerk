@@ -3,7 +3,7 @@
 Each connection class represents a category of external integration:
   - Internal: alice-claude, wchq-upstream, self-connection
   - Deploy: local server (Andi / Mac Mini / IT15)
-  - Shipping: UPS, FedEx, USPS, DHL
+  - Shipping: UPS, FedEx, USPS, DHL, local delivery
   - Tax: Avalara, TaxJar, Vertex
   - Communication: Gmail, Outlook (email)
   - Calendar: Google Calendar, Outlook Calendar
@@ -14,7 +14,6 @@ Each connection class represents a category of external integration:
 
 Usage:
     ./manage.py seed_connections
-    ./manage.py seed_connections --force   # overwrite existing config
 """
 
 from django.core.management.base import BaseCommand
@@ -261,21 +260,21 @@ CONNECTIONS = [
             'doc': 'readmes/topics/infrastructure/',
         },
     },
-    # -- Carrier connections (templates — user fills in credentials) ----------
+    # -- Carriers: no keys here. Each company enters its own (sync/services/connection_key_commands.py; Bill, 2026-12-26) --
     {
         'ida': 'conn-carrier-ups',
         'name': 'UPS',
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get credentials at developer.ups.com, enter them here, set status=active.',
+        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get your own keys at developer.ups.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'ups',
             'help_url': 'https://webclerk.com/wc-works/connections/ups.html',
             'developer_portal': 'https://developer.ups.com',
             'settings': {
                 'test_mode': True,
-                'label_format': 'pdf',
+                'label_format': 'gif',
                 'fuel_factor': 0,
                 'handling_charge': 0,
                 'markup_percent': 0,
@@ -289,7 +288,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get credentials at developer.fedex.com, enter them here, set status=active.',
+        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get your own keys at developer.fedex.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'fedex',
             'help_url': 'https://webclerk.com/wc-works/connections/fedex.html',
@@ -308,7 +307,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get credentials at developer.usps.com, enter them here, set status=active.',
+        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get your own keys at developer.usps.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'usps',
             'help_url': 'https://webclerk.com/wc-works/connections/usps.html',
@@ -337,15 +336,29 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'DHL Express REST API. Get credentials at developer.dhl.com. Set status=active when ready.',
+        'comment': 'DHL Express REST API. Get your own keys at developer.dhl.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'dhl',
+            'developer_portal': 'https://developer.dhl.com',
             'settings': {
                 'test_mode': True,
                 'label_format': 'pdf',
             },
         },
         'metadata': {'established': '2026-08-05'},
+    },
+    {
+        'ida': 'conn-carrier-local',
+        'name': 'Local Delivery',
+        'type': 'internal',
+        'purpose': 'sync',
+        'status': 'draft',
+        'comment': 'Delivery in your own vehicle. No keys. Set local_delivery.base_charge (0 for free) and the zip codes you deliver to, then set status to active.',
+        'config': {
+            'carrier_code': 'local',
+            'local_delivery': {'base_charge': None, 'charge_per_lb': 0, 'zip_codes': []},
+        },
+        'metadata': {'established': '2026-12-26'},
     },
     {
         'ida': 'conn-tax-service',
@@ -946,19 +959,14 @@ CONNECTIONS = [
 
 
 class Command(BaseCommand):
-    help = 'Seed Connection records for agent communication channels'
+    help = 'Make the Connections that are missing; one that is there is left as it is'
 
     def add_arguments(self, parser):
-        parser.add_argument(
-            '--force', action='store_true',
-            help='Overwrite config on existing records',
-        )
         parser.add_argument('--only', default='', help='Comma-separated connection idas to seed (e.g. conn-carrier-ups,conn-carrier-usps)')
 
     def handle(self, *args, **options):
-        force = options.get('force', False)
         only = {i.strip() for i in (options.get('only') or '').split(',') if i.strip()}
-        created = updated = skipped = 0
+        created = there = 0
 
         # WC_HQ url, key and instance identity are in .env (WCHQ_URL, WCHQ_API_KEY,
         # WC_INSTANCE_UUID) — never on a Connection.
@@ -966,44 +974,19 @@ class Command(BaseCommand):
             if only and spec['ida'] not in only:
                 continue
             ida = spec['ida']
+            # Once made, a Connection is its owner's: whether it is in use, its settings, its keys and
+            # the notes of who changed them. A second run touches none of it.
+            if Connection.objects.filter(ida=ida).exists():
+                there += 1
+                self.stdout.write(f'  Already there: {spec["name"]} ({ida})')
+                continue
             # Build comments from spec — 'comment' (string) or 'comments' (dict)
-            comments_val = spec.get('comments', {})
-            if not comments_val and spec.get('comment'):
-                comments_val = {'public': [{'text': spec['comment']}]}
+            comments = spec.get('comments') or ({'public': [{'text': spec['comment']}]} if spec.get('comment') else {})
+            Connection.objects.create(
+                ida=ida, name=spec['name'], type=spec['type'], purpose=spec.get('purpose', ''),
+                status=spec.get('status', 'draft'), is_active=True, comments=comments,
+                config=spec.get('config', {}), rules=spec.get('rules', {}), metadata=spec.get('metadata', {}))
+            created += 1
+            self.stdout.write(f'  Created: {spec["name"]} ({ida})')
 
-            defaults = {
-                'name': spec['name'],
-                'type': spec['type'],
-                'purpose': spec.get('purpose', ''),
-                'comments': comments_val,
-                'is_active': True,
-            }
-
-            # status is the owner's decision — set on create, never reset by a reseed
-            conn, was_created = Connection.objects.update_or_create(
-                ida=ida, defaults=defaults,
-                create_defaults={**defaults, 'status': spec.get('status', 'draft')},
-            )
-
-            if was_created:
-                conn.config = spec.get('config', {})
-                conn.rules = spec.get('rules', {})
-                conn.metadata = spec.get('metadata', {})
-                conn.save(update_fields=['config', 'rules', 'metadata'])
-                created += 1
-                self.stdout.write(f'  Created: {spec["name"]} ({ida})')
-            else:
-                if force:
-                    conn.config = spec.get('config', {})
-                    conn.rules = spec.get('rules', {})
-                    conn.metadata = spec.get('metadata', {})
-                    conn.save(update_fields=['config', 'rules', 'metadata'])
-                    updated += 1
-                    self.stdout.write(f'  Updated: {spec["name"]} ({ida})')
-                else:
-                    skipped += 1
-                    self.stdout.write(f'  Skipped: {spec["name"]} ({ida}) — use --force')
-
-        self.stdout.write(self.style.SUCCESS(
-            f'Connections: {created} created, {updated} updated, {skipped} skipped'
-        ))
+        self.stdout.write(self.style.SUCCESS(f'Connections: {created} created, {there} already there'))

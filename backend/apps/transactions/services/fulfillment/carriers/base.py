@@ -1,9 +1,9 @@
 """
 Carrier abstraction — one interface, every carrier.
 
-Each carrier is a Connection record with credentials in config.
-The carrier type selects the implementation class. User adds their
-API keys in the Connection record and the carrier is live.
+Each carrier is a Connection record; config.carrier_code selects the class.
+The company enters its own keys (Workflow > Keys, sync/services/connection_key_commands.py),
+kept in encryption.credentials, and sets the Connection active.
 
 No local rate tables. If the API is down, rates are unavailable.
 Stale data is worse than no data.
@@ -13,6 +13,7 @@ Carrier implementations:
   carriers/fedex.py  — FedEx REST
   carriers/usps.py   — USPS Ground Advantage
   carriers/dhl.py    — DHL Express
+  carriers/local.py  — the company's own delivery; no keys
 
 WC2 heritage:
   - Fuel surcharge, handling, insurance as carrier-level config
@@ -23,13 +24,35 @@ WC2 heritage:
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import logging
+import math
+import re
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
+
+import httpx
+
+from apps.core.services.door import Refused
 
 logger = logging.getLogger(__name__)
+
+#: No label is bought or cancelled until a shipping screen asks for it and keeps it on the document: one
+#: bought now would be saved nowhere, and asked for again. The one place to open it (Q728).
+LABELS_OFFERED = False
+
+#: An answer is read to this size and for this long, and no further.
+ANSWER_BYTES = 10_000_000
+ANSWER_SECONDS = 60
+
+#: Refusals after which nobody here knows what the carrier did.
+NO_CLEAR_ANSWER = ('carrier_unreachable', 'carrier_unclear')
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +110,7 @@ class Shipment:
     tracking_number: str = ''
     service_code: str = ''
     service_name: str = ''
-    total_cost: float = 0.0
+    total_cost: Optional[float] = None    # None: the carrier did not say
     label_format: str = ''       # 'pdf', 'gif', 'zpl', 'png'
     label_data: bytes = b''      # raw label content
     label_url: str = ''          # if carrier returns a URL instead
@@ -130,6 +153,14 @@ class AddressValidation:
 # Base class — every carrier implements this
 # ---------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class Key:
+    """One key a carrier gives a company, as ConnectionCredentials names it."""
+    name: str
+    label: str
+    needed: bool = True
+
+
 class CarrierBase(ABC):
     """Abstract carrier interface.
 
@@ -140,12 +171,180 @@ class CarrierBase(ABC):
 
     carrier_code: str = ''       # 'ups', 'fedex', 'usps', 'dhl'
     carrier_name: str = ''       # 'UPS', 'FedEx', 'USPS', 'DHL Express'
+    keys: Tuple[Key, ...] = ()   # what the company must enter
+    needs_size = False           # prices by size: each package needs length, width and height
+    needs_city = False
 
     def __init__(self, connection_config: Dict[str, Any]):
         """Initialize with the Connection record's config dict."""
         self.config = connection_config
         self.credentials: Dict[str, Any] = {}    # set by get_carrier from Connection.encryption
-        self.settings = connection_config.get('settings', {})
+        self.settings = connection_config.get('settings') or {}
+        self.connection_name = self.carrier_name    # set by get_carrier: how a message names it
+        self.test_mode = bool(self.settings.get('test_mode', True))   # as CarrierSettings: real only when it says so
+        self._token = ''
+        self._token_expires = 0.0
+        self._buying = False         # a request that costs money has left
+
+    # -- The one way out -----------------------------------------------------
+
+    def _send(self, method: str, url: str, buys: bool = False, **kw) -> Dict[str, Any]:
+        """Ask the carrier and return its JSON. Any failure is said, never passed over: a rate that
+        did not come is not a rate of zero, and an address not checked is not a valid one."""
+        kw.setdefault('timeout', 30)
+        self._buying = self._buying or buys
+        try:
+            resp = self._ask(method, url, **kw)
+        except httpx.HTTPError as e:
+            logger.warning('%s did not answer: %s', self.carrier_name, type(e).__name__)
+            raise Refused(502, 'carrier_unreachable',
+                          f'{self.carrier_name} did not answer. Nothing was assumed; try again.')
+        if resp.status_code in (401, 403):
+            raise Refused(502, 'carrier_refused_keys',
+                          f'{self.carrier_name} refused the keys on {self.connection_name}. Check them '
+                          f'(Workflow > Keys), and that test_mode matches the kind of key.')
+        if resp.is_error:
+            # A 5xx, or a 408, is a gateway's word: what stood behind it may have done the work.
+            clear = resp.status_code < 500 and resp.status_code != 408
+            raise Refused(502, 'carrier_error' if clear else 'carrier_unclear',
+                          f'{self.carrier_name} answered {resp.status_code}: {self._without_keys(resp.text)[:300]}')
+        try:
+            answer = resp.json()
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            raise Refused(502, 'carrier_unclear', f'{self.carrier_name} sent an answer that cannot be read.')
+        return answer
+
+    def _ask(self, method: str, url: str, **kw) -> httpx.Response:
+        until, held = time.monotonic() + ANSWER_SECONDS, bytearray()
+        with httpx.stream(method, url, **kw) as resp:
+            for part in resp.iter_bytes():
+                held += part
+                if len(held) > ANSWER_BYTES or time.monotonic() > until:
+                    raise Refused(502, 'carrier_unclear', f'{self.carrier_name} sent an answer that is too large or too slow.')
+            return httpx.Response(resp.status_code, content=bytes(held))
+
+    def _bearer(self, url: str, lasts: int, **kw) -> str:
+        """The carrier's OAuth token for these keys, asked for again when it runs out."""
+        if not self._token or time.time() >= self._token_expires:
+            data = self._send('POST', url, timeout=15,
+                              headers={'Content-Type': 'application/x-www-form-urlencoded'}, **kw)
+            if not data.get('access_token'):
+                raise Refused(502, 'carrier_error', f'{self.carrier_name} took the keys and gave no token.')
+            self._token = data['access_token']
+            self._token_expires = time.time() + int(data.get('expires_in') or lasts) - 60
+        return self._token
+
+    @staticmethod
+    def _number(tracking_number: Any) -> str:
+        """A tracking number as it stands in a carrier's address: letters and digits, nothing else."""
+        number = re.sub(r'[\s-]', '', str(tracking_number or ''))
+        if not re.fullmatch(r'[A-Za-z0-9]{1,40}', number):
+            raise Refused(400, 'tracking_number_invalid', 'A tracking number is letters and digits, 40 at most.')
+        return number
+
+    def _without_keys(self, text: str) -> str:
+        """The text without this carrier's keys, the live token, or the two keys as a Basic header has them."""
+        held = self.credentials
+        secret = {str(v) for v in (*held.values(), self._token) if v}
+        secret |= {base64.b64encode(f'{held[who]}:{held[key]}'.encode()).decode()
+                   for who in ('user_id', 'client_id') for key in ('password', 'client_secret')
+                   if held.get(who) and held.get(key)}
+        written = {form for v in secret for form in (v, quote(v, safe=''), json.dumps(v)[1:-1])}
+        for form in sorted(written, key=len, reverse=True):
+            text = text.replace(form, '[key]')
+        return text
+
+    @staticmethod
+    def _cost(said: Any) -> Optional[float]:
+        """What a label cost; None when the carrier's figure is missing or no number."""
+        try:
+            cost = float(said)
+        except (TypeError, ValueError):
+            return None
+        return cost if math.isfinite(cost) else None
+
+    @staticmethod
+    def _label(said: Any) -> bytes:
+        """The label's bytes; empty when it is missing or damaged, which ship() reports with its number."""
+        try:
+            return base64.b64decode(re.sub(r'\s', '', said or ''), validate=True)
+        except (TypeError, binascii.Error, ValueError):
+            return b''
+
+    # -- What a price needs --------------------------------------------------
+
+    def rates(self, origin: Address, destination: Address, packages: List[Package],
+              ship_date: Optional[date] = None) -> List[Rate]:
+        """get_rates, once the shipment says enough to be priced. A missing weight or size is
+        asked for, never made up: a rate for the wrong box is an estimate."""
+        self._ask_for(self._lacks(origin, destination, packages), 'give a rate')
+        return self.get_rates(origin, destination, packages, ship_date)
+
+    def ship(self, origin: Address, destination: Address, packages: List[Package], service_code: str,
+             ship_date: Optional[date] = None, reference: str = '') -> Shipment:
+        """create_shipment, once the shipment says enough for a label. A label costs money, so an
+        answer that did not come, or came without one, says that it may have been charged."""
+        lacks = self._lacks(origin, destination, packages)
+        for name, address in (('from', origin), ('to', destination)):
+            if not (address.street1 or '').strip():
+                lacks.append(f'the street it ships {name}')
+        if not service_code:
+            lacks.append('the service to ship by')
+        self._ask_for(lacks, 'make a label')
+        if len(packages) > 1:
+            # The answer read here holds the first package's label; the others would be paid for and lost.
+            raise Refused(409, 'one_package_a_label',
+                          f'{self.carrier_name} labels are made here one package at a time. Ask for each package by itself.')
+        look = f'It may have been charged: look for it with {self.carrier_name} before you ask again.'
+        self._buying = False
+        try:
+            made = self.create_shipment(origin, destination, packages, service_code, ship_date, reference)
+        except Refused as refused:
+            if not self._buying or refused.code not in NO_CLEAR_ANSWER:
+                raise                       # nothing was asked for yet, or the carrier said no
+            said = refused.message if refused.code == 'carrier_unclear' else f'{self.carrier_name} did not answer.'
+            raise Refused(502, refused.code, f'{said} {look}')
+        except (ValueError, TypeError, LookupError, AttributeError) as e:
+            if not self._buying:
+                raise
+            logger.error('%s: the answer about a label could not be read: %s', self.carrier_name, type(e).__name__)
+            raise Refused(502, 'label_incomplete', f'{self.carrier_name} sent an answer that cannot be read. {look}')
+        if not made.tracking_number or not (made.label_data or made.label_url):
+            number = f'tracking number {made.tracking_number}' if made.tracking_number else 'no tracking number'
+            raise Refused(502, 'label_incomplete',
+                          f'{self.carrier_name} answered with {number} and '
+                          f"{'a' if made.label_data or made.label_url else 'no usable'} label. {look}")
+        return made
+
+    def _lacks(self, origin: Address, destination: Address, packages: List[Package]) -> List[str]:
+        lacks = []
+        for name, address in (('from', origin), ('to', destination)):
+            if not (address.zip_code or '').strip():
+                lacks.append(f'the zip code it ships {name}')
+            if self.needs_city and not (address.city or '').strip():
+                lacks.append(f'the city it ships {name}')
+        if not packages:
+            lacks.append('at least one package')
+        if any(not p.weight_lbs or p.weight_lbs <= 0 for p in packages):
+            lacks.append('the weight of every package')
+        if self.needs_size and any(not (p.length_in and p.width_in and p.height_in) for p in packages):
+            lacks.append('the length, width and height of every package')
+        return lacks
+
+    def _ask_for(self, lacks: List[str], to_do: str) -> None:
+        if lacks:
+            raise Refused(400, 'shipment_incomplete', f"{self.carrier_name} needs {'; '.join(lacks)} to {to_do}.")
+
+    def _label_format(self, offered: Dict[str, str]) -> str:
+        """The carrier's word for settings.label_format; refused when it makes no such label."""
+        wanted = str(self.settings.get('label_format') or '').lower()
+        if wanted not in offered:
+            raise Refused(409, 'label_format_not_offered',
+                          f"{self.carrier_name} makes these labels: {', '.join(offered)}. Set settings.label_format "
+                          f"on {self.connection_name} to one of them.")
+        return offered[wanted]
 
     # -- Surcharges (from WC2 carrier-level fields, now in config) ----------
 
@@ -221,17 +420,18 @@ class CarrierBase(ABC):
     def validate_address(self, address: Address) -> AddressValidation:
         """Validate and optionally correct an address.
 
-        Default: returns valid=True (no validation). Carriers that
-        support address validation override this.
+        Carriers that check addresses override this. One that does not says so: an
+        address nobody checked is not a valid one.
         """
-        return AddressValidation(valid=True)
+        raise Refused(409, 'not_offered_by_carrier', f'{self.carrier_name} does not check addresses here.')
 
     def cancel_shipment(self, tracking_number: str) -> bool:
         """Cancel/void a shipment. Returns True if successful.
 
-        Default: raises NotImplementedError. Not all carriers support this.
+        Not all carriers offer this.
         """
-        raise NotImplementedError(f'{self.carrier_name} cancel not implemented')
+        raise Refused(409, 'not_offered_by_carrier',
+                      f'{self.carrier_name} does not cancel shipments here. Cancel it with the carrier.')
 
 
 # ---------------------------------------------------------------------------
@@ -249,23 +449,36 @@ def register_carrier(cls: type) -> type:
     return cls
 
 
-def get_carrier(connection) -> CarrierBase:
-    """Instantiate the right carrier from a Connection record.
-
-    config must have 'carrier_code' (e.g. 'ups', 'fedex'); the keys come from
-    encryption.credentials, which never leaves the server.
-    """
-    from apps.sync.services.connections import credentials
-    connection_config = connection.config or {}
-    code = connection_config.get('carrier_code', '')
+def carrier_class(connection) -> type:
+    """The class config.carrier_code names."""
+    code = (connection.config or {}).get('carrier_code', '')
     cls = _CARRIER_REGISTRY.get(code)
     if not cls:
-        raise ValueError(
-            f"Unknown carrier code '{code}'. "
-            f"Available: {list(_CARRIER_REGISTRY.keys())}"
-        )
-    carrier = cls(connection_config)
-    carrier.credentials = credentials(connection)
+        raise Refused(409, 'unknown_carrier', f"{connection.name} names carrier {code!r}. "
+                                              f"Carriers: {', '.join(sorted(_CARRIER_REGISTRY))}.")
+    return cls
+
+
+def get_carrier(connection) -> CarrierBase:
+    """The carrier a Connection is for, holding that Connection's keys (encryption.credentials,
+    which never leaves the server). Refused, saying what to do, until it is active and has them."""
+    from apps.sync.services.connections import ConnectionUnavailable, credentials, refusal
+    cls = carrier_class(connection)
+    try:
+        held = credentials(connection)
+    except ConnectionUnavailable as e:
+        raise refusal(e)
+    missing = [k.label for k in cls.keys if k.needed and not held.get(k.name)]
+    if missing:
+        raise Refused(409, 'carrier_keys_missing',
+                      f"{connection.name} needs your own keys: {', '.join(missing)}. Open the Connection "
+                      f"and choose Workflow > Keys.")
+    if connection.status != 'active' or not connection.is_active:
+        raise Refused(409, 'carrier_not_active',
+                      f'{connection.name} is not in use. Set its status to active and save.')
+    carrier = cls(connection.config or {})
+    carrier.credentials = held
+    carrier.connection_name = connection.name
     return carrier
 
 

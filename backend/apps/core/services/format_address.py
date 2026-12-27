@@ -212,15 +212,20 @@ def _external_validate(result, country_code):
     Reads the active Connection with channel 'address_validation' (provider, auto_correct,
     credentials.api_key). No Connection → no external check.
     """
+    from apps.sync.services.connection_keys import KeysUnavailable
     from apps.sync.services.connections import ConnectionUnavailable, active_connection, credentials
     try:
         conn = active_connection('address_validation')
+        api_key = credentials(conn).get('api_key', '')
+    except KeysUnavailable as e:
+        logger.error('The address was not checked: %s', e)
+        result['validation_result'] = {'error': 'The address check is not available.'}
+        return result
     except ConnectionUnavailable:
         return result
     try:
         config = conn.config or {}
         provider = config.get('provider', '')
-        api_key = credentials(conn).get('api_key', '')
         auto_correct = config.get('auto_correct', True)
 
         if provider == 'usps' and country_code == 'US':
@@ -320,9 +325,9 @@ def _validate_google(result, api_key, country_code, auto_correct):
     }).encode()
 
     req = urllib.request.Request(
-        f'https://addressvalidation.googleapis.com/v1:validateAddress?key={api_key}',
+        'https://addressvalidation.googleapis.com/v1:validateAddress',
         data=payload,
-        headers={'Content-Type': 'application/json'},
+        headers={'Content-Type': 'application/json', 'X-Goog-Api-Key': api_key},     # never in the address
     )
 
     try:

@@ -132,6 +132,10 @@ fi
 # the database that owns it, and one made without the id is refused when used.
 venv/bin/python manage.py init_instance_env
 
+# The key that encrypts the keys the company keeps on Connections, before anything keeps one. It says once
+# that it must be backed up apart from the database. One that is there is kept.
+venv/bin/python manage.py connection_keys make
+
 # A new database is filled below. The mark is made first and removed last, so an install that stopped
 # between the two is finished by the next run; a database already in use is never seeded.
 UNFINISHED=".install-unfinished"

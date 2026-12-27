@@ -9,7 +9,7 @@ everywhere else both are 404. Both are public and rate-limited per visitor addre
 (REST_FRAMEWORK throttle rate 'registration').
 
 Registration creates:
-    On WCHQ: Contact, Customer (OrgBase), Connection (with a token in Connection.config)
+    On WCHQ: Contact, Customer (OrgBase), Connection (with the token's hash)
     Returns: that token, which the subscribe endpoint asks for
 
 No login is asked for registration. Subscribe records what was asked and never records money:
@@ -127,6 +127,7 @@ class RegisterInstallationView(_HQPublic):
             from apps.core.models import Contact
             from apps.orgs.models import OrgBase
             from apps.sync.models import Connection
+            from apps.sync.services import connection_keys
 
             # Create Contact
             contact = Contact.objects.create(
@@ -205,9 +206,10 @@ class RegisterInstallationView(_HQPublic):
                 name=f"WCHQ: {company_name}",
                 type='wchq-installation',
                 status='active',
+                # WC_HQ only compares it: the installation holds the token, WC_HQ its hash.
+                encryption={connection_keys.REGISTRATION: connection_keys.token_hash(athena_token)},
                 config={
                     'installation_id': installation_id,
-                    'athena_token': athena_token,
                     'subscribed': subscribed,
                     'staff_count': staff_count,
                     'price_monthly': price_monthly,
@@ -271,11 +273,12 @@ class SubscriptionView(_HQPublic):
 
         try:
             from apps.sync.models import Connection
+            from apps.sync.services import connection_keys
             from apps.orgs.models import OrgBase
 
             conn = Connection.objects.filter(
                 type='wchq-installation',
-                config__athena_token=athena_token,
+                **{f'encryption__{connection_keys.REGISTRATION}': connection_keys.token_hash(athena_token)},
                 is_active=True,
             ).first()
 

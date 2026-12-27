@@ -14,9 +14,9 @@ from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, 
 # -- .config ----------------------------------------------------------------
 
 class ConnectionCredentials(BaseModel):
-    """Every key this server holds for an outside service: Connection.encryption.credentials.
-    Never in config (returned by the API) and never in a Setting (read by every login);
-    encryption never leaves the server (field_leaves.NEVER_EXPOSED)."""
+    """Every key this server holds for an outside service, by name. Connection.encryption.credentials
+    holds each encrypted (services/connection_keys.py). Never in config (returned by the API) and never
+    in a Setting (read by every login); encryption never leaves the server (field_leaves.NEVER_EXPOSED)."""
     client_id: str = ''
     user_id: str = ''                          # DHL
     client_secret: str = ''
@@ -26,19 +26,33 @@ class ConnectionCredentials(BaseModel):
     api_key: str = ''
     signing_key: str = ''                    # webhook signature verification
     token: str = ''                          # e.g. a gateway token
+    refresh_token: str = ''                  # OAuth: gets the next token
     sync_key: str = ''                       # the shared bundle key (X-Sync-Key; Fernet for payloads)
+    athena_token: str = ''                   # shared with WC_HQ (services/athena_auth.py)
 
     class Config:
         extra = "forbid"
+        hide_input_in_errors = True          # an error names the field, never what was in it
 
 
 class CarrierSettings(BaseModel):
     """Carrier-specific operational settings."""
     test_mode: bool = True
     label_format: str = 'pdf'
+    price_type: str = ''                     # usps: RETAIL or COMMERCIAL
     fuel_factor: float = 0.0
     handling_charge: float = 0.0
     markup_percent: float = 0.0
+
+    class Config:
+        extra = "forbid"
+
+
+class LocalDelivery(BaseModel):
+    """The company's own delivery (carrier 'local'): the price it sets and where it goes."""
+    base_charge: Optional[float] = None      # None: not set yet; 0: free
+    charge_per_lb: float = 0.0
+    zip_codes: list[str] = Field(default_factory=list)   # empty: anywhere
 
     class Config:
         extra = "forbid"
@@ -205,8 +219,9 @@ class ConnectionConfig(ConfigBase):
     # Import pipeline (channel='import')
     import_config: Optional[ImportConfig] = None
     # Carrier-specific
-    carrier_code: str = ''                   # ups, fedex, usps, dhl
+    carrier_code: str = ''                   # ups, fedex, usps, dhl, local
     settings: Optional[CarrierSettings] = None
+    local_delivery: Optional[LocalDelivery] = None
     ship_from: Optional[ShipFrom] = None
     help_url: str = ''                       # WebClerk how-to-connect page
     developer_portal: str = ''               # carrier developer site for credentials
