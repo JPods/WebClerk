@@ -317,6 +317,7 @@ export function useLineCard(options: UseLineCardOptions) {
 
     cols.push({
       name: 'image_ida',
+      heading: LINE_COLUMNS.image_ida.heading,
       width: '36px',
       sortable: false,
       cell: (row: any) => row.image_ida

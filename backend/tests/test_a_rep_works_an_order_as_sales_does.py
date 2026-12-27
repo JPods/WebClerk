@@ -168,6 +168,35 @@ def test_a_discount_and_a_rate_typed_on_a_line_are_stored_and_the_totals_are_the
     assert answer.json()['data']['record']['totals']['amount'] == 80
 
 
+@pytest.mark.parametrize('typed', [150, -10, 100.01])
+@pytest.mark.parametrize('sent', ['web', 'model'])
+def test_a_discount_percent_outside_0_to_100_is_refused_in_words_whichever_way_it_comes(desk, typed, sent):
+    """150 gave a negative discounted unit and -10 was read as no discount, both saved without a word."""
+    doc, line = _document(desk, 'order')
+    if sent == 'model':
+        from apps.core.services.door import Refused
+        line.price = {**line.price, 'discount_percent': typed}
+        with pytest.raises(Refused) as refused:
+            line.save()
+        code, said = refused.value.code, refused.value.message
+    else:
+        answer = _put(desk['sales'], 'order', doc, lines=[{'id': line.pk, '_dirty': True, 'price': {'unit': 50, 'discount_percent': typed}}])
+        assert answer.status_code == 400, answer.content
+        code, said = answer.json()['error']['code'], str(answer.content)
+    assert code == 'discount_percent_out_of_range'
+    assert f'{typed:g}' in said and 'from 0 to 100' in said and 'unit_price' in said
+    line.refresh_from_db(); doc.refresh_from_db()
+    assert line.price.get('discount_percent', 0) == 0 and (doc.totals or {}).get('amount', 100) == 100
+
+
+@pytest.mark.parametrize('typed', [0, 100, 12.5])
+def test_a_discount_percent_of_0_to_100_is_saved(desk, typed):
+    doc, line = _document(desk, 'order')
+    assert _put(desk['sales'], 'order', doc, lines=[{'id': line.pk, '_dirty': True, 'price': {'unit': 50, 'discount_percent': typed}}]).status_code == 200
+    line.refresh_from_db()
+    assert line.price['discount_percent'] == typed
+
+
 # ── what a rep still may not do ──
 
 @pytest.mark.parametrize('model', list(KINDS))

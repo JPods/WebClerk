@@ -46,3 +46,16 @@ describe('the foot of a grid column', () => {
   it('is a true 0 when the rows say 0', () => { expect(foot([{ id: 1, name: 'a', amount: 0 }])).toContain('0.00'); });
   it('says nothing when no row has a value', () => { expect(foot([{ id: 1, name: 'a', amount: null }, { id: 2, name: 'b' }])).not.toMatch(/\d/); });
 });
+
+describe("a column's heading", () => {
+  const heads = (props: object) => [...inApp(<DataGrid records={[{ id: 1, city: 'Tulsa', photo: 'x' }]} columns={['city', 'photo']} {...props} />)
+    .querySelectorAll('thead tr:first-child th span')].map((s) => s.textContent);
+  it('is the field name when a layout or a behavior gives an empty label', () => {
+    expect(heads({ fieldBehaviors: { city: { label: '' } }, fieldSpecs: { photo: { label: '' } } })).toEqual(expect.arrayContaining(['city', 'photo']));
+  });
+  it('is empty only where the column itself says it has none', () => {
+    const shown = heads({ richColumns: [{ name: 'city' }, { name: 'photo', heading: '' }] });
+    expect(shown).toContain('city');
+    expect(shown).not.toContain('photo');
+  });
+});

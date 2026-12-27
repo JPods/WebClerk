@@ -87,6 +87,15 @@ it.each([[50, 40, 20], [12.71, 8.58, 32.49], [9.99, 9.99, 0], [50, 0, 100]])('a 
   expect(applyFieldUpdate({ price: { unit, discount_amount: 9 } }, 'discounted_unit', sold).price).toEqual({ unit, discount_percent: pct, discount_amount: 0 });
 });
 
+it.each([150, -10, 100.01, 'abc'])('a discount percent of %s is refused in the words the server uses', (typed) => {
+  expect(LINE_COLUMNS.discount_pct.refuse!({ price: { unit: 50 } }, typed))
+    .toBe(`A line's discount percent is from 0 to 100: ${Number(typed)} was not saved. To raise the price, change unit_price.`);
+});
+
+it.each([0, 100, 12.5, ''])('a discount percent of "%s" is taken', (typed) => {
+  expect(LINE_COLUMNS.discount_pct.refuse!({ price: { unit: 50 } }, typed)).toBeUndefined();
+});
+
 it('a receipt line whose landed share is typed sends only fields it has', () => {
   const loaded = { ...made('receipt'), id: 41 };
   expect(strange('receipt', changedFields(loaded, withLanded(loaded, 'freight', 4)))).toEqual([]);

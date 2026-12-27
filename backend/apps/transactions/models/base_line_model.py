@@ -302,6 +302,24 @@ def normalize_price_map(p: Dict[str, Any] | None) -> Dict[str, Any]:
             data["is_fixed"] = bool(p.get("is_fixed"))
     return data
 
+def assert_discount_percent(line) -> None:
+    """A line's discount percent is from 0 to 100, on its price and on its cost. Above 100 the discounted
+    unit is negative, and below 0 the totals engine reads none (totals_compute._discounted_unit), so either
+    was saved as something other than what was typed. Every save of a line comes here (BaseLineCore.save);
+    the browser refuses the same range in the same words (lineFields.LINE_COLUMNS.discount_pct)."""
+    from apps.core.services.door import Refused
+    for envelope, what, unit in (('price', 'price', 'unit_price'), ('cost', 'cost', 'unit_cost')):
+        held = getattr(line, envelope, None)
+        try:
+            percent = float((held or {}).get('discount_percent') or 0) if isinstance(held, dict) else 0.0
+        except (TypeError, ValueError):
+            continue                                    # not a number: normalize_*_map reads it as none
+        if not 0 <= percent <= 100:
+            raise Refused(400, 'discount_percent_out_of_range',
+                          f"A line's discount percent is from 0 to 100: {percent:g} was not saved. "
+                          f"To raise the {what}, change {unit}.")
+
+
 def normalize_cost_map(c: Dict[str, Any] | None) -> Dict[str, Any]:
     """Normalize line.cost to a strict, JSON-serializable shape."""
     base = default_cost()
@@ -708,6 +726,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
             line_parent.prorate_flat_discount(self)
 
         self._children_sum = line_parent.children_active_sum(self)
+        assert_discount_percent(self)
         self.ensure_json_defaults()
         status_changed = line_parent.apply_transferred_status(self)
 

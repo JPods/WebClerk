@@ -61,6 +61,8 @@ export interface RichColumn {
   cell?: (row: any) => React.ReactNode;  // custom cell renderer
   selector?: (row: any) => any;          // value accessor
   sortable?: boolean;
+  /** What its head shows in place of the field's label; '' for a column with none (a picture). */
+  heading?: string;
 }
 
 export interface DataGridProps {
@@ -701,7 +703,8 @@ export default function DataGrid(props: DataGridProps) {
     const sample = records.slice(0, 5).map(at).find((v) => v != null && v !== '');
     return {
       key: f,
-      label: fieldSpecs[f]?.label || (fieldBehaviors[f]?.label ?? fieldLabel(f)),
+      // An empty label in a layout or a behavior is no label: the field's own stands.
+      label: rich?.heading ?? (fieldSpecs[f]?.label || fieldBehaviors[f]?.label || fieldLabel(f)),
       width: effectiveColWidths[f],
       align: cellAlign(f, { ...cellType(f), align: fieldSpecs[f]?.align }, sample),
       calculated: !!fieldBehaviors[f]?.calculated,

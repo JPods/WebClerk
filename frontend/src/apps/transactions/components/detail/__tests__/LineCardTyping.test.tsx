@@ -140,6 +140,13 @@ describe('what the line shows', () => {
     expect(form.editData.lines[0].price).toEqual({ unit: 50, precision: 2, discount_percent: 0 });
   });
 
+  it.each(['150', '-10'])('a discount of %s percent is refused in words, not saved', async (typed) => {
+    await open('order');
+    type(cell('%'), typed);
+    expect(said()).toContain(`from 0 to 100: ${typed} was not saved`);
+    expect(form.editData.lines[0].price).toEqual({ unit: 50, precision: 2, discount_percent: 0 });
+  });
+
   it('a role that may not set commission cannot type a rate', async () => {
     may.commission = false;
     await open('order');

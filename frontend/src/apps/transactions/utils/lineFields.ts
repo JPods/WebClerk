@@ -104,6 +104,9 @@ export const LINE_COLUMNS: Record<string, LineColumn> = {
   discount_pct: {
     heading: '%', path: 'price.discount_percent',
     set: (line, value) => ({ ...line, price: { ...line.price, discount_percent: Number(value) } }),
+    // The server refuses the same range in the same words (base_line_model.assert_discount_percent).
+    refuse: (_line, value) => (Number(value) >= 0 && Number(value) <= 100 ? undefined
+      : `A line's discount percent is from 0 to 100: ${Number(value)} was not saved. To raise the price, change unit_price.`),
   },
   // totals.discounted_unit is the server's figure, worked out from the unit price and the discount. One
   // that is typed is stored as the discount that gives it, to the two decimals the server keeps of a
