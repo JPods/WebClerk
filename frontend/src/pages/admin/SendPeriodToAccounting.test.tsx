@@ -26,7 +26,7 @@ describe('SendPeriodToAccounting', () => {
   beforeEach(() => {
     manageAction.mockReset(); get.mockReset(); onChanged.mockClear();
     get.mockImplementation((_url: string, options?: { params: object }) => (options ? Promise.resolve({ data: new Blob(['x']), headers: {} })
-      : Promise.reject({ response: { status: 400, data: { error: { available: ['GL Export — Generic CSV'] } } } })));
+      : Promise.resolve({ data: { data: { available: ['GL Export — Generic CSV'] } } })));
     window.URL.createObjectURL = vi.fn(() => 'blob:x'); window.URL.revokeObjectURL = vi.fn();
   });
 
@@ -65,8 +65,9 @@ describe('SendPeriodToAccounting', () => {
   });
 
   it('says a refusal in the server\'s words, from a file request too', async () => {
-    get.mockImplementation((_url: string, options?: object) => Promise.reject({ response: { status: 404, data: options
-      ? new Blob([JSON.stringify({ message: 'No such send.' })]) : { error: { available: ['GL Export — Generic CSV'] } } } }));
+    get.mockImplementation((_url: string, options?: object) => (options
+      ? Promise.reject({ response: { status: 404, data: new Blob([JSON.stringify({ message: 'No such send.' })]) } })
+      : Promise.resolve({ data: { data: { available: ['GL Export — Generic CSV'] } } })));
     show([close(15, { sends: [sent], unsent: none })]);
     const again = screen.getByRole('button', { name: 'Download again' }) as HTMLButtonElement;
     await waitFor(() => expect(again.disabled).toBe(false));

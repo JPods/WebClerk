@@ -49,7 +49,7 @@ export function SettingsBootstrap({ children }: Props) {
       setReport(data);
     } catch (e: any) {
       setError(e.message || 'Health check failed');
-      setReport({ healthy: false, total: 0, summary: 'Cannot reach server', missing: [], corrupt: [] });
+      setReport(null);                       // nothing is known of the Settings: say so, offer no repair
     } finally {
       setChecking(false);
     }
@@ -121,15 +121,28 @@ export function SettingsBootstrap({ children }: Props) {
     return <>{children}</>;
   }
 
+  // The check itself got no answer (a slow or stopped server): the Settings may be perfectly well.
+  if (!report) {
+    return (
+      <div style={overlayStyle}>
+        <div style={dialogStyle} role="alert">
+          <h2 style={titleStyle}>The server is not answering</h2>
+          <p style={textStyle}>WebClerk could not check its settings. The server may be starting or busy. {error}</p>
+          <button onClick={runHealthCheck} style={btnPrimary}>Try again</button>
+        </div>
+      </div>
+    );
+  }
+
   // Unhealthy — block with dialog
   return (
     <div style={overlayStyle}>
       <div style={dialogStyle}>
         <h2 style={titleStyle}>Settings Required</h2>
-        <p style={textStyle}>{report?.summary || 'Settings health check failed.'}</p>
+        <p style={textStyle}>{report.summary}</p>
 
         {/* Missing list */}
-        {report?.missing && report.missing.length > 0 && (
+        {report.missing.length > 0 && (
           <div style={sectionStyle}>
             <h3 style={subTitleStyle}>Missing ({report.missing.length})</h3>
             <ul style={listStyle}>
@@ -141,7 +154,7 @@ export function SettingsBootstrap({ children }: Props) {
         )}
 
         {/* Corrupt list */}
-        {report?.corrupt && report.corrupt.length > 0 && (
+        {report.corrupt.length > 0 && (
           <div style={sectionStyle}>
             <h3 style={subTitleStyle}>Corrupt ({report.corrupt.length})</h3>
             <ul style={listStyle}>

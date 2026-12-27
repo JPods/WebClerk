@@ -178,6 +178,12 @@ def test_a_period_with_no_entries_and_an_open_one_are_not_sent(customer):
     assert answer.status_code == 404 and 'Send the period first' in str(answer.content)
 
 
+def test_the_file_formats_are_asked_for_and_answered():
+    answer = _client('accounting').get(URL)
+    assert answer.status_code == 200 and JSON in answer.json()['data']['available']
+    assert _client('sales').get(URL).status_code == 403
+
+
 def test_divisions_are_sent_apart(customer):
     _posted(_invoice(customer, 20.0), 20)
     _posted(_invoice(customer, 35.0), 20)

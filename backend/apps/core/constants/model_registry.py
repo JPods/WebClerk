@@ -43,6 +43,10 @@ class ModelMeta:
         return getattr(module, cls_name)
 
 
+#: Names under which the Setting model keeps the system's own settings. They resolve, and have no
+#: records of their own to list.
+SETTING_SECTIONS = frozenset({'wc', 'gantt', 'databrowser'})
+
 # Canonical registry (keyed by singular code)
 MODEL_REGISTRY: Dict[str, ModelMeta] = {
     # --- accounts --- (A->Z by key)

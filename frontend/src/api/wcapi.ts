@@ -30,6 +30,8 @@ export interface ModelNamesPayload {
   /** Each model's app and kind (the parades group by app) */
   models: { name: string; app: string; kind: string; label: string }[];
   count: number;
+  /** The database views this installation has, by name, for those who may query them */
+  views?: Record<string, { label?: string; columns?: { field: string }[] }>;
 }
 
 export interface ModelDetailPayload {

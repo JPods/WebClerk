@@ -235,7 +235,7 @@ function ReceiveTab() {
         (data.results || []).map((p: any) => ({
           id: p.id,
           ida: p.ida || `PO-${p.id}`,
-          vendor_name: p.vendor?.company || p.refs?.vendor_name || `Vendor #${p.vendor_id || "?"}`,
+          vendor_name: p.addresses?.vendor?.company || p.company?.name || "No vendor",
           status: p.status || "planned",
         }))
       );

@@ -60,12 +60,11 @@ const SendPeriodToAccounting: React.FC<Props> = ({ closes, maySend, dayLabel, on
   // The formats are the server's list (gl_export.REPORT_NAME_MAP): asked, not copied here.
   useEffect(() => {
     if (!maySend) return;
-    apiClient.get(FILE_URL).catch((e: any) => {
-      const available: string[] = e?.response?.data?.error?.available || [];
+    apiClient.get(FILE_URL).then((res) => {
+      const available: string[] = res.data.data.available;
       setFormats(available);
       setFormat((f) => f || available[0] || '');
-      if (!available.length) setError(refusedFrom(e, 'The export formats did not load').message);
-    });
+    }).catch((e) => setError(refusedFrom(e, 'The export formats did not load').message));
   }, [maySend]);
 
   const act = async (work: () => Promise<unknown>, failed: string) => {
