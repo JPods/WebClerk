@@ -98,14 +98,14 @@ export default function SignInForm() {
   //                         {value:"PUBLIC", label:"Public"},                                                   
   //                        ]
   return (
-    <div className="flex flex-col flex-1">
+    <div className="flex flex-col flex-1 wc-auth-form">
       <div className="flex flex-col justify-center flex-1 w-full max-w-md mx-auto">
         <div>
           <div className="mb-5 sm:mb-8">
-            <h1 className="mb-2 font-semibold text-gray-800 text-title-sm dark:text-white/90 sm:text-title-md">
+            <h1 className="wc-portal-section-title">
               Sign In
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="wc-console-hint">
               Enter your email and password to sign in!
             </p>
           </div>
@@ -167,7 +167,7 @@ export default function SignInForm() {
                   </div> */}
                   <Link
                     to="/reset-password"
-                    className="text-sm text-brand-500 hover:text-brand-600 dark:text-brand-400"
+                    className="text-sm"
                   >
                     Forgot password?
                   </Link>
@@ -188,11 +188,10 @@ export default function SignInForm() {
           </form>
 
           <div className="mt-5">
-              <p className="text-sm font-normal text-center text-gray-700 dark:text-gray-400 sm:text-start">
+              <p className="wc-console-hint">
                 Don&apos;t have an account? {""}
                 <Link
                   to={PageRoutes.register}
-                  className="text-brand-500 hover:text-brand-600 dark:text-brand-400"
                 >
                   Sign Up
                 </Link>
