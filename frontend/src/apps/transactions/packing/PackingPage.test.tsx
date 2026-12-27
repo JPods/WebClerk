@@ -13,24 +13,22 @@ vi.mock('@/api/wcapi', () => ({
 
 import PackingPage from './PackingPage';
 
-const box = (id: string, tracking = '') => ({
-  id, type: 'box', tracking, weight: 0, goods_weight: 0, weighed: false, weight_confirmed: false,
-  items: [{ line_id: 1, description: 'BOLT', quantity: 2 }],
+const kept = (id: number, status: string, invoice_id: number, more: object = {}) => ({
+  id, ida: `7-so-b${id}`, kind: 'box', status, invoice_id, carrier: '', service: '', tracking: '', dt_packed: 0, dt_shipped: 0, dt_delivered: 0,
+  contents: { items: [{ line_id: 1, ida: 'BOLT', description: '', quantity: 2 }] }, measure: { weight: 0, goods_weight: 0, weight_confirmed: false },
+  insurance: { insured: false, insured_value: 0 }, ...more,
 });
 
 afterEach(cleanup);
-const shipment = (invoice_id: number, packages: object[]) => ({
-  invoice_id, invoice_ida: `${invoice_id}-inv`, packages, carrier: '', service: '', dt_shipped: null });
 let answer: object;
 
 beforeEach(() => {
   callCommand.mockReset();
   answer = { order_id: 7, found: null, checked: [],
     lines: [{ line_id: 1, line_number: 1, item_id: 3, item_ida: 'BOLT', item_name: '', ordered: 10, packed: 0, left: 10, weight_each: 2, carton: 1 }],
-    shipments: [shipment(9, [box('1', 'OLD')]), shipment(10, [box('2')])] };
-  callCommand.mockImplementation(async (_model, _id, command, body) => (command === 'packing'
-    ? { ...answer, checked: (body.boxes || []).map((_b: unknown, n: number) => box(String(3 + n))) }
-    : { boxes: ['3', '4'], invoice_id: 11, invoice_ida: '11-inv', messages: [] }));
+    invoices: [{ id: 9, ida: '9-inv' }], packages: [kept(1, 'closed', 9, { tracking: 'OLD' }), kept(2, 'open', 0)] };
+  callCommand.mockImplementation(async (_model, _id, command, body) => (command === 'packing' ? answer
+    : { packages: (body.packages || []).map((_p: unknown, n: number) => 3 + n), invoice_id: 11, invoice_ida: '11-inv', messages: [] }));
 });
 
 const open = async () => {
@@ -44,20 +42,16 @@ const change = async (label: string, value: string) => {
 
 const press = (text: string) => act(async () => { fireEvent.click(screen.getByText(text)); });
 
-it('makes one invoice of the closed boxes and the open one', async () => {
+it('keeps a box as an open package, and closes the open packages and the box onto one invoice', async () => {
   await open();
-  expect(screen.queryByText('To invoice')).toBeNull();
   await press('All');
-  await press('Close box, start another');
-  const first = { items: [{ line_id: 1, quantity: 10 }] };
-  expect(callCommand).toHaveBeenLastCalledWith('order', 7, 'packing', {});
-  expect(callCommand).toHaveBeenCalledWith('order', 7, 'packing', { boxes: [first] });
-  expect(callCommand.mock.calls.some((c) => c[2] === 'pack')).toBe(false);
-  expect(screen.getByText('Closed, not invoiced yet')).toBeTruthy();
-  await press('All');                                    // the check said the first box holds 2: 8 are left
+  await press('Keep, start another');
+  const box = { items: [{ line_id: 1, quantity: 10 }] };
+  expect(callCommand).toHaveBeenCalledWith('order', 7, 'pack', { close: false, packages: [box] });
+  expect(screen.getByRole('status').textContent).toContain('on no invoice');
+  await press('All');
   await press('To invoice');
-  expect(callCommand).toHaveBeenCalledWith('order', 7, 'pack', { boxes: [first, { items: [{ line_id: 1, quantity: 8 }] }] });
-  expect(screen.queryByText('Closed, not invoiced yet')).toBeNull();
+  expect(callCommand).toHaveBeenCalledWith('order', 7, 'pack', { packages: [{ package_id: 2 }, box] });
   expect(screen.getByRole('status').textContent).toContain('11-inv');
 });
 
@@ -65,19 +59,23 @@ it('asks about a weight that does not fit, and confirms only that box', async ()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   await open();
   await press('All');
-  callCommand.mockRejectedValueOnce(Object.assign(new Error('Box 3 weighs 1 lb'), { code: 'weight_differs' }));
-  await press('Close box, start another');
+  callCommand.mockRejectedValueOnce(Object.assign(new Error('box 7-so-b3 weighs 1 lb'), { code: 'weight_differs' }));
+  await press('To invoice');
   expect(confirm).toHaveBeenCalledOnce();
-  expect(callCommand).toHaveBeenCalledWith('order', 7, 'packing', { boxes: [{ items: [{ line_id: 1, quantity: 10 }], confirm_weight: true }] });
+  expect(callCommand).toHaveBeenCalledWith('order', 7, 'pack', {
+    packages: [{ package_id: 2 }, { items: [{ line_id: 1, quantity: 10 }], confirm_weight: true }] });
   confirm.mockRestore();
 });
 
-it('records what the shipper knows on each invoice', async () => {
+it('records what the shipper knows on each package, insures an open one and gives it up', async () => {
   await open();
-  await change('tracking of box 1', 'NEW');
-  expect(callCommand).toHaveBeenCalledWith('invoice', 9, 'tracking', { box: '1', tracking: 'NEW' });
-  await change('carrier of 10-inv', 'UPS');
-  expect(callCommand).toHaveBeenCalledWith('invoice', 10, 'tracking', { carrier: 'UPS' });
-  await change('dt_shipped of 10-inv', '2026-12-26');
-  expect(callCommand).toHaveBeenCalledWith('invoice', 10, 'tracking', { dt_shipped: Date.UTC(2026, 11, 26) });
+  await change('tracking of 7-so-b1', 'NEW');
+  expect(callCommand).toHaveBeenCalledWith('package', 1, 'tracking', { tracking: 'NEW' });
+  await change('dt_shipped of 7-so-b1', '2026-12-26');
+  expect(callCommand).toHaveBeenCalledWith('package', 1, 'tracking', { dt_shipped: Date.UTC(2026, 11, 26) });
+  await change('insured_value of 7-so-b2', '50');
+  expect(callCommand).toHaveBeenCalledWith('package', 2, 'insure', { insured: true, insured_value: 50 });
+  expect(screen.queryByLabelText('tracking of 7-so-b2')).toBeNull();
+  await press('Void');
+  expect(callCommand).toHaveBeenCalledWith('package', 2, 'void', {});
 });

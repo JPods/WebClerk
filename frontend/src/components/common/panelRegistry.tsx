@@ -31,6 +31,7 @@ import { lazy, Suspense, createElement, useEffect, useState } from 'react';
 import type React from 'react';
 import { getInventoryLayers } from '@/api/workorderApi';
 import { formatCurrency } from '@/utils/stringUtils';
+import { formatDt } from '@/utils/fieldFormatters';
 import { madeInWaits } from '@/services/madeIn';
 
 const CommPanel = lazy(() => import('@/apps/communications/components/CommPanel'));
@@ -176,6 +177,33 @@ const registry: Record<string, PanelRenderer> = {
   serials: (ctx) => wrap(createElement(LinkedRecordsPanel, {
     linkedModel: 'serial', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byField: 'item_id',
     chipField: 'status', title: 'Serials', defaultCollapsed: false,
+  })),
+
+  // What is in a package, and where its carrier has said it is: the record's own rows.
+  contents: (ctx) => wrap(createElement(DbColumns, {
+    storageKey: `panel:${ctx.modelName}:contents`,
+    columns: ['ida', 'description', 'quantity', 'weight', 'lot', 'serials'].map((key) => (
+      { key, label: key, render: (r: any) => String(r[key] ?? '') })),
+    data: ctx.data?.contents?.items || [],
+    rowKey: (r: any) => String(r.line_id),
+    compact: true,
+  })),
+  events: (ctx) => wrap(createElement(DbColumns, {
+    storageKey: `panel:${ctx.modelName}:events`,
+    columns: [
+      { key: 'dt', label: 'dt', render: (r: any) => formatDt(r.dt, 'datetime') },
+      ...['status', 'location', 'message'].map((key) => ({ key, label: key, render: (r: any) => String(r[key] ?? '') })),
+    ],
+    data: ctx.data?.events || [],
+    rowKey: (r: any) => `${r.dt}-${r.status}`,
+    compact: true,
+  })),
+
+  // The packages of an order, an invoice or a customer: the records whose own field names it. They are
+  // made and changed on the packing screen (order~pack), never here.
+  packages: (ctx) => wrap(createElement(LinkedRecordsPanel, {
+    linkedModel: 'package', parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, byField: `${ctx.modelName}_id`,
+    chipField: 'status', editable: false, title: 'Packages', defaultCollapsed: false,
   })),
 
   xref: (ctx) => wrap(createElement(LinkedRecordsPanel, {

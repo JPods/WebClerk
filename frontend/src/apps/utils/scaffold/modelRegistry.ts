@@ -68,6 +68,7 @@ export const modelRegistry: ModelRegistration[] = [
   { app: "transactions", model: "invoice", label: kebabCaseToTitle("invoice") },
   { app: "transactions", model: "invoice_line", label: kebabCaseToTitle("invoice_line") },
   { app: "transactions", model: "linkage", label: kebabCaseToTitle("linkage") },
+  { app: "transactions", model: "package", label: kebabCaseToTitle("package") },
   { app: "transactions", model: "project", label: kebabCaseToTitle("project") },
   { app: "transactions", model: "quote", label: kebabCaseToTitle("quote") },
   { app: "transactions", model: "quote_line", label: kebabCaseToTitle("quote_line") },

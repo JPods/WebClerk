@@ -1,28 +1,30 @@
 /* LastChecked: 2026-12-26 | WhereUsed: /packing route (order Workflow, Pack) | WhoCreated: Bill+Claude */
 /**
- * PackingPage — pack an order into boxes (Bill, 2026-12-26, Q611: "Lets build these").
+ * PackingPage — pack an order into packages (Bill, 2026-12-26, Q611: "Lets build these").
  *
  * To Invoice with a weigh-and-count check in front. Scan or type an item: it goes in the open box, one at
- * a time, or "12 ABC" for twelve. Close the box with its weight; a weight that does not fit its goods is
- * refused until the packer confirms it. Full cartons of an item are made in one step. "To invoice" makes one
- * invoice of the closed boxes (order~pack, which runs order~to_invoice); from there it is an invoice
- * like any other, and is corrected on its own page. What the shipper knows (tracking, carrier, ship date)
- * is recorded here when there is any. The server decides every step; packing.ts holds the open box.
+ * a time, or "12 ABC" for twelve. "Keep, start another" saves it as an open package with its weight; a weight
+ * that does not fit its goods is refused until the packer confirms it. Full cartons of an item are made in one
+ * step. "To invoice" closes the open packages onto one invoice (order~pack, which runs order~to_invoice);
+ * from there it is an invoice like any other, and is corrected on its own page. What the shipper knows
+ * (tracking, carrier, dates, freight) is recorded on each package when there is any (package~tracking). The server decides every step; packing.ts holds the open box.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getRecord, refusedFrom, saveRecord } from '@/api/wcapi';
 import { callCommand } from '@/components/common/WorkflowSelect';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import {
-  goodsWeight, itemsOf, leftAfter, leftNow, lineFor, putIn, quantityInFront, takeOut,
-  type Box, type OpenBox, type PackLine, type Packing, type SentBox, type Shipment,
+  goodsWeight, itemsOf, leftNow, lineFor, putIn, quantityInFront, takeOut,
+  type OpenBox, type Package, type PackLine, type Packing, type SentPackage,
 } from './packing';
 import './packing.css';
 
 const NO_SIZE = { weight: '', length: '', width: '', height: '' };
 
-const NONE = { sent: [] as SentBox[], checked: [] as Box[] };
+const NOTHING: Packing = { order_id: 0, lines: [], packages: [], invoices: [], found: null };
+/** A UTC epoch ms as a date input takes it. */
+const dayOf = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
 
 const PackingPage: React.FC = () => {
   const [query, setQuery] = useSearchParams();
@@ -30,8 +32,6 @@ const PackingPage: React.FC = () => {
   const [order, setOrder] = useState<any>(null);
   const [data, setData] = useState<Packing | null>(null);
   const [box, setBox] = useState<OpenBox>({});
-  /** Boxes closed and not invoiced yet: as sent, and as the server checked them. Only on this screen. */
-  const [closed, setClosed] = useState<{ sent: SentBox[]; checked: Box[] }>(NONE);
   const [size, setSize] = useState(NO_SIZE);
   const [said, setSaid] = useState<{ text: string; refused?: boolean }>({ text: '' });
   const [busy, setBusy] = useState(false);
@@ -43,20 +43,20 @@ const PackingPage: React.FC = () => {
   }, [orderId]);
 
   useEffect(() => {
-    setBox({}); setClosed(NONE); setData(null); setOrder(null); setSaid({ text: '' });
+    setBox({}); setData(null); setOrder(null); setSaid({ text: '' });
     if (!orderId) return;
     getRecord('order', orderId).then((res: any) => setOrder(res?.record || res))
       .then(load).catch((e) => say(refusedFrom(e).message, true));
   }, [orderId, load]);
 
-  // Boxes are only on this screen until they are invoiced (WC2 warned before leaving one too).
+  // The box being filled is only on this screen until it is kept (WC2 warned before leaving one too).
   const open = Object.keys(box).length > 0;
   useEffect(() => {
-    if (!open && !closed.sent.length) return undefined;
+    if (!open) return undefined;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [open, closed.sent.length]);
+  }, [open]);
 
   /** One step at the server; the screen is read again after it. True when it was taken. */
   const step = useCallback(async (does: () => Promise<string>): Promise<boolean> => {
@@ -75,7 +75,7 @@ const PackingPage: React.FC = () => {
     }
   }, [load]);
 
-  /** Asked with the last box as sent, and once more with its weight confirmed if it does not fit its goods. */
+  /** Asked with the package as sent, and once more with its weight confirmed if it does not fit its goods. */
   const askWeight = async <T,>(ask: (confirm: Record<string, unknown>) => Promise<T>): Promise<T> => {
     try {
       return await ask({});
@@ -85,15 +85,12 @@ const PackingPage: React.FC = () => {
       return ask({ confirm_weight: true });
     }
   };
-  /** The closed boxes and this one, checked by the server. Nothing is written. */
-  const check = (added: SentBox) => askWeight(async (confirm) => {
-    const sent = [...closed.sent, { ...added, ...confirm }];
-    const { checked } = await callCommand('order', orderId, 'packing', { boxes: sent }) as Packing;
-    return { sent, checked };
-  });
+  /** This package, weighed and counted by the server, then kept open. */
+  const keepOpen = (sent: SentPackage) => askWeight((confirm) =>
+    callCommand('order', orderId, 'pack', { close: false, packages: [{ ...sent, ...confirm }] }));
 
-  const lines = useMemo(() => leftAfter(data?.lines || [], closed.checked), [data, closed]);
-  const shipments = useMemo(() => data?.shipments || [], [data]);
+  const { lines, packages, invoices } = data || NOTHING;
+  const waiting = packages.filter((p) => p.status === 'open');
   const goods = goodsWeight(box, lines);
   const typedSize = () => Object.fromEntries(Object.entries(size).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)]));
 
@@ -129,44 +126,47 @@ const PackingPage: React.FC = () => {
     }
   };
 
-  const thisBox = (): SentBox => ({ items: itemsOf(box), ...typedSize() });
-  const keep = (now: typeof closed) => { setClosed(now); setBox({}); setSize(NO_SIZE); };
-  const closeBox = () => step(async () => {
-    const now = await check(thisBox());
-    keep(now);
-    return `Box ${now.checked[now.checked.length - 1].id} is closed.`;
+  const thisBox = (): SentPackage => ({ items: itemsOf(box), ...typedSize() });
+  const emptyBox = () => { setBox({}); setSize(NO_SIZE); };
+  const keepBox = () => step(async () => {
+    await keepOpen(thisBox());
+    emptyBox();
+    return 'The package is kept, on no invoice yet.';
   });
   const cartons = (line: PackLine) => step(async () => {
     const quantity = Math.floor(lines.filter((l) => l.item_id === line.item_id).reduce((sum, l) => sum + l.left, 0) / line.carton) * line.carton;
-    const now = await check({ cartons: { item_id: line.item_id, quantity } });
-    const made = now.checked.length - closed.checked.length;
-    setClosed(now);
-    return `${made} cartons of ${line.carton} are closed.`;
+    const made = await keepOpen({ cartons: { item_id: line.item_id, quantity } });
+    return `${made.packages.length} cartons of ${line.carton} are kept, on no invoice yet.`;
   });
-  /** One invoice of every closed box, and of the open one if there is one. */
+  /** One invoice of every open package, and of the box being filled if there is one. */
   const toInvoice = () => step(async () => {
-    const now = open ? await check(thisBox()) : closed;
-    keep(now);
-    const result = await callCommand('order', orderId, 'pack', { boxes: now.sent });
-    setClosed(NONE);
-    return [`Box ${result.boxes.join(', ')} is on invoice ${result.invoice_ida}.`, ...result.messages].join(' ');
+    const kept: SentPackage[] = waiting.map((p) => ({ package_id: p.id }));
+    const result = await askWeight((confirm) => callCommand('order', orderId, 'pack', {
+      packages: open ? [...kept, { ...thisBox(), ...confirm }] : kept }));
+    emptyBox();
+    return [`${result.packages.length} packed on invoice ${result.invoice_ida}.`, ...result.messages].join(' ');
   });
-  /** What the shipper knows of an invoice's boxes, any of it, none of it required. */
-  const record = (s: Shipment, what: string, body: Record<string, unknown>) => step(async () => {
-    await callCommand('invoice', s.invoice_id, 'tracking', body);
-    return `${what} saved.`;
+  /** What the shipper knows of a package, any of it, none of it required. */
+  const record = (p: Package, what: string, body: Record<string, unknown>, command = 'tracking') => step(async () => {
+    await callCommand('package', p.id, command, body);
+    return `${what} of ${p.ida} saved.`;
   });
-  const field = (label: string, value: string, save: (now: string) => void, type = 'text') => (
-    <input key={value} type={type} className="wc-pack-tracking" defaultValue={value} placeholder={label} disabled={busy} aria-label={label}
-      onBlur={(e) => { if (e.target.value.trim() !== value) save(e.target.value.trim()); }} />
+  const field = (p: Package, name: string, value: string, save: (now: string) => void, type = 'text') => (
+    <label key={name}>{name}{' '}
+      <input key={value} type={type} className="wc-pack-tracking" defaultValue={value} disabled={busy} aria-label={`${name} of ${p.ida}`}
+        onBlur={(e) => { if (e.target.value.trim() !== value) save(e.target.value.trim()); }} /></label>
   );
-  const boxRow = (b: Box, tracking?: React.ReactNode) => (
-    <tr key={b.id}>
-      <td>{b.type} {b.id}</td>
-      <td>{b.items.map((i) => <div key={i.line_id}>{i.quantity} {i.description}</div>)}</td>
-      <td className="is-num">{b.weight ? `${b.weight} lb` : ''}{b.weight_confirmed && <div className="wc-pack-muted">goods {b.goods_weight} lb</div>}</td>
-      <td>{tracking}</td>
-    </tr>
+  const packageRow = (p: Package, more: React.ReactNode) => (
+    <div key={p.id} className="wc-pack-package">
+      <div className="wc-pack-row">
+        <Link to={`/package/${p.id}`}>{p.ida}</Link>
+        <span className="wc-pack-muted">{p.kind}, {p.status}</span>
+        <span>{p.contents.items.map((i) => `${i.quantity} ${i.ida}`).join(', ')}</span>
+        {!!p.measure.weight && <span>{p.measure.weight} lb</span>}
+        {p.measure.weight_confirmed && <span className="wc-pack-muted">goods {p.measure.goods_weight} lb</span>}
+      </div>
+      <div className="wc-pack-row">{more}</div>
+    </div>
   );
   /** The item's carton quantity or unit weight, set from here (WC2 let the bench set them). */
   const setOnItem = (line: PackLine, shipping: Record<string, unknown>, changed: boolean) => {
@@ -215,7 +215,7 @@ const PackingPage: React.FC = () => {
           <h2>Order lines</h2>
           {!data && !said.refused && <p className="wc-pack-muted">Reading the order…</p>}
           <table>
-            <thead><tr><th>item</th><th className="is-num">ordered</th><th className="is-num">in boxes</th><th className="is-num">left</th>
+            <thead><tr><th>item</th><th className="is-num">ordered</th><th className="is-num">packed</th><th className="is-num">left</th>
               <th className="is-num">lb each</th><th className="is-num">carton</th><th /></tr></thead>
             <tbody>
               {lines.map((line) => {
@@ -259,7 +259,7 @@ const PackingPage: React.FC = () => {
             </tbody></table>
             {open && (
               <>
-                <p className="wc-pack-muted">{goods == null ? 'Goods weight not known: an item here has no weight, so the box is not checked.' : `Goods weigh ${goods} lb.`}</p>
+                <p className="wc-pack-muted">{goods == null ? 'Goods weight not known: an item here has no weight, so its weight is not checked.' : `Goods weigh ${goods} lb.`}</p>
                 <div className="wc-pack-row">
                   {(['weight', 'length', 'width', 'height'] as const).map((key) => (
                     <label key={key}>{key} {key === 'weight' ? 'lb' : 'in'}{' '}
@@ -267,32 +267,36 @@ const PackingPage: React.FC = () => {
                         onChange={(e) => setSize({ ...size, [key]: e.target.value })} /></label>
                   ))}
                 </div>
-                <button type="button" disabled={busy} onClick={closeBox} data-wc="close-box">Close box, start another</button>{' '}
+                <button type="button" disabled={busy} onClick={keepBox} data-wc="keep-box">Keep, start another</button>{' '}
               </>
             )}
-            {(open || closed.sent.length > 0) && (
+            {(open || waiting.length > 0) && (
               <button type="button" className="is-main" disabled={busy} onClick={toInvoice} data-wc="to-invoice">To invoice</button>
             )}
           </div>
-          {closed.sent.length > 0 && (
+          {waiting.length > 0 && (
             <div className="wc-pack-panel">
-              <h2>Closed, not invoiced yet</h2>
-              <table><tbody>{closed.checked.map((b) => boxRow(b))}</tbody></table>
-              <button type="button" disabled={busy} onClick={() => setClosed(NONE)}>Empty these boxes</button>
+              <h2>Open packages, on no invoice yet</h2>
+              {waiting.map((p) => packageRow(p, <>
+                {field(p, 'insured_value', String(p.insurance?.insured_value || ''), (value) =>
+                  record(p, 'insured_value', { insured: Number(value) > 0, insured_value: Number(value) }, 'insure'), 'number')}
+                <button type="button" disabled={busy} onClick={() => step(async () => {
+                  await callCommand('package', p.id, 'void', {});
+                  return `${p.ida} is void. Its goods are the order's to pack again.`;
+                })}>Void</button>
+              </>))}
             </div>
           )}
-          {shipments.map((s) => (
-            <div key={s.invoice_id} className="wc-pack-panel">
-              <h2>Invoice <Link to={`/invoice/${s.invoice_id}`}>{s.invoice_ida || s.invoice_id}</Link></h2>
-              <table><tbody>{s.packages.map((b) => boxRow(b,
-                field(`tracking of ${b.type} ${b.id}`, b.tracking, (tracking) => record(s, `Tracking of ${b.type} ${b.id}`, { box: b.id, tracking }))))}</tbody></table>
-              <div className="wc-pack-row">
-                {field(`carrier of ${s.invoice_ida}`, s.carrier, (carrier) => record(s, 'Carrier', { carrier }))}
-                {field(`service of ${s.invoice_ida}`, s.service, (service) => record(s, 'Service', { service }))}
-                {field(`dt_shipped of ${s.invoice_ida}`, s.dt_shipped ? new Date(s.dt_shipped).toISOString().slice(0, 10) : '',
-                  (day) => record(s, 'Ship date', { dt_shipped: day ? Date.parse(day) : 0 }), 'date')}
-                {field(`freight_cost of ${s.invoice_ida}`, '', (freight) => record(s, 'Freight cost', { freight_cost: Number(freight) }), 'number')}
-              </div>
+          {invoices.map((invoice) => (
+            <div key={invoice.id} className="wc-pack-panel">
+              <h2>Invoice <Link to={`/invoice/${invoice.id}`}>{invoice.ida || invoice.id}</Link></h2>
+              {packages.filter((p) => p.invoice_id === invoice.id).map((p) => packageRow(p, <>
+                {(['tracking', 'carrier', 'service'] as const).map((name) =>
+                  field(p, name, p[name], (value) => record(p, name, { [name]: value })))}
+                {(['dt_shipped', 'dt_delivered'] as const).map((name) =>
+                  field(p, name, dayOf(p[name]), (day) => record(p, name, { [name]: day ? Date.parse(day) : 0 }), 'date'))}
+                {field(p, 'freight_cost', '', (value) => record(p, 'freight_cost', { freight_cost: Number(value) }), 'number')}
+              </>))}
             </div>
           ))}
         </div>

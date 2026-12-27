@@ -24,7 +24,7 @@ export const TRANSACTION_MODELS = [
 // Every other model with a record page
 export const DETAIL_MODELS = [
   'contact', 'item', 'customer', 'vendor', 'manufacturer', 'employee', 'rep', 'action', 'touch',
-  'document', 'setting', 'report', 'serial', 'project', 'email', 'phone', 'address', 'domain',
+  'document', 'setting', 'report', 'serial', 'package', 'project', 'email', 'phone', 'address', 'domain',
   'warehouse', 'catalog', 'gl_account', 'ledger', 'audit',
   'pending',
 ];

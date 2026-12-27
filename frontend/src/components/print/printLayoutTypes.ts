@@ -116,11 +116,16 @@ export interface FooterSection {
   fields: PrintField[];
 }
 
-/** An invoice's boxes: the list of them, then a slip for each on a page of its own (Q727) */
+/** An invoice's packages: the list of them, then a slip for each on a page of its own (Q727); or the slip of one package */
 export interface PackagesSection {
   type: 'packages';
   /** Leave a blank space on each slip for the carrier's label. WebClerk does not buy or print it yet. */
   label_area?: boolean;
+}
+
+/** The record's ida as a bar code: a package's tag */
+export interface BarcodeSection {
+  type: 'barcode';
 }
 
 /** List report — renders passed-in rows (from db.list) as a grouped table */
@@ -168,6 +173,7 @@ export type PrintLayoutSection =
   | SignatureSection
   | FooterSection
   | PackagesSection
+  | BarcodeSection
   | DataTableSection
   | ConditionalTextSection;
 

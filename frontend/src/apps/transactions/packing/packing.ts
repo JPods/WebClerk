@@ -1,29 +1,24 @@
 /* LastChecked: 2026-12-26 | WhereUsed: PackingPage | WhoCreated: Claude */
 /** The open box's arithmetic. The server decides what may be packed (fulfillment_pack.py); this
- *  only keeps the box being filled until it is closed. */
+ *  only keeps the box being filled until it is kept as a Package. */
 
 export interface PackLine {
   line_id: number; line_number: number; item_id: number | null; item_ida: string; item_name: string;
   ordered: number; packed: number; left: number; weight_each: number | null; carton: number;
 }
-export interface BoxItem { line_id: number; description: string; quantity: number }
-export interface Box {
-  id: string; type: string; tracking: string; weight: number; goods_weight: number;
-  weighed: boolean; weight_confirmed: boolean; items: BoxItem[];
+export interface PackageItem { line_id: number; ida: string; description: string; quantity: number }
+/** A Package record as the bench reads it (transactions/models/package.py). */
+export interface Package {
+  id: number; ida: string; kind: string; status: string; invoice_id: number; carrier: string; service: string; tracking: string;
+  dt_packed: number; dt_shipped: number; dt_delivered: number; contents: { items: PackageItem[] };
+  measure: { weight: number; goods_weight: number; weight_confirmed: boolean }; insurance?: { insured: boolean; insured_value: number };
 }
-export interface Shipment { invoice_id: number; invoice_ida: string; packages: Box[]; carrier: string; service: string; dt_shipped: number | null }
-export interface Packing { order_id: number; lines: PackLine[]; shipments: Shipment[]; found: number | null; checked: Box[] }
+export interface Packing { order_id: number; lines: PackLine[]; packages: Package[]; invoices: { id: number; ida: string }[]; found: number | null }
 
 const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
 
-/** A box as order~pack takes it. */
-export type SentBox = { items?: { line_id: number; quantity: number }[]; cartons?: { item_id: number | null; quantity: number } } & Record<string, unknown>;
-
-/** The lines with what closed boxes hold taken off what is left. */
-export const leftAfter = (lines: PackLine[], boxes: Box[]): PackLine[] => lines.map((line) => ({
-  ...line,
-  left: Math.max(0, tidy(line.left - boxes.flatMap((b) => b.items).filter((i) => i.line_id === line.line_id).reduce((sum, i) => sum + i.quantity, 0))),
-}));
+/** A package as order~pack takes it: a new one, or an open one by its id. */
+export type SentPackage = { package_id?: number; items?: { line_id: number; quantity: number }[]; cartons?: { item_id: number | null; quantity: number } } & Record<string, unknown>;
 
 /** What is in the box being filled: {line id: quantity}. */
 export type OpenBox = Record<number, number>;

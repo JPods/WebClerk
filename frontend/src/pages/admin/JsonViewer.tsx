@@ -54,7 +54,7 @@ function inferModel(key: string): string | null {
     parent_item: 'item', child_item: 'item', item: 'item',
     invoice: 'invoice', order: 'order', quote: 'quote',
     purchase: 'purchase', workorder: 'workorder',
-    cash: 'cash', serial: 'serial',
+    cash: 'cash', serial: 'serial', package: 'package',
     po: 'purchase', contact: 'contact',
   };
   return modelMap[base] || base;

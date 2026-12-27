@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { goodsWeight, itemsOf, leftAfter, leftNow, lineFor, putIn, quantityInFront, takeOut, type Box, type PackLine } from './packing';
+import { goodsWeight, itemsOf, leftNow, lineFor, putIn, quantityInFront, takeOut, type PackLine } from './packing';
 
 const line = (line_id: number, over: Partial<PackLine> = {}): PackLine => ({
   line_id, line_number: line_id, item_id: 7, item_ida: 'BOLT', item_name: '', ordered: 10, packed: 0,
@@ -31,10 +31,6 @@ describe('the open box', () => {
   it('weighs the goods only when every line has a weight', () => {
     expect(goodsWeight({ 1: 3 }, [line(1)])).toBe(6);
     expect(goodsWeight({ 1: 3, 2: 1 }, [line(1), line(2, { weight_each: null })])).toBeNull();
-  });
-  it('takes what closed boxes hold off what is left', () => {
-    const closed = { items: [{ line_id: 1, description: 'BOLT', quantity: 4 }] } as Box;
-    expect(leftAfter([line(1), line(2)], [closed, closed]).map((l) => l.left)).toEqual([2, 10]);
   });
   it('takes a line out and lists the rest', () => {
     expect(itemsOf(takeOut({ 1: 3, 2: 4 }, 1))).toEqual([{ line_id: 2, quantity: 4 }]);

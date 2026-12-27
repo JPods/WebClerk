@@ -14,6 +14,7 @@
 .wc-pack table { width: 100%; border-collapse: collapse; }
 .wc-pack th { text-align: left; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--db-border); }
 .wc-pack td { padding: 4px 6px; border-bottom: 1px solid var(--db-border-light); }
+.wc-pack-package { border-bottom: 1px solid var(--db-border-light); padding: 6px 0; }
 .wc-pack .is-num { text-align: right; font-variant-numeric: tabular-nums; }
 .wc-pack tr.is-done { color: var(--db-text-muted); }
 .wc-pack tr.is-in-box td { background: var(--db-surface-alt); }

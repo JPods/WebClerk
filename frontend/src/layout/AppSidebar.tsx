@@ -71,6 +71,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   operations: Settings,
   administration: Settings,
   serial: Package,
+  package: Package,
   action: ClipboardList,
   setting: Settings,
   cash: CircleDollarSign,

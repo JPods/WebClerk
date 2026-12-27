@@ -9,7 +9,7 @@
  */
 import { formatDt } from '@/utils/fieldFormatters';
 import apiClient from '@/api/axios';
-import { manageAction, recordPath } from '@/api/wcapi';
+import { getRecords, manageAction, recordPath } from '@/api/wcapi';
 import { SHIPPED_FORMATTING, documentFormatting, money, number, type Formatting } from '@/utils/formatting';
 import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { loadModelBehaviors } from '@/hooks/useModelBehaviors';
@@ -17,7 +17,7 @@ import type {
   PrintLayout, PrintField,
   CompanyHeaderSection, AddressBlocksSection, MetaRowSection,
   DetailFieldsSection,
-  CommentsSection, LineItemsSection, PackagesSection, TotalsSection,
+  CommentsSection, LineItemsSection, PackagesSection, BarcodeSection, TotalsSection,
   ConditionsSection, SignatureSection, FooterSection,
   DataTableSection, ConditionalTextSection, ConditionalTextRule,
 } from './printLayoutTypes';
@@ -233,28 +233,38 @@ function renderLineItems(section: LineItemsSection, data: any): string {
   return `<table class="up-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody>${tfoot}</table>`;
 }
 
-/** The packing documents of an invoice: what is in the shipment, then one slip a box. */
+/** The packages of an invoice, in a list, then one slip each; or the slip of one package. Where each went is
+ *  its own (`ship_to`): an invoice readdressed since does not change it. `withPackages` reads them. */
 function renderPackages(section: PackagesSection, data: any): string {
-  const boxes: any[] = data?.shipping?.packages || [];
-  if (!boxes.length) return '<p>No boxes on this invoice.</p>';
-  const name = (b: any) => `${esc(b.type || 'box')} ${esc(b.id)}`;
-  const weight = (b: any) => (b.weight ? `${esc(b.weight)} lb` : '');
-  const goods = (b: any) => {
-    const rows = (b.items || []).map((i: any) =>
-      `<tr><td>${esc(i.description)}</td><td style="text-align:right">${esc(i.quantity)}</td></tr>`).join('');
-    return (rows ? `<table class="up-table"><thead><tr><th>item</th><th style="text-align:right">quantity</th></tr></thead><tbody>${rows}</tbody></table>` : '');
-  };
-  const list = boxes.map((b) => `<tr><td>${name(b)}</td><td>${(b.items || []).map((i: any) =>
-    `${esc(i.quantity)} ${esc(i.description)}`).join(', ')}</td><td>${weight(b)}</td><td>${esc(b.tracking)}</td></tr>`).join('');
-  const slips = boxes.map((b, n) => `<div class="up-box-slip up-group-break">
-    <div class="up-doc-title">${name(b)}</div>
-    <div class="up-doc-id">${esc(data?.ida || data?.id)} · ${n + 1} of ${boxes.length}</div>
-    <div class="up-addr-blocks"><div class="up-addr-col"><div class="up-addr-title">ship to</div>${esc(data?.addresses?.ship_to?.full_address)}</div>
-    <div class="up-addr-col"><div class="up-addr-title">shipment</div>${[esc(data?.shipping?.carrier), esc(b.tracking), weight(b)].filter(Boolean).join('<br>')}</div></div>
-    ${goods(b)}
+  const packages: any[] = data?.packages || [];
+  if (!packages.length) return '<p>No packages on this invoice.</p>';
+  const weight = (p: any) => (p.measure?.weight ? `${esc(p.measure.weight)} lb` : '');
+  const items = (p: any): any[] => p.contents?.items || [];
+  const goods = (p: any) => (!items(p).length ? '' : `<table class="up-table"><thead><tr><th>item</th><th>description</th><th class="up-num">quantity</th></tr></thead><tbody>${
+    items(p).map((i) => `<tr><td>${esc(i.ida)}</td><td>${esc(i.description)}</td><td class="up-num">${esc(i.quantity)}</td></tr>`).join('')}</tbody></table>`);
+  const lines = (...values: unknown[]) => values.map((v) => esc(v)).filter(Boolean).join('<br>');
+  const slips = packages.map((p, n) => `<div class="up-box-slip${data.packages_listed ? ' up-group-break' : ''}">
+    <div class="up-doc-title">${esc(p.kind)} ${esc(p.ida)}</div>
+    ${data.packages_listed ? `<div class="up-doc-id">${esc(data.ida || data.id)} · ${n + 1} of ${packages.length}</div>` : ''}
+    <div class="up-addr-blocks"><div class="up-addr-col"><div class="up-addr-title">ship to</div>${lines(p.ship_to?.company, p.ship_to?.attention, p.ship_to?.full_address)}</div>
+    <div class="up-addr-col"><div class="up-addr-title">package</div>${[lines(p.carrier, p.service, p.tracking), weight(p)].filter(Boolean).join('<br>')}</div></div>
+    ${goods(p)}
     ${section.label_area ? '<div class="up-label-area">shipping label</div>' : ''}
   </div>`).join('');
-  return `<table class="up-table"><thead><tr><th>box</th><th>goods</th><th>weight</th><th>tracking</th></tr></thead><tbody>${list}</tbody></table>${slips}`;
+  if (!data.packages_listed) return slips;
+  const list = packages.map((p) => `<tr><td>${esc(p.kind)} ${esc(p.ida)}</td><td>${items(p).map((i) =>
+    `${esc(i.quantity)} ${esc(i.ida)}`).join(', ')}</td><td>${weight(p)}</td><td>${esc(p.tracking)}</td></tr>`).join('');
+  return `<table class="up-table"><thead><tr><th>package</th><th>goods</th><th>weight</th><th>tracking</th></tr></thead><tbody>${list}</tbody></table>${slips}`;
+}
+
+/** The record's ida as a bar code. `bars` is the server's (package~barcode): a 1 is a dark module. */
+function renderBarcode(_section: BarcodeSection, data: any): string {
+  const bars = String(data?.bars || '');
+  const quiet = 10;                                   // modules of white a scanner needs at each side
+  const dark = [...bars.matchAll(/1+/g)].map((run) =>
+    `<rect x="${quiet + run.index!}" y="0" width="${run[0].length}" height="40"/>`).join('');
+  return `<div class="up-barcode"><svg viewBox="0 0 ${bars.length + 2 * quiet} 40" preserveAspectRatio="none" shape-rendering="crispEdges">${dark}</svg>
+    <div class="up-doc-title">${esc(data?.ida)}</div></div>`;
 }
 
 function renderTotals(section: TotalsSection, data: any): string {
@@ -419,6 +429,7 @@ const RENDERERS: Record<string, (s: any, data: any, company: any) => string> = {
   comments: renderComments,
   line_items: renderLineItems,
   packages: renderPackages,
+  barcode: renderBarcode,
   totals: renderTotals,
   conditions: renderConditions,
   signature: renderSignature,
@@ -458,6 +469,9 @@ body { font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; font-size:
 .up-table td { border-bottom: 1px solid #eee; padding: 5px 8px; vertical-align: top; }
 .up-box-slip { margin-top: 24px; }
 .up-label-area { width: 4in; height: 6in; margin-top: 16px; border: 1px dashed #999; color: #999; font-size: 10px; padding: 6px; page-break-inside: avoid; }
+.up-table th.up-num, .up-table td.up-num { text-align: right; }
+.up-barcode { width: 4in; margin-bottom: 16px; }
+.up-barcode svg { display: block; width: 100%; height: 1in; }
 .up-totals-wrap { display: flex; justify-content: space-between; margin-top: 16px; gap: 24px; }
 .up-totals-left { flex: 1; font-size: 12px; color: #666; line-height: 1.6; }
 .up-totals-right { width: 280px; border-left: 2px solid #bbb; padding-left: 16px; }
@@ -575,6 +589,25 @@ export async function withPacked(data: any, layout: PrintLayout): Promise<any> {
     { ...l, quantity: { ...l.quantity, packed: packed[String(l.id)] ?? 0 } })) };
 }
 
+/** The record with what its layout prints of packages: an invoice's own (a package names its invoice, the
+ *  invoice stores none), a package as its own one slip, and a package's bar code. */
+export async function withPackages(data: any, layout: PrintLayout): Promise<any> {
+  const has = (type: string) => layout.sections.some((s) => s.type === type);
+  if (!data?.id) return data;
+  let shown = data;
+  if (has('packages')) {
+    shown = layout.model === 'package' ? { ...shown, packages: [data] }
+      : { ...shown, packages_listed: true,
+          packages: ((await getRecords('package', { invoice_id: data.id, limit: 500 })) as any).results
+            .slice().sort((a: any, b: any) => a.id - b.id) };
+  }
+  if (has('barcode')) {
+    const res = await apiClient.post(`${recordPath('package', data.id)}barcode/`, {});
+    shown = { ...shown, bars: res.data.data.result.bars };
+  }
+  return shown;
+}
+
 /** A document for one record whose table lists others: a customer's Statement. A layout with a table and
  *  no address block is a list report, one row a record. */
 export const isOneRecordTable = (layout: PrintLayout): boolean =>
@@ -654,7 +687,7 @@ export async function openUniversalPrint(
   await intoPrintWindow('width=850,height=1000', async () => {
     const data = typeof asked === 'function' ? await asked() : asked;
     // A slip with no quantities, or a statement with no invoices, would look like there were none.
-    const shown = await withAging(await withStatement(await withPacked(data, layout), layout), layout);
+    const shown = await withAging(await withStatement(await withPackages(await withPacked(data, layout), layout), layout), layout);
     // The form hands its formatting along; a dialog with only the record resolves it here.
     const fmt = options?.formatting ?? (layout.model && !Array.isArray(data?.rows)
       ? await documentFormatting(layout.model, shown) : SHIPPED_FORMATTING);

@@ -99,7 +99,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
       confirm: 'Post this order to an invoice?',
       params: () => ({}) },
-    // The packing screen: boxes, cartons, weights; To Invoice with a weigh-and-count check in front (Bill, 2026-12-26, Q611).
+    // The packing screen: packages, cartons, weights; To Invoice with a weigh-and-count check in front (Bill, 2026-12-26, Q611).
     { key: 'pack', label: 'Pack', saveFirst: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
     // Hours meant for this order or its customer, applied to it (Q534); To Invoice then bills them.
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
@@ -126,8 +126,8 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
       when: (r) => !r?.dt_journaled },
     { key: 'assign_serial_on_ship', label: 'Assign Serial', needsDialog: true },
-    // Its boxes, on its order's packing screen: where a tracking number is corrected.
-    { key: 'boxes', label: 'Boxes', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.shipping?.packages?.length,
+    // Its packages, on its order's packing screen: where a tracking number is corrected.
+    { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
       opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this invoice with fresh dates?',
