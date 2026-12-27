@@ -5,11 +5,17 @@ check read. It went stale two ways: a customer with an unrelated stale field (a 
 longer on the list) could not be saved, and the failure was logged and passed over; and an invoice
 moved from one customer to another refreshed only the new one.
 """
+import copy
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from django.db import connection, transaction
 
 from apps.accounts.models import Ledger
+from apps.accounts.services.ledger_balance import BALANCE_FIGURES, OWNED_FIGURES, update_org_balances
 from apps.core.models import Pending
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
 from apps.core.services import select_lists
@@ -291,3 +297,202 @@ def test_a_due_left_on_an_org_with_no_documents_is_a_finding_and_the_command_it_
     assert [f['record_id'] for f in _stored_due_findings()] == [customer.pk]
     call_command('reconcile_financials', org_id=str(customer.pk))
     assert _stored_due_findings() == []
+
+
+# ── what the refresh writes, and from what ────────────────────────────
+
+def test_a_credit_limit_changed_since_the_org_was_read_stands():
+    """The figures are worked out from the row as it is when it is written, not from the caller's copy."""
+    customer = Customer.objects.create(company='Limit Co')
+    _invoice(customer)
+    held = OrgBase.objects.get(pk=customer.pk)                          # read, and kept
+    financial = _financial(customer)
+    financial['customer']['credit']['limit'] = 500.0
+    OrgBase.objects.filter(pk=customer.pk).update(financial=financial)  # a person raises the limit
+    update_org_balances(held)
+    credit = _financial(customer)['customer']['credit']
+    assert (credit['limit'], credit['used'], credit['available']) == (500.0, 77.0, 423.0)
+    assert held.financial == _financial(customer)
+
+
+def _leaves(value, prefix=''):
+    if not isinstance(value, dict):
+        return {prefix: value}
+    return {k: v for key, child in value.items() for k, v in _leaves(child, f'{prefix}.{key}'.strip('.')).items()}
+
+
+@pytest.mark.parametrize('Org', [Customer, Vendor])
+def test_the_refresh_writes_its_own_figures_and_no_other(Org):
+    """Every leaf is set to a value of its own: only those named in OWNED_FIGURES may change."""
+    org = Org.objects.create(company='Marked')
+    _invoice(org) if Org is Customer else _receipt(org)
+    marked = _financial(org)
+
+    def mark(node):
+        for key, value in node.items():
+            if isinstance(value, dict):
+                mark(value)
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                node[key] = 12345
+    mark(marked)
+    marked[org.org_type]['scorecard'] = {'overall_score': 91}           # not in the schema; vendor~score keeps it
+    OrgBase.objects.filter(pk=org.pk).update(financial=marked)
+    update_org_balances(OrgBase.objects.get(pk=org.pk))
+    now, was = _leaves(_financial(org)), _leaves(marked)
+    changed = {path for path in now.keys() | was.keys() if now.get(path) != was.get(path)}
+    assert changed and {p for p in changed if not p.startswith('summary.') and p not in OWNED_FIGURES[org.org_type]} == set()
+    assert _financial(org)[org.org_type]['scorecard'] == {'overall_score': 91}
+
+
+def test_conforming_an_org_still_drops_what_the_schema_does_not_declare():
+    from django.core.management import call_command
+    customer = Customer.objects.create(company='Old Shape')
+    financial = _financial(customer)
+    financial['customer']['legacy_total'] = 5
+    OrgBase.objects.filter(pk=customer.pk).update(financial=financial)
+    call_command('conform_org_financial')
+    assert 'legacy_total' in _financial(customer)['customer']           # the dry run writes nothing
+    call_command('conform_org_financial', apply=True)
+    assert 'legacy_total' not in _financial(customer)['customer']
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_saves_at_once_for_one_customer_both_count():
+    """The second save reaches the customer while the first is not committed. It waits, then sums a
+    ledger that holds both."""
+    customer = Customer.objects.create(company='Busy Co')
+    first, second = _invoice(customer, unit=1.0), _invoice(customer, unit=1.0)
+    waiting, failed = {}, []
+
+    def reprice(invoice):
+        line = invoice.lines.get()
+        line.price = {**line.price, 'unit': 10.0}
+        line.save()
+
+    def second_save():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT pg_backend_pid()')
+                waiting['pid'] = cursor.fetchone()[0]
+            reprice(second)
+        except Exception as e:                      # the test fails on it below
+            failed.append(e)
+        finally:
+            connection.close()
+
+    other = threading.Thread(target=second_save, daemon=True)
+    with transaction.atomic():
+        reprice(first)
+        other.start()
+        until, blocked = time.monotonic() + 30, False
+        while not blocked and not failed and time.monotonic() < until:
+            time.sleep(0.02)
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))', [waiting.get('pid', 0)])
+                blocked = cursor.fetchone()[0]
+    other.join(timeout=30)
+    assert blocked and not other.is_alive() and failed == []
+    assert _due(customer) == 20.0
+
+
+# ── cash that names no customer is on its invoice's customer's account ─
+
+def _unnamed_cash(invoice, amount='40.00'):
+    return Cash.objects.create(invoice=invoice, amount=Decimal(amount), method='check', status='complete')
+
+
+def _unapplied(org):
+    return _financial(org)['customer']['deposits']['unapplied']
+
+
+def test_deleting_cash_that_names_no_customer_brings_its_invoices_customer_into_step():
+    customer = Customer.objects.create(company='Payer')
+    cash = _unnamed_cash(_invoice(customer))
+    assert _unapplied(customer) == 40.0
+    cash.delete()
+    assert _unapplied(customer) == 0
+    assert _stored_due_findings() == []
+
+
+def test_cash_that_names_no_customer_follows_its_invoice():
+    first, second = Customer.objects.create(company='First'), Customer.objects.create(company='Second')
+    invoice = _invoice(first)
+    cash = _unnamed_cash(invoice)
+    invoice.customer_id = second.pk
+    invoice.save()
+    row = Ledger.objects.get(model_name='cash', parent_id=cash.pk)
+    assert (row.org_id, row.value_available) == (second.pk, -40)
+    assert (_unapplied(first), _unapplied(second)) == (0, 40.0)
+
+
+def test_cash_that_names_its_customer_stays_when_the_invoice_moves():
+    first, second = Customer.objects.create(company='First'), Customer.objects.create(company='Second')
+    invoice = _invoice(first)
+    cash = Cash.objects.create(customer_id=first.pk, invoice=invoice, amount=Decimal('40.00'), method='check',
+                               status='complete')
+    invoice.customer_id = second.pk
+    invoice.save()
+    assert Ledger.objects.get(model_name='cash', parent_id=cash.pk).org_id == first.pk
+    assert (_unapplied(first), _unapplied(second)) == (40.0, 0)
+
+
+def test_a_cash_row_left_on_another_org_is_a_finding_and_the_command_it_names_clears_it():
+    from django.core.management import call_command
+    first, second = Customer.objects.create(company='First'), Customer.objects.create(company='Second')
+    cash = _unnamed_cash(_invoice(second))
+
+    def found(**scope):
+        return [f for f in check_balances(scope=('cash',), **scope)['findings'] if f['check'] == 'ledger.cash_org']
+    assert found() == []
+    Ledger.objects.filter(model_name='cash', parent_id=cash.pk).update(org_id=first.pk)
+    assert [f['record_id'] for f in found()] == [cash.pk]
+    assert f'org {first.pk}' in found()[0]['message'] and f'org {second.pk}' in found()[0]['message']
+    assert found(org_id=first.pk) and found(org_id=second.pk)
+    assert 'rebuild_invoice_ledgers' in found()[0]['message']
+    call_command('rebuild_invoice_ledgers')
+    assert found() == []
+
+
+# ── the balance check reads every figure a document moves ─────────────
+
+@pytest.mark.parametrize('kind', ['customer', 'vendor'])
+def test_each_stored_balance_figure_that_is_wrong_is_named(kind):
+    if kind == 'customer':
+        org = Customer.objects.create(company='Named')
+        _invoice(org), _cash(org)
+    else:
+        org = Vendor.objects.create(company='Named')
+        _receipt(org)
+    assert _stored_due_findings() == []
+    right = _financial(org)
+    for path in BALANCE_FIGURES[kind]:
+        wrong = copy.deepcopy(right)
+        *parents, leaf = path.split('.')
+        node = wrong
+        for key in parents:
+            node = node[key]
+        node[leaf] += 3
+        OrgBase.objects.filter(pk=org.pk).update(financial=wrong)
+        assert [(f['record_id'], f['field'], f['gap']) for f in _stored_due_findings()] == [(org.pk, f'financial.{path}', 3.0)]
+
+
+def test_a_balance_that_has_only_grown_older_is_no_finding():
+    """Aging is judged as of the day it was stored: the nightly job ages it."""
+    customer = Customer.objects.create(company='Older')
+    _invoice(customer)
+    long_ago = datetime.now(timezone.utc) - timedelta(days=60)
+    Ledger.objects.filter(org_id=customer.pk).update(dt_due=long_ago + timedelta(days=5))
+    financial = _financial(customer)
+    financial['summary']['dt_computed'] = long_ago.strftime('%Y-%m-%dT%H:%M:%SZ')
+    OrgBase.objects.filter(pk=customer.pk).update(financial=financial)
+    aged = financial['customer']['aging']
+    assert (aged['period_1'], aged['period_2']) == (0, 0)
+    assert _stored_due_findings() == []
+
+
+def test_an_org_whose_financial_cannot_be_read_is_a_finding():
+    customer = Customer.objects.create(company='Broken Co')
+    _invoice(customer)
+    _unreadable(customer)
+    found, = _stored_due_findings()
+    assert found['record_id'] == customer.pk and 'customer.credit.limit' in found['message']

@@ -30,7 +30,7 @@ RECONCILIATION:
 
 Key methods:
 - update_org_balances: Recalculates aging buckets from ledger records
-- refresh_org_balances: The same for every org a saved document touches
+- refresh_org_balances: The same for every org a saved or deleted document touches
 - on_invoice_save: Creates ledger records and updates balances
 - on_cash_save: Creates cash ledger and updates balances
 - rebuild_org_ledgers: Complete ledger reconstruction from source documents
@@ -311,6 +311,91 @@ def compute_org_summary(org_id):
     )
 
 
+#: The stored figures an invoice, receipt or cash moves, by org type: what each save of one brings into
+#: step, and what the balance check holds them to (balance_checker.check_stored_balances).
+_AGED = ('balances.due', 'balances.current', 'aging.future', 'aging.period_1', 'aging.period_2', 'aging.period_3')
+BALANCE_FIGURES = {
+    'customer': ('common.net_balance', *(f'customer.{f}' for f in _AGED), 'customer.deposits.unapplied',
+                 'summary.receivable', 'summary.receivable_ledger', 'summary.unapplied_cash',
+                 'summary.unapplied_cash_ledger', 'summary.net'),
+    'vendor': ('common.net_balance', *(f'vendor.{f}' for f in _AGED), 'summary.payable',
+               'summary.payable_ledger', 'summary.unapplied_payments', 'summary.net'),
+}
+#: Every leaf of org.financial update_org_balances writes. Any other leaf (a credit limit, a hold, a
+#: scorecard) is someone else's, and stays as it is stored.
+OWNED_FIGURES = {
+    'customer': (*BALANCE_FIGURES['customer'], 'summary', 'customer.credit.available', 'customer.credit.used',
+                 'customer.credit.high', 'customer.balances.open_orders', 'customer.balances.total_exposure',
+                 'customer.cash.days_avg_paid', 'customer.cash.invoices_settled',
+                 *(f'customer.sales.{f}' for f in ('mtd', 'ytd', 'last_year', 'lifetime', 'dt_last_sale',
+                                                   'last_sale_amount')),
+                 *(f'customer.margin.{f}' for f in ('mtd', 'ytd', 'last_year', 'pct'))),
+    'vendor': (*BALANCE_FIGURES['vendor'], 'summary', 'vendor.credit.available', 'vendor.credit.used',
+               *(f'vendor.purchases.{f}' for f in ('mtd', 'ytd', 'last_year', 'lifetime', 'dt_last_purchase',
+                                                   'last_purchase_amount'))),
+}
+
+
+def figure(financial: Optional[dict], path: str):
+    """The leaf of a stored financial at a dotted path; None when it is not there."""
+    value = financial
+    for key in path.split('.'):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _with_figures(stored: Optional[dict], worked_out: dict, paths) -> dict:
+    """The stored financial with these figures put in their places: nothing else in it changes, except
+    that a leaf the schema declares and the record lacks is filled with its default."""
+    from apps.orgs.models.constants import _deep_merge_dict
+    out = _deep_merge_dict(worked_out, stored or {})
+    for path in paths:
+        *parents, leaf = path.split('.')
+        node = out
+        for key in parents:
+            node = node[key]
+        node[leaf] = figure(worked_out, path)
+    return out
+
+
+def _read_financial(org):
+    """org.financial through its schema, the only shape it may take."""
+    from common.schemas.org_aspects import OrgFinancial
+    try:
+        return OrgFinancial.model_validate(org.financial or {})
+    except PydanticValidationError as e:
+        raise _unreadable_financial(org, e) from e
+
+
+def work_out_balances(org, as_of_date: Optional[date] = None):
+    """The org's financial (OrgFinancial) with its BALANCE_FIGURES worked out from its records, aged to
+    the date (today). Nothing is written. The refresh and the balance check both read this one answer."""
+    fin = _read_financial(org)
+    buckets = open_documents_aging(org.pk, org.org_type, as_of_date)
+    fin.common.net_balance = float(buckets['total'])
+    if org.org_type in ('customer', 'vendor'):
+        store_aging(getattr(fin, org.org_type), buckets)
+    if org.org_type == 'customer':
+        # Unapplied cash on account: the summary's figure, not a second sum of it.
+        # WC2: $oCust.balanceAvailableCashEntries := ds.Cash.query("amountAvailable # 0 & ida_customer").sum(amountAvailable)
+        fin.summary = compute_org_summary(org.pk)
+        fin.customer.deposits.unapplied = fin.summary.unapplied_cash
+        fin.common.net_balance = fin.summary.net
+    elif org.org_type == 'vendor':
+        fin.summary = compute_vendor_summary(org.pk)
+        fin.common.net_balance = -fin.summary.net          # we owe: negative to us
+    return fin
+
+
+def lock_orgs(org_ids) -> list:
+    """Hold these orgs' rows until the transaction ends, taken in id order, so two saves cannot each
+    wait on the other. Documents and cash are locked before orgs. ``no_key``: a document being inserted
+    for the org only checks that it exists, and does not wait."""
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    return list(OrgBase.objects.select_for_update(no_key=True, of=('self',))
+                .filter(pk__in=set(org_ids) - {None}).order_by('pk'))
+
+
 def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     """
     Update an org's financial.balances and financial.aging fields based on ledger records.
@@ -340,8 +425,13 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     AUDIT TRAIL:
     - This function does NOT create ledger records (that's on_invoice_save)
     - It only READS ledgers and WRITES to org.financial JSON
-    - Only the figures worked out here are written (_store_figures), never the whole org: a
-      customer whose default ship_via left the list still has the right balance
+    - Only the figures worked out here are written (OWNED_FIGURES, _store_figures), never the whole
+      org: a customer whose default ship_via left the list still has the right balance
+
+    TWO SAVES AT ONCE: when it saves, the org's row is locked first and the ledger summed after, so
+    the second of two saves waits, then counts the first one's rows. The financial and metrics worked
+    from are the locked row's, never the caller's copy: a credit limit changed since the caller read
+    the org stands.
     
     Args:
         org: The org instance to update
@@ -350,31 +440,28 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     Returns:
         The updated financial dict (for inspection/logging)
     """
-    from apps.orgs.models import OrgBase
-    
-    # Get org_id for ledger lookup
-    org_id = getattr(org, 'id', None) or getattr(org, 'customer_id', None)
-    
+    if not save:
+        return _work_out_figures(org)
+    with transaction.atomic():
+        locked = lock_orgs([org.pk])
+        if not locked:
+            raise type(org).DoesNotExist(f'org {org.pk} is gone: its balances cannot be stored')
+        org.financial, org.metrics = locked[0].financial, locked[0].metrics
+        _work_out_figures(org)
+        _store_figures(org, ('financial', 'metrics') if org.org_type == 'customer' else ('financial',))
+    return org.financial
+
+
+def _work_out_figures(org) -> Dict[str, Any]:
+    """Every figure of OWNED_FIGURES, worked out and set on the org in memory (and a customer's metrics)."""
+    org_id, org_type = org.pk, org.org_type
     # AUDIT: Recalculate from source ledger records (single source of truth)
     # This ensures displayed balances always match actual ledger state
-    org_type = getattr(org, 'org_type', 'customer')
-    buckets = open_documents_aging(org_id, org_type)
-    
-    # The schema is the only shape org.financial may take. Loading through it
-    # drops keys it does not declare and fills the ones it does.
-    from common.schemas.org_aspects import OrgFinancial
-    try:
-        fin = OrgFinancial.model_validate(org.financial or {})
-    except PydanticValidationError as e:
-        raise _unreadable_financial(org, e) from e
+    fin = work_out_balances(org)
 
-    total = float(buckets['total'])
-    fin.common.net_balance = total
-
-    org_type = getattr(org, 'org_type', 'customer')
     if org_type in ('customer', 'vendor'):
         role = getattr(fin, org_type)
-        store_aging(role, buckets)
+        total = role.balances.due
         if role.credit.limit:
             role.credit.available = max(0.0, role.credit.limit - total)
             role.credit.used = total
@@ -382,11 +469,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     if org_type == 'customer':
         # --- Credit decision metrics (from WC2 mining) ---
         cust = fin.customer
-
-        # Unapplied cash on account: the summary's figure, not a second sum of it.
-        # WC2: $oCust.balanceAvailableCashEntries := ds.Cash.query("amountAvailable # 0 & ida_customer").sum(amountAvailable)
-        fin.summary = compute_org_summary(org_id)
-        cust.deposits.unapplied = fin.summary.unapplied_cash
 
         # High credit: peak balance ever reached.
         cust.credit.high = max(cust.credit.high, total)
@@ -408,7 +490,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         cust.cash.invoices_settled = len(days)
 
     if org_type == 'customer':
-        fin.common.net_balance = fin.summary.net
         from apps.orgs.services.org_metrics import compute_org_metrics
         org.metrics = compute_org_metrics(org)
         # The sales slots of financial are views of the metrics (one source).
@@ -431,8 +512,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         fin.customer.sales.dt_last_sale, fin.customer.sales.last_sale_amount = (
             (last[0], float(last[1])) if last else (None, 0.0))
     elif org_type == 'vendor':
-        fin.summary = compute_vendor_summary(org_id)
-        fin.common.net_balance = -fin.summary.net          # we owe: negative to us
         Purchase = dj_apps.get_model('transactions', 'Purchase')
         periods, last = compute_period_totals(
             Purchase.objects.filter(vendor_id=org_id),
@@ -442,28 +521,23 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         fin.vendor.purchases.dt_last_purchase, fin.vendor.purchases.last_purchase_amount = (
             (last[0], float(last[1])) if last else (None, 0.0))
 
-    financial = fin.model_dump()
-
-    # Set on org
-    org.financial = financial
-    
-    if save:
-        _store_figures(org, ('financial', 'metrics') if org_type == 'customer' else ('financial',))
-    
-    return financial
+    org.financial = _with_figures(org.financial, fin.model_dump(),
+                                  OWNED_FIGURES.get(org_type, ('common.net_balance',)))
+    return org.financial
 
 
 def _store_figures(org: 'OrgBase', fields) -> None:
     """Write figures the server worked out on an org, and those alone, as every other computed
     figure is written (an item's buckets, a line's totals, a vendor's scorecard): a queryset
     update. org.save judges the whole record, and refused a balance over an unrelated field. The
+    caller holds the org's row, and these fields are that row's with the figures put in. The
     version moves on, so a form opened before this cannot save the old figures back."""
     from apps.orgs.models import OrgBase
     row = OrgBase.objects.filter(pk=org.pk)
     org.dt_modified = int(timezone.now().timestamp() * 1000)
     row.update(**{f: getattr(org, f) for f in fields}, dt_modified=org.dt_modified,
                version=models.F('version') + 1)
-    org.version = row.values_list('version', flat=True).get()      # raises if the org is gone
+    org.version = row.values_list('version', flat=True).get()
 
 
 def _unreadable_financial(org, error) -> Refused:
@@ -480,15 +554,35 @@ def refresh_org_balances(org_ids) -> None:
     """Bring the stored balances of these orgs into step with their ledgers: every org a document
     touches, the one it was on before this save included. A failure raises, and the save that
     moved the ledger fails with it. In id order, so two saves cannot each wait on the other."""
-    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    for org in OrgBase.objects.filter(id__in=set(org_ids) - {None}).order_by('id'):
-        update_org_balances(org)
+    with transaction.atomic():
+        for org in lock_orgs(org_ids):
+            update_org_balances(org)
 
 
 def _ledger_orgs(model_name: str, record_id) -> set:
     """The orgs a document's own ledger rows are on now."""
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     return set(Ledger.objects.filter(model_name=model_name, parent_id=record_id).values_list('org_id', flat=True))
+
+
+def _cash_rows_follow_the_invoice(invoice) -> set:
+    """Cash that names no customer is on its invoice's customer's account (cash_account_of), so when the
+    invoice changes hands its row is made again from the cash. The cash is locked: a save of it at the
+    same moment writes the same row. Returns the orgs the rows were on."""
+    Cash = dj_apps.get_model('transactions', 'Cash')
+    moved = [cash.pk for cash in Cash.objects.filter(invoice_id=invoice.pk, customer_id__isnull=True)
+             .select_related('invoice') if cash_row_orgs(cash) != _ledger_orgs('cash', cash.pk)]
+    before = set()
+    for cash in Cash.objects.select_for_update(of=('self',)).filter(pk__in=moved).order_by('pk'):
+        before |= write_cash_ledger(cash)
+    return before
+
+
+def cash_row_orgs(cash) -> set:
+    """The org a cash's ledger row belongs on, as a set: empty when it is on nobody's account."""
+    from .terms_ledger import cash_account_of
+    account = cash_account_of(cash, cash.invoice)
+    return {account[1]} if account else set()
 
 
 @contextmanager
@@ -761,6 +855,7 @@ def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
 
     PIPELINE:
     1. Create/replace Ledger records based on cash terms
+       and move the ledger row of its cash that names no customer (_cash_rows_follow_the_invoice)
     2. Update the balances of the invoice's customer, and of the customer its rows were on before
     3. Stamp ``invoice.metadata.ledger`` with the entries and the time
     4. Record it: a processed Pending (``purpose='ledger-sync'``)
@@ -790,6 +885,7 @@ def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
     before = _ledger_orgs('invoice', invoice.pk)
     with _ledger_written(invoice):
         ledger_records = apply_terms_for_invoice(invoice, replace=replace_ledgers)
+        before |= _cash_rows_follow_the_invoice(invoice)
     refresh_org_balances({invoice.customer_id, *before})
     _stamp_ledger_metadata(invoice, ledger_records, dt_sync=int(timezone.now().timestamp() * 1000))
     _record_ledger_sync(invoice, ledger_records)
