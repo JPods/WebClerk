@@ -8,6 +8,8 @@ Usage:
     python manage.py load_demo_data --data-only              # skip settings, load data only
     python manage.py load_demo_data --settings-only          # load settings only, skip data
 
+Runs only on data declared demo, training or dev: mark_data_set says so first (add_owner does both).
+
 The bundle is one pack_demo_bundle wrote. Its records keep their ids, so every id in them stays
 true: the ids must be free here. The whole load stands or none of it: the data, the settings and
 the document numbers are one transaction.
@@ -21,7 +23,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.core.services import package_manifest
+from apps.core.services import data_set, package_manifest
 from apps.core.services.access import NEW_RECORD_LEVEL
 
 
@@ -62,6 +64,7 @@ class Command(BaseCommand):
         from apps.core.services.demo_bundle import OPERATIONS_BUNDLE_MODELS
         from apps.core.services.row_refusals import RowsRefused, refuse_rows, refuse_undeclared
 
+        data_set.refuse_on_real_data('load_demo_data')
         input_path = Path(options['input'])
         try:
             bundle = package_manifest.read(input_path)

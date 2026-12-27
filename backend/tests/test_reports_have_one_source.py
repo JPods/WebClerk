@@ -43,6 +43,7 @@ def test_tools_letters_and_templates_hold_only_what_is_declared():
     refuse_undeclared({'core.Report': rows})
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_an_installation_and_its_demo_hold_each_report_once():
     from apps.core.models import Report

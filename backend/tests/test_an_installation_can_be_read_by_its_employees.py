@@ -20,6 +20,7 @@ def _with_levels():
             and any(f.name == 'security_level' for f in M._meta.concrete_fields)]
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_every_record_of_a_fresh_installation_and_its_demo_is_seen_by_an_employee():
     from apps.core.services.access import LEVEL_CEILING
@@ -52,6 +53,7 @@ def test_a_file_brings_no_level_that_is_none():
     refuse_rows({'products.Catalog': [{'name': 'x', 'security_level': 9}]}, ['products.Catalog'], keeps_ids=False)
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_a_setting_that_is_refused_stops_the_load_and_is_named(tmp_path):
     """Two definitions of models WebClerk no longer has were refused, and the command ended as if all was well."""

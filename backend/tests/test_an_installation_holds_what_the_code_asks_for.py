@@ -59,6 +59,7 @@ def _absent(asked) -> dict:
     return {name: where for name, where in asked.items() if name not in held and name not in MAY_BE_ABSENT}
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_a_new_installation_and_the_demo_hold_all_of_it():
     asked = _asked()
@@ -72,6 +73,7 @@ def test_a_new_installation_and_the_demo_hold_all_of_it():
     defined = Setting.objects.filter(purpose='wc:model', is_active=True)
     assert _absent(asked) == {}
     assert {meta.key for meta in MODEL_REGISTRY.values()} - set(defined.values_list('parent_model', flat=True)) == set()
+    call_command('mark_data_set', 'demo', '--apply')            # the profile it was on was replaced
     call_command('load_demo_data', input=str(BACKEND / 'demo-bundle.json'))
     assert _absent(asked) == {}
 

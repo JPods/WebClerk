@@ -6,6 +6,8 @@ Usage:
     python manage.py remove_demo_data --dry-run            # show what would be deleted
     python manage.py remove_demo_data --source custom-tag  # remove by custom source tag
 
+Runs only on data declared demo, training or dev (services/data_set.py).
+
 Settings are NEVER removed — they are system infrastructure.
 Only data records (contacts, orgs, items, transactions, etc.) are deleted.
 When no demo row of any source is left, the demo mark comes off the company profile in the same
@@ -77,6 +79,7 @@ class Command(BaseCommand):
                             help='Output results as JSON')
 
     def handle(self, *args, **options):
+        data_set.refuse_on_real_data('remove_demo_data')
         source = options['source']
         dry_run = options['dry_run']
         results = {}

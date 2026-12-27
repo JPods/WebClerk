@@ -11,6 +11,7 @@ from tests.shipped_reports import BACKEND
 SHIPPED = {'BRL', 'CAD', 'CNY', 'EUR', 'GBP', 'JPY', 'MXN', 'THB', 'TWD', 'USD'}
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_what_an_install_leaves():
     mine = Currency.objects.create(code='USD', name='Our dollar', symbol='US$')

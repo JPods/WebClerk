@@ -66,6 +66,16 @@ def is_disposable() -> bool:
     return data_set_kind() in DISPOSABLE
 
 
+def refuse_on_real_data(command: str) -> None:
+    """Stop a command that makes, rewrites or deletes sample records unless this data is declared
+    demo, training or dev (Bill, Q569). The command asks it first, so the answer is the same from the
+    shell, from Admin Tools and from another command."""
+    if not is_disposable():
+        from django.core.management.base import CommandError
+        raise CommandError(f"{command} is refused: this is a real company's data. It runs only on data declared "
+                           f'demo, training or dev. {disagreement()} Nothing was changed.')
+
+
 def sources_agree() -> bool:
     """Both say live, or both say the same other kind. Nothing said, or a word that is no kind,
     is live. Outgoing mail asks this: treated as live, data that one side calls demo would mail

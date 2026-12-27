@@ -23,6 +23,7 @@ def _setting(ida, purpose, **more):
     return Setting.authorized_create(ida=ida, purpose=purpose, name=ida, scope='system', **more)
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_an_installation_has_one_of_each_setting_and_opens_with_its_company():
     from apps.core.models import Contact, Setting
@@ -36,6 +37,7 @@ def test_an_installation_has_one_of_each_setting_and_opens_with_its_company():
     admin = _as(_boss())
     opened = admin.get('/wcapi/_bootstrap/')
     assert opened.status_code == 200, opened.content
+    call_command('mark_data_set', 'demo', '--apply')
     call_command('load_demo_data', input=DEMO)
     assert _twice() == {}
     assert admin.get('/wcapi/_bootstrap/').status_code == 200

@@ -13,6 +13,7 @@ Creates realistic demo data showing the full commerce cycle:
 
 All demo records are tagged refs.source="demo-baseline" for clean removal
 via remove_demo_data.
+Runs only on data declared demo, training or dev (services/data_set.py).
 Prerequisites: seed_freshstart must have run first (GL accounts, terms required).
 """
 import uuid as _uuid
@@ -22,6 +23,7 @@ from django.utils import timezone
 from apps.products.models import Item
 from apps.products.models.bill_of_material import BillOfMaterial
 from apps.core.models.contact import Contact
+from apps.core.services import data_set
 from apps.core.services.access import NEW_RECORD_LEVEL
 from apps.orgs.models import OrgBase
 
@@ -215,6 +217,7 @@ class Command(BaseCommand):
                             help='Delete existing demo data and re-seed')
 
     def handle(self, *args, **options):
+        data_set.refuse_on_real_data('seed_demo')
         if options.get('force'):
             self._delete_demo()
 

@@ -16,7 +16,7 @@ from apps.core.services.door import Actor
 from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine, Receipt, ReceiptLine
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('demo_data')]
 
 CREATED = datetime(2026, 8, 21, 21, 48, 55, tzinfo=timezone.utc)
 

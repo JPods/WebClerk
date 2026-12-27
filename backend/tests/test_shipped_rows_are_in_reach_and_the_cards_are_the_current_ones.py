@@ -19,6 +19,7 @@ def test_every_shipped_file_holds_the_card_the_seed_writes(name):
     assert [s['config'] for s in settings if s['ida'] == 'wc-dd-card-base'] == [DD_CARD_CONFIG]
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_an_employee_reads_the_currencies_and_tags_through_the_route():
     from apps.accounts.models import Currency

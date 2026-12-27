@@ -13,7 +13,7 @@ from apps.core.services.package_manifest import manifest_path, stamp
 from apps.core.models import Contact
 from apps.transactions.models import Project
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('demo_data')]
 
 
 def _load(tmp_path, data, models=None, **more):
