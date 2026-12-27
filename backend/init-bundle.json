@@ -6105,66 +6105,6 @@
           ],
           "last_check": "2026-08-14T15:46:51.210890+00:00"
         },
-        "cash_gateway": {
-          "currency": "USD",
-          "spreedly": {
-            "environment_key": ""
-          },
-          "test_mode": true,
-          "token_rule": {
-            "note": "Token in a token. WC3 stores a reference to Spreedly's token, which is itself a reference to the card. Card data never enters WC3.",
-            "store": [
-              "pm_token",
-              "last4",
-              "brand",
-              "exp_month",
-              "exp_year",
-              "fingerprint"
-            ],
-            "never_store": [
-              "card_number",
-              "cvv",
-              "full_token",
-              "replayable_credentials"
-            ]
-          },
-          "supported_gateways": {
-            "paypal": {
-              "notes": "PayPal NVP credentials",
-              "fields": [
-                "login",
-                "password",
-                "signature"
-              ],
-              "description": "PayPal via Spreedly"
-            },
-            "stripe": {
-              "notes": "Use a Stripe Restricted API Key (rk_live_...)",
-              "fields": [
-                "login"
-              ],
-              "description": "Stripe via Spreedly"
-            },
-            "braintree": {
-              "notes": "Braintree API credentials",
-              "fields": [
-                "merchant_id",
-                "public_key",
-                "private_key"
-              ],
-              "description": "Braintree via Spreedly"
-            },
-            "authorize_net": {
-              "notes": "API Login ID and Transaction Key",
-              "fields": [
-                "login",
-                "password"
-              ],
-              "description": "Authorize.Net via Spreedly"
-            }
-          },
-          "active_gateway_type": ""
-        },
         "receivables": {
           "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
           "default_term": "N30",
@@ -99387,20 +99327,17 @@
             "type": "manual",
             "account": "Demo account 1",
             "gl_account": "",
-            "is_default": true,
-            "connection_id": null
+            "is_default": true
           },
           {
             "name": "account_2",
             "type": "manual",
             "account": "Demo account 2",
             "gl_account": "",
-            "is_default": false,
-            "connection_id": null
+            "is_default": false
           }
         ],
         "currency": "USD",
-        "test_mode": true,
         "token_rule": {
           "note": "Token in a token. WC3 stores a reference to Spreedly's token. Card data never enters WC3.",
           "store": [
