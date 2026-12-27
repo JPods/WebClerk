@@ -88,11 +88,17 @@ _ADMIN_TOOL_COMMANDS = {
     'seed_demo',
 }
 
+#: Of those, the ones that write Settings, or a file at a path the caller names. Settings are a
+#: superuser's to write (save.py: superuser_only_model), so these are too, whatever role a Report names.
+_SUPERUSER_COMMANDS = frozenset({'seed_model_definitions', 'seed_company_settings', 'seed_freshstart',
+                                 'load_demo_data', 'pack_demo_bundle'})
+
 
 def _refuse_a_tool_of_another_role(command: str) -> None:
     """A tool is a Report of the setting model (category utility), and its role_required names the
     role it is assigned to. A tool that names no role is refused to everyone (Bill, Q565); one that
-    names a role is that role's and a superuser's (Q731). The role read is the login's own."""
+    names a role is that role's and a superuser's (Q731), and one of _SUPERUSER_COMMANDS is a
+    superuser's alone. The role read is the login's own."""
     from apps.core.models import Report
     from apps.core.services import access, door
     actor = door.acting_actor()
@@ -103,9 +109,11 @@ def _refuse_a_tool_of_another_role(command: str) -> None:
     if not named:
         raise door.Refused(403, 'tool_without_role', f"The tool '{command}' is assigned to no role, so nobody "
                            'runs it. A superuser names one in role_required on its Report (setting, utility).')
+    if command in _SUPERUSER_COMMANDS:
+        named = {'superuser'}
     if role != 'superuser' and role not in named:
-        raise door.Refused(403, 'role_required', f"The tool '{command}' is for {', '.join(sorted(named))} "
-                           f"(and superuser). Your role is {role or 'none'}.")
+        raise door.Refused(403, 'role_required', f"The tool '{command}' is for {', '.join(sorted(named | {'superuser'}))}. "
+                           f"Your role is {role or 'none'}.")
 
 
 def _run_admin_tool(params: Dict[str, Any]) -> Dict[str, Any]:
