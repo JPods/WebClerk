@@ -3,11 +3,11 @@
 Settings are read by every login, so no credential goes in one. A service this
 server talks to — a carrier, a gateway, an API, SMTP, the Allie agent bus — is a
 Connection record: config.channel names it, config.endpoint says where, and
-encryption.credentials holds the keys. `encryption` never leaves the server
-(field_leaves.NEVER_EXPOSED); `config` is shown in the UI and returned by the API.
+encryption.credentials holds the keys, encrypted (connection_keys.py). `encryption` never leaves the
+server (field_leaves.NEVER_EXPOSED); `config` is shown in the UI and returned by the API.
 
 .env keeps only what is needed before the database can be trusted
-(common/instance_env.py): the database password, SECRET_KEY, the WC_HQ support
+(common/instance_env.py): the database password, SECRET_KEY, CONNECTION_KEYS_KEY, the WC_HQ support
 link, the Alice and Andi logins, and OLLAMA_BASE_URL.
 """
 from __future__ import annotations
@@ -58,25 +58,35 @@ def active_connection(channel: str):
 
 
 def credentials(connection) -> dict:
-    """encryption.credentials, validated (ConnectionCredentials). Only this database's own: every
-    service that logs in somewhere reads its login here, however it found the Connection."""
+    """Every key by name, opened, '' for one not kept. Only this database's own: every service that logs in
+    somewhere reads its login here, however it found the Connection, at the moment it needs it.
+    Raises KeysUnavailable when this server cannot open them."""
     require_own(connection)
-    from apps.sync.models.connection_pydantic import ConnectionCredentials
-    enc = connection.encryption if isinstance(connection.encryption, dict) else {}
-    return ConnectionCredentials.model_validate(enc.get('credentials') or {}).model_dump()
+    from apps.sync.services import connection_keys
+    return {name: connection_keys.read(connection, name) for name in connection_keys.NAMES}
 
 
 def outbound_key(connection) -> str:
     """The shared bundle key, for sending to the partner; '' when none is set."""
-    return require_own(connection).sync_key
+    from apps.sync.services import connection_keys
+    return connection_keys.read(require_own(connection), 'sync_key')
 
 
-def set_credentials(connection, values: dict) -> None:
-    """Replace encryption.credentials (validated). The caller saves."""
-    from apps.sync.models.connection_pydantic import ConnectionCredentials
-    enc = connection.encryption if isinstance(connection.encryption, dict) else {}
-    enc['credentials'] = ConnectionCredentials.model_validate(values).model_dump()
-    connection.encryption = enc
+def set_credentials(connection, changes: dict) -> None:
+    """Keep these keys, encrypted. None or '' removes one; one not named stays. The caller saves."""
+    from apps.sync.services import connection_keys
+    connection_keys.write(connection, changes)
+
+
+def refusal(e: ConnectionUnavailable):
+    """What a person who asked for this is told, as the door says it (door.Refused)."""
+    from apps.core.services.door import Refused
+    from apps.sync.services.connection_keys import KeysUnavailable
+    if isinstance(e, KeysUnavailable):
+        return Refused(503, 'connection_keys_unavailable', str(e))
+    if isinstance(e, ConnectionNotOwned):
+        return Refused(409, 'connection_not_owned', str(e))
+    return Refused(409, 'connection_unavailable', str(e))
 
 
 def wchq_link() -> tuple[str, str]:

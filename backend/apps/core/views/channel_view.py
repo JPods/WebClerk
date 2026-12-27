@@ -107,9 +107,17 @@ class CommandChannelView(SaveWcapiView):
         # 2026-10-27).
         if kwargs.get('command') in PREVIEW_COMMANDS:
             self.throttle_scope = 'preview'
+        elif kwargs.get('command') == 'reveal_key':
+            self.throttle_scope = 'reveal_key'
         else:
             self.throttle_scope = 'cash' if kwargs.get('model_name') == 'cash' else 'tx_line'
         super().initial(request, *args, **kwargs)
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        """A command's answer is kept by no browser and no proxy: one of them shows a key."""
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response['Cache-Control'] = 'no-store, private'
+        return response
 
     def post(self, request, model_name: str, record_id: int, command: str):
         from apps.core.services.door import Actor

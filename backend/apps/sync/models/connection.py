@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from rest_framework.exceptions import APIException
 
 from common.models import BaseModel
 from apps.core.services.access import CONNECTION_ROLES
@@ -36,6 +37,15 @@ from apps.sync.choices import (
 
 CONNECTION_ROLE_CHOICES = [(r, r) for r in CONNECTION_ROLES]
 SCOPE_KEYS = ('customer', 'vendor', 'manufacturer', 'employee', 'rep')
+
+
+#: The config leaves that say where a Connection's keys are sent, and to whose service.
+KEYS_ARE_SENT_BY = ('channel', 'endpoint', 'callback_endpoint', 'port', 'provider', 'carrier_code')
+
+
+class KeysNotChecked(APIException):
+    status_code = 503
+    default_detail = 'This WebClerk cannot check keys at the moment.'
 
 
 def validate_connection_scope(scope) -> None:
@@ -100,47 +110,80 @@ class Connection(BaseModel):
         except this_database.NoIdentity:
             self.owned_by = ''           # refused when used, and says what is missing (require_own)
 
+    #: The names of the keys the last save took off, when it changed where they would be sent.
+    keys_removed: tuple = ()
+
+    def _sent_to(self) -> tuple:
+        """What decides whom this Connection's keys are sent to."""
+        config = self.config if isinstance(self.config, dict) else {}
+        return (self.type or '', *(str(config.get(leaf) or '') for leaf in KEYS_ARE_SENT_BY))
+
+    def _keys_stay_with_their_address(self, update_fields):
+        """A key was entered for one address. A save that changes the address takes the keys off, whoever
+        saves: they are entered again for the new one. Returns the columns to write."""
+        if update_fields is not None and not {'type', 'config'} & set(update_fields):
+            return update_fields
+        stored = type(self).objects.select_for_update().filter(pk=self.pk).first()
+        if stored is None or stored._sent_to() == self._sent_to():
+            return update_fields
+        from apps.sync.services import connection_keys
+        removed = connection_keys.remove_all(stored)
+        self.encryption = stored.encryption
+        if removed:
+            from apps.core.models.log import Log
+            self.keys_removed = tuple(removed)
+            Log.write('audit', 'connection_keys_removed', model_name='connection', record_id=self.pk,
+                      name=f'{self.name}: its keys were removed, because its address or service changed',
+                      details={'keys': removed})
+        return None if update_fields is None else {*update_fields, 'encryption'}
+
     def save(self, *args, **kwargs):
-        if self._state.adding:
-            self.own()                   # made here, whoever makes it: a screen, a seed, Alice
         # Fail fast: a malformed grant is refused at the door, never stored and read loosely.
         from django.core.exceptions import ValidationError
+        from django.db import transaction
+        from apps.sync.services import connection_keys
+        if self._state.adding:
+            self.own()                   # made here, whoever makes it: a screen, a seed, Alice
         if self.role and self.role not in CONNECTION_ROLES:
             raise ValidationError({'role': f'{self.role!r} is not a Connection role; one of {CONNECTION_ROLES}'})
         validate_connection_scope(self.scope if self.scope is not None else {})
-        super().save(*args, **kwargs)
+        readable = connection_keys.not_encrypted(self.encryption)
+        if readable:
+            raise ValidationError({'encryption': f'{", ".join(readable)}: a key is kept with '
+                                                 f'connections.set_credentials, which encrypts it.'})
+        with transaction.atomic():
+            if not self._state.adding:
+                kwargs['update_fields'] = self._keys_stay_with_their_address(kwargs.get('update_fields'))
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name or 'Connection'} ({self.id})"
 
-    # The shared bundle key lives in encryption.credentials.sync_key, which never leaves the server
-    # (field_leaves.NEVER_EXPOSED). It was in config.key, which the API returned (import plan §17.5).
+    # The shared bundle key is one of the Connection's keys (services/connection_keys.py). It was in
+    # config.key, which the API returned (import plan §17.5).
     @property
     def sync_key(self) -> str:
-        enc = self.encryption if isinstance(self.encryption, dict) else {}
-        return str(((enc.get('credentials') or {}).get('sync_key')) or '')
+        from apps.sync.services import connection_keys
+        return connection_keys.read(self, 'sync_key')
 
     def set_sync_key(self, key: str) -> None:
-        enc = dict(self.encryption) if isinstance(self.encryption, dict) else {}
-        enc['credentials'] = {**(enc.get('credentials') or {}), 'sync_key': key}
-        self.encryption = enc
+        from apps.sync.services import connection_keys
+        connection_keys.write(self, {'sync_key': key})
 
     @classmethod
     def by_sync_key(cls, key: str):
         """The active Connection of this database holding this key (constant-time compare), or
         None. A restored copy holds the original's Connections and their keys: it answers no
         partner over them until a person says they are this database's (connections.require_own;
-        L7c-005)."""
-        import hmac
+        L7c-005). When the keys kept here do not open, the partner is answered 503, not "invalid key"."""
+        from apps.sync.services.connection_keys import KeysUnavailable, matching
         from apps.sync.services.connections import ConnectionNotOwned, require_own
         if not key:
             return None
-        for conn in cls.objects.filter(status='active', is_active=True).only('pk', 'encryption'):
-            if conn.sync_key and hmac.compare_digest(conn.sync_key, key):
-                found = cls.objects.get(pk=conn.pk)
-                try:
-                    return require_own(found)
-                except ConnectionNotOwned:
-                    return None
-        return None
-    
+        try:
+            found = matching(cls.objects.filter(status='active', is_active=True), 'sync_key', key)
+            return require_own(found) if found else None
+        except KeysUnavailable:          # the reason is in the log: it is this server's to correct
+            raise KeysNotChecked()
+        except ConnectionNotOwned:
+            return None

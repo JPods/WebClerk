@@ -8,9 +8,8 @@
 On demo data --test sends nothing: email from it goes only to a signed-in person's own demo
 address (common/outbound_mail.py). Sign in, fill yours in, and release a document instead.
 
-Why a command: encryption.credentials never leaves the server and no screen writes it, so until
-2026-12-04 the only way in was the one-time move from .env (move_keys_to_connections). The mail
-Connection sat active with no login and every message was refused (554, 2026-09-18 and 12-04).
+The screen does the same (Workflow > Keys on the Connection); this is for a person at the server. The
+login is kept encrypted (services/connection_keys.py).
 
 The password is asked for with no echo, never taken from the command line (it would stay in the
 shell history) and never printed. Other stored keys on the Connection are kept.
@@ -52,7 +51,7 @@ class Command(BaseCommand):
         if not username or not password:
             raise CommandError('Nothing saved: a username and a password are both needed.')
 
-        set_credentials(conn, {**had, 'username': username, 'password': password})
+        set_credentials(conn, {'username': username, 'password': password})
         conn.save(update_fields=['encryption'])
         self.stdout.write(f'Saved the login for {username} on Connection {conn.pk}.')
 

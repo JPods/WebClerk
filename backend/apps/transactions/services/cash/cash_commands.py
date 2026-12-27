@@ -158,9 +158,16 @@ def charge_card(cash_id: int, token: str) -> str:
     the processor said of the charge ('' when it did not answer)."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash.spreedly_gateway import SpreedlyError
+    from apps.sync.services.connections import ConnectionUnavailable
     cash = Cash.objects.get(pk=cash_id)
     try:
-        result = _gateway().purchase(token, _cents(_held(cash)['charge']), order_id=f'wc3-{cash_id}')
+        gateway = _gateway()
+    except ConnectionUnavailable as e:                   # nothing was sent, so nothing was charged
+        logger.error('Cash %s: the card was not charged: %s', cash_id, e)
+        record_outcome(cash_id, state='failed', txn={'message': 'Card payments are not available.'})
+        return 'Card payments are not available at the moment. The card was not charged.'
+    try:
+        result = gateway.purchase(token, _cents(_held(cash)['charge']), order_id=f'wc3-{cash_id}')
     except SpreedlyError as e:
         if 400 <= (e.status_code or 0) < 500:            # the gateway said no
             logger.warning('Cash %s: the gateway declined the charge: %s', cash_id, e)

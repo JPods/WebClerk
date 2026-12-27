@@ -62,6 +62,14 @@ SECRET_KEY = config('SECRET_KEY', default='')
 if TESTING and not SECRET_KEY:
     SECRET_KEY = signing_key.new_key()
 signing_key.checked(SECRET_KEY)
+# What encrypts the keys kept on Connections (apps/sync/services/connection_keys.py). Not SECRET_KEY: that one
+# may be changed, and changing this one without the earlier key loses every key a company entered.
+# CONNECTION_KEYS_PREVIOUS: earlier ones, comma-separated, until manage.py connection_keys rotate has run.
+CONNECTION_KEYS_KEY = config('CONNECTION_KEYS_KEY', default='')
+CONNECTION_KEYS_PREVIOUS = config('CONNECTION_KEYS_PREVIOUS', default='')
+if TESTING and not CONNECTION_KEYS_KEY:       # a test run makes one for itself, as above
+    from cryptography.fernet import Fernet
+    CONNECTION_KEYS_KEY = Fernet.generate_key().decode()
 DEBUG = config('DEBUG', default=False, cast=bool)
 
 # DEBUG guard by setting, not hostname (security audit M2, Bill 2026-11-29): DEBUG=True starts
@@ -357,6 +365,7 @@ REST_FRAMEWORK = {
         "webhook": "30/minute",
         "tx_line": "60/minute",
         "preview": "600/minute",    # commands that write nothing: totals, journal_preview
+        "reveal_key": "10/minute",   # a Connection's key shown to a superuser, per login
         "shared_link": "30/minute",  # private document links: page and opening, per IP
         "inquiry": "5/hour",         # public inquiry: emails sent, per IP
         "inquiry_form": "30/hour",   # public inquiry: link check + submit, per IP

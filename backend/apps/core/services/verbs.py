@@ -143,8 +143,9 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
     'from_contact': _command('from_contact'),
     'athena_token': _command('athena_token'),   # connection~athena_token: keep WC_HQ's token where no read shows it
-    'keys': _command('keys'),                   # connection~keys: which carrier keys are set, never a value; writes nothing
-    'keep_keys': _command('keep_keys'),         # connection~keep_keys: the company's own carrier keys (carriers/keys.py)
+    'keys': _command('keys'),                   # connection~keys: which keys are set, never a value; writes nothing
+    'keep_keys': _command('keep_keys'),         # connection~keep_keys: the company's own keys (sync/services/connection_key_commands.py)
+    'reveal_key': _command('reveal_key'),       # connection~reveal_key: one key's value, to a superuser's own login, logged
     # A flight-simulator exercise, on demo data only (services/exercise.py)
     'start': _command('start'),                 # setting~start: make the exercise's record
     # The clock on an action: it writes time entries (services/action_clock.py)
@@ -420,8 +421,8 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
     if roles is not None and actor.role not in roles:
         open_to = ', '.join(r for r in roles if r != 'superuser')
         raise Refused(403, 'command_not_permitted',
-                      f'{verb} on a {model_key} is done by these roles: {open_to}. '
-                      f'Ask someone who has one of them.', {'command': verb, 'roles': list(roles)})
+                      f'{verb} on a {model_key} is done by ' + (f'these roles: {open_to}. Ask someone who has one of them.'
+                                                                if open_to else 'a superuser only.'), {'command': verb, 'roles': list(roles)})
     unread = sorted({part.model for part in spec['answer'].nested()
                      if part.needed and not get_allowed_fields(actor, part.model, mode='view')})
     if unread:

@@ -11,7 +11,6 @@ Connection expectations:
 - Connection.config example:
     {
       "provider": "zerobounce",   # or "neverbounce", "kickbox", "stub"
-      "api_key": "...",           # not used by stub
       "mode": "stub"              # forces no network I/O
     }
 

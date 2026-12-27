@@ -212,15 +212,20 @@ def _external_validate(result, country_code):
     Reads the active Connection with channel 'address_validation' (provider, auto_correct,
     credentials.api_key). No Connection → no external check.
     """
+    from apps.sync.services.connection_keys import KeysUnavailable
     from apps.sync.services.connections import ConnectionUnavailable, active_connection, credentials
     try:
         conn = active_connection('address_validation')
+        api_key = credentials(conn).get('api_key', '')
+    except KeysUnavailable as e:
+        logger.error('The address was not checked: %s', e)
+        result['validation_result'] = {'error': str(e)}
+        return result
     except ConnectionUnavailable:
         return result
     try:
         config = conn.config or {}
         provider = config.get('provider', '')
-        api_key = credentials(conn).get('api_key', '')
         auto_correct = config.get('auto_correct', True)
 
         if provider == 'usps' and country_code == 'US':

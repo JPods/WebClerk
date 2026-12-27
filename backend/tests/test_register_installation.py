@@ -15,6 +15,7 @@ from apps.core.services import security_check
 from apps.core.views import register_installation_view as view
 from apps.orgs.models import OrgBase
 from apps.sync.models import Connection
+from apps.sync.services import connection_keys
 from apps.transactions.models import Cash
 
 pytestmark = pytest.mark.django_db
@@ -44,7 +45,8 @@ def _registered():
     """A registered installation's Connection, as RegisterInstallationView leaves it."""
     return Connection.objects.create(
         uuid=uuid.uuid4(), ida='wchq-conn-zzhotfix', name='WCHQ: zz Install Co', type='wchq-installation',
-        status='active', config={'installation_id': 'zz-hotfix-install', 'athena_token': TOKEN,
+        status='active', encryption={connection_keys.REGISTRATION: connection_keys.token_hash(TOKEN)},
+        config={'installation_id': 'zz-hotfix-install',
                                  'subscribed': False, 'staff_count': 0, 'price_monthly': 0})
 
 
@@ -70,7 +72,7 @@ def test_an_installation_that_is_not_hq_takes_no_subscription():
     _registered()
     r = _post(SUBSCRIBE, {'athena_token': TOKEN, 'subscribed': True, 'staff_count': 3}, hq=False)
     assert r.status_code == 404, r.content
-    conn = Connection.objects.get(type='wchq-installation', config__athena_token=TOKEN)
+    conn = Connection.objects.get(type='wchq-installation')
     assert conn.config['subscribed'] is False and 'history' not in conn.config
 
 
@@ -109,7 +111,7 @@ def test_subscribe_records_the_request_and_no_cash():
     assert data['subscribed'] is True and data['price_monthly'] == 1800
     assert data['donation_recorded'] is False
     assert Cash.objects.count() == before
-    conn = Connection.objects.get(type='wchq-installation', config__athena_token=TOKEN)
+    conn = Connection.objects.get(type='wchq-installation')
     assert conn.config['history'][-1]['donation_requested'] == 5000
     assert conn.config['subscribed'] is True
 
@@ -118,7 +120,7 @@ def test_subscribe_without_a_donation_says_nothing_of_one():
     _registered()
     data = _data(_post(SUBSCRIBE, {'athena_token': TOKEN, 'subscribed': True, 'staff_count': 1}))
     assert 'donation_recorded' not in data
-    conn = Connection.objects.get(type='wchq-installation', config__athena_token=TOKEN)
+    conn = Connection.objects.get(type='wchq-installation')
     assert 'donation_requested' not in conn.config['history'][-1]
 
 

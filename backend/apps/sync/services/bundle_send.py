@@ -18,7 +18,7 @@ from apps.sync.models.connection import Connection
 from apps.sync.models.bundle import Bundle
 from apps.core.models.pending import Pending
 from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
-from apps.sync.services.connections import ConnectionNotOwned, outbound_key
+from apps.sync.services.connections import ConnectionUnavailable, outbound_key
 
 
 def handle_bundle_out(pending: Pending) -> bool:
@@ -42,7 +42,7 @@ def handle_bundle_out(pending: Pending) -> bool:
     endpoint = conn_config.get("endpoint")
     try:
         key = outbound_key(connection)
-    except ConnectionNotOwned as e:
+    except ConnectionUnavailable as e:
         _log_attempt(pending, str(e))
         return False
 

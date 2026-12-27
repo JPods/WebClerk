@@ -2,7 +2,7 @@
 Carrier abstraction — one interface, every carrier.
 
 Each carrier is a Connection record; config.carrier_code selects the class.
-The company enters its own keys (Workflow > Carrier keys, carriers/keys.py),
+The company enters its own keys (Workflow > Keys, sync/services/connection_key_commands.py),
 kept in encryption.credentials, and sets the Connection active.
 
 No local rate tables. If the API is down, rates are unavailable.
@@ -202,7 +202,7 @@ class CarrierBase(ABC):
         if resp.status_code in (401, 403):
             raise Refused(502, 'carrier_refused_keys',
                           f'{self.carrier_name} refused the keys on {self.connection_name}. Check them '
-                          f'(Workflow > Carrier keys), and that test_mode matches the kind of key.')
+                          f'(Workflow > Keys), and that test_mode matches the kind of key.')
         if resp.is_error:
             # A 5xx, or a 408, is a gateway's word: what stood behind it may have done the work.
             clear = resp.status_code < 500 and resp.status_code != 408
@@ -462,17 +462,17 @@ def carrier_class(connection) -> type:
 def get_carrier(connection) -> CarrierBase:
     """The carrier a Connection is for, holding that Connection's keys (encryption.credentials,
     which never leaves the server). Refused, saying what to do, until it is active and has them."""
-    from apps.sync.services.connections import ConnectionNotOwned, credentials
+    from apps.sync.services.connections import ConnectionUnavailable, credentials, refusal
     cls = carrier_class(connection)
     try:
         held = credentials(connection)
-    except ConnectionNotOwned as e:
-        raise Refused(409, 'connection_not_owned', str(e))
+    except ConnectionUnavailable as e:
+        raise refusal(e)
     missing = [k.label for k in cls.keys if k.needed and not held.get(k.name)]
     if missing:
         raise Refused(409, 'carrier_keys_missing',
                       f"{connection.name} needs your own keys: {', '.join(missing)}. Open the Connection "
-                      f"and choose Workflow > Carrier keys.")
+                      f"and choose Workflow > Keys.")
     if connection.status != 'active' or not connection.is_active:
         raise Refused(409, 'carrier_not_active',
                       f'{connection.name} is not in use. Set its status to active and save.')

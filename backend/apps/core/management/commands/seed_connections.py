@@ -260,14 +260,14 @@ CONNECTIONS = [
             'doc': 'readmes/topics/infrastructure/',
         },
     },
-    # -- Carriers: no keys here. Each company enters its own (carriers/keys.py; Bill, 2026-12-26) --
+    # -- Carriers: no keys here. Each company enters its own (sync/services/connection_key_commands.py; Bill, 2026-12-26) --
     {
         'ida': 'conn-carrier-ups',
         'name': 'UPS',
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get your own keys at developer.ups.com, enter them with Workflow > Carrier keys, then set status to active.',
+        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get your own keys at developer.ups.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'ups',
             'help_url': 'https://webclerk.com/wc-works/connections/ups.html',
@@ -288,7 +288,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get your own keys at developer.fedex.com, enter them with Workflow > Carrier keys, then set status to active.',
+        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get your own keys at developer.fedex.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'fedex',
             'help_url': 'https://webclerk.com/wc-works/connections/fedex.html',
@@ -307,7 +307,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get your own keys at developer.usps.com, enter them with Workflow > Carrier keys, then set status to active.',
+        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get your own keys at developer.usps.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'usps',
             'help_url': 'https://webclerk.com/wc-works/connections/usps.html',
@@ -336,7 +336,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'DHL Express REST API. Get your own keys at developer.dhl.com, enter them with Workflow > Carrier keys, then set status to active.',
+        'comment': 'DHL Express REST API. Get your own keys at developer.dhl.com, enter them with Workflow > Keys, then set status to active.',
         'config': {
             'carrier_code': 'dhl',
             'developer_portal': 'https://developer.dhl.com',

@@ -7,6 +7,7 @@ import secrets
 
 from django.core.management.base import BaseCommand
 from apps.sync.models.connection import Connection
+from apps.sync.services import connection_keys
 
 
 class Command(BaseCommand):
@@ -25,7 +26,7 @@ class Command(BaseCommand):
                 },
             },
         )
-        if not conn.sync_key:
+        if 'sync_key' not in connection_keys.names_set(conn):
             # A random key, never the literal 'self-connection' (import plan §17.5): nothing in a
             # browser holds it; local tools post bundles as their signed-in user.
             conn.set_sync_key(secrets.token_urlsafe(32))

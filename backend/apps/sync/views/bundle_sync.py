@@ -44,7 +44,7 @@ class BundleReceiveView(APIView):
     """Accept an incoming bundle from a connected system.
 
     Authentication is via X-Sync-Key header matched against the Connection's sync key
-    (encryption.credentials.sync_key).  No Django user auth — machine-to-machine.
+    (services/connection_keys.py).  No Django user auth — machine-to-machine.
     Receiving stores the bundle; it writes nothing else, whatever its type (Bill, 2026-12-18, Q354:
     data from a synced connection waits for approval). A person imports it with their own role:
     POST /wcapi/bundle/<id>/import/, the Import button of the Connection Console.

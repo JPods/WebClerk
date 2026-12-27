@@ -48,6 +48,7 @@ python3 -I common/signing_key.py .env    # makes this installation's signing key
 
 # Initialize
 python manage.py init_instance_env
+python manage.py connection_keys make    # the key that encrypts the keys kept on Connections; back it up
 python manage.py migrate
 python manage.py add_owner --email you@example.com --first Your --last Name    # the owner (a superuser); asks for the password twice, or add --link to print a one-time link instead
 python manage.py runserver
@@ -77,12 +78,37 @@ Both `.env` files are gitignored. The installer creates them from templates. Key
 - `DB_MODE` — `local` (default) or `remote`
 - `LOCAL_DATABASE_NAME` — default `commerce_expert`
 - `SECRET_KEY` — signs every login; made by the installer, never shared or copied
+- `CONNECTION_KEYS_KEY` — encrypts the keys kept on Connections; made by the installer. Keep a copy apart from the database backups
 - `DATA_SET_KIND` — `live` for a real company; `demo`, `training` or `dev` otherwise
 - `DEBUG` — `True` only where `DATA_SET_KIND` is not `live`; the server refuses to start otherwise
 
 **Frontend** (`frontend/.env`):
 - `VITE_API_URL` — backend URL (default `http://localhost:8000`)
 - `VITE_ENV` — `DEV` or `PROD`
+
+## Backup and Restore
+
+A restore needs two things, kept in two places:
+
+1. The backup of the database.
+2. `CONNECTION_KEYS_KEY` from `backend/.env`. It opens the keys the company entered on its Connections: carriers, card payments, the mail login, partners' sync keys. They are encrypted in the database, so a backup of it alone does not show them.
+
+If that key is lost, those entered keys are lost with it, and nothing else is: run `python manage.py connection_keys clear --id <id>` for each Connection the server names at start, then `make`, and enter its keys again.
+
+`python manage.py connection_keys check` says whether every kept key opens. To change the key, see `python manage.py connection_keys --help`.
+
+### Upgrading an installation that already has Connections
+
+Do these in order, once for each installation (each has its own `.env` and its own key):
+
+1. Back up the database.
+2. Stop the server and the Celery worker, and put the new code in place.
+3. `python manage.py connection_keys make` writes the key to `backend/.env`.
+4. Copy `CONNECTION_KEYS_KEY` to a safe place, apart from the database backups.
+5. `python manage.py migrate` encrypts the keys. If it stops, it changed nothing and names each Connection to correct.
+6. `python manage.py connection_keys check`, then start the server and the worker.
+
+Backups made before step 5 hold those keys as readable text. Keep them as carefully as the keys, or delete them when you no longer need them.
 
 ## Project Structure
 

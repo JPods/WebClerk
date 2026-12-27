@@ -11,6 +11,8 @@ class SyncConfig(AppConfig):
         bundle_import.register()
         from .services import athena_auth
         athena_auth.register()
+        from .services import connection_key_commands
+        connection_key_commands.register()
         from .behaviours import register_sync
         register_sync()
         from . import checks  # noqa: F401  names the Connections another database owns, at start

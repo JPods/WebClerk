@@ -20,6 +20,7 @@ from apps.core.services import access, demo_bundle, secret_columns
 from apps.core.services.door import Refused
 
 from apps.sync.models import Bundle, Connection
+from apps.sync.services.athena_auth import athena_token
 from apps.sync.services.connections import credentials
 from apps.transactions.services.fulfillment.carriers import base
 from tests import command_roles
@@ -133,8 +134,9 @@ def test_only_an_owner_or_an_admin_enters_keys_or_sees_which_are_set(shipped_acc
     assert credentials(carriers['ups'])['client_id'] == ''
 
 
-def test_a_kept_key_is_in_one_column_and_no_other(shipped_access, carriers):
-    """Not in the log, a note, a pending or a package: every column of every table is looked at."""
+def test_a_kept_key_is_readable_in_no_column(shipped_access, carriers):
+    """Not on the Connection, where it is encrypted, nor in the log, a note, a pending or a package: every
+    column of every table is looked at."""
     _person, boss = command_roles.login('admin')
     conn, secret = carriers['ups'], secrets.token_hex(24)
     typed = {'client_secret': secret}
@@ -142,7 +144,9 @@ def test_a_kept_key_is_in_one_column_and_no_other(shipped_access, carriers):
     held = [f'{m._meta.label}.{column}' for m in apps.get_models()
             if m._meta.managed and not m._meta.proxy and router.db_for_read(m) in (None, 'default')
             for row in m._base_manager.values() for column, value in row.items() if secret in str(value)]
-    assert held == ['sync.Connection.encryption']
+    assert held == []
+    conn.refresh_from_db()
+    assert credentials(conn)['client_secret'] == secret
     packed = demo_bundle.export_rows('sync.Connection', set())
     assert conn.ida in [row['ida'] for row in packed] and secret not in str(packed)
     assert 'encryption' in secret_columns.withheld_columns(Connection)
@@ -224,8 +228,6 @@ def test_a_key_the_carrier_does_not_take_is_refused_unrepeated(client, django_us
     boss = _login(client, django_user_model, is_superuser=True)
     answer = _post(boss, carriers['ups'], 'keep_keys', {'keys': {'pasted-by-mistake': 'v'}})
     assert answer.status_code == 400 and 'pasted-by-mistake' not in answer.json()['message']
-    other = Connection.objects.create(name='Partner', type='api', status='active')
-    assert _post(boss, other, 'keep_keys', {'keys': {}}).status_code == 409
 
 
 @pytest.mark.parametrize('code', ['ups', 'fedex', 'usps', 'dhl'])
@@ -234,7 +236,7 @@ def test_no_keys_is_a_refusal_that_says_what_to_do(client, django_user_model, ca
     Connection.objects.filter(pk=conn.pk).update(status='active')
     answer = _rates(_login(client, django_user_model, is_superuser=True), conn)
     assert answer.status_code == 409
-    assert conn.name in answer.json()['message'] and 'Carrier keys' in answer.json()['message']
+    assert conn.name in answer.json()['message'] and 'Workflow > Keys' in answer.json()['message']
 
 
 def test_a_draft_with_keys_is_not_used(client, django_user_model, carriers, no_network):
@@ -422,9 +424,9 @@ HOSTS = {'ups': 'wwwcie.ups.com', 'fedex': 'apis-sandbox.fedex.com', 'usps': 'ap
 def test_the_server_calls_the_carriers_own_host_whatever_is_sent(client, django_user_model, carriers, monkeypatch, code):
     """No field of the Connection or of the request names the address; test mode unless told otherwise."""
     conn, went = carriers[code], []
-    _give_keys(conn)
     conn.config = {'carrier_code': code, 'endpoint': 'https://elsewhere.invalid', 'help_url': 'https://elsewhere.invalid'}
     conn.save()
+    _give_keys(conn)                     # after: a change of address takes the keys off
 
     def answer(method, url, **kw):
         went.append((httpx.URL(url).host, kw['timeout'], kw.get('follow_redirects', False)))
@@ -641,4 +643,4 @@ def test_only_an_owner_or_an_admin_keeps_the_wchq_token(shipped_access, db, role
     _person, theirs = command_roles.login(role)
     assert command_roles.run(theirs, 'connection', upstream.pk, 'athena_token', {'token': 'ab12' * 16}).status_code in (403, 404)
     upstream.refresh_from_db()
-    assert not (upstream.encryption or {}).get('athena_token')
+    assert athena_token(upstream) == ''

@@ -27,7 +27,7 @@ from common.decorators import allow_write
 from apps.sync.models.bundle import Bundle
 from apps.sync.models.connection import Connection
 from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
-from apps.sync.services.connections import ConnectionNotOwned, outbound_key
+from apps.sync.services.connections import ConnectionUnavailable, outbound_key
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
 from apps.sync.services.bundle_to_order import ORDER_ROLES, WhichBundle, approve_bundle_order, received_bundle
 from apps.transactions.models import Purchase, Order
@@ -145,14 +145,18 @@ class POToSOSendView(APIView):
         connection = Connection.objects.get(pk=connection_id)
         conn_config = connection.config if isinstance(connection.config, dict) else {}
         endpoint = conn_config.get("endpoint")
-        key = outbound_key(connection)
+        unsent = "Bundle created but connection has no endpoint/key configured"
+        try:
+            key = outbound_key(connection)
+        except ConnectionUnavailable as e:
+            key, unsent = "", f"Bundle created but not sent. {e}"
 
         if not endpoint or not key:
             # Bundle created but not sent — vendor can pull later
             bundle.status = "queued"
             bundle.save(update_fields=["status", "dt_modified", "version"])
             result["sent"] = False
-            result["detail"] = "Bundle created but connection has no endpoint/key configured"
+            result["detail"] = unsent
             return Response(result, status=status.HTTP_201_CREATED)
 
         # Encrypt and send
@@ -285,7 +289,7 @@ class BundleApproveView(APIView):
                         result["callback_sent"] = False
             except Connection.DoesNotExist:
                 pass
-            except ConnectionNotOwned as e:
+            except ConnectionUnavailable as e:
                 result["callback_sent"] = False
                 result["detail"] = str(e)
 

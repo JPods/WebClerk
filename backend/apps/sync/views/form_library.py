@@ -26,7 +26,7 @@ from rest_framework.views import APIView
 from apps.core.models import Report
 from apps.sync.models.connection import Connection
 from apps.sync.models.bundle import Bundle
-from apps.sync.services.connections import ConnectionNotOwned, outbound_key
+from apps.sync.services.connections import ConnectionUnavailable, outbound_key, refusal
 from common.api_responses import api_response
 
 logger = logging.getLogger(__name__)
@@ -109,8 +109,9 @@ class FormLibraryCatalogView(APIView):
         endpoint = cfg.get('endpoint', '')
         try:
             key = outbound_key(conn)
-        except ConnectionNotOwned as e:
-            return api_response(success=False, status_code=409, error={'code': 'connection_not_owned', 'details': str(e)})
+        except ConnectionUnavailable as e:
+            why = refusal(e)
+            return api_response(success=False, status_code=why.status, error={'code': why.code, 'details': str(e)})
         if not endpoint or not key:
             return api_response(success=False, status_code=400, error={'code': 'library_connection_missing_end', 'details': 'Library connection missing endpoint or key'})
 

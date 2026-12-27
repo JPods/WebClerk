@@ -25,6 +25,7 @@ from apps.core.models.log import Log
 from apps.core.services import access, definition
 from apps.orgs.models import OrgBase
 from apps.products.models import Item
+from apps.sync.services.athena_auth import athena_token
 from apps.sync.models import Connection
 from apps.transactions.models import Cash, Invoice, Order, TimeEntry
 
@@ -42,6 +43,7 @@ RELEASE = [
     ('core', '0109_rep_creates_no_invoice'),
     ('core', '0110_order_cancel_leaf'),
     ('sync', '0014_wchq_token_out_of_the_setting'),
+    ('sync', '0017_encrypt_connection_keys'),
 ]
 
 
@@ -376,7 +378,7 @@ def test_the_releases_data_steps_run_in_order_on_a_used_database(capsys):
     assert Setting.objects.filter(purpose='wc:feature', ida='alice-data-cleanup').count() == 1
     owed.refresh_from_db(); hq.refresh_from_db(); subscribed.refresh_from_db()
     assert owed.security_level == 3
-    assert (hq.encryption['athena_token'], subscribed.config) == (token, {'subscribed': True})
+    assert (athena_token(hq), subscribed.config) == (token, {'subscribed': True})
     kept = Log.objects.filter(purpose='audit', action='access_narrowed', record_id__in=[order, invoice, item, ledger])
     assert kept.count() == 4 and all(isinstance(ms, int) for ms in kept.values_list('dt_created', flat=True))
 

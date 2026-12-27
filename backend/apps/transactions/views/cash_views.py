@@ -74,10 +74,16 @@ def gateway_config(request):
         config = setting.config or {}
         # The environment key is on the gateway's Connection (credentials.client_id).
         from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
+        from apps.sync.services.connections import ConnectionUnavailable, refusal
         try:
             environment_key = SpreedlyService.from_gateway().env_key
         except RuntimeError:
             environment_key = ''
+        except ConnectionUnavailable as e:
+            logger.error('Card payments are off: %s', e)
+            why = refusal(e)
+            return api_response(success=False, status_code=why.status, message='Card payments are not available.',
+                                error={'code': why.code, 'details': 'Card payments are not available.'})
         gateway_response = {
             'environment_key': environment_key,
             'test_mode': config.get('test_mode', True),

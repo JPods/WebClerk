@@ -156,10 +156,11 @@ def send_gl_journal_bundle(connection, bundle_data: dict) -> dict:
     """
     import httpx
     import uuid
+    from apps.sync.services.connections import outbound_key
 
     config = connection.config if isinstance(connection.config, dict) else {}
     endpoint = config.get('endpoint', '')
-    key = connection.sync_key
+    key = outbound_key(connection)
 
     if not endpoint or not key:
         raise ValueError(

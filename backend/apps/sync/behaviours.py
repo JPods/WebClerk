@@ -15,6 +15,15 @@ class ConnectionBehaviour(ModelBehaviour):
         if 'status' in ctx.changed and conn.status == 'active':
             conn.own()
 
+    def after_save(self, ctx) -> None:
+        """The model takes the keys off when a save changes where they are sent (Connection.save); the person
+        is told."""
+        removed = ctx.obj.keys_removed
+        if removed:
+            sync = " The sync key is set at the server: manage.py sync_setup connect." if 'sync_key' in removed else ''
+            ctx.messages.append(f"This Connection's address or service changed, so the keys kept on it "
+                                f"({', '.join(removed)}) were removed. Enter them again: Workflow > Keys.{sync}")
+
 
 def register_sync() -> None:
     register('connection', ConnectionBehaviour())
