@@ -146,13 +146,39 @@ def test_a_manage_merge_deletes_no_young_entry():
     assert Log.objects.filter(pk=loser.pk).exists()
 
 
-def test_a_shell_delete_follows_the_same_years():
+@pytest.mark.parametrize('actor', [None, Actor.system()])
+def test_with_no_login_nothing_is_deleted_whatever_its_age(actor):
     young, old = _entry(YOUNG), _entry(OLD)
+    token = _ACTING.set(actor)
+    try:
+        for log, code in ((young, 'log_kept'), (old, 'log_delete_is_admins')):
+            with pytest.raises(Refused) as refused, transaction.atomic():
+                Log.objects.filter(pk=log.pk).delete()
+            assert refused.value.code == code
+    finally:
+        _ACTING.reset(token)
+    assert Log.objects.filter(pk__in=[young.pk, old.pk]).count() == 2
+
+
+def test_a_shell_command_deletes_old_entries_only_for_a_named_admin(tmp_path):
+    from django.core.management import CommandError
+    empty = tmp_path / 'none.json'
+    empty.write_text('[]')
+    Log.objects.all().update(dt_created=1)          # what this database was made with
+    old = _entry(OLD)
+    _login('sales')
+    for by in ('', 'nobody@example.com', 'sales@example.com'):
+        with pytest.raises(CommandError, match='needs --by'):
+            call_command('data_load_json', 'core.Log', str(empty), drop=True, by=by)
+        assert Log.objects.filter(pk=old.pk).exists()
+    admin = _login('admin')
+    young = _entry(YOUNG)
     with pytest.raises(Refused), transaction.atomic():
-        Log.objects.all().delete()
-    with pytest.raises(Refused), transaction.atomic():
-        young.delete()
-    assert Log.objects.filter(pk=old.pk).delete()[0] == 1
+        call_command('data_load_json', 'core.Log', str(empty), drop=True, by=admin.email)
+    assert Log.objects.filter(pk__in=[old.pk, young.pk]).count() == 2
+    Log.objects.filter(dt_created__gt=old.dt_created).update(dt_created=old.dt_created)
+    call_command('data_load_json', 'core.Log', str(empty), drop=True, by=admin.email.upper())
+    assert not Log.objects.filter(pk__in=[old.pk, young.pk]).exists()
 
 
 def test_deleting_the_record_or_the_person_an_entry_names_leaves_it():
@@ -206,3 +232,9 @@ def test_the_commands_that_empty_a_database_leave_the_log():
     out = StringIO()
     call_command(populate_dummy_data.Command(), dry_run=True, stdout=out)
     assert 'core.Contact' in out.getvalue() and 'core.Log' not in out.getvalue()
+
+
+def test_no_admin_function_loads_a_fixture_file():
+    """It wrote rows past the save door and the log's own rule."""
+    from apps.core.admin_functions import list_functions
+    assert not [f for f in list_functions() if 'import_records' in str(f)]

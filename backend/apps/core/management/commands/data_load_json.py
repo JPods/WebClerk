@@ -6,6 +6,9 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import UUIDField
 
+from apps.core.services.door import Actor, acts
+from apps.core.services.named_login import named_login
+
 
 class Command(BaseCommand):
     help = 'Load demo data from JSON file into specified model'
@@ -23,6 +26,11 @@ class Command(BaseCommand):
             '--drop',
             action='store_true',
             help='Delete all existing records before loading new data'
+        )
+        parser.add_argument(
+            '--by',
+            default='',
+            help='With --drop on core.Log: the login email of the admin or superuser running it'
         )
 
     def handle(self, *args, **options):
@@ -64,7 +72,10 @@ class Command(BaseCommand):
 
         # Optionally drop existing records
         if drop:
-            deleted_count, _ = model.objects.all().delete()
+            # A log entry is deleted only for a named admin or superuser (models/log.py).
+            actor = (Actor(user=named_login(options['by']), source='command')
+                     if model._meta.label == 'core.Log' else None)
+            deleted_count, _ = acts(lambda _actor: model.objects.all().delete())(actor)
             self.stdout.write(
                 f"Deleted {deleted_count} existing records from {model_str}"
             )

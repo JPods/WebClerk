@@ -102,33 +102,6 @@ register(
 
 
 # ---------------------------------------------------------------------------
-# import_records_from_json — load records from JSON fixture
-# ---------------------------------------------------------------------------
-def _import_records_from_json(params: dict) -> dict:
-    from django.core.management import call_command
-    from io import StringIO
-
-    fixture_path = params['fixture_path']
-    out = StringIO()
-
-    try:
-        call_command('loaddata', fixture_path, stdout=out, verbosity=1)
-        return {'success': True, 'message': f'Loaded fixture: {fixture_path}', 'data': {'output': out.getvalue()}}
-    except Exception as e:
-        return {'success': False, 'message': f'Failed to load {fixture_path}: {e}', 'data': None}
-
-register(
-    name='af_import_records_from_json',
-    description='Load records from Django JSON fixture file',
-    params_schema={
-        'fixture_path': {'type': 'string', 'required': True, 'help': 'Path to fixture JSON file'},
-    },
-    fn=_import_records_from_json,
-    category='data',
-)
-
-
-# ---------------------------------------------------------------------------
 # count_records_by_status — tally records grouped by status
 # ---------------------------------------------------------------------------
 def _count_records_by_status(params: dict) -> dict:

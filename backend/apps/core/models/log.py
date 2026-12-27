@@ -148,7 +148,8 @@ def refuse_early_delete(sender, instance, **kwargs):
     can delete"). The one rule, as a pre_delete receiver, so it answers for every way a row is removed: the
     delete door, Django admin, a _manage action, a queryset delete and a cascade. Its age is its stored
     dt_created against the server's clock. Who: a login whose own role is admin or superuser; an act-as and
-    a Connection are neither. Outside any login (a shell command, a scheduled task) the age alone decides."""
+    a Connection are neither. A shell command names that login (--by, services/named_login.py) and deletes as
+    it; with no login, as in a scheduled task, nothing is deleted."""
     from apps.core.services.access import own_role
     from apps.core.services.door import Refused, acting_actor
     if not instance.dt_created:
@@ -161,11 +162,10 @@ def refuse_early_delete(sender, instance, **kwargs):
                       f'entry is kept {YEARS_KEPT} years. An admin or a superuser may delete this one after '
                       f'{until:%Y-%m-%d %H:%M} UTC.', said)
     actor = acting_actor()
-    if actor is None or not actor.is_guarded:
-        return
-    if actor.acting_as or actor.kind not in ('user', 'staff') or own_role(actor.user) not in ('superuser', 'admin'):
+    if actor is None or actor.acting_as or actor.kind not in ('user', 'staff') or own_role(actor.user) not in ('superuser', 'admin'):
         raise Refused(403, 'log_delete_is_admins', f'Log entry {instance.pk} was not deleted: it is more than '
-                      f'{YEARS_KEPT} years old, so an admin or a superuser may delete it. Ask one of them.', said)
+                      f'{YEARS_KEPT} years old, so an admin or a superuser may delete it. Ask one of them; '
+                      'a shell command names one with --by.', said)
 
 
 __all__ = ['Log']

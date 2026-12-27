@@ -30,6 +30,7 @@ from django.apps import apps
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.core.services.named_login import named_login
 from apps.core.signals.access_signals import credential_paths
 from common.levels import NEW_RECORD_LEVEL
 
@@ -50,7 +51,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options['emails'] and not options['apply']:
             raise CommandError('--emails goes with --apply; the report always shows them.')
-        who = self._who(options['by']) if options['apply'] else None
+        who = named_login(options['by']) if options['apply'] else None
         left_out = self._left_out(options['left_out'])
         with transaction.atomic():
             counts, numbers = {}, {}
@@ -100,15 +101,6 @@ class Command(BaseCommand):
                 raise CommandError(f'--except {text}: no such row is at 0 here. Read the list again.')
             out.setdefault(label, set()).add(int(number))
         return out
-
-    @staticmethod
-    def _who(email):
-        from apps.core.models import Contact
-        from apps.core.views.save_view import login_authority
-        contact = Contact.objects.filter(email__iexact=email.strip(), is_active=True).first() if email.strip() else None
-        if contact is None or not login_authority(contact):
-            raise CommandError('--apply needs --by: the login email of an active admin or superuser here. The Log names them.')
-        return contact
 
     def _settings_there_twice(self) -> None:
         from django.contrib.postgres.aggregates import ArrayAgg
