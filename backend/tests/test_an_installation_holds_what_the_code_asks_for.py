@@ -30,7 +30,6 @@ MAY_BE_ABSENT = {
     'wc:model_related': 'the dialog shows no related screens',
     'wc:page_help': 'the help dialog shows the help of the field',
     'wc:qa_counters': MADE_WHEN_USED, 'wc:qa_questions': 'in the list of purposes only', 'wc:test_parade': MADE_WHEN_USED,
-    'wc:spreedly': 'an example in a comment: the purpose of a Connection',
     'conn-alice-dedup': MADE_WHEN_USED, 'athena-manifest': 'made by athena_sign; the check is skipped without it',
     'wc:cols:': IN_THE_BROWSER, 'wc:flightsim:item_ida': IN_THE_BROWSER, 'wc:reload-behaviors': IN_THE_BROWSER,
     'dry-run': 'built in memory to test a hook', 'serial': 'in a comment',

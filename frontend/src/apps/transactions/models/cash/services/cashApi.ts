@@ -28,12 +28,15 @@ export const updateCash = async (id: number, data: UpdateCashRequest) =>
 export const deleteCash = async (id: number) =>
   deleteRecord(MODEL, id);
 
-/** Fetch public gateway config (environment_key for Spreedly SDK) */
+/** Fetch public gateway config (environment_key for Spreedly SDK). The answer is in the envelope's `data`,
+ *  as every wcapi answer is: read one level up, the key was never found and no card form opened. */
 export const fetchGatewayConfig = async () => {
   const res = await apiClient.get('/wcapi/cash/gateway-config/');
-  return res.data as {
+  return res.data.data as {
     environment_key: string;
     test_mode: boolean;
+    /** Why cards cannot be taken, in the server's words; '' when they can. */
+    why_not: string;
     currency: string;
   };
 };

@@ -76,9 +76,11 @@ def gateway_config(request):
     # the currency is the installation's, in Setting wc:cash_gateway with the manual accounts.
     try:
         service = SpreedlyService.from_connection()
-        environment_key, test_mode = service.env_key, service.test_mode
-    except NotSetUp:
-        environment_key, test_mode = '', True
+        environment_key, test_mode, message = service.env_key, service.test_mode, ''
+    except NotSetUp as e:
+        # The card form shows these words in place of the card fields: the same ones a pay is refused with.
+        from apps.transactions.services.cash.cash_commands import why_not
+        environment_key, test_mode, message = '', True, why_not(e)
     except ConnectionUnavailable as e:
         logger.error('Card payments are off: %s', e)
         why = refusal(e)
@@ -88,6 +90,7 @@ def gateway_config(request):
     gateway_response = {
         'environment_key': environment_key,
         'test_mode': test_mode,
+        'why_not': message,
         'currency': ((setting.config if setting else None) or {}).get('currency', 'USD'),
     }
 

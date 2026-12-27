@@ -122,15 +122,35 @@ def test_the_seeded_setting_names_no_connection_and_no_test_mode():
                for g in CASH_GATEWAY_CONFIG['gateway'])
 
 
+def _told(client):
+    """The answer as the screen reads it: in the envelope's data (cashApi.fetchGatewayConfig)."""
+    return client.get('/wcapi/cash/gateway-config/').json()['data']
+
+
 def test_the_card_form_is_told_the_connections_environment_key_and_test_mode(client, django_user_model, stub):
     sign_in(client, django_user_model.objects.create_user(email='zz@wc.test', password='x', username='', role='admin'))
     Setting.objects.filter(purpose='wc:cash_gateway').delete()
     Setting.authorized_create(purpose='wc:cash_gateway', name='Gateway', config={'currency': 'CAD', 'test_mode': True})
 
     def told():
-        answer = client.get('/wcapi/cash/gateway-config/').json()
-        return {k: (answer.get('data') or answer)[k] for k in ('environment_key', 'test_mode', 'currency')}
+        return {k: _told(client)[k] for k in ('environment_key', 'test_mode', 'currency')}
     assert told() == {'environment_key': '', 'test_mode': True, 'currency': 'CAD'}       # a draft
     keys = _keys(stub, config={'provider': 'spreedly', 'settings': {'test_mode': False}})
     assert told() == {'environment_key': keys['client_id'], 'test_mode': False, 'currency': 'CAD'}
     assert keys['client_secret'] not in client.get('/wcapi/cash/gateway-config/').content.decode()
+
+
+def test_the_card_form_is_told_why_in_the_words_a_pay_is_refused_with(client, django_user_model, stub):
+    """One source for the words: the screen shows what the server says, for each of the three cases."""
+    sign_in(client, django_user_model.objects.create_user(email='zz@wc.test', password='x', username='',
+                                                          role='accounting'))
+    assert _told(client)['why_not'] == cash_commands.NONE_IN_USE == _refused()            # a draft
+    _keys(stub)
+    assert (_told(client)['why_not'], _told(client)['environment_key'] != '') == ('', True)
+    set_credentials(stub, {'token': None})
+    stub.save()
+    assert _told(client)['why_not'] == cash_commands.NO_KEYS == _refused()
+    _keys(stub)
+    _keys(Connection(name='Another Spreedly', type='api', config={'provider': 'spreedly'}))
+    assert _told(client)['why_not'] == cash_commands.SEVERAL_IN_USE == _refused()
+    assert _told(client)['environment_key'] == ''
