@@ -10,11 +10,12 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from unittest import mock
 
 import pytest
 from django.db import connection, transaction
 
-from apps.accounts.models import Ledger
+from apps.accounts.models import Erosion, Ledger
 from apps.accounts.services.ledger_balance import BALANCE_FIGURES, OWNED_FIGURES, update_org_balances
 from apps.core.models import Pending
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
@@ -23,7 +24,7 @@ from apps.core.services.balance_checker import check_balances
 from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.orgs.models import Customer, OrgBase, Vendor
-from apps.transactions.models import Cash, Invoice, InvoiceLine, Receipt, ReceiptLine
+from apps.transactions.models import Cash, Invoice, InvoiceLine, Order, Receipt, ReceiptLine
 
 pytestmark = pytest.mark.django_db
 
@@ -496,3 +497,32 @@ def test_an_org_whose_financial_cannot_be_read_is_a_finding():
     _unreadable(customer)
     found, = _stored_due_findings()
     assert found['record_id'] == customer.pk and 'customer.credit.limit' in found['message']
+
+
+# ── what a cash's save writes beside its ledger ───────────────────────
+
+@pytest.mark.parametrize('fails', ['apps.accounts.services.value_erosion.detect_late_payment',
+                                   'apps.transactions.services.pricing.totals_compute.update_received'])
+def test_a_cash_whose_follow_on_fails_is_not_saved(fails):
+    customer = Customer.objects.create(company='Follow')
+    order = Order.objects.create(customer_id=customer.pk)
+    with mock.patch(fails, side_effect=RuntimeError('no')), pytest.raises(RuntimeError):
+        Cash.objects.create(customer_id=customer.pk, amount=Decimal('40.00'), method='check', status='complete',
+                            refs={'order_ids': [order.pk]})
+    assert not Cash.objects.exists() and not Ledger.objects.filter(model_name='cash').exists()
+    assert _unapplied(customer) == 0
+
+
+def test_a_cash_that_names_an_order_since_deleted_is_saved():
+    cash = Cash.objects.create(amount=Decimal('40.00'), method='check', status='complete',
+                               refs={'order_ids': [999999], 'source': None})
+    assert Cash.objects.filter(pk=cash.pk).exists()
+
+
+def test_a_late_cash_entered_with_its_date_records_what_the_lateness_cost():
+    """The date arrives as text, and is still text while the cash is being saved."""
+    invoice = _invoice(Customer.objects.create(company='Late Co'))
+    Ledger.objects.filter(invoice_id=invoice.pk).update(dt_due=datetime(2026, 7, 1, tzinfo=timezone.utc))
+    cash = Cash.objects.create(invoice=invoice, amount=Decimal('40.00'), method='check', status='complete',
+                               dt_cash='2026-09-24T12:00:00Z')
+    assert Erosion.objects.get(source_model='cash', source_id=cash.pk).amount == Decimal('1.70')     # 85 days
