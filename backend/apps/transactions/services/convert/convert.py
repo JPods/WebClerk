@@ -402,6 +402,18 @@ def _take_named(lines_named, source_type: str) -> Callable[[List[dict]], List[di
     return take
 
 
+def _refuse_hours_qty(order, line_ids) -> None:
+    """Hours are billed from approved time entries, each marked billed by its invoice line, so no
+    quantity is named for them (2026-12-26): the hours billed are the hours marked."""
+    from apps.core.services.door import Refused
+    from apps.transactions.services.time_billing import sells_hours
+    hours = [l for l in order.lines.filter(pk__in=line_ids).select_related("item_fk") if sells_hours(l.item_fk)]
+    if hours:
+        names = ", ".join((l.item or {}).get("description") or l.item_fk.name or l.item_fk.ida for l in hours)
+        raise Refused(409, "hours_by_entry", f"{names} is sold by the hour, and hours are billed from approved time "
+                      "entries. Leave the quantity out to bill them; the hours themselves are changed on My Week.", {})
+
+
 @transaction.atomic
 def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
                    line_ids: Optional[List[int]] = None, contact_id: Optional[int] = None,
@@ -557,6 +569,8 @@ def convert_command(ctx) -> Dict[str, Any]:
             raise _refuse("lines_required", 'Name the lines affected: "lines": [{"line_id", "qty"?}].')
         take = _take_named(named, ctx.model_key)
         line_ids = [int(row["line_id"]) for row in named]
+        if (ctx.model_key, to) == ("order", "invoice"):
+            _refuse_hours_qty(ctx.obj, {int(row["line_id"]) for row in named if row.get("qty") not in (None, "")})
     return convert_record(ctx.actor, ctx.model_key, ctx.obj.pk, to,
                           line_ids=line_ids, contact_id=ctx.data.get("contact_id"),
                           vendor_id=ctx.data.get("vendor_id"), take=take,
