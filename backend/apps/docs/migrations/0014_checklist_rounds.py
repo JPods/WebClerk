@@ -14,7 +14,7 @@ def keep_the_pick(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
-    dependencies = [('docs', '0012_dt_completed')]
+    dependencies = [('docs', '0013_installed_rows_can_be_read')]
 
     operations = [
         migrations.AlterField('questionanswer', 'document', models.BigIntegerField(

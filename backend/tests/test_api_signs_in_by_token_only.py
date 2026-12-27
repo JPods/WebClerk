@@ -59,9 +59,10 @@ def test_a_session_cookie_alone_writes_nothing():
 
 
 @pytest.mark.parametrize('path', ['/wcapi/_settings_bootstrap/', '/wcapi/_settings_fetch_hq/'])
-def test_the_settings_loader_asks_for_an_admins_token(path):
-    admin, _ = _person(is_staff=True)
-    clerk, _ = _person(role='sales', is_staff=True)
+def test_the_settings_loader_asks_for_a_superusers_token(path):
+    # A Setting is a superuser's to write, here as at the save door (bundle door review B9).
+    admin, _ = _person(is_staff=True, is_superuser=True)
+    clerk, _ = _person(is_staff=True)
     assert Client().post(path, {}, content_type='application/json').status_code == 401
     by_session = Client()
     by_session.force_login(admin)

@@ -38,6 +38,7 @@ def import_settings_bundle(
     bundle_data: dict | list,
     force_foundational: bool = False,
     force_replace: bool = False,
+    operators_own: bool = False,
 ) -> dict[str, Any]:
     """Import a settings bundle — create or update Setting records.
 
@@ -66,6 +67,7 @@ def import_settings_bundle(
         match_on=('uuid',),
         authoritative=force_foundational,
         replace=force_replace,
+        operators_own=operators_own,
     )
 
 
@@ -74,6 +76,8 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
 
     Requires a valid Athena token. No token = no fetch.
     webclerk.com IS the path — not configurable, not parameterized.
+    It comes through the WC_HQ Connection (Bill, 2026-12-26, Q688): WC_HQ is not asked unless that
+    Connection is here, active and this database's own. A pull never makes it or makes it active.
 
     Returns: {success: bool, created: int, updated: int, errors: [str]}
     """
@@ -86,6 +90,26 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
             'errors': ['Athena token required to fetch from WC_HQ'],
         }
 
+    from apps.core.services.alice_connections import HQ_CONNECTION_IDA, hq_connection
+    from apps.sync.services.connections import ConnectionNotOwned, require_own
+    conn = hq_connection()
+    if conn is None:
+        why = (f'There is no WC_HQ Connection ({HQ_CONNECTION_IDA}), and settings from WC_HQ come only through it. '
+               f'Run manage.py seed_connections --only {HQ_CONNECTION_IDA}, then fetch again.')
+    elif conn.status != 'active' or not conn.is_active:
+        state = f'its status is {conn.status or "blank"}' if conn.status != 'active' else 'is_active is not ticked'
+        why = (f'The WC_HQ Connection ({conn.pk}, {conn.name}) is switched off: {state}, and settings from WC_HQ come '
+               f'only through it. If this company wants them, set its status to active, tick is_active and save, '
+               f'then fetch again.')
+    else:
+        try:
+            require_own(conn)
+            why = ''
+        except ConnectionNotOwned as e:
+            why = str(e)
+    if why:
+        return {'success': False, 'created': 0, 'updated': 0, 'errors': [why]}
+
     try:
         resp = requests.get(
             WCHQ_SETTINGS_URL,
@@ -94,6 +118,8 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
                 'Accept': 'application/json',
             },
             timeout=30,
+            allow_redirects=False,          # the token goes to webclerk.com and nowhere it points
+            stream=True,
         )
 
         if resp.status_code == 401:
@@ -117,9 +143,19 @@ def fetch_from_wchq(athena_token: str) -> dict[str, Any]:
                 'errors': [f'WC_HQ returned status {resp.status_code}'],
             }
 
-        bundle_data = resp.json()
+        from apps.core.services.installation_init import LARGEST_BUNDLE
+        raw = resp.raw.read(LARGEST_BUNDLE + 1, decode_content=True)
+        if len(raw) > LARGEST_BUNDLE:
+            return {'success': False, 'created': 0, 'updated': 0,
+                    'errors': [f'WC_HQ answered with more than {LARGEST_BUNDLE // (1024 * 1024)} MB; not loaded']}
+        bundle_data = json.loads(raw.decode('utf-8'))
         from apps.core.services import bundle_import
-        result = bundle_import.run('settings', bundle_data, source='wchq', load='settings')
+        from apps.core.services.bundle_authority import AuthorityRefused
+        try:
+            result = bundle_import.run('settings', bundle_data, source='wchq', load='settings', whole=True,
+                                       connection=conn)
+        except AuthorityRefused as refused:
+            return {'success': False, 'created': 0, 'updated': 0, 'errors': refused.wrong}
         result['success'] = not result['errors']
         return result
 

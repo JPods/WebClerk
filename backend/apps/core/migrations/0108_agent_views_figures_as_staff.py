@@ -16,7 +16,7 @@ from django.db import migrations
 def forward(apps, schema_editor):
     from apps.core.services.access import agent_lists_left, as_ruled, clear_cache
     Setting = apps.get_model('core', 'Setting')
-    for setting in Setting.objects.filter(purpose='wc:model').exclude(parent_model='').order_by('parent_model'):
+    for setting in Setting.objects.filter(purpose='wc:model', parent_model__gt='').order_by('parent_model'):
         config = setting.config if isinstance(setting.config, dict) else {}
         held = config.get('access')
         if not isinstance(held, dict):

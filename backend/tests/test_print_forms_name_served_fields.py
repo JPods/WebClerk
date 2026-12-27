@@ -13,7 +13,6 @@ import pytest
 from django.conf import settings
 
 from apps.core.management.commands.seed_draft_forms import DRAFTS
-from apps.core.management.commands.seed_print_layouts import REPORT_LAYOUTS
 from apps.core.services import field_leaves
 from common.schemas.aspects import party_roles
 from tests.helpers.auth import make_authenticated_client
@@ -123,8 +122,6 @@ def _shipped():
     for bundle in ('init-bundle.json', 'demo-bundle.json'):
         for model, name, config in _reports(json.loads((BACKEND / bundle).read_text())):
             yield pytest.param(model, config, id=f'{bundle}:{name}')
-    for number, form in REPORT_LAYOUTS.items():
-        yield pytest.param(form['model'], {'form': form}, id=f'seed:{number}')
     for ida, (model, title, sections) in DRAFTS.items():
         yield pytest.param(model, {'form': {'sections': sections}}, id=f'draft:{ida} {title}')
 

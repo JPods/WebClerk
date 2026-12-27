@@ -1,5 +1,6 @@
 """load_demo_data takes a file, so the file is a door: only the models a bundle is packed from, only
 their columns, and no way in (review of the packer, 4). A refusal writes nothing."""
+import hashlib
 import json
 import uuid
 
@@ -8,6 +9,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from apps.core.services.package_manifest import manifest_path, stamp
 from apps.core.models import Contact
 from apps.transactions.models import Project
 
@@ -18,6 +20,8 @@ def _load(tmp_path, data, models=None, **more):
     path = tmp_path / 'bundle.json'
     path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'loader-test', 'models': models or list(data),
                                 'data': data, **more}))
+    said = {path.name: {'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}}      # stamp() would refuse a malformed one
+    manifest_path(path).write_text(json.dumps({'files': said}))
     call_command('load_demo_data', input=str(path), data_only=not more.get('settings'))
 
 
@@ -37,9 +41,11 @@ def _contact(**more):
     ({'core.Contact': [_contact(is_superuser=True)]}, None, 'is_superuser is given on this installation'),
     ({'core.Contact': [_contact(is_staff=True)]}, None, 'is_staff is given on this installation'),
     ({'core.Contact': [_contact(password=make_password(uuid.uuid4().hex))]}, None, 'password is a secret'),
+    ({'orgs.OrgBase': [{'id': 990005, 'uuid': str(uuid.uuid4()), 'org_type': 'customer', 'config': {'ship_via': 'UPS'}}]},
+     None, 'orgs.OrgBase 990005: config.ship_via: Extra inputs are not permitted'),
     ({'sync.Connection': [{'id': 990004, 'uuid': str(uuid.uuid4()), 'ida': 'conn-carrier-x', 'status': 'draft', 'encryption': {'key': 'x'}}]}, None,
      'encryption is a secret'),
-], ids=['session', 'setting', 'unlisted', 'column', 'superuser', 'staff', 'password', 'secret'])
+], ids=['session', 'setting', 'unlisted', 'column', 'superuser', 'staff', 'password', 'envelope', 'secret'])
 def test_the_whole_load_is_refused_and_nothing_is_written(tmp_path, data, models, says):
     data = {'transactions.Project': [_project()], **data}
     with pytest.raises(CommandError) as refused:
@@ -52,6 +58,13 @@ def test_a_plain_bundle_loads(tmp_path):
     _load(tmp_path, {'core.Contact': [_contact()], 'transactions.Project': [_project()]})
     assert Project.objects.filter(pk=990001).exists()
     assert not Contact.objects.get(pk=990002).has_usable_password()
+
+
+def test_an_orgs_envelopes_are_checked_as_its_kinds(tmp_path):
+    from apps.orgs.models import OrgBase
+    _load(tmp_path, {'orgs.OrgBase': [{'id': 990005, 'uuid': str(uuid.uuid4()), 'org_type': 'customer', 'company': 'Kind',
+                                       'config': {'defaults': {'fields': {'ship_via': 'ups'}}}}]})
+    assert OrgBase.objects.filter(pk=990005).exists()
 
 
 @pytest.mark.parametrize('more, says', [({'mode': 'by_uuid'}, "its mode is 'by_uuid'"), ({'mode': None}, 'its mode is None'),
@@ -129,6 +142,8 @@ def _row(pk=990010, **more):
     ('core.Contact', lambda r: _contact(config={'customerId': r['customer']}), 'config.customerId {customer} names a orgs.OrgBase'),
     ('core.Contact', lambda r: _contact(config={'theirs': r['customer']}), 'config.theirs {customer} is a number under a name'),
     ('transactions.Invoice', lambda r: _row(company={'id': r['customer'], 'type': 'invoice'}), 'company.id {customer} names a orgs.OrgBase'),
+    ('core.Contact', lambda r: _contact(config={'order': '5'}), "config.order '5' is not an id"),
+    ('core.Contact', lambda r: _contact(config={'order': True}), 'config.order True is not an id'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=True), 'customer_id True is not an id'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=1.0), 'customer_id 1.0 is not an id'),
     ('transactions.Cash', lambda r: _row(amount='70.00', customer_id=str(r['customer'])), "customer_id '{customer}' is not an id"),
@@ -255,6 +270,7 @@ def test_no_setting_comes_with_role_access(tmp_path, settings_only):
     path = tmp_path / 'bundle.json'
     path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'loader-test', 'settings': [_access()],
                                 'data': {'transactions.Project': [_project()]}}))
+    stamp(path, commit='')
     with pytest.raises(CommandError, match='config.access carries role access'):
         call_command('load_demo_data', input=str(path), settings_only=settings_only)
     assert not Setting.objects.filter(ida='access-1').exists() and not Project.objects.exists()
@@ -321,6 +337,21 @@ def test_every_whole_number_column_of_a_bundle_is_known():
                 and any(ref.fault for ref in references(label, {f.attname: 7}))]
 
 
+@pytest.mark.parametrize('label, column, number', [('communications.Touch', 'linkage_id', 5), ('core.Action', 'linkage', 5),
+                                                   ('accounts.GlJournal', 'batch_id', 'b-5')])
+def test_a_row_joins_no_group_of_this_installations_records(cash_account, label, column, number):
+    from django.apps import apps
+    from apps.core.services.row_refusals import RowsRefused, refuse_rows
+
+    def judged(value):
+        row = _entry(990020, batch_id=value) if label == 'accounts.GlJournal' else _row(**{column: value})
+        with pytest.raises(RowsRefused) as refused:         # the key of no column keeps every case a refusal
+            refuse_rows({label: [{**row, 'nothing': 1}]}, [label], keeps_ids=False)
+        return [w for w in refused.value.wrong if 'is a group of records here' in w]
+    apps.get_model(label).objects.create(**{column: number}, **({'account': '1000-cash'} if label == 'accounts.GlJournal' else {}))
+    assert len(judged(number)) == 1 and not judged(type(number)(6)) and not judged(None)
+
+
 def test_money_marked_processed_and_never_applied_does_not_load(tmp_path):
     with pytest.raises(CommandError, match='cash-application is work to do, not history'):
         _load(tmp_path, {'core.Pending': [_row(purpose='cash-application', dt_processed=1, changes={'state': 'pending'})]})
@@ -352,6 +383,7 @@ def test_a_dry_run_writes_nothing(tmp_path):
     path = tmp_path / 'bundle.json'
     path.write_text(json.dumps({'mode': 'preserve_ids', 'demo_source_tag': 'loader-test',
                                 'data': {'transactions.Project': [_project()]}}))
+    stamp(path, commit='')
     call_command('load_demo_data', input=str(path), dry_run=True)
     assert not Project.objects.filter(pk=990001).exists()
 

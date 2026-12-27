@@ -17,11 +17,10 @@ def rates(chart_of_accounts):
     from apps.core.models import Setting
 
     def put(**now):
-        Setting.objects.filter(purpose='wc:exchange_rates').delete()
-        row = Setting(ida='rates', name='Rates', purpose='wc:exchange_rates', parent_model='setting',
-                      config={'base_currency': 'USD', 'rates': {c: {'rate': r} for c, r in now.items()}})
-        row._setting_create_authorized = True
-        row.save()
+        profile = Setting.objects.get(purpose='wc:company_profile')
+        profile.config = {**profile.config, 'exchange_rates': {
+            'base_currency': 'USD', 'rates': {c: {'rate': r} for c, r in now.items()}}}
+        profile.save()
     return put
 
 
@@ -125,3 +124,31 @@ def test_without_todays_rate_it_does_not_post_and_says_so(rates):
     assert 'EUR' in result['error'] and not _rows(cash)
     cash.refresh_from_db()
     assert not cash.dt_journaled
+
+
+def test_a_rate_is_kept_in_the_company_profile_and_stamped_on_a_document(rates):
+    from apps.accounts.services.exchange_rates import NoRate, capture_rate, get_rate, set_rate
+    from apps.core.models import Setting
+    rates()
+    set_rate('eur', 0.91)
+    held = Setting.objects.get(purpose='wc:company_profile').config['exchange_rates']
+    assert held['rates']['EUR']['rate'] == 0.91 and held['base_currency'] == 'USD'
+    assert not Setting.objects.filter(purpose='wc:exchange_rates').exists()
+    assert (get_rate('USD'), get_rate('EUR'), get_rate('JPY')) == (1, Decimal('0.91'), None)
+    invoice = Invoice.objects.create()
+    assert capture_rate('EUR', invoice) == 0.91
+    invoice.refresh_from_db()
+    assert (invoice.finance['exchange_rate'], invoice.finance['exchange_currency']) == (0.91, 'EUR')
+    with pytest.raises(NoRate, match='No exchange rate for JPY. Enter it in the company profile'):
+        capture_rate('JPY', invoice)
+    with pytest.raises(NoRate, match='must be above zero'):
+        set_rate('EUR', 0)
+
+
+def test_with_no_company_profile_it_says_so_and_loses_nothing(chart_of_accounts):
+    from apps.accounts.services.exchange_rates import NoRate, get_rate, set_rate
+    from apps.core.models import Setting
+    Setting.objects.filter(purpose='wc:company_profile').update(is_active=False)
+    for ask in (lambda: get_rate('EUR'), lambda: set_rate('EUR', 0.9)):
+        with pytest.raises(NoRate, match='no company profile'):
+            ask()

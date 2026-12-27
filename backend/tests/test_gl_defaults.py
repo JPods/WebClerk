@@ -78,7 +78,7 @@ def test_an_installation_with_no_role_map_asks_hq(chart_of_accounts, monkeypatch
             "metadata": {"foundational": True},
         }]}, "")
 
-    monkeypatch.setattr(installation_init, "fetch_from_hq", _bundle_for)
+    monkeypatch.setattr(installation_init, "get_bundle", _bundle_for)
 
     code = chart.role_account("sales_revenue", used_by="test")
 

@@ -66,3 +66,17 @@ def refuse_borrowed_folders(env_file: Path, database: str, environ) -> None:
             f"This server's database is {database}, but .env is for {named}. It would write its files in "
             f"{named}'s folders. Set {' and '.join(missing)} in the environment to folders of its own, "
             f"then start it again.")
+
+
+def connection_age(argv) -> int:
+    """Seconds a database connection is kept open between requests (Django's CONN_MAX_AGE).
+
+    The development server (manage.py runserver) starts a thread for every connection a browser
+    or the Vite proxy opens and keeps it for as long as that connection is kept alive; each thread
+    has a database connection of its own. Kept open between requests, those are looked at again
+    only when their thread serves another request, so a page that loads fifty pictures at once
+    left fifty idle connections behind, and the next page found Postgres full and answered 500
+    (browser pass 2026-12-26, defect 10). Under runserver a connection is closed when its request
+    ends. A production server has a fixed number of workers, and each keeps its one connection.
+    """
+    return 0 if 'runserver' in list(argv)[1:] else 600

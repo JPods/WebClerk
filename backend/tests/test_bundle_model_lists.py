@@ -9,11 +9,11 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from apps.core.models import Action
-from apps.core.services.demo_bundle import (BUNDLE_MODEL_LISTS, DEMO_BUNDLE_MODELS, OPERATIONS_BUNDLE_MODELS,
+from apps.core.services.demo_bundle import (BUNDLE_MODEL_LISTS, INFRASTRUCTURE_MODELS, DEMO_BUNDLE_MODELS, OPERATIONS_BUNDLE_MODELS,
                                             demo_tables_children_first, tag_column)
 from apps.transactions.models import Project, WorkOrder
 
-ADDED = {'products.Serial', 'transactions.Receipt', 'transactions.ReceiptLine', 'transactions.Project', 'core.Action'}
+ADDED = {'accounts.Currency', 'products.Serial', 'transactions.Receipt', 'transactions.ReceiptLine', 'transactions.Project', 'core.Action'}
 JOURNAL = {'products.InventoryLayer', 'products.InventoryMovement', 'transactions.WorkOrder', 'core.Pending'}
 
 
@@ -87,4 +87,4 @@ def test_packing_every_row_is_asked_for(tmp_path):
 
 
 def test_removal_covers_every_added_table():
-    assert {apps.get_model(label)._meta.db_table for label in ADDED} <= {table for table, _ in demo_tables_children_first()}
+    assert {apps.get_model(label)._meta.db_table for label in ADDED - INFRASTRUCTURE_MODELS} <= {table for table, _ in demo_tables_children_first()}

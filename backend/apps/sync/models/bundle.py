@@ -10,7 +10,9 @@ from .connection import Connection  # Relative import
 
 
 class Bundle(BaseModel):
-    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name='bundles', db_column='connection_id')
+    #: Empty only on the record of a file this installation loaded itself (see save).
+    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name='bundles',
+                                   db_column='connection_id', null=True, blank=True)
     direction = models.CharField(max_length=255, choices=BUNDLE_DIRECTION_CHOICES)
     model_name = models.CharField(max_length=100, blank=True, default="", db_index=True)
     # config inherited from CoreModel
@@ -38,7 +40,42 @@ class Bundle(BaseModel):
         db_table = 'bundles'
 
     def __str__(self):
-        return f"Bundle {self.id} ({self.model_name or 'general'}) for connection {self.connection.id}"
+        return f"Bundle {self.id} ({self.model_name or 'general'}) for connection {self.connection_id or 'none'}"
+
+    #: What a stored bundle keeps for good: which way it went, the Connection it went over, and
+    #: the route it is imported by (config.type: an order, episodes, feedback; none for rows, which
+    #: need both approvals). A received bundle's rows are held to that Connection's role and scope
+    #: and saved as it (sync/services/bundle_import), so nobody's save turns a received bundle into
+    #: one made here, moves it to another Connection, or moves it to a route with no approvals
+    #: (review of fix/w13, P3).
+    KEPT_ONCE_STORED = (('direction', 'direction'), ('connection', 'connection_id'))
+
+    @property
+    def route(self) -> str:
+        """The type this bundle was stored as; '' for rows."""
+        return str((self.config or {}).get('type') or '')
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from apps.core.services.bundle_import import PURPOSE
+        if self.connection_id is None and (self.purpose != PURPOSE or self.direction != 'pull'):
+            raise ValidationError({'connection': [f'A bundle goes over a Connection; name it. Only the record of a '
+                                                  f'file this installation loaded itself (purpose {PURPOSE}) has none.']})
+        written = kwargs.get('update_fields')
+        if self.pk and not self._state.adding:
+            stored = type(self).objects.filter(pk=self.pk).values('direction', 'connection_id', 'config').first() or {}
+            moved = {name: [f'{name} is kept once a bundle is stored (it was {stored[column]!r}). Nobody changes '
+                            f'it; receive or make a new bundle instead.']
+                     for name, column in self.KEPT_ONCE_STORED
+                     if (written is None or name in written or column in written)
+                     and column in stored and stored[column] != getattr(self, column)}
+            was = str((stored.get('config') or {}).get('type') or '')
+            if (written is None or 'config' in written) and 'config' in stored and was != self.route:
+                moved['config.type'] = [f'config.type is kept once a bundle is stored (it was {was!r}). Nobody '
+                                        f'changes it; receive or make a new bundle instead.']
+            if moved:
+                raise ValidationError(moved)
+        super().save(*args, **kwargs)
 
     def get_payload(self):
         """Load payload from disk. Falls back to DB field for legacy records."""

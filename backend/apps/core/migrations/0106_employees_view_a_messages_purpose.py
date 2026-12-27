@@ -16,7 +16,8 @@ def forward(apps, schema_editor):
         roles = (config.get('access') or {}).get('roles') or {}
         changed = False
         for role in ROLES:
-            view = (roles.get(role) or {}).get('view')
+            block = roles.get(role)
+            view = block.get('view') if isinstance(block, dict) else None
             if (isinstance(view, list) and view and 'purpose' not in view
                     and not any(str(p).startswith('@') for p in view)):
                 view.append('purpose')

@@ -158,6 +158,7 @@ class ReportConfig(ConfigBase):
     relative_period: Optional[dict] = None  # {field, preset}
     request_filters: Optional[dict] = None
     request_keyword: Optional[str] = None
+    rules: Optional[list[dict]] = None      # the query builder's rows (QueryBuilderPanel)
 
     # -- hooks (Report.save gate + report_hooks.validate_hooks own the shape) --
     hooks: Optional[dict] = None

@@ -44,7 +44,6 @@ DEMO_BUNDLE_MODELS = [
     "communications.Address",
     "communications.Domain",
     "orgs.OrgBase",
-    "accounts.Currency",
     "accounts.Term",
     "accounts.GlAccount",
     "products.Warehouse",
@@ -74,6 +73,7 @@ DEMO_BUNDLE_MODELS = [
 
 # Added to the demo list, each group after the model named: parents before children.
 _OPERATIONS_AFTER = {
+    "orgs.OrgBase": ["accounts.Currency"],     # the demo needs none: a new installation has the shipped ones
     "products.InventoryMovement": ["products.Serial"],
     "transactions.PurchaseLine": [
         "transactions.Receipt", "transactions.ReceiptLine",
@@ -229,6 +229,10 @@ def sanitize_setting(setting: dict) -> dict:
             if isinstance(gw, dict):
                 gw["name"] = f"account_{i + 1}"
                 gw["account"] = f"Demo account {i + 1}"
+    if purpose == "wc:shipping_service":
+        for service in config.get("service") or []:      # found again by connection_ida
+            if isinstance(service, dict) and service.get("connection_id"):
+                service["connection_id"] = None
     if purpose == "wc:company_profile":
         # The role map points into a chart; it travels with the chart (the gls bundle, or
         # chart.install from apps/accounts/charts/), never ahead of it (Bill, 2026-10-30).
@@ -236,6 +240,9 @@ def sanitize_setting(setting: dict) -> dict:
         primary = config.get("primary_org")
         if isinstance(primary, dict):
             primary.pop("wc2defaults", None)
+            primary["id"] = None               # these ids are this database's: elsewhere, somebody else's record
+        if isinstance(config.get("tax"), dict):
+            config["tax"]["default_jurisdiction_id"] = 0
         # Bundles are public. Keep city/state/zip (tax origin, shipping origin);
         # drop the tax id, phone, and street lines.
         company = config.get("company")

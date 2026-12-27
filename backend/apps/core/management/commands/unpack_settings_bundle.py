@@ -112,8 +112,9 @@ class Command(BaseCommand):
                     return
 
         from apps.core.services import bundle_import
+        # The operator's own file, at the shell: a restore brings this installation's access lists back.
         result = bundle_import.run('settings', bundle, source=str(input_path), load='settings',
-                                   force_replace=options['replace'])
+                                   operators_own=True, force_replace=options['replace'])
 
         self.stdout.write(f"\nCreated: {result['created']}")
         self.stdout.write(f"Updated: {result['updated']}")

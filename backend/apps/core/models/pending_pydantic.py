@@ -5,7 +5,7 @@ Pending — lightweight ephemeral queue (CoreModel, config only).
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel
 
@@ -42,6 +42,14 @@ class PendingConfig(ConfigBase):
     source_type: Optional[str] = None
     source_id: Optional[int] = None
     line_quantity: Optional[LineQuantityChange] = None
+    event: Optional[dict] = None                # the line event it answers (line_door._write; pending.py reads it)
+    # Why, by whom and on what: allocations, commitment repairs, a demo reset.
+    item_id: Optional[int] = None
+    by: Any = None
+    reason: Optional[str] = None
+    verb: Optional[str] = None                  # allocate | release
+    epoch: Optional[str] = None                 # closed history: the journal is summed without it
+    demo_source: Optional[str] = None           # the bundle it was loaded from (it has no refs)
 
 
 # ── .metadata — what has happened to the Pending since it was made ──────

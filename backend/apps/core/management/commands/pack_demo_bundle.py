@@ -33,6 +33,7 @@ from apps.core.models.setting import Setting
 from apps.core.services.bundle_references import NOT_AN_ID, outside
 from apps.core.services.demo_bundle import (BUNDLE_MODEL_LISTS, export_rows, privileged_contact_ids,
                                             sanitize_setting)
+from apps.core.services.package_manifest import stamp
 
 
 class Command(BaseCommand):
@@ -132,6 +133,8 @@ class Command(BaseCommand):
         output_path = Path(options['output'])
         with open(output_path, 'w') as f:
             json.dump(bundle, f, indent=2, ensure_ascii=False, default=str)
+        made = stamp(output_path)
+        self.stdout.write(f"{made['package']} version {made['version']}")
 
         size_kb = output_path.stat().st_size / 1024
         self.stdout.write(self.style.SUCCESS(

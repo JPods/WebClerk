@@ -11,7 +11,7 @@ from django.db.models import Sum
 
 from apps.accounts.models import Ledger
 from apps.accounts.services.aged_receivables import NO_CUSTOMER, aged_receivables_report, unapplied_payments
-from apps.core.management.commands.seed_print_layouts import REPORT_LAYOUTS
+from tests.shipped_reports import form
 from apps.core.views.manage_view import _get_receivable_aging
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Cash
@@ -185,7 +185,7 @@ def test_the_stored_report_becomes_the_shipped_one():
     _change().forward(apps, None)
     new = Report.objects.get(pk=stored.pk).config
     table, footer = new['form']['sections']
-    shipped = {s['type']: s for s in REPORT_LAYOUTS[410]['sections']}
+    shipped = {s['type']: s for s in form('MVP-AGING-REPORT')['sections']}
     plain = [{k: v for k, v in c.items() if k not in ('width', 'align')} for c in shipped['data_table']['columns']]
     assert [{k: v for k, v in c.items() if k != 'align'} for c in table['columns']] == plain
     assert table['detail'] == shipped['data_table']['detail'] and footer == shipped['footer']
@@ -198,11 +198,11 @@ def test_a_report_with_a_companys_own_columns_is_left_alone():
     assert _change().with_unapplied(own) == own
 
 
-def test_the_seed_and_the_bundles_ship_the_same_report():
+def test_the_bundles_ship_the_same_report():
     for bundle in ('init-bundle.json', 'demo-bundle.json'):
         data = json.loads((BACKEND / bundle).read_text())
         report = next(r for r in data.get('reports') or data['data']['core.Report'] if r['name'] == 'Aging Report')
         table = next(s for s in report['config']['form']['sections'] if s['type'] == 'data_table')
-        assert table == next(s for s in REPORT_LAYOUTS[410]['sections'] if s['type'] == 'data_table'), bundle
+        assert table == next(s for s in form('MVP-AGING-REPORT')['sections'] if s['type'] == 'data_table'), bundle
         assert _change().with_unapplied(report['config']) == report['config']
 

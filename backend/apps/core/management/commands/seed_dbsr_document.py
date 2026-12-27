@@ -14,6 +14,7 @@ Usage:
 """
 import json
 import time
+from common.levels import NEW_RECORD_LEVEL
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from apps.core.models.setting import Setting
@@ -182,21 +183,22 @@ class Command(BaseCommand):
 
         # ── Build and save the Document ──
         body = build_markdown_body()
-        doc, created = Document.objects.update_or_create(
-            ida=DOCUMENT_IDA,
-            defaults={
-                'name': 'DBSR Index — Database Supporting Records',
-                'description': 'Auto-generated index of all Settings and Reports with explanations',
-                'status': 'published',
-                'mime_type': 'text/markdown',
-                'body': body,
-                'size_bytes': len(body.encode('utf-8')),
-                'config': {
-                    'doc_system': 'dbsr',
-                    'auto_generated': True,
-                    'source_command': 'seed_dbsr_document',
-                },
+        defaults = {
+            'name': 'DBSR Index — Database Supporting Records',
+            'description': 'Auto-generated index of all Settings and Reports with explanations',
+            'status': 'published',
+            'mime_type': 'text/markdown',
+            'body': body,
+            'size_bytes': len(body.encode('utf-8')),
+            'config': {
+                'doc_system': 'dbsr',
+                'auto_generated': True,
+                'source_command': 'seed_dbsr_document',
             },
+        }
+        doc, created = Document.objects.update_or_create(
+            ida=DOCUMENT_IDA, defaults=defaults,
+            create_defaults={**defaults, 'security_level': NEW_RECORD_LEVEL},
         )
         action = 'Created' if created else 'Updated'
         self.stdout.write(f'  {action} Document: {DOCUMENT_IDA} ({len(body)} chars)')

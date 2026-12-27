@@ -303,7 +303,7 @@ def _exchange_difference(cash) -> Optional[dict]:
         today = get_rate(currency)
         if not today:
             raise ValueError(f'Invoice {invoices[pk].ida} is in {currency} and there is no rate for {currency} '
-                             f'today. Enter it in the exchange rates, then journalize cash {cash.ida}.')
+                             f'today. Enter it in the company profile (exchange_rates), then journalize cash {cash.ida}.')
         written = Decimal(str(written))
         if written == today:
             continue

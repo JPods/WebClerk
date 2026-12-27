@@ -34,7 +34,7 @@ NEW_LEAVES = {
         'config.pass_threshold', 'config.answers.answer', 'config.answers.id',
         'config.answers.is_active', 'config.answers.rev', 'config.answers.uuid'],
 }
-#: The columns 0013 took away or renamed.
+#: The columns 0014 took away or renamed.
 GONE = ('answer_id', 'document')
 
 RENAMED = {'document': 'document_id', 'answer_id': 'answer_ids'}
@@ -43,7 +43,7 @@ DOCUMENT_ID = {'type': 'lookup', 'model': 'document', 'label': 'document id'}
 
 
 def renamed(config):
-    """The question_answer definition with 0013's column names in its forms, field lists and
+    """The question_answer definition with 0014's column names in its forms, field lists and
     behaviors. A lookup's own ``model: document`` names the model and stays."""
     def form(node):
         if isinstance(node, dict):
@@ -111,6 +111,6 @@ def forward(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
-    dependencies = [('docs', '0013_checklist_rounds'), ('core', '0110_order_cancel_leaf')]
+    dependencies = [('docs', '0014_checklist_rounds'), ('core', '0112_rep_reads_named_settings')]
 
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]

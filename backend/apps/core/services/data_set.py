@@ -29,6 +29,23 @@ def database_kind() -> str:
     return kind.strip().lower() if isinstance(kind, str) else ''
 
 
+def clear_demo_mark() -> bool:
+    """Take the demo mark off the company profile, once no demo row is left (remove_demo_data).
+    From then on the data is live, whatever ``.env`` says. True when there was a mark to take off;
+    training and dev were said for another reason and stay."""
+    from apps.core.models import Setting
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    if database_kind() != DEMO:
+        return False
+    profile = Setting.objects.filter(purpose='wc:company_profile', is_active=True).first()
+    save_record(Actor.system(source='command'),      # a save merges config: '' says nothing
+                {'id': profile.pk, 'config': {'data_set': {'kind': ''}}}, model_key='setting')
+    if database_kind():
+        raise RuntimeError('The company profile kept its demo mark.')
+    return True
+
+
 def server_kind() -> str:
     """What ``.env`` says."""
     from django.conf import settings
