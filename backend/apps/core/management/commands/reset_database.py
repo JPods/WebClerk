@@ -1,7 +1,8 @@
 """
-Reset the database by clearing all data but the log, and resetting sequences.
+Reset the database by clearing all data but the log, and resetting sequences. Refused on live data
+(Bill, Q569): the installation must be declared demo, training or dev (services/data_set.py).
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.apps import apps
 from django.db import connection
 
@@ -33,6 +34,10 @@ class Command(BaseCommand):
                 "Use --confirm to proceed."
             ))
             return
+        from apps.core.services import data_set
+        if not data_set.is_disposable():
+            raise CommandError('Nothing was deleted: this is live data, and only a demo, training or dev database '
+                               f'is reset. {data_set.disagreement()}')
 
         specific_apps = options.get('apps')
         include_django = options['include_django']
