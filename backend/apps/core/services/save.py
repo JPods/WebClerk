@@ -295,7 +295,17 @@ SERVER_KEPT_LEAVES = {
     # record_signoff (validate_status.py) write it.
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'config.signoff')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
+    # A package is its commands' to write (order~pack, package~tracking, ~insure, ~void); a save changes
+    # its comments, tags and links (fulfillment/packages.py, 2026-12-26).
+    'package': ('kind', 'status', 'customer_id', 'order_id', 'invoice_id', 'connection_id', 'carrier', 'service', 'tracking',
+                'dt_packed', 'dt_shipped', 'dt_delivered', 'contents', 'measure', 'ship_to', 'label', 'insurance',
+                'costs', 'events'),
 }
+
+
+#: Pairs that name what made a record, kept once both are set: the command that makes the record writes them
+#: (server_set), and nobody moves them after. An invoice whose parent was cleared let its order be deleted.
+KEPT_ONCE_SET = {'invoice': ('parent_model', 'parent_id')}
 
 
 #: Kept leaves no one unlocks. A document's are what decides which file is checked and served: a superuser
@@ -326,6 +336,9 @@ def _strip_server_kept(obj, model_key: str, data: dict, unlocked=frozenset()) ->
     unlocked for this save stay in it."""
     from apps.core.services.save_field_assignment import _normalize_envelope
     paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
+    once = KEPT_ONCE_SET.get(_model_key(model_key) or model_key, ())
+    if once and all(getattr(obj, name, None) for name in once):
+        paths = (*paths, *once)
     if not paths or not data:
         return data, []
     data = dict(data)
@@ -353,8 +366,10 @@ def _strip_server_kept(obj, model_key: str, data: dict, unlocked=frozenset()) ->
             continue
         if '.' not in path:                        # a whole field, and every leaf beneath it
             stored = getattr(obj, path, None)
-            if path in data and data.pop(path) != stored:
-                changed.append(path)
+            if path in data:
+                sent = data.pop(path)
+                if sent != stored and not _echoes_stored(obj, path, sent):       # '5' from a form is the 5 stored
+                    changed.append(path)
             for key in beneath(path):
                 if differs(key, path, stored, data.pop(key)):
                     changed.append(key)

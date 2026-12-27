@@ -9,6 +9,8 @@ import React, { useCallback, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
+import { useNavigate } from 'react-router-dom';
+import { PageRoutes } from '@/routes/Routes';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
@@ -36,6 +38,8 @@ interface ActionDef {
   dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
+  /** Opens a screen for this record instead of running anything. */
+  opens?: (record: any) => string;
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
   on?: (record: any) => { model: string; id: number } | null;
 }
@@ -102,6 +106,8 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
       confirm: 'Post this order to an invoice?',
       params: () => ({}) },
+    // The packing screen: packages, cartons, weights; To Invoice with a weigh-and-count check in front (Bill, 2026-12-26, Q611).
+    { key: 'pack', label: 'Pack', saveFirst: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
     // Hours meant for this order or its customer, applied to it (Q534); To Invoice then bills them.
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
       when: (r) => !r?.dt_journaled },
@@ -127,6 +133,9 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
       when: (r) => !r?.dt_journaled },
     { key: 'assign_serial_on_ship', label: 'Assign Serial', needsDialog: true },
+    // Its packages, on its order's packing screen: where a tracking number is corrected.
+    { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
+      opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this invoice with fresh dates?',
       params: (r) => ({ model_name: 'invoice', record_id: r.id, include_children: true }) },
@@ -224,6 +233,7 @@ interface WorkflowSelectProps {
 
 const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onComplete, onSaveFirst, onRefresh }) => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [unallocatedAsk, setUnallocatedAsk] = useState<UnallocatedAsk | null>(null);
   const [postUnallocated, setPostUnallocated] = useState(false);
@@ -299,8 +309,9 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     // left, an invoice up to what is in stock, and says what did not ship.
     if (action.confirm && !confirm(action.confirm)) return;
     if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
+    if (action.opens) { navigate(action.opens(record)); return; }
     await run(action);
-  }, [actions, record, dispatch, run, onSaveFirst]);
+  }, [actions, record, dispatch, run, onSaveFirst, navigate]);
 
   const handleChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const key = e.target.value;

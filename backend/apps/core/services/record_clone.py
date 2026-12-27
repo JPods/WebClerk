@@ -45,6 +45,9 @@ SKIP_FIELDS = {
 COUNTED = {
     'item': ('quantity', 'cost.avg', 'cost.last', 'cost.landed', 'cost.history', 'price.history', 'stats',
              'row_version', 'margin_velocity', 'margin_pct', 'annual_turns', 'velocity_category'),
+    # The shipment is the source's, and its packages are records of their own that name it.
+    'invoice': ('shipping.status', 'shipping.dt_shipped',
+                'shipping.dt_delivered', 'shipping.weight', 'shipping.costs'),
 }
 #: What a line copy carries: what a person enters on a line. The rest (physical, dimensions,
 #: totals) the line derives from its item and its document, as a new line does.

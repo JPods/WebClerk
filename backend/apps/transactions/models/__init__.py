@@ -33,6 +33,7 @@ _MAPPING = {
     'Project': ('project', 'Project'),
     'TimeEntry': ('time_entry', 'TimeEntry'),
     'TimeSheet': ('time_sheet', 'TimeSheet'),
+    'Package': ('package', 'Package'),
 }
 
 def __getattr__(name: str):

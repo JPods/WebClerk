@@ -81,7 +81,7 @@ def markdown() -> str:
         'The **address** is where a request goes. In an address the position says which part is the verb.',
         'In the code the verb is the plain word (`ship`). On screen a person reads plain words ("Ship").',
         '',
-        '`order.ship` would be a field called ship on an order. `order~ship` is the verb.',
+        '`order.pack` would be a field called pack on an order. `order~pack` is the verb.',
         '',
         '## The four every model answers',
         '',

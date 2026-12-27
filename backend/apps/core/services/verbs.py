@@ -103,8 +103,12 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
                                                 # nothing; an order's open lines completed as the complete
                                                 # tick completes them, after two confirmations (order_commands.py)
-    'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
-    'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
+    'pack': _command('pack'),                   # order~pack: weighed, counted, invoiced; its packages kept (order_commands.py)
+    'tracking': _command('tracking'),           # package~tracking: its number, carrier, dates and freight (fulfillment/packages.py)
+    'insure': _command('insure'),               # package~insure: what it is insured for, a claim, the premium
+    'void': _command('void'),                   # package~void: an open package given up; its goods are the order's again
+    'barcode': _command('barcode'),             # package~barcode: its tag number as bars, for the printed tag; writes nothing
+    'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'packed': _command('packed'),               # order~packed: what this shipment holds, for its slip; writes nothing
     'issue': _command('issue'),                 # serial~issue: to a customer on an invoice (serial_commands.py)
@@ -282,7 +286,7 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
     ``changeable(actor, model)``, the rows the caller could change by a save.
 
     ``makes``: the other models the command makes a new record of on the caller's word (the
-    invoice order~to_invoice and order~ship make; Q669). The caller's role must have the create
+    invoice order~to_invoice and order~pack make; Q669). The caller's role must have the create
     right on each, or the command is refused before its base runs: a role that may not make an invoice
     by hand does not make one by converting an order.
 
@@ -444,7 +448,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'keys', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

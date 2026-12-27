@@ -572,6 +572,13 @@ def get_leaf_declarations(model_key, field_map=None):
 USER_DEFINED_PURPOSE = {'value': 'user-defined', 'label': 'User defined'}
 #: Statuses a model's records move through, where the model has no choices of its own.
 SEED_STATUSES = {
+    'package': [
+        {'value': 'open', 'label': 'Open — being filled, on no invoice'},
+        {'value': 'closed', 'label': 'Closed — invoiced'},
+        {'value': 'shipped', 'label': 'Shipped'},
+        {'value': 'delivered', 'label': 'Delivered'},
+        {'value': 'void', 'label': 'Void — holds nothing'},
+    ],
     'time_sheet': [
         {'value': 'open', 'label': 'Open — the week\'s lines'},
         {'value': 'delete', 'label': 'delete'},

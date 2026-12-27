@@ -58,6 +58,7 @@ DEMO_BUNDLE_MODELS = [
     "transactions.OrderLine",
     "transactions.Invoice",
     "transactions.InvoiceLine",
+    "transactions.Package",
     "transactions.Purchase",
     "transactions.PurchaseLine",
     "transactions.WorkOrder",

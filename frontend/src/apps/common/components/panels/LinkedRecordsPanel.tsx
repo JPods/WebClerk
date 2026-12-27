@@ -109,7 +109,7 @@ const MODEL_ICONS: Record<string, string> = {
   item: "📦", order: "🛒", invoice: "🧾", quote: "📝",
   purchase: "🏷️", receipt: "📥", workorder: "🔧", project: "📊",
   customer: "🏢", vendor: "🏭", manufacturer: "🏭", email: "✉️",
-  serial: "🔢", cash: "💳", warehouse: "🏪", campaign: "📣",
+  serial: "🔢", package: "📦", cash: "💳", warehouse: "🏪", campaign: "📣",
   setting: "⚙️", report: "📈",
 };
 

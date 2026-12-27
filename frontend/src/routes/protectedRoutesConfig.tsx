@@ -18,6 +18,7 @@ import Placeholder from "../pages/Placeholder";
 const DbForm = React.lazy(() => import("../components/common/DbForm"));
 const AliceDashboard = React.lazy(() => import("../pages/admin/AliceDashboard"));
 const AdminTools = React.lazy(() => import("../pages/admin/AdminTools"));
+const PackingPageLazy = React.lazy(() => import("../apps/transactions/packing/PackingPage"));
 const SelectListEditor = React.lazy(() => import("../pages/admin/SelectListEditor"));
 const HelpDashboard = React.lazy(() => import("../pages/admin/HelpDashboard"));
 const InventoryDashboard = React.lazy(() => import("../pages/admin/InventoryDashboard"));
@@ -135,6 +136,7 @@ export const protectedRoutesConfig = [
   { path: PageRoutes.gantt, element: <S><UnifiedGanttPageLazy /></S> },
   { path: PageRoutes.timesheet, element: <S><WeekSheetPageLazy /></S> },
   { path: PageRoutes.clock, element: <S><ClockPageLazy /></S> },
+  { path: PageRoutes.packing, element: <S><PackingPageLazy /></S> },
   { path: PageRoutes.kanbanGantt, element: <Navigate to="/gantt" replace /> },
   { path: PageRoutes.svarGantt, element: <Navigate to="/gantt" replace /> },
   { path: PageRoutes.multiProjectGantt, element: <Navigate to="/gantt" replace /> },

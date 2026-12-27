@@ -68,6 +68,7 @@ const MODEL_NAME_MAP: Record<string, string> = {
   category: "category",
   warehouse: "warehouse",
   serial: "serial",
+  package: "package",
   variant: "variant",
   specification: "specification",
   spec: "specification",

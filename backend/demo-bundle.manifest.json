@@ -1,13 +1,13 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 7,
- "commit": "f7a1a48f43a5f88985320b4dcabe4068a5d48215",
- "dt_packed": "2026-12-27T07:35:05Z",
+ "version": 8,
+ "commit": "20134bf2df77acc17af22afad60aca78bc0b25fc",
+ "dt_packed": "2026-12-27T07:35:31Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "f137b1815a8394359aca3eff3fdcd4b60f04e59e11dd95cf8ddfc9d20392e232",
-   "bytes": 11591207
+   "sha256": "ffe8cb456de7099145e8bc0f0ec8d0a07419f7555d025d56addf2c281284ab91",
+   "bytes": 11632830
   }
  },
  "counts": {
@@ -22,7 +22,7 @@
   "core.Contact": 62,
   "core.Pending": 263,
   "core.Report": 137,
-  "core.Setting": 84,
+  "core.Setting": 85,
   "docs.Tag": 10,
   "orgs.OrgBase": 24,
   "products.Catalog": 10,
@@ -49,7 +49,7 @@
   "wc:console": 1,
   "wc:dd_card": 1,
   "wc:escalation": 1,
-  "wc:model": 71,
+  "wc:model": 72,
   "wc:security": 1,
   "wc:shipping_service": 1,
   "wc:system": 3,
@@ -108,6 +108,7 @@
    "wc-model-order",
    "wc-model-order_line",
    "wc-model-other_org",
+   "wc-model-package",
    "wc-model-pending_inventory_adjustment",
    "wc-model-phone",
    "wc-model-project",

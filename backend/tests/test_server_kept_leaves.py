@@ -8,7 +8,7 @@ allocations.freight and the rest, stay editable.
 import pytest
 
 from apps.core.models import Contact
-from apps.core.services.door import Actor
+from apps.core.services.door import Actor, Refused
 from apps.core.services.save import not_saved_message, save_record
 
 pytestmark = pytest.mark.django_db
@@ -72,6 +72,45 @@ def test_the_other_documents_keep_them_too(model):
     from apps.core.services.save import SERVER_KEPT_LEAVES
     assert set(SERVER_KEPT_LEAVES[model]) == {'allocations.spread', 'totals.unallocated', 'dt_completed',
                                               'config.signoff'}  # Q528; the lead, 2026-12-26
+
+
+def test_what_an_invoice_was_made_from_is_kept_once_it_is_set():
+    from apps.transactions.models import Invoice
+    actor = _admin()
+    typed = Invoice.objects.create(security_level=1)
+    save_record(actor, {'parent_model': 'order', 'parent_id': 77}, model_key='invoice', record_id=typed.pk, expected_version=typed.version)
+    typed.refresh_from_db()
+    assert (typed.parent_model, typed.parent_id) == ('order', 77), 'one that names none may be given one'
+    for payload in ({'parent_id': None}, {'parent_model': ''}, {'parent_id': 78, 'parent_model': 'quote'}):
+        out = save_record(actor, {'attention': 'Ann', **payload}, model_key='invoice', record_id=typed.pk, expected_version=typed.version)
+        typed.refresh_from_db()
+        assert (typed.parent_model, typed.parent_id, typed.attention) == ('order', 77, 'Ann')
+        assert 'Not saved: parent_' in str(out)
+    out = save_record(actor, {'parent_id': '77', 'parent_model': 'order'}, model_key='invoice', record_id=typed.pk, expected_version=typed.version)
+    assert 'Not saved' not in str(out), 'an echo'
+
+
+FORGED = {'label.state': 'bought', 'label.document_id': 9, 'costs.actual': 1, 'costs.insurance': 1, 'measure.weight_confirmed': True,
+          'measure.confirmed_by': 'someone', 'insurance.insured': True, 'insurance.claim.number': 'C9', 'contents.items': [],
+          'contents.items[line_id=1].quantity': 99, 'ship_to.full_address': 'Elsewhere', 'events': [{'dt': 1}], 'invoice_id': 9, 'order_id': 9,
+          'customer_id': 9, 'status': 'shipped', 'tracking': 'MINE'}
+
+
+@pytest.mark.parametrize('path', FORGED)
+def test_no_dotted_path_writes_what_a_package_keeps(path):
+    from apps.transactions.models import Package
+    from apps.transactions.models.package_pydantic import GROUPS
+    package = Package.objects.create(ida='1-b1', order_id=1, contents={'items': [{'line_id': 1, 'quantity': 2}]})
+    package.refresh_from_db()
+    kept = {name: getattr(package, name) for name in (*GROUPS, 'events', 'invoice_id', 'order_id', 'customer_id', 'status', 'tracking')}
+    try:
+        out = str(save_record(_admin(), {'purpose': 'user-defined', path: FORGED[path]}, model_key='package', record_id=package.pk,
+                              expected_version=package.version))
+        assert 'Not saved' in out, out
+    except Refused:
+        pass                                                      # refused outright is as good
+    package.refresh_from_db()
+    assert {name: getattr(package, name) for name in kept} == kept
 
 
 def test_an_order_save_does_not_write_a_spread_note():

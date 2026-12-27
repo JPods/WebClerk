@@ -109,6 +109,13 @@ FIELD_SCHEMAS: dict[str, str] = {
     'workorder.cost': f'{_TE}:WorkOrderCost',      # the header cost, and its cost log
 }
 
+# A package's groups (package_pydantic.GROUPS).
+_PK = 'apps.transactions.models.package_pydantic'
+FIELD_SCHEMAS.update({f'package.{_g}': f'{_PK}:{_c}' for _g, _c in (
+    ('contents', 'PackageContents'), ('measure', 'PackageMeasure'), ('ship_to', 'PackageShipTo'),
+    ('label', 'PackageLabel'), ('insurance', 'PackageInsurance'), ('costs', 'PackageCosts'),
+    ('events', 'PackageEvent'))})                    # events: a list of
+
 # Organisations share one shape for contact channels.
 ORG_MODELS = ('customer', 'employee', 'manufacturer', 'other_org', 'rep', 'vendor')
 _OA = 'common.schemas.org_aspects'

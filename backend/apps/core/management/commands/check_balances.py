@@ -21,8 +21,8 @@ class Command(BaseCommand):
     help = 'Check that inventory and cash balance (read-only).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--scope', nargs='+', default=['inventory', 'cash', 'pending', 'gl'],
-                            choices=['inventory', 'cash', 'pending'])
+        parser.add_argument('--scope', nargs='+', default=['inventory', 'cash', 'pending', 'gl', 'packages'],
+                            choices=['inventory', 'cash', 'pending', 'gl', 'packages'])
         parser.add_argument('--item-id', type=int, default=None)
         parser.add_argument('--org-id', type=int, default=None)
         parser.add_argument('--stuck-minutes', type=int, default=STUCK_MINUTES)

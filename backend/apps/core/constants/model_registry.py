@@ -117,6 +117,7 @@ MODEL_REGISTRY: Dict[str, ModelMeta] = {
     'project': ModelMeta('project', 'apps.transactions.models.project.Project', 'Project', 'Projects', 'projects', kind='support', aliases=['projects']),
     'time_sheet': ModelMeta('time_sheet', 'apps.transactions.models.time_sheet.TimeSheet', 'Time Sheet', 'Time Sheets', 'time_sheets', kind='support', aliases=['time_sheets', 'timesheet']),
     'time_entry': ModelMeta('time_entry', 'apps.transactions.models.time_entry.TimeEntry', 'Time Entry', 'Time Entries', 'time_entries', kind='support', aliases=['time_entries', 'timeentry']),
+    'package': ModelMeta('package', 'apps.transactions.models.package.Package', 'Package', 'Packages', 'packages', kind='support', aliases=['packages']),
     'quote': ModelMeta('quote', 'apps.transactions.models.Quote', 'Quote', 'Quotes', 'quotes', kind='header', aliases=['quotes', 'quote']),
     'quote_line': ModelMeta('quote_line', 'apps.transactions.models.QuoteLine', 'Quote Line', 'Quote Lines', 'quote-lines', kind='line', aliases=['quote_lines', 'quoteline']),
     'purchase': ModelMeta('purchase', 'apps.transactions.models.Purchase', 'Purchase', 'Purchases', 'purchases', kind='header', aliases=['purchases', 'po']),

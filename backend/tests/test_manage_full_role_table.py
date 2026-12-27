@@ -38,7 +38,7 @@ def test_the_rulings():
     roles = mv._ACTION_ROLES
     assert 'rep' not in roles['get_sales_by_customer_month'] and 'sales' in roles['get_sales_by_customer_month']
     assert 'rep' not in roles['export_vcards']
-    assert 'agent' in roles['ship_order'] and 'rep' not in roles['ship_order']
+    assert 'agent' in roles['generate_pick_list'] and 'rep' not in roles['generate_pick_list']
     assert set(roles['create_carrier_shipment']) == {'superuser', 'admin', 'warehouse', 'sales', 'support'}
     assert 'production' in roles['send_email'] and 'production' not in roles['bulk_send']
     assert 'agent' in roles['answer_support_qa'] and 'agent' in roles['save_alice_observation']

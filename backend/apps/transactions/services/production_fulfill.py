@@ -4,7 +4,7 @@ Order Production Service — GAP-01
 Manages the fulfillment workflow: Order → Work Orders, Material Draws,
 Requisitions → Action Decision (partial/complete) → Invoice.
 
-A partial shipment is fulfillment_ship.ship_order: it invoices what was packed through the
+A partial shipment is order~to_invoice or order~pack: it invoices what is named through the
 one conversion engine (partial_ship, a second engine with its own stock Pending, is gone).
 
 All functions are single-purpose. Called from wcapi/manage.
@@ -135,7 +135,8 @@ def record_production_action(actor, order_id: int, action_text: str, assigned_to
 COMPLETING_DOES = ("Each open line is cut to what was invoiced: its ordered quantity (active) becomes the "
                    "invoiced quantity, the rest is kept on the line as canceled (quantity.cancel), and "
                    "remaining goes to zero. The order's total follows. Then the order's status becomes "
-                   "complete and its open backorders are closed. Documents made from this order are not changed.")
+                   "complete, its open backorders are closed, and its open packages (packed, on no invoice) are "
+                   "void. Documents made from this order are not changed.")
 BACKORDER_CLOSED = ('complete', 'canceled')
 
 
@@ -148,14 +149,10 @@ def _currency() -> str:
 
 def open_lines(order) -> Dict:
     """What "open" means (readme line-quantity.md): a line not is_complete whose remaining (active
-    less what invoice lines took) is above zero. With each: its open backorders, what is packed and
-    not shipped, and the value canceled (remaining x the line's discounted unit)."""
+    less what invoice lines took) is above zero. With each: its open backorders and the value
+    canceled (remaining x the line's discounted unit)."""
     from apps.core.models.action import Action
     from apps.transactions.models import Purchase
-    packed = {}
-    for p in (((order.metadata or {}).get('shipping') or {}).get('packed_lines') or []):
-        if isinstance(p, dict) and p.get('line_id') is not None:
-            packed[int(p['line_id'])] = packed.get(int(p['line_id']), 0) + float(p.get('qty_packed') or 0)
     lines = []
     for line in order.lines.all().order_by('line_number', 'pk'):
         q = line.quantity if isinstance(line.quantity, dict) else {}
@@ -173,15 +170,17 @@ def open_lines(order) -> Dict:
                       'item': item.get('ida_item') or item.get('ida') or item.get('name') or item.get('description') or '',
                       'active': active,
                       'invoiced': round(active - remaining, 6), 'remaining': remaining,
-                      'value': round(remaining * unit, 2), 'packed': packed.get(line.pk, 0),
+                      'value': round(remaining * unit, 2),
                       'backorders': backorders})
     made_from = [{'model': m._meta.model_name, 'id': d.pk, 'ida': d.ida, 'status': d.status}
                  for m in (WorkOrder, Purchase)
                  for d in m.objects.filter(parent_model='order', parent_id=order.pk)
                  .exclude(status__in=('complete', 'canceled')).order_by('pk')]
-    return {'open_lines': lines, 'open_line_count': len(lines),
+    from apps.transactions.services.fulfillment.packages import items_of, open_on
+    packages = [{'id': p.pk, 'ida': p.ida, 'holds': ', '.join(f"{row['quantity']:g} {row['ida']}" for row in items_of(p))}
+                for p in open_on(order.pk)]
+    return {'open_lines': lines, 'open_line_count': len(lines), 'open_packages': packages,
             'value': round(sum(l['value'] for l in lines), 2), 'currency': _currency(),
-            'packed_not_shipped': [l for l in lines if l['packed']],
             'made_from_left_open': made_from, 'completing_does': COMPLETING_DOES}
 
 
@@ -194,7 +193,8 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
     quantity.active = what was invoiced, quantity.cancel += what was remaining, is_complete true
     (the normalizer then makes remaining zero): the same normalizer and the same Pending as a
     person's own edit of the quantity. Then the status becomes complete through the door.
-    The order's open backorders are closed. No release of its own.
+    The order's open backorders are closed, and its open packages are void (packages.void_with_order, on the
+    save of the status). No release of its own.
     """
     from apps.core.services.door import Refused
     order = Order.objects.get(pk=order_id)
@@ -236,11 +236,13 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
               'dt': int(time.time() * 1000),
               'lines': [{'line_id': l['line_id'], 'line_number': l['line_number'], 'item': l['item'],
                          'active_before': l['active'], 'active': l['invoiced'], 'invoiced': l['invoiced'],
-                         'remaining_before': l['remaining'], 'remaining': 0, 'cancel': l['remaining'], 'value': l['value'], 'packed': l['packed'],
+                         'remaining_before': l['remaining'], 'remaining': 0, 'cancel': l['remaining'], 'value': l['value'],
                          'backorders_closed': [b['id'] for b in l['backorders']]}
                         for l in found['open_lines']],
               'value': found['value'], 'currency': found['currency'],
-              'made_from_left_open': found['made_from_left_open'], 'backorders_closed': backorders_closed}
+              'made_from_left_open': found['made_from_left_open'], 'backorders_closed': backorders_closed,
+              'packages_voided': found['open_packages']}
+    voided = ', '.join(p['ida'] for p in found['open_packages'])
     from apps.core.models.log import Log
     if n:       # with no open line the status save's own audit row is the whole story
         Log.write_or_queue('audit', 'order~complete', user=user, model_name='order', record_id=order.pk,
@@ -248,7 +250,9 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
     return {'order_id': order.pk, 'status': 'complete', 'completed_lines': n, 'value': found['value'],
             'currency': found['currency'], 'made_from_left_open': found['made_from_left_open'],
             'report': report,
+            'messages': [f'Open packages now void: {voided}. Take the goods out of them.'] if voided else [],
             'process_note': (f"order~complete: {n} open line(s) cut to what was invoiced, "
                              f"{found['value']:.2f} {found['currency']} canceled".rstrip()
                              + (f"; backorders closed: {', '.join('#%s' % b for b in backorders_closed)}" if backorders_closed else '')
-                             if n else 'order~complete')}
+                             if n else 'order~complete')
+                            + (f'; open packages void: {voided}' if voided else '')}

@@ -566,3 +566,38 @@ def test_apply_sends_a_sheet_lines_hours_to_the_invoice_it_names(steve, task, di
     billed = invoice.lines.get(item_fk_id=senior.pk)
     assert float(billed.quantity['active']) == 2
     assert set(TimeEntry.objects.filter(time_sheet_id=sheet.pk).values_list('invoice_line_id', flat=True)) == {billed.pk}
+
+
+# ── a quantity named for a line of hours ──────────────────────────────────────
+
+def test_to_invoice_takes_no_named_quantity_for_hours(steve, hours_order):
+    """It billed the named 2 and marked all 8 hours billed: 6 were lost (found 2026-12-26)."""
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [6, 2]))
+    refused = _refused('hours_by_entry', _invoice, steve, hours_order, lines=[{'line_id': line.pk, 'qty': 2}])
+    assert refused.status == 409 and 'approved time entries' in refused.message and 'Creek' in refused.message
+    assert not Invoice.objects.exists() and not TimeEntry.objects.filter(status='billed').exists()
+    invoice, _said = _invoice(steve, hours_order, lines=[{'line_id': line.pk}])       # named without one: all its hours
+    assert invoice.lines.get().quantity['active'] == 8
+    assert set(TimeEntry.objects.values_list('status', 'invoice_line__invoice_id')) == {('billed', invoice.pk)}
+
+
+def test_a_named_quantity_of_hours_elsewhere_marks_no_time_billed(steve, hours_order):
+    """A quote agrees hours and a purchase buys them: no time entry is on either, so the quantity stands."""
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Order, Purchase, Quote
+    me, line = Actor(user=steve), hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [6, 2]))
+    _apply(hours_order)
+    vendor = OrgBase.objects.create(company='Subcontractor', org_type='vendor', is_active=True)
+    bought = run_command(me, 'to_purchase', 'order', hours_order.pk, {'lines': [{'line_id': line.pk, 'qty': 2}], 'vendor_id': vendor.pk})
+    quote = Quote.objects.get(pk=save_record(me, {
+        'model_name': 'quote', 'customer_id': hours_order.customer_id, 'terms': 'N30', 'attention': 'Pat', 'lines': [{
+            '_dirty': True, 'item_fk_id': line.item_fk_id, 'item': line.item, 'quantity': {'active': 10}, 'price': {'unit': 150}}]}).obj_id)
+    named = {'lines': [{'line_id': quote.lines.get().pk, 'qty': 2}]}
+    made = [Purchase.objects.get(pk=bought['purchase_id']),
+            Order.objects.get(pk=run_command(me, 'to_order', 'quote', quote.pk, named)['order_id']),
+            Invoice.objects.get(pk=run_command(me, 'to_invoice', 'quote', quote.pk, named)['invoice_id'])]
+    assert [d.lines.get().quantity['active'] for d in made] == [2, 2, 2]
+    assert not TimeEntry.objects.filter(invoice_line__isnull=False).exists()
+    assert _invoice(steve, hours_order)[0].lines.get().quantity['active'] == 8          # still all there to bill

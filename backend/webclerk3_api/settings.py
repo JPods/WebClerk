@@ -625,6 +625,7 @@ WCAPI_BLESSED_MODELS = {
     "project": "transactions.Project",
     "time_entry": "transactions.TimeEntry",
     "time_sheet": "transactions.TimeSheet",
+    "package": "transactions.Package",
     "project_links": "transactions.ProjectLinks",
 }
 

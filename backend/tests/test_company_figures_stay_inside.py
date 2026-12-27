@@ -41,9 +41,9 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
         for role in acc.get('roles') or {}:
             if role in INSIDE or role == 'agent':      # Q670: an agent is inside for these, as staff is
                 continue
-            may_not = {'cost', 'margin'} if role == 'rep' else {'cost', 'margin', 'commission', 'process'}
+            may_not = {'cost', 'margin'} if role == 'rep' else {'cost', 'margin', 'commission', 'process', 'freight'}
             if key in access.VENDOR_PRICE_MODELS:
-                may_not = may_not - {'cost'}           # the vendor's own price to us
+                may_not = may_not - {'cost', 'freight'}           # the vendor's own price to us
             for kind in ('view', 'edit'):
                 reached += [f'{key}/{role}/{kind}: {leaf}' for leaf in _reached(acc, role, kind)
                             if access.figure_kind(leaf, key) in may_not]
@@ -142,7 +142,7 @@ def test_the_rule_holds_no_figure_from_an_agent_and_a_rep_is_as_ruled():
         assert access.figures_held_from('agent', key) == access.figures_held_from('sales', key), key
     for key in OPERATIONS | SELL:
         assert access.figures_held_from('rep', key) == {'cost', 'margin'}, key          # a rep: unchanged
-    assert access.figures_held_from('customer', 'order') == {'cost', 'margin', 'commission', 'process'}
+    assert access.figures_held_from('customer', 'order') == {'cost', 'margin', 'commission', 'process', 'freight'}
 
 
 @pytest.mark.parametrize('name', ['backend/init-bundle.json', 'backend/settings-bundle.json'])
@@ -386,11 +386,19 @@ def test_a_narrowed_set_lacks_what_its_name_says(name):
         for set_name, members in (acc.get('sets') or {}).items():
             if access.DERIVED_SET not in set_name:
                 continue
-            lacks = set(set_name.split(access.DERIVED_SET, 1)[1].split('_'))
+            lacks = access.kinds_lacking(set_name)
             wrong += [f'{key}/{set_name}: {m}' for m in members if access.figure_kind(m) in lacks]
             wrong += [f'{key}/{role} on {set_name}' for role, block in acc['roles'].items()
                       if f'@{set_name}' in (block.get('view') or []) and not access.figures_held_from(role, key) <= lacks]
     assert not wrong, wrong[:10]
+
+
+def test_a_new_freight_leaf_reaches_a_reps_copy_and_no_outsiders():
+    """Q741: a rep reads what a carrier charges us. An outsider's copy was named before freight was a kind."""
+    outsiders, reps = 'all_less_cost_margin_commission_process', 'all_less_cost_margin'
+    leaf = 'shipping.costs.freight'
+    grown, added = access.grown('order', {'sets': {'all': ['id'], outsiders: ['id'], reps: ['id']}, 'roles': {}})
+    assert leaf in added and leaf in grown['sets'][reps] and leaf not in grown['sets'][outsiders]
 
 
 @pytest.mark.django_db

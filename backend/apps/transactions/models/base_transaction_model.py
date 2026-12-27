@@ -109,14 +109,9 @@ def default_source() -> Dict[str, Any]:
 
 
 def default_shipping() -> Dict[str, Any]:
-    """Shipping envelope — tracks packages, carrier, costs, and fulfillment status.
+    """Shipping envelope — a document's carrier, costs, weight and shipment status.
 
-    WC2 lineage: LoadTag (container) + LoadItem (item-in-container).
-    WC3: single JSON envelope on transaction header. packages[] replaces LoadTag table,
-    each package.items[] replaces LoadItem table.
-
-    Hierarchy: item → package (box) → pallet → shipment.
-    A package with type="pallet" contains child package IDs, not items directly.
+    What went in which package (WC2 LoadTag and LoadItem) is a Package record: models/package.py.
     """
     return {
         "status": "",                # "" | partial | shipped | delivered
@@ -124,50 +119,6 @@ def default_shipping() -> Dict[str, Any]:
         "carrier_account": "",       # carrier account number (3rd party billing)
         "service": "",               # Ground, 2Day, NextDay, etc.
         "ship_to": {},               # snapshot of shipping address at time of ship
-        "packages": [
-            # Each package is a LoadTag equivalent:
-            # {
-            #     "id": "uuid or sequential",
-            #     "type": "box",           # box | pallet | container
-            #     "parent_id": "",         # pallet ID if this box is on a pallet
-            #     "tracking": "",          # carrier tracking number
-            #     "status": "packed",      # packed | shipped | delivered
-            #     "weight": {
-            #         "gross": 0.0,        # total weight (product + tare)
-            #         "tare": 0.0,         # packaging weight
-            #         "unit": "lbs"
-            #     },
-            #     "dimensions": {
-            #         "length": 0.0, "width": 0.0, "height": 0.0, "unit": "in"
-            #     },
-            #     "value": 0.0,            # declared value for insurance
-            #     "insured": False,
-            #     "costs": {
-            #         "freight": 0.0,
-            #         "fuel_surcharge": 0.0,
-            #         "insurance": 0.0,
-            #         "handling": 0.0,
-            #         "total": 0.0
-            #     },
-            #     "dt_packed": "",         # ISO 8601 UTC
-            #     "dt_shipped": "",        # ISO 8601 UTC
-            #     "items": [
-            #         # Each item is a LoadItem equivalent:
-            #         # {
-            #         #     "line_number": 10,       # matches invoice/order line_number
-            #         #     "item_id": 0,            # FK to Item
-            #         #     "item_ida": "",           # item ida for display
-            #         #     "description": "",
-            #         #     "qty": 0,
-            #         #     "unit_weight": 0.0,
-            #         #     "extended_weight": 0.0,
-            #         #     "is_dunnage": False,      # packing material, not product
-            #         #     "hazmat_class": ""
-            #         # }
-            #     ],
-            #     "child_ids": []          # for pallets: list of box package IDs
-            # }
-        ],
         "costs": {                   # header-level shipping cost summary
             "freight": 0.0,          # base carrier freight
             "fuel_surcharge": 0.0,
@@ -181,9 +132,8 @@ def default_shipping() -> Dict[str, Any]:
             "gross": 0.0,
             "unit": "lbs"
         },
-        "package_count": 0,
-        "dt_shipped": "",            # ISO 8601 UTC — when last package shipped
-        "dt_delivered": "",          # ISO 8601 UTC — carrier delivery confirmation
+        "dt_shipped": "",            # epoch ms UTC — when last package shipped
+        "dt_delivered": "",          # epoch ms UTC — carrier delivery confirmation
         "notes": ""
     }
 

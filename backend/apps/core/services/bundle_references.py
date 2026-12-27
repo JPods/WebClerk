@@ -47,7 +47,7 @@ _ALIASES = {
 _OWN_LINE = ('line', 'parent_line', 'root_line', 'of_line')
 #: ``*_id`` leaves that number something other than a record of WebClerk.
 NOT_RECORDS = frozenset(('event', 'type', 'batch', 'email_message', 'gateway_transaction', 'gateway_payment_intent',
-                         'linkage', 'cash_method', 'tax_exempt', 'token', 'client', 'hypothesis',
+                         'linkage', 'cash_method', 'tax_exempt', 'token', 'client', 'hypothesis', 'carrier_shipment',
                          'question', 'answer'))      # a checklist's own numbering (docs/services/checklists.py)
 #: The field beside an id that says what kind it names, in the order they are asked.
 _SAID_BY = {'parent': ('parent_model',), 'source': ('source_model', 'source_type'), 'original': ('converted_from',),
@@ -59,7 +59,7 @@ _ANY_KIND = ('parent', 'parents', 'child', 'children', 'source', 'original', 're
 _ENTRY_SAYS = ('model_name', 'model', 'type')
 #: JSON columns of figures: a number in one is an amount, unless its name is an id's or a kind's.
 FIGURES = frozenset(('totals', 'price', 'cost', 'quantity', 'metrics', 'finance', 'shipping', 'financial', 'commission',
-                     'physical', 'tax', 'stats', 'relationship_stats', 'count'))
+                     'physical', 'tax', 'stats', 'relationship_stats', 'count', 'measure', 'costs'))
 #: Groups inside them that count or cost by kind (shipping.costs.customer, touches.email).
 _BY_KIND = frozenset(('costs', 'minimums', 'touches', 'counts', 'commissions', 'issued', 'received', 'expenses', 'rebates'))
 #: Words that make a name a measure's, wherever it is kept ("unit_cost", "deficit_qty", "days_due"). An
@@ -73,6 +73,7 @@ NUMBERS = frozenset((
     'security_level', 'health_rating', 'sort_order', 'day_cut_off_invoice', 'day_cut_off_due', 'division',
     'line_increment', 'line_number', 'burndown', 'profit_velocity', 'impact', 'plan', 'attempts', 'linkage',
     # envelopes
+    'short',                                     # events.consumed.short: sold before its stock came
     'taxable', 'recorded', 'claimed', 'difference', 'consume', 'created', 'places', 'depth', 'build', 'active', 'remaining', 'on_hand', 'on_in', 'on_po', 'on_qt', 'on_so', 'on_wo', 'on_rc',
     # a checklist, its rounds and its signoff
     'round', 'corrects', 'answered', 'open', 'pass_threshold', 'image_max',
@@ -86,6 +87,8 @@ DEFINITIONS = ('core.Setting', 'core.Report')
 _FLAGS = ('collect_tax_ids', 'track_sales_id')
 #: Kinds whose own value is a text: refs.links.customer.phone is a number to call.
 _TEXTS = ('phone', 'email', 'address', 'domain')
+#: Numbers printed on goods, as text: a package's serials are not Serial ids.
+_PRINTED = ('contents.items.serials',)
 NOT_AN_ID, UNLISTED = 'is not an id', 'is a number under a name bundle_references does not know'
 
 
@@ -147,6 +150,8 @@ def _fault(value, text: bool = False) -> str:
 
 
 def _own_line(label: str) -> str:
+    if label == 'transactions.Package':          # its goods are its order's lines
+        return 'transactions.OrderLine'
     return label if label.endswith('Line') else f'{label}Line'
 
 
@@ -237,7 +242,7 @@ def _in_json(node, label: str, path: str, container: str, entry_of: Optional[lis
 
 def _judged(value, named: Optional[str], says_so: bool, path: str, label: str) -> Optional[Reference]:
     """The reference a scalar is, or None where it is no number, or a figure by its form."""
-    if value is None or _number(value) is None:
+    if value is None or _number(value) is None or path in _PRINTED:
         return None
     if says_so:
         fault = _fault(value)

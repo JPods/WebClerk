@@ -143,6 +143,7 @@ def register() -> None:
     for model_key in CLOSES:
         # What was released is the lines' open quantities; the backorders closed are action ids.
         register_command(model_key, 'close', close, says=('closed', 'already_closed', 'lines', 'backorders_closed'),
-                         shows={'released': 'lines.quantity.remaining'}, posts=('item', 'action'),
+                         shows={'released': 'lines.quantity.remaining'},
+                         posts=('item', 'action', *(('package',) if model_key == 'order' else ())),
                          # The invoices that stop an order closing: each to a caller who could read it.
                          refused=Holds(model_key, holds={'invoices': Holds('invoice', by='id', says=('journalized',))}))

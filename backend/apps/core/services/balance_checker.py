@@ -43,6 +43,10 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   the scrub that already runs, so a person sets the cost or leaves a true 0. It is data to
   fix and not an imbalance: such a finding does not make ``balanced`` false (ADVISORY).
 
+- **Packages** (``check_packages``): each names an order and an invoice that are there, and no order
+  line has more in its packages than was ordered. A missing invoice is advice, and so is more in packages
+  unless more was invoiced than ordered too.
+
 Nothing here writes. A finding is data; a person (or a reset on demo data) repairs.
 """
 from collections import defaultdict
@@ -504,7 +508,7 @@ def check_gl_inventory() -> tuple[list, dict]:
 #: Documents whose open lines carry a cost onward: into a receipt, a work order, an invoice.
 COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
 #: Checks that list data for the users to fix and are no imbalance of the books.
-ADVISORY = frozenset({'line_cost_zero'})
+ADVISORY = frozenset({'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered'})
 
 
 def check_line_costs(item_id=None) -> tuple[list, dict]:
@@ -543,7 +547,42 @@ def check_line_costs(item_id=None) -> tuple[list, dict]:
     return findings, {'lines': lines_read, 'items_costed': len(costs)}
 
 
-def check_balances(scope=('inventory', 'cash', 'pending', 'gl'), item_id=None, org_id=None,
+def check_packages(item_id=None, org_id=None) -> tuple[list, dict]:
+    """A package that holds goods names an order that is there, and an invoice that is there or 0; and no
+    order line has more in packages than was ordered (transactions/services/fulfillment/packages.py). More in
+    packages alone is advice: goods credited and packed again are in two packages. It is a fault of the books
+    when more was invoiced than ordered too. A void package holds nothing, and its order may since have been
+    deleted."""
+    from apps.transactions.services.fulfillment.packages import items_of, quantities_in, standing
+    packages = list(standing(**({'customer_id': org_id} if org_id else {})))
+    if item_id:
+        packages = [p for p in packages if any(row.get('item_id') == item_id for row in items_of(p))]
+    findings = []
+    Order, Invoice, OrderLine, InvoiceLine = (
+        dj_apps.get_model('transactions', name) for name in ('Order', 'Invoice', 'OrderLine', 'InvoiceLine'))
+    for model, column, check in ((Order, 'order_id', 'package.order_missing'), (Invoice, 'invoice_id', 'package.invoice_missing')):
+        named = {getattr(p, column) for p in packages if column == 'order_id' or p.invoice_id}
+        there = set(model.objects.filter(pk__in=named).values_list('pk', flat=True))
+        findings += [_finding(check, 'package', p.pk, f'package {p.ida} is of {model._meta.model_name} '
+                              f'{getattr(p, column)}, which is not there', ida=p.ida, field=column)
+                     for p in packages if getattr(p, column) in named - there]
+    packed = quantities_in(packages)
+    for line in OrderLine.objects.filter(pk__in=packed).order_by('pk'):
+        ordered = float((line.quantity or {}).get('active') or 0)
+        if packed[line.pk] <= ordered + 1e-6:
+            continue
+        invoiced = sum(float((q or {}).get('active') or 0) for q in InvoiceLine.objects.filter(
+            parent_line_id=line.pk, refs__source__has_key='order_line_id').values_list('quantity', flat=True))
+        over = invoiced > ordered + 1e-6
+        findings.append(_finding(
+            'package.invoiced_beyond_order' if over else 'package.more_than_ordered', 'order_line', line.pk,
+            f'order line {line.pk} (order {line.order_id}) has {packed[line.pk]:g} in packages and {ordered:g} ordered'
+            + (f', and {invoiced:g} invoiced' if over else '. That is right when goods were credited and packed again.'),
+            field='quantity.active', have=invoiced if over else packed[line.pk], expect=ordered))
+    return findings, {'packages': len(packages), 'order_lines': len(packed)}
+
+
+def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), item_id=None, org_id=None,
                    stuck_minutes=STUCK_MINUTES) -> dict:
     """The one entry point. Returns ``{balanced, findings, counts, checked, dt_checked}``.
 
@@ -572,6 +611,10 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl'), item_id=None, o
         f, c = check_gl_inventory()
         findings += f
         checked['gl'] = c
+    if 'packages' in scope:
+        f, c = check_packages(item_id, org_id)
+        findings += f
+        checked['packages'] = c
 
     counts = defaultdict(int)
     for f in findings:

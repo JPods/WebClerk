@@ -24966,6 +24966,10 @@
                       "content": "touches"
                     },
                     {
+                      "label": "packages",
+                      "content": "packages"
+                    },
+                    {
                       "label": "documents",
                       "content": "documents"
                     },
@@ -25087,6 +25091,7 @@
             "contacts",
             "actions",
             "touches",
+            "packages",
             "documents",
             "files"
           ],
@@ -38165,6 +38170,10 @@
                       "content": "touches"
                     },
                     {
+                      "label": "packages",
+                      "content": "packages"
+                    },
+                    {
                       "label": "documents",
                       "content": "documents"
                     },
@@ -38317,6 +38326,7 @@
             "contacts",
             "actions",
             "touches",
+            "packages",
             "documents",
             "files"
           ],
@@ -39001,11 +39011,6 @@
           "conditions_description": {
             "type": "text",
             "label": "conditions description"
-          },
-          "shipping.package_count": {
-            "type": "number",
-            "label": "Package Count",
-            "description": "Number of packages in this shipment"
           },
           "shipping.fuel_surcharge": {
             "type": "currency",
@@ -49396,6 +49401,10 @@
                       "content": "touches"
                     },
                     {
+                      "label": "packages",
+                      "content": "packages"
+                    },
+                    {
                       "label": "documents",
                       "content": "documents"
                     },
@@ -49548,6 +49557,7 @@
             "contacts",
             "actions",
             "touches",
+            "packages",
             "documents",
             "files"
           ],
@@ -50219,11 +50229,6 @@
           "conditions_description": {
             "type": "text",
             "label": "conditions description"
-          },
-          "shipping.package_count": {
-            "type": "number",
-            "label": "Package Count",
-            "description": "Number of packages in this shipment"
           },
           "shipping.fuel_surcharge": {
             "type": "currency",
@@ -58288,11 +58293,6 @@
             "type": "text",
             "label": "conditions description"
           },
-          "shipping.package_count": {
-            "type": "number",
-            "label": "Package Count",
-            "description": "Number of packages in this shipment"
-          },
           "shipping.fuel_surcharge": {
             "type": "currency",
             "label": "Fuel Surcharge",
@@ -61606,11 +61606,6 @@
           "conditions_description": {
             "type": "text",
             "label": "conditions description"
-          },
-          "shipping.package_count": {
-            "type": "number",
-            "label": "Package Count",
-            "description": "Number of packages in this shipment"
           },
           "shipping.fuel_surcharge": {
             "type": "currency",
@@ -85880,11 +85875,6 @@
             "type": "text",
             "label": "conditions description"
           },
-          "shipping.package_count": {
-            "type": "number",
-            "label": "Package Count",
-            "description": "Number of packages in this shipment"
-          },
           "shipping.fuel_surcharge": {
             "type": "currency",
             "label": "Fuel Surcharge",
@@ -96104,6 +96094,1504 @@
           "dates",
           "json"
         ]
+      },
+      "metadata": {
+        "flow": {},
+        "temp": [],
+        "flags": {
+          "schema_rev": 1,
+          "keywords_pending": true
+        },
+        "access": {
+          "edit": [],
+          "view": []
+        },
+        "health": {
+          "rating": 0,
+          "accuracy": 0,
+          "freshness": 0,
+          "consistency": 0,
+          "completeness": 0
+        },
+        "images": {
+          "hr": false,
+          "md": false,
+          "tn": false,
+          "source": ""
+        },
+        "source": {},
+        "history": {
+          "synced": {
+            "dt": 0,
+            "contact_id": 0
+          },
+          "created": {
+            "dt": 1797291321075,
+            "contact_id": 0
+          },
+          "accessed": {
+            "dt": 1797291321072,
+            "contact_id": 0
+          },
+          "modified": {
+            "dt": 1797291321075,
+            "contact_id": 0
+          },
+          "verified": {
+            "dt": 0,
+            "contact_id": 0
+          }
+        },
+        "publish": "",
+        "version": "1.0",
+        "erosions": [],
+        "priority": "",
+        "security": "",
+        "documents": [],
+        "resources": {
+          "required": {},
+          "allocated": {}
+        },
+        "versioning": {
+          "size_activity": {},
+          "changed_fields": []
+        },
+        "audit_trail": [],
+        "explanation": "",
+        "import_data": null,
+        "userdefined": {},
+        "small_stings": []
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {
+        "tags": [],
+        "links": {
+          "item": [],
+          "contact": []
+        },
+        "source": null,
+        "parents": [],
+        "keywords": [],
+        "categories": [],
+        "depends_on": {},
+        "related_ids": []
+      }
+    },
+    {
+      "uuid": "6f6b3f2e-0f5b-4e0c-9b59-2f0c7f5f1a31",
+      "ida": "wc-model-package",
+      "name": "Package Model Definition",
+      "scope": "system",
+      "purpose": "wc:model",
+      "parent_model": "package",
+      "explanation": "Model definition for Package. Governs named layouts (list columns, detail fields, ui sections), field behaviors, schema metadata, and access configuration.",
+      "paths": {},
+      "config": {
+        "access": {
+          "sets": {
+            "all": [
+              "actions.extra",
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "carrier",
+              "comments.partner.key",
+              "comments.partner.mgs",
+              "comments.partner.source",
+              "comments.partner.time",
+              "comments.partner.user",
+              "comments.partner.user_id",
+              "comments.process.key",
+              "comments.process.mgs",
+              "comments.process.source",
+              "comments.process.time",
+              "comments.process.user",
+              "comments.process.user_id",
+              "comments.public.key",
+              "comments.public.mgs",
+              "comments.public.source",
+              "comments.public.time",
+              "comments.public.user",
+              "comments.public.user_id",
+              "config.is_new",
+              "connection_id",
+              "contents.items.description",
+              "contents.items.hazmat",
+              "contents.items.ida",
+              "contents.items.is_dunnage",
+              "contents.items.item_id",
+              "contents.items.line_id",
+              "contents.items.lot",
+              "contents.items.quantity",
+              "contents.items.serials",
+              "contents.items.weight",
+              "costs.actual",
+              "costs.freight",
+              "costs.fuel_surcharge",
+              "costs.handling",
+              "costs.insurance",
+              "customer_id",
+              "dt_approved",
+              "dt_completed",
+              "dt_created",
+              "dt_delivered",
+              "dt_last_used",
+              "dt_modified",
+              "dt_packed",
+              "dt_shipped",
+              "events.dt",
+              "events.location",
+              "events.message",
+              "events.status",
+              "health_rating",
+              "id",
+              "ida",
+              "insurance.claim.amount",
+              "insurance.claim.dt_filed",
+              "insurance.claim.number",
+              "insurance.claim.state",
+              "insurance.insured",
+              "insurance.insured_value",
+              "insurance.policy",
+              "insurance.provider",
+              "invoice_id",
+              "is_active",
+              "is_archived",
+              "kind",
+              "label.carrier_shipment_id",
+              "label.document_id",
+              "label.dt_bought",
+              "label.dt_requested",
+              "label.dt_voided",
+              "label.format",
+              "label.request_key",
+              "label.state",
+              "measure.confirmed_by",
+              "measure.declared_value",
+              "measure.dim_unit",
+              "measure.dt_confirmed",
+              "measure.goods_weight",
+              "measure.height",
+              "measure.length",
+              "measure.tare",
+              "measure.unit",
+              "measure.weighed",
+              "measure.weight",
+              "measure.weight_confirmed",
+              "measure.width",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.details",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.documents",
+              "metadata.erosions",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.flow",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.lock.by.id",
+              "metadata.health.lock.by.name",
+              "metadata.health.lock.dt",
+              "metadata.health.lock.reason",
+              "metadata.health.lock.status_before",
+              "metadata.health.lock_history.by.id",
+              "metadata.health.lock_history.by.name",
+              "metadata.health.lock_history.dt",
+              "metadata.health.lock_history.reason",
+              "metadata.health.lock_history.status_before",
+              "metadata.health.lock_history.unlock_reason",
+              "metadata.health.lock_history.unlocked_by.id",
+              "metadata.health.lock_history.unlocked_by.name",
+              "metadata.health.lock_history.unlocked_dt",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.original",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.publish",
+              "metadata.resources",
+              "metadata.security",
+              "metadata.small_stings",
+              "metadata.source",
+              "metadata.temp",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "metadata.versioning.size_activity",
+              "order_id",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.filters",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.relative_period",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "purpose",
+              "refs.demo_source",
+              "refs.keywords",
+              "refs.links",
+              "refs.source.id",
+              "refs.source.order_line_id",
+              "refs.source.purchase_line_id",
+              "refs.source.quote_line_id",
+              "refs.source.type",
+              "refs.tags",
+              "security_level",
+              "service",
+              "ship_to.attention",
+              "ship_to.company",
+              "ship_to.full_address",
+              "ship_to.phone",
+              "status",
+              "times_used",
+              "tracking",
+              "uuid",
+              "version"
+            ]
+          },
+          "roles": {
+            "superuser": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": true
+            },
+            "admin": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": true
+            },
+            "accounting": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": false
+            },
+            "sales": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": false
+            },
+            "production": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": false
+            },
+            "warehouse": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": false
+            },
+            "support": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": false
+            },
+            "agent": {
+              "view": [
+                "@all"
+              ],
+              "edit": [
+                "@all"
+              ],
+              "scope": {},
+              "create": false,
+              "delete": false
+            },
+            "rep": {
+              "view": [
+                "@all"
+              ],
+              "edit": [],
+              "scope": {},
+              "create": false,
+              "delete": false,
+              "edit_scope": {}
+            },
+            "customer": {
+              "view": [
+                "id",
+                "ida",
+                "kind",
+                "carrier",
+                "service",
+                "tracking",
+                "dt_packed",
+                "dt_shipped",
+                "dt_delivered",
+                "events.dt",
+                "events.status",
+                "events.location",
+                "events.message"
+              ],
+              "edit": [],
+              "scope": {
+                "invoice_id__gt": 0
+              },
+              "create": false,
+              "delete": false
+            },
+            "buyer": {
+              "view": [
+                "id",
+                "ida",
+                "kind",
+                "carrier",
+                "service",
+                "tracking",
+                "dt_packed",
+                "dt_shipped",
+                "dt_delivered",
+                "events.dt",
+                "events.status",
+                "events.location",
+                "events.message"
+              ],
+              "edit": [],
+              "scope": {
+                "invoice_id__gt": 0
+              },
+              "create": false,
+              "delete": false
+            }
+          }
+        },
+        "behaviors": {
+          "id": {
+            "type": "readonly",
+            "label": "id"
+          },
+          "uuid": {
+            "type": "readonly",
+            "label": "uuid"
+          },
+          "ida": {
+            "type": "readonly",
+            "label": "ida"
+          },
+          "dt_created": {
+            "type": "readonly",
+            "label": "dt created"
+          },
+          "dt_modified": {
+            "type": "readonly",
+            "label": "dt modified"
+          },
+          "version": {
+            "type": "readonly",
+            "label": "version"
+          },
+          "is_active": {
+            "type": "boolean",
+            "label": "is active"
+          },
+          "security_level": {
+            "type": "readonly",
+            "label": "security level"
+          },
+          "dt_approved": {
+            "type": "timestamp",
+            "label": "dt approved"
+          },
+          "dt_completed": {
+            "type": "date",
+            "label": "dt completed"
+          },
+          "comments": {
+            "type": "json-tree",
+            "label": "comments"
+          },
+          "times_used": {
+            "type": "readonly",
+            "label": "times used"
+          },
+          "dt_last_used": {
+            "type": "timestamp",
+            "label": "dt last used"
+          },
+          "purpose": {
+            "type": "text",
+            "label": "purpose"
+          },
+          "status": {
+            "type": "select",
+            "label": "status"
+          },
+          "config": {
+            "type": "json-tree",
+            "label": "config"
+          },
+          "is_archived": {
+            "type": "readonly",
+            "label": "is archived"
+          },
+          "metadata": {
+            "type": "json-tree",
+            "label": "metadata"
+          },
+          "refs": {
+            "type": "json-tree",
+            "label": "refs"
+          },
+          "prefs": {
+            "type": "json-tree",
+            "label": "prefs"
+          },
+          "actions": {
+            "type": "json-tree",
+            "label": "actions"
+          },
+          "health_rating": {
+            "type": "readonly",
+            "label": "health rating"
+          },
+          "kind": {
+            "type": "text",
+            "label": "kind"
+          },
+          "customer_id": {
+            "type": "lookup",
+            "model": "customer",
+            "display": "company",
+            "label": "customer id"
+          },
+          "order_id": {
+            "type": "lookup",
+            "model": "order",
+            "label": "order id"
+          },
+          "invoice_id": {
+            "type": "lookup",
+            "model": "invoice",
+            "label": "invoice id"
+          },
+          "connection_id": {
+            "type": "lookup",
+            "model": "connection",
+            "label": "connection id"
+          },
+          "carrier": {
+            "type": "text",
+            "label": "carrier"
+          },
+          "service": {
+            "type": "text",
+            "label": "service"
+          },
+          "tracking": {
+            "type": "text",
+            "label": "tracking"
+          },
+          "dt_packed": {
+            "type": "timestamp",
+            "label": "dt packed"
+          },
+          "dt_shipped": {
+            "type": "timestamp",
+            "label": "dt shipped"
+          },
+          "dt_delivered": {
+            "type": "timestamp",
+            "label": "dt delivered"
+          },
+          "contents": {
+            "type": "json",
+            "label": "contents"
+          },
+          "measure": {
+            "type": "json",
+            "label": "measure"
+          },
+          "ship_to": {
+            "type": "json",
+            "label": "ship to"
+          },
+          "label": {
+            "type": "json",
+            "label": "label"
+          },
+          "insurance": {
+            "type": "json",
+            "label": "insurance"
+          },
+          "costs": {
+            "type": "json",
+            "label": "costs"
+          },
+          "events": {
+            "type": "json",
+            "label": "events"
+          }
+        },
+        "field_groups": [
+          {
+            "key": "identity",
+            "label": "Identity",
+            "fields": [
+              "ida",
+              "times_used",
+              "purpose",
+              "kind",
+              "customer_id",
+              "order_id",
+              "invoice_id",
+              "connection_id",
+              "carrier",
+              "service",
+              "contents",
+              "measure",
+              "ship_to",
+              "label",
+              "insurance",
+              "costs",
+              "events"
+            ]
+          },
+          {
+            "key": "status",
+            "label": "Status",
+            "fields": [
+              "is_active",
+              "status",
+              "is_archived"
+            ]
+          },
+          {
+            "key": "dates",
+            "label": "Dates",
+            "fields": [
+              "dt_created",
+              "dt_modified",
+              "dt_approved",
+              "dt_completed",
+              "dt_last_used",
+              "dt_packed",
+              "dt_shipped",
+              "dt_delivered"
+            ]
+          },
+          {
+            "key": "system",
+            "label": "System",
+            "fields": [
+              "id",
+              "uuid",
+              "version",
+              "security_level",
+              "health_rating"
+            ]
+          },
+          {
+            "key": "json",
+            "label": "Data",
+            "fields": [
+              "comments",
+              "config",
+              "metadata",
+              "refs",
+              "prefs",
+              "actions",
+              "tracking"
+            ]
+          }
+        ],
+        "selectlists": {
+          "kind": [
+            {
+              "value": "box",
+              "label": "box"
+            },
+            {
+              "value": "envelope",
+              "label": "envelope"
+            },
+            {
+              "value": "tube",
+              "label": "tube"
+            }
+          ],
+          "purpose": [
+            {
+              "value": "user-defined",
+              "label": "User defined"
+            }
+          ],
+          "status": [
+            {
+              "value": "open",
+              "label": "Open — being filled, on no invoice"
+            },
+            {
+              "value": "closed",
+              "label": "Closed — invoiced"
+            },
+            {
+              "value": "shipped",
+              "label": "Shipped"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "void",
+              "label": "Void — holds nothing"
+            }
+          ]
+        },
+        "default_collapsed": [
+          "system",
+          "dates",
+          "json"
+        ],
+        "enrichment": {},
+        "layout": {
+          "active": {
+            "form": "default",
+            "list": "default",
+            "column": "default",
+            "detail": "default"
+          },
+          "card": {
+            "identity": {
+              "title": "identity",
+              "fields": [
+                {
+                  "type": "readonly",
+                  "field": "ida",
+                  "label": "ida"
+                },
+                {
+                  "type": "readonly",
+                  "field": "kind",
+                  "label": "kind"
+                },
+                {
+                  "type": "readonly",
+                  "field": "status",
+                  "label": "status"
+                },
+                {
+                  "type": "readonly",
+                  "field": "tracking",
+                  "label": "tracking"
+                },
+                {
+                  "type": "readonly",
+                  "field": "carrier",
+                  "label": "carrier"
+                },
+                {
+                  "type": "readonly",
+                  "field": "service",
+                  "label": "service"
+                },
+                {
+                  "field": "purpose",
+                  "label": "purpose"
+                }
+              ]
+            },
+            "goods": {
+              "title": "goods",
+              "fields": [
+                {
+                  "type": "readonly",
+                  "field": "customer_id",
+                  "label": "customer_id"
+                },
+                {
+                  "type": "readonly",
+                  "field": "order_id",
+                  "label": "order_id"
+                },
+                {
+                  "type": "readonly",
+                  "field": "invoice_id",
+                  "label": "invoice_id"
+                },
+                {
+                  "type": "readonly",
+                  "field": "ship_to.company",
+                  "label": "company"
+                },
+                {
+                  "type": "readonly",
+                  "field": "ship_to.attention",
+                  "label": "attention"
+                },
+                {
+                  "type": "readonly",
+                  "field": "ship_to.full_address",
+                  "label": "full_address"
+                },
+                {
+                  "type": "readonly",
+                  "field": "ship_to.phone",
+                  "label": "phone"
+                }
+              ]
+            },
+            "measure": {
+              "title": "measure",
+              "fields": [
+                {
+                  "type": "readonly",
+                  "field": "measure.weight",
+                  "label": "weight"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.goods_weight",
+                  "label": "goods_weight"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.weighed",
+                  "label": "weighed"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.weight_confirmed",
+                  "label": "weight_confirmed"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.length",
+                  "label": "length"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.width",
+                  "label": "width"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.height",
+                  "label": "height"
+                },
+                {
+                  "type": "readonly",
+                  "field": "measure.declared_value",
+                  "label": "declared_value"
+                }
+              ]
+            },
+            "schedule": {
+              "title": "schedule",
+              "fields": [
+                {
+                  "type": "date",
+                  "field": "dt_packed",
+                  "label": "dt_packed",
+                  "readonly": true
+                },
+                {
+                  "type": "date",
+                  "field": "dt_shipped",
+                  "label": "dt_shipped",
+                  "readonly": true
+                },
+                {
+                  "type": "date",
+                  "field": "dt_delivered",
+                  "label": "dt_delivered",
+                  "readonly": true
+                },
+                {
+                  "type": "date",
+                  "field": "dt_created",
+                  "label": "dt_created",
+                  "readonly": true
+                },
+                {
+                  "type": "date",
+                  "field": "dt_modified",
+                  "label": "dt_modified",
+                  "readonly": true
+                }
+              ]
+            },
+            "insurance": {
+              "title": "insurance",
+              "fields": [
+                {
+                  "type": "readonly",
+                  "field": "insurance.insured",
+                  "label": "insured"
+                },
+                {
+                  "type": "readonly",
+                  "field": "insurance.insured_value",
+                  "label": "insured_value"
+                },
+                {
+                  "type": "readonly",
+                  "field": "insurance.provider",
+                  "label": "provider"
+                },
+                {
+                  "type": "readonly",
+                  "field": "insurance.policy",
+                  "label": "policy"
+                },
+                {
+                  "type": "readonly",
+                  "field": "insurance.claim.number",
+                  "label": "number"
+                },
+                {
+                  "type": "readonly",
+                  "field": "insurance.claim.state",
+                  "label": "state"
+                },
+                {
+                  "type": "readonly",
+                  "field": "insurance.claim.amount",
+                  "label": "amount"
+                }
+              ]
+            },
+            "costs": {
+              "title": "costs",
+              "fields": [
+                {
+                  "type": "readonly",
+                  "field": "costs.actual",
+                  "label": "actual"
+                },
+                {
+                  "type": "readonly",
+                  "field": "costs.freight",
+                  "label": "freight"
+                },
+                {
+                  "type": "readonly",
+                  "field": "costs.fuel_surcharge",
+                  "label": "fuel_surcharge"
+                },
+                {
+                  "type": "readonly",
+                  "field": "costs.insurance",
+                  "label": "insurance"
+                },
+                {
+                  "type": "readonly",
+                  "field": "costs.handling",
+                  "label": "handling"
+                }
+              ]
+            }
+          },
+          "column": {
+            "default": {
+              "form": "default",
+              "detail": "default",
+              "columns": [
+                {
+                  "field": "ida",
+                  "label": "ida",
+                  "width": 130
+                },
+                {
+                  "field": "kind",
+                  "label": "kind",
+                  "width": 80
+                },
+                {
+                  "field": "status",
+                  "label": "status",
+                  "width": 80
+                },
+                {
+                  "field": "carrier",
+                  "label": "carrier",
+                  "width": 90
+                },
+                {
+                  "field": "tracking",
+                  "label": "tracking",
+                  "width": 180
+                },
+                {
+                  "field": "measure.weight",
+                  "label": "weight",
+                  "width": 80,
+                  "align": "right"
+                }
+              ]
+            }
+          },
+          "detail": {
+            "default": {
+              "form": "default",
+              "list": "default",
+              "fields": [
+                "ida",
+                "kind",
+                "status",
+                "customer_id",
+                "order_id",
+                "invoice_id",
+                "carrier",
+                "service",
+                "tracking",
+                "dt_packed",
+                "dt_shipped",
+                "dt_delivered",
+                "contents",
+                "measure",
+                "ship_to",
+                "insurance",
+                "label",
+                "costs",
+                "events",
+                "comments"
+              ]
+            }
+          },
+          "form": {
+            "default": {
+              "list": "default",
+              "model": "package",
+              "detail": "default",
+              "family": "core",
+              "sections": [
+                {
+                  "type": "header",
+                  "layout": "three-column",
+                  "columns": [
+                    {
+                      "title": "identity",
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "ida",
+                          "label": "ida"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "kind",
+                          "label": "kind"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "status",
+                          "label": "status"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "tracking",
+                          "label": "tracking"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "carrier",
+                          "label": "carrier"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "service",
+                          "label": "service"
+                        },
+                        {
+                          "field": "purpose",
+                          "label": "purpose"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "goods",
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "customer_id",
+                          "label": "customer_id"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "order_id",
+                          "label": "order_id"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "invoice_id",
+                          "label": "invoice_id"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "ship_to.company",
+                          "label": "company"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "ship_to.attention",
+                          "label": "attention"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "ship_to.full_address",
+                          "label": "full_address"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "ship_to.phone",
+                          "label": "phone"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "schedule",
+                      "fields": [
+                        {
+                          "type": "date",
+                          "field": "dt_packed",
+                          "label": "dt_packed",
+                          "readonly": true
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_shipped",
+                          "label": "dt_shipped",
+                          "readonly": true
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_delivered",
+                          "label": "dt_delivered",
+                          "readonly": true
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_created",
+                          "label": "dt_created",
+                          "readonly": true
+                        },
+                        {
+                          "type": "date",
+                          "field": "dt_modified",
+                          "label": "dt_modified",
+                          "readonly": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "header",
+                  "layout": "three-column",
+                  "columns": [
+                    {
+                      "title": "measure",
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "measure.weight",
+                          "label": "weight"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.goods_weight",
+                          "label": "goods_weight"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.weighed",
+                          "label": "weighed"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.weight_confirmed",
+                          "label": "weight_confirmed"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.length",
+                          "label": "length"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.width",
+                          "label": "width"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.height",
+                          "label": "height"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "measure.declared_value",
+                          "label": "declared_value"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "insurance",
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "insurance.insured",
+                          "label": "insured"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "insurance.insured_value",
+                          "label": "insured_value"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "insurance.provider",
+                          "label": "provider"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "insurance.policy",
+                          "label": "policy"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "insurance.claim.number",
+                          "label": "number"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "insurance.claim.state",
+                          "label": "state"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "insurance.claim.amount",
+                          "label": "amount"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "costs",
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "costs.actual",
+                          "label": "actual"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "costs.freight",
+                          "label": "freight"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "costs.fuel_surcharge",
+                          "label": "fuel_surcharge"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "costs.insurance",
+                          "label": "insurance"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "costs.handling",
+                          "label": "handling"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "panel",
+                  "label": "comments",
+                  "config": {
+                    "channels": [
+                      {
+                        "key": "process",
+                        "color": "var(--db-accent-green)",
+                        "label": "process"
+                      },
+                      {
+                        "key": "public",
+                        "color": "var(--db-accent)",
+                        "label": "public"
+                      },
+                      {
+                        "key": "partner",
+                        "color": "var(--db-accent-purple)",
+                        "label": "foreign"
+                      }
+                    ]
+                  },
+                  "content": "comments"
+                },
+                {
+                  "tabs": [
+                    {
+                      "label": "contents",
+                      "content": "contents"
+                    },
+                    {
+                      "label": "insurance",
+                      "content": "insurance"
+                    },
+                    {
+                      "label": "events",
+                      "content": "events"
+                    },
+                    {
+                      "label": "contacts",
+                      "content": "contacts"
+                    },
+                    {
+                      "label": "actions",
+                      "content": "actions"
+                    },
+                    {
+                      "label": "touches",
+                      "content": "touches"
+                    },
+                    {
+                      "label": "documents",
+                      "content": "documents"
+                    },
+                    {
+                      "label": "files",
+                      "content": "files"
+                    }
+                  ],
+                  "type": "tabs"
+                }
+              ],
+              "edit_rules": {
+                "status_field": "status",
+                "locked_statuses": []
+              }
+            }
+          },
+          "list": {
+            "default": {
+              "form": "default",
+              "detail": "default",
+              "columns": [
+                {
+                  "field": "ida",
+                  "label": "ida",
+                  "width": 130,
+                  "visible": true
+                },
+                {
+                  "field": "kind",
+                  "label": "kind",
+                  "width": 80,
+                  "visible": true
+                },
+                {
+                  "field": "status",
+                  "label": "status",
+                  "width": 80,
+                  "visible": true
+                },
+                {
+                  "field": "carrier",
+                  "label": "carrier",
+                  "width": 90,
+                  "visible": true
+                },
+                {
+                  "field": "tracking",
+                  "label": "tracking",
+                  "width": 180,
+                  "visible": true
+                },
+                {
+                  "field": "measure.weight",
+                  "label": "weight",
+                  "width": 80,
+                  "visible": true,
+                  "align": "right"
+                },
+                {
+                  "field": "dt_packed",
+                  "label": "dt_packed",
+                  "width": 100,
+                  "visible": true,
+                  "format": "date"
+                },
+                {
+                  "field": "dt_shipped",
+                  "label": "dt_shipped",
+                  "width": 100,
+                  "visible": true,
+                  "format": "date"
+                },
+                {
+                  "field": "dt_delivered",
+                  "label": "dt_delivered",
+                  "width": 100,
+                  "visible": true,
+                  "format": "date"
+                },
+                {
+                  "field": "order_id",
+                  "label": "order_id",
+                  "width": 90,
+                  "visible": true
+                },
+                {
+                  "field": "invoice_id",
+                  "label": "invoice_id",
+                  "width": 90,
+                  "visible": true
+                },
+                {
+                  "field": "customer_id",
+                  "label": "customer_id",
+                  "width": 90,
+                  "visible": true
+                }
+              ]
+            }
+          },
+          "panel": [
+            {
+              "field": "ida",
+              "label": "ida",
+              "width": 130
+            },
+            {
+              "field": "kind",
+              "label": "kind",
+              "width": 80
+            },
+            {
+              "field": "status",
+              "label": "status",
+              "width": 80
+            },
+            {
+              "field": "carrier",
+              "label": "carrier",
+              "width": 90
+            },
+            {
+              "field": "tracking",
+              "label": "tracking",
+              "width": 180
+            },
+            {
+              "field": "measure.weight",
+              "label": "weight",
+              "width": 80,
+              "align": "right"
+            },
+            {
+              "field": "dt_packed",
+              "label": "dt_packed",
+              "width": 100,
+              "format": "date"
+            },
+            {
+              "field": "dt_shipped",
+              "label": "dt_shipped",
+              "width": 100,
+              "format": "date"
+            },
+            {
+              "field": "dt_delivered",
+              "label": "dt_delivered",
+              "width": 100,
+              "format": "date"
+            }
+          ],
+          "tabs": [
+            "contents",
+            "insurance",
+            "events",
+            "contacts",
+            "actions",
+            "touches",
+            "documents",
+            "files"
+          ]
+        },
+        "searches": [],
+        "defaults": {
+          "fields": {},
+          "formatting": {}
+        },
+        "orderby": []
       },
       "metadata": {
         "flow": {},
@@ -225391,10 +226879,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -225606,10 +227092,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -225824,10 +227308,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -226074,10 +227556,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -226327,10 +227807,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -226583,10 +228061,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -226788,10 +228264,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -226991,10 +228465,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -227187,10 +228659,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -227441,10 +228911,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -227637,10 +229105,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -227891,10 +229357,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -228087,10 +229551,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -228283,10 +229745,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -228537,10 +229997,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -228733,10 +230191,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -229004,10 +230460,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -280774,10 +282228,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -281022,10 +282474,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -281233,10 +282683,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -281439,10 +282887,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -281645,10 +283091,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -281851,10 +283295,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -282064,10 +283506,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -282292,10 +283732,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -282538,10 +283976,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "rep_id": null,
@@ -307552,10 +308988,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -307823,10 +309257,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -308140,10 +309572,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -308423,10 +309853,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -308683,10 +310111,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -308976,10 +310402,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -309312,10 +310736,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -309541,10 +310963,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -309834,10 +311254,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -310110,10 +311528,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -310388,10 +311804,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -310656,10 +312070,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "invoice_type": "invoice",
@@ -345661,10 +347073,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -345893,10 +347303,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -346134,10 +347542,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -346378,10 +347784,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -346581,10 +347985,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -346782,10 +348184,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -347035,10 +348435,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "is_capital": false,
@@ -361093,10 +362491,8 @@
           "carrier": "",
           "service": "",
           "ship_to": {},
-          "packages": [],
           "dt_shipped": "",
           "dt_delivered": "",
-          "package_count": 0,
           "carrier_account": ""
         },
         "kind": "count"
@@ -447833,5 +449229,5 @@
     "core.Pending"
   ],
   "excluded_contact_count": 4,
-  "settings_count": 84
+  "settings_count": 85
 }

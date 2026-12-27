@@ -32,8 +32,6 @@ def order():
                              quantity={'active': 2, 'is_complete': True}, price={'unit': 4.0, 'precision': 2})
     backorder = Action.objects.create(project_ida='backorders', status='open', action={'en': 'Backorder: 5'},
                                       metadata={'order_line_id': one.pk, 'qty_backordered': 5, 'qty_fulfilled': 0})
-    order.metadata = {**(order.metadata or {}), 'shipping': {'packed_lines': [{'line_id': two.pk, 'qty_packed': 3}]}}
-    order.save(update_fields=['metadata'])
     po = Purchase.objects.create(parent_model='order', parent_id=order.pk, status='released', security_level=1)
     widget.refresh_from_db(); gadget.refresh_from_db()
     return order, one, two, widget, gadget, backorder, po
@@ -59,7 +57,6 @@ def test_with_open_lines_it_refuses_and_says_what_completing_does(order):
     found = body['error']
     assert found['open_line_count'] == 2 and [l['line_id'] for l in found['open_lines']] == [one.pk, two.pk]
     assert found['open_lines'][0]['backorders'] == [{'id': backorder.pk, 'qty_remaining': 5.0}]
-    assert found['packed_not_shipped'][0]['line_id'] == two.pk and found['packed_not_shipped'][0]['packed'] == 3
     assert found['value'] == 62.0 and 'becomes the invoiced quantity' in found['completing_does']
     assert found['made_from_left_open'] == [{'model': 'purchase', 'id': po.pk, 'ida': po.ida, 'status': 'released'}]
     o.refresh_from_db()
