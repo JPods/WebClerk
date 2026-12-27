@@ -211,6 +211,14 @@ def test_the_address_check_is_sent_it(monkeypatch):
     assert sent == [value]
 
 
+def test_with_a_bad_key_the_address_check_says_it_did_not_run(bad_key):
+    from apps.core.services import format_address
+    connection({'channel': 'address_validation', 'provider': 'google'}, api_key=made_up())
+    bad_key()
+    said = format_address._external_validate({}, 'US')['validation_result']
+    assert said == {'error': 'The address check is not available.'}
+
+
 def test_the_agent_bus_is_opened_with_it(monkeypatch):
     import psycopg2
     from apps.sync.services.connections import connect_agent_bus
@@ -374,6 +382,25 @@ def test_the_migration_stops_on_a_row_it_cannot_place_and_changes_nothing(held):
     call_command('connection_keys', 'clear', id=[bad.pk], stdout=io.StringIO())
     _migrate()
     assert opened(good)['password'] == value
+
+
+def test_keys_it_cannot_place_in_config_stop_it_and_clear_removes_them():
+    bad = _as_it_was(None, {'credentials': {'no_such_name': 'x'}, 'endpoint': 'e'})
+    with pytest.raises(RuntimeError, match=f'Connection {bad.pk} '):
+        _migrate()
+    call_command('connection_keys', 'clear', id=[bad.pk], stdout=io.StringIO())
+    _migrate()
+    bad.refresh_from_db()
+    assert bad.config == {'endpoint': 'e'}
+
+
+def test_the_key_in_use_wins_over_another_in_config_and_the_migration_says_so(capsys):
+    used, other = made_up(), made_up()
+    conn = _as_it_was({'credentials': {'password': used}}, {'credentials': {'password': other}})
+    _migrate()
+    said = capsys.readouterr().out
+    assert opened(conn)['password'] == used and other not in table_text()
+    assert f'Connection {conn.pk} ' in said and 'another password' in said and other not in said and used not in said
 
 
 def test_the_migration_stops_without_a_key(settings):

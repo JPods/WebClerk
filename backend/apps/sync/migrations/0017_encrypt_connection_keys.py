@@ -21,7 +21,8 @@ class CannotPlace(Exception):
 
 
 def _converted(conn):
-    """(config, encryption) as they should stand."""
+    """(config, encryption) as they should stand, and the names of keys in config that are dropped because
+    encryption, the one WebClerk uses, holds another value."""
     from apps.sync.services import connection_keys as ck
     config = dict(conn.config) if isinstance(conn.config, dict) else conn.config
     held = conn.encryption or {}
@@ -34,7 +35,7 @@ def _converted(conn):
     strange = sorted(n for n, v in held.items() if v and n not in ck.NOT_SECRET + ('credentials', 'athena_token'))
     if strange:
         raise CannotPlace(f'encryption has names this WebClerk does not know: {", ".join(strange)}')
-    values = {n: v for n, v in kept.items() if v}
+    dropped, values = [], {n: v for n, v in kept.items() if v}
     if held.get('athena_token'):
         values.setdefault('athena_token', held['athena_token'])
     if isinstance(config, dict):
@@ -42,13 +43,13 @@ def _converted(conn):
         if not isinstance(loose, dict):
             raise CannotPlace('config.credentials is not an object')
         for name, value in loose.items():
-            if value:
-                values.setdefault(name, value)
+            if value and values.setdefault(name, value) != value:
+                dropped.append(name)
         issued = config.pop('athena_token', None)
         if issued and conn.type == 'wchq-installation':
             beside.setdefault(ck.REGISTRATION, ck.token_hash(str(issued)))
-        elif issued:
-            values.setdefault('athena_token', issued)
+        elif issued and values.setdefault('athena_token', issued) != issued:
+            dropped.append('athena_token')
     unknown = sorted(set(values) - set(ck.NAMES))
     if unknown:
         raise CannotPlace(f'credentials have names this WebClerk does not know: {", ".join(unknown)}')
@@ -63,8 +64,8 @@ def _converted(conn):
             ck.read(conn, name)                       # raises when it was saved with another key
             sealed[name] = value
     if not sealed and not beside:
-        return config, conn.encryption if not held else {}
-    return config, {**beside, 'credentials': sealed}
+        return config, (conn.encryption if not held else {}), dropped
+    return config, {**beside, 'credentials': sealed}, dropped
 
 
 def encrypt(apps, schema_editor):
@@ -76,12 +77,15 @@ def encrypt(apps, schema_editor):
         before = (conn.uuid, conn.config, conn.encryption)
         conn.uuid = conn.uuid or uuid.uuid4()         # what is encrypted names its Connection by uuid
         try:
-            config, encryption = _converted(conn)
+            config, encryption, dropped = _converted(conn)
         except (CannotPlace, ck.KeysUnavailable) as e:
             wrong.append(f'Connection {conn.pk} ({conn.name}): {e}')
             continue
         if before != (conn.uuid, config, encryption):
             ready.append((conn.pk, conn.uuid, config, encryption))
+        if dropped:
+            print(f'  sync.0017 Connection {conn.pk} ({conn.name}): config held another {", ".join(dropped)}, which WebClerk did '
+                  f'not use. It is removed; the one in use is kept.')
         left = sorted(n for n, v in (config if isinstance(config, dict) else {}).items() if v and LOOKS_LIKE_A_KEY.search(n))
         if left:
             print(f'  sync.0017 Connection {conn.pk} ({conn.name}): config holds {", ".join(left)}, which every reader of '

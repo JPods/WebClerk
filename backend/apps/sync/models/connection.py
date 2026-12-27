@@ -120,7 +120,7 @@ class Connection(BaseModel):
 
     def _keys_stay_with_their_address(self, update_fields):
         """A key was entered for one address. A save that changes the address takes the keys off, whoever
-        saves: they are entered again for the new one. Returns the columns to write."""
+        saves: they are entered again for the new one, in a save after this one. Returns the columns to write."""
         if update_fields is not None and not {'type', 'config'} & set(update_fields):
             return update_fields
         stored = type(self).objects.select_for_update().filter(pk=self.pk).first()

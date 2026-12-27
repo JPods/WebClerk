@@ -129,7 +129,11 @@ class Command(BaseCommand):
                 names = sorted({*ck.names_set(conn), *ck.not_encrypted(conn.encryption)})
                 held = conn.encryption if isinstance(conn.encryption, dict) else {}
                 conn.encryption = {n: v for n, v in held.items() if n in ck.NOT_SECRET}
-                conn.save(update_fields=['encryption'])
+                if isinstance(conn.config, dict) and conn.config.get('credentials'):
+                    # Where keys were kept before encryption; sync.0017 stops on what it cannot place there.
+                    conn.config = {n: v for n, v in conn.config.items() if n != 'credentials'}
+                    names.append('config.credentials')
+                conn.save(update_fields=['config', 'encryption'])
                 Log.write('audit', 'connection_keys_removed', model_name='connection', record_id=conn.pk,
                           name=f'{conn.name}: its keys were removed at the server', details={'keys': names})
                 self.stdout.write(f'  Connection {conn.pk} {conn.name}: removed {", ".join(names) or "nothing"}. Enter its keys again '

@@ -219,7 +219,7 @@ def _external_validate(result, country_code):
         api_key = credentials(conn).get('api_key', '')
     except KeysUnavailable as e:
         logger.error('The address was not checked: %s', e)
-        result['validation_result'] = {'error': str(e)}
+        result['validation_result'] = {'error': 'The address check is not available.'}
         return result
     except ConnectionUnavailable:
         return result
