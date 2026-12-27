@@ -36,7 +36,7 @@ describe('the warehouse column', () => {
     ...renderHook(() => useLineCard({ lines: [line], family: 'exec', modelName: 'receipt', isEditing: true, isLocked: false, onLinesChange, onRefused,
       warehouses: [{ id: 3, code: 'EAST', name: 'East' }, { id: 4, code: 'WEST', name: 'West' }] } as any)),
   });
-  const shown = (result: any) => result.current.richColumns.find((c: any) => c.field === 'warehouse').cell(result.current.records[0]);
+  const shown = (result: any) => result.current.richColumns.find((c: any) => c.name === 'warehouse').cell(result.current.records[0]);
 
   it("shows the warehouse's code, or asks for one", () => {
     expect(shown(card({ id: -1, warehouse: 3 }).result)).toBe('EAST');

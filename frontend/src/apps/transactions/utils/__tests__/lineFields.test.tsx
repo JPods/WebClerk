@@ -20,6 +20,7 @@ import { withLanded } from '@/apps/transactions/components/panels/LandedCostPane
 import { isSellSide } from '@/apps/transactions/services/totalsCompute';
 import { lineBody } from '@/api/workorderApi';
 import { newLine } from '../lineHelpers';
+import { applyFieldUpdate, LINE_COLUMNS } from '../lineFields';
 
 const fixture: Record<string, string[]> = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'line_leaves.json'), 'utf8'));
 const { every, ...own } = fixture;
@@ -66,7 +67,7 @@ describe.each(documents)('a %s line', (doc) => {
     const { result } = renderHook(() => useLineCard({
       lines: [loaded], family: isSellSide(doc) ? 'sell' : 'exec', modelName: doc, isEditing: true, isLocked: false, onLinesChange,
     } as any));
-    const columns = result.current.richColumns.map((c) => c.field).filter((f): f is string => !!f);
+    const columns = result.current.richColumns.map((c) => c.name).filter((c) => LINE_COLUMNS[c].set);
     expect(columns).toContain(isSellSide(doc) ? 'unit_price' : 'unit_cost');
     for (const column of columns) {
       onLinesChange.mockClear();
@@ -75,6 +76,15 @@ describe.each(documents)('a %s line', (doc) => {
       expect([column, strange(doc, changedFields(loaded, line))]).toEqual([column, []]);
     }
   });
+});
+
+it('an edit to a column nobody types in, or that is not in the table, is a fault and is said', () => {
+  for (const column of ['amount', 'comm%', 'nonsense']) expect(() => applyFieldUpdate({ id: 1 }, column, 2)).toThrow(column);
+});
+
+it.each([[50, 40, 20], [12.71, 8.58, 32.49], [9.99, 9.99, 0], [50, 0, 100]])('a unit of %s sold at %s is a discount of %s%%', (unit, sold, pct) => {
+  expect(applyFieldUpdate({ price: { unit } }, 'discounted_unit', sold).price).toEqual({ unit, discount_percent: pct });
+  expect(applyFieldUpdate({ price: { unit, discount_amount: 9 } }, 'discounted_unit', sold).price).toEqual({ unit, discount_percent: pct, discount_amount: 0 });
 });
 
 it('a receipt line whose landed share is typed sends only fields it has', () => {

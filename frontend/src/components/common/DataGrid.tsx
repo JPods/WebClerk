@@ -509,9 +509,9 @@ export default function DataGrid(props: DataGridProps) {
   // a link its search, so those stay in the form.
   const cellEditable = useCallback((field: string, value: unknown) => {
     const b = fieldBehaviors[field];
-    if (b?.type === 'readonly' || b?.type === 'timestamp') return false;
+    if (b?.type === 'readonly' || b?.type === 'timestamp' || b?.calculated) return false;
     if (!props.editInList) return true;
-    if (b?.calculated || field === 'id' || field.includes('.') || /^dt_|_id$/.test(field)) return false;
+    if (field === 'id' || field.includes('.') || /^dt_|_id$/.test(field)) return false;
     if (props.fieldEditable && !props.fieldEditable(field)) return false;
     if (b?.type && !['text', 'string', 'number', 'currency', 'select', 'email', 'phone'].includes(b.type)) return false;
     return value == null || typeof value !== 'object';
@@ -701,7 +701,7 @@ export default function DataGrid(props: DataGridProps) {
     const sample = records.slice(0, 5).map(at).find((v) => v != null && v !== '');
     return {
       key: f,
-      label: fieldSpecs[f]?.label || fieldBehaviors[f]?.label || fieldLabel(f),
+      label: fieldSpecs[f]?.label || (fieldBehaviors[f]?.label ?? fieldLabel(f)),
       width: effectiveColWidths[f],
       align: cellAlign(f, { ...cellType(f), align: fieldSpecs[f]?.align }, sample),
       calculated: !!fieldBehaviors[f]?.calculated,
