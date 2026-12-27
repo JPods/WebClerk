@@ -28,17 +28,16 @@ def connection_keys_open(app_configs, **kwargs):
     from .models import Connection
     from .services import connection_keys
     try:
-        holding = [c for c in Connection.objects.exclude(encryption=None).order_by('pk')
-                   if connection_keys.names_set(c) or connection_keys.not_encrypted(c.encryption)]
+        every = list(Connection.objects.order_by('pk'))
     except DatabaseError:
         return []
-    if not holding:
-        return []
+    holding = [c for c in every if connection_keys.names_set(c) or connection_keys.not_encrypted(c.encryption)]
     try:
         connection_keys.require_key()
     except connection_keys.KeysUnavailable as e:
-        return [CheckWarning(f'{e} Connections that hold keys: {", ".join(str(c.pk) for c in holding)}.', id='sync.W002')]
-    return [CheckWarning(p, id='sync.W002') for c in holding for p in connection_keys.problems(c)]
+        return ([CheckWarning(f'{e} Connections that hold keys: {", ".join(str(c.pk) for c in holding)}.', id='sync.W002')]
+                if holding else [])
+    return [CheckWarning(p, id='sync.W002') for c in every for p in connection_keys.problems(c)]
 
 
 def say_at_start() -> None:

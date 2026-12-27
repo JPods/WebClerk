@@ -7,6 +7,12 @@
     python manage.py connection_keys rotate             # encrypt those again with the present one
     python manage.py connection_keys clear --id 70      # take every key off a Connection, to enter them again
 
+    What looks like a key and stands as readable text elsewhere on a Connection stops the migration, and check
+    names it. Say what it is:
+    python manage.py connection_keys settle --id 70 --path config.api.token --as token      # encrypt it, under that name
+    python manage.py connection_keys settle --id 70 --path config.api.token --remove
+    python manage.py connection_keys settle --id 70 --path config.match_key --not-a-key     # leave it, and say no more
+
 To change the key: make --replace, copy the new one to where the old one is kept, restart every WebClerk
 process, rotate, then take CONNECTION_KEYS_PREVIOUS out of .env and restart. A backup of the database made
 before the rotate still needs the earlier key.
@@ -16,6 +22,8 @@ again. Nothing else in the database depends on it.
 
 No key, and no value of one, is ever printed.
 """
+import uuid
+
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -30,10 +38,15 @@ class Command(BaseCommand):
     requires_system_checks = []          # the check this command answers would be printed before it
 
     def add_arguments(self, parser):
-        parser.add_argument('action', choices=('make', 'check', 'rotate', 'clear'))
+        parser.add_argument('action', choices=('make', 'check', 'rotate', 'clear', 'settle'))
         parser.add_argument('--replace', action='store_true', help='make: a new key; the present one is kept as an earlier one')
         parser.add_argument('--dry-run', action='store_true', help='rotate: say what would be done; change nothing')
-        parser.add_argument('--id', type=int, action='append', default=[], help='clear: this Connection (may be repeated)')
+        parser.add_argument('--id', type=int, action='append', default=[],
+                            help='clear, settle: this Connection (for clear, may be repeated)')
+        parser.add_argument('--path', default='', help='settle: where it stands, as check names it')
+        parser.add_argument('--as', dest='as_name', default='', help='settle: encrypt it, under this name')
+        parser.add_argument('--remove', action='store_true', help='settle: take it out')
+        parser.add_argument('--not-a-key', action='store_true', help='settle: it is no key; leave it')
 
     def handle(self, *args, **opts):
         getattr(self, f'_{opts["action"]}')(opts)
@@ -48,6 +61,9 @@ class Command(BaseCommand):
         from apps.sync.services import connection_keys as ck
         from common.instance_env import env_path, set_env
         present = settings.CONNECTION_KEYS_KEY.strip()
+        if present and not ck.is_a_key(present):
+            self.stdout.write(self.style.WARNING('CONNECTION_KEYS_KEY is not a key of the right form.'))
+            present = ''                 # nothing was ever encrypted with it
         if present and not opts['replace']:
             self.stdout.write('CONNECTION_KEYS_KEY: this installation has its own, kept.')
             return
@@ -82,11 +98,13 @@ class Command(BaseCommand):
             ck.require_key()
         except ck.KeysUnavailable as e:
             raise CommandError(str(e))
+        from apps.sync.models import Connection
         holding = self._holding()
-        found = [p for c in holding for p in ck.problems(c)]
+        found = [p for c in Connection.objects.order_by('pk') for p in ck.problems(c)]
         if found:
             raise CommandError('\n'.join(found))
-        self.stdout.write(f'Every key opens: {len(holding)} Connection(s) hold keys.')
+        self.stdout.write(f'Every key opens: {len(holding)} Connection(s) hold keys. Nothing else on any Connection looks '
+                          f'like a key.')
 
     def _rotate(self, opts):
         from apps.sync.models import Connection
@@ -113,6 +131,51 @@ class Command(BaseCommand):
         if settings.CONNECTION_KEYS_PREVIOUS.strip() and not opts['dry_run']:
             self.stdout.write('Take CONNECTION_KEYS_PREVIOUS out of .env and restart. Keep the earlier key for as long as you keep '
                               'backups of the database made before now.')
+
+    def _settle(self, opts):
+        """Runs before the migration too, on a row it stopped at: so it changes only what it names, with update."""
+        from apps.core.models.log import Log
+        from apps.sync.models import Connection
+        from apps.sync.services import connection_keys as ck
+        ways = [bool(opts['as_name']), opts['remove'], opts['not_a_key']]
+        if len(opts['id']) != 1 or not opts['path'] or sum(ways) != 1:
+            raise CommandError('settle needs one --id, the --path that check named, and one of --as, --remove, --not-a-key.')
+        if opts['as_name'] and opts['as_name'] not in ck.NAMES:
+            raise CommandError(f'--as takes one of: {", ".join(ck.NAMES)}.')
+        with transaction.atomic():
+            conn = Connection.objects.select_for_update().filter(pk=opts['id'][0]).first()
+            if conn is None:
+                raise CommandError(f'No Connection {opts["id"][0]}.')
+            if not isinstance(conn.encryption or {}, dict):
+                raise CommandError(f'Connection {conn.pk}: encryption is not an object. Run connection_keys clear --id {conn.pk}.')
+            conn.uuid = conn.uuid or uuid.uuid4()        # what is encrypted names its Connection by uuid
+            path = next((p for p in ck.readable_keys(conn) if '.'.join(p) == opts['path']), None)
+            if path is None:
+                raise CommandError(f'Connection {conn.pk} has nothing that looks like a key at that path.')
+            if opts['as_name']:
+                if opts['as_name'] in ck.names_set(conn):
+                    raise CommandError(f'Connection {conn.pk} has a {opts["as_name"]} already. If this one is not needed: --remove.')
+                value = str(ck.value_at(conn, path))
+                if ck.address_holds_one(value):
+                    raise CommandError('That is an address with a key in it. Note the key, --remove the address, then enter both '
+                                       'again: the address without it, and the key under Workflow > Keys.')
+                try:
+                    ck.write(conn, {opts['as_name']: value})
+                except ck.KeysUnavailable as e:
+                    raise CommandError(str(e))
+                done = f'encrypted, as {opts["as_name"]}'
+            if opts['not_a_key']:
+                held = conn.encryption or {}
+                conn.encryption = {**held, ck.NOT_KEYS: sorted({*(held.get(ck.NOT_KEYS) or []), opts['path']})}
+                done = 'left: not a key'
+            else:
+                ck.take_out(conn, path)
+                done = done if opts['as_name'] else 'removed'
+            Connection.objects.filter(pk=conn.pk).update(**{path[0]: getattr(conn, path[0]), 'encryption': conn.encryption,
+                                                              'uuid': conn.uuid})
+            Log.write('audit', 'connection_key_settled', model_name='connection', record_id=conn.pk,
+                      name=f'{conn.name}: {opts["path"]} {done}', details={'path': opts['path'], 'done': done})
+        self.stdout.write(f'  Connection {conn.pk} {conn.name}: {opts["path"]} {done}.')
 
     def _clear(self, opts):
         from apps.core.models.log import Log

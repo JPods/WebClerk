@@ -456,7 +456,8 @@ LOGGING = {
     'disable_existing_loggers': False,
     'formatters': {
         'verbose': {
-            'format': '{levelname} {asctime} {module} {message}',
+            '()': 'common.known_secrets.Formatter',      # no key this server has opened is written
+            'fmt': '{levelname} {asctime} {module} {message}',
             'style': '{',
         },
     },
@@ -477,6 +478,10 @@ LOGGING = {
         'level': 'DEBUG',
     },
     'loggers': {
+        # These write the address of every call, and an address can hold a key.
+        'urllib3': {'level': 'WARNING'},
+        'httpx': {'level': 'WARNING'},
+        'httpcore': {'level': 'WARNING'},
         'core.views': {
             'handlers': ['console', 'file'],
             'level': 'DEBUG',

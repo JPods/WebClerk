@@ -57,9 +57,22 @@ def _cents(amount) -> int:
     return int((_d(amount) * 100).to_integral_value())
 
 
+class CannotCharge(Exception):
+    """The gateway's keys are missing or cannot be used: nothing can be sent, so nothing is charged."""
+
+
+NO_KEYS = ("Card payments are not set up: the payment gateway's keys must be entered, with Workflow > Keys on its "
+           'Connection. Nothing was sent to the gateway.')
+
+
 def _gateway():
+    from apps.sync.services.connections import ConnectionUnavailable
     from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
-    return SpreedlyService.from_settings()
+    try:
+        return SpreedlyService.from_settings()
+    except (RuntimeError, ConnectionUnavailable) as e:
+        logger.error('Card payments are off: %s', e)
+        raise CannotCharge(NO_KEYS) from e
 
 
 def _seen(event_id: Optional[str]) -> bool:
@@ -112,6 +125,11 @@ def pay(ctx) -> Dict[str, Any]:
                       f'Invoice {invoice.pk} has {balance} to pay; {amount} was asked. Nothing '
                       f'was charged.', {'balance': float(balance), 'amount': float(amount)})
 
+    try:
+        _gateway()                       # before anything is marked processing
+    except CannotCharge as e:
+        raise Refused(503, 'card_payments_unavailable', str(e))
+
     # A card surcharge (dual pricing) is the same share of this payment as of the whole
     # invoice; the invoice is paid the amount, the surcharge is the fee.
     pricing = compute_cash_amount(invoice.totals or {}, cash.method or '')
@@ -158,14 +176,12 @@ def charge_card(cash_id: int, token: str) -> str:
     the processor said of the charge ('' when it did not answer)."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash.spreedly_gateway import SpreedlyError
-    from apps.sync.services.connections import ConnectionUnavailable
     cash = Cash.objects.get(pk=cash_id)
     try:
         gateway = _gateway()
-    except ConnectionUnavailable as e:                   # nothing was sent, so nothing was charged
-        logger.error('Cash %s: the card was not charged: %s', cash_id, e)
-        record_outcome(cash_id, state='failed', txn={'message': 'Card payments are not available.'})
-        return 'Card payments are not available at the moment. The card was not charged.'
+    except CannotCharge as e:                            # the keys went between the pay and now
+        record_outcome(cash_id, state='failed', txn={'message': str(e)})
+        return str(e)
     try:
         result = gateway.purchase(token, _cents(_held(cash)['charge']), order_id=f'wc3-{cash_id}')
     except SpreedlyError as e:

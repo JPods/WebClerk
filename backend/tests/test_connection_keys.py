@@ -202,6 +202,55 @@ def test_the_card_gateway_is_built_with_all_three():
     assert (service.env_key, service.access_secret, service.gateway_token) == tuple(keys.values())
 
 
+def test_the_google_address_check_sends_it_in_a_header_and_not_in_the_address(monkeypatch):
+    import urllib.request
+    from apps.core.services import format_address
+    value, asked = made_up(), []
+
+    def urlopen(request, timeout):
+        asked.append(request)
+        raise OSError('stop here')
+    monkeypatch.setattr(urllib.request, 'urlopen', urlopen)
+    format_address._validate_google({'address1': 'a', 'city': 'c', 'state': 's', 'zip': 'z'}, value, 'US', True)
+    assert value not in asked[0].full_url and value in dict(asked[0].header_items()).values()
+
+
+@pytest.mark.parametrize('fails', ['no answer', 'refused', 'not JSON'])
+def test_the_gateways_token_is_in_no_error_and_no_log(monkeypatch, caplog, fails):
+    import requests
+    from apps.transactions.services.cash import spreedly_gateway as sg
+    token, secret = made_up(), made_up()
+
+    def request(method, url, **kw):
+        assert token in url
+        if fails == 'no answer':
+            raise requests.ConnectionError(f'Max retries exceeded with url: {url}')
+        answer = requests.Response()
+        answer.status_code = 422
+        answer._content = json.dumps({'errors': [{'message': f'no {url}'}]}).encode() if fails == 'refused' else url.encode()
+        return answer
+    monkeypatch.setattr(sg.requests, 'request', request)
+    with pytest.raises((sg.SpreedlyError, sg.GatewayUnanswered)) as raised:
+        sg.SpreedlyService('env', secret, token).purchase('pm', 100)
+    import traceback
+    whole = ''.join(traceback.format_exception(raised.value)) + caplog.text
+    assert 'purchase' in caplog.text and token not in whole and secret not in whole
+
+
+def test_a_void_with_no_answer_is_not_followed_by_a_credit(monkeypatch):
+    import requests
+    from apps.transactions.services.cash import spreedly_gateway as sg
+    asked = []
+
+    def request(method, url, **kw):
+        asked.append(url)
+        raise requests.Timeout('slow')
+    monkeypatch.setattr(sg.requests, 'request', request)
+    with pytest.raises(sg.GatewayUnanswered):
+        sg.SpreedlyService('env', 'secret', 'token').refund('txn', 100, full=True)
+    assert len(asked) == 1
+
+
 def test_the_address_check_is_sent_it(monkeypatch):
     from apps.core.services import format_address
     value, sent = made_up(), []
@@ -403,6 +452,80 @@ def test_the_key_in_use_wins_over_another_in_config_and_the_migration_says_so(ca
     assert f'Connection {conn.pk} ' in said and 'another password' in said and other not in said and used not in said
 
 
+@pytest.mark.parametrize('column, leaf, name', [
+    ('config', {'api_key': '@'}, 'api_key'), ('config', {'a': [{'clientSecret': '@'}]}, 'client_secret'),
+    ('config', {'tokens': {'refresh_token': '@', 'token_uri': 'https://a.invalid/t'}}, 'refresh_token'),
+    ('config', {'tokens': {'token': '@'}}, 'token'), ('metadata', {'old': {'password': '@'}}, 'password')])
+def test_the_migration_moves_what_is_plainly_a_key_from_any_depth(column, leaf, name):
+    value = made_up()
+    conn = _as_it_was()
+    held = json.loads(json.dumps(leaf).replace('@', value))
+    Connection.objects.filter(pk=conn.pk).update(**{column: held})
+    _migrate()
+    assert opened(conn)[name] == value and value not in table_text()
+    assert 'Every key opens' in _run('check')
+
+
+#: '@' stands for a value made up in the test.
+DOUBTFUL = [
+    ('config', {'gateway': {'token': '@'}}), ('config', {'match_key': '@'}), ('config', {'password': 7}),
+    ('config', {'endpoint': 'postgresql://zz:' + '@' + '%40localhost/zz'}), ('rules', {'x': {'secret': '@'}}),
+    ('scripts', [{'authToken': '@'}]), ('config', {'key': '@'}),
+    ('config', {'url': 'https://a.invalid/x?page=1&apiKey=@'})]
+
+
+@pytest.mark.parametrize('column, held', DOUBTFUL)
+def test_what_may_be_a_key_stops_the_migration_check_and_start_until_a_person_says(column, held):
+    from apps.sync.checks import connection_keys_open
+    from apps.sync.services import connection_keys as ck
+    held = json.loads(json.dumps(held).replace('@', secrets.token_hex(12)).replace('%40', '@'))
+    conn = _as_it_was()
+    Connection.objects.filter(pk=conn.pk).update(**{column: held})
+    [path] = ck.readable_keys(Connection.objects.get(pk=conn.pk))
+    path = '.'.join(path)
+    with pytest.raises(RuntimeError, match=f'Connection {conn.pk} ') as stopped:
+        _migrate()
+    assert path in str(stopped.value) and 'settle' in str(stopped.value)
+    with pytest.raises(CommandError, match='looks like a key'):
+        _run('check')
+    assert [w for w in connection_keys_open(None) if path in w.msg]
+    _run('settle', id=[conn.pk], path=path, not_a_key=True)
+    _migrate()
+    assert 'Every key opens' in _run('check') and connection_keys_open(None) == []
+
+
+def test_two_different_values_for_one_key_stop_it():
+    conn = _as_it_was({'credentials': {'password': made_up()}}, {'old': {'password': made_up()}})
+    with pytest.raises(RuntimeError, match='config.old.password'):
+        _migrate()
+    _run('settle', id=[conn.pk], path='config.old.password', remove=True)
+    _migrate()
+    conn.refresh_from_db()
+    assert conn.config == {'old': {}}
+
+
+def test_settle_encrypts_one_under_the_name_a_person_gives():
+    value = made_up()
+    conn = _as_it_was({'credentials': {'client_id': 'readable-yet'}}, {'gateway': {'token': value}})
+    said = _run('settle', id=[conn.pk], path='config.gateway.token', as_name='token')
+    _migrate()
+    assert opened(conn)['token'] == value and opened(conn)['client_id'] == 'readable-yet'
+    assert value not in table_text() and value not in said
+    assert Log.objects.filter(action='connection_key_settled', record_id=conn.pk).count() == 1
+    for wrong in ({}, {'as_name': 'token', 'remove': True}, {'as_name': 'nonsense'}):
+        with pytest.raises(CommandError):
+            _run('settle', id=[conn.pk], path='config.gateway.token', **wrong)
+
+
+def test_no_connection_we_ship_looks_as_if_it_holds_a_key():
+    from apps.sync.services import connection_keys as ck
+    call_command('seed_connections', verbosity=0, stdout=io.StringIO())
+    call_command('seed_trading_partner', stdout=io.StringIO())
+    call_command('seed_self_connection', stdout=io.StringIO())
+    assert Connection.objects.count() > 10
+    assert {c.name: ck.readable_keys(c) for c in Connection.objects.all() if ck.readable_keys(c)} == {}
+
+
 def test_the_migration_stops_without_a_key(settings):
     from apps.sync.services.connection_keys import KeysUnavailable
     settings.CONNECTION_KEYS_KEY = ''
@@ -580,6 +703,23 @@ def test_any_other_change_keeps_them(shipped_access):
     assert opened(conn)['password'] == value
 
 
+def test_turning_off_encryption_on_the_mail_login_takes_its_keys_off_and_turning_it_on_does_not():
+    for before, after, kept in ((True, False, False), (None, False, False), (False, True, True), (None, True, True)):
+        value = made_up()
+        conn = connection({k: v for k, v in {**SMTP, 'use_tls': before}.items() if v is not None}, password=value)
+        conn.config = {**conn.config, 'use_tls': after}
+        conn.save()
+        assert opened(conn)['password'] == (value if kept else ''), (before, after)
+
+
+@pytest.mark.parametrize('leaf, other', [('port', 25), ('provider', 'x'), ('callback_endpoint', 'https://x.invalid')])
+def test_so_does_a_change_of_these(leaf, other):
+    conn = connection(SMTP, password=made_up())
+    conn.config = {**SMTP, leaf: other}
+    conn.save()
+    assert not any(opened(conn).values())
+
+
 def test_a_save_past_the_door_takes_them_off_too():
     """Django admin, a command, a task: the model does it, whichever columns the save names."""
     for fields in (None, ['config']):
@@ -636,6 +776,19 @@ def test_make_writes_a_key_once_and_says_to_back_it_up(env, settings):
     assert made not in said and 'apart from the backups' in said and env.stat().st_mode & 0o077 == 0
     settings.CONNECTION_KEYS_KEY = made
     assert 'kept' in _run('make') and env.read_text().count(made) == 1
+
+
+def test_make_replaces_a_damaged_key_only_while_nothing_needs_the_one_it_was(env, settings):
+    conn = connection(password=made_up())
+    env.write_text('CONNECTION_KEYS_KEY=damaged\n')
+    settings.CONNECTION_KEYS_KEY = 'damaged'
+    with pytest.raises(CommandError, match=str(conn.pk)):
+        _run('make')
+    assert env.read_text() == 'CONNECTION_KEYS_KEY=damaged\n'
+    _run('clear', id=[conn.pk])
+    assert 'not a key of the right form' in _run('make')
+    [line] = [x for x in env.read_text().splitlines() if x.startswith('CONNECTION_KEYS_KEY=')]
+    Fernet(line.split('=', 1)[1])
 
 
 def test_make_refuses_when_keys_are_encrypted_and_their_key_is_gone(env, settings):

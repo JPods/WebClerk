@@ -24,19 +24,22 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import uuid
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from apps.sync.models.connection_pydantic import ConnectionCredentials
 from apps.sync.services.connections import ConnectionUnavailable
+from common import known_secrets
 
 logger = logging.getLogger(__name__)
 
 NAMES = tuple(ConnectionCredentials.model_fields)
 REGISTRATION = 'registration_token_sha256'
 #: What stands in the column beside the credentials and is no key.
-NOT_SECRET = (REGISTRATION, 'token_source', 'dt_registered', 'installation_id')
+NOT_KEYS = 'not_keys'                # paths a person has said are no key (connection_keys settle --not-a-key)
+NOT_SECRET = (REGISTRATION, NOT_KEYS, 'token_source', 'dt_registered', 'installation_id')
 
 MISSING = ('CONNECTION_KEYS_KEY is not set, so the keys kept on Connections can be neither read nor saved. Put it back '
            'in backend/.env from your copy of it and restart. An installation that has never had one makes it with '
@@ -65,6 +68,13 @@ def _fernets() -> list:
         raise KeysUnavailable(MALFORMED) from None
 
 
+def is_a_key(text: str) -> bool:
+    try:
+        return bool(Fernet(text.strip()))
+    except ValueError:
+        return False
+
+
 def require_key() -> None:
     """Raises KeysUnavailable unless this server has an encryption key."""
     _fernets()
@@ -79,6 +89,7 @@ def seal(connection, name: str, value: str) -> dict:
         if connection.pk:
             raise ValueError(f'Connection {connection.pk} has no uuid. Run manage.py migrate.')
         connection.uuid = uuid.uuid4()        # not saved yet: the save keeps it
+    known_secrets.register(value)
     whole = json.dumps({'connection': str(connection.uuid), 'name': name, 'value': value})
     return {'fernet': _fernets()[0].encrypt(whole.encode()).decode()}
 
@@ -94,7 +105,7 @@ def _open(connection, name: str, sealed, fernet) -> str:
             f'CONNECTION_KEYS_KEY. Put back in backend/.env the key it was saved with, or add that one to '
             f'CONNECTION_KEYS_PREVIOUS, and restart. If that key is lost: manage.py connection_keys clear --id '
             f'{connection.pk}, then enter the keys again.')
-    return held['value']
+    return known_secrets.register(held['value'])
 
 
 # ── the column ──────────────────────────────────────────────────────────
@@ -178,6 +189,9 @@ def problems(connection) -> list:
                 read(connection, name)
             except KeysUnavailable as e:
                 found.append(str(e))
+    for path in readable_keys(connection):
+        found.append(f'Connection {connection.pk} ({connection.name}) holds what looks like a key as readable text, in '
+                     f'{".".join(path)}. {SETTLE.format(pk=connection.pk, path=".".join(path))}')
     return found
 
 
@@ -194,6 +208,99 @@ def renew(connection) -> list:
     if renewed:
         connection.encryption = {**_column(connection), 'credentials': kept}
     return renewed
+
+
+# ── keys left outside the column ────────────────────────────────────────
+
+SETTLE = ('Say what it is: manage.py connection_keys settle --id {pk} --path {path} with --as <name>, which encrypts it '
+          'under that name, --remove, or --not-a-key.')
+#: A name that says its value is a key.
+SAYS_KEY = re.compile(r'(^|_)(password|passwd|passphrase|pwd|secret|credentials?|token|bearer|authorization'
+                      r'|(api|access|auth|private|signing|sync|secret|shared|encryption)_?key)$')
+#: Of those, the names that are one of ours and can mean nothing else. ``token`` alone can.
+PLAINLY = ('client_secret', 'password', 'api_key', 'signing_key', 'sync_key', 'athena_token', 'refresh_token')
+#: Beneath these, every name of ours is a key: the Google sign-in kept its two under config.tokens.
+HOLDERS = ('tokens', 'credentials')
+#: An address with a password in it; the other form is ?api_key=... : a database's, with the login before the @
+IN_AN_ADDRESS = re.compile(r'://[^/\s:@]*:[^/\s@]+@')
+
+
+def _snake(name) -> str:
+    return re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', str(name)).lower().replace('-', '_').replace(' ', '_')
+
+
+def address_holds_one(value: str) -> bool:
+    return bool(IN_AN_ADDRESS.search(value)) or any(
+        SAYS_KEY.search(_snake(n)) for n in re.findall(r'[?&]([^=&\s]+)=[^&\s]', value))
+
+
+def _generated(value: str) -> bool:
+    """Whether this reads as made by a machine: long, unbroken, letters and digits."""
+    return (len(value) >= 16 and '://' not in value and not re.search(r'\s', value)
+            and bool(re.search(r'[0-9]', value)) and bool(re.search(r'[A-Za-z]', value)))
+
+
+def _leaves(held, path=()):
+    if isinstance(held, dict):
+        for name, value in held.items():
+            yield from _leaves(value, (*path, str(name)))
+    elif isinstance(held, list):
+        for n, value in enumerate(held):
+            yield from _leaves(value, (*path, str(n)))
+    elif isinstance(held, str) and held.strip() or isinstance(held, (int, float)) and not isinstance(held, bool):
+        yield path, held
+
+
+def _looks_like_a_key(path, value) -> bool:
+    if path == ('config', 'key') or isinstance(value, str) and address_holds_one(value):
+        return True                      # config.key was once the sync key
+    names = [_snake(n) for n in path[1:] if not n.isdigit()]
+    name = names[-1] if names else ''
+    if SAYS_KEY.search(name) or (set(names[:-1]) & set(HOLDERS) and name in NAMES):
+        # A map names fields: {"token": "gateway_token"} says where a value goes, and is none.
+        return path[0] in ('config', 'metadata') or not re.fullmatch(r'[a-z_][a-z_.]*', str(value))
+    return isinstance(value, str) and bool(re.search(r'(^|_)(keys?|tokens|secrets)$', name)) and _generated(value)
+
+
+def readable_keys(connection) -> list:
+    """The paths, ('config', 'api', 'password'), of what looks like a key in any other JSON column, at any depth.
+    config is what every reader of the Connection sees."""
+    said = _column(connection).get(NOT_KEYS) or []
+    columns = [f.name for f in connection._meta.concrete_fields
+               if f.get_internal_type() == 'JSONField' and f.name != 'encryption']
+    return [path for column in columns for path, value in _leaves(getattr(connection, column), (column,))
+            if _looks_like_a_key(path, value) and '.'.join(path) not in said]
+
+
+def plain_name(path) -> str:
+    """The name to keep it under, when its own name leaves no doubt; else ''."""
+    names = [_snake(n) for n in path[1:]]
+    if path[0] not in ('config', 'metadata') or not names:
+        return ''
+    if names[-1] in PLAINLY or (set(names[:-1]) & set(HOLDERS) and names[-1] in NAMES):
+        return names[-1]
+    return ''
+
+
+def _parent(connection, path):
+    held = getattr(connection, path[0])
+    for step in path[1:-1]:
+        held = held[int(step)] if isinstance(held, list) else held[step]
+    return held, int(path[-1]) if isinstance(held, list) else path[-1]
+
+
+def value_at(connection, path):
+    held, last = _parent(connection, path)
+    return held[last]
+
+
+def take_out(connection, path) -> None:
+    """Empty that leaf; in an object, remove it. The caller saves."""
+    held, last = _parent(connection, path)
+    if isinstance(held, list):
+        held[last] = ''                  # the ones after it keep their places
+    else:
+        del held[last]
 
 
 # ── what a partner sends ────────────────────────────────────────────────

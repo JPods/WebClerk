@@ -498,3 +498,53 @@ def test_a_card_claimed_before_payservice_settles_at_its_own_amount(invoice, dja
     cash.refresh_from_db()
     assert (cash.status, cash.amount) == ('complete', Decimal('100.00'))
     assert _balance(invoice) == Decimal('0')
+
+
+# ── a gateway with no keys, or no answer ──────────────────────────────
+
+@pytest.mark.parametrize('why', ['its own keys', 'the key that opens them'])
+def test_a_pay_without_the_gateways_keys_is_refused_before_anything_is_marked(
+        invoice, monkeypatch, django_capture_on_commit_callbacks, why):
+    from apps.sync.services.connection_keys import KeysUnavailable
+    from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
+
+    def none():
+        raise RuntimeError('not configured') if why == 'its own keys' else KeysUnavailable('CONNECTION_KEYS_KEY is not set')
+    monkeypatch.setattr(SpreedlyService, 'from_settings', none)
+    cash = _payservice_cash(invoice)
+    with pytest.raises(Refused) as refused:
+        _pay(cash, django_capture_on_commit_callbacks)
+    assert (refused.value.status, refused.value.code) == (503, 'card_payments_unavailable')
+    assert 'keys must be entered' in refused.value.message and 'CONNECTION_KEYS_KEY' not in refused.value.message
+    cash.refresh_from_db()
+    assert cash.status != 'processing' and 'payservice' not in (cash.metadata or {})
+
+
+def test_keys_that_go_between_the_pay_and_the_charge_leave_a_failed_cash_not_a_processing_one(
+        invoice, monkeypatch, django_capture_on_commit_callbacks):
+    answers = [FakeGateway()]
+
+    def gateway():
+        if answers:
+            return answers.pop()
+        raise cash_commands.CannotCharge(cash_commands.NO_KEYS)
+    monkeypatch.setattr(cash_commands, '_gateway', gateway)
+    cash = _payservice_cash(invoice)
+    _pay(cash, django_capture_on_commit_callbacks)
+    cash.refresh_from_db()
+    assert cash.status == 'failed' and _balance(invoice) == Decimal('100')
+
+
+def test_a_gateway_that_cannot_be_reached_leaves_no_key_on_the_cash(
+        invoice, monkeypatch, django_capture_on_commit_callbacks):
+    import requests
+    from apps.transactions.services.cash import spreedly_gateway as sg
+    monkeypatch.setattr(cash_commands, '_gateway', lambda: sg.SpreedlyService('env', 'zz-secret', 'zz-gateway'))
+
+    def request(method, url, **kw):
+        raise requests.ConnectionError(f'Max retries exceeded with url: {url}')
+    monkeypatch.setattr(sg.requests, 'request', request)
+    cash = _payservice_cash(invoice)
+    _pay(cash, django_capture_on_commit_callbacks)
+    held = str(Cash.objects.filter(pk=cash.pk).values().get())
+    assert 'gateway_unanswered' in held and 'zz-gateway' not in held and 'zz-secret' not in held

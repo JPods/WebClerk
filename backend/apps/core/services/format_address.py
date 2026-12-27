@@ -325,9 +325,9 @@ def _validate_google(result, api_key, country_code, auto_correct):
     }).encode()
 
     req = urllib.request.Request(
-        f'https://addressvalidation.googleapis.com/v1:validateAddress?key={api_key}',
+        'https://addressvalidation.googleapis.com/v1:validateAddress',
         data=payload,
-        headers={'Content-Type': 'application/json'},
+        headers={'Content-Type': 'application/json', 'X-Goog-Api-Key': api_key},     # never in the address
     )
 
     try:

@@ -118,13 +118,19 @@ class Connection(BaseModel):
         config = self.config if isinstance(self.config, dict) else {}
         return (self.type or '', *(str(config.get(leaf) or '') for leaf in KEYS_ARE_SENT_BY))
 
+    def _loses_tls(self, after) -> bool:
+        """A password kept for an encrypted mail login is not then sent over an open one (config.use_tls; unset
+        is on, common/mail_backend.py)."""
+        before, after = ((c.config if isinstance(c.config, dict) else {}).get('use_tls', True) for c in (self, after))
+        return bool(before) and not after
+
     def _keys_stay_with_their_address(self, update_fields):
         """A key was entered for one address. A save that changes the address takes the keys off, whoever
         saves: they are entered again for the new one, in a save after this one. Returns the columns to write."""
         if update_fields is not None and not {'type', 'config'} & set(update_fields):
             return update_fields
         stored = type(self).objects.select_for_update().filter(pk=self.pk).first()
-        if stored is None or stored._sent_to() == self._sent_to():
+        if stored is None or (stored._sent_to() == self._sent_to() and not stored._loses_tls(self)):
             return update_fields
         from apps.sync.services import connection_keys
         removed = connection_keys.remove_all(stored)

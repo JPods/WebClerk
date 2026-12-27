@@ -93,7 +93,7 @@ A restore needs two things, kept in two places:
 1. The backup of the database.
 2. `CONNECTION_KEYS_KEY` from `backend/.env`. It opens the keys the company entered on its Connections: carriers, card payments, the mail login, partners' sync keys. They are encrypted in the database, so a backup of it alone does not show them.
 
-If that key is lost, those entered keys are lost with it, and nothing else is: run `python manage.py connection_keys clear --id <id>` for each Connection the server names at start, then `make`, and enter its keys again.
+If that key is lost, those entered keys are lost with it, and nothing else is: run `python manage.py connection_keys clear --id <id>` for each Connection the server names at start, then `make`, restart, and enter the keys again. `make` replaces a key that is missing or damaged, and leaves a sound one.
 
 `python manage.py connection_keys check` says whether every kept key opens. To change the key, see `python manage.py connection_keys --help`.
 
@@ -105,7 +105,7 @@ Do these in order, once for each installation (each has its own `.env` and its o
 2. Stop the server and the Celery worker, and put the new code in place.
 3. `python manage.py connection_keys make` writes the key to `backend/.env`.
 4. Copy `CONNECTION_KEYS_KEY` to a safe place, apart from the database backups.
-5. `python manage.py migrate` encrypts the keys. If it stops, it changed nothing and names each Connection to correct.
+5. `python manage.py migrate` encrypts the keys. If it stops, it changed nothing and names each Connection to correct. Something that may or may not be a key is settled with `connection_keys settle`, as the message says; then run it again.
 6. `python manage.py connection_keys check`, then start the server and the worker.
 
 Backups made before step 5 hold those keys as readable text. Keep them as carefully as the keys, or delete them when you no longer need them.
