@@ -199,8 +199,8 @@ def test_no_shipped_rep_edits_a_cost_a_margin_a_commission_or_an_invoice(name):
         rep = (held.get('roles') or {}).get('rep')
         if row['purpose'] == 'wc:model' and isinstance(rep, dict):
             edits = access.expand_sets(rep.get('edit') or [], held.get('sets') or {})
-            assert not [p for p in edits if access.is_held(p, row['parent_model'], access.figures_held_from('rep', row['parent_model'], 'edit'))
-                        or p.startswith('shipping.costs')], (name, row['parent_model'])      # Q742: nor freight cost
+            held = access.figures_held_from('rep', row['parent_model'], 'edit')
+            assert not [p for p in edits if access.figure_kind(p, row['parent_model']) in held], (name, row['parent_model'])
             assert row['parent_model'] != 'invoice' or edits == []
 
 
@@ -298,21 +298,6 @@ def test_a_rep_reads_cost_and_margin_and_a_portal_login_neither(desk, model):
 @pytest.mark.parametrize('role', ['customer', 'buyer', 'vendor', 'manufacturer', 'assignee'])
 def test_the_rule_still_holds_every_figure_from_everyone_outside(role):
     assert {'cost', 'margin', 'commission', 'process', 'freight', 'landed'} == access.figures_held_from(role, 'order') == access.figures_held_from(role, 'order', 'edit')
-
-
-@pytest.mark.parametrize('model', ['quote', 'order'])
-@pytest.mark.parametrize('leaf', ['freight', 'actual', 'customer'])
-def test_a_rep_reads_freight_cost_on_their_own_document_and_saves_none(desk, model, leaf):
-    doc, _line = _document(desk, model)
-    held = copy.deepcopy(doc.shipping)
-    answer = _put(desk['client'], model, doc, attention='Ann', shipping={'costs': {leaf: 77.5}})
-    assert answer.status_code == 200 and 'Not saved' in str(answer.content) and f'shipping.costs.{leaf}' in str(answer.content), answer.content
-    doc.refresh_from_db()
-    assert doc.attention == 'Ann' and doc.shipping['costs'].get(leaf) == held['costs'].get(leaf)
-    assert 'costs' in _record(desk['client'], model, doc.pk)['shipping']
-    assert _put(login('sales')[1], model, doc, shipping={'costs': {leaf: 77.5}}).status_code == 200
-    doc.refresh_from_db()
-    assert doc.shipping['costs'][leaf] == 77.5
 
 
 def test_a_rep_sets_no_cost_on_a_line_and_the_servers_stands(desk):

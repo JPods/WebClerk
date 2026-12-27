@@ -95,9 +95,9 @@ def test_a_rep_holds_the_sales_field_lists_not_a_narrower_copy():
 
     block = access.model_access('order')['rep']
     sales = access.model_access('order')['sales']
-    # The same list, but for the cost, margin, commission and freight cost a rep does not set (Q741, Q571, Q742).
+    # The same list, but for the cost, margin, commission and landed costs a rep does not set (Q741, Q571).
     held = access.figures_held_from('rep', 'order', 'edit')
-    assert block['edit'] == [p for p in sales['edit'] if not access.is_held(p, 'order', held)]
+    assert block['edit'] == [p for p in sales['edit'] if access.figure_kind(p, 'order') not in held]
     assert block['view'] == sales['view']
     assert block['scope'] == REP_SCOPE['order']['scope']    # but only their own rows
     assert block['edit_scope'] == REP_SCOPE['order']['edit_scope']

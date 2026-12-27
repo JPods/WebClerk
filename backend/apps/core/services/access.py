@@ -567,9 +567,9 @@ VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receip
 #: What stays inside the company: three kinds of figure, and the staff's internal process comments.
 #: A narrowed set is named for these.
 FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
-#: Two more, held from everyone outside the company, and from a rep's edits alone (Q741, Q742): what a carrier charges us,
-#: and the landed costs (LANDED_COSTS). A set's name does not say them: one that lacks commission lacks them
-#: too (set_lacks).
+#: Two more, held from everyone outside the company, never from a rep's view (Q741): what a carrier charges us,
+#: and the landed costs (LANDED_COSTS). A set's name does not say them: set_lacks
+#: reads them from the kinds it does say.
 OUTSIDE_KINDS = ('freight', 'landed')
 DERIVED_SET = '_less_'
 #: Operations, where each cost an agent sets is logged on the record for the users to clear
@@ -626,29 +626,21 @@ def figures_held_from(role: str, key: str, doing: str = 'view') -> frozenset:
     price and cost, she is like staff"; this widens Q656 and overrides Q628 for the agent alone).
     A rep views every kind too (Q741, Bill 2026-12-26: "reps can see cost and margins. They are
     responsible for selling with viable margins", which replaces Q571 and Q628 for these two), their
-    own commission alone (Q571; field_projection), and edits none of cost, margin, commission, what a
-    carrier charges us (Q742) and the landed costs: what a thing costs and what a sale pays are the
-    company's to set. Anyone else is outside the company (customer, buyer, vendor, manufacturer,
+    own commission alone (Q571; field_projection), and edits none of cost, margin, commission and the
+    landed costs: what a thing costs and what a sale pays are the company's to set. What a carrier
+    charges us (shipping.costs) they do edit on their own quotes and orders, as staff do (Q742). Anyone else is outside the company (customer, buyer, vendor, manufacturer,
     assignee, a guest, a role this code does not know): cost, margin, commission, freight, landed costs
     and the internal process comments (Q562). On a buying document the cost is the vendor's price, so
     it, the freight and the landed costs are held from no one."""
     if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
     if role == 'rep':
-        kinds = {'cost', 'margin', 'commission', *OUTSIDE_KINDS} if doing == 'edit' else set()
+        kinds = {'cost', 'margin', 'commission', 'landed'} if doing == 'edit' else set()
     else:
         kinds = {*FIGURE_KINDS, *OUTSIDE_KINDS}
     if key in VENDOR_PRICE_MODELS:
         kinds -= {'cost', *OUTSIDE_KINDS}
     return frozenset(kinds)
-
-
-def is_held(path: str, key: str, kinds) -> bool:
-    """Whether a leaf is one of ``kinds``, as figures_held_from or set_lacks gives them. What a rep edits
-    (freight held, process comments not) also lacks shipping.costs.customer: they read what the customer is
-    charged for freight, which is no cost of ours, and edit nothing under shipping.costs (Q742, Bill 2026-12-27)."""
-    return (figure_kind(path, key) in kinds
-            or (path == 'shipping.costs.customer' and 'freight' in kinds and 'process' not in kinds))
 
 
 def rules_own_set(name: str) -> Optional[str]:
@@ -661,10 +653,11 @@ def rules_own_set(name: str) -> Optional[str]:
 
 
 def set_lacks(name: str) -> frozenset:
-    """The kinds a set the rule narrowed lacks, read from its name. One that lacks commission lacks
-    OUTSIDE_KINDS too: a copy for people outside the company, or what a rep edits."""
+    """The kinds a set the rule narrowed lacks, read from its name. A copy for people
+    outside the company ('..._commission_process') lacks OUTSIDE_KINDS too; what a rep edits
+    ('..._cost_margin_commission') lacks the landed costs and keeps freight (Q742)."""
     kinds = set(str(name).partition(DERIVED_SET)[2].split('_'))
-    return frozenset(kinds | (set(OUTSIDE_KINDS) if 'commission' in kinds else set()))
+    return frozenset(kinds | ({'landed'} if 'commission' in kinds else set()) | ({'freight'} if 'process' in kinds else set()))
 
 
 #: The lists that view figures as staff does: an agent's two (Q670), a rep's view (Q741).
@@ -738,7 +731,7 @@ def without_company_figures(key: str, acc: dict) -> tuple:
         whole = rules_own_set(name)                    # what a copy of the rule's own was made from
         without = set(name[len(whole + DERIVED_SET):].split('_')) if whole else set()
         for kinds in sorted({held[u] for u in using if held[u]}, key=sorted):
-            lost = [m for m in members if is_held(m, key, kinds)]
+            lost = [m for m in members if figure_kind(m, key) in kinds]
             if not lost:
                 continue
             alike = [u for u in using if held[u] == kinds]
@@ -761,7 +754,7 @@ def without_company_figures(key: str, acc: dict) -> tuple:
             for p in paths:
                 if isinstance(p, str) and p.startswith('@'):
                     kept.append('@' + renamed.get((role, kind, p[1:]), p[1:]))
-                elif isinstance(p, str) and is_held(p, key, held[(role, kind)]):
+                elif isinstance(p, str) and figure_kind(p, key) in held[(role, kind)]:
                     removed.setdefault(role, set()).add(p)
                 else:
                     kept.append(p)
@@ -785,13 +778,13 @@ REP_CHANGES_NO = frozenset({'invoice'})
 
 def _held_to_the_rulings(key: str, roles: dict) -> dict:
     """The resolved roles as the server applies them. What a ruling says a rep never edits (an
-    invoice, Q624; a cost, margin or commission, Q741, Q571; freight cost, Q742) is no part of their edit list, whatever a
+    invoice, Q624; a cost, margin or commission, Q741, Q571) is no part of their edit list, whatever a
     stored list says."""
     held = figures_held_from('rep', key, 'edit')
     rep = roles.get('rep')
     if rep:
         rep['edit'] = ([] if key in REP_CHANGES_NO
-                       else [p for p in rep['edit'] if not is_held(p, key, held)])
+                       else [p for p in rep['edit'] if figure_kind(p, key) not in held])
     return roles
 
 
@@ -888,7 +881,7 @@ def grown(key: str, acc: dict) -> tuple:
     for name, members in acc['sets'].items():
         if rules_own_set(name) == 'all' and isinstance(members, list):
             lacks = set_lacks(name)
-            sets[name] = sorted({*members, *(leaf for leaf in added if not is_held(leaf, key, lacks))})
+            sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
 
 

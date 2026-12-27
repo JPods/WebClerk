@@ -43,7 +43,7 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
             if role in INSIDE or role == 'agent':      # Q670: an agent is inside for these, as staff is
                 continue
             for kind in ('view', 'edit'):
-                may_not = {'cost', 'margin', 'commission', 'freight', 'landed'} | ({'process'} if role != 'rep' else set())
+                may_not = {'cost', 'margin', 'commission', 'landed'} | ({'process', 'freight'} if role != 'rep' else set())
                 if role == 'rep' and kind == 'view':   # Q741: "reps can see cost and margins"
                     continue
                 if key in access.VENDOR_PRICE_MODELS:
@@ -145,7 +145,7 @@ def test_the_rule_holds_no_figure_from_an_agent_and_a_rep_is_as_ruled():
         assert access.figures_held_from('agent', key) == access.figures_held_from('sales', key), key
     for key in OPERATIONS | SELL:
         assert access.figures_held_from('rep', key) == frozenset(), key                 # Q741
-        assert access.figures_held_from('rep', key, 'edit') == {'cost', 'margin', 'commission', 'freight', 'landed'}, key   # Q742
+        assert access.figures_held_from('rep', key, 'edit') == {'cost', 'margin', 'commission', 'landed'}, key
     assert access.figures_held_from('customer', 'order') == {'cost', 'margin', 'commission', 'process', 'freight', 'landed'}
 
 

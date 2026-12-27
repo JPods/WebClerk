@@ -5,7 +5,7 @@ it OR on its customer. They change one when they are the rep on it; it was on bo
 Reports: with no role block on the Report definition a rep's menu could not ask which reports there
 are; it is given the block that ships, view only. Which reports is the company profile's
 config.reports.rep_single_record (services/report_access.py).
-Figures: a rep views cost and margin, and edits no cost, margin, commission or freight cost (Q742). A view list that points at
+Figures: a rep views cost and margin, and edits no cost, margin, commission or landed cost. A view list that points at
 a copy of 'all' the rule narrowed points at 'all' again; an edit list that points at 'all' or such a copy
 points at one without the three (access.as_ruled's own two steps).
 Invoices: a rep changes none. The edit list that shipped (status, refs.tags) is emptied.
@@ -74,7 +74,7 @@ def rep_figures(key, config):
     """``(config, left)``: a definition's config with the rep's lists pointed as ruled; ``left`` is
     {'view': [...], 'edit': [...]}, the entries a company wrote itself that differ from the ruling: a view
     list without every cost and margin, and edit entries that still reach a figure."""
-    from apps.core.services.access import expand_sets, figure_kind, figures_held_from, is_held, rules_own_set, without_company_figures
+    from apps.core.services.access import expand_sets, figure_kind, figures_held_from, rules_own_set, without_company_figures
     held = (_roles(config) or {}).get('rep')
     if not isinstance(held, dict):
         return config, {}
@@ -93,7 +93,7 @@ def rep_figures(key, config):
         left['view'] = view
     may_not = figures_held_from('rep', key, 'edit')
     own = [p for p in edit if not releases(p)]
-    reach = [p for p in own if any(is_held(leaf, key, may_not) for leaf in expand_sets([p], sets))]
+    reach = [p for p in own if any(figure_kind(leaf, key) in may_not for leaf in expand_sets([p], sets))]
     if reach:
         left['edit'] = reach
     new = dict(held)
@@ -133,7 +133,7 @@ def forward(apps, schema_editor):
         if 'view' in left:
             print(f"  core.0119 {key}: the rep view list is left as the company wrote it; a rep views cost and margin where it names them")
         for entry in left.get('edit', ()):
-            print(f"  core.0119 {key}: the company's own rep edit entry {entry} is left alone; the server saves no cost, margin, commission or freight cost from it")
+            print(f"  core.0119 {key}: the company's own rep edit entry {entry} is left alone; the server saves no cost, margin, commission or landed cost from it")
         held = _roles(config).get('rep')
         if key in STEPS and isinstance(held, dict):
             if key == 'report' and held != REPORT_BLOCK:
