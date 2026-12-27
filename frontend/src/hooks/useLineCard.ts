@@ -55,6 +55,8 @@ export interface UseLineCardOptions {
   onSerials?: (line: any) => void;
   /** A receipt's warehouses to pick from (the active ones). */
   warehouses?: { id: number; code: string; name: string }[];
+  /** The role may set a line's commission; without it the rate is shown and not edited. */
+  editsCommission: boolean;
   /** Says why an edit was not made. */
   onRefused?: (message: string) => void;
 }
@@ -191,7 +193,7 @@ function flattenLine(line: any, idx: number): any {
 // ---------------------------------------------------------------------------
 
 export function useLineCard(options: UseLineCardOptions) {
-  const { lines, family, modelName, isEditing, isLocked, onLinesChange, serializedItemIds, onSerials, warehouses, onRefused } = options;
+  const { lines, family, modelName, isEditing, isLocked, onLinesChange, serializedItemIds, onSerials, warehouses, onRefused, editsCommission } = options;
   const fmt = useFormatting();
   const isSellSide = family === 'sell';
   const isExecSide = !isSellSide;
@@ -446,10 +448,10 @@ export function useLineCard(options: UseLineCardOptions) {
     lot: { type: 'readonly' },
     serial_batch: { type: 'readonly' },
     tax_rate: { type: 'number', precision: 4, bulkEditable: true },
-    comm_rate: { type: 'number', precision: 2, bulkEditable: true },
+    comm_rate: { type: 'number', precision: 2, bulkEditable: editsCommission, calculated: !editsCommission },
     comm_eff_rate: { type: 'number', precision: 2, calculated: true },
     comm_total: { type: 'currency', precision: currency.total_precision, calculated: true },
-  }), [currency, warehouses]);
+  }), [currency, warehouses, editsCommission]);
 
   // ── Discount ─────────────────────────────────────────────────────
   const applyDiscount = useCallback(() => {
@@ -467,10 +469,10 @@ export function useLineCard(options: UseLineCardOptions) {
   const BULK_EDITABLE = new Set(['unit_price', 'discount_pct', 'discounted_unit', 'qty', 'tax_rate', 'comm_rate']);
 
   const openBulkEdit = useCallback((field: string) => {
-    if (!canEdit || !BULK_EDITABLE.has(field)) return;
+    if (!canEdit || !BULK_EDITABLE.has(field) || (field === 'comm_rate' && !editsCommission)) return;
     setBulkEditField(field);
     setBulkEditValue('');
-  }, [canEdit]);
+  }, [canEdit, editsCommission]);
 
   const applyBulkEdit = useCallback(() => {
     if (!bulkEditField || !onLinesChange) return;

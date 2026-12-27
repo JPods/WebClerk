@@ -68,7 +68,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
   const lines = data?.lines || [];
   const windowManager = useWindowManager();
   // Margin is made from cost: the view is offered to a role that reads both on this document.
-  const { canViewField, viewRefusal } = usePermissions();
+  const { canViewField, canEditField, viewRefusal } = usePermissions();
   const seesMargin = !!modelName && canViewField(modelName, 'lines.totals.cost') && canViewField(modelName, 'lines.totals.margin');
   const dispatch = useDispatch();
   const [showItemSearch, setShowItemSearch] = useState(false);
@@ -263,6 +263,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     onSerials: serialDoc ? openSerials : undefined,
     warehouses,
     onRefused: sayRefused,
+    editsCommission: !!modelName && canEditField(modelName, 'lines.commission.reps'),
     onOpenItem: (itemId, itemCode) => {
       const path = `/item?id=${itemId}`;
       windowManager.ensureWindow(path, `Item ${itemCode || itemId}`, { maximized: false });
