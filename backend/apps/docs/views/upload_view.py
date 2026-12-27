@@ -121,10 +121,10 @@ def document_file(doc) -> Optional[str]:
 
 def quarantined_file(doc) -> Optional[str]:
     """The held file of a document in quarantine: its real path, links followed, inside the quarantine
-    folder; None for any other."""
+    folder; None for any other, a sub-folder included."""
     full = document_file(doc)
     root = os.path.realpath(os.path.join(str(settings.DATA_DIR), "quarantine"))
-    return full if full and full.startswith(root + os.sep) else None
+    return full if full and full.startswith(root + os.sep) and os.path.isfile(full) else None
 
 
 def stored_content(doc) -> tuple[Optional[str], Optional[bytes]]:

@@ -82,3 +82,12 @@ def test_a_bundles_payload_path_is_server_kept():
     # Said, in the message. The answer's record is projected as a read is (L9-001), and no role's
     # view list names config.payload_path, so the record no longer repeats it.
     assert any('Not saved: config' in m for m in out.messages)
+
+
+@pytest.mark.parametrize('key, held', [('quarantine/document/held.png', True), ('quarantine/document', False),
+                                       ('quarantine/document/gone.png', False)])
+def test_what_is_held_in_quarantine_is_a_file(world, key, held):
+    from apps.docs.views.upload_view import quarantined_file
+    _client, doc = world
+    doc.path = {'storage': 'quarantine', 'key': key}
+    assert bool(quarantined_file(doc)) is held
