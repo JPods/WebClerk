@@ -91,10 +91,10 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       done: () => 'Refused',
       params: () => ({}) },
   ],
-  // A company's own keys for a carrier (Bill, 2026-12-26, Q612); the server decides who may.
+  // A company's own keys for a carrier (Bill, 2026-12-26, Q612): an owner or an admin, as the server holds it.
   connection: [
     { key: 'carrier_keys', label: 'Carrier keys', command: 'keep_keys', dialog: 'carrier_keys', reload: true,
-      when: (r) => !!r?.config?.carrier_code,
+      when: (r, user) => !!r?.config?.carrier_code && (!!user?.is_superuser || user?.role === 'admin'),
       done: (result) => (result?.status === 'active' ? 'Keys kept' : 'Keys kept. Set status to active to use this carrier') },
   ],
   contact: [...invitation, ...['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom)],

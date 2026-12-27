@@ -17,9 +17,13 @@ describe('CarrierKeysDialog', () => {
     expect(onKeep).toHaveBeenCalledWith({ client_secret: 'typed' });
   });
   it('has nothing to send when every box is blank', () => expect(typedKeys({ client_id: '  ' })).toBeNull());
-  it('is offered on a carrier Connection only', () => {
+  it('is offered to an owner or admin, on a carrier Connection only', () => {
     const offered = ACTION_CONFIGS.connection[0].when!;
-    expect(offered({ config: { carrier_code: 'ups' } })).toBe(true);
-    expect(offered({ config: { channel: 'smtp' } })).toBe(false);
+    const ups = { config: { carrier_code: 'ups' } };
+    expect(offered(ups, { role: 'admin' })).toBe(true);
+    expect(offered(ups, { is_superuser: true })).toBe(true);
+    expect(offered(ups, { role: 'agent' })).toBe(false);
+    expect(offered(ups)).toBe(false);
+    expect(offered({ config: { channel: 'smtp' } }, { role: 'admin' })).toBe(false);
   });
 });

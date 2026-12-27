@@ -1,0 +1,8 @@
+/* CarrierKeysDialog: a company enters its own keys for a carrier. */
+.ck-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.35); }
+.ck-dialog { min-width: 380px; max-width: 480px; padding: 16px; border: 1px solid var(--db-border, #dee2e6); border-radius: 6px; background: var(--db-surface, #fff); color: var(--db-text, #212529); }
+.ck-title { margin-bottom: 8px; font-weight: 600; }
+.ck-note { margin: 0 0 8px; }
+.ck-key { display: block; margin-bottom: 8px; }
+.ck-key input { width: 100%; }
+.ck-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }

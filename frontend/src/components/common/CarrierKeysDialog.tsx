@@ -6,6 +6,7 @@
  * LastChecked: 2026-12-26 | WhereUsed: WorkflowSelect (connection Carrier keys) | WhoCreated: Claude
  */
 import React, { useEffect, useState } from 'react';
+import './CarrierKeysDialog.css';
 
 export interface CarrierKey { name: string; label: string; needed: boolean; set: boolean }
 export interface CarrierKeys { keys: CarrierKey[]; developer_portal: string; status: string }
@@ -37,29 +38,28 @@ const CarrierKeysDialog: React.FC<Props> = ({ busy, load, onCancel, onKeep }) =>
   }, []);
   const ready = typedKeys(typed);
   return (
-    <div role="dialog" aria-modal="true" aria-label="Carrier keys" data-wc="carrier-keys"
-      style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div style={{ background: 'var(--db-surface, #fff)', color: 'var(--db-text, #212529)', border: '1px solid var(--db-border, #dee2e6)', borderRadius: 6, padding: 16, minWidth: 380, maxWidth: 480 }}>
-        <div style={{ fontWeight: 600, marginBottom: 8 }}>Carrier keys</div>
+    <div className="ck-overlay" role="dialog" aria-modal="true" aria-label="Carrier keys" data-wc="carrier-keys">
+      <div className="ck-dialog">
+        <div className="ck-title">Carrier keys</div>
         {problem && <p role="alert">{problem}</p>}
         {!found && !problem && <p>Reading…</p>}
         {found && !found.keys.length && <p>This carrier takes no keys.</p>}
         {found && found.keys.length > 0 && (
           <>
-            <p style={{ margin: '0 0 8px' }}>
+            <p className="ck-note">
               Your own keys{found.developer_portal && <> from <a href={found.developer_portal} target="_blank" rel="noopener noreferrer">{found.developer_portal} ↗</a></>}.
               They are kept on the server and never shown again. Leave a box empty to keep what is set.
             </p>
             {found.keys.map((k) => (
-              <label key={k.name} style={{ display: 'block', marginBottom: 8 }}>
+              <label key={k.name} className="ck-key">
                 {k.label} <small>({k.set ? 'set' : k.needed ? 'needed' : 'optional'})</small>
-                <input type="password" autoComplete="new-password" value={typed[k.name] || ''} style={{ width: '100%' }}
+                <input type="password" autoComplete="new-password" value={typed[k.name] || ''}
                   data-wc-field={k.name} onChange={(e) => setTyped({ ...typed, [k.name]: e.target.value })} />
               </label>
             ))}
           </>
         )}
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+        <div className="ck-actions">
           <button type="button" onClick={onCancel}>{found && !found.keys.length ? 'Close' : 'Cancel'}</button>
           {found && found.keys.length > 0 && (
             <button type="button" disabled={!ready || busy} onClick={() => ready && onKeep(ready)} data-wc="keep-carrier-keys">Keep keys</button>
