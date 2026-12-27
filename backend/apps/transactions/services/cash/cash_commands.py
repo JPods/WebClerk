@@ -69,18 +69,22 @@ SEVERAL_IN_USE = ('Card payments are off: more than one Spreedly Connection is a
                   'between them. Set all but one to paused. Nothing was sent to the gateway.')
 
 
+def why_not(e) -> str:
+    """What a person is told when cards cannot be taken: the one place the words are chosen, for the pay
+    and for the card form (gateway_config). Never the exception's own text, which may name a key's setting."""
+    from apps.transactions.services.cash import spreedly_gateway as sg
+    return {sg.NoneInUse: NONE_IN_USE, sg.SeveralInUse: SEVERAL_IN_USE}.get(type(e), NO_KEYS)
+
+
 def _gateway():
     """The Spreedly Connection is found directly: no Setting names it (Bill, 2026-12-27, Q748)."""
     from apps.sync.services.connections import ConnectionUnavailable
     from apps.transactions.services.cash import spreedly_gateway as sg
     try:
         return sg.SpreedlyService.from_connection()
-    except sg.NotSetUp as e:
+    except (sg.NotSetUp, ConnectionUnavailable) as e:
         logger.error('Card payments are off: %s', e)
-        raise CannotCharge({sg.NoneInUse: NONE_IN_USE, sg.SeveralInUse: SEVERAL_IN_USE}.get(type(e), NO_KEYS)) from e
-    except ConnectionUnavailable as e:
-        logger.error('Card payments are off: %s', e)
-        raise CannotCharge(NO_KEYS) from e
+        raise CannotCharge(why_not(e)) from e
 
 
 def _seen(event_id: Optional[str]) -> bool:

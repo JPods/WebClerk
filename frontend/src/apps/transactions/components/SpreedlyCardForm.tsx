@@ -101,7 +101,7 @@ export default function SpreedlyCardForm({
         setEnvKey(config.environment_key);
         setTestMode(config.test_mode);
         if (!config.environment_key) {
-          setError('Payment gateway not configured. Contact administrator.');
+          setError(config.why_not);    // the server's words: which of the three things is missing, and what to do
         }
         setLoading(false);
       })
