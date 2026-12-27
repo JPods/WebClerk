@@ -13,7 +13,7 @@ import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type Op
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
-import CarrierKeysDialog from './CarrierKeysDialog';
+import ConnectionKeysDialog from './ConnectionKeysDialog';
 
 interface Login { is_superuser?: boolean; role?: string | null }
 
@@ -33,7 +33,7 @@ interface ActionDef {
   /** Shown only when this holds for the record and the person signed in. */
   when?: (record: any, user?: Login | null) => boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'carrier_keys';
+  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
@@ -91,11 +91,11 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       done: () => 'Refused',
       params: () => ({}) },
   ],
-  // A company's own keys for a carrier (Bill, 2026-12-26, Q612): an owner or an admin, as the server holds it.
+  // A company's own keys for a service (Bill, 2026-12-26, Q612): an owner or an admin, as the server holds it.
   connection: [
-    { key: 'carrier_keys', label: 'Carrier keys', command: 'keep_keys', dialog: 'carrier_keys', reload: true,
-      when: (r, user) => !!r?.config?.carrier_code && (!!user?.is_superuser || user?.role === 'admin'),
-      done: (result) => (result?.status === 'active' ? 'Keys kept' : 'Keys kept. Set status to active to use this carrier') },
+    { key: 'connection_keys', label: 'Keys', command: 'keep_keys', dialog: 'connection_keys', reload: true,
+      when: (_r, user) => !!user?.is_superuser || user?.role === 'admin',
+      done: (result) => (result?.status === 'active' ? 'Keys kept' : 'Keys kept. Set status to active to use this Connection') },
   ],
   contact: [...invitation, ...['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom)],
   order: [
@@ -363,9 +363,10 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       <InvoiceTimeDialog model={modelName === 'order' ? 'order' : 'invoice'} invoiceId={Number(record?.id)} busy={loading} onCancel={() => setDialogFor(null)}
         onAdd={(body) => { const action = dialogFor; setDialogFor(null); run(action, { ...body }); }} />
     )}
-    {dialogFor?.dialog === 'carrier_keys' && (
-      <CarrierKeysDialog busy={loading} onCancel={() => setDialogFor(null)}
+    {dialogFor?.dialog === 'connection_keys' && (
+      <ConnectionKeysDialog busy={loading} onCancel={() => setDialogFor(null)}
         load={() => callCommand('connection', Number(record?.id), 'keys', {})}
+        reveal={user?.is_superuser ? (key) => callCommand('connection', Number(record?.id), 'reveal_key', { key }) : undefined}
         onKeep={(keys) => { const action = dialogFor; setDialogFor(null); run(action, { keys }); }} />
     )}
     {completeReport && <OrderCompleteReport report={completeReport} onClose={() => setCompleteReport(null)} />}
