@@ -1,7 +1,6 @@
 /* LastChecked: 2026-08-03 | WhereUsed: DbForm | WhoCreated: Claude */
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useDispatch } from 'react-redux';
-import { useAppSelector } from '@/store/hooks';
 import DataGrid from '@/components/common/DataGrid';
 import { useLineCard, lineItemId, linesAmount } from '@/hooks/useLineCard';
 import { lineFieldPath } from '@/apps/transactions/utils/lineFields';
@@ -131,8 +130,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     dispatch(showToast({ message: `${code}: quantity ${result.quantity}, ${result.serials.length} serial number(s)`, type: 'success' }));
     onReload?.();
   }, [serialsFor, dispatch, onReload]);
-  const authUser = useAppSelector((s) => s.auth.user);
-  const isStaff = authUser?.is_staff || authUser?.is_superuser || false;
+  const seesCommission = !!modelName && canViewField(modelName, 'lines.commission.reps');
 
   const pricingContext = useMemo(
     () => ({ customerId: data?.customer_id, priceLevel: data?.price_level }),
@@ -366,7 +364,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
               className={`px-1.5 py-0.5 rounded transition-colors ${lc.activePanel === 'margin' ? 'bg-green-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30'}`}
               title="Margin view (M)">M</button>
           )}
-          {isSellSide && isStaff && (
+          {isSellSide && seesCommission && (
             <button type="button" onClick={() => lc.setShowCommission(!lc.showCommission)}
               className={`px-1.5 py-0.5 rounded transition-colors ${lc.showCommission ? 'bg-purple-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-900/30'}`}
               title="Commission columns (C)">C</button>
@@ -450,7 +448,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.shipping, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">other:</span>
         <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.other, fmt)}</span>
-        {lc.showCommission && isStaff && (
+        {lc.showCommission && seesCommission && (
           <>
             <span className="text-purple-400 dark:text-purple-300">comm:</span>
             <span className="font-mono text-purple-600 dark:text-purple-300 w-14 text-right">{formatCurrency(data?.commission?.total, fmt)}</span>

@@ -20,7 +20,7 @@ vi.mock('../panels/MarginPanel', () => ({ default: () => <p>the margin view</p> 
 import LineCardRenderer from './LineCardRenderer';
 
 afterEach(cleanup);
-const draw = () => render(<LineCardRenderer section={{ type: 'line_card' } as any} modelName="order" isEditing={false} isLocked={false}
+const draw = () => render(<LineCardRenderer section={{ type: 'line_card', family: 'sell' } as any} modelName="order" isEditing={false} isLocked={false}
   data={{ id: 3, lines: [{ id: 1, item: { item_id: 5 }, totals: { amount: 100 } }] }} onLinesChange={vi.fn()} />);
 const offered = (c: HTMLElement) => [...c.querySelectorAll('[data-wc-subpanel]')].map((b) => b.getAttribute('data-wc-subpanel'));
 
@@ -47,4 +47,12 @@ it('a line commission is edited only by a role that may edit it', () => {
   Object.assign(role, { edits: ['lines.commission.reps'] });
   draw();
   expect(role.given.editsCommission).toBe(true);
+});
+
+it('the commission columns are offered by what the role reads, not by a staff tick-box', () => {
+  Object.assign(role, { fields: ['lines.commission.reps'], hidden: [] });
+  expect(draw().queryByTitle('Commission columns (C)')).toBeTruthy();
+  cleanup();
+  Object.assign(role, { fields: ['lines.totals.amount'] });
+  expect(draw().queryByTitle('Commission columns (C)')).toBeNull();
 });

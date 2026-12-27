@@ -48863,7 +48863,36 @@
         "access": {
           "roles": {
             "rep": {
-              "edit": [],
+              "edit": [
+                "is_active",
+                "dt_approved",
+                "times_used",
+                "dt_last_used",
+                "purpose",
+                "status",
+                "config",
+                "line_increment",
+                "priority",
+                "dt_needed",
+                "ship_via",
+                "is_commission",
+                "customer",
+                "manufacturer",
+                "vendor",
+                "parent_id",
+                "parent_model",
+                "contact",
+                "attention",
+                "price_level",
+                "terms",
+                "terms_fk",
+                "conditions_id",
+                "conditions_description",
+                "dt_journaled",
+                "commission",
+                "source_name",
+                "shipping"
+              ],
               "view": [
                 "id",
                 "uuid",
@@ -48919,7 +48948,7 @@
                 "shipping",
                 "cost"
               ],
-              "create": false,
+              "create": true,
               "delete": false,
               "scope": {
                 "OR": [

@@ -412,9 +412,9 @@ def edit_scope_q(actor, model_name: str) -> Optional[Q]:
     visibility, narrow edit (e.g. a customer sees the project's actions but edits only those
     assigned to them). The one statement of it, for a save, a command and a batch alike.
 
-    The role's edit_scope, read as its scope is (build_filter_q). And a rep changes no order that
-    has an invoice, of any status, nor any invoice (Q624, Bill 2026-12-24: "Reps can also change
-    orders but not invoices. Reps should not be able to change orders that have 1 or more invoices")."""
+    The role's edit_scope, read as its scope is (build_filter_q). And a rep changes no invoice (Q624), nor an
+    order that has one, of any status (Q743, Bill 2026-12-26: "cut off rep editing once an order has an invoice.
+    The issue has changed from booking orders to operations")."""
     from apps.core.services.door import as_actor
     actor = as_actor(actor)
     if actor.role == 'rep' and access.model_key(model_name) in access.REP_CHANGES_NO:
@@ -428,9 +428,9 @@ def edit_scope_q(actor, model_name: str) -> Optional[Q]:
     return q
 
 
-def _invoices_of_the_order(pk=OuterRef('pk')):
-    from apps.transactions.models import Invoice
-    return Exists(Invoice.objects.filter(parent_model='order', parent_id=pk))
+def _invoices_of_the_order():
+    from apps.transactions.services.order_invoices import invoices_of
+    return Exists(invoices_of(OuterRef('pk')))
 
 
 def edit_refusal(actor, model_name: str, obj) -> Optional[tuple]:
@@ -445,7 +445,8 @@ def edit_refusal(actor, model_name: str, obj) -> Optional[tuple]:
         return 'edit_not_permitted', f'Your role may not change {key} records.'
     if (rep and key == 'order'
             and rows.filter(_invoices_of_the_order()).exists()):
-        return 'order_has_invoices', 'This order has been invoiced, so a rep does not change it. Ask an employee.'
+        return ('order_has_invoices', 'This order has an invoice, so it is with operations now and a rep no longer '
+                'changes it. You can still open it. Ask your sales manager or our staff for the change.')
     return 'edit_filter_denied', f'You can only change {model_name} records assigned to you.'
 
 

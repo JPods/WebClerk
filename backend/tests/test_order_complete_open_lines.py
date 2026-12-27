@@ -281,7 +281,7 @@ def test_the_shipped_order_sets_hold_the_cancel_leaf_and_the_migration_adds_it_t
     importlib.import_module('apps.core.migrations.0110_order_cancel_leaf').forward(apps, None)
     stored = Setting.objects.get(pk=setting.pk).config
     assert stored['access']['sets']['all'] == shipped['order']['sets']['all']
-    # The set a rep edits through is made again from 'all' by the later step.
+    # The later step finds it as it ships.
     later = importlib.import_module('apps.core.migrations.0119_rep_sees_their_documents_and_reports')
     assert later.rep_figures('order', stored)[0]['access'] == shipped['order']
     Setting.objects.filter(pk=setting.pk).update(config=setting.config)
@@ -294,7 +294,7 @@ def test_the_shipped_order_sets_hold_the_cancel_leaf_and_the_migration_adds_it_t
 @pytest.fixture
 def reps_order(order):
     """The order as a rep meets it: the shipped role data with lines.quantity.cancel in the set a rep edits an
-    order through (all_less_cost_margin_commission; the files and the core migrations give it), our own backorder unseen."""
+    order through ('all', as sales does; the files and the core migrations give it), our own backorder unseen."""
     import json
     from pathlib import Path
     from apps.core.models import Setting
@@ -353,5 +353,5 @@ def test_the_shipped_files_let_a_rep_complete_an_order_with_open_lines(name):
     from pathlib import Path
     rows = json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
     acc = next(s for s in rows if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'order')['config']['access']
-    assert acc['roles']['rep']['edit'] == ['@all_less_cost_margin_commission']
-    assert 'lines.quantity.cancel' in acc['sets']['all_less_cost_margin_commission']
+    assert acc['roles']['rep']['edit'] == ['@all'] == acc['roles']['sales']['edit']
+    assert 'lines.quantity.cancel' in acc['sets']['all']

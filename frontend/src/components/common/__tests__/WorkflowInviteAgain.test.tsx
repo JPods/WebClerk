@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 const post = vi.fn();
 vi.mock('@/api/axios', () => ({ default: { post: (...a: unknown[]) => post(...a) }, authClient: {} }));
+vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: () => true }) }));
 
 import WorkflowSelect from '../WorkflowSelect';
 

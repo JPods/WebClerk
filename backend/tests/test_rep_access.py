@@ -95,9 +95,7 @@ def test_a_rep_holds_the_sales_field_lists_not_a_narrower_copy():
 
     block = access.model_access('order')['rep']
     sales = access.model_access('order')['sales']
-    # The same list, but for the cost, margin, commission and landed costs a rep does not set (Q741, Q571).
-    held = access.figures_held_from('rep', 'order', 'edit')
-    assert block['edit'] == [p for p in sales['edit'] if access.figure_kind(p, 'order') not in held]
+    assert block['edit'] == sales['edit']          # cost, margin and commission with it (Q742, Q743)
     assert block['view'] == sales['view']
     assert block['scope'] == REP_SCOPE['order']['scope']    # but only their own rows
     assert block['edit_scope'] == REP_SCOPE['order']['edit_scope']
@@ -190,9 +188,9 @@ def test_the_migrations_let_the_shipped_rep_complete_an_order_and_see_no_cost_lo
         assert 'lines.quantity.cancel' in rep['edit'] and 'lines.quantity.cancel' in rep['view']
         item = access.model_access('item')
         assert 'cost.log' in item['admin']['view'] and 'cost.log' not in [*item['rep']['view'], *item['rep']['edit']]
-        # What the bundle must say for a new install to match: the leaf in 'all' and in the rep's edit set.
+        # What the bundle must say for a new install to match: the leaf in 'all', the set a rep edits through.
         sets = before['order']['sets']
-        added = {k: sorted([*sets[k], 'lines.quantity.cancel']) for k in ('all', 'all_less_cost_margin_commission')}
+        added = {'all': sorted([*sets['all'], 'lines.quantity.cancel'])}
         assert after == {**before['order'], 'sets': {**sets, 'all': added['all']}}
         assert Setting.objects.get(purpose='wc:model', parent_model='order').config['access'] == {
             **before['order'], 'sets': {**sets, **added}}

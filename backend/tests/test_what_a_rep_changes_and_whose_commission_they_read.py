@@ -1,9 +1,10 @@
 """What a rep changes, and whose commission a rep reads.
 
-A rep changes orders, but no invoice and no order that has an invoice (Q624, Bill 2026-12-24). A rep
+A rep changes orders, but no invoice and no order that has an invoice (Q624, Bill 2026-12-24; Q743). A rep
 views cost and margin (Q741, Bill 2026-12-26: "They are responsible for selling with viable margins")
-and their own commission, nobody else's (Q571), and edits none of the three: they are the company's to
-set. The server holds what a rep edits whatever a stored role list says."""
+and their own commission, nobody else's (Q571). On a quote or order they set all three, as sales does
+(Q742, Q743: tests/test_a_rep_works_an_order_as_sales_does.py, which replaced three tests that were here and
+held the reading before them); on any other record none, whatever a stored role list says."""
 import copy
 import importlib
 import json
@@ -59,40 +60,17 @@ def _record(client, model, pk):
     return client.get(f'/wcapi/{model}/{pk}/').json()['data']['record']
 
 
-# ── a rep edits no commission ──
+# ── who sets a commission ──
 
-@pytest.mark.parametrize('model', ['quote', 'order'])
-def test_a_rep_sets_no_commission_on_a_line(desk, model):
-    doc, line = _document(desk, model, _commission(_entry(desk['mine'], 5, 5.0)))
-    held = copy.deepcopy(line.commission)
-    for sent in ({'basis': 'margin'}, {'reps': [{**_entry(desk['mine'], 100, 0), 'basis': 'margin'}]}):
-        answer = _put(desk['client'], model, doc, lines=[{'id': line.pk, 'commission': sent, '_dirty': True}])
-        assert answer.status_code == 403 and 'lines.commission.' in answer.json()['message'], answer.content
-        line.refresh_from_db()
-        assert line.commission == held
-    # Nor on a line they add.
-    answer = _put(desk['client'], model, doc, lines=[{'item': {'description': 'x'}, 'quantity': {'active': 1},
-                                                      'commission': {'basis': 'margin'}, '_dirty': True}])
-    assert answer.status_code == 403 and doc.lines.count() == 1
-
-
-@pytest.mark.parametrize('model', ['quote', 'order'])
-def test_nor_on_the_document_and_the_answer_says_so(desk, model):
-    doc, _line = _document(desk, model, _commission(_entry(desk['mine'], 5, 5.0)))
-    held = copy.deepcopy(doc.commission)
-    answer = _put(desk['client'], model, doc, attention='Ann', commission={'basis': 'margin', 'reps': [_entry(desk['mine'], 100, 9.0)]})
-    assert answer.status_code == 200 and 'commission' in str(answer.json()['data'].get('messages') or answer.json()), answer.content
-    doc.refresh_from_db()
-    assert doc.commission == held and doc.attention == 'Ann'
-
-
-def test_the_server_holds_it_whatever_the_stored_list_says(desk):
+def test_a_company_that_keeps_its_reps_from_commission_and_cost_is_held_to(desk):
+    """The ruling is what ships; a list the company wrote for its reps is what they get."""
     setting = Setting.objects.get(purpose='wc:model', parent_model='order')
-    setting.config['access']['sets']['our_reps'] = ['attention', 'lines.commission.basis', 'lines.commission.reps', 'commission.basis', 'lines.cost.unit']
-    setting.config['access']['roles']['rep']['edit'] = ['@our_reps', 'commission.reps']
+    ours = ['attention', 'lines.id', 'lines.quantity.active']
+    setting.config['access']['sets']['our_reps'] = ours
+    setting.config['access']['roles']['rep']['edit'] = ['@our_reps']
     setting.save()
     access.clear_cache()
-    assert access.model_access('order')['rep']['edit'] == ['attention']
+    assert access.model_access('order')['rep']['edit'] == ours
     doc, line = _document(desk, 'order', _commission(_entry(desk['mine'], 5, 5.0)))
     assert _put(desk['client'], 'order', doc, lines=[{'id': line.pk, 'commission': {'basis': 'margin'}, '_dirty': True}]).status_code == 403
 
@@ -193,13 +171,14 @@ def test_an_edit_scope_written_with_or_is_read_as_a_scope_is(desk):
 # ── what ships, and what a stored definition becomes ──
 
 @pytest.mark.parametrize('name', BUNDLES)
-def test_no_shipped_rep_edits_a_cost_a_margin_a_commission_or_an_invoice(name):
+def test_no_shipped_rep_edits_a_figure_but_on_a_quote_or_order_nor_an_invoice(name):
     for row in json.loads((BACKEND / name).read_text())['settings']:
         held = (row.get('config') or {}).get('access') or {}
         rep = (held.get('roles') or {}).get('rep')
         if row['purpose'] == 'wc:model' and isinstance(rep, dict):
             edits = access.expand_sets(rep.get('edit') or [], held.get('sets') or {})
             held = access.figures_held_from('rep', row['parent_model'], 'edit')
+            assert (held == frozenset()) is (row['parent_model'] in ('quote', 'order'))
             assert not [p for p in edits if access.figure_kind(p, row['parent_model']) in held], (name, row['parent_model'])
             assert row['parent_model'] != 'invoice' or edits == []
 
@@ -209,6 +188,7 @@ def _migration():
 
 
 def test_the_migration_points_the_reps_lists_as_ruled_and_leaves_a_companys_own():
+    """On a line definition, where a rep still edits none of the three (Q742, Q743 lifted it on a quote and an order)."""
     step = _migration().rep_figures
     leaves = ['ida', 'cost.unit', 'commission.total', 'lines.commission.basis', 'lines.quantity.cancel']
     older = {'all_less_cost_margin': ['ida', 'commission.total', 'lines.commission.basis']}
@@ -221,14 +201,14 @@ def test_the_migration_points_the_reps_lists_as_ruled_and_leaves_a_companys_own(
     for was in (held(['@all_less_cost_margin'], ['@all_less_cost_margin'], older), held(['@all'], ['@all'], {}),
                 # An edit set made before a leaf was added is made again from 'all'.
                 held(['@all'], ['@all_less_cost_margin_commission'], {'all_less_cost_margin_commission': ['ida']}), done):
-        assert step('order', was) == (done, {})
-    assert step('order', held(['@all_less_cost_margin'], [], older))[0] == held(['@all'], [], {})
+        assert step('order_line', was) == (done, {})
+    assert step('order_line', held(['@all_less_cost_margin'], [], older))[0] == held(['@all'], [], {})
     own = held(['@ours'], ['ida', '@all_less_private', 'commission.reps'], {'ours': ['ida']})
-    assert step('order', own) == (own, {'view': ['@ours'], 'edit': ['@all_less_private', 'commission.reps']})
+    assert step('order_line', own) == (own, {'view': ['@ours'], 'edit': ['@all_less_private', 'commission.reps']})
     names = {'access': {'roles': {'rep': {'view': ['id', 'totals'], 'edit': []}}}}                # a list of fields, no sets
-    assert step('order', names) == (names, {'view': ['id', 'totals']})
+    assert step('order_line', names) == (names, {'view': ['id', 'totals']})
     names['access']['roles']['rep']['view'].append('cost')
-    assert step('order', names) == (names, {})
+    assert step('order_line', names) == (names, {})
 
 
 def test_the_migration_adds_cost_and_margin_to_the_item_list_that_shipped_without_them():
@@ -300,7 +280,18 @@ def test_the_rule_still_holds_every_figure_from_everyone_outside(role):
     assert {'cost', 'margin', 'commission', 'process', 'freight', 'landed'} == access.figures_held_from(role, 'order') == access.figures_held_from(role, 'order', 'edit')
 
 
-def test_a_rep_sets_no_cost_on_a_line_and_the_servers_stands(desk):
+def _without_line_cost(model):
+    """The company's own rep list: all of it but the cost on a line."""
+    setting = Setting.objects.get(purpose='wc:model', parent_model=model)
+    acc = setting.config['access']
+    acc['sets']['our_reps'] = [p for p in acc['sets']['all'] if not p.startswith('lines.cost.')]
+    acc['roles']['rep']['edit'] = ['@our_reps']
+    setting.save()
+    access.clear_cache()
+
+
+def test_a_rep_whose_company_keeps_line_cost_from_them_sets_none_and_the_servers_stands(desk):
+    _without_line_cost('order')
     doc, line = _document(desk, 'order')
     answer = _put(desk['client'], 'order', doc, lines=[{'id': line.pk, 'cost': {'unit': 1}, 'quantity': {'active': 3}, '_dirty': True}])
     assert answer.status_code == 200 and 'Not saved: the cost' in str(answer.content), answer.content
@@ -310,6 +301,7 @@ def test_a_rep_sets_no_cost_on_a_line_and_the_servers_stands(desk):
 
 def test_a_line_picked_with_the_servers_own_cost_saves_without_a_word_about_it(desk):
     """The screen shows a rep the cost of the item they pick and sends it with the new line (Q741)."""
+    _without_line_cost('order')
     from tests.conftest import ItemFactory
     item = ItemFactory(cost={'standard': 45}, price={'retail': 100}, security_level=1)
     doc, _line = _document(desk, 'order')

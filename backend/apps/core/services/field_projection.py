@@ -128,6 +128,47 @@ def _own_commission(actor, record: dict) -> None:
             part['commission'] = {'reps': own}
 
 
+#: What a rep is told when part of a commission they sent is another rep's, or is shared with one.
+SHARED_COMMISSION = ('Not saved: a commission another rep shares, beyond your own part of it. Your part is saved; '
+                     'ask your sales manager for the rest.')
+
+
+def with_hidden_commission(actor, stored, now) -> tuple:
+    """``(commission, whole)``: what a rep's save of a quote's or order's commission stores (Q743: a rep may
+    change their commission). They are served their own entries alone (_own_commission), so what they send back
+    lacks any other rep's: those stand as stored, with the basis they were figured on, and ``whole`` is False
+    when the save asked to change one. An entry that names no rep is their own. A commission nobody else is on
+    is theirs to set, as it is for sales; any other role's save passes through."""
+    if actor is None or actor.role != 'rep' or now == stored:
+        return now, True
+    mine = list(actor.context()['org_ids'].get('rep') or [])
+    names = {str(pk) for pk in mine}
+    sent = now if isinstance(now, dict) else {}
+    entries = [e for e in (sent.get('reps') if isinstance(sent.get('reps'), list) else []) if isinstance(e, dict)]
+    if mine and any(not e.get('rep_id') for e in entries):
+        from apps.orgs.models import OrgBase
+        me = OrgBase.objects.filter(pk=mine[0]).values('ida', 'company').first() or {}
+        own = {'rep_id': mine[0], 'rep_ida': me.get('ida') or '', 'name': me.get('company') or ''}
+        entries = [e if e.get('rep_id') else {**e, **own} for e in entries]
+    held = stored if isinstance(stored, dict) else {}
+    on_it = [e for e in (held.get('reps') if isinstance(held.get('reps'), list) else []) if isinstance(e, dict)]
+    hidden = {str(e.get('rep_id')) for e in on_it} - names
+    if not hidden:
+        return ({**now, 'reps': entries} if entries else now), True
+    taken = [e for e in entries if str(e.get('rep_id')) not in hidden]
+    reps = []
+    for entry in on_it:                                     # each in its place; the rep's own as sent, or gone
+        if str(entry.get('rep_id')) in hidden:
+            reps.append(entry)
+        else:
+            reps += [e for e in taken if str(e.get('rep_id')) == str(entry.get('rep_id'))]
+            taken = [e for e in taken if str(e.get('rep_id')) != str(entry.get('rep_id'))]
+    kept = [e for e in on_it if str(e.get('rep_id')) in hidden]
+    whole = (all(e in kept for e in entries if str(e.get('rep_id')) in hidden)
+             and all(held.get(k) == v for k, v in sent.items() if k not in ('reps', 'total')))
+    return {**held, 'reps': reps + taken}, whole
+
+
 def _setting_from_outside(data: dict) -> dict:
     """A Setting as a rep reads it (access.REP_SETTINGS says which): the company profile as far as a
     document prints it, and any other without the roles' access. A row that does not say its purpose is

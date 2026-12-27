@@ -1,6 +1,7 @@
 """Our cost, margin and commission are not readable from outside the company (S2-001; Q562). A rep
-views cost and margin, and edits none of the three (Q741, Bill 2026-12-26, replacing Q571 and Q628
-for cost and margin; the rep's cases below were rewritten to it). Since a customer's own order line carries the real cost (w2), the shipped lists must not
+views cost and margin (Q741, Bill 2026-12-26, replacing Q571 and Q628 for cost and margin), edits all
+three on a quote or order as sales does (Q742, Q743, same day) and none on any other record; the rep's
+cases below were rewritten to each. Since a customer's own order line carries the real cost (w2), the shipped lists must not
 name it: every shipped role is walked, in every bundle that carries access data."""
 import importlib
 import json
@@ -19,6 +20,7 @@ INSIDE = set(access.EMPLOYEE_ROLES)
 #: Q656 (Bill, 2026-12-25): "yes Alice can set costs, but should alert the user when she must."
 #: Written out here, not read from the code: the ruling names these.
 OPERATIONS = {'item', 'inventory_layer', 'workorder', 'workorder_line', 'bill_of_material', 'serial', 'pending'}
+SOLD = {'quote', 'order'}
 SELL = {'quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line'}
 
 
@@ -45,6 +47,8 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
             for kind in ('view', 'edit'):
                 may_not = {'cost', 'margin', 'commission', 'landed'} | ({'process', 'freight'} if role != 'rep' else set())
                 if role == 'rep' and kind == 'view':   # Q741: "reps can see cost and margins"
+                    continue
+                if role == 'rep' and key in SOLD:      # Q742, Q743: as sales does
                     continue
                 if key in access.VENDOR_PRICE_MODELS:
                     may_not = may_not - {'cost', 'freight', 'landed'}       # the vendor's own price to us
@@ -76,7 +80,7 @@ def test_no_shipped_role_outside_the_company_reads_the_staffs_process_comments_o
     reached = [f'{key}/{role}: {leaf}' for key, acc in _models(BUNDLES[name]) for role in acc.get('roles') or {}
                for kind in ('view', 'edit') for leaf in _reached(acc, role, kind)
                if (outside(role) and ('comments.process' in leaf or leaf.split('.')[-1] == 'comments'))
-               or ((outside(role) or (role == 'rep' and kind == 'edit')) and 'profit' in leaf)]   # Q670, Q741: margin
+               or ((outside(role) or (role == 'rep' and kind == 'edit' and key not in SOLD)) and 'profit' in leaf)]   # Q670, Q741: margin
     assert not reached, reached[:20]
 
 
@@ -94,12 +98,14 @@ def test_a_customer_keeps_the_public_comments_and_a_rep_keeps_the_process_ones()
     assert removed['vendor'] == ['comments.process.user', 'profit'] and 'rep' not in removed
 
 
-def test_employees_are_left_as_shipped_and_a_rep_views_every_figure_and_edits_none():
+def test_employees_are_left_as_shipped_and_a_rep_edits_a_figure_only_on_a_quote_or_order():
     acc = {'sets': {'all': ['ida', 'cost.unit', 'totals.margin', 'commission.total'],
                     'customer_view': ['ida', 'lines.cost.unit', 'commission.total']},
            'roles': {r: {'view': ['@all'], 'edit': ['@all']} for r in ('admin', 'sales', 'rep', 'agent')}
            | {r: {'view': ['@customer_view', 'totals.margin'], 'edit': []} for r in ('customer', 'buyer', 'guest')}}
-    narrowed, removed = access.without_company_figures('order', acc)
+    order = access.without_company_figures('order', acc)[0]
+    assert order['roles']['rep'] == acc['roles']['rep']                                # Q742, Q743: as sales
+    narrowed, removed = access.without_company_figures('customer', acc)
     assert narrowed['sets']['all'] == acc['sets']['all']                              # admin's and sales' own
     assert narrowed['roles']['admin'] == acc['roles']['admin'] and narrowed['roles']['sales'] == acc['roles']['sales']
     assert narrowed['roles']['rep'] == {'view': ['@all'], 'edit': ['@all_less_cost_margin_commission']}
@@ -108,7 +114,7 @@ def test_employees_are_left_as_shipped_and_a_rep_views_every_figure_and_edits_no
     for role in ('customer', 'buyer', 'guest'):
         assert _reached(narrowed, role) == ['ida']
     assert removed['customer'] == ['commission.total', 'lines.cost.unit', 'totals.margin']
-    assert access.without_company_figures('order', narrowed) == (narrowed, {})        # once is enough
+    assert access.without_company_figures('customer', narrowed) == (narrowed, {})     # once is enough
 
 
 def test_on_a_buying_document_the_vendor_reads_their_own_price_and_no_margin():
@@ -145,7 +151,8 @@ def test_the_rule_holds_no_figure_from_an_agent_and_a_rep_is_as_ruled():
         assert access.figures_held_from('agent', key) == access.figures_held_from('sales', key), key
     for key in OPERATIONS | SELL:
         assert access.figures_held_from('rep', key) == frozenset(), key                 # Q741
-        assert access.figures_held_from('rep', key, 'edit') == {'cost', 'margin', 'commission', 'landed'}, key
+        may_not = set() if key in SOLD else {'cost', 'margin', 'commission', 'landed'}
+        assert access.figures_held_from('rep', key, 'edit') == may_not, key                 # Q742, Q743
     assert access.figures_held_from('customer', 'order') == {'cost', 'margin', 'commission', 'process', 'freight', 'landed'}
 
 

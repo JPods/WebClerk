@@ -84,6 +84,8 @@ def no_figures(rep):
         acc = setting.config['access']
         acc['sets']['our_view'] = [p for p in acc['sets']['all'] if access.figure_kind(p) not in ('cost', 'margin')]
         acc['roles']['rep']['view'] = ['@our_view']
+        if acc['roles']['rep']['edit']:                 # nobody edits what they do not see
+            acc['roles']['rep']['edit'] = ['@our_view']
         setting.save()
     access.clear_cache()
     return rep

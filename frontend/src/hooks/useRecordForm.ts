@@ -70,6 +70,8 @@ export interface RecordFormActions {
   /** Put a value in a field, named by its path (`terms`, `lines[0].quantity.active`), as the
    *  form itself does; the person sees it, unsaved. Returns why it could not, or null. */
   enter?: (path: string, value: unknown) => string | null;
+  /** The server's may_edit for the record on screen; absent until it is read. */
+  mayEdit?: boolean;
   cancel?: () => void;
   addNew?: () => void;
   delete?: () => void;
@@ -478,14 +480,14 @@ export function useRecordForm(opts: RecordFormOptions) {
   // Registered while mounted, forgotten on unmount: an earlier record's save must not stay in
   // the host's ref after the pane moves on (the inventory of 2026-11-05 found it could).
   useEffect(() => {
-    onRegisterActions?.({ save, cancel, addNew, enter });
+    onRegisterActions?.({ save, cancel, addNew, enter, ...(data ? { mayEdit } : {}) });
     return () => { onRegisterActions?.({}); };
-  }, [onRegisterActions, save, cancel, addNew, enter]);
+  }, [onRegisterActions, save, cancel, addNew, enter, data, mayEdit]);
   useEffect(() => { onEditStateChange?.(isEditing); }, [isEditing, onEditStateChange]);
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
-    editTier, canEdit, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
+    editTier, canEdit, mayEdit, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
     withLines, preview, previewError,
     fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),
