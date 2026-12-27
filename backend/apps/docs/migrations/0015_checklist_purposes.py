@@ -105,7 +105,9 @@ def forward(apps, schema_editor):
         Report.objects.create(**SIGNOFF)
     Document = apps.get_model('docs', 'Document')
     # Training quizzes (seed_qa_from_readmes) carried the same keyword and are not checklists.
-    marked = Document.objects.filter(refs__keywords__contains=['qa_template']).exclude(refs__tags__contains=['quiz'])
+    # They are named by id: an exclude on refs.tags would leave out every set that has no tags.
+    quizzes = Document.objects.filter(refs__tags__contains=['quiz']).values('pk')
+    marked = Document.objects.filter(refs__keywords__contains=['qa_template']).exclude(pk__in=quizzes)
     (marked.filter(purpose__isnull=True) | marked.filter(purpose='')).update(purpose='checklist')
 
 

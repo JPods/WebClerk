@@ -440,7 +440,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

@@ -1,5 +1,7 @@
 """Checklists asked in rounds, answered by id, signed off and tallied (Bill, 2026-12-26, Q695, Q697)."""
+import json
 import uuid
+from pathlib import Path
 
 import pytest
 from django.core.management import call_command
@@ -242,9 +244,83 @@ def test_a_portal_login_neither_asks_nor_signs_nor_tallies(job, the_set):
         assert _post(customer, path, document_id=the_set.pk).status_code in (403, 404), path
 
 
-def test_a_locked_document_still_takes_a_checklist_and_its_signoff():
-    from apps.transactions.services.document_lock import COMMANDS_WHILE_LOCKED
-    assert {'ask_set', 'sign_off'} <= COMMANDS_WHILE_LOCKED
+@pytest.fixture
+def shipped_roles():
+    """The access a new installation has (init-bundle.json)."""
+    from apps.core.models import Setting
+    from apps.core.services import access
+    bundle = json.loads((Path(__file__).resolve().parents[1] / 'init-bundle.json').read_text())
+    for row in bundle['settings']:
+        if row['purpose'] == 'wc:model' and row['parent_model'] in ('action', 'document', 'question_answer'):
+            Setting.objects.filter(purpose='wc:model', parent_model=row['parent_model']).update(config=row['config'])
+    access.clear_cache()
+    yield
+    access.clear_cache()
+
+
+def test_the_installer_who_is_no_admin_asks_reads_answers_and_signs(shipped_roles, the_set):
+    crew = _person('production')
+    job = Action.objects.create(action={'en': 'Install column 6'}, status='open', security_level=1)
+    _ask(crew, job, the_set)
+    client = APIClient()
+    client.force_authenticate(user=crew)
+    rows = client.get('/wcapi/question_answer/', {'parent_model': 'action', 'parent_id': job.pk}).json()['data']['results']
+    assert [r['question'] for r in rows] == ['Is the column plumb?', 'Is the panel sound?']
+    assert rows[0]['config']['checklist']['answers']
+    _ok(_answer(crew, _round(job)[0], answer_ids=[_id('Yes')]))
+    done = _ok(_sign(crew, job, the_set))
+    assert done['action_complete'] is True
+    assert client.get(f"/wcapi/question_answer/{done['signoff_id']}/").status_code == 200
+
+
+def test_a_signoff_is_as_hidden_as_the_entries_it_copies(bill, job, the_set):
+    _ask(bill, job, the_set)
+    QuestionAnswer.objects.filter(pk=_round(job)[0].pk).update(security_level=0)
+    done = _ok(_sign(bill, job, the_set))
+    assert QuestionAnswer.objects.get(pk=done['signoff_id']).security_level == 0
+
+
+@pytest.mark.parametrize('role', ['customer', 'vendor', 'rep'])
+def test_outside_roles_ask_answer_sign_and_tally_nothing(shipped_roles, bill, the_set, role):
+    job = Action.objects.create(action={'en': 'Install column 7'}, status='open', security_level=1)
+    _ask(bill, job, the_set)
+    entry, who = _round(job)[0], _person(role)
+    for path in (f'action/{job.pk}/ask_set', f'action/{job.pk}/sign_off', f'question_answer/{entry.pk}/answer',
+                 f'document/{the_set.pk}/tally'):
+        assert _post(who, path, document_id=the_set.pk, text='Yes').status_code in (403, 404), path
+    assert _patch(who, entry, status='complete').status_code in (403, 404)
+    client = APIClient()
+    client.force_authenticate(user=who)
+    assert 'column plumb' not in str(client.get('/wcapi/question_answer/', {'parent_id': job.pk}).content)
+    assert QuestionAnswer.objects.filter(parent_id=job.pk, parent_model='action').count() == 2
+    entry.refresh_from_db()
+    assert not entry.answer and entry.status == 'open'
+
+
+def test_a_tally_shows_a_role_only_what_it_reads(shipped_roles, bill, job, the_set):
+    from apps.core.models import Setting
+    from apps.core.services import access
+    setting = Setting.objects.get(purpose='wc:model', parent_model='question_answer')
+    setting.config['access']['roles']['production']['view'] = ['id', 'question', 'answer', 'answer_ids', 'round']
+    Setting.objects.filter(pk=setting.pk).update(config=setting.config)
+    access.clear_cache()
+    crew = _person('production')
+    _ask(bill, job, the_set)
+    assert _ok(_post(crew, f'document/{the_set.pk}/tally', by='round'))['questions']
+    _refused(_post(crew, f'document/{the_set.pk}/tally', by='person'), 403, 'command_not_permitted')
+
+
+def test_a_locked_document_takes_a_checklist_and_its_signoff_and_nothing_else_of_it_changes(bill, the_set):
+    from apps.transactions.models import Order
+    order = Order.objects.create(status='open', security_level=1)
+    locked = _post(bill, f'order/{order.pk}/lock', reason='Invoiced')
+    assert locked.status_code == 200, locked.content
+    before = Order.objects.filter(pk=order.pk).values().get()
+    _ok(_post(bill, f'order/{order.pk}/ask_set', document_id=the_set.pk))
+    _ok(_post(bill, f'order/{order.pk}/sign_off', document_id=the_set.pk))
+    after = Order.objects.filter(pk=order.pk).values().get()
+    assert {k for k in after if after[k] != before[k]} == {'comments'} and after['status'] == 'locked'
+    _refused(_post(bill, f'order/{order.pk}/close'), 409, 'document_locked')
 
 
 # ── the tally ──
@@ -269,6 +345,8 @@ def test_the_tally_counts_over_records_and_gives_a_corrected_round_way(bill, job
     assert len(counts(by='parent')) == 2 and len(counts(by='month')) == 1
     _ask(bill, other, the_set)                                 # a repeat counts beside the first
     assert counts()[0][0] == 3
+    the_set.refresh_from_db()
+    assert not (the_set.comments or {}).get('process')         # counting leaves no mark on the set
 
 
 # ── what the panel reads (frontend ChecklistPanel.tsx) ──
@@ -283,6 +361,21 @@ def test_the_lists_give_the_panel_its_sets_and_its_rounds(bill, job, the_set):
     assert len(rows) == 2 and rows[0]['round'] == 1 and rows[0]['answer_ids'] == []
     assert rows[0]['config']['checklist']['set'] == 'Installation'
     assert {a['answer'] for a in rows[0]['config']['checklist']['answers']} == {'Yes', 'No', 'Damaged'}
+
+
+# ── in a data package ──
+
+def test_a_package_with_a_signed_round_names_only_records_it_holds(bill, job, the_set):
+    from apps.core.services.bundle_references import outside
+    _ask(bill, job, the_set)
+    _ok(_answer(bill, _round(job)[0], answer_ids=[_id('Yes')]))
+    _ok(_sign(bill, job, the_set, for_id=bill.pk))
+    _ask(bill, job, the_set, corrects=1)
+    data = {model._meta.label: [{f.attname: getattr(row, f.attname) for f in model._meta.concrete_fields}
+                                for row in model.objects.all()] for model in (Contact, Document, QuestionAnswer, Action)}
+    # Of the checklist's own rows: what else a contact or an action names is not asked here.
+    found = [(ref.path, ref.value, ref.fault) for label, _row, ref in outside(data) if label.startswith('docs.')]
+    assert found == []
 
 
 # ── the printed signoff ──

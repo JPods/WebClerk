@@ -45,7 +45,10 @@ PARENTS = ('quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'pro
 #: One key for the transaction lock that sets are saved under: two saved at once would each add
 #: the same new standard answer.
 _LOCK = 7_126_950_001
-TALLY_BY = ('document', 'round', 'parent', 'person', 'month')
+#: What a tally may be split by, and the field of the entry it shows: a role that does not read the
+#: field does not get the split.
+TALLY_BY = {'document': 'document_id', 'round': 'round', 'parent': 'parent_id', 'person': 'answered_by',
+            'month': 'dt_completed'}
 
 
 def _refuse(status: int, code: str, message: str, details=None):
@@ -88,6 +91,13 @@ def allocate_ids(kind: str, count: int) -> List[int]:
             [[key], key, count, key])
         top = cur.fetchone()[0]
     return list(range(top - count + 1, top + 1))
+
+
+def _level(name: str) -> int:
+    """The level a record made here starts at, as one made through the door does (access.py): at the
+    column's own default, 0, only an admin would see it."""
+    from apps.core.services.access import new_record_level
+    return new_record_level(name)
 
 
 def _documents(purpose: str):
@@ -172,7 +182,7 @@ def _answers_for(words: List[str]) -> List[int]:
     doc = _documents(ANSWERS).select_for_update().first()
     if doc is None:
         doc = Document(name='Standard answers', description='The answers every checklist draws on.',
-                       status='active', purpose=ANSWERS, config={'answers': []})
+                       status='active', purpose=ANSWERS, security_level=_level('document'), config={'answers': []})
     config = dict(doc.config or {})
     rows = list(config.get('answers') or [])
     known = {plain(a['answer']): a for a in rows}
@@ -325,7 +335,7 @@ def ask_set(ctx) -> Dict[str, Any]:
         entry = QuestionAnswer(
             purpose=CHECKLIST, status='open', question=q['question'], question_id=q['id'],
             document_id=doc.pk, round=last + 1, sequence=n,
-            parent_model=ctx.model_key, parent_id=parent.pk,
+            parent_model=ctx.model_key, parent_id=parent.pk, security_level=_level('question_answer'),
             config={'checklist': {
                 'set': doc.name or '', 'uuid': q['uuid'], 'rev': q.get('rev', 1), 'corrects': corrects,
                 'category': q.get('category') or '', 'typed': '',
@@ -433,8 +443,10 @@ def sign_off(ctx) -> Dict[str, Any]:
     if entries:
         said += f', {answered} of {len(entries)} answered'
     said += (f', for {for_name}' if for_name else '') + (f': {note}' if note else '')
+    # The signoff holds a copy of every entry, so it is as hidden as the most hidden of them (0 is admins only).
+    levels = [e.security_level for e in entries] or [_level('question_answer')]
     row = QuestionAnswer(
-        purpose=SIGNOFF, status='complete', question=f'Signoff: {title}', answer=said,
+        security_level=0 if 0 in levels else max(levels), purpose=SIGNOFF, status='complete', question=f'Signoff: {title}', answer=said,
         document_id=document_id, round=number, parent_model=ctx.model_key, parent_id=parent.pk,
         answered_by=who, dt_completed=who['dt'],
         config={'signoff': {'by': _name(user), 'for_name': for_name, 'for_id': for_id, 'note': note,
@@ -488,8 +500,11 @@ def tally(ctx) -> Dict[str, Any]:
     rows = QuestionAnswer.objects.all()
     if actor.is_guarded:
         may = get_allowed_fields(actor, 'question_answer', mode='view')
-        if not may or not ('*' in may or {'question', 'answer'} <= set(may)):
-            _refuse(403, 'command_not_permitted', 'Your role does not read questions and answers.')
+        shown = {'question', 'answer', 'answer_ids'} | ({TALLY_BY[by]} if by else set())
+        tops = {str(f).split('.')[0] for f in may or ()}
+        if '*' not in tops and not shown <= tops:
+            _refuse(403, 'command_not_permitted', 'Your role does not read what this tally shows: '
+                    + ', '.join(sorted(shown - tops)) + '.')
         rows = visible_queryset('question_answer', actor=actor)[1]
     asks = [q['id'] for q in (doc.config or {}).get('questions') or [] if q.get('id')]
     rows = rows.filter(purpose=CHECKLIST, question_id__isnull=False, round__gt=0).filter(
