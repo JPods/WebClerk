@@ -25,6 +25,8 @@ WC2 heritage:
 from __future__ import annotations
 
 import logging
+import re
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -163,6 +165,9 @@ class CarrierBase(ABC):
         self.credentials: Dict[str, Any] = {}    # set by get_carrier from Connection.encryption
         self.settings = connection_config.get('settings') or {}
         self.connection_name = self.carrier_name    # set by get_carrier: how a message names it
+        self.test_mode = bool(self.settings.get('test_mode', True))   # as CarrierSettings: real only when it says so
+        self._token = ''
+        self._token_expires = 0.0
 
     # -- The one way out -----------------------------------------------------
 
@@ -184,9 +189,31 @@ class CarrierBase(ABC):
             raise Refused(502, 'carrier_error',
                           f'{self.carrier_name} answered {resp.status_code}: {self._without_keys(resp.text[:300])}')
         try:
-            return resp.json()
+            answer = resp.json()
         except ValueError:
-            raise Refused(502, 'carrier_error', f'{self.carrier_name} sent an answer that is not JSON.')
+            answer = None
+        if not isinstance(answer, dict):
+            raise Refused(502, 'carrier_error', f'{self.carrier_name} sent an answer that cannot be read.')
+        return answer
+
+    def _bearer(self, url: str, lasts: int, **kw) -> str:
+        """The carrier's OAuth token for these keys, asked for again when it runs out."""
+        if not self._token or time.time() >= self._token_expires:
+            data = self._send('POST', url, timeout=15,
+                              headers={'Content-Type': 'application/x-www-form-urlencoded'}, **kw)
+            if not data.get('access_token'):
+                raise Refused(502, 'carrier_error', f'{self.carrier_name} took the keys and gave no token.')
+            self._token = data['access_token']
+            self._token_expires = time.time() + int(data.get('expires_in') or lasts) - 60
+        return self._token
+
+    @staticmethod
+    def _number(tracking_number: Any) -> str:
+        """A tracking number as it stands in a carrier's address: letters and digits, nothing else."""
+        number = re.sub(r'[\s-]', '', str(tracking_number or ''))
+        if not re.fullmatch(r'[A-Za-z0-9]{1,40}', number):
+            raise Refused(400, 'tracking_number_invalid', 'A tracking number is letters and digits, 40 at most.')
+        return number
 
     def _without_keys(self, text: str) -> str:
         for value in self.credentials.values():
@@ -200,6 +227,37 @@ class CarrierBase(ABC):
               ship_date: Optional[date] = None) -> List[Rate]:
         """get_rates, once the shipment says enough to be priced. A missing weight or size is
         asked for, never made up: a rate for the wrong box is an estimate."""
+        self._ask_for(self._lacks(origin, destination, packages), 'give a rate')
+        return self.get_rates(origin, destination, packages, ship_date)
+
+    def ship(self, origin: Address, destination: Address, packages: List[Package], service_code: str,
+             ship_date: Optional[date] = None, reference: str = '') -> Shipment:
+        """create_shipment, once the shipment says enough for a label. A label costs money, so an
+        answer that did not come, or came without one, says that it may have been charged."""
+        lacks = self._lacks(origin, destination, packages)
+        for name, address in (('from', origin), ('to', destination)):
+            if not (address.street1 or '').strip():
+                lacks.append(f'the street it ships {name}')
+        if not service_code:
+            lacks.append('the service to ship by')
+        self._ask_for(lacks, 'make a label')
+        if len(packages) > 1:
+            # The answer read here holds the first package's label; the others would be paid for and lost.
+            raise Refused(409, 'one_package_a_label',
+                          f'{self.carrier_name} labels are made here one package at a time. Ask for each package by itself.')
+        look = f'It may have been charged: look for it with {self.carrier_name} before you try again.'
+        try:
+            made = self.create_shipment(origin, destination, packages, service_code, ship_date, reference)
+        except Refused as refused:
+            if refused.code != 'carrier_unreachable':
+                raise
+            raise Refused(502, refused.code, f'{self.carrier_name} did not answer about this label. {look}')
+        if not made.tracking_number or not (made.label_data or made.label_url):
+            raise Refused(502, 'label_incomplete',
+                          f'{self.carrier_name} answered without a tracking number or without the label. {look}')
+        return made
+
+    def _lacks(self, origin: Address, destination: Address, packages: List[Package]) -> List[str]:
         lacks = []
         for name, address in (('from', origin), ('to', destination)):
             if not (address.zip_code or '').strip():
@@ -212,9 +270,11 @@ class CarrierBase(ABC):
             lacks.append('the weight of every package')
         if self.needs_size and any(not (p.length_in and p.width_in and p.height_in) for p in packages):
             lacks.append('the length, width and height of every package')
+        return lacks
+
+    def _ask_for(self, lacks: List[str], to_do: str) -> None:
         if lacks:
-            raise Refused(400, 'shipment_incomplete', f"{self.carrier_name} needs {'; '.join(lacks)} to give a rate.")
-        return self.get_rates(origin, destination, packages, ship_date)
+            raise Refused(400, 'shipment_incomplete', f"{self.carrier_name} needs {'; '.join(lacks)} to {to_do}.")
 
     def _label_format(self, offered: Dict[str, str]) -> str:
         """The carrier's word for settings.label_format; refused when it makes no such label."""

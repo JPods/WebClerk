@@ -3,6 +3,7 @@
 connection~keys        which keys this carrier needs and which are set; never a value
 connection~keep_keys   {"keys": {"client_id": "..."}} keeps them in encryption.credentials, which no
                        read shows. A key not sent, or sent blank, stays as it was; null removes it.
+Both are an owner's or an admin's (access.CONNECTION_KEY_ROLES), whatever a role may edit.
 """
 from __future__ import annotations
 
@@ -26,10 +27,10 @@ def _held(connection) -> dict:
 
 def _answer(connection, cls) -> dict:
     held = _held(connection)
-    config = connection.config or {}
+    portal = str((connection.config or {}).get('developer_portal') or '')
     return {'keys': [{'name': k.name, 'label': k.label, 'needed': k.needed, 'set': bool(held.get(k.name))}
                      for k in cls.keys],
-            'developer_portal': config.get('developer_portal') or '',
+            'developer_portal': portal if portal.startswith('https://') else '',
             'status': connection.status}
 
 
@@ -62,8 +63,9 @@ def keep_keys(ctx) -> dict:
 
 
 def register() -> None:
+    from apps.core.services.access import CONNECTION_KEY_ROLES
     from apps.core.services.verbs import register_command
     # keys: rows of name, label and whether each is set; never a value.
-    answer = {'says': ('developer_portal',), 'tells': ('keys',)}
+    answer = {'says': ('developer_portal',), 'tells': ('keys',), 'roles': CONNECTION_KEY_ROLES}
     register_command('connection', 'keys', show_keys, **answer)
     register_command('connection', 'keep_keys', keep_keys, **answer)

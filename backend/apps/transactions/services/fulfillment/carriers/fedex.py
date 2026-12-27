@@ -20,7 +20,6 @@ Connection config.settings:
 """
 from __future__ import annotations
 
-import time
 from datetime import date
 from typing import Any, Dict, List, Optional
 
@@ -58,29 +57,16 @@ class FedExCarrier(CarrierBase):
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
-        self._token: str = ''
-        self._token_expires: float = 0
-        self._test_mode = self.settings.get('test_mode', False)
-        self._base = SANDBOX_BASE if self._test_mode else PRODUCTION_BASE
+        self._base = SANDBOX_BASE if self.test_mode else PRODUCTION_BASE
 
     # -- Auth ---------------------------------------------------------------
 
     def _get_token(self) -> str:
-        if self._token and time.time() < self._token_expires:
-            return self._token
-
-        data = self._send('POST', f'{self._base}/oauth/token',
-            data={
-                'grant_type': 'client_credentials',
-                'client_id': self.credentials['client_id'],
-                'client_secret': self.credentials['client_secret'],
-            },
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=15,
-        )
-        self._token = data['access_token']
-        self._token_expires = time.time() + int(data.get('expires_in', 3600)) - 60
-        return self._token
+        return self._bearer(f'{self._base}/oauth/token', 3600, data={
+            'grant_type': 'client_credentials',
+            'client_id': self.credentials['client_id'],
+            'client_secret': self.credentials['client_secret'],
+        })
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -194,10 +180,10 @@ class FedExCarrier(CarrierBase):
 
         data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
 
-        output = data.get('output', {}).get('transactionShipments', [{}])[0]
+        output = (data.get('output', {}).get('transactionShipments') or [{}])[0]
         pieces = output.get('pieceResponses', [{}])
         track_num = pieces[0].get('trackingNumber', '') if pieces else output.get('masterTrackingNumber', '')
-        label_b64 = pieces[0].get('packageDocuments', [{}])[0].get('encodedLabel', '') if pieces else ''
+        label_b64 = (pieces[0].get('packageDocuments') or [{}])[0].get('encodedLabel', '') if pieces else ''
         rated = ((output.get('completedShipmentDetail') or {}).get('shipmentRating') or {}).get('shipmentRateDetails') or [{}]
         charges = rated[0].get('totalNetCharge')
 
@@ -222,13 +208,13 @@ class FedExCarrier(CarrierBase):
         url = f'{self._base}/track/v1/trackingnumbers'
         payload = {
             'includeDetailedScans': True,
-            'trackingInfo': [{'trackingNumberInfo': {'trackingNumber': tracking_number}}],
+            'trackingInfo': [{'trackingNumberInfo': {'trackingNumber': self._number(tracking_number)}}],
         }
 
         data = self._send('POST', url, json=payload, headers=self._headers(), timeout=15)
 
-        results = data.get('output', {}).get('completeTrackResults', [{}])[0]
-        track_result = results.get('trackResults', [{}])[0]
+        results = (data.get('output', {}).get('completeTrackResults') or [{}])[0]
+        track_result = (results.get('trackResults') or [{}])[0]
         status_detail = track_result.get('latestStatusDetail', {})
         scan_events = track_result.get('scanEvents', [])
 
@@ -300,7 +286,7 @@ class FedExCarrier(CarrierBase):
         url = f'{self._base}/ship/v1/shipments/cancel'
         payload = {
             'accountNumber': {'value': self.credentials.get('account_number', '')},
-            'trackingNumber': tracking_number,
+            'trackingNumber': self._number(tracking_number),
         }
         data = self._send('PUT', url, json=payload, headers=self._headers(), timeout=15)
         return bool((data.get('output') or {}).get('cancelledShipment'))

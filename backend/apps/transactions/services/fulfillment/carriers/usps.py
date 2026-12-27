@@ -17,7 +17,6 @@ Connection config.settings:
 """
 from __future__ import annotations
 
-import time
 from datetime import date
 from typing import Any, Dict, List, Optional
 
@@ -50,27 +49,14 @@ class USPSCarrier(CarrierBase):
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
-        self._token: str = ''
-        self._token_expires: float = 0
-        self._test_mode = self.settings.get('test_mode', False)
-        self._base = SANDBOX_BASE if self._test_mode else PRODUCTION_BASE
+        self._base = SANDBOX_BASE if self.test_mode else PRODUCTION_BASE
 
     def _get_token(self) -> str:
-        if self._token and time.time() < self._token_expires:
-            return self._token
-
-        data = self._send('POST', f'{self._base}/oauth2/v3/token',
-            data={
-                'grant_type': 'client_credentials',
-                'client_id': self.credentials['client_id'],
-                'client_secret': self.credentials['client_secret'],
-            },
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=15,
-        )
-        self._token = data['access_token']
-        self._token_expires = time.time() + int(data.get('expires_in', 3600)) - 60
-        return self._token
+        return self._bearer(f'{self._base}/oauth2/v3/token', 3600, data={
+            'grant_type': 'client_credentials',
+            'client_id': self.credentials['client_id'],
+            'client_secret': self.credentials['client_secret'],
+        })
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -141,7 +127,7 @@ class USPSCarrier(CarrierBase):
                        'these keys. Buy or cancel the label with USPS and enter its tracking number.')
 
     def track(self, tracking_number: str) -> TrackingResult:
-        url = f'{self._base}/tracking/v3/tracking/{tracking_number}'
+        url = f'{self._base}/tracking/v3/tracking/{self._number(tracking_number)}'
         params = {'expand': 'DETAIL'}
 
         data = self._send('GET', url, params=params, headers=self._headers(), timeout=15)

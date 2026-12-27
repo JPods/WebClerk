@@ -16,7 +16,7 @@ Connection encryption.credentials:
 
 Connection config.settings:
   label_format    — 'gif', 'zpl', 'epl' or 'spl'; UPS makes no pdf or png label
-  test_mode       — True = use sandbox (cwu.ups.com), False = production
+  test_mode       — True = use sandbox (wwwcie.ups.com), False = production
   fuel_factor     — decimal surcharge (0.0 if UPS includes it in rates)
   handling_charge — flat per-package handling
   markup_percent  — percentage markup on total
@@ -64,28 +64,14 @@ class UPSCarrier(CarrierBase):
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
-        self._token: str = ''
-        self._token_expires: float = 0
-        self._test_mode = self.settings.get('test_mode', False)
-        self._base = SANDBOX_BASE if self._test_mode else PRODUCTION_BASE
+        self._base = SANDBOX_BASE if self.test_mode else PRODUCTION_BASE
 
     # -- Auth ---------------------------------------------------------------
 
     def _get_token(self) -> str:
-        """Get or refresh OAuth 2.0 bearer token."""
-        if self._token and time.time() < self._token_expires:
-            return self._token
-
-        url = f'{self._base}/security/v1/oauth/token'
-        data = self._send('POST', url,
-            data={'grant_type': 'client_credentials'},
-            auth=(self.credentials['client_id'], self.credentials['client_secret']),
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=15,
-        )
-        self._token = data['access_token']
-        self._token_expires = time.time() + int(data.get('expires_in', 14400)) - 60
-        return self._token
+        return self._bearer(f'{self._base}/security/v1/oauth/token', 14400,
+                            data={'grant_type': 'client_credentials'},
+                            auth=(self.credentials['client_id'], self.credentials['client_secret']))
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -259,13 +245,13 @@ class UPSCarrier(CarrierBase):
     # -- Tracking -----------------------------------------------------------
 
     def track(self, tracking_number: str) -> TrackingResult:
-        url = f'{self._base}/api/track/v1/details/{tracking_number}'
+        url = f'{self._base}/api/track/v1/details/{self._number(tracking_number)}'
         params = {'locale': 'en_US', 'returnSignature': 'false'}
 
         data = self._send('GET', url, params=params, headers=self._headers(), timeout=15)
 
-        pkg = (data.get('trackResponse', {}).get('shipment', [{}])[0]
-               .get('package', [{}])[0])
+        shipment = (data.get('trackResponse', {}).get('shipment') or [{}])[0]
+        pkg = (shipment.get('package') or [{}])[0]
         activities = pkg.get('activity', [])
 
         events = []
@@ -289,7 +275,7 @@ class UPSCarrier(CarrierBase):
             tracking_number=tracking_number,
             status=current.get('description', ''),
             delivered=delivered,
-            delivery_date=pkg.get('deliveryDate', [{}])[0].get('date', '') if delivered else '',
+            delivery_date=(pkg.get('deliveryDate') or [{}])[0].get('date', '') if delivered else '',
             events=events,
             raw=data,
         )
@@ -338,7 +324,7 @@ class UPSCarrier(CarrierBase):
     # -- Cancel -------------------------------------------------------------
 
     def cancel_shipment(self, tracking_number: str) -> bool:
-        url = f'{self._base}/api/shipments/v2409/void/cancel/{tracking_number}'
+        url = f'{self._base}/api/shipments/v2409/void/cancel/{self._number(tracking_number)}'
         data = self._send('DELETE', url, headers=self._headers(), timeout=15)
         status = data.get('VoidShipmentResponse', {}).get('SummaryResult', {}).get('Status', {})
         return status.get('Code', '') == '1'

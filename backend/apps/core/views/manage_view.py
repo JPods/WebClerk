@@ -134,6 +134,10 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     from apps.transactions.services.fulfillment.carriers.base import get_carrier, Address, Package
     from dataclasses import asdict
 
+    def told(answer) -> Dict[str, Any]:
+        """What the carrier said, as we read it. Its own words (raw) stay here: they can repeat the account."""
+        return {k: v for k, v in asdict(answer).items() if k != 'raw'}
+
     conn_id = params.get('connection_id')
     if not conn_id:
         raise ValueError('connection_id required — the Connection record with carrier credentials')
@@ -149,17 +153,17 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
             destination=Address(**params.get('destination', {})),
             packages=[Package(**p) for p in params.get('packages', [])],
         )
-        return {'rates': [asdict(r) for r in rates]}
+        return {'rates': [told(r) for r in rates]}
 
     elif method_name == 'create_shipment':
-        shipment = carrier.create_shipment(
+        shipment = carrier.ship(
             origin=Address(**params.get('origin', {})),
             destination=Address(**params.get('destination', {})),
             packages=[Package(**p) for p in params.get('packages', [])],
             service_code=params.get('service_code', ''),
             reference=params.get('reference', ''),
         )
-        result = asdict(shipment)
+        result = told(shipment)
         # Don't send raw label bytes through JSON — base64 encode
         import base64
         if shipment.label_data:
@@ -168,7 +172,7 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
     elif method_name == 'track':
         tracking = carrier.track(params.get('tracking_number', ''))
-        return asdict(tracking)
+        return told(tracking)
 
     elif method_name == 'validate_address':
         validation = carrier.validate_address(Address(**params.get('address', {})))

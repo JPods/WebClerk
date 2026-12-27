@@ -51,8 +51,7 @@ class DHLCarrier(CarrierBase):
 
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
-        self._test_mode = self.settings.get('test_mode', False)
-        self._base = SANDBOX_BASE if self._test_mode else PRODUCTION_BASE
+        self._base = SANDBOX_BASE if self.test_mode else PRODUCTION_BASE
 
     def _auth(self):
         return (self.credentials.get('user_id', ''), self.credentials.get('password', ''))
@@ -171,7 +170,7 @@ class DHLCarrier(CarrierBase):
         )
 
     def track(self, tracking_number: str) -> TrackingResult:
-        url = f'{self._base}/shipments/{tracking_number}/tracking'
+        url = f'{self._base}/shipments/{self._number(tracking_number)}/tracking'
 
         data = self._send('GET', url, auth=self._auth(), headers=self._headers(), timeout=15)
 
