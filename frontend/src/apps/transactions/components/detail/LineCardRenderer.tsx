@@ -436,19 +436,19 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         <span className="text-slate-400 dark:text-slate-500">lines:</span>
         <span className="font-mono text-slate-600 dark:text-slate-300 w-16 text-right">{formatCurrency(footerExtended, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">tax:</span>
-        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.tax ?? 0, fmt)}</span>
+        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.tax, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">ship:</span>
-        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.shipping ?? 0, fmt)}</span>
+        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.shipping, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">other:</span>
-        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.other ?? 0, fmt)}</span>
+        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.other, fmt)}</span>
         {lc.showCommission && isStaff && (
           <>
             <span className="text-purple-400 dark:text-purple-300">comm:</span>
-            <span className="font-mono text-purple-600 dark:text-purple-300 w-14 text-right">{formatCurrency(data?.commission?.total ?? 0, fmt)}</span>
+            <span className="font-mono text-purple-600 dark:text-purple-300 w-14 text-right">{formatCurrency(data?.commission?.total, fmt)}</span>
           </>
         )}
         <span className="text-slate-300 dark:text-slate-600 not-italic">|</span>
-        {onEnterCash ? (
+        {onEnterCash && (
           <>
             <button
               type="button"
@@ -461,16 +461,11 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
             </button>
             <span
               className="font-mono text-green-700 dark:text-green-400 min-w-[4rem] whitespace-nowrap text-right not-italic cursor-default"
-              title={`Paid: ${formatCurrency(data?.totals?.received ?? 0, fmt)}\nBalance: ${formatCurrency(data?.totals?.balance ?? 0, fmt)}`}
+              title={`Paid: ${formatCurrency(data?.totals?.received, fmt)}\nBalance: ${formatCurrency(data?.totals?.balance, fmt)}`}
             >
               <span className="text-slate-400 dark:text-slate-500 italic mr-0.5" style={{ fontSize: '0.85em' }}>bal:</span>
-              {formatCurrency(data?.totals?.balance ?? 0, fmt)}
+              {formatCurrency(data?.totals?.balance, fmt)}
             </span>
-          </>
-        ) : (
-          <>
-            <span className="text-slate-500 dark:text-slate-400">deposit:</span>
-            <span className="font-mono font-medium text-slate-800 dark:text-slate-200 w-16 text-right">{formatCurrency(data?.totals?.deposit ?? 0, fmt)}</span>
           </>
         )}
         {footerBacklog !== undefined && footerBacklog > 0 && (

@@ -16,6 +16,7 @@ import {
 import type { TransactionTotals } from "@/apps/transactions/types/transactionTypes";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
+import { given } from '@/utils/given';
 import { useFormatting } from '@/context/FormattingContext';
 
 /** The parent document's value and what is left unfilled on it — served by the GET as
@@ -84,7 +85,7 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
   // the engine never writes it, so it showed $0 on every document (Bill, 2026-10-25).
   const totals = totalsProp ?? ({} as TransactionTotals);
   // WC3-aligned: margin lives on the totals envelope
-  const marginAmount = totals.margin ?? 0;
+  const balance = given(totals.balance);
   const marginPercent = totals.margin_pc ?? undefined;
   const marginTrend =
     marginPercent !== undefined
@@ -163,7 +164,7 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
           />
           <StatBox
             label="Margin $"
-            value={formatCurrency(marginAmount, fmt)}
+            value={formatCurrency(totals.margin, fmt)}
             trend={marginTrend}
           />
           <StatBox
@@ -183,12 +184,12 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
         <div className="grid grid-cols-2 md:grid-cols-2 gap-3">
           <StatBox
             label="Received"
-            value={formatCurrency(totals.received ?? 0, fmt)}
+            value={formatCurrency(totals.received, fmt)}
           />
           <StatBox
             label="Balance"
-            value={formatCurrency(totals.balance ?? 0, fmt)}
-            trend={(totals.balance ?? 0) <= 0 ? "up" : "down"}
+            value={formatCurrency(balance, fmt)}
+            trend={balance === undefined ? undefined : balance <= 0 ? "up" : "down"}
           />
         </div>
       </div>

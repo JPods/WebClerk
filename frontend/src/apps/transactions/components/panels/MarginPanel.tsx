@@ -5,6 +5,7 @@
 // or only the lines selected." — WC2 behavior.
 import React from 'react';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
+import { given, sumGiven } from '@/utils/given';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
 interface MarginPanelProps {
@@ -14,14 +15,18 @@ interface MarginPanelProps {
 }
 
 
-const marginStyle = (margin: number): React.CSSProperties =>
+/** What is left of a price after its cost; undefined when either did not come. */
+const lessGiven = (price?: number, cost?: number): number | undefined =>
+  price === undefined || cost === undefined ? undefined : price - cost;
+
+const marginStyle = (margin = 0): React.CSSProperties =>
   margin > 0
     ? { color: 'var(--db-accent-green)' }
     : margin < 0
       ? { color: 'var(--db-accent-red)' }
       : { color: 'var(--db-text-muted)' };
 
-interface MarginRow { id: number; itemCode: string; description: string; qty: number; price: number; cost: number; margin: number }
+interface MarginRow { id: number; itemCode: string; description: string; qty?: number; price?: number; cost?: number; margin?: number }
 
 // The shared list's columns (DbColumns): one row per line.
 const COLUMNS: DbColumnDef<MarginRow>[] = [
@@ -31,7 +36,7 @@ const COLUMNS: DbColumnDef<MarginRow>[] = [
   { key: 'price', label: 'price', width: '90px', className: 'text-right', render: (r) => formatCurrency(r.price) },
   { key: 'cost', label: 'cost', width: '90px', className: 'text-right', render: (r) => formatCurrency(r.cost) },
   { key: 'margin', label: 'margin', width: '90px', className: 'text-right font-medium',
-    render: (r) => <span style={marginStyle(r.margin)}>{r.margin !== 0 ? formatCurrency(r.margin) : '—'}</span> },
+    render: (r) => <span style={marginStyle(r.margin)}>{r.margin ? formatCurrency(r.margin) : '—'}</span> },
 ];
 
 const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSide }) => {
@@ -40,19 +45,10 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
     return lines.map((line, idx) => {
       const itemCode = line.item?.ida_item || line.ida_item || '—';
       const description = line.item?.description || line.description || '—';
-      const qty = Number(line.quantity?.active ?? 0);
-
-      let price = 0;
-      let cost = 0;
-      if (isSellSide) {
-        price = Number(line.totals?.amount ?? 0);
-        cost = Number(line.totals?.cost ?? 0);
-      } else {
-        price = Number(line.totals?.amount ?? 0);
-        cost = price; // exec-side: cost is the primary value
-      }
-
-      const margin = price - cost;
+      const qty = given(line.quantity?.active);
+      const price = given(line.totals?.amount);
+      const cost = isSellSide ? given(line.totals?.cost) : price; // exec-side: cost is the primary value
+      const margin = lessGiven(price, cost);
       const id = line.line_number ?? line.id ?? idx;
 
       return { id, itemCode, description, qty, price, cost, margin };
@@ -64,10 +60,11 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
     ? rows.filter(r => selectedIds.has(r.id))
     : rows;
 
-  const totalPrice = activeRows.reduce((s, r) => s + r.price, 0);
-  const totalCost = activeRows.reduce((s, r) => s + r.cost, 0);
-  const totalMargin = totalPrice - totalCost;
-  const marginPct = totalPrice > 0 ? (totalMargin / totalPrice) * 100 : 0;
+  const totalPrice = sumGiven(activeRows.map((r) => r.price));
+  const totalCost = sumGiven(activeRows.map((r) => r.cost));
+  const totalMargin = lessGiven(totalPrice, totalCost);
+  const marginPct = totalPrice === undefined || totalMargin === undefined ? undefined
+    : totalPrice > 0 ? (totalMargin / totalPrice) * 100 : 0;
   const selectionNote = selectedIds.size > 0
     ? `Totals for ${selectedIds.size} selected line${selectedIds.size > 1 ? 's' : ''}.`
     : 'Totals for all lines.';

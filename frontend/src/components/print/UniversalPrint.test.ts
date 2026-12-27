@@ -106,3 +106,15 @@ describe('every print form we ship prints with content', () => {
     expect(html).toContain('<div class="up-sig-line">Signature</div>');
   });
 });
+
+describe('a printed column of lines is summed only when every line has the amount', () => {
+  const layout: any = { model: 'invoice', title: 'Invoice', sections: [{ type: 'line_items', show_footer_totals: true, columns: [
+    { field: 'quantity.active', label: 'Qty' }, { field: 'totals.amount', label: 'Amount', format: 'currency' }] }] };
+  const foot = (lines: any[]) => [...(/<tfoot>(.*?)<\/tfoot>/s.exec(generatePrintHtml(doc({ lines }), us, layout))?.[1] ?? '')
+    .matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
+  it.each([
+    [[{ quantity: { active: 2 }, totals: { amount: 10 } }, { quantity: { active: 1 }, totals: { amount: 5 } }], ['3', '$15.00']],
+    [[{ quantity: { active: 2 }, totals: { amount: 10 } }, { quantity: { active: 1 }, totals: {} }], ['3', '']],
+    [[{ quantity: { active: 2 }, totals: { amount: 0 } }], ['2', '$0.00']],
+  ])('%j', (lines, expected) => { expect(foot(lines)).toEqual(expected); });
+});

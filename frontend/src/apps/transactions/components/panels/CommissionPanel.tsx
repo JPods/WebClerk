@@ -4,6 +4,7 @@
 // Hidden unless C toggle is active in footer bar.
 import React from 'react';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
+import { given, sumGiven } from '@/utils/given';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
 interface CommissionPanelProps {
@@ -13,7 +14,7 @@ interface CommissionPanelProps {
 }
 
 
-interface CommissionRow { id: number; itemCode: string; description: string; extended: number; reps: any[]; total: number; basis: string }
+interface CommissionRow { id: number; itemCode: string; description: string; extended?: number; reps: any[]; total?: number; basis: string }
 
 // The shared list's columns (DbColumns): one row per line, its first rep's rates.
 const COLUMNS: DbColumnDef<CommissionRow>[] = [
@@ -25,7 +26,7 @@ const COLUMNS: DbColumnDef<CommissionRow>[] = [
   { key: 'rate', label: 'rate', width: '60px', className: 'text-right', render: (r) => r.reps[0] ? `${r.reps[0].rate_pct}%` : '—' },
   { key: 'eff', label: 'eff %', width: '60px', className: 'text-right', render: (r) => r.reps[0] ? formatPercent(r.reps[0].effective_rate, 2) : '—' },
   { key: 'commission', label: 'commission', width: '90px', className: 'text-right font-medium db-text-purple',
-    render: (r) => <span className={r.reps.some((rep: any) => rep.override) ? 'italic' : ''}>{r.total > 0 ? formatCurrency(r.total) : '—'}</span> },
+    render: (r) => <span className={r.reps.some((rep: any) => rep.override) ? 'italic' : ''}>{r.total ? formatCurrency(r.total) : '—'}</span> },
 ];
 
 const CommissionPanel: React.FC<CommissionPanelProps> = ({ lines, selectedIds }) => {
@@ -34,10 +35,11 @@ const CommissionPanel: React.FC<CommissionPanelProps> = ({ lines, selectedIds })
     return lines.map((line, idx) => {
       const itemCode = line.item?.ida_item || line.ida_item || '—';
       const description = line.item?.description || line.description || '—';
-      const extended = Number(line.totals?.amount ?? 0);
+      const extended = given(line.totals?.amount);
       const comm = line.commission || {};
       const reps = comm.reps || [];
-      const total = Number(comm.total ?? 0);
+      // A line with no rep earns no commission: 0, not missing.
+      const total = reps.length ? given(comm.total) : 0;
       const basis = comm.basis || '';
       const id = line.line_number ?? line.id ?? idx;
 
@@ -50,16 +52,17 @@ const CommissionPanel: React.FC<CommissionPanelProps> = ({ lines, selectedIds })
     ? rows.filter(r => selectedIds.has(r.id))
     : rows;
 
-  const totalExtended = activeRows.reduce((s, r) => s + r.extended, 0);
-  const totalCommission = activeRows.reduce((s, r) => s + r.total, 0);
-  const commPct = totalExtended > 0 ? (totalCommission / totalExtended) * 100 : 0;
+  const totalExtended = sumGiven(activeRows.map((r) => r.extended));
+  const totalCommission = sumGiven(activeRows.map((r) => r.total));
+  const commPct = totalExtended === undefined || totalCommission === undefined ? undefined
+    : totalExtended > 0 ? (totalCommission / totalExtended) * 100 : 0;
   const selectionNote = selectedIds.size > 0
     ? `Totals for ${selectedIds.size} selected line${selectedIds.size > 1 ? 's' : ''}.`
     : 'Totals for all lines.';
 
   // Aggregate by rep across active lines
   const repSummary = React.useMemo(() => {
-    const byRep: Record<number, { name: string; ida: string; rate: number; split: number; effRate: number; amount: number; basis: string; override: boolean }> = {};
+    const byRep: Record<number, { name: string; ida: string; rate: number; split: number; effRate: number; amount?: number; basis: string; override: boolean }> = {};
     activeRows.forEach(row => {
       row.reps.forEach((rep: any) => {
         const rid = rep.rep_id || 0;
@@ -75,7 +78,7 @@ const CommissionPanel: React.FC<CommissionPanelProps> = ({ lines, selectedIds })
             override: false,
           };
         }
-        byRep[rid].amount += rep.amount || 0;
+        byRep[rid].amount = sumGiven([byRep[rid].amount, rep.amount]);
         if (rep.override) byRep[rid].override = true;
       });
     });
