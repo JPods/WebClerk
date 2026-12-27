@@ -11,6 +11,7 @@ import React, { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { apiClient } from '@/api/axios';
 import { getRecords, recordPath, refusedFrom } from '@/api/wcapi';
+import { usePermissions } from '@/context/PermissionsContext';
 import { showToast } from '@/store/slices/toastSlice';
 import { windowChannel } from '@/utils/windowChannel';
 import { LinkedRecordsPanel } from './LinkedRecordsPanel';
@@ -18,10 +19,6 @@ import type { DbColumnDef } from './DbColumns';
 import './ChecklistPanel.css';
 
 type Rec = Record<string, any>;
-
-/** The records a set can be asked on (checklists.PARENTS). */
-const ASKED_ON = new Set(['quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'project',
-  'action', 'customer', 'vendor', 'contact', 'item', 'serial']);
 
 export const isChecklist = (r: Rec) => r.purpose === 'checklist' && Number(r.round) > 0;
 
@@ -87,10 +84,13 @@ const SignOff: React.FC<{ onSign: (body: Rec) => Promise<boolean>; onClose: () =
   );
 };
 
-export interface ChecklistPanelProps { parentModel: string; parentId: number; parentRecord?: Rec | null }
+export interface ChecklistPanelProps { parentModel: string; parentId: number; parentRecord?: Rec | null;
+  /** The server's may_checklist: this person may ask and sign off a checklist on this record. */
+  mayChecklist: boolean }
 
-export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({ parentModel, parentId, parentRecord }) => {
+export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({ parentModel, parentId, parentRecord, mayChecklist }) => {
   const dispatch = useDispatch();
+  const { canEditField } = usePermissions();
   const [sets, setSets] = useState<Rec[] | null>(null);
   const [signing, setSigning] = useState<{ body: Rec; what: string } | null>(null);
 
@@ -118,7 +118,7 @@ export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({ parentModel, par
 
   const answerColumn: DbColumnDef<Rec> = {
     key: 'answer', label: 'answer', width: '180px', align: 'left',
-    render: (r) => !isChecklist(r) || r._signed ? <span>{r.answer}</span> : (
+    render: (r) => !isChecklist(r) || r._signed || !canEditField('question_answer', 'answer') ? <span>{r.answer}</span> : (
       <span onClick={e => e.stopPropagation()}>
         <Answer entry={r} onAnswer={body => command(`${recordPath('question_answer', r.id)}answer/`, body)} />
       </span>
@@ -143,17 +143,17 @@ export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({ parentModel, par
     const button = (label: string, act: () => void) => (
       <button type="button" className="db-section-header__action" onClick={e => { e.stopPropagation(); act(); }}>{label}</button>
     );
-    return <>{count} {_signed
+    return <>{count} {!mayChecklist ? null : _signed
       ? button('correct', () => onParent('ask_set', { document_id, corrects: round }))
       : button('sign off', () => setSigning({ body: { document_id, round }, what: `${roundLabel(asked[0])}: ${count}` }))}</>;
   };
 
-  const asks = ASKED_ON.has(parentModel);
   return (
     <LinkedRecordsPanel linkedModel="question_answer" parentModel={parentModel} parentId={parentId}
-      parentRecord={parentRecord} byParent read={read} defaultCollapsed={false}
+      parentRecord={parentRecord} byParent read={read}
+      editable={canEditField('question_answer', 'question')} defaultCollapsed={false}
       groupBy={roundLabel} groupSummary={summary} extraColumns={[answerColumn]}
-      extraActions={asks ? <>
+      extraActions={mayChecklist ? <>
         <button type="button" className="db-section-header__action"
           onClick={e => { e.stopPropagation(); openSets(); }}>{sets ? '× cancel' : '+ checklist'}</button>
         <button type="button" className="db-section-header__action"

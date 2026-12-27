@@ -120,7 +120,8 @@ def test_the_browser_is_told_of_every_model_whether_the_role_views_it():
     assert {m for m in ('order', 'invoice', 'quote', 'customer', 'contact', 'item', 'report') if models[m]['view']} == {
         'order', 'invoice', 'quote', 'customer', 'contact', 'item', 'report'}
     assert not any(models[m]['view'] for m in ('cash', 'receipt', 'purchase', 'workorder', 'ledger', 'item_xref',
-                                               'term', 'document', 'rep'))
+                                               'term', 'rep'))
+    assert models['document']['view'] and not models['document']['edit']            # the checklists there are (Q744)
 
 
 @pytest.mark.parametrize('model', ['order', 'quote', 'invoice'])

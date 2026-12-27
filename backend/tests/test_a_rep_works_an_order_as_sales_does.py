@@ -203,13 +203,13 @@ def test_the_invoices_that_keep_an_order_from_deletion_end_a_reps_edits(desk, ho
 
 #: What a rep may run on a quote or order, because sales may and it is taking the order.
 RUNS = {('order', v) for v in ('clone', 'close', 'complete', 'hold', 'lock', 'packed', 'recalc', 'release', 'time_line', 'unlock')} \
-    | {('quote', v) for v in ('clone', 'close', 'hold', 'lock', 'recalc', 'release', 'to_order', 'unlock')}
+    | {('quote', v) for v in ('clone', 'close', 'hold', 'lock', 'recalc', 'release', 'to_order', 'unlock')} \
+    | {(m, v) for m in KINDS for v in ('ask_set', 'sign_off')}                      # its checklists (Q744)
 #: What a rep is refused: it makes an invoice, packs and ships, or takes cash (Q742) ...
 NOT_A_REPS = {('order', 'to_invoice'), ('quote', 'to_invoice'), ('order', 'pack'), ('order', 'packing'), ('order', 'pick'),
               ('order', 'add_cash')}
-#: ... or it makes, changes or reads records of a kind a rep has no access to: purchases, hours, checklist entries.
-ANOTHER_KIND = {('order', 'to_purchase'), ('order', 'add_time'), ('order', 'time_waiting'),
-                *((m, v) for m in KINDS for v in ('ask_set', 'sign_off'))}
+#: ... or it makes, changes or reads records of a kind a rep has no access to: purchases, hours.
+ANOTHER_KIND = {('order', 'to_purchase'), ('order', 'add_time'), ('order', 'time_waiting')}
 
 
 def test_every_command_on_a_quote_or_order_is_classed():

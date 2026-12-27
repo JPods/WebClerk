@@ -211,9 +211,9 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const tabLabel = (id: string) => tabs.find((t) => t.content === id)?.label ?? (id === '_link' ? '+ link' : id);
   const panelCtx = useMemo(() => ({
     modelName, recordId, data: currentData, isEditing,
-    onFieldChange: form.setField, onRefresh: form.fetchData, addTab,
+    onFieldChange: form.setField, onRefresh: form.fetchData, addTab, mayChecklist: form.mayChecklist,
     ensureWindow: (path: string, title: string) => windowManager.ensureWindow(path, title),
-  }), [modelName, recordId, currentData, isEditing, form.setField, form.fetchData, addTab, windowManager]);
+  }), [modelName, recordId, currentData, isEditing, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
 
   const [showAddCash, setShowAddCash] = useState(false);
   const handleClose = () => {

@@ -407,23 +407,41 @@ def _resolve_field_tokens(fields, actor) -> list:
     return resolved
 
 
-def edit_scope_q(actor, model_name: str) -> Optional[Q]:
+def _rep_never(key: str, verb: str) -> Optional[tuple]:
+    """(code, message): what a rep does to no record of the model, by a save or this command; None when it goes
+    by the record. An invoice (Q624); a checklist but on a quote or order; and of a checklist entry anything but
+    its answer (Q744, Bill 2026-12-27: a rep answers and signs off a checklist on a quote or order of theirs)."""
+    from apps.docs.services.checklists import COMMANDS
+    if key in access.REP_CHANGES_NO:
+        return 'edit_not_permitted', f'Your role may not change {key} records.'
+    if verb in COMMANDS and key not in access.REP_SELLS:
+        return 'edit_not_permitted', f'Your role works a checklist on a quote or an order, not on {key} records.'
+    if key == 'question_answer' and verb != 'answer':
+        return 'edit_not_permitted', 'Your role answers a checklist question and changes nothing else of it.'
+    return None
+
+
+def edit_scope_q(actor, model_name: str, verb: str = 'save') -> Optional[Q]:
     """The rows this actor may change of those they see; None when it is every one. Wide
     visibility, narrow edit (e.g. a customer sees the project's actions but edits only those
     assigned to them). The one statement of it, for a save, a command and a batch alike.
 
     The role's edit_scope, read as its scope is (build_filter_q). And a rep changes no invoice (Q624), nor an
     order that has one, of any status (Q743, Bill 2026-12-26: "cut off rep editing once an order has an invoice.
-    The issue has changed from booking orders to operations")."""
+    The issue has changed from booking orders to operations"). ``verb`` is the command asked of the record: a
+    checklist (checklists.COMMANDS) is worked after the invoice too, as sales works it, for the work is often
+    signed off then; and _rep_never."""
     from apps.core.services.door import as_actor
+    from apps.docs.services.checklists import COMMANDS
     actor = as_actor(actor)
-    if actor.role == 'rep' and access.model_key(model_name) in access.REP_CHANGES_NO:
+    key, rep = access.model_key(model_name), actor.role == 'rep'
+    if rep and _rep_never(key, verb):
         return Q(pk__in=[])
     config = get_user_filter_config(actor, model_name)
     q = None
     if config and config.get("edit_scope"):
         q = build_filter_q(resolve_filter_variables(config["edit_scope"], actor.context()))
-    if actor.role == 'rep' and access.model_key(model_name) == 'order':
+    if rep and key == 'order' and verb not in COMMANDS:
         q = (Q() if q is None else q) & ~Q(_invoices_of_the_order())
     return q
 
@@ -433,16 +451,16 @@ def _invoices_of_the_order():
     return Exists(invoices_of(OuterRef('pk')))
 
 
-def edit_refusal(actor, model_name: str, obj) -> Optional[tuple]:
+def edit_refusal(actor, model_name: str, obj, verb: str = 'save') -> Optional[tuple]:
     """(code, message): why this record is outside the rows this actor may change; None when it is not."""
-    q = edit_scope_q(actor, model_name)
+    q = edit_scope_q(actor, model_name, verb)
     rows = type(obj).objects.filter(pk=obj.pk)
     if q is None or rows.filter(q).exists():
         return None
     from apps.core.services.door import as_actor
     key, rep = access.model_key(model_name), as_actor(actor).role == 'rep'
-    if rep and key in access.REP_CHANGES_NO:
-        return 'edit_not_permitted', f'Your role may not change {key} records.'
+    if rep and _rep_never(key, verb):
+        return _rep_never(key, verb)
     if (rep and key == 'order'
             and rows.filter(_invoices_of_the_order()).exists()):
         return ('order_has_invoices', 'This order has an invoice, so it is with operations now and a rep no longer '

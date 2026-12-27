@@ -560,6 +560,20 @@ def may_edit(actor: Actor, obj, model_key: str) -> bool:
     return bool(_edit_list(actor, obj, model_key)) and edit_refusal(actor, model_key, obj) is None
 
 
+def may_checklist(actor: Actor, obj, model_key: str) -> bool:
+    """May this person ask and sign off a checklist on this record: what run_command asks of them, for the panel
+    that offers it. Not may_edit: a checklist is worked on after its record's own editing has stopped."""
+    from apps.core.services import access
+    from apps.core.services.role_filter import can_create
+    from apps.core.services.verbs import changeable
+    from apps.docs.services.checklists import COMMANDS, PARENTS
+    model_key = access.model_key(model_key) or model_key
+    if model_key not in PARENTS or access.is_portal(actor):
+        return False
+    return ((not actor.is_guarded or can_create(actor, 'question_answer'))
+            and changeable(actor, model_key, COMMANDS[0]).filter(pk=obj.pk).exists())
+
+
 def _edit_list(actor: Actor, obj, model_key: str) -> set:
     """What this person may write on this record: the role's edit list, and on their own contact
     the self-edit fields."""

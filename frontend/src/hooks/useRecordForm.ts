@@ -179,6 +179,7 @@ export function useRecordForm(opts: RecordFormOptions) {
   // ── Record state ─────────────────────────────────────────────────
   const [data, setData] = useState<any>(null);
   const [mayEdit, setMayEdit] = useState(false);      // the server's answer, read with the record
+  const [mayChecklist, setMayChecklist] = useState(false);      // and its answer for a checklist on it
   const [editData, setEditData] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -216,6 +217,7 @@ export function useRecordForm(opts: RecordFormOptions) {
         } catch { /* contact not found */ }
       }
       setMayEdit((response as any)?.may_edit === true);
+      setMayChecklist((response as any)?.may_checklist === true);
       setData(record);
       setEditData({ ...record });
     } catch (err) {
@@ -487,7 +489,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
-    editTier, canEdit, mayEdit, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
+    editTier, canEdit, mayEdit, mayChecklist, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
     withLines, preview, previewError,
     fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),

@@ -302,11 +302,12 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
     COMMANDS[(model_key, verb)] = command_spec(model_key, base, **declared)
 
 
-def changeable(actor: Actor, model_key: str):
+def changeable(actor: Actor, model_key: str, verb: str = 'save'):
     """The rows of a model this actor could change through the save door: the rows the role
     sees, inside its edit scope, and none at all when the role edits nothing on the model. Our
     own code is not a caller and gets every row. The one place a command picks another model's
-    records from, and where run_command finds its own."""
+    records from, and where run_command finds its own. ``verb``: the rows for that command instead
+    (role_filter.edit_scope_q)."""
     from apps.core.services.door import resolve_model
     from apps.core.services.record_serialize import visible_queryset
     model_cls, model_key, _norm = resolve_model(model_key)
@@ -316,7 +317,7 @@ def changeable(actor: Actor, model_key: str):
     if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
         return model_cls.objects.none()
     rows = model_cls.objects.filter(pk__in=visible_queryset(model_key, actor=actor)[1].values('pk'))
-    within = edit_scope_q(actor, model_key)
+    within = edit_scope_q(actor, model_key, verb)
     return rows if within is None else rows.filter(within)
 
 
@@ -366,7 +367,7 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
     with transaction.atomic(), unit_of_work():
         admitted = bool(spec.get('admit')) and spec['admit'](actor)
-        obj = (_command_record(actor, model_key, record_id, admitted=admitted)
+        obj = (_command_record(actor, verb, model_key, record_id, admitted=admitted)
                if spec['needs_record'] else None)
         if actor.is_guarded:
             _may_make(actor, verb, model_key, spec)
@@ -464,7 +465,7 @@ def _process_note(ctx, result) -> None:
         type(obj).objects.filter(pk=obj.pk).update(comments=obj.comments)
 
 
-def _command_record(actor: Actor, model_key: str, record_id, admitted: bool = False):
+def _command_record(actor: Actor, verb: str, model_key: str, record_id, admitted: bool = False):
     from apps.core.services.door import resolve_model
     model_cls, model_key, _norm = resolve_model(model_key)
     if record_id is None:
@@ -478,7 +479,7 @@ def _command_record(actor: Actor, model_key: str, record_id, admitted: bool = Fa
             raise Refused(403, 'edit_not_permitted',
                           f'Your role may not change {model_key} records.', model_key)
         # The edit scope holds for a command as for a save: wide visibility, narrow edit.
-        refusal = edit_refusal(actor, model_key, model_cls(pk=record_id))
+        refusal = edit_refusal(actor, model_key, model_cls(pk=record_id), verb)
         if refusal:
             raise Refused(403, *refusal, model_key)
     obj = model_cls.objects.select_for_update().filter(pk=record_id).first()

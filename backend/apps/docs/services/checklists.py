@@ -47,6 +47,9 @@ SIGNOFF = 'signoff'
 #: The records that carry a checklist.
 PARENTS = ('quote', 'order', 'invoice', 'purchase', 'receipt', 'workorder', 'project', 'action',
            'customer', 'vendor', 'contact', 'item', 'serial')
+#: The commands on such a record. They write its checklist and none of its own fields, so they go on
+#: where its own editing has stopped: a locked document (document_lock), an order with an invoice (role_filter).
+COMMANDS = ('ask_set', 'sign_off')
 #: One key for the transaction lock that sets are saved under: two saved at once would each add
 #: the same new standard answer.
 _LOCK = 7_126_950_001
@@ -608,8 +611,8 @@ def tally(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     for model_key in PARENTS:
-        register_command(model_key, 'ask_set', ask_set, says=('round', 'asked', 'made'), makes=('question_answer',))
-        register_command(model_key, 'sign_off', sign_off, makes=('question_answer',),
+        register_command(model_key, COMMANDS[0], ask_set, says=('round', 'asked', 'made'), makes=('question_answer',))
+        register_command(model_key, COMMANDS[1], sign_off, makes=('question_answer',),
                          says=('signoff_id', 'round', 'answered', 'open', 'action_complete'))
     register_command('setting', 'agent_sign_off', agent_sign_off, admit=_sets_the_switch, says=('agents',))
     register_command('document', 'tally', tally, tells=('questions',))
