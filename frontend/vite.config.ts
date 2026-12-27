@@ -107,6 +107,11 @@ export default defineConfig(({ mode }) => {
           target: apiTarget,
           changeOrigin: true,
         },
+        // The one standalone page the server itself answers (backend webclerk3_api/urls.py).
+        "/tools/journal_formatter.html": {
+          target: apiTarget,
+          changeOrigin: true,
+        },
         "/media": {
           target: apiTarget,
           changeOrigin: true,
