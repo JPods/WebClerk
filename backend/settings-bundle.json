@@ -28590,6 +28590,28 @@
               },
               "create": false,
               "delete": false
+            },
+            "rep": {
+              "view": [
+                "id",
+                "ida",
+                "uuid",
+                "version",
+                "is_active",
+                "dt_created",
+                "dt_modified",
+                "purpose",
+                "status",
+                "name",
+                "description"
+              ],
+              "edit": [],
+              "scope": {
+                "purpose": "checklist"
+              },
+              "edit_scope": {},
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
@@ -72114,6 +72136,75 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "rep": {
+              "view": [
+                "id",
+                "ida",
+                "uuid",
+                "version",
+                "is_active",
+                "dt_created",
+                "dt_modified",
+                "dt_completed",
+                "purpose",
+                "status",
+                "question",
+                "answer",
+                "answer_ids",
+                "answered_by.dt",
+                "answered_by.email",
+                "answered_by.id",
+                "document_id",
+                "question_id",
+                "round",
+                "sequence",
+                "parent_model",
+                "parent_id",
+                "config.checklist.answers.answer",
+                "config.checklist.answers.id",
+                "config.checklist.answers.rev",
+                "config.checklist.answers.uuid",
+                "config.checklist.category",
+                "config.checklist.corrects",
+                "config.checklist.rev",
+                "config.checklist.set",
+                "config.checklist.typed",
+                "config.checklist.uuid",
+                "config.signoff.answered",
+                "config.signoff.by",
+                "config.signoff.by_agent",
+                "config.signoff.entries.answer",
+                "config.signoff.entries.answer_ids",
+                "config.signoff.entries.answered_by",
+                "config.signoff.entries.dt_completed",
+                "config.signoff.entries.id",
+                "config.signoff.entries.question",
+                "config.signoff.entries.question_id",
+                "config.signoff.entries.rev",
+                "config.signoff.for_id",
+                "config.signoff.for_name",
+                "config.signoff.note",
+                "config.signoff.open",
+                "config.signoff.sha256"
+              ],
+              "edit": [
+                "answer",
+                "answer_ids"
+              ],
+              "scope": {
+                "purpose__in": [
+                  "checklist",
+                  "signoff"
+                ],
+                "parent_model__in": [
+                  "quote",
+                  "order"
+                ]
+              },
+              "edit_scope": {},
+              "create": true,
+              "delete": false
             }
           },
           "publish": {

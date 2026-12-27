@@ -847,12 +847,38 @@ REP_SCOPES = {
     'setting': {'scope': {'purpose__in': list(REP_SETTINGS)}, 'edit_scope': {}},
     # Which of them: the reports a rep may print (report_access.rep_allowance), by ReportBehaviour.
     'report': {'scope': {}, 'edit_scope': {}},
+    # A checklist on a quote or order, and the sets to ask (Q744). Whose quote or order: QuestionAnswerBehaviour.
+    'question_answer': {'scope': {'purpose__in': ['checklist', 'signoff'], 'parent_model__in': ['quote', 'order']},
+                        'edit_scope': {}},
+    'document': {'scope': {'purpose': 'checklist'}, 'edit_scope': {}},
 }
 #: The rep's whole block on the Setting definition, as it ships (core 0112 gives it to a stored one).
 REP_SETTING_BLOCK = {'view': ['@all'], 'edit': [], **REP_SCOPES['setting'], 'create': False, 'delete': False}
 #: And on the Report definition, so a document's Report menu can list what a rep prints
 #: (core 0119).
 REP_REPORT_BLOCK = {'view': ['@all'], 'edit': [], **REP_SCOPES['report'], 'create': False, 'delete': False}
+#: And on a checklist's questions and its sets (Q744; core 0121). The leaves are named, for the definitions that
+#: ship no sets; what a rep does with the right to make and answer is role_filter's and QuestionAnswerBehaviour's.
+REP_CHECKLIST_BLOCKS = {
+    'question_answer': {
+        'view': ['id', 'ida', 'uuid', 'version', 'is_active', 'dt_created', 'dt_modified', 'dt_completed', 'purpose',
+                 'status', 'question', 'answer', 'answer_ids', 'answered_by.dt', 'answered_by.email',
+                 'answered_by.id', 'document_id', 'question_id', 'round', 'sequence', 'parent_model', 'parent_id',
+                 'config.checklist.answers.answer', 'config.checklist.answers.id', 'config.checklist.answers.rev',
+                 'config.checklist.answers.uuid', 'config.checklist.category', 'config.checklist.corrects',
+                 'config.checklist.rev', 'config.checklist.set', 'config.checklist.typed', 'config.checklist.uuid',
+                 'config.signoff.answered', 'config.signoff.by', 'config.signoff.by_agent',
+                 'config.signoff.entries.answer', 'config.signoff.entries.answer_ids',
+                 'config.signoff.entries.answered_by', 'config.signoff.entries.dt_completed',
+                 'config.signoff.entries.id', 'config.signoff.entries.question', 'config.signoff.entries.question_id',
+                 'config.signoff.entries.rev', 'config.signoff.for_id', 'config.signoff.for_name',
+                 'config.signoff.note', 'config.signoff.open', 'config.signoff.sha256'],
+        'edit': ['answer', 'answer_ids'], **REP_SCOPES['question_answer'], 'create': True, 'delete': False},
+    'document': {
+        'view': ['id', 'ida', 'uuid', 'version', 'is_active', 'dt_created', 'dt_modified', 'purpose', 'status',
+                 'name', 'description'],
+        'edit': [], **REP_SCOPES['document'], 'create': False, 'delete': False},
+}
 
 
 def as_ruled(key: str, acc: dict) -> tuple:

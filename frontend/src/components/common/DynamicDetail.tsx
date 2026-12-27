@@ -561,12 +561,14 @@ function DynamicDetail({
   }, []);
 
   // Load record
+  const [mayChecklist, setMayChecklist] = useState(false);
   useEffect(() => {
     if (!recordId) return;
     getRecord(modelName, Number(recordId)).then((resp: any) => {
       const r = resp?.record || resp;
       if (!r) return;
       setData(r);
+      setMayChecklist(resp?.may_checklist === true);
       const contacts = r?.refs?.links?.contact || [];
       setLinkedContacts(normalizeRefsLinksContact(contacts));
     }).catch(() => { /* no-op */ });
@@ -1027,7 +1029,7 @@ function DynamicDetail({
             {/* The qa tab is the record's questions (question_answer), the same panel the standard
                 form shows; read as a model named "qa" it reported a missing panel definition. */}
             {activeTab === 'qa' && renderPanel('qa', {
-              modelName, recordId: Number(recordId), data, isEditing: editing,
+              modelName, recordId: Number(recordId), data, isEditing: editing, mayChecklist,
               onFieldChange: ddFieldChange, onRefresh: () => {}, ensureWindow: () => {},
             })}
 

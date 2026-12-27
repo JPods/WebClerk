@@ -66,7 +66,7 @@ class UserPermissionsView(APIView):
         # Orgs
         "customer", "vendor", "manufacturer",
         # Core
-        "contact", "action", "document",
+        "contact", "action", "document", "question_answer",
         # Products
         "item", "category",
     ]

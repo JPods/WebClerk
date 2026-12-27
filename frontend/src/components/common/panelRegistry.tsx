@@ -23,6 +23,8 @@ export interface PanelContext {
   sectionConfig?: { channels?: ChannelDef[]; [key: string]: unknown };
   /** The form adds a tab for a model just linked ("+ link"). */
   addTab?: (model: string) => void;
+  /** The server's may_checklist for this record: whether this person asks and signs off a checklist on it. */
+  mayChecklist?: boolean;
 }
 
 type PanelRenderer = (ctx: PanelContext) => ReactElement;
@@ -335,7 +337,7 @@ const registry: Record<string, PanelRenderer> = {
 
   // The record's questions and answers (docs.question_answer; the layouts' tab is named qa — Bill, 2026-11-05).
   qa: (ctx) => wrap(createElement(ChecklistPanel, {
-    parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data,
+    parentModel: ctx.modelName, parentId: ctx.data?.id, parentRecord: ctx.data, mayChecklist: ctx.mayChecklist === true,
   })),
 
   // "+ link": every model as a button; one click lists it in refs.links and opens its tab.

@@ -28,6 +28,19 @@ class QuestionAnswerBehaviour(ModelBehaviour):
     BY_COMMAND = ('purpose', 'question', 'answer', 'answered_by', 'status', 'dt_completed',
                   'parent_model', 'parent_id', 'sequence')
 
+    def rows_visible_to(self, actor, rows):
+        """A rep reads the checklists of the quotes and orders they are the rep on, and no other (Q744)."""
+        if actor.role != 'rep':
+            return rows
+        from django.db.models import Q
+        from apps.core.services.access import REP_SELLS
+        from apps.core.services.verbs import changeable
+        from apps.docs.services.checklists import COMMANDS
+        theirs = Q(pk__in=[])
+        for kind in sorted(REP_SELLS):
+            theirs |= Q(parent_model=kind, parent_id__in=changeable(actor, kind, COMMANDS[0]).order_by().values('pk'))
+        return rows.filter(theirs)
+
     def hook(self, moment: str, ctx: HookContext) -> None:
         """A signed round stays as it was signed, whatever the verb (checklists.py)."""
         if moment == 'before' and ctx.obj is not None and ctx.obj.pk:
@@ -42,6 +55,9 @@ class QuestionAnswerBehaviour(ModelBehaviour):
     def before_save(self, ctx: HookContext) -> None:
         from apps.core.services.door import Refused
         obj = ctx.obj
+        if ctx.actor.role == 'rep':              # their right to make one is for ask_set and sign_off to use
+            raise Refused(403, 'create_not_permitted', 'A rep asks a checklist on a quote or order (ask_set) and '
+                          'answers it; your role writes no other question.', {'command': 'ask_set'})
         if obj.purpose == 'signoff' and ctx.was.get('purpose') != 'signoff':
             raise Refused(400, 'signoff_by_command',
                           'A signoff is made with sign_off on the record, not by a save.', {'command': 'sign_off'})
