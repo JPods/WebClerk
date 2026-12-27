@@ -183,6 +183,101 @@ def test_what_an_unlocked_leaf_holds_is_still_checked(actors):
                                    'config': {'serial': {'outcome': 'banana'}}})
 
 
+@pytest.mark.parametrize('leaf, value', [
+    ('path', {'storage': 'quarantine', 'key': 'exports/a'}), ('config.quarantine', {'status': 'sanitized', 'sanitized': True}),
+    ('mime_type', 'image/png'), ('config.inline_content_b64', 'eA==')])
+def test_no_one_unlocks_what_decides_which_file_is_served(actors, leaf, value):
+    """Review of 01df9c58, U1: a superuser who marked a file checked, or aimed the record at another, had it served."""
+    from apps.docs.models import Document
+    doc = Document.objects.create(name='p.pdf', security_level=1, path={'storage': 'local', 'key': 'a'},
+                                  config={'quarantine': {'status': 'failed', 'sanitized': False}})
+    before = Document.objects.values('path', 'config', 'mime_type').get(pk=doc.pk)
+    top, _, rest = leaf.partition('.')
+    payload = {'model_name': 'document', 'id': doc.pk, top: {rest: value} if rest else value}
+    with pytest.raises(Refused) as refused:
+        save_record(actors['su'], {**payload, '_unlock': [leaf]})
+    assert refused.value.code == 'unlock_unknown'
+    said = str(save_record(actors['su'], payload))
+    assert Document.objects.values('path', 'config', 'mime_type').get(pk=doc.pk) == before
+    assert f'Not saved: {leaf}' in said and '_unlock' not in said          # not told to do what is refused
+
+
+def test_a_computed_total_is_not_unlocked(actors):
+    from apps.transactions.models import Receipt
+    receipt = Receipt.objects.create(security_level=1)
+    with pytest.raises(Refused) as refused:
+        save_record(actors['su'], {'model_name': 'receipt', 'id': receipt.pk, 'totals': {'unallocated': 5},
+                                   '_unlock': ['totals.unallocated']})
+    assert refused.value.code == 'unlock_unknown'
+
+
+def test_a_key_beneath_a_kept_leaf_is_coached_with_the_name_unlock_takes(actors):
+    action = _claimed()
+    said = str(save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'config.serial.chargeable': False}))
+    assert 'Not saved: config.serial.chargeable' in said and '["config.serial"]' in said
+
+
+def test_no_one_deletes_the_entry_that_names_them(actors):
+    from apps.core.models.log import Log
+    from apps.core.services.delete import delete_record
+    action = _claimed()
+    save_record(actors['su'], {'model_name': 'action', 'id': action.pk, '_unlock': ['config.serial'],
+                               'config': {'serial': {'chargeable': False}}})
+    [log] = _unlock_logs(action)
+    for who in actors.values():
+        with pytest.raises(Refused) as refused:
+            delete_record(who, 'log', log.pk)
+        assert refused.value.status == 403
+    assert Log.objects.filter(pk=log.pk).exists()
+
+
+def test_an_unlock_that_cannot_be_logged_changes_nothing(actors, monkeypatch):
+    from apps.core.models.log import Log
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('the log is not writable')
+    monkeypatch.setattr(Log, 'write', broken)
+    action = _claimed()
+    with pytest.raises(RuntimeError):
+        save_record(actors['su'], {'model_name': 'action', 'id': action.pk, '_unlock': ['config.serial'],
+                                   'config': {'serial': {'chargeable': False}}})
+    action.refresh_from_db()
+    assert action.config['serial']['chargeable'] is True
+
+
+def _time_entry_and_line(contact_id):
+    from apps.transactions.models import Invoice, InvoiceLine, TimeEntry
+    line = InvoiceLine.objects.create(invoice=Invoice.objects.create(security_level=1), line_number=1)
+    entry = TimeEntry.objects.create(security_level=1, contact_id=contact_id, action_id=_action().pk, hours=1,
+                                     dt_begin=1_760_000_000_000)
+    return entry, line
+
+
+@pytest.mark.parametrize('name', ['invoice_line', 'invoice_line_id'])
+def test_a_link_is_logged_by_its_id(actors, name):
+    entry, line = _time_entry_and_line(actors['su'].user_id)
+    save_record(actors['su'], {'model_name': 'time_entry', 'id': entry.pk, name: line.pk, '_unlock': [name]})
+    entry.refresh_from_db()
+    assert entry.invoice_line_id == line.pk
+    [log] = _unlock_logs(entry)
+    assert log.config['changes'] == {name: {'from': None, 'to': line.pk}}
+    save_record(actors['su'], {'model_name': 'time_entry', 'id': entry.pk, name: line.pk, '_unlock': [name]})
+    assert len(_unlock_logs(entry)) == 1
+
+
+def test_a_long_value_is_logged_by_its_size_and_fingerprint():
+    from types import SimpleNamespace
+    from unittest import mock
+    from apps.core.models.log import Log
+    from apps.core.services.save import _log_unlocked
+    action = _action()
+    action.config, action._unlocked = {'serial': 'secret words ' * 200}, {'config.serial'}
+    with mock.patch.object(Log, 'write') as write:
+        _log_unlocked(SimpleNamespace(user=None), action, 'action', {'config': {}})
+    said = write.call_args.kwargs['changes']['config.serial']['to']
+    assert 'secret' not in str(said) and said['characters'] > 1000 and len(said['sha256']) == 64
+
+
 def test_an_unlocked_ida_is_logged_and_an_unlock_that_changes_nothing_is_not(actors):
     action = _action()
     save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'ida': action.ida, '_unlock': ['ida']})

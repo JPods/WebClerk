@@ -51,22 +51,8 @@ def waiting_legacy():
 def admit_legacy(doc) -> str:
     """Run the upload checks on a legacy document's file where it lies (never moved), and give it the
     quarantine record those checks write. Returns the status: sanitized, pending or failed."""
-    import os
-    import tempfile
-    from apps.docs.services.document_sanitizer import check_file, default_quarantine
-    from apps.docs.views.upload_view import stored_content
-    path, content = stored_content(doc)
-    temp = None
-    if not path:
-        handle, temp = tempfile.mkstemp()
-        with os.fdopen(handle, 'wb') as f:
-            f.write(content or b'')
-        path = temp
-    try:
-        verdict, findings, actions, scan = check_file(path, (doc.mime_type or '').lower())
-    finally:
-        if temp:
-            os.unlink(temp)
+    from apps.docs.services.document_sanitizer import check_stored, default_quarantine
+    verdict, findings, actions, scan = check_stored(doc)
     q = {**default_quarantine(), 'threats_found': findings, 'actions_taken': actions, 'virus_scan': scan,
          'legacy': True}
     if verdict == 'fail':

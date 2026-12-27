@@ -4,7 +4,8 @@ cleared through Athena. If it is a one person company, they still need to have d
 
 Only the installation's Athena login (settings.ATHENA_WC_EMAIL) runs them; every other login, admin
 and superuser included, is refused with who clears and what state the document is in. Clear runs
-Athena's review itself (athena_review: PDF streams, Office macros, type against the record) and
+Athena's review itself (athena_review: PDF streams, Office macros, type against the record) and the
+upload checks again (document_sanitizer.check_stored, the virus scan included), on the bytes it releases, and
 refuses a file that fails it: never a bare stamp. Reject keeps the record and never serves the file.
 Both run the command sequence: authorize, lock, hooks before and after, the write, the audit Log.
 """
@@ -40,7 +41,7 @@ def clear(ctx) -> Dict[str, Any]:
     """
     from apps.core.services.door import Refused
     from apps.docs.services import athena_review
-    from apps.docs.services.document_sanitizer import athena_clear_document
+    from apps.docs.services.document_sanitizer import athena_clear_document, check_stored
     _refuse_unless_athena(ctx, 'clear')
     doc = ctx.obj
     from apps.docs.services import document_stamp
@@ -54,6 +55,17 @@ def clear(ctx) -> Dict[str, Any]:
     if not result.ok:
         raise Refused(409, 'review_failed', 'Athena did not clear it: ' + '; '.join(result.reasons),
                       {'reasons': result.reasons, 'checks': result.checks})
+    # The upload checks again, on the bytes she releases: the mark that they passed is a leaf in the
+    # record, and what the record says is not what the file holds.
+    verdict, findings, _, _ = check_stored(doc)
+    if verdict == 'fail':
+        reasons = findings[-1:] or ['refused by the checks']
+        raise Refused(409, 'review_failed', 'Athena did not clear it: ' + reasons[0],
+                      {'reasons': reasons, 'checks': result.checks})
+    if verdict != 'pass':
+        raise Refused(409, 'check_not_run', 'Athena did not clear it: no check for this type of file could run ('
+                      + '; '.join(findings) + '). It stays held, and she tries again on her next pass.',
+                      {'review_state': doc.review_state})
     if not (q.get('status') == 'cleared' and q.get('athena_cleared')):
         athena_clear_document(doc, reviewer_id=ctx.actor.user_id or 0)
     # Her stamp on the bytes as they now lie (after the move to permanent storage): no stamp, no file.
@@ -62,7 +74,7 @@ def clear(ctx) -> Dict[str, Any]:
     quarantine = {k: v for k, v in config['quarantine'].items() if k != 'stamp_failed'}
     config['quarantine'] = {**quarantine, 'athena_checks': result.checks, 'cleared_from': CLEARED_FROM_LOCAL,
                             'stamp': stamp, 'reason': ''}
-    type(doc).objects.filter(pk=doc.pk).update(config=config)
+    type(doc).objects.filter(pk=doc.pk).update(config=config, checksum=doc.checksum, size_bytes=doc.size_bytes)
     doc.config = config
     return {'document_id': doc.pk, 'review_state': doc.review_state, 'checks': result.checks}
 

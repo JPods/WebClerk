@@ -13,7 +13,18 @@ from apps.docs.views.upload_view import document_file
 
 pytestmark = pytest.mark.django_db
 ATHENA = 'athena@share-test.internal'
-PNG = b'\x89PNG\r\n\x1a\n' + b'\0' * 40
+
+
+def _picture():
+    from io import BytesIO
+    from PIL import Image
+    out = BytesIO()
+    Image.new('RGB', (4, 4)).save(out, 'PNG')
+    return out.getvalue()
+
+
+#: As WebClerk stores it after the upload checks: re-encoded, so checking it again changes no byte.
+PNG = _picture()
 DOOR = '/wcapi/_shared/'
 
 

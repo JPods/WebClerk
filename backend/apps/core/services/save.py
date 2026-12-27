@@ -32,6 +32,7 @@ Plan and review: Allie ``readmes/assessments/2026-09-22-save-door-steps-1-2.md``
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import logging
@@ -218,6 +219,8 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     obj._unlocked = _read_unlock(actor, data, obj, model_key)
     data, kept_denied = _strip_server_kept(obj, model_key, data, obj._unlocked)
     obj._kept_by_server = set(kept_denied)
+    obj._unlock_name = {sent_as: leaf for sent_as in kept_denied for leaf in _unlockable_leaves(model_key)
+                        if f'{_plain_key(sent_as, model_key)}.'.startswith(f'{leaf}.')}
     obj._not_cleared = {path.split('.')[0]: path for path in kept_denied
                         if '.' in path and path.split('.')[0] in sent and path.split('.')[0] not in data}
     denied_fields = list(denied_fields) + kept_denied
@@ -288,6 +291,21 @@ SERVER_KEPT_LEAVES = {
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
 }
+
+
+#: Kept leaves no one unlocks. A document's are what decides which file is checked and served: a superuser
+#: who set them would hand out a file unchecked (review of 01df9c58; Q725 asks Bill). A total is computed, so
+#: a figure sent for it is never stored.
+NEVER_UNLOCKED = {
+    'document': frozenset({'path', 'config.quarantine', 'mime_type', 'config.inline_content_b64',
+                           'config.inline_encoding', 'config.inline_size_bytes'}),
+    **{m: frozenset({'totals.unallocated'}) for m in TRANSACTION_LINE_MODELS},
+}
+
+
+def _unlockable_leaves(model_key: str) -> tuple:
+    key = _model_key(model_key) or model_key
+    return tuple(p for p in SERVER_KEPT_LEAVES.get(key, ()) if p not in NEVER_UNLOCKED.get(key, ()))
 
 
 #: Kept leaves a form sends back as a matter of course, changed since by their own command while
@@ -380,12 +398,20 @@ def not_saved_message(actor: Actor, obj) -> Optional[str]:
     for field_name, leaf in sorted((getattr(obj, '_not_cleared', None) or {}).items()):
         kept = [n for n in kept if n.split('.')[0] != field_name]
         said.append(f"Not saved: {field_name} was not cleared, and nothing in it changed: it holds {leaf}, which "
-                    f"WebClerk writes itself. Clear the other leaves by name, or a superuser"
-                    f"{_UNLOCK_COACHING % leaf}")
+                    f"WebClerk writes itself. Clear the other leaves by name." + _coaching(obj, [leaf]))
     if kept:
-        said.append(f"Not saved: {', '.join(kept)}. WebClerk writes {'it' if len(kept) == 1 else 'them'} itself. "
-                    f"A superuser{_UNLOCK_COACHING % '", "'.join(kept)}")
+        said.append(f"Not saved: {', '.join(kept)}. WebClerk writes {'it' if len(kept) == 1 else 'them'} itself."
+                    + _coaching(obj, kept))
     return ' '.join(said)
+
+
+def _coaching(obj, sent: list) -> str:
+    """How a superuser changes these, by the names _unlock takes: a key sent may lie beneath one.
+    Nothing for a leaf no one unlocks."""
+    names = sorted({obj._unlock_name[n] for n in sent if n in obj._unlock_name})
+    if not names:
+        return ''
+    return ' A superuser' + _UNLOCK_COACHING % '", "'.join(names)
 
 
 def _log_unlocked(actor: Actor, obj, model_key: str, was: dict) -> None:
@@ -394,17 +420,18 @@ def _log_unlocked(actor: Actor, obj, model_key: str, was: dict) -> None:
 
     def shown(value):
         text = json.dumps(value, default=str)
-        return value if len(text) <= 1000 else f'{text[:200]}… ({len(text)} characters)'
+        return value if len(text) <= 1000 else {'characters': len(text), 'sha256': hashlib.sha256(text.encode()).hexdigest()}
     changes = {}
     for path in sorted(getattr(obj, '_unlocked', None) or ()):
         top, _, leaf = path.partition('.')
-        before, after = was.get(top), getattr(obj, top, None)
+        field = obj._meta.get_field(top)                 # a link by its id: the record itself cannot be stored in a log
+        before, after = was.get(field.name), getattr(obj, field.attname, None)
         if leaf:
             before, after = _leaf_value(before, leaf), _leaf_value(after, leaf)
         if before != after:
             changes[path] = {'from': shown(before), 'to': shown(after)}
-    if changes:
-        Log.write_or_queue('audit', 'unlocked', user=actor.user, model_name=model_key, record_id=obj.pk, changes=changes)
+    if changes:                                          # in the save's transaction: no entry, no change
+        Log.write('audit', 'unlocked', user=actor.user, model_name=model_key, record_id=obj.pk, changes=changes)
 
 
 #: Payload keys that are not fields: the envelope, and the collection the door walks.
@@ -443,7 +470,7 @@ def _read_unlock(actor: Actor, data: dict, obj=None, model_key: str = '') -> set
                       'Only a superuser can unlock ida, a system date or what WebClerk writes itself. An admin can unlock '
                       'dt_created on an invoice, cash, receipt or workorder. Leave _unlock out.',
                       {'_unlock': names})
-    unlockable = UNLOCKABLE_FIELDS | set(SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ()))
+    unlockable = UNLOCKABLE_FIELDS | set(_unlockable_leaves(model_key))
     unknown = sorted(n for n in names if n not in unlockable)
     if unknown:
         raise Refused(400, 'unlock_unknown',

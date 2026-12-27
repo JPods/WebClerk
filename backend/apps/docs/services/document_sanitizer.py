@@ -236,19 +236,50 @@ def check_file(file_path: str, mime: str) -> tuple[str, list[str], list[str], st
     return ("pass" if scan == "clean" or type_checked else "unchecked"), findings, actions, scan
 
 
+def check_stored(doc) -> tuple[str, list[str], list[str], str]:
+    """check_file on the bytes the document holds: its file where it lies, else its inline content.
+    A file that is in neither of WebClerk's document folders is refused unread, and one that should be in
+    quarantine is never answered for by inline content."""
+    import hashlib
+    import tempfile
+    from apps.docs.views.upload_view import quarantined_file, servable_file, stored_content
+    held = isinstance(doc.path, dict) and doc.path.get("storage") == "quarantine"
+    path, content = (quarantined_file(doc), None) if held else stored_content(doc)
+    if (held and not (path and os.path.exists(path))) or (
+            path and path not in (quarantined_file(doc), servable_file(doc))):
+        return "fail", ["the record's path is not a file in WebClerk's document folders"], [], "not_run"
+    mime = (doc.mime_type or "").lower()
+    if path:
+        result = check_file(path, mime)
+        with open(path, "rb") as f:
+            content = f.read()
+        doc.checksum, doc.size_bytes = hashlib.sha256(content).hexdigest(), len(content)
+        return result
+    with tempfile.NamedTemporaryFile() as temp:
+        temp.write(content or b"")
+        temp.flush()
+        return check_file(temp.name, mime)
+
+
 # ---------------------------------------------------------------------------
 # Main pipeline
 # ---------------------------------------------------------------------------
 
 def release(doc) -> str:
     """Move a checked document's file out of quarantine into permanent storage and point
-    the record at it. Returns the new key. Does nothing if it is already released."""
+    the record at it. Returns the new key. Does nothing if it is already released. Only a file in
+    the quarantine folder is moved: a path that names any other (a backup, a file outside the data
+    folder) would hand it out."""
     from django.conf import settings
-    from apps.docs.views.upload_view import _build_storage_path
+    from apps.core.services.door import Refused
+    from apps.docs.views.upload_view import _build_storage_path, quarantined_file
     path = dict(doc.path) if isinstance(doc.path, dict) else {}
     if path.get("storage") != "quarantine":
         return path.get("key", "")
-    old = os.path.join(str(settings.DATA_DIR), path["key"])
+    old = quarantined_file(doc)
+    if old is None:
+        raise Refused(409, "not_in_quarantine", "The record says its file is in quarantine, but its path is not in "
+                      "the quarantine folder. Nothing was moved. Upload the file again.", {"document_id": doc.pk})
     key = _build_storage_path(path["key"])["key"]
     new = os.path.join(str(settings.DATA_DIR), key)
     os.makedirs(os.path.dirname(new), exist_ok=True)
