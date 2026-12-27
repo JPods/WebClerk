@@ -70,7 +70,8 @@ def test_the_spread_note_and_unallocated_do_not_move():
 @pytest.mark.parametrize('model', ['invoice', 'order', 'purchase', 'quote', 'workorder'])
 def test_the_other_documents_keep_them_too(model):
     from apps.core.services.save import SERVER_KEPT_LEAVES
-    assert set(SERVER_KEPT_LEAVES[model]) == {'allocations.spread', 'totals.unallocated', 'dt_completed'}  # Q528
+    assert set(SERVER_KEPT_LEAVES[model]) == {'allocations.spread', 'totals.unallocated', 'dt_completed',
+                                              'config.signoff'}  # Q528; the lead, 2026-12-26
 
 
 def test_an_order_save_does_not_write_a_spread_note():
@@ -191,3 +192,37 @@ def test_the_mode_and_value_form_still_saves_what_is_beside_a_kept_leaf():
     bare.refresh_from_db()
     save_record(who, {'config': {'mode': 'delete'}}, model_key='document', record_id=bare.pk, expected_version=bare.version)
     assert 'note' not in (Document.objects.get(pk=bare.pk).config or {})
+
+
+PENDING = {'required': True, 'status': 'pending', 'approvals': [], 'assigned_to': [{'contact_id': 7, 'name': 'Ada'}]}
+
+
+@pytest.mark.parametrize('payload', [
+    {'config': {'signoff': {'status': 'approved'}}},
+    {'config.signoff.status': 'approved'},
+    {'config.signoff': {'required': False}},
+    {'config': {'mode': 'update', 'value': {'signoff': {'status': 'approved'}}}},
+    {'config': {'mode': 'delete'}},
+])
+@pytest.mark.parametrize('role', ['admin', 'sales'])
+@pytest.mark.parametrize('kind', ['order', 'invoice'])
+def test_no_save_writes_an_approval(kind, role, payload):
+    """The release of a document waiting for approval reads config.signoff.status."""
+    from apps.transactions.models import Invoice, Order
+    from apps.transactions.services.validate_status import record_signoff, validate_transition
+    if role == 'sales':                    # the widest edit list a role could be given
+        from tests.test_order_commands import _grant
+        _grant(kind, 'sales', {'view': ['@all'], 'edit': ['@all'], 'scope': {}})
+    who = Actor(user=Contact.objects.create(email=f'signoff-{role}@example.com', role=role), kind='user')
+    Model = {'order': Order, 'invoice': Invoice}[kind]
+    doc = Model.objects.create(security_level=1, status='signoff-request')
+    Model.objects.filter(pk=doc.pk).update(config={'signoff': PENDING})
+    doc.refresh_from_db()
+    out = save_record(who, payload, model_key=kind, record_id=doc.pk, expected_version=doc.version)
+    doc = Model.objects.get(pk=doc.pk)
+    assert doc.config['signoff'] == PENDING and 'Not saved: config' in str(out)
+    assert any('approvals' in e for e in validate_transition(doc, kind, 'released').errors)
+    record_signoff(doc, 7, 'Ada')          # the approval's own writer still writes it
+    doc = Model.objects.get(pk=doc.pk)
+    assert doc.config['signoff']['status'] == 'approved'
+    assert not any('approvals' in e for e in validate_transition(doc, kind, 'released').errors)

@@ -288,17 +288,22 @@ SERVER_KEPT_LEAVES = {
     'receipt': ('allocations.spread', 'totals.unallocated', 'dt_completed'),
     # The same leaves sit on every document through the shared schema; no service writes them
     # outside receipts, so the server owns them wherever they appear (the lead, 2026-11-29).
-    **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed')
+    # config.signoff: who approved the document, which its release reads. create_signoff_action and
+    # record_signoff (validate_status.py) write it.
+    **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'config.signoff')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
 }
 
 
 #: Kept leaves no one unlocks. A document's are what decides which file is checked and served: a superuser
 #: who set them would hand out a file unchecked (review of 01df9c58; Q725 asks Bill). A total is computed, so
-#: a figure sent for it is never stored.
+#: a figure sent for it is never stored. Where a bundle's payload lies is a document's path over again, and
+#: the database that uses a Connection is named by making it active or by claim_connections (the lead, 2026-12-26).
 NEVER_UNLOCKED = {
     'document': frozenset({'path', 'config.quarantine', 'mime_type', 'config.inline_content_b64',
                            'config.inline_encoding', 'config.inline_size_bytes'}),
+    'sync_bundle': frozenset({'config.payload_path'}),
+    'connection': frozenset({'owned_by'}),
     **{m: frozenset({'totals.unallocated'}) for m in TRANSACTION_LINE_MODELS},
 }
 

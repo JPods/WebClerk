@@ -271,3 +271,23 @@ def test_an_unlocked_ida_is_logged_and_an_unlock_that_changes_nothing_is_not(act
     save_record(actors['su'], {'model_name': 'action', 'id': action.pk, 'ida': 'A-LOGGED', '_unlock': ['ida']})
     [log] = _unlock_logs(action)
     assert log.config['changes']['ida']['to'] == 'A-LOGGED'
+
+
+@pytest.mark.parametrize('kind', ['sync_bundle', 'connection'])
+def test_no_one_unlocks_where_a_payload_lies_or_which_database_owns_a_connection(actors, kind):
+    from apps.sync.models import Bundle, Connection
+    conn = Connection.objects.create(name='P', type='api', status='active')
+    if kind == 'connection':
+        record, leaf, payload = conn, 'owned_by', {'owned_by': 'another-installation/another_db'}
+    else:
+        record = Bundle.objects.create(connection=conn, direction='push', model_name='item',
+                                       config={'payload_path': 'bundles/push/item/1.json'})
+        leaf, payload = 'config.payload_path', {'config': {'payload_path': 'bundles/push/item/2.json'}}
+    top = leaf.split('.')[0]
+    before = type(record).objects.values(top).get(pk=record.pk)
+    with pytest.raises(Refused) as refused:
+        save_record(actors['su'], {'model_name': kind, 'id': record.pk, '_unlock': [leaf], **payload})
+    assert refused.value.code == 'unlock_unknown'
+    said = ' '.join(save_record(actors['su'], {'model_name': kind, 'id': record.pk, **payload}).messages)
+    assert type(record).objects.values(top).get(pk=record.pk) == before
+    assert f'Not saved: {leaf}' in said and '_unlock' not in said
