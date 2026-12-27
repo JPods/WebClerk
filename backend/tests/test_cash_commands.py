@@ -506,11 +506,11 @@ def test_a_card_claimed_before_payservice_settles_at_its_own_amount(invoice, dja
 def test_a_pay_without_the_gateways_keys_is_refused_before_anything_is_marked(
         invoice, monkeypatch, django_capture_on_commit_callbacks, why):
     from apps.sync.services.connection_keys import KeysUnavailable
-    from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
+    from apps.transactions.services.cash.spreedly_gateway import KeysMissing, SpreedlyService
 
     def none():
-        raise RuntimeError('not configured') if why == 'its own keys' else KeysUnavailable('CONNECTION_KEYS_KEY is not set')
-    monkeypatch.setattr(SpreedlyService, 'from_settings', none)
+        raise KeysMissing('not configured') if why == 'its own keys' else KeysUnavailable('CONNECTION_KEYS_KEY is not set')
+    monkeypatch.setattr(SpreedlyService, 'from_connection', none)
     cash = _payservice_cash(invoice)
     with pytest.raises(Refused) as refused:
         _pay(cash, django_capture_on_commit_callbacks)

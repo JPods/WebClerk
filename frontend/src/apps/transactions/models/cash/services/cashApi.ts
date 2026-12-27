@@ -34,7 +34,6 @@ export const fetchGatewayConfig = async () => {
   return res.data as {
     environment_key: string;
     test_mode: boolean;
-    active_gateway_type: string;
     currency: string;
   };
 };

@@ -1,8 +1,8 @@
 """Cash gateway integration via Spreedly.
 
 Spreedly is a universal payment aggregator. One integration, 100+ gateways.
-Users configure their own gateway (Stripe, PayPal, Braintree, etc.) in Settings.
-WC3 talks to Spreedly; Spreedly talks to the gateway.
+WC3 talks to Spreedly; Spreedly talks to the company's own gateway (Stripe, PayPal, Braintree, etc.).
+The Spreedly Connection is the one doorway: its keys, whether it is in use, and test mode are on it.
 
 TOKEN RULE (established 2026-08-05):
   WC3 stores ONLY: gateway reference ID (pm_xxx), last4, brand, exp.
@@ -24,72 +24,27 @@ class SpreedlyService:
 
     BASE = "https://core.spreedly.com/v1"
 
-    def __init__(self, env_key: str, access_secret: str, gateway_token: str):
+    def __init__(self, env_key: str, access_secret: str, gateway_token: str, test_mode: bool = True):
         self.env_key = env_key
         self.access_secret = access_secret
         self.gateway_token = gateway_token
+        self.test_mode = test_mode          # as the Connection says: real only when it says so
 
     @classmethod
-    def from_gateway(cls, gateway_name: str = ''):
-        """Build from a gateway entry in the cash_gateway Setting.
-
-        Looks up the named gateway in config.gateway[], follows connection_id
-        to a Connection record that holds Spreedly credentials.
-        If no name given, uses the first Spreedly-type gateway found.
-        """
-        from apps.core.models.setting import Setting
-        try:
-            setting = Setting.objects.get(purpose='wc:cash_gateway')
-        except Setting.DoesNotExist:
-            raise RuntimeError("No cash_gateway Setting found. Run: manage.py seed_cash_gateway")
-
-        cfg = setting.config or {}
-        gateways = cfg.get('gateway', [])
-
-        entry = None
-        for gw in gateways:
-            if gateway_name and gw.get('name') == gateway_name:
-                entry = gw
-                break
-            if not gateway_name and gw.get('type') == 'spreedly':
-                entry = gw
-                break
-
-        if not entry or entry.get('type') != 'spreedly':
-            raise RuntimeError("No Spreedly gateway configured")
-
-        conn_id = entry.get('connection_id')
-        if not conn_id:
-            raise RuntimeError(
-                f"Gateway '{entry['name']}' has no connection_id — "
-                "configure a Connection with Spreedly credentials"
-            )
-
-        from apps.sync.models.connection import Connection
-        try:
-            conn = Connection.objects.get(pk=conn_id, is_active=True)
-        except Connection.DoesNotExist:
-            raise RuntimeError(f"Connection {conn_id} not found or inactive")
-
+    def from_connection(cls):
+        """Built with the keys of the one Spreedly Connection in use (card_connection). Raises NotSetUp, saying
+        which of the three things is missing, and ConnectionUnavailable when the keys are another database's
+        or cannot be opened."""
+        conn = card_connection()
         # encryption.credentials: client_id = Spreedly environment key, client_secret =
         # access secret, token = gateway token (apps/sync/models/connection_pydantic.py).
         from apps.sync.services.connections import credentials
         creds = credentials(conn)
-        env_key = creds.get('client_id', '')
-        access_secret = creds.get('client_secret', '')
-        gateway_token = creds.get('token', '')
-
-        if not env_key or not access_secret:
-            raise RuntimeError("Spreedly credentials not configured in Connection")
-        if not gateway_token:
-            raise RuntimeError("No gateway_token configured in Connection")
-
-        return cls(env_key, access_secret, gateway_token)
-
-    @classmethod
-    def from_settings(cls):
-        """Backward-compatible wrapper — delegates to from_gateway()."""
-        return cls.from_gateway()
+        if not (creds.get('client_id') and creds.get('client_secret') and creds.get('token')):
+            raise KeysMissing(f'Connection {conn.pk} ({conn.name}) does not hold all three keys')
+        settings = (conn.config or {}).get('settings') or {}
+        return cls(creds['client_id'], creds['client_secret'], creds['token'],
+                   test_mode=bool(settings.get('test_mode', True)))
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         """Make authenticated request to Spreedly API. The path can hold the gateway's token, and requests puts
@@ -209,6 +164,39 @@ class SpreedlyService:
     def redact_payment_method(self, pm_token: str) -> dict:
         """Permanently remove a Spreedly payment method from the vault."""
         return self._request("PUT", f"/payment_methods/{pm_token}/redact.json")
+
+
+#: config.provider of the Connection that is the doorway to Spreedly (seed_connections: conn-pay-spreedly).
+PROVIDER = 'spreedly'
+
+
+class NotSetUp(Exception):
+    """Card payments cannot be taken, and nothing was sent. The text names no key."""
+
+
+class NoneInUse(NotSetUp):
+    """No Spreedly Connection is active."""
+
+
+class SeveralInUse(NotSetUp):
+    """More than one Spreedly Connection is active."""
+
+
+class KeysMissing(NotSetUp):
+    """The one in use does not hold all three keys."""
+
+
+def card_connection():
+    """The one Connection whose config.provider is 'spreedly' and that is in use (status active). A draft, a
+    paused or a switched-off one charges nothing. None, or more than one, is refused: never a guess."""
+    from apps.sync.models.connection import Connection
+    rows = list(Connection.objects.filter(config__provider=PROVIDER, status='active', is_active=True)
+                .order_by('pk')[:2])
+    if not rows:
+        raise NoneInUse('no Spreedly Connection is active')
+    if len(rows) > 1:
+        raise SeveralInUse('more than one Spreedly Connection is active')
+    return rows[0]
 
 
 class SpreedlyError(Exception):
