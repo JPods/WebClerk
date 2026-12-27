@@ -17,6 +17,7 @@ import type { TransactionTotals } from "@/apps/transactions/types/transactionTyp
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
 import { useFormatting } from '@/context/FormattingContext';
+import { usePermissions } from '@/context/PermissionsContext';
 
 /** The parent document's value and what is left unfilled on it — served by the GET as
  *  parent_summary (Bill, 2026-11-08: "it is ok to have in financials the order value and unfilled
@@ -27,6 +28,8 @@ export interface ParentSummary {
 }
 
 interface FinancialsPanelProps {
+  /** The document's model: cost and margin are drawn for a role that views them on it. */
+  modelName: string;
   totals?: TransactionTotals | null;
   currency?: string;
   parent?: ParentSummary | null;
@@ -72,11 +75,14 @@ const StatBox: React.FC<{
 );
 
 const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
+  modelName,
   totals: totalsProp,
   currency = "USD",
   parent = null,
 }) => {
   const fmt = useFormatting();
+  const { canViewField } = usePermissions();
+  const seesMargin = canViewField(modelName, 'totals.cost') && canViewField(modelName, 'totals.margin');
   // A default parameter covers undefined, not null. Records carry null envelopes,
   // and reading a field off null crashed the whole purchase form.
   // totals is the only total (Bill, 2026-09-18) — the old sell envelope is gone, and so is
@@ -145,7 +151,7 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
       </div>
 
       {/* ── Totals & Margin ───────────────────────────────────── */}
-      <div className="p-4 border-b db-border-color">
+      {seesMargin && <div className="p-4 border-b db-border-color">
         <h4 className="db-font-xs font-semibold uppercase tracking-wide mb-3 flex items-center gap-2 db-text-muted">
           <FaPercentage size={10} />
           Margin Analysis
@@ -173,7 +179,7 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
             highlight
           />
         </div>
-      </div>
+      </div>}
 
       {/* ── Cash status ────────────────────────────────────── */}
       <div className={`p-4 db-bg-surface-alt${parent ? ' border-b db-border-color' : ''}`}>

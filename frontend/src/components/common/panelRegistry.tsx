@@ -284,6 +284,7 @@ const registry: Record<string, PanelRenderer> = {
       }));
     }
     return wrap(createElement(FinancialsPanel, {
+      modelName: ctx.modelName,
       totals: ctx.data.totals,
       currency: ctx.data.currency,
       // The parent's value and what is left on it, labelled as the parent's (Bill, 2026-11-08).

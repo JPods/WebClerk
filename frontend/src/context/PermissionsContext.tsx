@@ -9,6 +9,7 @@ import {
   useMemo,
 } from "react";
 import apiClient from "@/api/axios";
+import { useAppSelector } from "@/store/hooks";
 import type {
   UserPermissions,
   ModelPermissions,
@@ -41,6 +42,9 @@ interface PermissionsContextType {
   canViewField: (model: string, field: string) => boolean;
   /** Check if user can edit a specific field */
   canEditField: (model: string, field: string) => boolean;
+  /** Why a screen does not ask for a model's records: the words to show when this login's role
+   *  does not view them. Null when it does, and while that is not known (the server answers then). */
+  viewRefusal: (model: string) => string | null;
   /** Get permissions for a specific model */
   getModelPermissions: (model: string) => ModelPermissions | null;
   /** Whether user is authenticated (has permissions loaded) */
@@ -67,13 +71,20 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const userId = useAppSelector((state) => state.auth.user?.id ?? null);
+
   const fetchPermissions = useCallback(async () => {
+    if (userId === null) {
+      setPermissions(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
 
     try {
       const response = await apiClient.get(`${apiBaseUrl}_permissions/`);
-      setPermissions(response.data);
+      setPermissions(response.data.data);
     } catch (err: any) {
       if (err?.response?.status === 401) {
         // Not authenticated
@@ -86,9 +97,9 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, userId]);
 
-  // Fetch permissions on mount
+  // Read at sign-in, and again when another person signs in
   useEffect(() => {
     fetchPermissions();
   }, [fetchPermissions]);
@@ -117,6 +128,14 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
     [permissions]
   );
 
+  const viewRefusal = useCallback(
+    (model: string) =>
+      permissions?.models[model]?.view === false
+        ? `Your role does not view ${model} records.`
+        : null,
+    [permissions]
+  );
+
   const getModelPermissions = useCallback(
     (model: string): ModelPermissions | null => {
       if (!permissions) return null;
@@ -135,6 +154,7 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
       hasModelAccess,
       canViewField,
       canEditField,
+      viewRefusal,
       getModelPermissions,
       isAuthenticated: permissions !== null,
       isSuperuser: permissions?.is_superuser ?? false,
@@ -148,6 +168,7 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
       hasModelAccess,
       canViewField,
       canEditField,
+      viewRefusal,
       getModelPermissions,
     ]
   );

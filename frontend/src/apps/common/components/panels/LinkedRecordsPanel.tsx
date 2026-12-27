@@ -34,6 +34,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { usePanelAdd, usePanelOpen } from "@/hooks/usePanelAdd";
 import { madeInWaits } from '@/services/madeIn';
 import { useWindowManager } from "@/context/WindowManagerContext";
+import { usePermissions } from "@/context/PermissionsContext";
 import { useDispatch } from "react-redux";
 import { getRecord, getRecords, saveRecord, createRecord } from "@/api/wcapi";
 import { usePanelRecords } from "@/hooks/usePanelRecords";
@@ -293,10 +294,13 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     const rows = await getRecords(linkedModel, { id__in: ids.join(','), limit: 100 }) as any;
     return rows?.results || [];
   }, [parentModel, parentId, linkedModel, byField, byParent, read]);
-  const { records: readRows, loading, error, refresh, status } = usePanelRecords<Rec>(linkedModel,
+  const { viewRefusal, loading: accessLoading } = usePermissions();
+  const refused = viewRefusal(linkedModel);
+  const { records: readRows, loading, error: readError, refresh, status } = usePanelRecords<Rec>(linkedModel,
     { parentModel, parentId, linkedModel, byField },
     // No parent id yet (the record is still loading): wait, do not ask for record "undefined".
-    { read: readLinked, enabled: parentId != null });
+    { read: readLinked, enabled: parentId != null && !accessLoading && !refused });
+  const error = refused || readError;
   const [chip, setChip] = useState('');
   const records = useMemo(() => {
     // Rows come in the model's list order (the server's: asked, config.orderby, sequence, newest).

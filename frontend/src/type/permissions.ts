@@ -9,12 +9,13 @@
 export interface ModelPermissions {
   /** Whether user can view records of this model */
   view: boolean;
-  /** Fields user can view, or ["*"] for all */
-  view_fields: string[];
+  /** The leaves the role may view; sent for the documents and records whose screens ask field by
+   *  field (backend views/permissions.py FIELD_MODELS), not for every model. */
+  view_fields?: string[];
   /** Whether user can edit records of this model */
   edit: boolean;
-  /** Fields user can edit, or ["*"] for all */
-  edit_fields: string[];
+  /** The leaves the role may edit, sent as view_fields are */
+  edit_fields?: string[];
   /** Whether user can create new records */
   create: boolean;
   /** Whether user can delete records */
@@ -58,8 +59,8 @@ export type RoleName =
   | "vendor"
   | "manufacturer";
 
-/** People outside the company. */
-export const PORTAL_ROLES: RoleName[] = ["rep", "customer", "buyer", "vendor", "manufacturer"];
+/** People outside the company. A rep is staff (backend access.STAFF_ROLES). */
+export const PORTAL_ROLES: RoleName[] = ["customer", "buyer", "vendor", "manufacturer"];
 
 /** Common model names for type safety */
 export type ModelName =
@@ -80,7 +81,7 @@ export type ModelName =
 /** Check if a field is in allowed list (handles "*" wildcard) */
 export function isFieldAllowed(
   field: string,
-  allowedFields: string[]
+  allowedFields: string[] | undefined
 ): boolean {
   if (!allowedFields || allowedFields.length === 0) {
     return false;

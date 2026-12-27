@@ -6,6 +6,7 @@ import DataGrid from '@/components/common/DataGrid';
 import { useLineCard, lineItemId } from '@/hooks/useLineCard';
 import { lineFieldPath } from '@/apps/transactions/utils/lineFields';
 import { useWindowManager } from '@/context/WindowManagerContext';
+import { usePermissions } from '@/context/PermissionsContext';
 import { showToast } from '@/store/slices/toastSlice';
 import InventoryPanel from '../panels/InventoryPanel';
 import MarginPanel from '../panels/MarginPanel';
@@ -66,6 +67,9 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
   // until the save deletes the row. Escape a delete by closing the window.
   const lines = data?.lines || [];
   const windowManager = useWindowManager();
+  // Margin is made from cost: the view is offered to a role that reads both on this document.
+  const { canViewField, viewRefusal } = usePermissions();
+  const seesMargin = !!modelName && canViewField(modelName, 'lines.totals.cost') && canViewField(modelName, 'lines.totals.margin');
   const dispatch = useDispatch();
   const [showItemSearch, setShowItemSearch] = useState(false);
   const [showContacts, setShowContacts] = useState(false);
@@ -346,12 +350,16 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
           <button type="button" data-wc-subpanel="spec" onClick={() => lc.togglePanel('spec')}
             className={`px-1.5 py-0.5 rounded transition-colors ${lc.activePanel === 'spec' ? 'bg-blue-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30'}`}
             title="Specification (S)">S</button>
-          <button type="button" data-wc-subpanel="xref" onClick={() => lc.togglePanel('xref')}
-            className={`px-1.5 py-0.5 rounded transition-colors ${lc.activePanel === 'xref' ? 'bg-blue-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30'}`}
-            title="Cross-references (XR)">XR</button>
-          <button type="button" data-wc-subpanel="margin" onClick={() => lc.togglePanel('margin')}
-            className={`px-1.5 py-0.5 rounded transition-colors ${lc.activePanel === 'margin' ? 'bg-green-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30'}`}
-            title="Margin view (M)">M</button>
+          {!viewRefusal('item_xref') && (
+            <button type="button" data-wc-subpanel="xref" onClick={() => lc.togglePanel('xref')}
+              className={`px-1.5 py-0.5 rounded transition-colors ${lc.activePanel === 'xref' ? 'bg-blue-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30'}`}
+              title="Cross-references (XR)">XR</button>
+          )}
+          {seesMargin && (
+            <button type="button" data-wc-subpanel="margin" onClick={() => lc.togglePanel('margin')}
+              className={`px-1.5 py-0.5 rounded transition-colors ${lc.activePanel === 'margin' ? 'bg-green-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30'}`}
+              title="Margin view (M)">M</button>
+          )}
           {isSellSide && isStaff && (
             <button type="button" onClick={() => lc.setShowCommission(!lc.showCommission)}
               className={`px-1.5 py-0.5 rounded transition-colors ${lc.showCommission ? 'bg-purple-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-900/30'}`}
@@ -499,7 +507,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
           />
         </div>
       )}
-      {lc.activePanel === 'margin' && (
+      {seesMargin && lc.activePanel === 'margin' && (
         <MarginPanel lines={lines} selectedIds={lc.selectedLineIds} isSellSide={lc.isSellSide} />
       )}
       {lc.showCommission && isSellSide && (

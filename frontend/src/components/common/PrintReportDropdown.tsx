@@ -72,6 +72,7 @@ const PrintReportDropdown: React.FC<PrintReportDropdownProps> = ({
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
   const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -85,8 +86,12 @@ const PrintReportDropdown: React.FC<PrintReportDropdownProps> = ({
     }).then((result: any) => {
       const rows = result?.records || result?.results || result?.data?.records || result?.data?.results || [];
       setReports(rows.filter((r: any) => r.is_active !== false && r.output_type !== 'screen'));
+      setError('');
       setLoaded(true);
-    }).catch(() => setLoaded(true));
+    }).catch((err: any) => {
+      setError(err?.response?.data?.message || err?.message || 'The reports could not be read');
+      setLoaded(true);
+    });
   }, [open, loaded, modelKey]);
 
   // Reset cache when model changes
@@ -171,9 +176,12 @@ const PrintReportDropdown: React.FC<PrintReportDropdownProps> = ({
             style={{ top: position.top, left: position.left }}
           >
             <div className="py-1">
-              {loaded && reports.length === 0 && (
+              {loaded && error && (
+                <div className="px-4 py-3 text-xs text-red-600 dark:text-red-400 text-center">{error}</div>
+              )}
+              {loaded && !error && reports.length === 0 && (
                 <div className="px-4 py-3 text-xs text-gray-400 text-center">
-                  No print reports for {modelKey}
+                  No {modelKey} reports your role may print
                 </div>
               )}
               {!loaded && (
