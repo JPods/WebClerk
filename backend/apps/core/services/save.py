@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Type, cast
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models, transaction
 
@@ -579,6 +580,13 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
     # Hashed straight out of the assignment, never held in a local: the value is the
     # user's, and a named variable is one more place it can be read or logged.
     if assignment.get('raw_password') is not None and hasattr(obj, 'set_password'):
+        # The rule every page that sets a password is held to (settings.AUTH_PASSWORD_VALIDATORS),
+        # on the text sign-in will compare: it trims the ends (views/auth_views.py).
+        assignment['raw_password'] = str(assignment['raw_password']).strip()
+        try:
+            validate_password(assignment['raw_password'], user=obj)
+        except DjangoValidationError as e:
+            raise Refused(400, 'weak_password', 'Not saved: ' + '; '.join(e.messages), list(e.messages))
         try:
             obj.set_password(assignment['raw_password'])
         except Exception as e:  # noqa: BLE001 — the caller is told which step failed

@@ -9,7 +9,7 @@
  */
 import React, { useState } from 'react';
 import { Link } from 'react-router';
-import apiClient from '@/api/axios';
+import { requestReset } from '@/api/auth';
 import { refusedFrom } from '../../api/wcapi';
 import AuthLayout from './AuthPageLayout';
 
@@ -23,8 +23,7 @@ const ForgotPassword: React.FC = () => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const res = await apiClient.post('/wcapi/reset/', { email: email.trim() });
-      setAnswer(res.data.message);
+      setAnswer(await requestReset(email));
     } catch (err) {
       setError(refusedFrom(err, 'The request was not sent').message);
     } finally { setBusy(false); }

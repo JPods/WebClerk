@@ -161,3 +161,10 @@ export const userDetails = async () => {
     throw error.response?.data || { message: error.message || 'Request failed' };
   }
 };
+
+/** Ask for the link to choose a new password (POST /wcapi/reset/); the server's answer, which is
+ *  the same for every address and says so when this installation is not sending email. */
+export const requestReset = async (email: string): Promise<string> => {
+  const res = await apiClient.post('/wcapi/reset/', { email: email.trim() });
+  return String(res.data?.message || '');
+};

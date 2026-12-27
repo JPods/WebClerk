@@ -215,8 +215,17 @@ def invite_command(ctx) -> dict:
     contact = ctx.obj
     _may_invite(ctx)
     if has_login(contact):
-        raise Refused(409, 'has_login', 'This contact already has a password. They can use '
-                      '"Forgot password?" on the sign-in page.', {'command': 'reset'})
+        # The way on is the link to a new password (request_reset), which only email carries.
+        mail = has_mail_connection()
+        raise Refused(409, 'has_login',
+                      'This contact has already used an invitation and chosen a password, so there is no '
+                      'invitation to send again. ' + (
+                          'If they cannot sign in, email them a link to choose a new password; "Forgot '
+                          'password?" on the sign-in page sends the same link.' if mail else
+                          'If they cannot sign in, they need a link to choose a new password, and this '
+                          'installation cannot email one yet: set up the outbound mail Connection (smtp), '
+                          'then they use "Forgot password?" on the sign-in page.'),
+                      {'command': 'reset'} if mail else {})
     if not contact.is_active:
         raise Refused(409, 'inactive', 'This contact is not active, so it cannot sign in. Make it '
                       'active first.')
