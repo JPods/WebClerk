@@ -4,7 +4,7 @@ Reset the database by clearing all data but the log, and resetting sequences. Re
 """
 from django.core.management.base import BaseCommand
 from django.apps import apps
-from django.db import connection
+from django.db import connection, connections, router
 
 
 class Command(BaseCommand):
@@ -42,6 +42,7 @@ class Command(BaseCommand):
 
         # Get all models
         all_models = []
+        tables = {}         # by database: some models are kept in one of their own
         exclude_apps = {'contenttypes', 'auth', 'sessions', 'admin'} if not include_django else set()
         for app_config in apps.get_app_configs():
             if app_config.label in exclude_apps:
@@ -51,6 +52,13 @@ class Command(BaseCommand):
             for model in app_config.get_models():
                 if model._meta.abstract or model._meta.proxy or model._meta.label == 'core.Log':
                     continue        # the log keeps its entries (models/log.py refuse_early_delete)
+                if not model._meta.managed:
+                    continue        # its table, if it has one, is not ours to empty
+                database = router.db_for_write(model)
+                if database not in tables:
+                    tables[database] = set(connections[database].introspection.table_names())
+                if model._meta.db_table not in tables[database]:
+                    continue        # nothing to empty
                 all_models.append(model)
 
         if not all_models:

@@ -5,6 +5,7 @@ from django.core.management import CommandError, call_command, get_commands
 
 from apps.core.models import Action, Contact, Log
 from apps.core.services import data_set
+from tests.test_base_model_pydantic import TempModel  # noqa: F401  a core model with no table: a reset passes it by
 
 pytestmark = pytest.mark.django_db
 
