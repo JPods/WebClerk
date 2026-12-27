@@ -99,12 +99,43 @@ def test_nothing_starts_beside_a_worker_of_ours_that_has_not_stopped(two_install
     assert done.returncode == 1 and 'have not stopped' in done.stdout and str(ours.pid) in done.stdout
 
 
-def test_the_installer_makes_the_agent_logins_after_the_database_is_filled_and_before_the_owner():
+def test_the_installer_makes_the_agent_logins_after_the_database_is_filled_and_after_the_owner():
     """init_instance_env writes the three logins to .env; the staff and roles document says the
-    installer makes them. A new database is filled first."""
-    commands = re.findall(r'^\s*venv/bin/python manage\.py (\w+)', (ROOT / 'install.sh').read_text(), re.M)
-    order = [commands.index(c) for c in ('init_instance_env', 'migrate', 'unpack_init_bundle', 'sync_agent_logins', 'add_owner')]
+    installer makes them. A new database is filled first, and the owner is made first: on a demo that
+    step loads the demo data under its own ids, and a login made before it took contact 1."""
+    text = (ROOT / 'install.sh').read_text()
+    commands = re.findall(r'^\s*venv/bin/python manage\.py (\w+)', text, re.M)
+    order = [commands.index(c) for c in ('init_instance_env', 'migrate', 'unpack_init_bundle', 'add_owner', 'sync_agent_logins')]
     assert order == sorted(order)
+    assert commands.index('sync_agent_logins') > commands.index('add_owner'), 'no agent login before the first owner step'
+    # With no terminal the owner is made by hand later: a demo is then told both commands, in order.
+    by_hand = re.findall(r'echo "\s*(?:cd backend && )?venv/bin/python manage\.py (\w+)"', text)
+    assert by_hand[:2] == ['add_owner', 'sync_agent_logins']
+
+
+def _agent_logins(settings):
+    for name in ('ALICE', 'ANDI', 'ATHENA'):
+        setattr(settings, f'{name}_WC_EMAIL', f'{name.lower()}@example.fake')
+        setattr(settings, f'{name}_WC_PASSWORD', f'{name.lower()}-stand-in')
+
+
+@pytest.mark.django_db
+def test_no_agent_login_is_made_on_a_demo_before_its_owner(settings):
+    """The demo data keeps its ids and its first contact is contact 1: an agent login made in the empty
+    database took that id, add_owner then loaded nothing, and the install ended with no owner."""
+    from io import StringIO
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+    from apps.core.models import Contact
+    _agent_logins(settings)
+    settings.DATA_SET_KIND = 'demo'
+    Contact.objects.all().delete()
+    with pytest.raises(CommandError, match='Make the owner first'):
+        call_command('sync_agent_logins', stdout=StringIO())
+    assert not Contact.objects.exists()
+    Contact.objects.create(email='owner@example.fake', role='admin')
+    call_command('sync_agent_logins', stdout=StringIO())
+    assert Contact.objects.filter(role='agent').count() == 3
 
 
 @pytest.mark.django_db
@@ -113,9 +144,7 @@ def test_an_agent_login_that_was_made_a_superuser_is_one_no_longer(settings):
     from io import StringIO
     from django.core.management import call_command
     from apps.core.models import Contact
-    for name in ('ALICE', 'ANDI', 'ATHENA'):
-        setattr(settings, f'{name}_WC_EMAIL', f'{name.lower()}@example.fake')
-        setattr(settings, f'{name}_WC_PASSWORD', f'{name.lower()}-stand-in')
+    _agent_logins(settings)
     call_command('sync_agent_logins', stdout=StringIO())
     alice = Contact.objects.get(email='alice@example.fake')
     alice.is_superuser = True

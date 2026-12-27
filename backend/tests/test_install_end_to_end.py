@@ -6,7 +6,7 @@ access lists, or acted as a role no install's owner has. This one reads only wha
 ships:
 
     migrate (the test database), seed_freshstart once, unpack_init_bundle,
-    add_owner --link --data demo (which loads the demo data),
+    add_owner --link --data demo (which loads the demo data), sync_agent_logins,
 
 then, signed in as the API signs people in (tests/utils.sign_in), as the owner and as one login of
 each employee role that the owner made by invitation (contact form, Invite to sign in, the link,
@@ -62,8 +62,8 @@ PARTY_LISTS = ('customer', 'vendor', 'rep', 'manufacturer', 'employee')
 
 # ── known defects, by number (working/audit/fixes/browser-pass-int.md) ──────────────────────
 # Each mark is strict: the day the fix lands the test passes, the suite goes red, the mark comes off.
-#: Where the owner's own contact and its email are found: a known defect of its own.
-OWNERS_OWN = {'contact': 'pk', 'email': 'contact_id'}
+#: Where the owner's and the agent logins' own contacts and their emails are found: a known defect of its own.
+OWNERS_OWN = {'contact': 'pk__in', 'email': 'contact_id__in'}
 EVERY_LIST = [pytest.param(who, model, id=f'{who}-{model}') for who in LOGINS for model in NAV]
 
 
@@ -106,6 +106,7 @@ def _install():
                      link=True, data='demo', stdout=out, stderr=out)
     finally:
         os.chdir(here)
+    call_command('sync_agent_logins', stdout=out, stderr=out)      # after the owner, as install.sh has it
     said = out.getvalue()
     link = re.search(r'/accept\?c=(\d+)&t=(\S+)', said)
     assert link, said[-2000:]
@@ -182,7 +183,7 @@ def _look(facts, who, contact):
             continue
         kept = _published(model_cls, model_key)
         if model_key in OWNERS_OWN:                         # held to by its own test, below
-            kept = kept.exclude(**{OWNERS_OWN[model_key]: facts['owner']['id']})
+            kept = kept.exclude(**{OWNERS_OWN[model_key]: [facts['owner']['id'], *facts['agent_levels']]})
         if any(f.name == 'is_active' for f in model_cls._meta.concrete_fields):
             kept = kept.filter(is_active=True)              # a record switched off is in no list, for anyone
         stored = kept.count()
@@ -205,15 +206,20 @@ def _look(facts, who, contact):
 @pytest.fixture(scope='module')
 def install(django_db_setup, django_db_blocker):
     from django.db import transaction
-    from apps.core.models import Report, Setting
+    from apps.core.models import Contact, Report, Setting
     from apps.core.services import data_set
     facts = {'owner': {}, 'lists': {}, 'forms': {}, 'clone': {}, 'out_of_reach': {}, 'cards': {}, 'filters': {}, 'made': {}}
-    demo = override_settings(DATA_SET_KIND='demo', PORTAL_URL='http://localhost:5173', DEBUG=True)   # install.sh's demo .env
+    logins = {f'{name}_WC_{part}': f'{name.lower()}-{part.lower()}@agents.fake'      # init_instance_env's part of .env
+              for name in ('ALICE', 'ANDI', 'ATHENA') for part in ('EMAIL', 'PASSWORD')}
+    demo = override_settings(DATA_SET_KIND='demo', PORTAL_URL='http://localhost:5173', DEBUG=True, **logins)   # install.sh's demo .env
     with django_db_blocker.unblock(), demo, transaction.atomic():
         try:
             owner, said = _install()
             facts['load_said'] = said
             facts['owner'] = {'id': owner.pk, 'level': owner.security_level}
+            facts['superusers'] = list(Contact.objects.filter(is_superuser=True).values_list('email', flat=True))
+            facts['agent_levels'] = dict(Contact.objects.filter(role='agent', is_active=True, is_superuser=False)
+                                         .values_list('pk', 'security_level'))
             facts['kind'] = (data_set.server_kind(), data_set.database_kind(), data_set.data_set_kind())
             owner_client = _look(facts, OWNER, owner)
             facts['system_info'] = owner_client.get('/wcapi/_system_info/').json()['data']['data_set']
@@ -265,6 +271,13 @@ def test_the_demo_install_is_demo_without_another_step(install):
     """Defect 5: .env said demo, the company profile said nothing, and the data was treated as live."""
     assert install['kind'] == ('demo', 'demo', 'demo')
     assert install['system_info']['id'] == 'demo' and install['system_info']['is_demo'] is True
+
+
+def test_the_demo_install_ends_with_an_owner_and_the_three_agent_logins(install):
+    """2026-12-27: install.sh made the agent logins before the owner; one took contact 1, which the
+    demo data holds, so nothing was loaded and no owner made."""
+    assert install['superusers'] == ['owner@install.fake'], install['superusers']
+    assert len(install['agent_levels']) == 3
 
 
 @pytest.mark.parametrize('role', ROLES)
@@ -324,6 +337,13 @@ def test_no_stored_row_is_out_of_reach_of_a_role_the_shipped_access_names(instal
     'employee reads it or its email. Comes off when the owner rules on it, and add_owner gives access.new_record_level'))
 def test_the_owners_own_contact_is_seen_by_the_employees(install):
     assert install['owner']['level'] == access.new_record_level('contact')
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    'the same defect: sync_agent_logins makes the three agent contacts past the save door (create_user), at level 0, so '
+    'no employee reads them or their emails (fresh-setup.md, finding 7). Comes off with the ruling on the owner\'s own'))
+def test_the_agent_logins_own_contacts_are_seen_by_the_employees(install):
+    assert set(install['agent_levels'].values()) == {access.new_record_level('contact')}
 
 
 # ── the owner's screens ──────────────────────────────────────────────────────────────────────

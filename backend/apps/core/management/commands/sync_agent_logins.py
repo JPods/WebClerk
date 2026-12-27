@@ -6,6 +6,9 @@ creates or repairs the three Contacts: active, role 'agent', not a superuser, pa
 Run it at install and at every deploy; after a database restore it brings the agents
 back. Without an LLM (OLLAMA_BASE_URL empty) they are passengers — they still log in.
 
+On a demo with nobody in it yet, the owner comes first: add_owner loads the demo data there, and its
+records keep their ids. A login made before it took contact 1, and the data could not be loaded.
+
 Usage:
     python manage.py sync_agent_logins
 """
@@ -26,6 +29,11 @@ class Command(BaseCommand):
         missing = [k for _, e, p in AGENTS for k in (e, p) if not getattr(settings, k, '')]
         if missing:
             raise CommandError(f'.env is missing {", ".join(missing)} — run: manage.py init_instance_env')
+        from apps.core.services import data_set
+        if data_set.server_kind() == 'demo' and not Contact.objects.exclude(role='agent').exists():
+            raise CommandError('Nobody is in this demo database yet. Make the owner first (manage.py add_owner): '
+                               'that loads the demo data, whose records keep their ids, and an agent login made '
+                               'before it would take the first. Then run this again.')
         passenger = not settings.OLLAMA_BASE_URL
         with transaction.atomic():
             for name, email_key, password_key in AGENTS:

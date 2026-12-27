@@ -155,11 +155,6 @@ if [ -f "$UNFINISHED" ]; then
   rm "$UNFINISHED"
 fi
 
-# Alice, Andi and Athena sign in with the logins init_instance_env wrote to .env. Safe to repeat: an
-# install run again repairs them. After the filling, which starts from an empty database.
-echo "Making the agent logins..."
-venv/bin/python manage.py sync_agent_logins
-
 # Create logs directory
 mkdir -p logs
 
@@ -211,10 +206,22 @@ echo "Checking the installation..."
 cd "$BACKEND_DIR"
 venv/bin/python manage.py check
 
+# The owner, then the agent logins. Alice, Andi and Athena sign in with the logins init_instance_env
+# wrote to .env; safe to repeat: an install run again repairs them. On a demo the owner's step loads
+# the demo data, whose records keep their ids (its first contact is contact 1), so a login made before
+# it took that id and no data was loaded and no owner made. sync_agent_logins refuses that order itself.
 echo "Make the owner of this installation (a superuser)."
 if [ -t 0 ]; then
   venv/bin/python manage.py add_owner
+  echo "Making the agent logins..."
+  venv/bin/python manage.py sync_agent_logins
+elif [ "$KIND" = demo ]; then
+  echo "  No terminal here. Run these yourself when the install ends, in this order:"
+  echo "    cd backend && venv/bin/python manage.py add_owner"
+  echo "    venv/bin/python manage.py sync_agent_logins"
 else
+  echo "Making the agent logins..."
+  venv/bin/python manage.py sync_agent_logins
   echo "  No terminal here. Run this yourself when the install ends:"
   echo "    cd backend && venv/bin/python manage.py add_owner"
 fi

@@ -1,8 +1,8 @@
 """add_owner — make the owner of this installation: a superuser, at the shell.
 
 Bill, 2026-12-25, Q654: "Users need to control their systems as they see fit and setup superusers
-as they see fit". The installer runs this last; an owner runs it again whenever they want another
-superuser or have lost every way in. `manage.py createsuperuser` is this command.
+as they see fit". The installer runs this at its end, before it makes the agent logins; an owner
+runs it again whenever they want another superuser or have lost every way in. `manage.py createsuperuser` is this command.
 
     python manage.py add_owner                       # asks name and email, then the password twice
     python manage.py add_owner --email pat@example.com --first Pat --last Lee
