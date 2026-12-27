@@ -20,6 +20,8 @@ export interface ModelPermissions {
   create: boolean;
   /** Whether user can delete records */
   delete: boolean;
+  /** The only purposes the role reads, where it is held to some (a rep's documents: checklist) */
+  purposes?: string[];
 }
 
 /** User's complete permissions response from /wcapi/_permissions/ */

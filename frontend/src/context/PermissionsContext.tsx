@@ -45,6 +45,9 @@ interface PermissionsContextType {
   /** Why a screen does not ask for a model's records: the words to show when this login's role
    *  does not view them. Null when it does, and while that is not known (the server answers then). */
   viewRefusal: (model: string) => string | null;
+  /** What an empty list says when this login's role reads only some purposes of a model, so it is
+   *  not read as "there are none". Null when the role is held to no purpose. */
+  viewLimit: (model: string) => string | null;
   /** Get permissions for a specific model */
   getModelPermissions: (model: string) => ModelPermissions | null;
   /** Whether user is authenticated (has permissions loaded) */
@@ -136,6 +139,16 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
     [permissions]
   );
 
+  const viewLimit = useCallback(
+    (model: string) => {
+      const purposes = permissions?.models[model]?.purposes;
+      return purposes?.length
+        ? `Your role sees only ${purposes.join(" and ")} ${model} records, and none is here. There may be others.`
+        : null;
+    },
+    [permissions]
+  );
+
   const getModelPermissions = useCallback(
     (model: string): ModelPermissions | null => {
       if (!permissions) return null;
@@ -155,6 +168,7 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
       canViewField,
       canEditField,
       viewRefusal,
+      viewLimit,
       getModelPermissions,
       isAuthenticated: permissions !== null,
       isSuperuser: permissions?.is_superuser ?? false,
@@ -169,6 +183,7 @@ export const PermissionsProvider: React.FC<PermissionsProviderProps> = ({
       canViewField,
       canEditField,
       viewRefusal,
+      viewLimit,
       getModelPermissions,
     ]
   );

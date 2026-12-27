@@ -23,6 +23,13 @@ from apps.core.services.role_filter import (
 )
 
 
+def _only_purposes(scope) -> list:
+    """The purposes a role's scope holds it to (a rep's documents: checklists), so a screen can say what an
+    empty list leaves out. Empty when the scope names none."""
+    scope = scope or {}
+    return [scope["purpose"]] if scope.get("purpose") else list(scope.get("purpose__in") or [])
+
+
 class UserPermissionsView(APIView):
     """
     Get current user's effective permissions.
@@ -52,6 +59,7 @@ class UserPermissionsView(APIView):
                 "create": true,
                 "delete": false
             },
+            "document": {..., "purposes": ["checklist"]},            # only where the role reads some purposes alone
             ...
         }
     }
@@ -91,6 +99,9 @@ class UserPermissionsView(APIView):
                 "create": bool(config.get("create")),
                 "delete": bool(config.get("delete")),
             }
+            purposes = _only_purposes(config.get("scope"))
+            if purposes:
+                models_perms[model_name]["purposes"] = purposes
             if model_name in self.FIELD_MODELS:
                 models_perms[model_name].update(view_fields=view_fields, edit_fields=edit_fields)
 

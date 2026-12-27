@@ -9,9 +9,10 @@ vi.mock('@/api/wcapi', () => ({ getRecords, getRecord, saveRecord: vi.fn(), crea
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: vi.fn() }) }));
 vi.mock('@/hooks/usePanelAdd', () => ({ usePanelAdd: () => ({}), usePanelOpen: () => ({}) }));
 vi.mock('./usePermissions', () => ({ usePermissions: () => ({ canView: true }) }));
-vi.mock('./DbColumns', () => ({ DbColumns: ({ error, data }: any) => <p>{error || `${data.length} rows`}</p> }));
+vi.mock('./DbColumns', () => ({ DbColumns: ({ error, data, emptyMessage }: any) => <p>{error || (data.length ? `${data.length} rows` : emptyMessage)}</p> }));
 const viewRefusal = (m: string) => (hidden.models.includes(m) ? `Your role does not view ${m} records.` : null);
-const access = { loading: false, viewRefusal };
+const viewLimit = (m: string) => (m === 'document' ? 'Your role sees only checklist document records.' : null);
+const access = { loading: false, viewRefusal, viewLimit };
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => access }));
 import { LinkedRecordsPanel } from './LinkedRecordsPanel';
 import TransactionsPanel from './TransactionsPanel';
@@ -30,6 +31,15 @@ it('a linked panel on a model the role does not view says so and does not ask', 
 it('one the role views is read', async () => {
   xref();
   await waitFor(() => expect(asked()).toEqual(['item_xref']));
+});
+it('an empty list of a model the role reads in part says so, and any other says none are linked', async () => {
+  getRecord.mockResolvedValue({ record: { refs: { links: { document: [{ id: 9 }] } } } });
+  render(<LinkedRecordsPanel linkedModel="document" parentModel="order" parentId={5} />);
+  expect(await screen.findByText('Your role sees only checklist document records.')).toBeTruthy();
+  expect(asked()).toEqual(['document']);
+  cleanup();
+  xref();
+  expect(await screen.findByText(/^No .* linked$/)).toBeTruthy();
 });
 it("a customer's transactions are the kinds the role views", async () => {
   hidden.models = ['cash', 'ledger'];

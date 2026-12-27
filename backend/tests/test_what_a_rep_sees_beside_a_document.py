@@ -122,6 +122,7 @@ def test_the_browser_is_told_of_every_model_whether_the_role_views_it():
     assert not any(models[m]['view'] for m in ('cash', 'receipt', 'purchase', 'workorder', 'ledger', 'item_xref',
                                                'term', 'rep'))
     assert models['document']['view'] and not models['document']['edit']            # the checklists there are (Q744)
+    assert models['document']['purposes'] == ['checklist'] and 'purposes' not in models['order']    # and is told so
 
 
 @pytest.mark.parametrize('model', ['order', 'quote', 'invoice'])
@@ -134,7 +135,8 @@ def test_the_browser_is_told_whether_the_role_views_cost_and_margin(model):
 
 
 def test_employees_and_a_superuser_are_told_too():
-    assert _permissions(login('sales')[1])['setting']['view'] is True
+    sales = _permissions(login('sales')[1])
+    assert sales['setting']['view'] is True and 'purposes' not in sales['document']
     superuser = _permissions(login('admin', is_superuser=True)[1])
     assert set(superuser) == set(MODEL_REGISTRY) and all(m['view'] for m in superuser.values())
 

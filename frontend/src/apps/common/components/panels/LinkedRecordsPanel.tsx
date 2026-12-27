@@ -294,7 +294,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     const rows = await getRecords(linkedModel, { id__in: ids.join(','), limit: 100 }) as any;
     return rows?.results || [];
   }, [parentModel, parentId, linkedModel, byField, byParent, read]);
-  const { viewRefusal, loading: accessLoading } = usePermissions();
+  const { viewRefusal, viewLimit, loading: accessLoading } = usePermissions();
   const refused = viewRefusal(linkedModel);
   const { records: readRows, loading, error: readError, refresh, status } = usePanelRecords<Rec>(linkedModel,
     { parentModel, parentId, linkedModel, byField },
@@ -470,7 +470,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
       loading={loading}
       error={error}
       onRetry={refresh}
-      emptyMessage={`No ${(sectionLabel || linkedModel).toLowerCase()} linked`}
+      emptyMessage={viewLimit(linkedModel) ?? `No ${(sectionLabel || linkedModel).toLowerCase()} linked`}
     >
       {missingPanelDef && (
         <div className="px-3 py-2 db-font-xs font-mono" style={{ color: 'var(--db-accent-red, #e05252)', background: 'var(--db-surface-alt)' }}>
