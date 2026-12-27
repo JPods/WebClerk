@@ -244,7 +244,7 @@ CONNECTIONS = [
             'deploy': {
                 'build_react_first': True,
                 'run_migrations': True,
-                'seed_after_migrate': 'seed_freshstart --force',
+                'seed_after_migrate': 'seed_freshstart',
                 'collect_static': True,
                 'restart_gunicorn': True,
             },
