@@ -18,7 +18,7 @@ import { landedUnit, LANDED_COMPONENTS } from '@/apps/transactions/components/pa
 import { useSelector } from 'react-redux';
 import { selectCurrency } from '@/store/slices/companySlice';
 import { lineKey, lineWarehouseId } from '@/apps/transactions/utils/lineHelpers';
-import { applyFieldUpdate } from '@/apps/transactions/utils/lineFields';
+import { applyFieldUpdate, LINE_COLUMNS } from '@/apps/transactions/utils/lineFields';
 import { given, sumGiven } from '@/utils/given';
 import type { RichColumn } from '@/components/common/DataGrid';
 import { useItemImagePopup } from '@/components/common/ItemImagePopup';
@@ -162,7 +162,6 @@ function flattenLine(line: any, idx: number): any {
     short: isRemoved ? 0 : Math.max(Number(line.quantity?.staged ?? 0) - Number(line.quantity?.active ?? 0), 0),
     received: Number(line.quantity?.active ?? 0),
     remaining: isRemoved ? 0 : remaining,
-    remain: isRemoved ? 0 : remaining,
     is_complete: isComplete,
     uom,
     price_level: priceLevel,
@@ -222,8 +221,6 @@ export function useLineCard(options: UseLineCardOptions) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedLineIds, setSelectedLineIds] = useState<Set<number>>(new Set());
   const [activePanel, setActivePanel] = useState<'none' | 'inventory' | 'margin' | 'spec' | 'xref'>('none');
-  const [showDiscountDialog, setShowDiscountDialog] = useState(false);
-  const [discountInput, setDiscountInput] = useState('');
   const [bulkEditField, setBulkEditField] = useState<string | null>(null);
   const [bulkEditValue, setBulkEditValue] = useState('');
   const [showCommission, setShowCommission] = useState(false);
@@ -273,6 +270,9 @@ export function useLineCard(options: UseLineCardOptions) {
       // Keep at zero — fall through to normal update
     }
 
+    const why = target && LINE_COLUMNS[field]?.refuse?.(target, value);
+    if (why) { onRefused?.(why); return; }
+
     const newLines = lines.map((l: any, i: number) => {
       if (lineKey(l, i) !== recordId) return l;
       return applyFieldUpdate(l, field, value);
@@ -292,6 +292,8 @@ export function useLineCard(options: UseLineCardOptions) {
   }, [records, selectedLineIds]);
 
   // ── Column definitions ───────────────────────────────────────────
+  // A column's name is its key in LINE_COLUMNS, which the row, the behavior, the edit and the heading
+  // are all found by; what is shown at its head is the table's heading.
   const richColumns = useMemo((): RichColumn[] => {
     const cols: RichColumn[] = [];
     // The quantity of a serialized line: the number as every other line shows it, and a click
@@ -310,12 +312,12 @@ export function useLineCard(options: UseLineCardOptions) {
       }, shown);
     };
     const quantityColumn = (field: 'qty' | 'received'): RichColumn => ({
-      name: field, field, width: '80px', sortable: true, ...(onSerials ? { cell: quantityCell(field) } : {}),
+      name: field, width: '80px', sortable: true, ...(onSerials ? { cell: quantityCell(field) } : {}),
     });
 
     cols.push({
-      name: '',
-      field: 'image_ida',
+      name: 'image_ida',
+      heading: LINE_COLUMNS.image_ida.heading,
       width: '36px',
       sortable: false,
       cell: (row: any) => row.image_ida
@@ -329,7 +331,6 @@ export function useLineCard(options: UseLineCardOptions) {
     });
     cols.push({
       name: 'item_code',
-      field: 'item_code',
       width: '120px',
       sortable: true,
       cell: (row: any) => React.createElement('span', {
@@ -355,28 +356,26 @@ export function useLineCard(options: UseLineCardOptions) {
       // Received (active) is what the user edits and what a save puts on the shelf (Bill,
       // 2026-11-11, readme 108 R1); asked is what the purchase had left when the receipt was made.
       cols.push(quantityColumn('received'));
-      cols.push({ name: 'staged', field: 'staged', width: '70px', sortable: true });
+      cols.push({ name: 'staged', width: '70px', sortable: true });
     } else if (isInvoice) {
       // What the order asked and did not ship stays on the order; the invoice shows it as r_so, remaining on the sales order (Bill, 2026-11-14).
       cols.push(quantityColumn('qty'));
       // What the order line had left when the invoice was made (staged): the anchor qty is read against (Bill, 2026-11-25).
-      cols.push({ name: 'staged', field: 'staged', width: '70px', sortable: true });
-      // The grid keys a column by its name, so the name is the record's field; the heading is the label.
-      cols.push({ name: 'short', field: 'short', width: '80px', sortable: true });
+      cols.push({ name: 'staged', width: '70px', sortable: true });
+      cols.push({ name: 'short', width: '80px', sortable: true });
     } else {
-      cols.push({ name: 'qty', field: 'qty', width: '80px', sortable: true });
-      cols.push({ name: 'remain', field: 'remaining', width: '55px', sortable: true });
+      cols.push({ name: 'qty', width: '80px', sortable: true });
+      cols.push({ name: 'remaining', width: '55px', sortable: true });
       // An order shows what its quote had left when the order was made: the anchor a changed qty is read against.
-      if (isOrder) cols.push({ name: 'staged', field: 'staged', width: '70px', sortable: true });
+      if (isOrder) cols.push({ name: 'staged', width: '70px', sortable: true });
     }
 
     if (isSellSide) {
-      cols.push({ name: 'c', field: 'is_complete', width: '28px', sortable: false });
+      cols.push({ name: 'is_complete', width: '28px', sortable: false });
     }
 
     cols.push({
       name: 'description',
-      field: 'description',
       width: '300px',
       sortable: true,
       cell: (row: any) => row._removed
@@ -385,40 +384,40 @@ export function useLineCard(options: UseLineCardOptions) {
     });
 
     if (isSellSide) {
-      cols.push({ name: 'pl', field: 'price_level', width: '30px', sortable: true });
-      cols.push({ name: 'unit_price', field: 'unit_price', width: '100px', sortable: true });
-      cols.push({ name: '%', field: 'discount_pct', width: '35px', sortable: true });
-      cols.push({ name: 'disc price', field: 'discounted_unit', width: '85px', sortable: true });
+      cols.push({ name: 'price_level', width: '55px', sortable: true });
+      cols.push({ name: 'unit_price', width: '100px', sortable: true });
+      cols.push({ name: 'discount_pct', width: '55px', sortable: true });
+      cols.push({ name: 'discounted_unit', width: '85px', sortable: true });
     }
 
     if (isExecSide) {
-      cols.push({ name: 'unit_cost', field: 'unit_cost', width: '100px', sortable: true });
+      cols.push({ name: 'unit_cost', width: '100px', sortable: true });
     }
 
-    cols.push({ name: 'amount', field: 'amount', width: '110px', sortable: true });
+    cols.push({ name: 'amount', width: '110px', sortable: true });
     // No tax% column: a line's tax rate is noise to 95% of companies (Bill, 2026-11-06); the
     // document's tax stays in finance and on the totals strip.
 
     // Commission columns — hidden unless toggled on
     if (showCommission && isSellSide) {
-      cols.push({ name: 'comm%', field: 'comm_rate', width: '55px', sortable: true });
-      cols.push({ name: 'eff%', field: 'comm_eff_rate', width: '55px', sortable: true });
-      cols.push({ name: 'comm$', field: 'comm_total', width: '80px', sortable: true });
+      cols.push({ name: 'comm_rate', width: '55px', sortable: true });
+      cols.push({ name: 'comm_eff_rate', width: '55px', sortable: true });
+      cols.push({ name: 'comm_total', width: '80px', sortable: true });
     }
 
     // Receipt-specific columns
     if (isReceipt) {
       // Headed by the stored names: totals.landed (the line's shares, summed) and the unit the
       // layer carries (unit + shares ÷ quantity).
-      cols.push({ name: 'landed', field: 'landed', width: '90px', sortable: true });
-      cols.push({ name: 'landed_unit', field: 'landed_unit', width: '100px', sortable: true });
+      cols.push({ name: 'landed', width: '90px', sortable: true });
+      cols.push({ name: 'landed_unit', width: '100px', sortable: true });
       cols.push({
-        name: 'warehouse', field: 'warehouse', width: '100px', sortable: true,
+        name: 'warehouse', width: '100px', sortable: true,
         // The warehouse's code; its id while the list loads or when it is no longer active.
         cell: (row: any) => warehouses?.find((w) => w.id === row.warehouse)?.code ?? String(row.warehouse || (canEdit && !row._removed ? 'pick one' : '')),
       });
-      cols.push({ name: 'lot', field: 'lot', width: '80px', sortable: true });
-      cols.push({ name: 'serial', field: 'serial_batch', width: '100px', sortable: true });
+      cols.push({ name: 'lot', width: '80px', sortable: true });
+      cols.push({ name: 'serial_batch', width: '100px', sortable: true });
     }
 
     return cols;
@@ -430,56 +429,46 @@ export function useLineCard(options: UseLineCardOptions) {
     return w;
   }, [richColumns]);
 
-  const fieldBehaviors = useMemo(() => ({
-    qty: { type: 'number', precision: currency.qty_precision, quantity: true, bulkEditable: true },
-    // The heading is the stored name, quantity.staged, so people learn the data (Bill, 2026-11-25).
-    staged: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
-    short: { type: 'number', label: 'r_so', precision: currency.qty_precision, quantity: true, calculated: true },
-    received: { type: 'number', precision: currency.qty_precision, quantity: true },
-    remaining: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
-    remain: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
-    is_complete: { type: 'boolean' },
-    price_level: { type: 'readonly' },
-    unit_price: { type: 'currency', precision: currency.unit_price_precision, bulkEditable: true },
-    discount_pct: { type: 'readonly', bulkEditable: true },
-    discounted_unit: { type: 'currency', precision: currency.unit_price_precision, bulkEditable: true },
-    unit_cost: { type: 'currency', precision: currency.unit_cost_precision },
-    amount: { type: 'currency', precision: currency.total_precision, calculated: true },
-    landed: { type: 'currency', precision: currency.total_precision, calculated: true },
-    // A unit cost is not totalled: the sum of lines' units means nothing.
-    landed_unit: { type: 'currency', precision: 4, calculated: true, footer: 'none' },
-    item_code: { type: 'readonly' },
-    description: { type: 'readonly' },
-    uom: { type: 'readonly' },
-    warehouse: { type: 'select', options: (warehouses ?? []).map((w) => ({ value: String(w.id), label: `${w.code} ${w.name}` })) },
-    lot: { type: 'readonly' },
-    serial_batch: { type: 'readonly' },
-    tax_rate: { type: 'number', precision: 4, bulkEditable: true },
-    comm_rate: { type: 'number', precision: 2, bulkEditable: editsCommission, calculated: !editsCommission },
-    comm_eff_rate: { type: 'number', precision: 2, calculated: true },
-    comm_total: { type: 'currency', precision: currency.total_precision, calculated: true },
-  }), [currency, warehouses, editsCommission]);
-
-  // ── Discount ─────────────────────────────────────────────────────
-  const applyDiscount = useCallback(() => {
-    const pct = parseFloat(discountInput);
-    if (isNaN(pct) || pct <= 0) { setShowDiscountDialog(false); return; }
-    const targetIds = selectedLineIds.size > 0
-      ? selectedLineIds
-      : new Set(records.map(r => r.id).filter((id): id is number => id != null));
-    targetIds.forEach((id) => handleCellEdit(id, 'discount_pct', pct));
-    setShowDiscountDialog(false);
-    setDiscountInput('');
-  }, [discountInput, selectedLineIds, records, handleCellEdit]);
+  const fieldBehaviors = useMemo(() => {
+    const behaviors: Record<string, any> = {
+      image_ida: { type: 'readonly' },
+      qty: { type: 'number', precision: currency.qty_precision, quantity: true, bulkEditable: true },
+      staged: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
+      short: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
+      received: { type: 'number', precision: currency.qty_precision, quantity: true },
+      remaining: { type: 'number', precision: currency.qty_precision, quantity: true, calculated: true },
+      is_complete: { type: 'boolean' },
+      price_level: { type: 'readonly' },
+      unit_price: { type: 'currency', precision: currency.unit_price_precision, bulkEditable: true },
+      discount_pct: { type: 'number', precision: 2, bulkEditable: true },
+      // A unit price is not totalled.
+      discounted_unit: { type: 'currency', precision: currency.unit_price_precision, bulkEditable: true, footer: 'none' },
+      unit_cost: { type: 'currency', precision: currency.unit_cost_precision },
+      amount: { type: 'currency', precision: currency.total_precision, calculated: true },
+      landed: { type: 'currency', precision: currency.total_precision, calculated: true },
+      // A unit cost is not totalled: the sum of lines' units means nothing.
+      landed_unit: { type: 'currency', precision: 4, calculated: true, footer: 'none' },
+      item_code: { type: 'readonly' },
+      description: { type: 'readonly' },
+      warehouse: { type: 'select', options: (warehouses ?? []).map((w) => ({ value: String(w.id), label: `${w.code} ${w.name}` })) },
+      lot: { type: 'readonly' },
+      serial_batch: { type: 'readonly' },
+      tax_rate: { type: 'number', precision: 4, bulkEditable: true },
+      comm_rate: { type: 'number', precision: 2, bulkEditable: editsCommission, calculated: !editsCommission },
+      comm_eff_rate: { type: 'number', precision: 2, calculated: true },
+      comm_total: { type: 'currency', precision: currency.total_precision, calculated: true },
+    };
+    // The heading, and whether a cell opens for typing, are the table's to say.
+    return Object.fromEntries(Object.entries(behaviors).map(([column, behavior]) => [column, {
+      ...behavior, label: LINE_COLUMNS[column].heading ?? column, ...(LINE_COLUMNS[column].set ? {} : { calculated: true }) }]));
+  }, [currency, warehouses, editsCommission]);
 
   // ── Bulk edit from header click ─────────────────────────────────
-  const BULK_EDITABLE = new Set(['unit_price', 'discount_pct', 'discounted_unit', 'qty', 'tax_rate', 'comm_rate']);
-
   const openBulkEdit = useCallback((field: string) => {
-    if (!canEdit || !BULK_EDITABLE.has(field) || (field === 'comm_rate' && !editsCommission)) return;
+    if (!canEdit || !fieldBehaviors[field]?.bulkEditable) return;
     setBulkEditField(field);
     setBulkEditValue('');
-  }, [canEdit, editsCommission]);
+  }, [canEdit, fieldBehaviors]);
 
   const applyBulkEdit = useCallback(() => {
     if (!bulkEditField || !onLinesChange) return;
@@ -491,39 +480,24 @@ export function useLineCard(options: UseLineCardOptions) {
       : new Set(records.map(r => r.id).filter((id): id is number => id != null));
 
     // Apply all changes in one pass — avoids stale state from multiple handleCellEdit calls
-    let updated = [...lines];
-    updated = updated.map((l: any, i: number) => {
+    const refused: string[] = [];
+    const updated = lines.map((l: any, i: number) => {
       const id = lineKey(l, i);
       if (!targetIds.has(id)) return l;
 
-      if (bulkEditField === 'unit_price') {
-        let result = applyFieldUpdate(l, 'unit_price', val);
-        result = applyFieldUpdate(result, 'discount_pct', 0);
-        return result;
-      } else if (bulkEditField === 'discount_pct') {
-        return applyFieldUpdate(l, 'discount_pct', val);
-      } else if (bulkEditField === 'discounted_unit') {
-        const unitP = l.price?.unit ?? 0;
-        if (unitP > 0) {
-          const pct = ((unitP - val) / unitP) * 100;
-          return applyFieldUpdate(l, 'discount_pct', Math.round(pct * 100) / 100);
-        }
-        return l;
-      } else if (bulkEditField === 'qty') {
-        // A serialized line's quantity is its serial numbers' count: a bulk quantity passes it by.
-        return countsSerials(l) ? l : applyFieldUpdate(l, 'qty', val);
-      } else if (bulkEditField === 'tax_rate') {
-        return applyFieldUpdate(l, 'tax_rate', val);
-      } else if (bulkEditField === 'comm_rate') {
-        return applyFieldUpdate(l, 'comm_rate', val);
-      }
-      return l;
+      // A serialized line's quantity is its serial numbers' count: a bulk quantity passes it by.
+      if (bulkEditField === 'qty' && countsSerials(l)) return l;
+      const why = LINE_COLUMNS[bulkEditField].refuse?.(l, val);
+      if (why) { refused.push(`Line ${l.line_number ?? i + 1}: ${why}`); return l; }
+      const result = applyFieldUpdate(l, bulkEditField, val);
+      return bulkEditField === 'unit_price' ? applyFieldUpdate(result, 'discount_pct', 0) : result;
     });
 
     onLinesChange(updated);
+    if (refused.length) onRefused?.(refused.join(' '));
     setBulkEditField(null);
     setBulkEditValue('');
-  }, [bulkEditField, bulkEditValue, selectedLineIds, records, lines, onLinesChange, applyFieldUpdate, countsSerials]);
+  }, [bulkEditField, bulkEditValue, selectedLineIds, records, lines, onLinesChange, countsSerials, onRefused]);
 
   const cancelBulkEdit = useCallback(() => {
     setBulkEditField(null);
@@ -544,11 +518,6 @@ export function useLineCard(options: UseLineCardOptions) {
     inventoryItemIds,
     activePanel,
     togglePanel,
-    showDiscountDialog,
-    setShowDiscountDialog,
-    discountInput,
-    setDiscountInput,
-    applyDiscount,
     handleCellEdit,
     canEdit,
     isSellSide,

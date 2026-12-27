@@ -146,6 +146,57 @@ def test_sales_still_changes_every_share(desk):
     assert _rates(line.commission) == {desk['other']: 1} and line.commission['basis'] == 'margin'
 
 
+# ── what the line grid sends when a discount and a rate are typed (LineCardTyping.test.tsx) ──
+
+@pytest.mark.parametrize('model', list(KINDS))
+@pytest.mark.parametrize('who', ['sales', 'client'])
+def test_a_discount_and_a_rate_typed_on_a_line_are_stored_and_the_totals_are_the_servers(desk, model, who):
+    doc, line = _document(desk, model, _commission(_entry(desk['mine'], 5)))
+    # As the browser sends it: the discount a typed discounted price of 40 gives, a flat discount given way,
+    # the rate with the browser's own preview of the amount, and the totals it showed. The preview is wrong
+    # here on purpose: the server's figures are the ones kept.
+    typed = {'id': line.pk, '_dirty': True, 'price': {'unit': 50, 'precision': 2, 'discount_percent': 20, 'discount_amount': 0},
+             'commission': {'basis': 'revenue', 'total': 99, 'reps': [_entry(desk['mine'], 10, amount=99)]},
+             'totals': {'amount': 999, 'discounted_unit': 1}}
+    answer = _put(desk[who], model, doc, lines=[typed])
+    assert answer.status_code == 200 and 'Not saved' not in str(answer.content), answer.content
+    doc.refresh_from_db(); line.refresh_from_db()
+    assert (line.price['unit'], line.price['discount_percent']) == (50, 20)
+    assert (line.totals['discounted_unit'], line.totals['amount'], doc.totals['amount']) == (40, 80, 80)    # 2 at 40
+    assert _rates(line.commission) == {desk['mine']: 10}
+    assert (line.commission['reps'][0]['amount'], line.commission['total'], doc.commission['total']) == (8.0, 8.0, 8.0)
+    assert answer.json()['data']['record']['totals']['amount'] == 80
+
+
+@pytest.mark.parametrize('typed', [150, -10, 100.01])
+@pytest.mark.parametrize('sent', ['web', 'model'])
+def test_a_discount_percent_outside_0_to_100_is_refused_in_words_whichever_way_it_comes(desk, typed, sent):
+    """150 gave a negative discounted unit and -10 was read as no discount, both saved without a word."""
+    doc, line = _document(desk, 'order')
+    if sent == 'model':
+        from apps.core.services.door import Refused
+        line.price = {**line.price, 'discount_percent': typed}
+        with pytest.raises(Refused) as refused:
+            line.save()
+        code, said = refused.value.code, refused.value.message
+    else:
+        answer = _put(desk['sales'], 'order', doc, lines=[{'id': line.pk, '_dirty': True, 'price': {'unit': 50, 'discount_percent': typed}}])
+        assert answer.status_code == 400, answer.content
+        code, said = answer.json()['error']['code'], str(answer.content)
+    assert code == 'discount_percent_out_of_range'
+    assert f'{typed:g}' in said and 'from 0 to 100' in said and 'unit_price' in said
+    line.refresh_from_db(); doc.refresh_from_db()
+    assert line.price.get('discount_percent', 0) == 0 and (doc.totals or {}).get('amount', 100) == 100
+
+
+@pytest.mark.parametrize('typed', [0, 100, 12.5])
+def test_a_discount_percent_of_0_to_100_is_saved(desk, typed):
+    doc, line = _document(desk, 'order')
+    assert _put(desk['sales'], 'order', doc, lines=[{'id': line.pk, '_dirty': True, 'price': {'unit': 50, 'discount_percent': typed}}]).status_code == 200
+    line.refresh_from_db()
+    assert line.price['discount_percent'] == typed
+
+
 # ── what a rep still may not do ──
 
 @pytest.mark.parametrize('model', list(KINDS))
