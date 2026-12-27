@@ -366,7 +366,7 @@ def test_the_invoice_is_edited_as_any_other_and_its_boxes_follow(sent, left):
 
 def test_a_lowered_line_comes_out_of_the_last_box_and_an_emptied_box_goes():
     order, [line] = _order((_item('BOLT', weight=2), 10))
-    box = {'items': [{'line_id': line.pk, 'quantity': 5}], 'weight': 11}
+    box = {'items': [{'line_id': line.pk, 'quantity': 5}], 'weight': 11, 'tare': 1}
     invoice = Invoice.objects.get(pk=_do(order, 'pack', packages=[box, box])['invoice_id'])
     sent = {'lines': [{'id': invoice.lines.get().pk, '_dirty': True, 'quantity': {'active': 5}}]}
     client = _client()
@@ -377,7 +377,7 @@ def test_a_lowered_line_comes_out_of_the_last_box_and_an_emptied_box_goes():
     sent['lines'][0]['quantity'] = {'active': 3}
     assert client.patch(f'/wcapi/invoice/{invoice.pk}/', sent, format='json').status_code == 200
     [left] = _on(invoice)
-    assert (left.contents['items'][0]['quantity'], left.measure['weight'], left.measure['weighed']) == (3, 6, False), 'it was weighed with five in it'
+    assert (left.contents['items'][0]['quantity'], left.measure['weight'], left.measure['weighed']) == (3, 7, False), 'it was weighed with five in it'
 
 
 def test_a_deleted_invoice_takes_its_boxes_and_the_goods_are_the_orders_again():

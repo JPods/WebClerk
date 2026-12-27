@@ -287,6 +287,11 @@ SERVER_KEPT_LEAVES = {
 }
 
 
+#: Pairs that name what made a record, kept once both are set: the command that makes the record writes them
+#: (server_set), and nobody moves them after. An invoice whose parent was cleared let its order be deleted.
+KEPT_ONCE_SET = {'invoice': ('parent_model', 'parent_id')}
+
+
 #: Kept leaves a form sends back as a matter of course, changed since by their own command while
 #: the form was open: dropped without a "Not saved" message, since nobody asked to change them.
 KEPT_QUIETLY: frozenset = frozenset()
@@ -295,6 +300,9 @@ KEPT_QUIETLY: frozenset = frozenset()
 def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
     """(data without the server-kept leaves, the ones the payload tried to change)."""
     paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
+    once = KEPT_ONCE_SET.get(_model_key(model_key) or model_key, ())
+    if once and all(getattr(obj, name, None) for name in once):
+        paths = (*paths, *once)
     if not paths or not data:
         return data, []
     data = dict(data)
@@ -314,8 +322,10 @@ def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:
     for path in paths:
         if '.' not in path:                        # a whole field, and every leaf beneath it
             stored = getattr(obj, path, None)
-            if path in data and data.pop(path) != stored:
-                changed.append(path)
+            if path in data:
+                sent = data.pop(path)
+                if sent != stored and not _echoes_stored(obj, path, sent):       # '5' from a form is the 5 stored
+                    changed.append(path)
             for key in beneath(path):
                 if differs(key, path, stored, data.pop(key)):
                     changed.append(key)

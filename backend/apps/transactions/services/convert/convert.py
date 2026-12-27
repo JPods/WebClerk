@@ -733,4 +733,6 @@ def register() -> None:
         register_command(source, f"to_{target}", _to(target),
                          says=(f'{target}_id', f'{target}_ida', 'lines_saved', 'cash_entries_forwarded', 'messages'),
                          makes=(target,), refused=short if (source, target) == ('order', 'invoice') else None,
-                         posts=(f'{target}_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
+                         # The stock layers it draws on, when the item has any, and their movements.
+                         posts=(f'{target}_line', 'action', 'time_entry', 'time_sheet', 'inventory_layer',
+                                'products.inventorymovement', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))

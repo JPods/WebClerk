@@ -110030,8 +110030,10 @@
               "label.format",
               "label.request_key",
               "label.state",
+              "measure.confirmed_by",
               "measure.declared_value",
               "measure.dim_unit",
+              "measure.dt_confirmed",
               "measure.goods_weight",
               "measure.height",
               "measure.length",
@@ -110241,6 +110243,8 @@
                 "id",
                 "ida",
                 "kind",
+                "carrier",
+                "service",
                 "tracking",
                 "dt_packed",
                 "dt_shipped",
@@ -110252,7 +110256,6 @@
               ],
               "edit": [],
               "scope": {
-                "customer_id__in": "$user.org_ids.customer",
                 "invoice_id__gt": 0
               },
               "create": false,
@@ -110263,6 +110266,8 @@
                 "id",
                 "ida",
                 "kind",
+                "carrier",
+                "service",
                 "tracking",
                 "dt_packed",
                 "dt_shipped",
@@ -110274,7 +110279,6 @@
               ],
               "edit": [],
               "scope": {
-                "customer_id__in": "$user.org_ids.customer",
                 "invoice_id__gt": 0
               },
               "create": false,
@@ -111155,6 +111159,10 @@
                       "content": "contents"
                     },
                     {
+                      "label": "insurance",
+                      "content": "insurance"
+                    },
+                    {
                       "label": "events",
                       "content": "events"
                     },
@@ -111325,6 +111333,7 @@
           ],
           "tabs": [
             "contents",
+            "insurance",
             "events",
             "contacts",
             "actions",

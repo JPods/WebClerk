@@ -55,6 +55,21 @@ it('keeps a box as an open package, and closes the open packages and the box ont
   expect(screen.getByRole('status').textContent).toContain('11-inv');
 });
 
+it('sends the carton weight apart, and says when a weight checks nothing', async () => {
+  await open();
+  await press('All');
+  expect(screen.getByText(/Goods weigh 20 lb/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('weight lb'), { target: { value: '21.5' } });
+  fireEvent.change(screen.getByLabelText('tare lb'), { target: { value: '1.5' } });
+  await press('Keep, start another');
+  expect(callCommand).toHaveBeenCalledWith('order', 7, 'pack', { close: false, packages: [{ items: [{ line_id: 1, quantity: 10 }], weight: 21.5, tare: 1.5 }] });
+  cleanup();
+  answer = { ...answer, lines: [{ ...(answer as any).lines[0], weight_each: null }] };
+  await open();
+  await press('All');
+  expect(screen.getByText(/checks nothing here: BOLT has no unit weight/)).toBeTruthy();
+});
+
 it('asks about a weight that does not fit, and confirms only that box', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   await open();
@@ -76,6 +91,8 @@ it('records what the shipper knows on each package, insures an open one and give
   await change('insured_value of 7-so-b2', '50');
   expect(callCommand).toHaveBeenCalledWith('package', 2, 'insure', { insured: true, insured_value: 50 });
   expect(screen.queryByLabelText('tracking of 7-so-b2')).toBeNull();
+  await change('insured_value of 7-so-b1', '80');
+  expect(callCommand).toHaveBeenCalledWith('package', 1, 'insure', { insured: true, insured_value: 80 });
   await press('Void');
   expect(callCommand).toHaveBeenCalledWith('package', 2, 'void', {});
 });

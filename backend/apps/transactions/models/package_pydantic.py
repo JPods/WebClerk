@@ -34,12 +34,14 @@ class PackageContents(_Tight):
 class PackageMeasure(_Tight):
     """Weights and sizes. ``weighed`` and ``weight_confirmed`` are the bench's check: weigh to count, and
     to catch the wrong item."""
-    weight: float = Field(0.0, ge=0, description='As weighed, else goods_weight; 0 when neither is known')
+    weight: float = Field(0.0, ge=0, description='With its carton: as weighed, else goods_weight and tare; 0 when neither is known')
     goods_weight: float = Field(0.0, ge=0, description='The goods alone, from their unit weights; 0 when one is not known')
-    tare: float = Field(0.0, ge=0, description='The carton and filling: what a weighed package weighs over its goods')
+    tare: float = Field(0.0, ge=0, description='The empty carton and its filling, as the packer weighed them')
     unit: Literal['lb'] = 'lb'
     weighed: bool = Field(False, description='A person or a scale gave the weight')
     weight_confirmed: bool = Field(False, description='It did not fit its goods, and a person said it is right')
+    confirmed_by: str = Field('', description='Who said so')
+    dt_confirmed: int = Field(0, ge=0, description='When, epoch ms UTC')
     length: float = Field(0.0, ge=0)
     width: float = Field(0.0, ge=0)
     height: float = Field(0.0, ge=0)

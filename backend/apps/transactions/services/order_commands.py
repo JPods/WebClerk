@@ -34,7 +34,7 @@ def packing(ctx) -> Dict[str, Any]:
     packages about to be packed; writes nothing (fulfillment_pack.packing)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import packing as packing_of
     data = ctx.data or {}
-    return packing_of(ctx.obj, data.get('code') or '', data.get('packages'))
+    return packing_of(ctx.obj, data.get('code') or '', data.get('packages'), ctx.actor)
 
 
 def pick(ctx) -> Dict[str, Any]:
@@ -64,6 +64,8 @@ def register() -> None:
     # The purchases and work orders made from the lines left open: each goes to a caller who
     # could read it, in the answer and in the refusal that asks for confirmation (F7).
     made_from = Holds('purchase', of='model', by='id', says=('model',))
+    # The open packages the order's end voids: each to a caller who could read it.
+    open_packages = Holds('package', by='id', shows={'holds': 'contents.items.quantity'})
     # The refusal lists the open lines: the order's own lines, as the caller reads them on it.
     open_line = Holds('order', says=('line_id',), holds={'backorders': Holds('action', by='id', says=('qty_remaining',))},
                       shows={'line_number': 'lines.line_number', 'item': 'lines.item.ida_item',
@@ -74,22 +76,23 @@ def register() -> None:
         ('remaining', 'remaining'), ('cancel', 'cancel'))}
     report = Holds('order', says=('order_id', 'by', 'dt', 'currency', 'backorders_closed'),
                    shows={'value': 'totals.total'},
-                   holds={'made_from_left_open': made_from,
+                   holds={'made_from_left_open': made_from, 'packages_voided': open_packages,
                           'lines': Holds('order', says=('line_id', 'backorders_closed'), shows={
                               **cut, 'line_number': 'lines.line_number', 'item': 'lines.item.ida_item',
                               'value': 'lines.totals.amount'})})
     register_command('order', 'complete', complete,
-                     says=('order_id', 'completed_lines', 'currency', 'already_complete'),
+                     says=('order_id', 'completed_lines', 'currency', 'already_complete', 'messages'),
                      shows={'value': 'totals.total'},
-                     holds={'made_from_left_open': made_from, 'report': report}, posts=('action', 'item'),
+                     holds={'made_from_left_open': made_from, 'report': report}, posts=('action', 'item', 'package'),
                      refused=Holds('order', says=('open_line_count', 'currency', 'completing_does'),
                                    shows={'value': 'totals.total'},
-                                   holds={'open_lines': open_line,
+                                   holds={'open_lines': open_line, 'open_packages': open_packages,
                                           'made_from_left_open': made_from}))
     # Packing is order~to_invoice with a check in front, open to whoever that is open to. What it
     # writes is what To Invoice writes (convert.register).
     register_command('order', 'pack', pack, says=('order_id', 'packages', 'left_over', 'invoice_id', 'invoice_ida', 'messages'),
-                     makes=('invoice',), posts=('package', 'invoice_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
+                     makes=('invoice',), posts=('package', 'invoice_line', 'action', 'time_entry', 'time_sheet', 'inventory_layer',
+                                                'products.inventorymovement', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
     to_pack = Holds('order_line', by='line_id', says=('line_id',), shows={
         'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
         'ordered': 'quantity.active', 'packed': 'quantity.staged',

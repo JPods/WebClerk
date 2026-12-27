@@ -16,7 +16,7 @@ from apps.core.services.delete import delete_record
 from apps.core.services.door import Actor, Refused
 from apps.core.services.verbs import run_command
 from apps.orgs.models import OrgBase
-from apps.transactions.models import Invoice, Order, OrderLine, Package
+from apps.transactions.models import Invoice, InvoiceLine, Order, OrderLine, Package
 from tests.command_roles import login, rep_of, result, run, shipped_access  # noqa: F401
 from tests.test_packing import _client, _do, _item, _order, _pack, _refused
 
@@ -53,7 +53,7 @@ def _left(order):
 
 def test_an_open_package_is_on_no_invoice_and_its_goods_are_set_aside():
     order, [line] = _order((_item('BOLT', weight=2), 10))
-    package = _open(order, line, 6, weight=12.5)
+    package = _open(order, line, 6, weight=12.5, tare=0.5)
     assert (package.status, package.invoice_id, package.dt_packed) == ('open', 0, 0) and not Invoice.objects.exists()
     assert (package.ida, package.customer_id, package.security_level) == (f'{order.ida}-b1', order.customer_id, order.security_level)
     assert _left(order) == [4] and _do(order, 'pick')['lines'][0]['qty'] == 4
@@ -67,7 +67,7 @@ def test_an_open_package_is_filled_checked_again_and_closed_onto_an_invoice():
     package = _open(order, line, 6, weight=9, confirm_weight=True, length=12)
     more = {'package_id': package.pk, 'items': [{'line_id': line.pk, 'quantity': 8}]}
     assert _refused(order, 'pack', close=False, packages=[more]) == 'weight_differs', 'it was confirmed with six in it'
-    assert _do(order, 'pack', close=False, packages=[{**more, 'weight': 17}])['packages'] == [package.pk]
+    assert _do(order, 'pack', close=False, packages=[{**more, 'weight': 17, 'tare': 1}])['packages'] == [package.pk]
     package.refresh_from_db()
     assert (package.measure['weight'], package.measure['length'], package.measure['weight_confirmed']) == (17, 12, False)
     made = _do(order, 'pack', packages=[{'package_id': package.pk}, {'items': [{'line_id': line.pk, 'quantity': 2}]}])
@@ -124,7 +124,7 @@ def test_a_package_holds_only_what_its_schemas_say():
 
 # ── Insurance and the carrier's bill ─────────────────────────────────────────
 
-def test_insurance_starts_from_the_declared_value_and_is_settled_before_the_package_is_closed():
+def test_insurance_starts_from_the_declared_value_and_is_recorded_as_it_becomes_known():
     order, [line] = _order((_item('BOLT'), 10))
     package = _open(order, line, 6, declared_value=143.52)
     assert _no(package, 'tracking', dt_shipped=WHEN) == 'package_is_open'
@@ -134,11 +134,28 @@ def test_insurance_starts_from_the_declared_value_and_is_settled_before_the_pack
     assert (package.insurance['insured_value'], package.insurance['provider']) == (143.52, 'UPS')
     _on(package, 'insure', insured_value=200)
     _do(order, 'pack', packages=[{'package_id': package.pk}])
-    assert _no(package, 'insure', insured_value=300) == 'package_is_closed'
     _on(package, 'insure', premium=4.4, claim={'number': 'C1', 'amount': 90, 'dt_filed': WHEN, 'state': 'open'})
     package.refresh_from_db()
     assert (package.insurance['insured_value'], package.costs['insurance'], package.insurance['claim']['amount']) == (200, 4.4, 90)
     assert '4.4' not in str(package.comments), 'the premium is a cost'
+    assert _no(package, 'insure', insured=False) == 'claim_filed'
+
+
+@pytest.mark.parametrize('dates', [{}, {'dt_shipped': WHEN}, {'dt_shipped': WHEN, 'dt_delivered': WHEN}])
+def test_a_package_taken_straight_to_invoice_is_insured_afterwards(dates):
+    order, [line] = _order((_item('BOLT'), 10))
+    _pack(order, (line, 6), declared_value=143.52)
+    package = Package.objects.get()
+    if dates:
+        _on(package, 'tracking', **dates)
+    client = _client()
+    assert run(client, 'package', package.pk, 'insure', dict(insured=True, provider='Shipsurance', policy='P-7', premium=4.4)).status_code == 200
+    package.refresh_from_db()
+    held, status = package.insurance, package.status
+    assert (held['insured_value'], held['provider'], held['policy'], package.costs['insurance']) == (143.52, 'Shipsurance', 'P-7', 4.4)
+    assert run(client, 'package', package.pk, 'insure', dict(insured_value=200, claim={'number': 'C1', 'amount': 90})).status_code == 200
+    package.refresh_from_db()
+    assert (package.insurance['insured_value'], package.insurance['claim']['number'], package.status) == (200, 'C1', status)
 
 
 def test_goods_are_not_insured_for_nothing_and_a_wrong_word_is_named():
@@ -165,6 +182,104 @@ def test_an_order_with_an_invoice_is_not_deleted_by_any_door(door):
     assert OrderLine.objects.filter(order_id=order.pk).count() == 1
     delete_record(Actor.system(source='command'), 'invoice', invoice.pk)
     assert delete_record(Actor.system(source='command'), 'order', order.pk).deleted, 'with its invoice gone it is an order as any other'
+
+
+@pytest.mark.parametrize('door', ['http', 'model', 'queryset', 'admin'])
+@pytest.mark.parametrize('found_by', ['line', 'package'])
+def test_an_order_whose_invoice_lost_its_parent_is_still_not_deleted(door, found_by):
+    order, [line] = _order((_item('BOLT'), 10))
+    invoice = Invoice.objects.get(pk=_pack(order, (line, 6))['invoice_id'])
+    Invoice.objects.filter(pk=invoice.pk).update(parent_id=None, parent_model=None)
+    if found_by == 'line':
+        Package.objects.all().update(invoice_id=0, status='void')
+    else:
+        InvoiceLine.objects.filter(invoice_id=invoice.pk).update(parent_line_id=None, refs={})
+    with transaction.atomic():
+        if door == 'http':
+            answer = _client().delete(f'/wcapi/order/{order.pk}/')
+            assert answer.status_code == 409 and invoice.ida in str(answer.content), answer.content
+        elif door == 'admin':
+            _admin_deletes(order)
+        else:
+            with pytest.raises(ValueError, match='credit memo'), transaction.atomic():
+                order.delete() if door == 'model' else Order.objects.filter(pk=order.pk).delete()
+    assert Order.objects.filter(pk=order.pk).exists() and OrderLine.objects.filter(order_id=order.pk).count() == 1
+
+
+def _admin_deletes(order):
+    """Django admin's own delete page, and its bulk action (served here, though ADMIN_ENABLED is off in tests)."""
+    from types import ModuleType
+    from django.contrib import admin
+    from django.core.exceptions import ValidationError
+    from django.test import Client, override_settings
+    from django.urls import path
+    from apps.core.models import Contact
+    who = Contact.objects.create(email='root@example.com', role='admin', is_superuser=True, is_staff=True, is_active=True)
+    client = Client()
+    client.force_login(who)
+    urls = ModuleType('admin_urls')
+    urls.urlpatterns = [path('admin/', admin.site.urls)]
+    with override_settings(ADMIN_ENABLED=True, ROOT_URLCONF=urls):
+        for url, body in ((f'/admin/transactions/order/{order.pk}/delete/', {'post': 'yes'}),
+                          ('/admin/transactions/order/', {'action': 'delete_selected', '_selected_action': [order.pk], 'post': 'yes'})):
+            with pytest.raises(ValidationError, match='credit memo'), transaction.atomic():
+                answer = client.post(url, body)
+                raise AssertionError(f'{url} answered {answer.status_code}')
+
+
+@pytest.mark.parametrize('role', ['admin', 'accounting', 'sales'])
+def test_nobody_clears_an_invoices_parent_and_then_deletes_its_order(shipped_access, role):
+    buyer = OrgBase.objects.create(company='Box Buyer', org_type='customer', is_active=True, security_level=1)
+    order, package, _waiting = _shipped(buyer)
+    invoice, client = Invoice.objects.get(pk=package.invoice_id), login(role)[1]
+    answer = client.patch(f'/wcapi/invoice/{invoice.pk}/', {'parent_id': None, 'parent_model': '', 'version': invoice.version}, format='json')
+    assert 'Not saved' in str(answer.content), answer.content
+    invoice.refresh_from_db()
+    assert (invoice.parent_model, invoice.parent_id) == ('order', order.pk)
+
+
+# ── When the order ends ──────────────────────────────────────────────────────
+
+def test_completing_an_order_names_its_open_packages_and_voids_them():
+    order, [line] = _order((_item('BOLT'), 10))
+    _pack(order, (line, 3))
+    package = _open(order, line, 6)
+    with pytest.raises(Refused) as caught:
+        _do(order, 'complete')
+    assert caught.value.code == 'open_lines' and caught.value.extra['open_packages'] == [
+        {'id': package.pk, 'ida': package.ida, 'holds': '6 BOLT'}]
+    assert 'open packages' in caught.value.extra['completing_does']
+    client = _client()
+    assert package.ida in str(run(client, 'order', order.pk, 'complete').content)
+    done = result(run(client, 'order', order.pk, 'complete', dict(confirm_open_lines=1)))
+    assert [p['ida'] for p in done['report']['packages_voided']] == [package.ida] and package.ida in done['messages'][0]
+    package.refresh_from_db()
+    assert package.status == 'void' and 'complete' in str(package.comments['process'])
+    assert Package.objects.filter(status='closed').count() == 1 and _found() == []
+
+
+@pytest.mark.parametrize('how', ['close', 'save', 'model'])
+def test_an_order_ended_any_other_way_voids_them_too(how):
+    order, [line] = _order((_item('BOLT'), 10))
+    package = _open(order, line, 6)
+    if how == 'close':
+        _do(order, 'close', status='canceled', reason='changed their mind')
+    elif how == 'save':
+        assert _client().patch(f'/wcapi/order/{order.pk}/', {'status': 'canceled'}, format='json').status_code == 200
+    else:
+        order.status = 'canceled'
+        order.save()
+    package.refresh_from_db()
+    assert package.status == 'void' and _found() == []
+
+
+def test_an_order_does_not_end_while_an_open_package_has_a_carrier_label():
+    order, [line] = _order((_item('BOLT'), 10))
+    package = _open(order, line, 6)
+    Package.objects.filter(pk=package.pk).update(label={**package.label, 'state': 'bought'})
+    assert _refused(order, 'complete', confirm_open_lines=1) == 'label_bought'
+    order.refresh_from_db()
+    assert order.status == 'released'
 
 
 def test_an_order_never_invoiced_goes_with_its_open_package_and_leaves_its_void_ones():
@@ -212,7 +327,7 @@ def _shipped(buyer):
     waiting = _open(order, line, 1, tracking='WAITING')
     _pack(order, (line, 6), tracking='1Z9', declared_value=77)
     package = Package.objects.get(status='closed')
-    _on(package, 'tracking', carrier='UPS', dt_shipped=WHEN, freight_cost=float(SECRET))
+    _on(package, 'tracking', carrier='UPS', service='Ground', dt_shipped=WHEN, freight_cost=float(SECRET))
     _on(package, 'insure', premium=float(SECRET))
     package.refresh_from_db()
     package.events = [{'dt': WHEN, 'status': 'in transit', 'location': 'Tulsa', 'message': ''}]
@@ -228,7 +343,8 @@ def test_a_customer_reads_where_their_packages_are_and_nothing_else(shipped_acce
     _person, client = login(role, customer=buyer)
     seen = client.get(f'/wcapi/package/{package.pk}/')
     assert seen.status_code == 200 and '1Z9' in str(seen.content) and 'Tulsa' in str(seen.content), seen.content
-    for hidden in (SECRET, 'BOLT', 'insurance', 'costs', 'contents', 'declared_value', 'UPS', 'label'):
+    assert (_read(client, package)['carrier'], _read(client, package)['service']) == ('UPS', 'Ground')
+    for hidden in (SECRET, 'BOLT', 'insurance', 'costs', 'contents', 'declared_value', 'label'):
         assert hidden not in str(seen.content), hidden
     listed = client.get('/wcapi/package/')
     assert '1Z9' in str(listed.content) and 'WAITING' not in str(listed.content)
@@ -239,6 +355,40 @@ def test_a_customer_reads_where_their_packages_are_and_nothing_else(shipped_acce
     stranger = login(role, customer=other)[1]
     assert _read(stranger, package) is None
     assert '1Z9' not in str(stranger.get('/wcapi/package/').content)
+
+
+@pytest.mark.parametrize('door', ['patch', 'model', 'update'])
+def test_a_package_goes_with_its_invoice_to_another_customer(shipped_access, door):
+    one = OrgBase.objects.create(company='Box Buyer', org_type='customer', is_active=True, security_level=1)
+    two = OrgBase.objects.create(company='Right Buyer', org_type='customer', is_active=True, security_level=1)
+    _order_, package, _waiting = _shipped(one)
+    was, now = login('customer', customer=one)[1], login('buyer', customer=two)[1]
+    assert _read(was, package) and _read(now, package) is None
+    invoice = Invoice.objects.get(pk=package.invoice_id)
+    if door == 'patch':
+        answer = _client().patch(f'/wcapi/invoice/{invoice.pk}/', {'customer_id': two.pk}, format='json')
+        assert answer.status_code == 200, answer.content
+    elif door == 'model':
+        invoice.customer_id = two.pk
+        invoice.save()
+    else:
+        Invoice.objects.filter(pk=invoice.pk).update(customer_id=two.pk)          # the invoice alone decides
+    invoice.refresh_from_db()
+    assert invoice.customer_id == two.pk
+    assert _read(was, package) is None and _read(now, package)['tracking'] == '1Z9'
+    assert '1Z9' not in str(was.get('/wcapi/package/').content) and '1Z9' in str(now.get('/wcapi/package/').content)
+    package.refresh_from_db()
+    assert package.customer_id == (one.pk if door == 'update' else two.pk)
+
+
+def test_an_open_package_goes_with_its_order_to_another_customer():
+    order, [line] = _order((_item('BOLT'), 10))
+    package = _open(order, line, 1)
+    two = OrgBase.objects.create(company='Right Buyer', org_type='customer', is_active=True, security_level=1)
+    order.customer_id = two.pk
+    order.save()
+    package.refresh_from_db()
+    assert package.customer_id == two.pk
 
 
 def test_a_rep_reads_the_packages_of_their_own_orders_with_their_costs(shipped_access):
@@ -315,7 +465,23 @@ def test_the_balance_check_names_a_package_of_nothing_and_a_line_packed_twice():
     Package.objects.filter(pk=package.pk).update(order_id=order.pk)
     OrderLine.objects.filter(pk=line.pk).update(quantity={**line.quantity, 'active': 5})
     [finding] = check_balances(scope=('packages',))['findings']
-    assert (finding['check'], finding['record_id'], finding['have'], finding['expect']) == ('package.more_than_ordered', line.pk, 6, 5)
+    assert (finding['check'], finding['record_id'], finding['have'], finding['expect']) == ('package.invoiced_beyond_order', line.pk, 6, 5)
+    assert not check_balances(scope=('packages',))['balanced']
+
+
+def test_goods_credited_and_packed_again_are_no_fault_of_the_books():
+    from apps.products.models import Warehouse
+    Warehouse.objects.create(code='WH1', name='Main')                             # where the credited goods land
+    order, [line] = _order((_item('BOLT'), 10))
+    first = Invoice.objects.get(pk=_pack(order, (line, 10))['invoice_id'])
+    memo = Invoice.objects.create(security_level=1, customer_id=order.customer_id, parent_model='order', parent_id=order.pk)
+    InvoiceLine.objects.create(invoice=memo, line_number=10, line_type='product', item_fk=line.item_fk, item=line.item,
+                               quantity={'active': -10}, refs=first.lines.get().refs, price={'unit': 5})
+    line.refresh_from_db()
+    assert line.quantity['remaining'] == 10, 'the credit gave them back'
+    _pack(order, (line, 10))
+    assert _found() == [('package.more_than_ordered', line.pk)]
+    assert check_balances(scope=('packages',))['balanced'], 'advice: twenty in packages, ten invoiced'
 
 
 def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path):
@@ -324,7 +490,7 @@ def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path):
     item = _item('BOLT', weight=2)
     type(item).objects.filter(pk=item.pk).update(quantity={**item.quantity, 'on_hand': 0})   # no stock without its journal
     order, [line] = _order((item, 10))
-    _pack(order, (line, 6), weight=13, tracking='1Z9', length=12, declared_value=100)
+    _pack(order, (line, 6), weight=13, tare=1, tracking='1Z9', length=12, declared_value=100)
     package = Package.objects.get()
     package.contents['items'][0].update(serials=['100234', 'SN-7'], lot='77')
     package.label.update(carrier_shipment_id='998877')

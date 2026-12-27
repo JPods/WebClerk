@@ -13,10 +13,12 @@ export interface OpenLine {
   line_id: number; line_number: number; item: string; active: number; invoiced: number;
   remaining: number; value: number; backorders: { id: number; qty_remaining: number }[];
 }
+/** A package packed and on no invoice: void when the order ends. */
+export interface OpenPackage { id: number; ida: string; holds: string }
 export interface OpenLines {
   open_lines: OpenLine[]; open_line_count: number; value: number; currency: string;
   made_from_left_open: { model: string; id: number; ida: string; status: string }[];
-  completing_does: string;
+  open_packages: OpenPackage[]; completing_does: string;
 }
 
 export interface CompleteReport {
@@ -24,7 +26,10 @@ export interface CompleteReport {
   lines: { line_id: number; line_number: number; item: string; active_before: number; active: number; invoiced: number;
     remaining_before: number; remaining: number; cancel: number; value: number; backorders_closed: number[] }[];
   made_from_left_open: { model: string; id: number; ida: string; status: string }[];
+  packages_voided: OpenPackage[];
 }
+
+const packagesNamed = (packages: OpenPackage[]) => packages.map((p) => `${p.ida} (${p.holds})`).join(', ');
 
 export const money = (v: number, currency: string) => `${Number(v || 0).toFixed(2)}${currency ? ` ${currency}` : ''}`;
 
@@ -66,6 +71,9 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
                 <div data-wc="made-from-left-open" style={{ marginBottom: 8 }}>
                   Made from this order, left open: {found.made_from_left_open.map((d) => `${d.model} ${d.ida || d.id}`).join(', ')}
                 </div>
+              )}
+              {found.open_packages.length > 0 && (
+                <p data-wc="open-packages">Open packages, void when the order is complete: {packagesNamed(found.open_packages)}</p>
               )}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button type="button" onClick={onCancel}>Keep the order open</button>
@@ -118,6 +126,9 @@ export const OrderCompleteReport: React.FC<{ report: CompleteReport; onClose: ()
       </table>
       {report.made_from_left_open.length > 0 && (
         <div style={{ marginBottom: 8 }}>Made from this order, left open: {report.made_from_left_open.map((d) => `${d.model} ${d.ida || d.id}`).join(', ')}</div>
+      )}
+      {report.packages_voided.length > 0 && (
+        <p>Packages now void, take the goods out of them: {packagesNamed(report.packages_voided)}</p>
       )}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" onClick={onClose}>Close</button></div>
     </div>

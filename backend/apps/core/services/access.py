@@ -416,9 +416,10 @@ PORTAL_CUSTOMER_ACCESS = {
                'create': False, 'delete': False},
     # Where their goods are (Bill, 2026-12-26): the packages on their invoices, never what a package cost
     # or what it is insured for. One still open, or void, is on no invoice and is not theirs to see.
-    'package': {'view': ['id', 'ida', 'kind', 'tracking', 'dt_packed', 'dt_shipped', 'dt_delivered',
+    'package': {'view': ['id', 'ida', 'kind', 'carrier', 'service', 'tracking', 'dt_packed', 'dt_shipped', 'dt_delivered',
                          'events.dt', 'events.status', 'events.location', 'events.message'],
-                'edit': [], 'scope': {'customer_id__in': '$user.org_ids.customer', 'invoice_id__gt': 0},
+                # Whose they are is their invoice's to say (PackageBehaviour.rows_visible_to).
+                'edit': [], 'scope': {'invoice_id__gt': 0},
                 'create': False, 'delete': False},
     # Unpublished items are security_level 0, staff only: the catalog is what is published.
     'item': {'view': ['catalog.categories', 'catalog.web.short', 'catalog.web.slug',

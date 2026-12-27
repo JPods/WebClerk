@@ -3,8 +3,9 @@
  * PackingPage — pack an order into packages (Bill, 2026-12-26, Q611: "Lets build these").
  *
  * To Invoice with a weigh-and-count check in front. Scan or type an item: it goes in the open box, one at
- * a time, or "12 ABC" for twelve. "Keep, start another" saves it as an open package with its weight; a weight
- * that does not fit its goods is refused until the packer confirms it. Full cartons of an item are made in one
+ * a time, or "12 ABC" for twelve. "Keep, start another" saves it as an open package with its weight; the
+ * weight, less the empty carton's (tare), is held to the goods' own, and one that does not fit is refused
+ * until the packer confirms it. Full cartons of an item are made in one
  * step. "To invoice" closes the open packages onto one invoice (order~pack, which runs order~to_invoice);
  * from there it is an invoice like any other, and is corrected on its own page. What the shipper knows
  * (tracking, carrier, dates, freight) is recorded on each package when there is any (package~tracking). The server decides every step; packing.ts holds the open box.
@@ -15,12 +16,12 @@ import { getRecord, refusedFrom, saveRecord } from '@/api/wcapi';
 import { callCommand } from '@/components/common/WorkflowSelect';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import {
-  goodsWeight, itemsOf, leftNow, lineFor, putIn, quantityInFront, takeOut,
+  goodsWeight, itemsOf, leftNow, lineFor, putIn, quantityInFront, takeOut, unweighed,
   type OpenBox, type Package, type PackLine, type Packing, type SentPackage,
 } from './packing';
 import './packing.css';
 
-const NO_SIZE = { weight: '', length: '', width: '', height: '' };
+const NO_SIZE = { weight: '', tare: '', length: '', width: '', height: '' };
 
 const NOTHING: Packing = { order_id: 0, lines: [], packages: [], invoices: [], found: null };
 /** A UTC epoch ms as a date input takes it. */
@@ -151,6 +152,8 @@ const PackingPage: React.FC = () => {
     await callCommand('package', p.id, command, body);
     return `${what} of ${p.ida} saved.`;
   });
+  const insuredValue = (p: Package) => field(p, 'insured_value', String(p.insurance?.insured_value || ''), (value) =>
+    record(p, 'insured_value', { insured: Number(value) > 0, insured_value: Number(value) }, 'insure'), 'number');
   const field = (p: Package, name: string, value: string, save: (now: string) => void, type = 'text') => (
     <label key={name}>{name}{' '}
       <input key={value} type={type} className="wc-pack-tracking" defaultValue={value} disabled={busy} aria-label={`${name} of ${p.ida}`}
@@ -163,7 +166,11 @@ const PackingPage: React.FC = () => {
         <span className="wc-pack-muted">{p.kind}, {p.status}</span>
         <span>{p.contents.items.map((i) => `${i.quantity} ${i.ida}`).join(', ')}</span>
         {!!p.measure.weight && <span>{p.measure.weight} lb</span>}
-        {p.measure.weight_confirmed && <span className="wc-pack-muted">goods {p.measure.goods_weight} lb</span>}
+        {!!p.measure.tare && <span className="wc-pack-muted">tare {p.measure.tare} lb</span>}
+        {p.measure.weight_confirmed && <span className="wc-pack-muted">goods {p.measure.goods_weight} lb, confirmed by {p.measure.confirmed_by}{' '}
+          {p.measure.dt_confirmed ? new Date(p.measure.dt_confirmed).toLocaleString() : ''}</span>}
+        {!p.measure.weighed && <span className="wc-pack-muted">not weighed</span>}
+        {p.measure.weighed && !p.measure.goods_weight && <span className="wc-pack-muted">weight not checked: an item has no unit weight</span>}
       </div>
       <div className="wc-pack-row">{more}</div>
     </div>
@@ -259,10 +266,12 @@ const PackingPage: React.FC = () => {
             </tbody></table>
             {open && (
               <>
-                <p className="wc-pack-muted">{goods == null ? 'Goods weight not known: an item here has no weight, so its weight is not checked.' : `Goods weigh ${goods} lb.`}</p>
+                <p className="wc-pack-muted">{goods == null
+                  ? `The weight checks nothing here: ${unweighed(box, lines).join(', ')} has no unit weight. Enter it in "lb each", or count by hand.`
+                  : `Goods weigh ${goods} lb. Enter weight with the carton, and tare, what the empty carton weighs. One unit too many or too few is then seen.`}</p>
                 <div className="wc-pack-row">
-                  {(['weight', 'length', 'width', 'height'] as const).map((key) => (
-                    <label key={key}>{key} {key === 'weight' ? 'lb' : 'in'}{' '}
+                  {(['weight', 'tare', 'length', 'width', 'height'] as const).map((key) => (
+                    <label key={key}>{key} {key === 'weight' || key === 'tare' ? 'lb' : 'in'}{' '}
                       <input className="wc-pack-num" type="number" min={0} step="any" value={size[key]} data-wc-field={key}
                         onChange={(e) => setSize({ ...size, [key]: e.target.value })} /></label>
                   ))}
@@ -278,8 +287,7 @@ const PackingPage: React.FC = () => {
             <div className="wc-pack-panel">
               <h2>Open packages, on no invoice yet</h2>
               {waiting.map((p) => packageRow(p, <>
-                {field(p, 'insured_value', String(p.insurance?.insured_value || ''), (value) =>
-                  record(p, 'insured_value', { insured: Number(value) > 0, insured_value: Number(value) }, 'insure'), 'number')}
+                {insuredValue(p)}
                 <button type="button" disabled={busy} onClick={() => step(async () => {
                   await callCommand('package', p.id, 'void', {});
                   return `${p.ida} is void. Its goods are the order's to pack again.`;
@@ -296,6 +304,7 @@ const PackingPage: React.FC = () => {
                 {(['dt_shipped', 'dt_delivered'] as const).map((name) =>
                   field(p, name, dayOf(p[name]), (day) => record(p, name, { [name]: day ? Date.parse(day) : 0 }), 'date'))}
                 {field(p, 'freight_cost', '', (value) => record(p, 'freight_cost', { freight_cost: Number(value) }), 'number')}
+                {insuredValue(p)}
               </>))}
             </div>
           ))}

@@ -13,8 +13,9 @@ is on no invoice: the bench has set its goods aside, and no other package may ta
 
 The bench is where a mistake is cheap, so it is refused there: more than the line has left, a
 line of another order, hours (To Invoice bills them from approved time), a package whose weight does not
-fit its goods. The weight is typed; a person may confirm it as it is, and the package keeps that it was
-confirmed.
+fit its goods. The packer enters what the package weighs and what its empty carton weighs, and the rest is
+held to the goods' own weight closely enough to miss no unit. A person may confirm a weight as it is, and
+the package keeps who did and when.
 """
 from __future__ import annotations
 
@@ -25,12 +26,12 @@ from apps.core.services.door import Refused
 
 #: Box weights are in pounds, as the carriers ask for them.
 LB_PER_KG = 1 / 0.45359237
-#: How far a typed weight may be from the goods' own, in percent, and how much of a box may be
-#: carton and filling. Company Profile shipping.pack_check {weight_percent, tare_percent} changes them.
-WEIGHT_PERCENT, TARE_PERCENT = 3.0, 25.0
+#: How far a typed weight, less its carton, may be from the goods' own, in percent, and never more than
+#: half the lightest unit in the package. Company Profile shipping.pack_check.weight_percent changes it.
+WEIGHT_PERCENT = 3.0
 EPSILON = 1e-6
 #: The kinds a package is, and what an entry of ``packages`` may say.
-SENT = frozenset({'package_id', 'items', 'cartons', 'kind', 'weight', 'length', 'width', 'height', 'tracking',
+SENT = frozenset({'package_id', 'items', 'cartons', 'kind', 'weight', 'tare', 'length', 'width', 'height', 'tracking',
                   'declared_value', 'confirm_weight'})
 SIDES = ('length', 'width', 'height')
 
@@ -86,31 +87,29 @@ def _name(line) -> str:
     return str(item.get('ida_item') or item.get('ida') or item.get('description') or f'line {line.line_number}')
 
 
-def _limits() -> tuple:
+def _weight_percent() -> float:
     from apps.core.models import Setting
     profile = Setting.objects.filter(purpose='wc:company_profile', is_active=True).first()
     check = (((profile.config or {}).get('shipping') or {}).get('pack_check') or {}) if profile else {}
-    return (float(check.get('weight_percent', WEIGHT_PERCENT)), float(check.get('tare_percent', TARE_PERCENT)))
+    return float(check.get('weight_percent', WEIGHT_PERCENT))
 
 
-def _check_weight(label: str, weight: float, product: Optional[float], confirmed: bool) -> bool:
+def _check_weight(label: str, weight: float, tare: float, goods: float, lightest: float, confirmed: bool) -> bool:
     """True when a person confirmed a weight that does not fit; refuses one that nobody confirmed.
 
-    Lighter than its goods: something is missing. Far heavier: something is in it that should not
-    be. The carton itself is what is left over, up to its share of the box (WC2 tare limit)."""
-    if not product:
-        return False
-    percent, tare_percent = _limits()
-    lowest = product * (1 - percent / 100)
-    highest = product * (1 + percent / 100) / (1 - min(tare_percent, 95) / 100)
-    if lowest <= weight <= highest:
+    Weigh to count: what is left without the carton is the goods, within the percent and within half of the
+    lightest unit, so one unit too many or too few of anything is seen."""
+    net = weight - tare
+    if abs(net - goods) <= min(goods * _weight_percent() / 100, lightest / 2) + EPSILON:
         return False
     if confirmed:
         return True
-    why = ('lighter than its goods: is something missing?' if weight < lowest else
-           'heavier than its goods and a carton: is something extra in it, or is it two boxes?')
-    _refuse('weight_differs', f'{label} weighs {weight:g} lb and its goods come to {product:g} lb. It is {why} '
-            f'Check the package, or confirm the weight as it is.')
+    why = ('Is something missing?' if net < goods else
+           'Is something extra in it?' if tare else "Enter what the empty carton weighs, or is something extra in it?")
+    _refuse('weight_differs', f'{label} weighs {weight:g} lb'
+            + (f' with a carton of {tare:g} lb, so its goods weigh {round(net, 3):g} lb' if tare else '')
+            + f'. By their unit weights they come to {round(goods, 3):g} lb. {why} '
+            'Check the package, or confirm the weight as it is.')
 
 
 # ── packing ───────────────────────────────────────────────────────────
@@ -194,41 +193,64 @@ def _cartons(order, lines, packed, asked) -> tuple:
     return contents, round(quantity - count * each, 6)
 
 
-def _measured(label: str, rows: List[tuple], sent: dict) -> tuple:
-    """(contents, measure) of a package of these (line, quantity) rows, with its weight checked."""
-    items, goods, known = [], 0.0, True
+def _measured(label: str, rows: List[tuple], sent: dict, held, actor) -> tuple:
+    """(contents, measure) of a package of these (line, quantity) rows, with its weight checked. When a unit
+    weight is not known the weight is kept as typed and checks nothing; goods_weight 0 says so. ``held`` is
+    the open package this changes, or None."""
+    items, goods, lightest, known = [], 0.0, 0.0, True
     for line, quantity in rows:
         each = unit_weight(line)
-        known = known and each is not None
+        known = known and bool(each)
         goods += (each or 0) * quantity
+        lightest = min(lightest or each or 0, each or 0)
         item = line.item if isinstance(line.item, dict) else {}
         items.append({'line_id': line.pk, 'item_id': line.item_fk_id, 'ida': _name(line),
                       'description': str(item.get('description') or ''),
                       'quantity': quantity, 'weight': round((each or 0) * quantity, 3)})
-    goods = round(goods, 3) if known else 0.0
-    weight = _number(sent.get('weight'), 'weight')
-    confirmed = bool(weight) and _check_weight(label, weight, goods, sent.get('confirm_weight') is True)
+    weight, tare = _number(sent.get('weight'), 'weight'), _number(sent.get('tare'), 'tare')
+    if weight and tare >= weight:
+        _refuse('carton_weighs_more', f'{label} weighs {weight:g} lb and its empty carton {tare:g} lb. '
+                'Weigh the package with its goods in it.', status=400)
+    goods_weight = round(goods, 3) if known else 0.0
+    figures = {'goods_weight': goods_weight, 'tare': tare, 'weighed': bool(weight),
+               'weight': weight or (round(goods + tare, 3) if known else 0.0)}
+    confirmation = {'weight_confirmed': False, 'confirmed_by': '', 'dt_confirmed': 0}
+    if weight and known:
+        # A confirmation is of the package as it was: the same goods, at the same weights.
+        was = held.measure if held is not None and _holds(held.contents) == _holds({'items': items}) else {}
+        stands = was.get('weight_confirmed') is True and all(was.get(k) == v for k, v in figures.items())
+        if stands:
+            confirmation = {k: was.get(k, v) for k, v in confirmation.items()}
+        elif _check_weight(label, weight, tare, goods, lightest, sent.get('confirm_weight') is True):
+            confirmation = {'weight_confirmed': True, 'confirmed_by': _who(actor), 'dt_confirmed': int(time.time() * 1000)}
     return {'items': items}, {
-        'weight': weight or goods, 'goods_weight': goods, 'weighed': bool(weight), 'weight_confirmed': confirmed,
-        'tare': round(max(0.0, weight - goods), 3) if weight and goods else 0.0,
-        'declared_value': _number(sent.get('declared_value'), 'declared_value'),
+        **figures, **confirmation, 'declared_value': _number(sent.get('declared_value'), 'declared_value'),
         **{side: _number(sent.get(side), side) for side in SIDES}}
+
+
+def _holds(contents) -> dict:
+    return {int(row['line_id']): float(row['quantity']) for row in (contents or {}).get('items') or []}
+
+
+def _who(actor) -> str:
+    user = getattr(actor, 'user', None)
+    return (getattr(user, 'email', '') or f'contact {user.pk}') if user else getattr(actor, 'kind', '') or 'system'
 
 
 def _as_sent(package) -> dict:
     """An open package as the bench would send it: what an entry that names it does not say stays as it is."""
     held = package.measure or {}
     return {'kind': package.kind, 'tracking': package.tracking, 'items': (package.contents or {}).get('items') or [],
-            'weight': held.get('weight') if held.get('weighed') else 0, 'confirm_weight': held.get('weight_confirmed') is True,
+            'weight': held.get('weight') if held.get('weighed') else 0, 'tare': held.get('tare'),
             'declared_value': held.get('declared_value'), **{side: held.get(side) for side in SIDES}}
 
 
-def _checked(order, sent_packages, *, lock: bool = False) -> tuple:
+def _checked(order, sent_packages, actor, *, lock: bool = False) -> tuple:
     """(the packages as they will be kept, unsaved; what is over full cartons), each weighed and counted
     against the order; refused at the first that is wrong. An entry with ``package_id`` is that open package,
     changed by what the entry says; the order's other open packages keep what they hold."""
     from apps.transactions.models.package import KINDS, OPEN, Package
-    from .packages import next_number, quantities_in, tag
+    from .packages import _comment, next_number, quantities_in, tag
     if not isinstance(sent_packages, list) or not sent_packages or not all(isinstance(p, dict) for p in sent_packages):
         _refuse('nothing_to_pack', 'Say what to pack: "packages", each with its items, or cartons of an item.', status=400)
     rows_of = Package.objects.filter(order_id=order.pk, status=OPEN).order_by('pk')
@@ -254,10 +276,7 @@ def _checked(order, sent_packages, *, lock: bool = False) -> tuple:
             left_over += over
         else:
             if package is not None:
-                same = _as_sent(package)
-                if {'items', 'weight'} & set(sent):               # confirmed as it was, not as it is now
-                    same['confirm_weight'] = False
-                sent = {**same, **sent}
+                sent = {**_as_sent(package), **sent}
             contents = [_rows(order, lines, packed, sent.get('items'))]
         kind = str(sent.get('kind') or 'box')
         if kind not in KINDS:
@@ -267,7 +286,10 @@ def _checked(order, sent_packages, *, lock: bool = False) -> tuple:
             if one is None:
                 one = Package(ida=tag(order, number), order_id=order.pk, status=OPEN, security_level=order.security_level)
                 number += 1
-            one.contents, one.measure = _measured(f'{kind} {one.ida}', rows, sent)
+            before = (one.measure or {}).get('dt_confirmed')
+            one.contents, one.measure = _measured(f'{kind} {one.ida}', rows, sent, package, actor)
+            if one.measure['weight_confirmed'] and one.measure['dt_confirmed'] != before:
+                _comment(one, _confirmed(one), 'order~pack', getattr(actor, 'user', None))
             one.kind, one.customer_id = kind, order.customer_id or 0
             one.tracking = str(sent.get('tracking') or '').strip()
             one.check_groups()
@@ -279,8 +301,8 @@ def pack(order, data: dict, actor) -> Dict[str, Any]:
     """Check what is in the packages, then To Invoice it and close them.
 
     {packages: [package, ...], close?}  one invoice of these packages, each one of
-        {items: [{line_id, quantity}], weight?, length?, width?, height?, tracking?, declared_value?,
-         kind?, confirm_weight?}
+        {items: [{line_id, quantity}], weight?, tare?, length?, width?, height?, tracking?, declared_value?,
+         kind?, confirm_weight?}         weight is with its carton, tare the empty carton's
         {package_id, ...}                an open package, with anything of the above that changes
         {cartons: {item_id, quantity}, weight?, ...}  as many full cartons as the quantity makes, over
                                                       every line of that item; weight is of one carton
@@ -289,7 +311,7 @@ def pack(order, data: dict, actor) -> Dict[str, Any]:
     data = data or {}
     if data.get('close') not in (None, True, False):
         _refuse('close_is_yes_or_no', '"close" is true (invoice the packages) or false (keep them open).', status=400)
-    made, left_over = _checked(order, data.get('packages'), lock=True)
+    made, left_over = _checked(order, data.get('packages'), actor, lock=True)
     from .packages import CLOSED, quantities_in, shipped_to
     answer = {'order_id': order.pk, 'left_over': left_over, 'invoice_id': 0, 'invoice_ida': '', 'messages': []}
     note = 'kept open'
@@ -311,7 +333,15 @@ def pack(order, data: dict, actor) -> Dict[str, Any]:
     return {**answer, 'packages': [p.pk for p in made], 'process_note': f'order~pack: {_said(made)}, {note}'}
 
 
+def _confirmed(package) -> str:
+    held = package.measure
+    return (f"Weight confirmed as it is by {held['confirmed_by']}: {held['weight']:g} lb with a carton of {held['tare']:g} lb, "
+            f"and goods of {held['goods_weight']:g} lb")
+
+
 def _said(packages: list) -> str:
+    """The confirmed weights first: the rest of a long note is cut short. Each package says its own in full."""
+    packages = sorted(packages, key=lambda p: not p.measure['weight_confirmed'])
     said = [f'{p.kind} {p.ida}: ' + ', '.join(f"{i['quantity']:g} {i['ida']}" for i in p.contents['items'])
             + (f" (weight {p.measure['weight']:g} lb confirmed; goods {p.measure['goods_weight']:g} lb)"
                if p.measure['weight_confirmed'] else '') for p in packages]
@@ -326,7 +356,7 @@ def _shown(package) -> dict:
         'dt_delivered', 'contents', 'measure', 'insurance')}}
 
 
-def packing(order, code: str = '', packages=None) -> Dict[str, Any]:
+def packing(order, code: str = '', packages=None, actor=None) -> Dict[str, Any]:
     """What the packing screen shows: every line of goods with what is left to pack, the order's packages,
     and the invoices they are on. With ``code``, a scanned or typed item number, bar code or maker's part
     number, ``found`` is the line to pack: the first of that item with some left. With ``packages``, as
@@ -350,7 +380,7 @@ def packing(order, code: str = '', packages=None) -> Dict[str, Any]:
     if str(code or '').strip():
         out['found'] = _scanned(order, rows, str(code).strip())
     if packages is not None:
-        out['checked'] = [{k: v for k, v in _shown(p).items() if k != 'id'} for p in _checked(order, packages)[0]]
+        out['checked'] = [{k: v for k, v in _shown(p).items() if k != 'id'} for p in _checked(order, packages, actor)[0]]
     return out
 
 

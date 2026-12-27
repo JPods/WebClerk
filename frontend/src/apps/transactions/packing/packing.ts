@@ -11,7 +11,7 @@ export interface PackageItem { line_id: number; ida: string; description: string
 export interface Package {
   id: number; ida: string; kind: string; status: string; invoice_id: number; carrier: string; service: string; tracking: string;
   dt_packed: number; dt_shipped: number; dt_delivered: number; contents: { items: PackageItem[] };
-  measure: { weight: number; goods_weight: number; weight_confirmed: boolean }; insurance?: { insured: boolean; insured_value: number };
+  measure: { weight: number; goods_weight: number; tare?: number; weighed?: boolean; weight_confirmed: boolean; confirmed_by?: string; dt_confirmed?: number }; insurance?: { insured: boolean; insured_value: number };
 }
 export interface Packing { order_id: number; lines: PackLine[]; packages: Package[]; invoices: { id: number; ida: string }[]; found: number | null }
 
@@ -56,6 +56,10 @@ export function takeOut(box: OpenBox, lineId: number): OpenBox {
 
 export const itemsOf = (box: OpenBox) =>
   Object.entries(box).map(([line_id, quantity]) => ({ line_id: Number(line_id), quantity }));
+
+/** The items in the box with no unit weight. With one of these the server checks no weight. */
+export const unweighed = (box: OpenBox, lines: PackLine[]): string[] =>
+  lines.filter((l) => box[l.line_id] && !l.weight_each).map((l) => l.item_ida);
 
 /** The goods' weight in pounds; null when a line in the box has none, and then nothing is checked. */
 export function goodsWeight(box: OpenBox, lines: PackLine[]): number | null {

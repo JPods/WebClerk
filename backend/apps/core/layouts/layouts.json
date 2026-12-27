@@ -29719,6 +29719,10 @@
         "content": "contents"
        },
        {
+        "label": "insurance",
+        "content": "insurance"
+       },
+       {
         "label": "events",
         "content": "events"
        },
@@ -29889,6 +29893,7 @@
   ],
   "tabs": [
    "contents",
+   "insurance",
    "events",
    "contacts",
    "actions",

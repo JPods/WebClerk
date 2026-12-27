@@ -51,6 +51,7 @@ const DbColumns = lazy(() => import('@/apps/common/components/panels/DbColumns')
 const LazyActionTime = lazy(() => import('@/components/clock/ActionTime'));
 const LazyBillableWidget = lazy(() => import('@/components/widgets/BillableWidget').then(m => ({ default: m.BillableWidget })));
 const LazyFileUploadPanel = lazy(() => import('@/components/common/FileUploadPanel'));
+const InsurancePanel = lazy(() => import('@/apps/transactions/packing/InsurancePanel'));
 const SharePanel = lazy(() => import('@/components/common/SharePanel'));
 
 const fallback = createElement('div', { className: 'p-4 text-xs text-slate-400' }, 'Loading...');
@@ -198,6 +199,10 @@ const registry: Record<string, PanelRenderer> = {
     rowKey: (r: any) => `${r.dt}-${r.status}`,
     compact: true,
   })),
+
+  // A package's insurance, premium and claim, entered on its own page (package~insure).
+  insurance: (ctx) => wrap(createElement(InsurancePanel, {
+    key: `${ctx.recordId}-${ctx.data?.version}`, record: ctx.data, onSaved: ctx.onRefresh })),
 
   // The packages of an order, an invoice or a customer: the records whose own field names it. They are
   // made and changed on the packing screen (order~pack), never here.

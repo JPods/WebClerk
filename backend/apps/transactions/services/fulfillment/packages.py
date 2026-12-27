@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-from django.db.models.signals import post_delete, pre_delete
+from django.db.models.signals import post_delete, post_save, pre_delete
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour
 from apps.core.services.door import Refused
@@ -145,9 +145,10 @@ def set_tracking(ctx) -> Dict[str, Any]:
 
 
 def insure(ctx) -> Dict[str, Any]:
-    """package~insure {insured?, insured_value?, provider?, policy?, claim?, premium?}. What it is insured for
-    starts from its declared value, and is settled before the package is closed; a claim comes after, and the
-    premium (costs.insurance) whenever the bill does."""
+    """package~insure {insured?, insured_value?, provider?, policy?, claim?, premium?}: what is known, when it is
+    known, on an open package or a shipped one. What it is insured for starts from its declared value. A claim
+    is made on a package that has left the bench, and holds the insurance it is made under. The premium is a
+    cost (costs.insurance)."""
     from .fulfillment_pack import _number
     package = ctx.obj
     _not_void(package)
@@ -155,8 +156,6 @@ def insure(ctx) -> Dict[str, Any]:
     data = _known(ctx.data, (*terms, 'claim', 'premium'), 'insure')
     held, notes = dict(package.insurance or {}), []
     if set(terms) & set(data):
-        if package.status != OPEN:
-            _refuse('package_is_closed', f'Package {package.ida} is {package.status}: what it is insured for was settled when it was closed.')
         if 'insured' in data:
             if not isinstance(data['insured'], bool):
                 _refuse('insured_is_yes_or_no', '"insured" is true or false.', status=400)
@@ -171,8 +170,12 @@ def insure(ctx) -> Dict[str, Any]:
         if held.get('insured') and not held.get('insured_value'):
             _refuse('insured_for_nothing', 'Say what the goods are insured for: insured_value.', status=400)
         if not held.get('insured'):
+            claim = held.get('claim') or {}
+            if claim.get('number') or claim.get('dt_filed'):
+                _refuse('claim_filed', f'Package {package.ida} has an insurance claim, so it stays insured.')
             held['insured_value'] = 0.0
-        notes.append(f"insured for {held['insured_value']:g}" if held.get('insured') else 'not insured')
+        notes.append((f"insured for {held['insured_value']:g}" if held.get('insured') else 'not insured')
+                     + ''.join(f', {name} {held[name] or "none"}' for name in ('provider', 'policy') if name in data))
     if 'claim' in data:
         claim = data['claim']
         if not isinstance(claim, dict) or set(claim) - set(claim_keys):
@@ -234,11 +237,14 @@ class PackageBehaviour(ModelBehaviour):
     before_tracking = before_insure = before_void = _locked
 
     def rows_visible_to(self, actor, rows):
-        """A rep reads the packages of the orders they read."""
-        if getattr(actor, 'role', '') != 'rep':
+        """A rep reads the packages of the orders they read, a customer those of the invoices they read: the
+        document says whose the goods are."""
+        from apps.core.services.access import is_portal
+        document = 'order' if getattr(actor, 'role', '') == 'rep' else 'invoice' if is_portal(actor) else ''
+        if not document:
             return rows
         from apps.core.services.record_serialize import visible_queryset
-        return rows.filter(order_id__in=visible_queryset('order', actor=actor)[1].order_by().values('pk'))
+        return rows.filter(**{f'{document}_id__in': visible_queryset(document, actor=actor)[1].order_by().values('pk')})
 
 
 # ── when a document changes ───────────────────────────────────────────
@@ -266,9 +272,11 @@ def follow_invoice(invoice) -> List[str]:
                 out = min(extra, quantity)
                 gone = round(weight * out / quantity, 3)
                 row['quantity'], row['weight'] = round(quantity - out, 6), round(weight - gone, 3)
-                # The typed weight was of the package as it was: it stands on its goods now.
+                # The typed weight was of the package as it was: it stands on its goods and carton now. Who
+                # confirmed that weight stays in the package's comments.
                 goods = round(max(0.0, float(package.measure['goods_weight']) - gone), 3)
-                package.measure.update(goods_weight=goods, weight=goods, tare=0.0, weighed=False, weight_confirmed=False)
+                package.measure.update(goods_weight=goods, weight=round(goods + package.measure['tare'], 3) if goods else 0.0,
+                                       weighed=False, weight_confirmed=False, confirmed_by='', dt_confirmed=0)
                 extra = round(extra - out, 6)
                 said.append(f'{out:g} {row["ida"] or "of a line"} out of {package.kind} {package.ida}')
                 changed.setdefault(package.pk, (package, []))[1].append(f'{out:g} {row["ida"] or "of a line"}')
@@ -279,6 +287,35 @@ def follow_invoice(invoice) -> List[str]:
             package.status, package.invoice_id = VOID, 0
         package.save()
     return [f'The packages follow the invoice: {"; ".join(said)}.'] if said else []
+
+
+def follow_customer(sender, instance, created=False, **kwargs) -> None:
+    """A package is for the customer of its invoice, or of its order while it is on none."""
+    if created:
+        return
+    which = {'invoice_id': instance.pk} if sender.__name__ == 'Invoice' else {'order_id': instance.pk, 'invoice_id': 0}
+    for package in Package.objects.filter(**which).exclude(customer_id=instance.customer_id or 0):
+        package.customer_id = instance.customer_id or 0
+        package.save()
+
+
+def open_on(order_id: int):
+    """The order's packages still at the bench."""
+    return Package.objects.filter(order_id=order_id, status=OPEN).order_by('pk')
+
+
+def void_with_order(sender, instance, created=False, **kwargs) -> None:
+    """The order has ended, completed or canceled by any door: what was set aside in its open packages is not
+    shipping, so they are void, as its open backorders are closed."""
+    from apps.transactions.services.close_transaction import CLOSED_STATUSES
+    if created or instance.status not in CLOSED_STATUSES:
+        return
+    for package in open_on(instance.pk).select_for_update():
+        if (package.label or {}).get('state') in LABEL_PAID:
+            _refuse('label_bought', f'Package {package.ida} is open and has a carrier label. Void the label before the order ends.')
+        package.status = VOID
+        _comment(package, f'Void: order {instance.ida} is {instance.status}, so what was set aside in it is not shipping.', 'order')
+        package.save()
 
 
 def void_with_invoice(sender, instance, **kwargs) -> None:
@@ -292,10 +329,16 @@ def void_with_invoice(sender, instance, **kwargs) -> None:
 
 def refuse_order_with_invoices(sender, instance, **kwargs) -> None:
     """An order that was invoiced is not deleted; it is reversed by credit memo (Bill, 2026-12-26, Q735).
-    One that was not goes, and its open packages with it."""
-    from apps.transactions.models import Invoice
+    One that was not goes, and its open packages with it. An invoice is found by its parent, by its lines
+    and by the packages it ships, so one whose parent was lost is found too."""
+    from django.db.models import Q
+    from apps.transactions.models import Invoice, InvoiceLine
+    by_line = InvoiceLine.objects.filter(parent_line_id__in=list(instance.lines.values_list('pk', flat=True)),
+                                         refs__source__has_key='order_line_id').values('invoice_id')
+    by_package = Package.objects.filter(order_id=instance.pk, invoice_id__gt=0).values('invoice_id')
     idas = [ida or f'#{pk}' for pk, ida in Invoice.objects.filter(
-        parent_model='order', parent_id=instance.pk).order_by('pk').values_list('pk', 'ida')]
+        Q(parent_model='order', parent_id=instance.pk) | Q(pk__in=by_line) | Q(pk__in=by_package))
+        .order_by('pk').values_list('pk', 'ida')]
     if idas:
         listed = ', '.join(idas[:5]) + (f' and {len(idas) - 5} more' if len(idas) > 5 else '')
         raise OrderHasInvoices(f'Order {instance.ida or instance.pk} has {"an invoice" if len(idas) == 1 else "invoices"} '
@@ -317,6 +360,9 @@ def connect() -> None:
     from apps.transactions.models import Invoice, Order
     uid = 'transactions.packages.'
     post_delete.connect(void_with_invoice, sender=Invoice, dispatch_uid=uid + 'void_with_invoice')
+    for model in (Invoice, Order):
+        post_save.connect(follow_customer, sender=model, dispatch_uid=f'{uid}follow_customer.{model.__name__}')
+    post_save.connect(void_with_order, sender=Order, dispatch_uid=uid + 'void_with_order')
     pre_delete.connect(refuse_order_with_invoices, sender=Order, dispatch_uid=uid + 'refuse_order_with_invoices')
     pre_delete.connect(refuse_package_delete, sender=Package, dispatch_uid=uid + 'refuse_package_delete')
 

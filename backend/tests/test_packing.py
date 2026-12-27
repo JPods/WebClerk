@@ -132,14 +132,62 @@ def test_full_cartons_are_made_over_every_line_of_the_item():
 def test_a_weight_that_does_not_fit_its_goods_is_refused_until_it_is_confirmed():
     order, [line] = _order((_item('BOLT', weight=2), 20))
     assert _refused_box(order, (line, 5), weight=8) == 'weight_differs'       # 10 lb of goods: one is missing
-    assert _refused_box(order, (line, 5), weight=16) == 'weight_differs'      # more than goods and a carton
-    _pack(order, (line, 5), weight=11)
+    assert _refused_box(order, (line, 5), weight=11) == 'weight_differs'      # a carton is entered, not guessed
+    assert _refused_box(order, (line, 5), weight=11, tare=11) == 'carton_weighs_more'
+    _pack(order, (line, 5), weight=11, tare=1)
     _pack(order, (line, 5), weight=8, confirm_weight=True)
     boxes = _boxes(order)
     assert [(p.measure['weight'], p.measure['goods_weight'], p.measure['tare'], p.measure['weight_confirmed']) for p in boxes] == [
         (11, 10, 1, False), (8, 10, 0, True)]
     order.refresh_from_db()
     assert 'confirmed' in order.comments['process'][-1]['mgs']
+
+
+@pytest.mark.parametrize('units,each,heavy,passes', [
+    (10, 1, 13, False), (10, 1, 11, False), (10, 1, 9, False), (10, 1, 10.2, True), (10, 1, 10.4, False),   # 3 percent of 10
+    (100, 0.1, 10.1, False), (100, 0.1, 9.9, False), (100, 0.1, 10.04, True)])                              # half of one unit
+def test_one_unit_too_many_or_too_few_is_seen(units, each, heavy, passes):
+    order, [line] = _order((_item('BOLT', weight=each), units))
+    box = {'items': [{'line_id': line.pk, 'quantity': units}], 'weight': heavy + 1.5, 'tare': 1.5}
+    if passes:
+        assert _do(order, 'packing', packages=[box])['checked'][0]['measure']['weight_confirmed'] is False
+    else:
+        assert _refused(order, 'packing', packages=[box]) == 'weight_differs'
+
+
+def test_the_lightest_unit_in_the_package_sets_how_close_the_weight_must_be():
+    order, [heavy, light] = _order((_item('MOTOR', weight=50), 4), (_item('WASHER', weight=0.5), 4))
+    assert _refused_box(order, (heavy, 2), (light, 4), weight=101.5) == 'weight_differs'      # one washer short
+    _pack(order, (heavy, 2), (light, 4), weight=102.2)
+
+
+def test_who_confirmed_a_weight_and_when_is_kept_on_every_package():
+    from apps.transactions.models import Package
+    order, [line] = _order((_item('BOLT', weight=2), 60))
+    client = _client()
+    box = {'items': [{'line_id': line.pk, 'quantity': 5}]}
+    wrong = {**box, 'weight': 8, 'confirm_weight': True}
+    answer = client.post(f'/wcapi/order/{order.pk}/pack/', {'close': False, 'packages': [box] * 6 + [wrong]}, format='json')
+    assert answer.status_code == 200, answer.content
+    order.refresh_from_db()
+    assert 'confirmed' in order.comments['process'][-1]['mgs'], 'named first, however many there are'
+    package = Package.objects.order_by('pk').last()
+    first = package.measure
+    assert (first['weight_confirmed'], first['confirmed_by']) == (True, 'admin-pack@example.com') and first['dt_confirmed'] > 1790000000000
+    assert 'admin-pack@example.com' in str(package.comments['process'])
+    _do(order, 'pack', packages=[{'package_id': package.pk, 'tracking': '1Z9'}])
+    package.refresh_from_db()
+    assert package.measure == first and len(package.comments['process']) == 1, 'the same goods at the same weights stand as confirmed'
+    invoice = package.invoice_id
+    assert client.patch(f'/wcapi/invoice/{invoice}/', {'lines': [{'id': _invoice_line(invoice), '_dirty': True, 'quantity': {'active': 4}}]},
+                        format='json').status_code == 200
+    package.refresh_from_db()
+    assert not package.measure['weight_confirmed'] and 'admin-pack@example.com' in str(package.comments['process'])
+
+
+def _invoice_line(invoice_id):
+    from apps.transactions.models import InvoiceLine
+    return InvoiceLine.objects.get(invoice_id=invoice_id).pk
 
 
 def test_an_item_with_no_weight_is_packed_unchecked():

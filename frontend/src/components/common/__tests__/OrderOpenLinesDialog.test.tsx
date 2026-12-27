@@ -9,6 +9,7 @@ const found: OpenLines = {
     { line_id: 12, line_number: 2, item: 'G-1', active: 3, invoiced: 0, remaining: 3, value: 12, backorders: [] },
   ],
   made_from_left_open: [{ model: 'purchase', id: 4, ida: 'PO-4', status: 'released' }],
+  open_packages: [{ id: 3, ida: '7-so-b1', holds: '6 W-1' }],
 };
 
 describe('order~complete two-level confirmation (Bill, 2026-11-29; quantities 2026-11-30)', () => {
@@ -16,6 +17,7 @@ describe('order~complete two-level confirmation (Bill, 2026-11-29; quantities 20
     const onConfirm = vi.fn();
     render(<OrderOpenLinesDialog found={found} onCancel={() => {}} onConfirm={onConfirm} />);
     expect(screen.getByText(/purchase PO-4/)).toBeTruthy();
+    expect(screen.getByText(/void when the order is complete: 7-so-b1 \(6 W-1\)/)).toBeTruthy();
     fireEvent.click(screen.getByText(/Cancel the remaining and complete/));
     expect(screen.getByText(secondConfirm(found))).toBeTruthy();
     expect(secondConfirm(found)).toContain('2 open line(s), 62.00 USD');
