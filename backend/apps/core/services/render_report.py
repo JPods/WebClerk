@@ -1177,6 +1177,7 @@ def _template_checklist_signoff(data: Dict, company: Dict) -> str:
         <tbody>{rows}</tbody>
     </table>""" if entries else ""
     same = fingerprint(entries) == signed.get("sha256")
+    agent = f" (an agent login, {_safe((row.answered_by or {}).get('email'))})" if signed.get("by_agent") else ""
     signed_for = f"""<td><span class="meta-label">For:</span> {_safe(signed.get('for_name'))}</td>""" if signed.get("for_name") else ""
     note = f"""<p><span class="meta-label">Note:</span> {_safe_lines(signed.get('note'))}</p>""" if signed.get("note") else ""
     header = _render_header(company, row.question or "Signoff", data.get("ida", ""), _date_str(row.dt_completed))
@@ -1185,7 +1186,7 @@ def _template_checklist_signoff(data: Dict, company: Dict) -> str:
     <table class="meta-table"><tr>
         <td><span class="meta-label">Record:</span> {_safe(row.parent_model)} {_safe(row.parent_id)}</td>
         <td><span class="meta-label">Round:</span> {_safe(row.round)}</td>
-        <td><span class="meta-label">Signed by:</span> {_safe(signed.get('by'))}</td>
+        <td><span class="meta-label">Signed by:</span> {_safe(signed.get('by'))}{agent}</td>
         {signed_for}
     </tr></table>
     {note}

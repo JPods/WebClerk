@@ -81,6 +81,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'to_action': _command('to_action'),         # question_answer~to_action: the work a question needs (question_commands.py)
     'ask_set': _command('ask_set'),             # <record>~ask_set: a checklist asked on it (docs/services/checklists.py)
     'sign_off': _command('sign_off'),           # <record>~sign_off: a checklist round, or the record, signed
+    'agent_sign_off': _command('agent_sign_off'),   # setting~agent_sign_off: whether an agent login may sign off
     'tally': _command('tally'),                 # document~tally: how each question of a set was answered
     'guess': _command('guess'),                 # question_answer~guess: a best guess, before the answer
     'answer': _command('answer'),               # question_answer~answer: the one asked answers

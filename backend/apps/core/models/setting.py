@@ -136,6 +136,12 @@ class Setting(BaseModel):
                     checked_automatic(self.config['email'])
                 except ValueError as e:
                     raise ValidationError(str(e))
+            if 'sign_off' in self.config:     # whether an agent login may sign off
+                from apps.core.services.company_profile import checked_sign_off
+                try:
+                    checked_sign_off(self.config['sign_off'])
+                except ValueError as e:
+                    raise ValidationError(str(e))
             if 'defaults' in self.config:     # the company's formatting, which each model may override
                 from apps.core.services.defaults import checked_company_defaults
                 try:

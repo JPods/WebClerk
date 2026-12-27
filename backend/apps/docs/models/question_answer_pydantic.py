@@ -55,6 +55,7 @@ class SignedEntry(BaseModel):
 class Signoff(BaseModel):
     """What was signed, whole, with its hash. The login that signed is the record's answered_by."""
     by: str = ''
+    by_agent: bool = False                  # an agent's login signed, not a person's
     for_name: str = ''                      # whom they signed for
     for_id: Optional[int] = None            # that person's contact, when there is one
     note: str = ''

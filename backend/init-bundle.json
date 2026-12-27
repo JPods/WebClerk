@@ -73163,6 +73163,7 @@
               "config.is_new",
               "config.signoff.answered",
               "config.signoff.by",
+              "config.signoff.by_agent",
               "config.signoff.entries.answer",
               "config.signoff.entries.answer_ids",
               "config.signoff.entries.answered_by",

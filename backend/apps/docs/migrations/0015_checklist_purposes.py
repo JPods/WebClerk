@@ -24,6 +24,7 @@ NEW_LEAVES = {
         'config.checklist.answers.uuid', 'config.checklist.category', 'config.checklist.corrects',
         'config.checklist.rev', 'config.checklist.set', 'config.checklist.typed',
         'config.checklist.uuid', 'config.signoff.answered', 'config.signoff.by',
+        'config.signoff.by_agent',
         'config.signoff.entries.answer', 'config.signoff.entries.answer_ids',
         'config.signoff.entries.answered_by', 'config.signoff.entries.dt_completed',
         'config.signoff.entries.id', 'config.signoff.entries.question',

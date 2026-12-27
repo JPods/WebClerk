@@ -380,6 +380,118 @@ def test_a_package_with_a_signed_round_names_only_records_it_holds(bill, job, th
 
 # ── the printed signoff ──
 
+# ── who may sign: the company's switch for agent logins ──
+
+def _company():
+    from apps.core.models import Setting
+    return Setting.objects.get(purpose='wc:company_profile')
+
+
+def _switch(user, on):
+    return _post(user, f'setting/{_company().pk}/agent_sign_off', on=on)
+
+
+@pytest.fixture
+def alice():
+    return _person('agent', attention='Alice')
+
+
+@pytest.fixture
+def crew_job():
+    """A job the company's people and its agents see; `job` is level 0, an admin's."""
+    return Action.objects.create(action={'en': 'Install column 7'}, status='open', security_level=1)
+
+
+def test_as_shipped_an_agent_asks_answers_and_comments_and_a_person_signs(shipped_roles, bill, alice, crew_job, the_set):
+    assert checklists.agents_may_sign_off() is False
+    _ask(alice, crew_job, the_set)
+    _ok(_answer(alice, _round(crew_job)[0], answer_ids=[_id('Yes')]))
+    _ok(_post(alice, f'action/{crew_job.pk}/comment', text='Bill has the photos'))
+    for body in ({'the_set': the_set}, {}, {'the_set': the_set, 'for_name': 'Bill'}):
+        refused = _sign(alice, crew_job, **body)
+        _refused(refused, 403, 'person_signs')
+        assert 'person signs' in str(refused.content)
+    assert not QuestionAnswer.objects.filter(purpose='signoff').exists()
+    assert Action.objects.get(pk=crew_job.pk).status == 'open'
+    _ok(_sign(bill, crew_job, the_set))
+
+
+def test_switched_on_an_agent_signs_and_the_signoff_says_an_agent_did(shipped_roles, bill, alice, crew_job, the_set):
+    assert _ok(_switch(bill, True)) == {'agents': True}
+    _ask(alice, crew_job, the_set)
+    _ok(_sign(alice, crew_job, the_set, for_name='Bill'))
+    row = QuestionAnswer.objects.get(purpose='signoff')
+    assert row.config['signoff']['by_agent'] is True and row.config['signoff']['by'] == 'Alice'
+    assert row.answered_by['id'] == alice.pk and row.answered_by['email'] == alice.email
+    crew_job.refresh_from_db()
+    for told in (row.answer, json.dumps(row.comments), json.dumps(crew_job.comments)):
+        assert f'by an agent login, Alice ({alice.email})' in told
+    client = APIClient()
+    client.force_authenticate(user=bill)
+    assert '"by_agent":true' in client.get(f'/wcapi/question_answer/{row.pk}/').content.decode().replace(' ', '')
+    _ok(_switch(bill, False))
+    _refused(_sign(alice, crew_job), 403, 'person_signs')
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_a_person_signs_whichever_way_the_switch_is(shipped_roles, bill, crew_job, the_set, on):
+    _ok(_switch(bill, on))
+    person = _person('production', attention='Pat')
+    _ask(person, crew_job, the_set)
+    _ok(_sign(person, crew_job, the_set))
+    row = QuestionAnswer.objects.get(purpose='signoff')
+    assert row.config['signoff']['by_agent'] is False and 'agent' not in row.answer
+
+
+def test_an_agent_is_known_by_its_contact_or_its_address_whatever_flag_it_carries(settings, job):
+    settings.ALICE_WC_EMAIL = 'alice@farm.example'
+    for agent in (_person('agent', is_superuser=True),
+                  Contact.objects.create(email='alice@farm.example', role='admin')):
+        _refused(_sign(agent, job), 403, 'person_signs')
+        assert _switch(agent, True).status_code == 403 and not checklists.agents_may_sign_off()
+
+
+@pytest.mark.parametrize('role', ['agent', 'sales', 'production', 'accounting', 'support', 'rep', 'customer'])
+def test_only_the_owner_and_an_admin_change_the_switch(role):
+    user, company = _person(role), _company()
+    assert _switch(user, True).status_code in (403, 404)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    for send in (client.put, client.patch):
+        assert send(f'/wcapi/setting/{company.pk}/', {'version': company.version, 'config': {
+            **company.config, 'sign_off': {'agents': True}}}, format='json').status_code in (403, 404)
+    assert checklists.agents_may_sign_off() is False
+    for may in (_person('admin'), _person('sales', is_superuser=True)):
+        _ok(_switch(may, True))
+        assert checklists.agents_may_sign_off() is True
+        _ok(_switch(may, False))
+    assert may.email in json.dumps(_company().comments)
+
+
+def test_the_switch_is_true_or_false_and_is_the_company_profiles(bill, the_set):
+    from django.core.exceptions import ValidationError
+    from apps.core.models import Setting
+    for wrong in ('true', 1, None):
+        _refused(_switch(bill, wrong), 400, 'on_required')
+    other = Setting.objects.exclude(purpose='wc:company_profile').first()
+    if other:
+        _refused(_post(bill, f'setting/{other.pk}/agent_sign_off', on=True), 400, 'not_the_company_profile')
+    for wrong in ({'agents': 'yes'}, 'on'):
+        company = _company()
+        company.config = {**company.config, 'sign_off': wrong}
+        with pytest.raises(ValidationError):
+            company.save()
+
+
+def test_a_file_does_not_let_agents_sign():
+    from apps.core.services.bundle_authority import AuthorityRefused, refuse_authority
+    row = {'uuid': str(_company().uuid), 'purpose': 'wc:company_profile', 'ida': 'company-profile'}
+    refuse_authority(settings=[{**row, 'config': {'sign_off': {'agents': False}}}])
+    with pytest.raises(AuthorityRefused) as refused:
+        refuse_authority(settings=[{**row, 'config': {'sign_off': {'agents': True}}}])
+    assert 'config.sign_off' in refused.value.wrong[0]
+
+
 def test_the_printed_signoff_is_what_was_signed_and_says_when_its_copy_was_changed(bill, job, the_set):
     from apps.core.models import Report
     from apps.core.services.render_report import render_report
@@ -395,10 +507,12 @@ def test_the_printed_signoff_is_what_was_signed_and_says_when_its_copy_was_chang
         return render_report('Checklist Signoff', 'question_answer', signed['signoff_id'], fmt='html',
                              actor=Actor(user=bill, kind='user', source='test'))['html']
     html = page()
+    assert 'agent login' not in html
     for words in ('Is the column plumb?', 'Plumb &lt;b&gt;now&lt;/b&gt;', 'Ann Executive', 'by phone', '1 answered, 1 open',
                   'This is what was signed'):
         assert words in html, words
     row = QuestionAnswer.objects.get(pk=signed['signoff_id'])
     row.config['signoff']['entries'][0]['answer'] = 'No'
+    row.config['signoff']['by_agent'] = True
     QuestionAnswer.objects.filter(pk=row.pk).update(config=row.config)
-    assert 'NOT WHAT WAS SIGNED' in page()
+    assert 'NOT WHAT WAS SIGNED' in page() and f'Bill (an agent login, {bill.email})' in page()

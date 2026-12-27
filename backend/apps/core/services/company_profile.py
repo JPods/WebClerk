@@ -30,16 +30,32 @@ def company_config(section: str) -> dict:
     return out
 
 
+def _switched_on(section: str, name: str) -> bool:
+    """``config.<section>.<name>`` is true; missing, or anything but true, is off. Read from the
+    database each time, not through ``company_config``: that is cached per process, and what a
+    company turns off must be off in every worker at once."""
+    from apps.core.models import Setting
+    company = Setting.objects.filter(purpose='wc:company_profile', is_active=True).only('config').first()
+    config = company.config if company and isinstance(company.config, dict) else {}
+    block = config.get(section)
+    return isinstance(block, dict) and block.get(name) is True
+
+
+def agents_may_sign_off() -> bool:
+    """An agent login may sign off (docs/services/checklists.py): ``config.sign_off.agents``. It ships
+    off: "users sign off until the process is well understood by the users" (Bill, 2026-12-26)."""
+    return _switched_on('sign_off', 'agents')
+
+
+def checked_sign_off(block) -> None:
+    """ValueError unless the company profile's ``config.sign_off`` is {agents: true or false}."""
+    if not isinstance(block, dict) or not isinstance(block.get('agents', False), bool):
+        raise ValueError('The company profile\'s config.sign_off is {"agents": true or false}.')
+
+
 def public_catalogue_on() -> bool:
     """The public catalogue is switched on: ``config.webserving.public_search`` is true (Bill,
     2026-12-25, Q645: it ships off; missing, or anything but true, is off). One switch for
     everything a visitor with no login is shown of the items: the search (apps/webserving), the
-    read of items (GET /wcapi/item/) and an item's picture (/wcapi/_image/).
-
-    Read from the database each time, not through ``company_config``: that is cached per
-    process, and a door turned off must be shut in every worker at once."""
-    from apps.core.models import Setting
-    company = Setting.objects.filter(purpose='wc:company_profile', is_active=True).only('config').first()
-    config = company.config if company and isinstance(company.config, dict) else {}
-    section = config.get('webserving')
-    return isinstance(section, dict) and section.get('public_search') is True
+    read of items (GET /wcapi/item/) and an item's picture (/wcapi/_image/)."""
+    return _switched_on('webserving', 'public_search')

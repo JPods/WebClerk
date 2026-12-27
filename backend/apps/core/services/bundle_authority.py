@@ -53,6 +53,11 @@ def setting_authority(row: dict) -> dict[str, Any]:
     config = row.get('config') if isinstance(row.get('config'), dict) else {}
     if row.get('purpose') in AUTHORITY_PURPOSES:
         return {'config': config} if config else {}
+    if row.get('purpose') == 'wc:company_profile':
+        # Whether an agent signs off is the owner's and an admin's to say. false is as shipped.
+        block = config.get('sign_off')
+        if block and block != {'agents': False}:
+            return {'config.sign_off': block}
     return {'config.access': config['access']} if config.get('access') else {}
 
 

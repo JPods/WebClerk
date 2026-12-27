@@ -22,7 +22,10 @@ A **round** is one asking of a set on a record: 1, 2, 3. A repeat is a new round
 signed round is not changed; a round that ``corrects`` it takes its place in the tally.
 
 Who signs is the company's to decide (Bill, Q697: "companies are responsible to buiild and enforce
-ethical practices"). The signoff says which login signed and whom they signed for.
+ethical practices"). The signoff says which login signed and whom they signed for. An agent login
+asks, answers and comments; it signs only when the company has turned that on:
+
+    setting~agent_sign_off       {on}    the company profile's config.sign_off.agents; owner and admin
 """
 from __future__ import annotations
 
@@ -33,6 +36,8 @@ from collections import Counter
 from typing import Any, Dict, List, Optional
 
 from django.db import connection
+
+from apps.core.services.company_profile import agents_may_sign_off
 
 #: What a Document is, in its ``purpose``. Not a keyword: a save writes refs.keywords anew.
 TEMPLATE = 'checklist'
@@ -403,10 +408,15 @@ def sign_off(ctx) -> Dict[str, Any]:
     from apps.core.services.comment_stamp import append_comment
     from apps.docs.models import QuestionAnswer
     from .question_commands import _name, stamp
+    from .share_links import is_agent
     data, parent = ctx.data or {}, ctx.obj
     user = getattr(ctx.actor, 'user', None)
     if user is None or not getattr(user, 'pk', None):
         _refuse(403, 'person_required', 'A person with a login signs off.')
+    by_agent = is_agent(user)
+    if by_agent and not agents_may_sign_off():
+        _refuse(403, 'person_signs', 'A person signs off here. An agent asks, answers and comments; ask the '
+                'person responsible to sign, or ask an admin to let agents sign.')
     document_id = _number(data.get('document_id'), 'document_id')
     number = _number(data.get('round'), 'round')
     note = str(data.get('note') or '').strip()
@@ -442,6 +452,7 @@ def sign_off(ctx) -> Dict[str, Any]:
     said = f'Signed off {title}' + (f' round {number}' if document_id else '')
     if entries:
         said += f', {answered} of {len(entries)} answered'
+    said += f', by an agent login, {_name(user)} ({user.email})' if by_agent else ''
     said += (f', for {for_name}' if for_name else '') + (f': {note}' if note else '')
     # The signoff holds a copy of every entry, so it is as hidden as the most hidden of them (0 is admins only).
     levels = [e.security_level for e in entries] or [_level('question_answer')]
@@ -449,7 +460,7 @@ def sign_off(ctx) -> Dict[str, Any]:
         security_level=0 if 0 in levels else max(levels), purpose=SIGNOFF, status='complete', question=f'Signoff: {title}', answer=said,
         document_id=document_id, round=number, parent_model=ctx.model_key, parent_id=parent.pk,
         answered_by=who, dt_completed=who['dt'],
-        config={'signoff': {'by': _name(user), 'for_name': for_name, 'for_id': for_id, 'note': note,
+        config={'signoff': {'by': _name(user), 'by_agent': by_agent, 'for_name': for_name, 'for_id': for_id, 'note': note,
                             'answered': answered, 'open': len(entries) - answered,
                             'entries': signed, 'sha256': fingerprint(signed)}})
     append_comment(row, 'process', said, user=user, source=f'{ctx.model_key}~sign_off')
@@ -465,6 +476,27 @@ def sign_off(ctx) -> Dict[str, Any]:
             parent.refresh_from_db()
     return {'signoff_id': row.pk, 'round': number, 'answered': answered, 'open': len(entries) - answered,
             'action_complete': complete, 'process_note': said}
+
+
+def _sets_the_switch(actor) -> bool:
+    """The owner (a superuser) or an admin, by their own login. An agent never lets agents sign."""
+    from apps.core.services.access import is_admin
+    from .share_links import is_agent
+    return is_admin(actor) and not is_agent(actor.user)
+
+
+def agent_sign_off(ctx) -> Dict[str, Any]:
+    """Whether an agent login may sign off: {on: true or false}, kept in the company profile."""
+    if not _sets_the_switch(ctx.actor):
+        _refuse(403, 'admin_required', 'The owner or an admin says whether agents may sign off.')
+    company, on = ctx.obj, (ctx.data or {}).get('on')
+    if company.purpose != 'wc:company_profile':
+        _refuse(400, 'not_the_company_profile', 'Whether agents may sign off is kept in the company profile Setting.')
+    if not isinstance(on, bool):
+        _refuse(400, 'on_required', 'on is true or false.')
+    company.config = {**(company.config or {}), 'sign_off': {'agents': on}}
+    company.save()
+    return {'agents': on, 'process_note': f"Sign-off by agent logins turned {'on' if on else 'off'}"}
 
 
 def _unsigned(parent) -> bool:
@@ -565,4 +597,5 @@ def register() -> None:
         register_command(model_key, 'ask_set', ask_set, says=('round', 'asked', 'made'), makes=('question_answer',))
         register_command(model_key, 'sign_off', sign_off, makes=('question_answer',),
                          says=('signoff_id', 'round', 'answered', 'open', 'action_complete'))
+    register_command('setting', 'agent_sign_off', agent_sign_off, admit=_sets_the_switch, says=('agents',))
     register_command('document', 'tally', tally, tells=('questions',))
