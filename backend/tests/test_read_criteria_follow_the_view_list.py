@@ -29,15 +29,15 @@ def world():
     me = Contact.objects.create(email='buyer@acme.example', role='customer', customer_id=mine.pk,
                                 security_level=1)
     admin = Contact.objects.create(email='admin@seller.example', role='admin')
-    # terms and totals are in no customer list; status, ida and attention are.
+    # terms and what the order cost us are in no customer list; status, ida, attention and totals.total are.
     first = Order.objects.create(customer_id=mine.pk, security_level=1, ida='SO-A1', terms='N30',
-                                 attention='Pat', totals={'total': 10},
+                                 attention='Pat', totals={'total': 10, 'cost': 4},
                                  refs={'keywords': ['plum']})
     second = Order.objects.create(customer_id=mine.pk, security_level=1, ida='SO-A2', terms='COD',
-                                  attention='Lee', totals={'total': 900},
+                                  attention='Lee', totals={'total': 900, 'cost': 400},
                                   refs={'keywords': ['pear']})
     other = Order.objects.create(customer_id=theirs.pk, security_level=1, ida='SO-B1', terms='COD',
-                                 attention='Quince Sam', totals={'total': 5},
+                                 attention='Quince Sam', totals={'total': 5, 'cost': 2},
                                  refs={'keywords': ['quince']})
     yield {'me': me, 'admin': admin, 'first': first, 'second': second, 'other': other,
            'mine': mine, 'theirs': theirs}
@@ -62,15 +62,16 @@ def test_the_customer_list_does_not_show_what_these_tests_hide(world):
     rows = wcapi_get(_client(world['me']), {'model_name': 'order'}).json()['data']['results']
     assert {r['id'] for r in rows} == {world['first'].pk, world['second'].pk}
     for row in rows:
-        assert 'terms' not in row and 'totals' not in row and 'refs' not in row
+        assert 'terms' not in row and 'refs' not in row
+        assert 'total' in row['totals'] and 'cost' not in row['totals']
 
 
 @pytest.mark.parametrize('criteria', [
     {'terms': 'COD'},
     {'terms__startswith': 'C'},
     {'exclude__terms': 'COD'},
-    {'totals__total__gte': 100},
-    {'totals__total': 10},
+    {'totals__cost__gte': 100},
+    {'totals__cost': 4},
 ])
 def test_a_filter_on_a_leaf_the_role_may_not_view_is_refused_by_name(world, criteria):
     response = wcapi_get(_client(world['me']), {'model_name': 'order', **criteria})
@@ -123,7 +124,7 @@ def test_an_admin_still_filters_orders_and_searches_on_every_leaf(world):
     admin = _client(world['admin'])
     both_cod = {world['second'].pk, world['other'].pk}
     assert _ids(wcapi_get(admin, {'model_name': 'order', 'terms': 'COD'})) == both_cod
-    assert _ids(wcapi_get(admin, {'model_name': 'order', 'totals__total__gte': 100})) == {world['second'].pk}
+    assert _ids(wcapi_get(admin, {'model_name': 'order', 'totals__cost__gte': 100})) == {world['second'].pk}
     assert _ids(wcapi_get(admin, {'model_name': 'order', 'q': 'cod', 'search_fields': 'terms'})) == both_cod
     assert _ids(wcapi_get(admin, {'model_name': 'order', 'q': 'quince'})) == {world['other'].pk}
     rows = wcapi_get(admin, {'model_name': 'order', 'ordering': '-terms,ida'}).json()['data']['results']
