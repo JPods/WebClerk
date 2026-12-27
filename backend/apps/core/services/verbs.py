@@ -100,7 +100,6 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
                                                 # nothing; an order's open lines completed as the complete
                                                 # tick completes them, after two confirmations (order_commands.py)
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
-    'unpack': _command('unpack'),               # order~unpack: a box undone, or goods taken out of it
     'tracking': _command('tracking'),           # invoice~tracking: a box's tracking number, the shipment's carrier and date
     'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing

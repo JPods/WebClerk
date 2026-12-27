@@ -4,7 +4,7 @@ Order Production Service — GAP-01
 Manages the fulfillment workflow: Order → Work Orders, Material Draws,
 Requisitions → Action Decision (partial/complete) → Invoice.
 
-A partial shipment is fulfillment_ship.invoice_boxes: it invoices what was packed through the
+A partial shipment is order~to_invoice or order~pack: it invoices what is named through the
 one conversion engine (partial_ship, a second engine with its own stock Pending, is gone).
 
 All functions are single-purpose. Called from wcapi/manage.
@@ -148,12 +148,10 @@ def _currency() -> str:
 
 def open_lines(order) -> Dict:
     """What "open" means (readme line-quantity.md): a line not is_complete whose remaining (active
-    less what invoice lines took) is above zero. With each: its open backorders, what is packed and
-    not shipped, and the value canceled (remaining x the line's discounted unit)."""
+    less what invoice lines took) is above zero. With each: its open backorders and the value
+    canceled (remaining x the line's discounted unit)."""
     from apps.core.models.action import Action
     from apps.transactions.models import Purchase
-    from apps.transactions.services.fulfillment.fulfillment_pack import boxes_of, quantities_in
-    packed = quantities_in(boxes_of(order))
     lines = []
     for line in order.lines.all().order_by('line_number', 'pk'):
         q = line.quantity if isinstance(line.quantity, dict) else {}
@@ -171,7 +169,7 @@ def open_lines(order) -> Dict:
                       'item': item.get('ida_item') or item.get('ida') or item.get('name') or item.get('description') or '',
                       'active': active,
                       'invoiced': round(active - remaining, 6), 'remaining': remaining,
-                      'value': round(remaining * unit, 2), 'packed': packed.get(line.pk, 0),
+                      'value': round(remaining * unit, 2),
                       'backorders': backorders})
     made_from = [{'model': m._meta.model_name, 'id': d.pk, 'ida': d.ida, 'status': d.status}
                  for m in (WorkOrder, Purchase)
@@ -179,7 +177,6 @@ def open_lines(order) -> Dict:
                  .exclude(status__in=('complete', 'canceled')).order_by('pk')]
     return {'open_lines': lines, 'open_line_count': len(lines),
             'value': round(sum(l['value'] for l in lines), 2), 'currency': _currency(),
-            'packed_not_shipped': [l for l in lines if l['packed']],
             'made_from_left_open': made_from, 'completing_does': COMPLETING_DOES}
 
 
@@ -234,7 +231,7 @@ def complete_order(order_id: int, confirm_open_lines: Optional[int] = None, acto
               'dt': int(time.time() * 1000),
               'lines': [{'line_id': l['line_id'], 'line_number': l['line_number'], 'item': l['item'],
                          'active_before': l['active'], 'active': l['invoiced'], 'invoiced': l['invoiced'],
-                         'remaining_before': l['remaining'], 'remaining': 0, 'cancel': l['remaining'], 'value': l['value'], 'packed': l['packed'],
+                         'remaining_before': l['remaining'], 'remaining': 0, 'cancel': l['remaining'], 'value': l['value'],
                          'backorders_closed': [b['id'] for b in l['backorders']]}
                         for l in found['open_lines']],
               'value': found['value'], 'currency': found['currency'],

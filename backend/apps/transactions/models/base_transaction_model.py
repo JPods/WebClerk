@@ -126,7 +126,7 @@ def default_shipping() -> Dict[str, Any]:
         "ship_to": {},               # snapshot of shipping address at time of ship
         "packages": [
             # LoadTag and LoadItem: ShippingPackage in common/schemas/transaction_envelopes.py.
-            # On an order, packed and not shipped; on an invoice, shipped (fulfillment_pack.py).
+            # On an invoice only: what it was packed in (fulfillment_pack.py).
         ],
         "costs": {                   # header-level shipping cost summary
             "freight": 0.0,          # base carrier freight

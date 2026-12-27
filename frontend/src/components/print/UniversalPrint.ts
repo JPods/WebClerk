@@ -238,20 +238,17 @@ function renderPackages(section: PackagesSection, data: any): string {
   const boxes: any[] = data?.shipping?.packages || [];
   if (!boxes.length) return '<p>No boxes on this invoice.</p>';
   const name = (b: any) => `${esc(b.type || 'box')} ${esc(b.id)}`;
-  const on = (b: any) => (b.parent_id ? ` on pallet ${esc(b.parent_id)}` : '');
   const weight = (b: any) => (b.weight ? `${esc(b.weight)} lb` : '');
   const goods = (b: any) => {
-    const held = boxes.filter((x) => x.parent_id === b.id);
     const rows = (b.items || []).map((i: any) =>
       `<tr><td>${esc(i.description)}</td><td style="text-align:right">${esc(i.quantity)}</td></tr>`).join('');
-    return (held.length ? `<p>holds ${held.map(name).join(', ')}</p>` : '')
-      + (rows ? `<table class="up-table"><thead><tr><th>item</th><th style="text-align:right">quantity</th></tr></thead><tbody>${rows}</tbody></table>` : '');
+    return (rows ? `<table class="up-table"><thead><tr><th>item</th><th style="text-align:right">quantity</th></tr></thead><tbody>${rows}</tbody></table>` : '');
   };
-  const list = boxes.map((b) => `<tr><td>${name(b)}${on(b)}</td><td>${(b.items || []).map((i: any) =>
+  const list = boxes.map((b) => `<tr><td>${name(b)}</td><td>${(b.items || []).map((i: any) =>
     `${esc(i.quantity)} ${esc(i.description)}`).join(', ')}</td><td>${weight(b)}</td><td>${esc(b.tracking)}</td></tr>`).join('');
   const slips = boxes.map((b, n) => `<div class="up-box-slip up-group-break">
     <div class="up-doc-title">${name(b)}</div>
-    <div class="up-doc-id">${esc(data?.ida || data?.id)} · ${n + 1} of ${boxes.length}${on(b)}</div>
+    <div class="up-doc-id">${esc(data?.ida || data?.id)} · ${n + 1} of ${boxes.length}</div>
     <div class="up-addr-blocks"><div class="up-addr-col"><div class="up-addr-title">ship to</div>${esc(data?.addresses?.ship_to?.full_address)}</div>
     <div class="up-addr-col"><div class="up-addr-title">shipment</div>${[esc(data?.shipping?.carrier), esc(b.tracking), weight(b)].filter(Boolean).join('<br>')}</div></div>
     ${goods(b)}

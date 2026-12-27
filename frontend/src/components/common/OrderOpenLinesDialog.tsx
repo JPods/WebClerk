@@ -2,7 +2,7 @@
  * OrderOpenLinesDialog — order~complete with open lines: two confirmations, then each open line is
  * cut to what was invoiced (Bill, 2026-11-30): ordered (active) becomes the invoiced quantity, the
  * rest is kept as quantity.cancel, remaining goes to zero. Step 1 lists ordered, invoiced and remaining per
- * line, what is packed and not shipped, and the documents made from the order (left as they are).
+ * line, and the documents made from the order (left as they are).
  * Step 2 states the count and the value. The server refuses if the open lines changed between.
  *
  * LastChecked: 2026-11-30 | WhereUsed: WorkflowSelect (order Complete) | WhoCreated: Claude
@@ -11,18 +11,18 @@ import React, { useState } from 'react';
 
 export interface OpenLine {
   line_id: number; line_number: number; item: string; active: number; invoiced: number;
-  remaining: number; value: number; packed: number; backorders: { id: number; qty_remaining: number }[];
+  remaining: number; value: number; backorders: { id: number; qty_remaining: number }[];
 }
 export interface OpenLines {
   open_lines: OpenLine[]; open_line_count: number; value: number; currency: string;
-  packed_not_shipped: OpenLine[]; made_from_left_open: { model: string; id: number; ida: string; status: string }[];
+  made_from_left_open: { model: string; id: number; ida: string; status: string }[];
   completing_does: string;
 }
 
 export interface CompleteReport {
   order_id: number; ida: string; by: string; dt: number; value: number; currency: string;
   lines: { line_id: number; line_number: number; item: string; active_before: number; active: number; invoiced: number;
-    remaining_before: number; remaining: number; cancel: number; value: number; packed: number; backorders_closed: number[] }[];
+    remaining_before: number; remaining: number; cancel: number; value: number; backorders_closed: number[] }[];
   made_from_left_open: { model: string; id: number; ida: string; status: string }[];
 }
 
@@ -49,15 +49,6 @@ const OrderOpenLinesDialog: React.FC<{ found: OpenLines; busy?: boolean; onCance
           {step === 1 ? (
             <>
               <p style={{ margin: '0 0 8px' }}>{found.completing_does}</p>
-              {found.packed_not_shipped.length > 0 && (
-                <div role="alert" data-wc="packed-not-shipped"
-                  style={{ border: '2px solid #dc2626', background: '#fef2f2', color: '#991b1b', borderRadius: 4, padding: 8, margin: '0 0 8px', fontWeight: 600 }}>
-                  Packed and not shipped: completing takes these lines to zero remaining with goods already in a box.
-                  <ul style={{ margin: '4px 0 0 16px' }}>
-                    {found.packed_not_shipped.map((l) => <li key={l.line_id}>line {l.line_number} {l.item}: {l.packed} packed</li>)}
-                  </ul>
-                </div>
-              )}
               <table style={{ borderCollapse: 'collapse', marginBottom: 8, width: '100%', fontSize: 12 }}>
                 <thead><tr>{['line', 'item', 'ordered (active)', 'invoiced', 'remaining', 'value', 'backorders'].map((h) => <th key={h} style={cell}>{h}</th>)}</tr></thead>
                 <tbody>

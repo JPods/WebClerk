@@ -1,4 +1,4 @@
-"""A packing invoice holds exactly the lines and quantities in its boxes (Q727).
+"""An invoice made by packing holds exactly the lines and quantities in its boxes.
 
 Bill, 2026-09-23 (audit gap 4): through the one conversion engine, like any
 order→invoice. No line-less invoices. The old ship step used to convert every remaining line
@@ -14,7 +14,9 @@ pytestmark = pytest.mark.django_db
 
 
 def _order_with_two_lines():
-    order = OrderFactory()
+    from apps.orgs.models import OrgBase
+    buyer = OrgBase.objects.create(company='Ship Buyer', org_type='customer', is_active=True, security_level=1)
+    order = OrderFactory(terms='N30', customer=buyer)
     a = OrderLineFactory(order=order, line_number=1, line_type='product',
                          quantity={'active': 10, 'remaining': 10}, price={'unit': 5, 'precision': 2})
     b = OrderLineFactory(order=order, line_number=2, line_type='product',
@@ -24,7 +26,7 @@ def _order_with_two_lines():
 
 def _pack(order, line, quantity, **more):
     from apps.transactions.services.fulfillment.fulfillment_pack import pack
-    return pack(order, {'items': [{'line_id': line.pk, 'quantity': quantity}], **more}, Actor.system(source='command'))
+    return pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': quantity}], **more}]}, Actor.system(source='command'))
 
 
 def test_the_invoice_carries_exactly_what_was_packed():
@@ -44,26 +46,21 @@ def test_the_invoice_carries_exactly_what_was_packed():
     assert float(b.quantity['remaining']) == 4, "an unpacked line is untouched"
 
     order.refresh_from_db()
-    assert order.shipping['packages'] == [], "a box is on one document"
+    assert order.shipping['packages'] == [], "a box is on its invoice"
     [box] = invoice.shipping['packages']
     assert box['items'][0]['quantity'] == 6 and box['tracking'] == '1Z'
     assert invoice.shipping['package_count'] == 1 and not invoice.shipping['dt_shipped'], "when it left is the shipper's to say"
 
 
 def test_a_box_the_order_no_longer_covers_is_refused_before_anything_is_saved():
-    """The bench refuses it first; this is an order cut while a box waited on it."""
     from apps.transactions.models import Invoice
 
     order, _, b = _order_with_two_lines()
-    Invoice.objects.get(pk=_pack(order, b, 4)['invoice_id']).delete()
     type(b).objects.filter(pk=b.pk).update(quantity={'active': 3, 'remaining': 3})
-    order.refresh_from_db()
+    with pytest.raises(Refused, match='4 to pack and 3 left'):
+        _pack(order, b, 4)
 
-    from apps.transactions.services.fulfillment.fulfillment_pack import pack
-    with pytest.raises(Refused, match='4 to invoice from box 1 and 3 left'):
-        pack(order, {'waiting': True}, Actor.system(source='command'))
-
-    assert not Invoice.objects.exists(), "the header rolls back with the refusal"
+    assert not Invoice.objects.exists()
 
 
 def test_a_box_closed_through_the_door_makes_the_invoice_and_writes_what_it_declares():
@@ -80,7 +77,7 @@ def test_a_box_closed_through_the_door_makes_the_invoice_and_writes_what_it_decl
     client = APIClient()
     client.force_authenticate(user=Contact.objects.create(email='shipper@example.com', role='admin'))
 
-    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': a.pk, 'quantity': 6}]},
+    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'boxes': [{'items': [{'line_id': a.pk, 'quantity': 6}]}]},
                          format='json')
 
     assert packed.status_code == 200, packed.content

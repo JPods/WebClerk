@@ -314,11 +314,6 @@ def _target_lines(source_lines, source_type: str, target_type: str,
     return lines
 
 
-def order_lines_for_invoice(order, line_ids: List[int]) -> List[Dict[str, Any]]:
-    """These order lines as an invoice's, for one the order already has (fulfillment_ship.invoice_boxes)."""
-    return _target_lines(_get_lines(order, "order", line_ids), "order", "invoice", True) if line_ids else []
-
-
 def _fill_from_stock(lines: List[dict]) -> tuple:
     """Order → invoice (Bill, 2026-11-13): each line invoices what the order has left, up to what
     the item has in stock; the rest stays on the order line. Stock is counted down in line order,
@@ -559,9 +554,6 @@ def convert_command(ctx) -> Dict[str, Any]:
         raise Refused(409, "incomplete_document",
                       validate_status.incomplete_coaching(ctx.model_key, f"{ctx.model_key}~to_{to}", missing, needs),
                       {"missing": missing})
-    if (ctx.model_key, to) == ("order", "invoice"):
-        from apps.transactions.services.fulfillment.fulfillment_pack import refuse_waiting
-        refuse_waiting(ctx.obj)
     named = ctx.data.get("lines")
     line_ids, take = None, None
     if named is not None:

@@ -75,19 +75,18 @@ def test_the_edit_scope_holds_for_a_command():
     assert order.status == 'released'
 
 
-def test_order_pack_invoices_as_the_person_acting():
+def test_order_pack_invoices_as_the_person_acting_through_to_invoice_and_its_hooks():
     order, line = _order_with_line()
-    with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.invoice_boxes',
-                    return_value={'invoice_id': 9, 'invoice_ida': '9-inv', 'messages': []}) as invoiced:
-        response = _client().post(f'/wcapi/order/{order.pk}/pack/', {'items': [{'line_id': line.pk, 'quantity': 2}]}, format='json')
+    with mock.patch.object(OrderBehaviour, 'before_to_invoice', create=True) as before:
+        response = _client().post(f'/wcapi/order/{order.pk}/pack/', {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
     assert response.status_code == 200, response.content
-    assert invoiced.call_args.kwargs['actor'].user_id is not None
+    assert before.call_count == 1 and before.call_args.args[0].actor.user_id is not None
 
 
 def test_a_role_that_cannot_edit_orders_does_not_pack():
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
     order = _order()
-    with mock.patch('apps.transactions.services.fulfillment.fulfillment_ship.invoice_boxes') as made:
+    with mock.patch('apps.transactions.services.fulfillment.fulfillment_pack.pack') as made:
         response = _client('warehouse').post(f'/wcapi/order/{order.pk}/pack/', {}, format='json')
     assert response.status_code == 403 and not made.called
 
@@ -97,7 +96,9 @@ def test_a_role_that_cannot_edit_orders_does_not_pack():
 def _order_with_line():
     from apps.products.models import Item
     from apps.transactions.models import OrderLine
-    order = _order()
+    from apps.orgs.models import OrgBase
+    buyer = OrgBase.objects.create(company='Bolt Buyer', org_type='customer', is_active=True, security_level=1)
+    order = _order(customer=buyer, terms='N30')
     item = Item.objects.create(name='Bolt')
     line = OrderLine.objects.create(order=order, item_fk=item, item={'item_id': item.pk}, quantity={'active': 3})
     return order, line
@@ -108,7 +109,7 @@ def test_order_pack_records_the_box_with_its_hooks_and_change_report():
     with mock.patch.object(OrderBehaviour, 'before_pack', create=True) as before, \
          mock.patch.object(OrderBehaviour, 'after_pack', create=True) as after:
         response = _client().post(f'/wcapi/order/{order.pk}/pack/',
-                                  {'items': [{'line_id': line.pk, 'quantity': 2}]}, format='json')
+                                  {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and after.call_count == 1
     from apps.transactions.models import Invoice
@@ -140,5 +141,5 @@ def test_a_role_that_cannot_edit_orders_does_not_pack():
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
     order, line = _order_with_line()
     response = _client('warehouse').post(f'/wcapi/order/{order.pk}/pack/',
-                                         {'items': [{'line_id': line.pk, 'quantity': 1}]}, format='json')
+                                         {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 1}]}]}, format='json')
     assert response.status_code == 403

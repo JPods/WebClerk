@@ -2,11 +2,12 @@
 /**
  * PackingPage — pack an order into boxes (Bill, 2026-12-26, Q611: "Lets build these").
  *
- * Scan or type an item: it goes in the open box, one at a time, or "12 ABC" for twelve. Close the
- * box with its weight; a weight that does not fit its goods is refused until the packer confirms it.
- * Full cartons of an item are made in one step. Closing a box puts it on the order's invoice (Q727);
- * what the shipper knows (tracking, carrier, ship date) is recorded here when there is any.
- * The server decides every step (order~packing, ~pack, ~unpack, invoice~tracking); packing.ts holds the open box.
+ * To Invoice with a weigh-and-count check in front. Scan or type an item: it goes in the open box, one at
+ * a time, or "12 ABC" for twelve. Close the box with its weight; a weight that does not fit its goods is
+ * refused until the packer confirms it. Full cartons of an item are made in one step. "To invoice" makes one
+ * invoice of the closed boxes (order~pack, which runs order~to_invoice); from there it is an invoice
+ * like any other, and is corrected on its own page. What the shipper knows (tracking, carrier, ship date)
+ * is recorded here when there is any. The server decides every step; packing.ts holds the open box.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -14,12 +15,14 @@ import { getRecord, refusedFrom, saveRecord } from '@/api/wcapi';
 import { callCommand } from '@/components/common/WorkflowSelect';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import {
-  goodsWeight, itemsOf, leftNow, lineFor, putIn, quantityInFront, takeOut,
-  type Box, type OpenBox, type PackLine, type Packing, type Shipment,
+  goodsWeight, itemsOf, leftAfter, leftNow, lineFor, putIn, quantityInFront, takeOut,
+  type Box, type OpenBox, type PackLine, type Packing, type SentBox, type Shipment,
 } from './packing';
 import './packing.css';
 
 const NO_SIZE = { weight: '', length: '', width: '', height: '' };
+
+const NONE = { sent: [] as SentBox[], checked: [] as Box[] };
 
 const PackingPage: React.FC = () => {
   const [query, setQuery] = useSearchParams();
@@ -27,8 +30,9 @@ const PackingPage: React.FC = () => {
   const [order, setOrder] = useState<any>(null);
   const [data, setData] = useState<Packing | null>(null);
   const [box, setBox] = useState<OpenBox>({});
+  /** Boxes closed and not invoiced yet: as sent, and as the server checked them. Only on this screen. */
+  const [closed, setClosed] = useState<{ sent: SentBox[]; checked: Box[] }>(NONE);
   const [size, setSize] = useState(NO_SIZE);
-  const [chosen, setChosen] = useState<string[]>([]);
   const [said, setSaid] = useState<{ text: string; refused?: boolean }>({ text: '' });
   const [busy, setBusy] = useState(false);
   const scanBox = useRef<HTMLInputElement>(null);
@@ -39,20 +43,20 @@ const PackingPage: React.FC = () => {
   }, [orderId]);
 
   useEffect(() => {
-    setBox({}); setChosen([]); setData(null); setOrder(null); setSaid({ text: '' });
+    setBox({}); setClosed(NONE); setData(null); setOrder(null); setSaid({ text: '' });
     if (!orderId) return;
     getRecord('order', orderId).then((res: any) => setOrder(res?.record || res))
       .then(load).catch((e) => say(refusedFrom(e).message, true));
   }, [orderId, load]);
 
-  // An open box is only on this screen until it is closed (WC2 warned before leaving one too).
+  // Boxes are only on this screen until they are invoiced (WC2 warned before leaving one too).
   const open = Object.keys(box).length > 0;
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open && !closed.sent.length) return undefined;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [open]);
+  }, [open, closed.sent.length]);
 
   /** One step at the server; the screen is read again after it. True when it was taken. */
   const step = useCallback(async (does: () => Promise<string>): Promise<boolean> => {
@@ -71,21 +75,25 @@ const PackingPage: React.FC = () => {
     }
   }, [load]);
 
-  /** A weight that does not fit its goods is asked about; the same step again when confirmed. */
-  const packBox = async (body: Record<string, unknown>) => {
+  /** Asked with the last box as sent, and once more with its weight confirmed if it does not fit its goods. */
+  const askWeight = async <T,>(ask: (confirm: Record<string, unknown>) => Promise<T>): Promise<T> => {
     try {
-      return await callCommand('order', orderId, 'pack', body);
+      return await ask({});
     } catch (e) {
       const refusal = refusedFrom(e);
       if (refusal.code !== 'weight_differs' || !window.confirm(`${refusal.message}\n\nConfirm this weight?`)) throw e;
-      return callCommand('order', orderId, 'pack', { ...body, confirm_weight: true });
+      return ask({ confirm_weight: true });
     }
   };
+  /** The closed boxes and this one, checked by the server. Nothing is written. */
+  const check = (added: SentBox) => askWeight(async (confirm) => {
+    const sent = [...closed.sent, { ...added, ...confirm }];
+    const { checked } = await callCommand('order', orderId, 'packing', { boxes: sent }) as Packing;
+    return { sent, checked };
+  });
 
-  const lines = useMemo(() => data?.lines || [], [data]);
-  const waiting = useMemo(() => data?.packages || [], [data]);
+  const lines = useMemo(() => leftAfter(data?.lines || [], closed.checked), [data, closed]);
   const shipments = useMemo(() => data?.shipments || [], [data]);
-  const boxes = useMemo(() => [...waiting, ...shipments.filter((s) => !s.closed).flatMap((s) => s.packages)], [waiting, shipments]);
   const goods = goodsWeight(box, lines);
   const typedSize = () => Object.fromEntries(Object.entries(size).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)]));
 
@@ -121,29 +129,27 @@ const PackingPage: React.FC = () => {
     }
   };
 
+  const thisBox = (): SentBox => ({ items: itemsOf(box), ...typedSize() });
+  const keep = (now: typeof closed) => { setClosed(now); setBox({}); setSize(NO_SIZE); };
   const closeBox = () => step(async () => {
-    const result = await packBox({ items: itemsOf(box), ...typedSize() });
-    setBox({}); setSize(NO_SIZE);
-    return [`Box ${result.boxes[0]} is on invoice ${result.invoice_ida}.`, ...result.messages].join(' ');
+    const now = await check(thisBox());
+    keep(now);
+    return `Box ${now.checked[now.checked.length - 1].id} is closed.`;
   });
   const cartons = (line: PackLine) => step(async () => {
-    const quantity = lines.filter((l) => l.item_id === line.item_id).reduce((sum, l) => sum + l.left, 0);
-    const result = await packBox({ cartons: { item_id: line.item_id, quantity } });
-    return `${result.boxes.length} cartons of ${line.carton} are on invoice ${result.invoice_ida}.${result.left_over ? ` ${result.left_over} left for a box.` : ''}`;
+    const quantity = Math.floor(lines.filter((l) => l.item_id === line.item_id).reduce((sum, l) => sum + l.left, 0) / line.carton) * line.carton;
+    const now = await check({ cartons: { item_id: line.item_id, quantity } });
+    const made = now.checked.length - closed.checked.length;
+    setClosed(now);
+    return `${made} cartons of ${line.carton} are closed.`;
   });
-  const pallet = () => step(async () => {
-    const result = await packBox({ pallet: chosen });
-    setChosen([]);
-    return `Pallet ${result.boxes[0]} holds ${chosen.length} boxes.`;
-  });
-  const undo = (b: Box, lineId?: number) => step(async () => {
-    const result = await callCommand('order', orderId, 'unpack', { box: b.id, ...(lineId ? { line_id: lineId } : {}) });
-    setChosen((now) => now.filter((id) => id !== b.id));
-    return `Undone: ${result.unpacked}.`;
-  });
-  const invoiceWaiting = () => step(async () => {
-    const result = await packBox({ waiting: true });
-    return `Box ${result.boxes.join(', ')} is on invoice ${result.invoice_ida}.`;
+  /** One invoice of every closed box, and of the open one if there is one. */
+  const toInvoice = () => step(async () => {
+    const now = open ? await check(thisBox()) : closed;
+    keep(now);
+    const result = await callCommand('order', orderId, 'pack', { boxes: now.sent });
+    setClosed(NONE);
+    return [`Box ${result.boxes.join(', ')} is on invoice ${result.invoice_ida}.`, ...result.messages].join(' ');
   });
   /** What the shipper knows of an invoice's boxes, any of it, none of it required. */
   const record = (s: Shipment, what: string, body: Record<string, unknown>) => step(async () => {
@@ -154,18 +160,12 @@ const PackingPage: React.FC = () => {
     <input key={value} type={type} className="wc-pack-tracking" defaultValue={value} placeholder={label} disabled={busy} aria-label={label}
       onBlur={(e) => { if (e.target.value.trim() !== value) save(e.target.value.trim()); }} />
   );
-  const boxRow = (b: Box, canChange: boolean, tracking?: React.ReactNode) => (
+  const boxRow = (b: Box, tracking?: React.ReactNode) => (
     <tr key={b.id}>
-      <td><label><input type="checkbox" checked={chosen.includes(b.id)} disabled={!canChange || !!b.parent_id}
-        onChange={() => setChosen(chosen.includes(b.id) ? chosen.filter((id) => id !== b.id) : [...chosen, b.id])} />{' '}
-        {b.type} {b.id}</label>{b.parent_id && <span className="wc-pack-muted"> on pallet {b.parent_id}</span>}</td>
-      <td>{b.items.map((i) => (
-        <div key={i.line_id}>{i.quantity} {i.description}{' '}
-          {canChange && <button type="button" disabled={busy} title={`Take ${i.description} out of box ${b.id}`} onClick={() => undo(b, i.line_id)}>×</button>}</div>
-      ))}</td>
+      <td>{b.type} {b.id}</td>
+      <td>{b.items.map((i) => <div key={i.line_id}>{i.quantity} {i.description}</div>)}</td>
       <td className="is-num">{b.weight ? `${b.weight} lb` : ''}{b.weight_confirmed && <div className="wc-pack-muted">goods {b.goods_weight} lb</div>}</td>
       <td>{tracking}</td>
-      <td>{canChange && <button type="button" disabled={busy} onClick={() => undo(b)}>Undo</button>}</td>
     </tr>
   );
   /** The item's carton quantity or unit weight, set from here (WC2 let the bench set them). */
@@ -267,23 +267,24 @@ const PackingPage: React.FC = () => {
                         onChange={(e) => setSize({ ...size, [key]: e.target.value })} /></label>
                   ))}
                 </div>
-                <button type="button" className="is-main" disabled={busy} onClick={closeBox} data-wc="close-box">Close box</button>
+                <button type="button" disabled={busy} onClick={closeBox} data-wc="close-box">Close box, start another</button>{' '}
               </>
             )}
+            {(open || closed.sent.length > 0) && (
+              <button type="button" className="is-main" disabled={busy} onClick={toInvoice} data-wc="to-invoice">To invoice</button>
+            )}
           </div>
-          {!!data && !waiting.length && !shipments.length && <p className="wc-pack-muted">No box is closed yet.</p>}
-          {waiting.length > 0 && (
+          {closed.sent.length > 0 && (
             <div className="wc-pack-panel">
-              <h2>Packed, on no invoice</h2>
-              <table><tbody>{waiting.map((b) => boxRow(b, true))}</tbody></table>
-              <button type="button" className="is-main" disabled={busy || open} onClick={invoiceWaiting}>Put on an invoice</button>
+              <h2>Closed, not invoiced yet</h2>
+              <table><tbody>{closed.checked.map((b) => boxRow(b))}</tbody></table>
+              <button type="button" disabled={busy} onClick={() => setClosed(NONE)}>Empty these boxes</button>
             </div>
           )}
           {shipments.map((s) => (
             <div key={s.invoice_id} className="wc-pack-panel">
-              <h2>Invoice <Link to={`/invoice/${s.invoice_id}`}>{s.invoice_ida || s.invoice_id}</Link>
-                {s.closed && <span className="wc-pack-muted"> {s.closed}; its boxes no longer change</span>}</h2>
-              <table><tbody>{s.packages.map((b) => boxRow(b, !s.closed,
+              <h2>Invoice <Link to={`/invoice/${s.invoice_id}`}>{s.invoice_ida || s.invoice_id}</Link></h2>
+              <table><tbody>{s.packages.map((b) => boxRow(b,
                 field(`tracking of ${b.type} ${b.id}`, b.tracking, (tracking) => record(s, `Tracking of ${b.type} ${b.id}`, { box: b.id, tracking }))))}</tbody></table>
               <div className="wc-pack-row">
                 {field(`carrier of ${s.invoice_ida}`, s.carrier, (carrier) => record(s, 'Carrier', { carrier }))}
@@ -294,9 +295,6 @@ const PackingPage: React.FC = () => {
               </div>
             </div>
           ))}
-          {chosen.length > 0 && (
-            <button type="button" disabled={busy || boxes.some((b) => chosen.includes(b.id) && b.type === 'pallet')} onClick={pallet}>Put chosen on a pallet</button>
-          )}
         </div>
       </div>
     </div>

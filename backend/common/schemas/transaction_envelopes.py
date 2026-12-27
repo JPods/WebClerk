@@ -1432,7 +1432,7 @@ class OrgDomain(BaseModel):
 
 class ShippingPackageItem(BaseModel):
     """One order line's goods in a package (WC2 LoadItem). weight is theirs together, in pounds."""
-    line_id: Optional[int] = None             # the order line, also once the box is on its invoice
+    line_id: Optional[int] = None             # the order line, the invoice line's source
     item_id: Optional[int] = None
     description: str = ''
     quantity: float = 0.0
@@ -1458,7 +1458,7 @@ class ShippingCosts(BaseModel):
 
 class ShippingPackage(BaseModel):
     """One package in a shipment (LoadTag equivalent). Weights in pounds, sides in inches.
-    Written by order~pack, ~unpack and invoice~tracking only (fulfillment_pack.py)."""
+    Written by order~pack and invoice~tracking, and cut when an invoice line is lowered (fulfillment_pack.py)."""
     id: str = ''                              # its number on the order: 1, 2, 3
     parent_id: str = ''                       # the pallet it is on
     type: str = ''                            # box, pallet, envelope, tube

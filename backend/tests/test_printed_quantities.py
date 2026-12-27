@@ -24,6 +24,14 @@ def _document(model, active, **line):
     return doc, made
 
 
+def _to_a_customer(order):
+    """What To Invoice, and so packing, asks of an order."""
+    from apps.orgs.models import OrgBase
+    order.customer = OrgBase.objects.create(company='Print Buyer', org_type='customer', is_active=True)
+    order.terms = 'N30'
+    order.save()
+
+
 def _cells(template, model, doc):
     """The text of the document's one printed line, cell by cell."""
     data = rr._load_single_record(model, doc.pk)
@@ -59,8 +67,7 @@ def test_an_order_part_shipped_picks_what_is_left():
 
 
 def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
-    """Bill, 2026-12-18, Q314: not everything invoiced so far. It is the last invoice of boxes, or
-    the boxes on none."""
+    """Bill, 2026-12-18, Q314: not everything invoiced so far. It is the last invoice of boxes."""
     from apps.core.services.door import Actor
     from apps.core.services.verbs import run_command
     from apps.transactions.services.fulfillment.fulfillment_pack import pack
@@ -69,6 +76,7 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
     order, line = _document('Order', 10)
     line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
     line.save()
+    _to_a_customer(order)
     order.refresh_from_db()
 
     def shown():
@@ -77,12 +85,12 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
         assert float(printed) == data['lines'].get(str(line.pk), 0)      # the browser's figure is the server's
         return printed
 
-    first = pack(order, {'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]}, Actor.system())
+    first = pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]}]}, Actor.system())
     assert shown() == '6'
     run_command(Actor.system(), 'tracking', 'invoice', first['invoice_id'], {'dt_shipped': 1790000000000})
     assert shown() == '6'
     order.refresh_from_db()
-    pack(order, {'items': [{'line_id': line.pk, 'quantity': 3}]}, Actor.system())
+    pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 3}]}]}, Actor.system())
     assert shown() == '3'
     assert _cells('pick_list', 'order', order)[3] == '1'
 
@@ -100,7 +108,8 @@ def test_the_browsers_packed_reply_is_the_one_the_server_gives():
     order, line = _document('Order', 10)
     line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
     line.save()
-    pack(order, {'items': [{'line_id': line.pk, 'quantity': 6}]}, Actor.system())
+    _to_a_customer(order)
+    pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 6}]}]}, Actor.system())
     reply = make_authenticated_client().post(f'/wcapi/order/{order.pk}/packed/', {}, format='json')
     assert reply.status_code == 200, reply.content
     got = reply.json()

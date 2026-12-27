@@ -745,10 +745,3 @@ def release_billed_time_at_zero(sender, instance, **kwargs):
     from apps.transactions.services.time_billing import release, undo_raise
     release(instance.pk)
     undo_raise(instance)
-
-
-@receiver(post_delete, sender=Invoice, weak=False)
-def return_boxes_on_delete(sender, instance, **kwargs):
-    """A deleted shipment's boxes go back to its order in the same transaction: both happen or neither."""
-    from apps.transactions.services.fulfillment.fulfillment_pack import return_boxes
-    instance._boxes_returned = return_boxes(instance)

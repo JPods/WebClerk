@@ -4,20 +4,29 @@
 
 export interface PackLine {
   line_id: number; line_number: number; item_id: number | null; item_ida: string; item_name: string;
-  ordered: number; remaining: number; packed: number; left: number; weight_each: number | null; carton: number;
+  ordered: number; packed: number; left: number; weight_each: number | null; carton: number;
 }
 export interface BoxItem { line_id: number; description: string; quantity: number }
 export interface Box {
-  id: string; parent_id: string; type: string; tracking: string; weight: number; goods_weight: number;
+  id: string; type: string; tracking: string; weight: number; goods_weight: number;
   weighed: boolean; weight_confirmed: boolean; items: BoxItem[];
 }
-export interface Shipment { invoice_id: number; invoice_ida: string; packages: Box[]; closed: string; carrier: string; service: string; dt_shipped: number | null }
-export interface Packing { order_id: number; lines: PackLine[]; packages: Box[]; shipments: Shipment[]; found: number | null }
+export interface Shipment { invoice_id: number; invoice_ida: string; packages: Box[]; carrier: string; service: string; dt_shipped: number | null }
+export interface Packing { order_id: number; lines: PackLine[]; shipments: Shipment[]; found: number | null; checked: Box[] }
+
+const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** A box as order~pack takes it. */
+export type SentBox = { items?: { line_id: number; quantity: number }[]; cartons?: { item_id: number | null; quantity: number } } & Record<string, unknown>;
+
+/** The lines with what closed boxes hold taken off what is left. */
+export const leftAfter = (lines: PackLine[], boxes: Box[]): PackLine[] => lines.map((line) => ({
+  ...line,
+  left: Math.max(0, tidy(line.left - boxes.flatMap((b) => b.items).filter((i) => i.line_id === line.line_id).reduce((sum, i) => sum + i.quantity, 0))),
+}));
 
 /** What is in the box being filled: {line id: quantity}. */
 export type OpenBox = Record<number, number>;
-
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /** "12 ABC" is twelve of ABC. Null when there is no quantity in front. The whole text is tried as a
  *  code first, since an item number may itself hold a space ("12 GAUGE"). */

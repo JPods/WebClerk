@@ -1,7 +1,7 @@
 """Order commands at the door (Bill, 2026-11-29: "I am for doing it now so it is structured...
 Users will need their hooks").
 
-order~complete, order~pack, order~unpack, order~packing and order~pick run as every command does (verbs.run_command): the record must be
+order~complete, order~pack, order~packing and order~pick run as every command does (verbs.run_command): the record must be
 one the person sees and their role edits, within its edit scope; the row is locked; the code and
 user hooks run before and after (order~complete_pre / _post, order~pack_pre / _post); the save
 writes the audit Log, the change report. `_manage` complete_order is a thin caller.
@@ -15,7 +15,7 @@ def complete(ctx) -> Dict[str, Any]:
     """Complete the order; open lines are completed only when the caller confirms how many it saw.
 
     {confirm_open_lines?: N}. Without it an order with open lines is refused (409 open_lines) with
-    the lines, what is packed and not shipped, the value and the documents made from the order;
+    the lines, the value and the documents made from the order;
     with it, each open line is saved as a person's complete tick saves it (production_fulfill).
     """
     from apps.transactions.services.production_fulfill import complete_order
@@ -23,16 +23,10 @@ def complete(ctx) -> Dict[str, Any]:
 
 
 def pack(ctx) -> Dict[str, Any]:
-    """A box, full cartons of an item, or a pallet of boxes, put on the order's open
-    packing invoice (fulfillment_pack.pack says what is sent)."""
+    """Boxes checked by weight and count, then invoiced by order~to_invoice (fulfillment_pack.pack
+    says what is sent)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import pack as pack_boxes
     return pack_boxes(ctx.obj, ctx.data, ctx.actor)
-
-
-def unpack(ctx) -> Dict[str, Any]:
-    """{box, line_id?, quantity?}: a box undone, or goods taken out of it (fulfillment_pack.unpack)."""
-    from apps.transactions.services.fulfillment.fulfillment_pack import unpack as unpack_box
-    return unpack_box(ctx.obj, ctx.data, ctx.actor)
 
 
 def tracking(ctx) -> Dict[str, Any]:
@@ -43,10 +37,11 @@ def tracking(ctx) -> Dict[str, Any]:
 
 
 def packing(ctx) -> Dict[str, Any]:
-    """{code?}: the packing screen's lines and open boxes, and the line a scanned code is; writes
-    nothing (fulfillment_pack.packing)."""
+    """{code?, boxes?}: the packing screen's lines and boxes, the line a scanned code is, and a check of
+    boxes about to be packed; writes nothing (fulfillment_pack.packing)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import packing as packing_of
-    return packing_of(ctx.obj, (ctx.data or {}).get('code') or '')
+    data = ctx.data or {}
+    return packing_of(ctx.obj, data.get('code') or '', data.get('boxes'))
 
 
 def pick(ctx) -> Dict[str, Any]:
@@ -80,11 +75,10 @@ def register() -> None:
     open_line = Holds('order', says=('line_id',), holds={'backorders': Holds('action', by='id', says=('qty_remaining',))},
                       shows={'line_number': 'lines.line_number', 'item': 'lines.item.ida_item',
                              'active': 'lines.quantity.active', 'invoiced': 'lines.quantity.active',
-                             'remaining': 'lines.quantity.remaining', 'value': 'lines.totals.amount',
-                             'packed': 'lines.quantity.staged'})
+                             'remaining': 'lines.quantity.remaining', 'value': 'lines.totals.amount'})
     cut = {key: f'lines.quantity.{leaf}' for key, leaf in (
         ('active_before', 'active'), ('active', 'active'), ('invoiced', 'active'), ('remaining_before', 'remaining'),
-        ('remaining', 'remaining'), ('cancel', 'cancel'), ('packed', 'staged'))}
+        ('remaining', 'remaining'), ('cancel', 'cancel'))}
     report = Holds('order', says=('order_id', 'by', 'dt', 'currency', 'backorders_closed'),
                    shows={'value': 'totals.total'},
                    holds={'made_from_left_open': made_from,
@@ -97,22 +91,18 @@ def register() -> None:
                      holds={'made_from_left_open': made_from, 'report': report}, posts=('action', 'item'),
                      refused=Holds('order', says=('open_line_count', 'currency', 'completing_does'),
                                    shows={'value': 'totals.total'},
-                                   holds={'open_lines': open_line, 'packed_not_shipped': open_line,
+                                   holds={'open_lines': open_line,
                                           'made_from_left_open': made_from}))
-    # Picking and packing are the company's own work: a customer who may edit their order does neither.
-    # Closing a box makes or extends the invoice, undoing one cuts it, through the conversion and the save.
-    invoiced = ('invoice_id', 'invoice_ida', 'messages')
-    moves = ('invoice_line', 'cash', 'accounts.erosion', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS)
-    register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over', *invoiced), roles=OPERATIONS_ROLES,
-                     makes=('invoice',), posts=moves)      # extending one is a save as the caller, who must edit it
-    register_command('order', 'unpack', unpack, says=('order_id', 'unpacked', *invoiced), roles=OPERATIONS_ROLES,
-                     writes=('invoice',), posts=moves)
+    # Packing is order~to_invoice with a check in front, open to whoever that is open to. What it
+    # writes is what To Invoice writes (convert.register).
+    register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over', 'invoice_id', 'invoice_ida', 'messages'),
+                     makes=('invoice',), posts=('invoice_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
     to_pack = Holds('order_line', by='line_id', says=('line_id',), shows={
         'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
-        'ordered': 'quantity.active', 'remaining': 'quantity.remaining', 'packed': 'quantity.staged',
+        'ordered': 'quantity.active', 'packed': 'quantity.staged',
         'left': 'quantity.remaining', 'weight_each': 'physical.weight', 'carton': 'item.item_id'})
-    register_command('order', 'packing', packing, says=('order_id', 'found'), shows={'packages': 'shipping.packages'},
-                     holds={'lines': to_pack, 'shipments': Holds('invoice', by='invoice_id', says=('invoice_id', 'closed'), shows={
+    register_command('order', 'packing', packing, says=('order_id', 'found'), shows={'checked': 'shipping.packages'},
+                     holds={'lines': to_pack, 'shipments': Holds('invoice', by='invoice_id', says=('invoice_id',), shows={
                          'invoice_ida': 'ida', 'packages': 'shipping.packages', 'carrier': 'shipping.carrier',
                          'service': 'shipping.service', 'dt_shipped': 'shipping.dt_shipped'})}, roles=OPERATIONS_ROLES)
     register_command('invoice', 'tracking', tracking, says=('invoice_id',), roles=OPERATIONS_ROLES)

@@ -37,7 +37,7 @@ def _document(header, line, buyer):
     return doc, row
 
 
-@pytest.mark.parametrize('model_key,verb', [('order', 'to_invoice'), ('quote', 'to_invoice')])
+@pytest.mark.parametrize('model_key,verb', [('order', 'to_invoice'), ('order', 'pack'), ('quote', 'to_invoice')])
 def test_a_rep_is_refused_every_command_that_makes_an_invoice(rep_creates_no_invoice, model_key, verb):
     buyer = rep_creates_no_invoice
     _rep, rep = rep_of(buyer)
@@ -101,6 +101,6 @@ def test_an_agent_packs(rep_creates_no_invoice):
     _agent, client = login('agent')
     order, line = _document(Order, OrderLine, buyer)
 
-    packed = result(run(client, 'order', order.pk, 'pack', {'items': [{'line_id': line.pk, 'quantity': 2}]}))
+    packed = result(run(client, 'order', order.pk, 'pack', {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}))
 
     assert Invoice.objects.get(pk=packed['invoice_id']).lines.count() == 1
