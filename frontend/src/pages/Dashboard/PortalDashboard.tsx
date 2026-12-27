@@ -13,6 +13,7 @@ import { logout } from '../../api/auth';
 import { DemoEmailButton } from '../../components/common/DemoEmail';
 import CustomerConsole from '../Portal/CustomerConsole';
 import AssigneeConsole from '../Portal/AssigneeConsole';
+import { NOT_AVAILABLE, given, sumGiven } from '@/utils/given';
 
 interface PortalCard {
   title: string;
@@ -41,7 +42,7 @@ interface PortalRecord {
 }
 
 /* ── helpers ── */
-const fmt = (n?: number) => formatCurrency(n) || '$0.00';
+const fmt = (n?: number) => formatCurrency(given(n));
 
 const statusColor = (s?: string) => {
   if (!s) return 'var(--color-gray-400)';
@@ -65,6 +66,13 @@ const KanbanBar: React.FC<{ qty: number; min: number; max: number }> = ({ qty, m
       <span className="wc-kanban-label">{qty} (min {min} / max {max})</span>
     </div>
   );
+};
+
+/** An item's stock against its minimum and maximum: a bar when all three came, else the count, else nothing. */
+const Level: React.FC<{ record: PortalRecord }> = ({ record }) => {
+  const [qty, min, max] = [given(record.quantity?.on_hand), given(record.quantity?.min), given(record.quantity?.max)];
+  if (qty === undefined) return null;
+  return min !== undefined && min > 0 && max !== undefined ? <KanbanBar qty={qty} min={min} max={max} /> : <>{qty}</>;
 };
 
 /* ── record list ── */
@@ -129,16 +137,20 @@ const VendorDashboard: React.FC = () => {
   if (loading) return <div className="wc-portal-loading">Loading...</div>;
 
   const belowMin = items.filter(i => {
-    const qty = i.quantity?.on_hand ?? 0;
-    const min = i.quantity?.min ?? 0;
-    return min > 0 && qty <= min;
+    const qty = given(i.quantity?.on_hand);
+    const min = given(i.quantity?.min);
+    return qty !== undefined && min !== undefined && min > 0 && qty <= min;
   });
+  // A manufacturer is sent no quantities: with none, nothing is known to be stocked.
+  const levelsKnown = items.every(i => given(i.quantity?.on_hand) !== undefined);
 
   return (
     <>
       <SummaryCards cards={[
         { title: 'Items Supplied', value: items.length },
-        { title: 'Below Min', value: belowMin.length, subtitle: belowMin.length > 0 ? 'Needs replenishment' : 'All stocked' },
+        levelsKnown
+          ? { title: 'Below Min', value: belowMin.length, subtitle: belowMin.length > 0 ? 'Needs replenishment' : 'All stocked' }
+          : { title: 'Below Min', value: NOT_AVAILABLE },
         { title: 'Open POs', value: purchases.filter(p => p.status === 'open').length },
         { title: 'Total POs', value: purchases.length },
       ]} />
@@ -149,14 +161,8 @@ const VendorDashboard: React.FC = () => {
           columns={[
             { key: 'ida', label: 'sku' },
             { key: 'name', label: 'item' },
-            { key: 'kanban', label: 'inventory level', render: r => (
-              <KanbanBar
-                qty={r.quantity?.on_hand ?? 0}
-                min={r.quantity?.min ?? 0}
-                max={r.quantity?.max ?? 100}
-              />
-            )},
-            { key: 'on_po', label: 'on po', num: true, render: r => r.quantity?.on_po ?? 0 },
+            { key: 'kanban', label: 'inventory level', render: r => <Level record={r} /> },
+            { key: 'on_po', label: 'on po', num: true, render: r => given(r.quantity?.on_po) },
           ]}
         />
       )}
@@ -166,13 +172,7 @@ const VendorDashboard: React.FC = () => {
         columns={[
           { key: 'ida', label: 'sku' },
           { key: 'name', label: 'item' },
-          { key: 'kanban', label: 'inventory level', render: r => {
-            const min = r.quantity?.min ?? 0;
-            const max = r.quantity?.max ?? 100;
-            return min > 0
-              ? <KanbanBar qty={r.quantity?.on_hand ?? 0} min={min} max={max} />
-              : String(r.quantity?.on_hand ?? 0);
-          }},
+          { key: 'kanban', label: 'inventory level', render: r => <Level record={r} /> },
         ]}
       />
       <RecordList
@@ -209,14 +209,14 @@ const RepDashboard: React.FC = () => {
 
   const openOrders = orders.filter(o => o.status === 'open');
   // Aggregate of server-provided envelope values — no server-side aggregate available
-  const totalSales = orders.reduce((s, o) => s + (o.totals?.total ?? 0), 0);
+  const totalSales = sumGiven(orders.map(o => o.totals?.total));
 
   return (
     <>
       <SummaryCards cards={[
         { title: 'My Customers', value: customers.length },
         { title: 'Open Orders', value: openOrders.length },
-        { title: 'Total Sales', value: fmt(totalSales) },
+        { title: 'Total Sales', value: totalSales === undefined ? NOT_AVAILABLE : fmt(totalSales) },
         { title: 'Total Orders', value: orders.length },
       ]} />
       <RecordList

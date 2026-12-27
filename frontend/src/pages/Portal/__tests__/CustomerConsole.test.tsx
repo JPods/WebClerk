@@ -28,7 +28,9 @@ import CustomerConsole from '../CustomerConsole';
 
 beforeEach(() => {
   for (const k of Object.keys(data)) delete data[k];
-  getRecords.mockClear(); newRecord.mockReset(); saveRecord.mockReset(); environmentKey = 'env-key';
+  getRecords.mockClear();
+  getRecords.mockImplementation((model: string) => Promise.resolve({ results: data[model] || [] }));
+  newRecord.mockReset(); saveRecord.mockReset(); environmentKey = 'env-key';
 });
 
 describe('CustomerConsole', () => {
@@ -96,5 +98,49 @@ describe('CustomerConsole', () => {
     expect(await screen.findByText('Item 7 is not in your catalog.')).toBeTruthy();
     expect(saveRecord.mock.calls[0][1].lines).toEqual([{ item: { item_id: 7 }, quantity: { active: 1 } }]);
     expect(saveRecord.mock.calls[0][1].version).toBe(1);
+  });
+
+  // A missing amount is missing: never $0.00, never "Paid" (the console called $3,595.40 owed "Paid").
+  it('shows no amount and no "Paid" for an invoice whose amounts did not come', async () => {
+    data.invoice = [{ id: 1, ida: '1001-inv' }, { id: 2, ida: '1002-inv', totals: { total: 50, balance: 30 } }];
+    data.order = [{ id: 3, ida: '1003-so' }];
+    data.quote = [{ id: 4, ida: '1004-qt', totals: {} }];
+    const { container } = render(<CustomerConsole />);
+    expect(await screen.findByText('1003-so')).toBeTruthy();
+    expect(screen.getByText('Balance due').parentElement?.textContent).toContain('Not available');
+    expect(screen.getByText('1003-so').closest('tr')?.textContent).not.toMatch(/\d\.\d\d/);
+    expect(screen.getByText('1004-qt').closest('tr')?.textContent).not.toMatch(/\d\.\d\d/);
+    fireEvent.click(screen.getByText('Invoices'));
+    const row = (await screen.findByText('1001-inv')).closest('tr') as HTMLElement;
+    expect(row.textContent).not.toMatch(/Paid|\$/);
+    expect(within(row).queryByText('Pay')).toBeNull();
+    expect(screen.getByText('1002-inv').closest('tr')?.textContent).toContain('$30.00');
+    expect(container.textContent).not.toContain('$0.00');
+  });
+
+  it('shows what is owed, and "Paid" only where the balance came as 0', async () => {
+    data.invoice = [{ id: 1, ida: '1001-inv', totals: { total: 50, balance: 0 } },
+                    { id: 2, ida: '1002-inv', totals: { total: 80, balance: 80 } }];
+    render(<CustomerConsole />);
+    expect((await screen.findByText('Balance due')).parentElement?.textContent).toContain('$80.00');
+    fireEvent.click(screen.getByText('Invoices'));
+    const row = (await screen.findByText('1001-inv')).closest('tr') as HTMLElement;
+    expect(row.textContent).toContain('$0.00');
+    expect(within(row).getByText('Paid')).toBeTruthy();
+  });
+
+  it('says so when the balance is of the latest invoices only', async () => {
+    getRecords.mockImplementation((model: string) => Promise.resolve(
+      model === 'invoice' ? { results: [{ id: 1, ida: '1', totals: { total: 5, balance: 5 } }], total: 70 } : { results: [] }) as any);
+    render(<CustomerConsole />);
+    expect(await screen.findByText('on the latest 1 of 70 invoices')).toBeTruthy();
+  });
+
+  it('estimates nothing for an item with no price', async () => {
+    data.item = [{ id: 7, ida: 'W-1', name: 'Widget' }];
+    render(<CustomerConsole />);
+    fireEvent.click(within(screen.getByRole('navigation')).getByText('Place an order'));
+    fireEvent.click(await screen.findByText('Add'));
+    expect(screen.getByText('Estimate: price on request')).toBeTruthy();
   });
 });

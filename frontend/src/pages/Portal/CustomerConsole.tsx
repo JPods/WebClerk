@@ -17,6 +17,7 @@ import { fetchGatewayConfig } from '../../apps/transactions/models/cash/services
 import { Modal } from '@/components/ui/modal';
 import RecordFiles from './RecordFiles';
 import PublicRecord from './PublicRecord';
+import { NOT_AVAILABLE, given, sumGiven } from '@/utils/given';
 import ItemImage from '@/components/common/ItemImage';
 
 type Rec = Record<string, any>;
@@ -30,7 +31,8 @@ const CONTACT_FIELDS: Array<[string, string]> = [
   ['company', 'Company'], ['department', 'Department'],
 ];
 
-const money = (n?: number | string) => formatCurrency(n ?? 0) || '$0.00';
+/** An amount as money; nothing when it did not come. */
+const money = (n: unknown) => formatCurrency(given(n));
 const when = (r: Rec) => formatDate(typeof r.dt_created === 'number' ? r.dt_created : Date.parse(r.dt_created));
 /** The one price a customer is shown: their level's (the server sends only that one). */
 const unitPrice = (item: Rec): number | undefined => {
@@ -89,7 +91,8 @@ const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
   const setQty = (id: number, qty: number) =>
     setCart((c) => { const n = { ...c }; if (qty <= 0) delete n[id]; else n[id] = { ...n[id], qty }; return n; });
   const lines = Object.values(cart);
-  const estimate = lines.reduce((s, l) => s + (unitPrice(l.item) || 0) * l.qty, 0);
+  // One item with no price leaves no estimate: a sum without it would be too low.
+  const estimate = sumGiven(lines.map((l) => { const price = unitPrice(l.item); return price === undefined ? undefined : price * l.qty; }));
 
   const place = async () => {
     setBusy(true); setMessage(null);
@@ -141,7 +144,7 @@ const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
                        onChange={(e) => setQty(item.id, parseInt(e.target.value, 10) || 0)} />
               </div>
             ))}
-            <div className="wc-console-cart-total">Estimate {money(estimate)}</div>
+            <div className="wc-console-cart-total">{estimate === undefined ? 'Estimate: price on request' : `Estimate ${money(estimate)}`}</div>
             <p className="wc-console-hint">Prices are set when the order is saved, at your account's level.</p>
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Attention / note (optional)" />
             <button type="button" disabled={busy} onClick={place}>{busy ? 'Placing…' : 'Place order'}</button>
@@ -156,10 +159,9 @@ const OrderPanel: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
 /* ── Invoices: what is owed, and a Pay dialog (check, or card once a gateway is set up) ── */
 type PayBy = 'check' | 'card';
 
-const PayDialog: React.FC<{ invoice: Rec; cardReady: boolean; onClose: () => void; onPaid: () => void }> =
-  ({ invoice, cardReady, onClose, onPaid }) => {
+const PayDialog: React.FC<{ invoice: Rec; owed: number; cardReady: boolean; onClose: () => void; onPaid: () => void }> =
+  ({ invoice, owed, cardReady, onClose, onPaid }) => {
   const [payBy, setPayBy] = useState<PayBy>(cardReady ? 'card' : 'check');
-  const owed = Number(invoice.totals?.balance || 0);
   // The company's published pay_to (company profile config.company.pay_to, Bill 2026-09-29).
   const company = useAppSelector((s) => s.company?.company) || {};
   const payTo = company.pay_to || {};
@@ -208,14 +210,19 @@ const InvoicesPanel: React.FC<{ invoices: Rec[]; onPaid: () => void }> = ({ invo
   useEffect(() => {
     fetchGatewayConfig().then((c) => setCardReady(Boolean(c?.environment_key))).catch(() => setCardReady(false));
   }, []);
-  const owed = (i: Rec) => Number(i.totals?.balance || 0);
+  const owed = (i: Rec) => given(i.totals?.balance);
+  const payingOwed = paying ? owed(paying) : undefined;
+  const settle = (i: Rec) => {
+    const balance = owed(i);
+    if (balance === undefined) return '';                 // not known: neither Pay nor Paid
+    return balance > 0 ? <button type="button" onClick={() => setPaying(i)}>Pay</button> : 'Paid';
+  };
   return (
     <>
-      {paying && <PayDialog invoice={paying} cardReady={cardReady} onClose={() => setPaying(null)} onPaid={onPaid} />}
+      {paying && payingOwed !== undefined && <PayDialog invoice={paying} owed={payingOwed} cardReady={cardReady} onClose={() => setPaying(null)} onPaid={onPaid} />}
       {filesOf && <FilesDialog model="invoice" record={filesOf} onClose={() => setFilesOf(null)} />}
       <Table head={['Invoice', 'Date', 'Total', 'Balance', '', '']} empty="No invoices yet."
-             rows={invoices.map((i) => [i.ida, when(i), money(i.totals?.total), money(owed(i)),
-               owed(i) > 0 ? <button type="button" onClick={() => setPaying(i)}>Pay</button> : 'Paid',
+             rows={invoices.map((i) => [i.ida, when(i), money(i.totals?.total), money(owed(i)), settle(i),
                <FilesButton onOpen={() => setFilesOf(i)} label={`Files for ${i.ida}`} />])} />
     </>
   );
@@ -407,19 +414,23 @@ const CustomerConsole: React.FC = () => {
   const [orders, setOrders] = useState<Rec[]>([]);
   const [quotes, setQuotes] = useState<Rec[]>([]);
   const [invoices, setInvoices] = useState<Rec[]>([]);
+  const [invoiceCount, setInvoiceCount] = useState(0);
+  const [invoicesRead, setInvoicesRead] = useState(false);
   const [requests, setRequests] = useState<Rec[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filesOf, setFilesOf] = useState<{ model: string; record: Rec } | null>(null);
 
   const load = useCallback(() => {
-    const list = (model: string) => getRecords(model, { limit: 50, sort: '-dt_created' }).then((r) => r?.results || []);
-    Promise.all([list('order'), list('quote'), list('invoice'), list('action')])
-      .then(([o, q, i, a]) => { setOrders(o); setQuotes(q); setInvoices(i); setRequests(a); setError(null); })
+    const read = (model: string) => getRecords(model, { limit: 50, sort: '-dt_created' });
+    const list = (model: string) => read(model).then((r) => r?.results || []);
+    Promise.all([list('order'), list('quote'), read('invoice'), list('action')])
+      .then(([o, q, i, a]) => { setOrders(o); setQuotes(q); setInvoices(i?.results || []); setInvoiceCount(i?.total ?? 0); setInvoicesRead(true); setRequests(a); setError(null); })
       .catch((e) => setError(refusedFrom(e, 'Could not load your account').message));
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const balanceDue = useMemo(() => invoices.reduce((s, i) => s + Number(i.totals?.balance || 0), 0), [invoices]);
+  // null until the invoices are read; undefined when a balance did not come with one of them.
+  const balanceDue = useMemo(() => (invoicesRead ? sumGiven(invoices.map((i) => i.totals?.balance)) : null), [invoices, invoicesRead]);
   const openRequests = requests.filter((r) => !CLOSED.includes(String(r.status || '').toLowerCase())).length;
 
   const tabs: Array<[Tab, string]> = [
@@ -440,7 +451,10 @@ const CustomerConsole: React.FC = () => {
           <div className="wc-portal-cards">
             <button type="button" className="wc-portal-card" onClick={() => setTab('invoices')}>
               <div className="wc-portal-card-title">Balance due</div>
-              <div className="wc-portal-card-value">{money(balanceDue)}</div>
+              <div className="wc-portal-card-value">{balanceDue === null ? '' : balanceDue === undefined ? NOT_AVAILABLE : money(balanceDue)}</div>
+              {invoiceCount > invoices.length && (
+                <div className="wc-portal-card-subtitle">on the latest {invoices.length} of {invoiceCount} invoices</div>
+              )}
             </button>
             <button type="button" className="wc-portal-card" onClick={() => setTab('order')}>
               <div className="wc-portal-card-title">Orders</div>
