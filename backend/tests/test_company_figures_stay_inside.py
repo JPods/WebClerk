@@ -1,5 +1,6 @@
-"""Our cost, margin and commission are not readable from outside the company (S2-001; Q562, Q571,
-Q628). Since a customer's own order line carries the real cost (w2), the shipped lists must not
+"""Our cost, margin and commission are not readable from outside the company (S2-001; Q562). A rep
+views cost and margin, and edits none of the three (Q741, Bill 2026-12-26, replacing Q571 and Q628
+for cost and margin; the rep's cases below were rewritten to it). Since a customer's own order line carries the real cost (w2), the shipped lists must not
 name it: every shipped role is walked, in every bundle that carries access data."""
 import importlib
 import json
@@ -41,10 +42,12 @@ def test_no_shipped_role_outside_the_company_reaches_cost_margin_or_commission(n
         for role in acc.get('roles') or {}:
             if role in INSIDE or role == 'agent':      # Q670: an agent is inside for these, as staff is
                 continue
-            may_not = {'cost', 'margin'} if role == 'rep' else {'cost', 'margin', 'commission', 'process', 'freight', 'landed'}
-            if key in access.VENDOR_PRICE_MODELS:
-                may_not = may_not - {'cost', 'freight', 'landed'}           # the vendor's own price to us
             for kind in ('view', 'edit'):
+                may_not = {'cost', 'margin', 'commission', 'freight', 'landed'} | ({'process'} if role != 'rep' else set())
+                if role == 'rep' and kind == 'view':   # Q741: "reps can see cost and margins"
+                    continue
+                if key in access.VENDOR_PRICE_MODELS:
+                    may_not = may_not - {'cost', 'freight', 'landed'}       # the vendor's own price to us
                 reached += [f'{key}/{role}/{kind}: {leaf}' for leaf in _reached(acc, role, kind)
                             if access.figure_kind(leaf, key) in may_not]
     assert not reached, reached[:20]
@@ -73,7 +76,7 @@ def test_no_shipped_role_outside_the_company_reads_the_staffs_process_comments_o
     reached = [f'{key}/{role}: {leaf}' for key, acc in _models(BUNDLES[name]) for role in acc.get('roles') or {}
                for kind in ('view', 'edit') for leaf in _reached(acc, role, kind)
                if (outside(role) and ('comments.process' in leaf or leaf.split('.')[-1] == 'comments'))
-               or (role not in INSIDE and role != 'agent' and 'profit' in leaf)]   # Q670: an agent views margin as staff
+               or ((outside(role) or (role == 'rep' and kind == 'edit')) and 'profit' in leaf)]   # Q670, Q741: margin
     assert not reached, reached[:20]
 
 
@@ -86,12 +89,12 @@ def test_a_customer_keeps_the_public_comments_and_a_rep_keeps_the_process_ones()
     narrowed, removed = access.without_company_figures('project', acc)
     assert _reached(narrowed, 'customer') == ['ida', 'comments.public.mgs']
     assert _reached(narrowed, 'vendor') == ['ida']
-    assert _reached(narrowed, 'rep') == ['ida', 'comments.process.mgs']          # not ruled for a rep: left
+    assert _reached(narrowed, 'rep') == ['ida', 'comments.process.mgs', 'profit']     # not ruled for a rep: left; Q741
     assert narrowed['roles']['sales'] == acc['roles']['sales']
-    assert removed['vendor'] == ['comments.process.user', 'profit'] and removed['rep'] == ['profit']
+    assert removed['vendor'] == ['comments.process.user', 'profit'] and 'rep' not in removed
 
 
-def test_employees_are_left_as_shipped_and_a_rep_keeps_commission():
+def test_employees_are_left_as_shipped_and_a_rep_views_every_figure_and_edits_none():
     acc = {'sets': {'all': ['ida', 'cost.unit', 'totals.margin', 'commission.total'],
                     'customer_view': ['ida', 'lines.cost.unit', 'commission.total']},
            'roles': {r: {'view': ['@all'], 'edit': ['@all']} for r in ('admin', 'sales', 'rep', 'agent')}
@@ -99,9 +102,9 @@ def test_employees_are_left_as_shipped_and_a_rep_keeps_commission():
     narrowed, removed = access.without_company_figures('order', acc)
     assert narrowed['sets']['all'] == acc['sets']['all']                              # admin's and sales' own
     assert narrowed['roles']['admin'] == acc['roles']['admin'] and narrowed['roles']['sales'] == acc['roles']['sales']
-    assert _reached(narrowed, 'rep') == ['ida', 'commission.total']
-    assert narrowed['roles']['agent'] == acc['roles']['agent']                        # Q670: as staff (was the rep's list)
-    assert _reached(narrowed, 'rep', 'edit') == ['ida', 'commission.total']
+    assert narrowed['roles']['rep'] == {'view': ['@all'], 'edit': ['@all_less_cost_margin_commission']}
+    assert narrowed['roles']['agent'] == acc['roles']['agent']                        # Q670: as staff
+    assert _reached(narrowed, 'rep', 'edit') == ['ida']
     for role in ('customer', 'buyer', 'guest'):
         assert _reached(narrowed, role) == ['ida']
     assert removed['customer'] == ['commission.total', 'lines.cost.unit', 'totals.margin']
@@ -141,7 +144,8 @@ def test_the_rule_holds_no_figure_from_an_agent_and_a_rep_is_as_ruled():
         assert access.figures_held_from('agent', key) == frozenset(), key
         assert access.figures_held_from('agent', key) == access.figures_held_from('sales', key), key
     for key in OPERATIONS | SELL:
-        assert access.figures_held_from('rep', key) == {'cost', 'margin'}, key          # a rep: unchanged
+        assert access.figures_held_from('rep', key) == frozenset(), key                 # Q741
+        assert access.figures_held_from('rep', key, 'edit') == {'cost', 'margin', 'commission', 'freight', 'landed'}, key   # Q742
     assert access.figures_held_from('customer', 'order') == {'cost', 'margin', 'commission', 'process', 'freight', 'landed'}
 
 
@@ -157,7 +161,8 @@ def test_the_shipped_agent_views_what_an_employee_views_on_documents_and_in_oper
     for key in SELL:
         assert {leaf for leaf in models[key]['sets']['all'] if leaf.split('.')[-2:-1] == ['price']
                 or leaf.startswith(('price.', 'lines.price.'))} <= set(_reached(models[key], 'agent')), key
-        assert not [leaf for leaf in _reached(models[key], 'rep') if access.figure_kind(leaf, key) in ('cost', 'margin')], key
+        if 'rep' in models[key]['roles']:
+            assert _reached(models[key], 'rep') == _reached(models[key], 'sales'), key                      # Q741
     assert 'changes' in _reached(models['pending'], 'agent')
     assert {'debit', 'credit'} <= set(_reached(models['gl_journal'], 'agent'))     # Q658, below
     assert 'agent' not in models['ledger']['roles']                                  # not ruled: unchanged
@@ -173,10 +178,10 @@ def test_the_rule_points_an_agent_back_at_the_set_it_was_narrowed_from_and_leave
                      'rep': {'view': ['@all_less_cost_margin'], 'edit': [], 'scope': {'rep_id': 1}}}}
     ruled, removed = access.as_ruled('order', acc)
     assert ruled['roles']['agent'] == {'view': ['@all'], 'edit': ['@all'], 'scope': {}} and removed == {}
-    assert _reached(ruled, 'rep') == ['ida'] and 'all_less_cost_margin' in ruled['sets']     # still the rep's
+    assert ruled['roles']['rep']['view'] == ['@all'] and 'all_less_cost_margin' not in ruled['sets']   # Q741; no one's: removed
     assert access.as_ruled('order', ruled) == (ruled, {})
-    del acc['roles']['rep']
-    assert 'all_less_cost_margin' not in access.as_ruled('order', acc)[0]['sets']            # no one's: removed
+    acc['roles']['guest'] = {'view': ['@all_less_cost_margin'], 'edit': [], 'scope': {}}
+    assert access.as_ruled('order', acc)[0]['sets']['all_less_cost_margin'] == ['ida']       # still the guest's: kept
     named = {'roles': {'agent': {'view': ['ida'], 'edit': [], 'scope': {}}}}
     assert access.as_ruled('order', named) == (named, {})                                    # the company's own list
 
@@ -240,7 +245,7 @@ def test_an_agent_reads_cost_of_goods_on_a_journal_row(chart_of_accounts):
     assert listed.status_code == 200 and str(row.pk) in str(listed.json())
 
 
-def test_a_pendings_changes_carry_cost_so_a_rep_does_not_view_them_and_an_agent_does():
+def test_a_pendings_changes_carry_cost_so_a_vendor_does_not_view_them_and_a_rep_or_an_agent_does():
     """pending.changes is one untyped leaf holding a stock move's unit_cost: the rule reads names,
     so it is named (int1 review 4, as Q656 leaves it)."""
     assert access.figure_kind('changes', 'pending') == 'cost' and access.figure_kind('changes', 'order') is None
@@ -248,8 +253,8 @@ def test_a_pendings_changes_carry_cost_so_a_rep_does_not_view_them_and_an_agent_
            'roles': {r: {'view': ['@all'], 'edit': [], 'scope': {}} for r in ('admin', 'agent', 'rep', 'vendor')}}
     ruled, removed = access.as_ruled('pending', acc)
     assert _reached(ruled, 'agent') == _reached(ruled, 'admin') == ['id', 'changes', 'reason']
-    assert _reached(ruled, 'rep') == _reached(ruled, 'vendor') == ['id', 'reason']
-    assert removed == {'rep': ['changes'], 'vendor': ['changes']}
+    assert _reached(ruled, 'rep') == ['id', 'changes', 'reason'] and _reached(ruled, 'vendor') == ['id', 'reason']   # Q741
+    assert removed == {'vendor': ['changes']}
 
 
 @pytest.mark.parametrize('name', BUNDLES)
@@ -418,9 +423,9 @@ def test_a_new_installs_defaults_and_the_migration_come_from_the_same_rule():
 
 
 @pytest.mark.django_db
-def test_the_item_list_a_rep_is_served_has_no_cost_column_and_an_admins_and_an_agents_keep_it():
+def test_the_item_list_a_customer_is_served_has_no_cost_column_and_an_employees_an_agents_and_a_reps_keep_it():
     """One list per model ships, with cost.last on it. The list a role is served is cut to its view
-    list, so a rep is offered no column that a filter would then refuse (S2-003, Q628)."""
+    list, so a customer is offered no column that a filter would then refuse (S2-003)."""
     from apps.core.models import Contact, Setting
     from apps.core.services.door import Actor
     from apps.core.services.field_projection import filter_setting_layout
@@ -439,8 +444,8 @@ def test_the_item_list_a_rep_is_served_has_no_cost_column_and_an_admins_and_an_a
         return [name for name in _names(served['config']['layout'].get('list')) if access.figure_kind(name)]
 
     assert 'cost.last' in columns('admin')
-    assert columns('rep') == []
-    assert 'cost.last' in columns('agent')              # Q656: was [] under the stricter reading
+    assert columns('customer') == []
+    assert 'cost.last' in columns('agent') and 'cost.last' in columns('rep')            # Q670, Q741
     access.clear_cache()
 
 
@@ -585,7 +590,8 @@ def test_the_rule_the_seed_and_the_migration_take_a_reps_right_to_create_an_invo
     acc = {'roles': {'rep': dict(block), 'sales': dict(block, scope={})}}
     ruled, removed = access.as_ruled('invoice', acc)
     assert ruled['roles']['rep']['create'] is False and ruled['roles']['sales']['create'] is True
-    assert removed == {'rep': [access.CREATE_RIGHT]}
+    assert ruled['roles']['rep']['edit'] == [] and ruled['roles']['sales']['edit'] == ['id']                # Q624
+    assert removed == {'rep': [access.CREATE_RIGHT, 'id']}
     assert access.as_ruled('invoice', ruled) == (ruled, {})
     assert access.as_ruled('order', acc)[0]['roles']['rep']['create'] is True             # an order: still theirs
     assert not _rep(access.default_access('invoice')).get('create')                       # a new install
@@ -594,6 +600,6 @@ def test_the_rule_the_seed_and_the_migration_take_a_reps_right_to_create_an_invo
     Setting.objects.filter(pk=setting.pk).update(config={**setting.config, 'access': acc})
     migration.forward(apps, None)
     assert Setting.objects.get(pk=setting.pk).config['access']['roles']['rep']['create'] is False
-    assert f'core.0109 invoice: rep loses 1: {access.CREATE_RIGHT}' in capsys.readouterr().out
+    assert f'core.0109 invoice: rep loses 2: {access.CREATE_RIGHT}, id' in capsys.readouterr().out
     Setting.objects.filter(pk=setting.pk).update(config=setting.config)
     access.clear_cache()

@@ -312,15 +312,12 @@ def changeable(actor: Actor, model_key: str):
     model_cls, model_key, _norm = resolve_model(model_key)
     if not actor.is_guarded:
         return model_cls.objects.all()
-    from apps.core.services.role_filter import get_edit_filters, get_user_filter_config
+    from apps.core.services.role_filter import edit_scope_q, get_user_filter_config
     if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
         return model_cls.objects.none()
     rows = model_cls.objects.filter(pk__in=visible_queryset(model_key, actor=actor)[1].values('pk'))
-    edit_filters = get_edit_filters(actor, model_key)
-    if edit_filters:
-        from django.db.models import Q
-        rows = rows.filter(Q(**edit_filters))
-    return rows
+    within = edit_scope_q(actor, model_key)
+    return rows if within is None else rows.filter(within)
 
 
 class UndeclaredAnswer(Exception):
@@ -474,16 +471,16 @@ def _command_record(actor: Actor, model_key: str, record_id, admitted: bool = Fa
         raise Refused(400, 'record_required', f'Name the {model_key}: /wcapi/{model_key}/<id>/.')
     if actor.is_guarded and not admitted:
         from apps.core.services.record_serialize import visible_queryset
-        from apps.core.services.role_filter import get_user_filter_config
+        from apps.core.services.role_filter import edit_refusal, get_user_filter_config
         if not visible_queryset(model_key, actor=actor)[1].filter(pk=record_id).exists():
             raise Refused(404, 'not_found', 'Record not found', 'Record not found')
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted',
                           f'Your role may not change {model_key} records.', model_key)
         # The edit scope holds for a command as for a save: wide visibility, narrow edit.
-        if not changeable(actor, model_key).filter(pk=record_id).exists():
-            raise Refused(403, 'edit_filter_denied', f'You can only change {model_key} records assigned to you.',
-                          model_key)
+        refusal = edit_refusal(actor, model_key, model_cls(pk=record_id))
+        if refusal:
+            raise Refused(403, *refusal, model_key)
     obj = model_cls.objects.select_for_update().filter(pk=record_id).first()
     if obj is None:
         raise Refused(404, 'not_found', 'Record not found', 'Record not found')

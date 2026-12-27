@@ -22,11 +22,11 @@ def buyer(shipped_access):
 
 def test_a_rep_is_not_told_which_employee_holds_the_record(buyer):
     _rep, rep = rep_of(buyer)
-    invoice = Invoice.objects.create(customer_id=buyer.pk, rep_id=buyer.rep_id, security_level=1)
+    order = Order.objects.create(customer_id=buyer.pk, rep_id=buyer.rep_id, security_level=1)     # a rep changes no invoice (Q624)
     holder, support = login('support', security_level=1)     # a rep does not read our people at any level
-    assert result(run(support, 'invoice', invoice.pk, 'hold'))['mine'] is True
+    assert result(run(support, 'order', order.pk, 'hold'))['mine'] is True
 
-    told = result(run(rep, 'invoice', invoice.pk, 'hold'))
+    told = result(run(rep, 'order', order.pk, 'hold'))
 
     assert told['mine'] is False and told['holder'] is None and told['until']
     assert holder.email not in str(told) and 'Support' not in str(told)

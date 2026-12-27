@@ -121,8 +121,8 @@ INVOICE_GONE = ('void', 'delete', 'canceled')
 
 
 #: The figures recalc answers with, each the document's leaf of that name: a caller is shown the
-#: ones their role reads on the document. margin and margin_pc went to a rep and an agent as
-#: plain words, against Q571 and Q628 (review change 4).
+#: ones their role reads on the document. margin and margin_pc went out as plain words to
+#: roles whose lists do not name them (review change 4).
 RECALC_SHOWS = {key: f'totals.{key}' for key in ('amount', 'tax', 'shipping', 'finance_charge', 'total',
                                                  'balance', 'margin', 'margin_pc')}
 

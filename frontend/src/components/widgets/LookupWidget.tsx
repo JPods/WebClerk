@@ -54,7 +54,8 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
       getRecords(model, { ida: String(v), limit: 1 }).then((res: any) => { const rec = res?.results?.[0]; setDisplayName(rec ? shown(rec) : String(v)); }).catch(() => setDisplayName(String(v)));
       return;
     }
-    getRecord(model, Number(v)).then((res: any) => { if (res?.record) setDisplayName(shown(res.record)); }).catch(() => {});
+    // One this login may not read is shown by its number, never as an empty field.
+    getRecord(model, Number(v)).then((res: any) => setDisplayName(res?.record ? shown(res.record) : `#${v}`)).catch(() => setDisplayName(`#${v}`));
   }, [v, model, valueField]);
 
   const doSearch = useCallback((q: string) => {

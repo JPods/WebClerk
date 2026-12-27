@@ -12,7 +12,7 @@ import re
 from typing import TYPE_CHECKING, Any, Optional
 
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from apps.core.services import access
 
@@ -407,19 +407,46 @@ def _resolve_field_tokens(fields, actor) -> list:
     return resolved
 
 
-def get_edit_filters(
-    actor,
-    model_name: str,
-) -> Optional[dict]:
-    """Row-level edit rule for user/model, variables resolved; None when every
-    visible row may be edited. Wide visibility, narrow edit (e.g. a customer sees
-    the project's actions but edits only those assigned to them)."""
+def edit_scope_q(actor, model_name: str) -> Optional[Q]:
+    """The rows this actor may change of those they see; None when it is every one. Wide
+    visibility, narrow edit (e.g. a customer sees the project's actions but edits only those
+    assigned to them). The one statement of it, for a save, a command and a batch alike.
+
+    The role's edit_scope, read as its scope is (build_filter_q). And a rep changes no order that
+    has an invoice, of any status, nor any invoice (Q624, Bill 2026-12-24: "Reps can also change
+    orders but not invoices. Reps should not be able to change orders that have 1 or more invoices")."""
     from apps.core.services.door import as_actor
     actor = as_actor(actor)
+    if actor.role == 'rep' and access.model_key(model_name) in access.REP_CHANGES_NO:
+        return Q(pk__in=[])
     config = get_user_filter_config(actor, model_name)
-    if not config or not config.get("edit_scope"):
+    q = None
+    if config and config.get("edit_scope"):
+        q = build_filter_q(resolve_filter_variables(config["edit_scope"], actor.context()))
+    if actor.role == 'rep' and access.model_key(model_name) == 'order':
+        q = (Q() if q is None else q) & ~Q(_invoices_of_the_order())
+    return q
+
+
+def _invoices_of_the_order(pk=OuterRef('pk')):
+    from apps.transactions.models import Invoice
+    return Exists(Invoice.objects.filter(parent_model='order', parent_id=pk))
+
+
+def edit_refusal(actor, model_name: str, obj) -> Optional[tuple]:
+    """(code, message): why this record is outside the rows this actor may change; None when it is not."""
+    q = edit_scope_q(actor, model_name)
+    rows = type(obj).objects.filter(pk=obj.pk)
+    if q is None or rows.filter(q).exists():
         return None
-    return resolve_filter_variables(config["edit_scope"], actor.context())
+    from apps.core.services.door import as_actor
+    key, rep = access.model_key(model_name), as_actor(actor).role == 'rep'
+    if rep and key in access.REP_CHANGES_NO:
+        return 'edit_not_permitted', f'Your role may not change {key} records.'
+    if (rep and key == 'order'
+            and rows.filter(_invoices_of_the_order()).exists()):
+        return 'order_has_invoices', 'This order has been invoiced, so a rep does not change it. Ask an employee.'
+    return 'edit_filter_denied', f'You can only change {model_name} records assigned to you.'
 
 
 def can_create(actor, model_name: str) -> bool:

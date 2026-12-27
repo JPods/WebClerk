@@ -23,6 +23,7 @@ import { useWindowManager } from "@/context/WindowManagerContext";
 import { PanelFrame } from "@/apps/common/components/CollapsiblePanel";
 import { getRecords } from "@/api/wcapi";
 import { usePermissions } from "./usePermissions";
+import { usePermissions as useRecordAccess } from "@/context/PermissionsContext";
 import { getModelDetailPath, getModelWindowTitle } from "./getModelDetailPath";
 import type { UserRole } from "./types";
 import { ALL_ROLES, USER_ROLES } from "./types";
@@ -152,7 +153,9 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
     forceReadOnly: true,
   });
 
-  const tables = useMemo(() => SUB_TABLES[orgType] ?? [], [orgType]);
+  // Only the kinds this login's role views are asked for and offered.
+  const { viewRefusal, loading: accessLoading } = useRecordAccess();
+  const tables = useMemo(() => (SUB_TABLES[orgType] ?? []).filter((t) => !viewRefusal(t.model)), [orgType, viewRefusal]);
 
   // Column definitions for transaction rows
   const txnColumns = useMemo<(model: string) => DbColumnDef<TransactionRecord>[]>(
@@ -211,7 +214,7 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
 
   // Fetch all sub-tables in parallel
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || accessLoading) return;
     const cacheKey = `${orgType}-${orgId}`;
     let cancelled = false;
     setLoading(true);
@@ -264,7 +267,7 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [orgId, orgType, tables]);
+  }, [orgId, orgType, tables, accessLoading]);
 
   if (canView === false) return null;
 

@@ -100,17 +100,18 @@ def test_the_preview_is_refused_to_a_role_that_reads_nothing_of_the_journal(clie
     def grant(model_key, block):
         setting = Setting.objects.get(purpose='wc:model', parent_model=model_key)
         config = dict(setting.config)
-        config['access'] = {**config['access'], 'roles': {**config['access']['roles'], 'rep': block}}
+        config['access'] = {**config['access'], 'roles': {**config['access']['roles'], 'support': block}}
         setting.config = config
         setting.save()
         access.clear_cache()
 
     inv = _invoice(100.0)
     Invoice.objects.filter(pk=inv.pk).update(security_level=1)
+    grant('gl_journal', {'view': [], 'edit': [], 'scope': {}, 'create': False, 'delete': False})
     grant('invoice', {'view': ['id', 'ida', 'status'], 'edit': ['status'], 'scope': {},
                       'create': False, 'delete': False})
-    rep = django_user_model.objects.create_user(email='rep@test.com', password='x', username='', role='rep')
-    sign_in(client, rep)
+    support = django_user_model.objects.create_user(email='support@test.com', password='x', username='', role='support')
+    sign_in(client, support)
     try:
         refused = _command(client, 'invoice', inv.pk, 'journal_preview')
         assert refused.status_code == 403, refused.content

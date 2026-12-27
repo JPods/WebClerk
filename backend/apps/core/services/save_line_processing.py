@@ -267,21 +267,43 @@ def _fill_unsent_cost(line_obj, line_data: dict, actor=None) -> None:
         line_obj.cost = {**held, 'unit': filled_cost(line_obj, actor)}
 
 
+def _is_the_servers_cost(line: dict) -> bool:
+    """A new line sent with the cost the server gives it anyway (resolve_cost, which the screen shows
+    beside the price it picked): nobody typed it, so nothing is said about it. Asked only for a role
+    that sees cost; for another the silence would tell them the figure."""
+    from apps.products.services.price_resolver import resolve_cost
+    item = line.get('item') if isinstance(line.get('item'), dict) else {}
+    item_id, cost = item.get('item_id') or line.get('item_id'), line.get('cost')
+    if str(line.get('id') or '-').isdigit() or not item_id or not isinstance(cost, dict) or set(cost) != {'unit'}:
+        return False
+    try:
+        return _same_number(cost['unit'], resolve_cost(int(item_id)).unit)
+    except (TypeError, ValueError):
+        return False
+
+
 def drop_unseen_cost(actor, model_key: str, data: dict) -> str:
-    """Take the cost off the sell lines a caller sent when their role is not shown it (Q628; who is
-    shown it is the role data's to say, price_resolver.sees_cost_and_margin): zero or
+    """Take the cost off the sell lines a caller sent when their role is not shown it (the role data
+    says, price_resolver.sees_cost_and_margin) or does not set it (a rep sees it, Q741): zero or
     any other figure, on a new line or a saved one. The server's own stands: _fill_unsent_cost on a new
     line, the stored one on a saved line. Lines the server built (a conversion's) do not come here.
-    Returns what to tell the caller, or ''."""
+    Returns what to tell the caller, or '' (none was sent, or only the server's own came back)."""
+    from apps.core.services import access
     from apps.products.services.price_resolver import sees_cost_and_margin
     lines = data.get('lines')
     if (_normalize_model_key(model_key) not in SELL_MODELS or not isinstance(lines, list)
             or not any(isinstance(line, dict) and 'cost' in line for line in lines)
-            or sees_cost_and_margin(actor)[0]):
+            or (sees_cost_and_margin(actor)[0]
+                and not (actor.is_guarded and 'cost' in access.figures_held_from(actor.role, model_key, 'edit')))):
         return ''
+    shown = sees_cost_and_margin(actor)[0]
+    typed = [line for line in lines if isinstance(line, dict) and 'cost' in line
+             and not (shown and _is_the_servers_cost(line))]
     data['lines'] = [{k: v for k, v in line.items() if k != 'cost'} if isinstance(line, dict) else line
                      for line in lines]
-    return 'Not saved: the cost sent on the lines. Your role does not see cost, so the server sets it.'
+    if not typed:
+        return ''
+    return 'Not saved: the cost sent on the lines. Your role does not set cost, so the server does.'
 
 
 def _line_not_found(line_id, model_key: str, header_id):

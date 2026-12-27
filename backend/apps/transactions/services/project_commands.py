@@ -30,13 +30,12 @@ def reassign(ctx) -> Dict[str, Any]:
     # Each Action is changed, so the role must edit Actions and each must be within its edit scope,
     # refused before anything moves (a save would only drop the fields, in silence for a batch).
     if ctx.actor.is_guarded:
-        from django.db.models import Q
-        from apps.core.services.role_filter import get_edit_filters, get_user_filter_config
+        from apps.core.services.role_filter import edit_scope_q, get_user_filter_config
         if not (get_user_filter_config(ctx.actor, 'action') or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted', 'Your role may not change action records.', 'action')
-        edit_filters = get_edit_filters(ctx.actor, 'action')
-        if edit_filters:
-            allowed = set(Action.objects.filter(pk__in=ids).filter(Q(**edit_filters)).values_list('pk', flat=True))
+        within = edit_scope_q(ctx.actor, 'action')
+        if within is not None:
+            allowed = set(Action.objects.filter(pk__in=ids).filter(within).values_list('pk', flat=True))
             outside = [i for i in ids if i not in allowed]
             if outside:
                 raise Refused(403, 'edit_filter_denied', f'You can only change action records assigned to you: '

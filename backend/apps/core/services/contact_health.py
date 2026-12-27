@@ -1,25 +1,13 @@
-"""Contact data health metrics for dashboard cards."""
-from apps.core.models import Contact
+"""Contact card: how many of the contacts its viewer sees can be reached, and how many cannot."""
+from apps.core.services.dashboard.dd_card_metrics import card_metrics
 
 
-def get_contact_health(params: dict = None) -> dict:
-    total = Contact.objects.count()
-    null_email = Contact.objects.filter(email__isnull=True).count()
-    null_phone = Contact.objects.filter(phone_id__isnull=True).count()
-    null_both = Contact.objects.filter(email__isnull=True, phone_id__isnull=True).count()
-    has_email_fk = Contact.objects.filter(email_id__isnull=False).count()
-    has_phone_fk = Contact.objects.filter(phone_id__isnull=False).count()
-
-    def pct(n):
-        return round(n / total * 100, 1) if total else 0
-
-    return {
-        "metrics": [
-            {"label": "Count", "value": f"{total:,}"},
-            {"label": "Has Email", "value": f"{total - null_email:,}"},
-            {"label": "Has Phone", "value": f"{total - null_phone:,}"},
-            {"label": "No Email", "value": f"{null_email:,}"},
-            {"label": "No Phone", "value": f"{null_phone:,}"},
-            {"label": "No Either", "value": f"{null_both:,}"},
-        ],
-    }
+def get_contact_health(actor) -> dict:
+    return card_metrics({'model': 'contact', 'metrics': [
+        {'agg': 'count', 'label': 'Count'},
+        {'agg': 'count', 'label': 'Has Email', 'filters': {'email__isnull': False}},
+        {'agg': 'count', 'label': 'Has Phone', 'filters': {'phone_id__isnull': False}},
+        {'agg': 'count', 'label': 'No Email', 'filters': {'email__isnull': True}},
+        {'agg': 'count', 'label': 'No Phone', 'filters': {'phone_id__isnull': True}},
+        {'agg': 'count', 'label': 'No Either', 'filters': {'email__isnull': True, 'phone_id__isnull': True}},
+    ]}, actor)

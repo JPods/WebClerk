@@ -7,8 +7,7 @@
  * feeds. Nothing in the browser chooses a price level or a cost basis.
  *
  * The cost and the margin are in the answer only for a login the role data lets see them: an
- * employee or an agent whose item list names them (Bill, 2026-12-25, Q670); for a rep they are
- * absent (Q628). Absent is not zero: show nothing, and send no cost. The server puts the item's
+ * employee, an agent or a rep whose item list names them (Bill, Q670, Q741). Absent is not zero: show nothing, and send no cost. The server puts the item's
  * cost on every new line saved without one, whoever saves it, so what is shown here is a preview
  * of the same figure (resolve_cost); a cost typed by someone who may set it is kept, 0 included.
  *

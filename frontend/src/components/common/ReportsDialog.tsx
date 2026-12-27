@@ -259,11 +259,12 @@ const ReportsDialog: React.FC<Props> = ({
       setReports(rows);
       setLoadedModel(model);
       setSelectedIndex(rows.length > 0 ? 0 : -1);
-    }).catch(() => {
+    }).catch((err: any) => {
       setReports([]);
       setLoadedModel(model);
+      dispatch(showToast({ message: `The ${model} reports could not be read: ${err?.response?.data?.message || err?.message || err}`, type: 'error' }));
     }).finally(() => setLoading(false));
-  }, [open, model, loadedModel]);
+  }, [open, model, loadedModel, dispatch]);
 
   // Reset when model changes
   useEffect(() => { setLoadedModel(''); }, [model]);
@@ -474,7 +475,7 @@ const ReportsDialog: React.FC<Props> = ({
             <div className="rd-loading">Loading...</div>
           )}
           {!loading && filteredReports.length === 0 && (
-            <div className="rd-empty">No reports configured for {model}</div>
+            <div className="rd-empty">No {model} reports your role may run</div>
           )}
           {!loading && filteredReports.map((report, i) => {
             const isSelected = i === selectedIndex;

@@ -95,10 +95,12 @@ def test_a_rep_holds_the_sales_field_lists_not_a_narrower_copy():
 
     block = access.model_access('order')['rep']
     sales = access.model_access('order')['sales']
-    assert block['edit'] == sales['edit']          # the same list, not a narrower copy
+    # The same list, but for the cost, margin, commission and freight cost a rep does not set (Q741, Q571, Q742).
+    held = access.figures_held_from('rep', 'order', 'edit')
+    assert block['edit'] == [p for p in sales['edit'] if not access.is_held(p, 'order', held)]
     assert block['view'] == sales['view']
-    assert block['scope'] == REP_SCOPE['order']    # but only their own rows
-    assert block['edit_scope'] == REP_SCOPE['order']
+    assert block['scope'] == REP_SCOPE['order']['scope']    # but only their own rows
+    assert block['edit_scope'] == REP_SCOPE['order']['edit_scope']
     assert block['delete'] is False                # a rep does not delete company records
     access.clear_cache()
 
@@ -165,6 +167,7 @@ def test_the_migrations_let_the_shipped_rep_complete_an_order_and_see_no_cost_lo
     import json
     from pathlib import Path
 
+    from django.apps import apps as django_apps
     from django.db.migrations.loader import MigrationLoader
 
     from apps.core.models.setting import Setting
@@ -180,15 +183,18 @@ def test_the_migrations_let_the_shipped_rep_complete_an_order_and_see_no_cost_lo
         for step in ('0107_cost_log_access_leaves', '0110_order_cancel_leaf'):
             then = MigrationLoader(None).project_state([('core', step)]).apps
             importlib.import_module(f'apps.core.migrations.{step}').forward(then, None)
+        after = Setting.objects.get(purpose='wc:model', parent_model='order').config['access']
+        importlib.import_module('apps.core.migrations.0119_rep_sees_their_documents_and_reports').forward(django_apps, None)
         access.clear_cache()
         rep = access.model_access('order')['rep']
         assert 'lines.quantity.cancel' in rep['edit'] and 'lines.quantity.cancel' in rep['view']
         item = access.model_access('item')
         assert 'cost.log' in item['admin']['view'] and 'cost.log' not in [*item['rep']['view'], *item['rep']['edit']]
-        # What the bundle must say for a new install to match: the leaf in these two sets, and nothing else.
+        # What the bundle must say for a new install to match: the leaf in 'all' and in the rep's edit set.
         sets = before['order']['sets']
+        added = {k: sorted([*sets[k], 'lines.quantity.cancel']) for k in ('all', 'all_less_cost_margin_commission')}
+        assert after == {**before['order'], 'sets': {**sets, 'all': added['all']}}
         assert Setting.objects.get(purpose='wc:model', parent_model='order').config['access'] == {
-            **before['order'], 'sets': {**sets, **{k: sorted([*sets[k], 'lines.quantity.cancel'])
-                                                  for k in ('all', 'all_less_cost_margin')}}}
+            **before['order'], 'sets': {**sets, **added}}
     finally:
         access.clear_cache()

@@ -81,10 +81,12 @@ def test_every_row_tallies_whatever_its_ida(admin):
     assert [(m['label'], m['value']) for m in out['metrics']] == [('Count', 3), ('Value', 1300.0)]
 
 
-def test_rows_the_asker_may_not_see_do_not_count(django_user_model):
+def test_a_login_that_views_no_orders_is_refused_the_card(django_user_model):
+    """It said $0.00, as if there were none (2026-12-26)."""
     _order(100.0, 60.0, 40.0)
     nobody = django_user_model.objects.create_user(
         email='nobody@example.com', password=None, name_first='No', name_last='Body', role='')
-    out = card_metrics({'model': 'order', 'metrics': [{'field': 'totals.total', 'agg': 'sum', 'label': 'Value'}]},
-                       Actor(user=nobody, kind='user'))
-    assert out['metrics'][0]['value'] == 0
+    with pytest.raises(Refused) as refused:
+        card_metrics({'model': 'order', 'metrics': [{'field': 'totals.total', 'agg': 'sum', 'label': 'Value'}]},
+                     Actor(user=nobody, kind='user'))
+    assert (refused.value.status, refused.value.code) == (403, 'model_not_viewable')

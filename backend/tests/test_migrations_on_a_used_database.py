@@ -353,20 +353,18 @@ def test_the_releases_data_steps_run_in_order_on_a_used_database(capsys):
     for app, name in RELEASE:
         _migrate(app, name)
     said = capsys.readouterr().out
-    for line in ('core.0105 order: customer loses 1: totals.margin', 'core.0105 order: rep loses 2: lines.cost.unit, totals.margin',
+    for line in ('core.0105 order: customer loses 1: totals.margin',
                  f'core.0105 invoice: rep loses 1: {access.CREATE_RIGHT}', f'core.0105 ledger: agent loses 1: {access.WHOLE_BLOCK}',
-                 'core.0110 order: lines.quantity.cancel added to the stored sets',
-                 'core.0110 order: a rep may complete an order with open lines, all_less_cost_margin has lines.quantity.cancel'):
+                 'core.0110 order: lines.quantity.cancel added to the stored sets'):
         assert line in said, said
 
     held = _config(order)['access']
-    assert held['sets'] == {'all': [*leaves[:2], 'lines.cost.unit', 'lines.quantity.cancel', 'totals.margin'],
-                            'all_less_cost_margin': ['id', 'ida', 'lines.quantity.cancel']}
+    assert held['sets'] == {'all': [*leaves[:2], 'lines.cost.unit', 'lines.quantity.cancel', 'totals.margin']}
     assert held['roles']['agent'] == _block('@all', edit=['@all'])
-    assert held['roles']['rep'] == {'view': ['@all_less_cost_margin'], 'edit': [], 'create': True, **access.REP_SCOPES['order']}
+    assert held['roles']['rep'] == {'view': ['@all'], 'edit': [], 'create': True, **access.REP_SCOPES['order']}
     assert _config(order)['layout']['list']['default']['columns'] == [{'field': 'ida'}]
     assert _config(invoice)['access']['roles']['rep']['create'] is False
-    assert _config(item)['access']['sets'] == {'all': ['cost.last', 'cost.log', 'id'], 'all_less_cost_margin': ['id']}
+    assert _config(item)['access']['sets'] == {'all': ['cost.last', 'cost.log', 'id']}
     assert _config(item)['layout'] == {'list': [{'field': 'ida'}]}
     assert set(_config(ledger)['access']['roles']) == {'accounting'}
     assert _config(message)['access']['roles'] == {'sales': _block('id', 'kind', 'purpose')}
@@ -380,7 +378,7 @@ def test_the_releases_data_steps_run_in_order_on_a_used_database(capsys):
     assert owed.security_level == 3
     assert (athena_token(hq), subscribed.config) == (token, {'subscribed': True})
     kept = Log.objects.filter(purpose='audit', action='access_narrowed', record_id__in=[order, invoice, item, ledger])
-    assert kept.count() == 4 and all(isinstance(ms, int) for ms in kept.values_list('dt_created', flat=True))
+    assert kept.count() == 3 and all(isinstance(ms, int) for ms in kept.values_list('dt_created', flat=True))
 
     # Again: nothing is said, and no row is added or changed.
     def rows():

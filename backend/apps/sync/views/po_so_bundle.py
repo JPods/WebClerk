@@ -76,10 +76,9 @@ def _record_actor(bundle, request, verb: str) -> None:
 def _approve_refusal(request, bundle):
     """Why this login may not approve the bundle; None when it may. Sales or admin, and the
     order it releases is one the door lets them see and edit."""
-    from django.db.models import Q
     from apps.core.services.door import Actor
     from apps.core.services.record_serialize import visible_queryset
-    from apps.core.services.role_filter import get_allowed_fields, get_edit_filters
+    from apps.core.services.role_filter import edit_scope_q, get_allowed_fields
 
     actor = Actor.from_request(request)
     if actor.role not in ORDER_ROLES:
@@ -93,8 +92,8 @@ def _approve_refusal(request, bundle):
         return _refuse('not_found', f'Order #{order_id} not found.', status.HTTP_404_NOT_FOUND)
     if 'status' not in (get_allowed_fields(actor, 'order', mode='edit') or []):
         return _refuse('order_edit_required', 'Your role may not change an order\'s status.')
-    edit_filters = get_edit_filters(actor, 'order')
-    if edit_filters and not rows.filter(pk=order_id).filter(Q(**edit_filters)).exists():
+    within = edit_scope_q(actor, 'order')
+    if within is not None and not rows.filter(pk=order_id).filter(within).exists():
         return _refuse('edit_filter_denied', 'You can only approve orders you may edit.')
     return None
 

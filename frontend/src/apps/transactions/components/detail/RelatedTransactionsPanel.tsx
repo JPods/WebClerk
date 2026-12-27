@@ -5,11 +5,13 @@
  * Related means linked: up the parent_model/parent_id chain (the quote an order came from),
  * down it (what was converted from this document, and from those — a quote's orders'
  * invoices, an order's invoices' payments), and payments by their own document link
- * (cash.invoice / .purchase / .receipt). Reads go through the one read channel.
+ * (cash.invoice / .purchase / .receipt). Reads go through the one read channel, and only for the
+ * kinds this login's role views: a rep is shown quotes, orders and invoices, and no payments tab.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { getRecord, getRecords } from '@/api/wcapi';
 import { useWindowManager } from '@/context/WindowManagerContext';
+import { usePermissions } from '@/context/PermissionsContext';
 import { formatCurrency } from '@/utils/stringUtils';
 import { PanelFrame } from '@/apps/common/components/CollapsiblePanel';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
@@ -56,11 +58,15 @@ async function paymentsNaming(model: string, id: number): Promise<Rec[]> {
   return res?.results || [];
 }
 
-async function ancestorsOf(record: Rec): Promise<{ model: string; rec: Rec }[]> {
+async function ancestorsOf(record: Rec, views: (model: string) => boolean): Promise<{ model: string; rec: Rec }[]> {
   const found: { model: string; rec: Rec }[] = [];
   let model = record.parent_model, id = record.parent_id;
-  for (let hops = 0; model && id && hops < 5; hops++) {
-    const resp: any = await getRecord(model, id);
+  for (let hops = 0; model && id && views(model) && hops < 5; hops++) {
+    // One this login does not see (another rep's quote) is not found: the chain ends there.
+    const resp: any = await getRecord(model, id).catch((err: any) => {
+      if (err?.response?.status === 404) return null;
+      throw err;
+    });
     const rec = resp?.record || resp;
     if (!rec?.id) break;
     found.push({ model, rec });
@@ -70,15 +76,16 @@ async function ancestorsOf(record: Rec): Promise<{ model: string; rec: Rec }[]> 
 }
 
 /** Every related document, grouped by model. */
-async function loadRelated(modelName: string, record: Rec, tabs: string[]): Promise<Record<string, Rec[]>> {
+async function loadRelated(modelName: string, record: Rec, tabs: string[],
+  views: (model: string) => boolean): Promise<Record<string, Rec[]>> {
   const byModel: Record<string, Map<number, Rec>> = Object.fromEntries(tabs.map((t) => [t, new Map()]));
   const add = (m: string, recs: Rec[]) => { if (byModel[m]) recs.forEach((r) => byModel[m].set(r.id, r)); };
 
-  for (const { model, rec } of await ancestorsOf(record)) add(model, [rec]);
+  for (const { model, rec } of await ancestorsOf(record, views)) add(model, [rec]);
 
   // Down two levels: this document's children, and theirs.
   const docTabs = tabs.filter((t) => t !== 'cash');
-  const childModels = ['order', 'invoice', 'purchase', 'workorder', 'receipt'];
+  const childModels = ['order', 'invoice', 'purchase', 'workorder', 'receipt'].filter(views);
   const level1 = await Promise.all(childModels.map(async (m) => ({ m, recs: await childrenOf(modelName, record.id, m) })));
   for (const { m, recs } of level1) add(m, recs);
   for (const { m, recs } of level1.filter((x) => x.recs.length)) {
@@ -117,24 +124,26 @@ interface Props {
 }
 
 const RelatedTransactionsPanel: React.FC<Props> = ({ modelName, record, onNavigate }) => {
-  const tabs = RELATED_TABS[modelName] || [];
+  const { viewRefusal, loading: accessLoading } = usePermissions();
+  const tabs = (RELATED_TABS[modelName] || []).filter((t) => !viewRefusal(t));
   const windowManager = useWindowManager();
   const [related, setRelated] = useState<Record<string, Rec[]> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [active, setActive] = useState(tabs[0]);
+  const [chosen, setActive] = useState(tabs[0]);
+  const active = tabs.includes(chosen) ? chosen : tabs[0];
 
   const load = useCallback(async () => {
-    if (!record?.id || !tabs.length) return;
+    if (!record?.id || !tabs.length || accessLoading) return;
     setError(null);
     try {
-      const found = await loadRelated(modelName, record, tabs);
+      const found = await loadRelated(modelName, record, tabs, (m) => !viewRefusal(m));
       setRelated(found);
       setActive((a) => (found[a]?.length ? a : tabs.find((t) => found[t]?.length) || a));
     } catch (err: any) {
-      setError(err?.message || 'Related documents could not be read');
+      setError(err?.response?.data?.message || err?.message || 'Related documents could not be read');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelName, record?.id, record?.parent_id, record?.parent_model]);
+  }, [modelName, record?.id, record?.parent_id, record?.parent_model, accessLoading, viewRefusal]);
 
   useEffect(() => { load(); }, [load]);
   const opener = usePanelOpen(active || 'order');

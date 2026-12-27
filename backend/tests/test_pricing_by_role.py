@@ -1,7 +1,8 @@
-"""What each role is told while pricing (audit S2-105; Bill, 2026-12-25, Q628): a rep gets price
-and discount, for customers they may see, and never the company's cost or margin; an employee
-gets cost and margin where their view list on item names them, and so does an agent (Q670,
-Bill 2026-12-25: "Q656 Alice needs price and cost, she is like staff").
+"""What each role is told while pricing (audit S2-105; Bill, 2026-12-25, Q628): price and
+discount for customers they may see, and cost and margin where their view list on item names them:
+an employee, an agent (Q670, Bill 2026-12-25: "Q656 Alice needs price and cost, she is like staff")
+and a rep (Q741, Bill 2026-12-26: "reps can see cost and margins. They are responsible for selling
+with viable margins"). A rep still sets no cost.
 
 Rewritten to Q670 from the reading that priced an agent as a rep: the agent case of
 test_a_rep_prices_a_line_without_cost_or_margin moved to the employees' test; the three
@@ -36,11 +37,11 @@ def _grant(model, role, block):
 
 @pytest.fixture
 def grants():
-    """As the shipped bundle has them: sales and agent see every item leaf; a rep's item list
-    names margin_pct, and their customers are their own."""
+    """Sales and agent see every item leaf, as shipped; this company's own item list for its reps
+    names no cost and no margin, and their customers are their own."""
     _grant('item', 'sales', {'view': ['@all']})
     _grant('customer', 'sales', {'view': ['@all']})
-    _grant('item', 'rep', {'view': ['id', 'price.retail', 'margin_pct', 'cost.last']})
+    _grant('item', 'rep', {'view': ['id', 'price.retail']})
     _grant('customer', 'rep', {'view': ['id'], 'scope': {'rep_id__in': '$user.org_ids.rep'}})
     yield
     access.clear_cache()
@@ -82,8 +83,8 @@ def _names(value):
     return {n for v in value for n in _names(v)} if isinstance(value, list) else set()
 
 
-def test_a_rep_prices_a_line_without_cost_or_margin_whatever_their_item_list_names(people, item):
-    role = 'rep'                                             # its list here names margin_pct and a cost
+def test_a_rep_whose_item_list_names_neither_prices_a_line_without_cost_or_margin(people, item):
+    role = 'rep'
     response = _run(people[role], 'price_lines',
                     {'items': [{'item_id': item.pk, 'qty': 1}], 'customer_id': people['mine'].pk})
     assert response.status_code == 200, response.content
@@ -101,8 +102,10 @@ def test_no_role_is_named_where_prices_are_answered():
     assert "'rep'" not in source and "'agent'" not in source and 'figures_held_from' in source
 
 
-@pytest.mark.parametrize('role', ['sales', 'admin', 'agent'])
-def test_an_employee_whose_item_list_names_them_sees_both(role, people, item):
+@pytest.mark.parametrize('role', ['sales', 'admin', 'agent', 'rep'])
+def test_an_employee_an_agent_or_a_rep_whose_item_list_names_them_sees_both(role, people, item):
+    _grant('item', 'rep', {'view': ['@all']})                                       # as shipped (Q741)
+    Customer.objects.filter(pk=people['theirs'].pk).update(rep_id=people['rep'].rep_id)
     response = _run(people[role], 'price_lines',
                     {'items': [{'item_id': item.pk, 'qty': 1}], 'customer_id': people['theirs'].pk})
     line = response.json()['data']['lines'][0]
@@ -479,13 +482,13 @@ def test_a_purchase_line_of_another_item_or_one_the_caller_cannot_read_fills_at_
 
 
 @pytest.mark.parametrize('sent', [{}, {'cost': {'unit': 12}}], ids=['no cost', 'typed 12'])
-def test_a_rep_whose_item_list_names_every_leaf_is_still_held_by_the_rule_at_the_save_door(sent, people, item, model_defaults):
+def test_a_rep_who_sees_cost_still_sets_none_at_the_save_door(sent, people, item, model_defaults):
     """The save-door tests above narrow the rep's item list first, so they would pass if the rule
-    itself stopped holding a rep (re-review, question 6). Here the list is '@all': only
-    access.figures_held_from keeps the rep's typed cost off the line."""
+    let a rep who sees cost set it. Here the list is '@all', as shipped (Q741): only
+    access.figures_held_from(…, 'edit') keeps the rep's typed cost off the line."""
     _grant('item', 'rep', {'view': ['@all']})
     _as_the_rule_leaves('quote', 'rep')
-    assert pr.sees_cost_and_margin(Actor(user=people['rep'], kind='user', source='wcapi')) == (False, False)
+    assert pr.sees_cost_and_margin(Actor(user=people['rep'], kind='user', source='wcapi')) == (True, True)
     _, line, result = _saved_line(people['rep'], 'quote', {'price': {'unit': 100}, **sent}, item)
     assert line.cost['unit'] == 45.0 and float(line.totals['margin']) == 110.0
     assert any('Not saved: the cost' in str(m) for m in result.messages) == bool(sent)

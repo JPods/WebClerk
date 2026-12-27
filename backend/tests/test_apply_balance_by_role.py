@@ -7,6 +7,7 @@ out was not.
 """
 from decimal import Decimal
 
+import re
 import pytest
 
 from apps.orgs.models import OrgBase
@@ -46,7 +47,8 @@ def test_the_oldest_rule_is_refused_to_a_role_that_may_not_change_payments(owed,
     assert refused.status_code == 403, refused.content
     assert refused.json()['error']['code'] == 'edit_not_permitted'
     assert 'cash' in refused.json()['message']                  # the refusal says what it would change
-    assert str(payment.pk) not in refused.content.decode().replace(str(invoice.pk), '')
+    # As a whole number: payment 3 is not the 3 in 403.
+    assert str(payment.pk) not in set(re.findall(r'\d+', refused.content.decode())) - {str(invoice.pk)}
     assert _untouched(invoice, payment)
 
 
