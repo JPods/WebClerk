@@ -365,8 +365,11 @@ class WCAPIGetView(APIView):
             logger.error("_serialize_lines: exception getting queryset: %s", e)
             return []
 
+        from apps.transactions.services.browser_totals import line_totals_not_stored
+        lines = list(qs)
+        worked = line_totals_not_stored(obj, lines)
         results: List[Dict[str, Any]] = []
-        for line in qs:
+        for line in lines:
             try:
                 allow = None
                 payload = services.to_dict(line, allow=allow)
@@ -374,6 +377,8 @@ class WCAPIGetView(APIView):
                 payload = {}
             if not isinstance(payload, dict):
                 continue
+            if line.pk in worked:
+                payload["totals"] = worked[line.pk]
             results.append(payload)
         logger.debug("_serialize_lines: returning %d lines", len(results))
         return results
