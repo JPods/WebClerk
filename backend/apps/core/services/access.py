@@ -556,6 +556,10 @@ AGENT_COST_MODELS = frozenset({'item', 'inventory_layer', 'workorder', 'workorde
 #: Untyped leaves shown whole that carry a cost inside, where no leaf name can say so: a stock
 #: move's Pending holds unit_cost in `changes` (int1 review 4).
 OPAQUE_COST = {'pending': frozenset({'changes'})}
+#: What we pay on top of a vendor's price to have goods in stock, kept on a receipt and spread over
+#: its lines (receipt.py). Every document's totals and allocations have the same leaves, so an order
+#: or an invoice names them too. What a customer is charged is totals.shipping, tax and other.
+LANDED_COSTS = frozenset({'freight', 'duty', 'handling', 'vat', 'unallocated'})
 
 
 def figure_kind(path: str, key: str = '') -> Optional[str]:
@@ -565,7 +569,8 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
     profit_velocity). 'process' for the internal process comments at any depth
     (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
     which holds them. None otherwise. `costs` (shipping.costs.customer: what the customer is
-    charged for freight) is not our cost. ``key``, the model, adds the leaves OPAQUE_COST names
+    charged for freight) is not our cost; the landed costs under totals or allocations are
+    (LANDED_COSTS). ``key``, the model, adds the leaves OPAQUE_COST names
     for it."""
     if path in OPAQUE_COST.get(key, ()):
         return 'cost'
@@ -575,7 +580,9 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
             return 'margin'
         if 'commission' in part:
             return 'commission'
-        if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
+        if part == 'cost' or part.startswith('cost_') or part.endswith('_cost') or part == 'landed':
+            return 'cost'
+        if part in LANDED_COSTS and {'totals', 'allocations'} & set(parts[:i]):
             return 'cost'
         if part == 'comments' and parts[i + 1:i + 2] in ([], ['process']):
             return 'process'
