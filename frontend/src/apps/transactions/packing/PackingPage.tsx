@@ -15,6 +15,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { getRecord, refusedFrom, saveRecord } from '@/api/wcapi';
 import { callCommand } from '@/components/common/WorkflowSelect';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
+import { dtToLocal, localDay } from '@/components/widgets/DtWidget';
 import {
   goodsWeight, itemsOf, leftNow, lineFor, putIn, quantityInFront, takeOut, unweighed,
   type OpenBox, type Package, type PackLine, type Packing, type SentPackage,
@@ -24,8 +25,10 @@ import './packing.css';
 const NO_SIZE = { weight: '', tare: '', length: '', width: '', height: '' };
 
 const NOTHING: Packing = { order_id: 0, lines: [], packages: [], invoices: [], found: null };
-/** A UTC epoch ms as a date input takes it. */
-const dayOf = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
+/** A UTC epoch ms as a date input takes it: the day it is where the shipper is. */
+const dayOf = (ms: number) => localDay(dtToLocal(ms));
+/** A day typed, as UTC epoch ms: that day at 23:59 where the shipper is (the date-only rule); 0 when cleared. */
+const msOf = (day: string) => dtToLocal(day)?.getTime() ?? 0;
 
 const PackingPage: React.FC = () => {
   const [query, setQuery] = useSearchParams();
@@ -302,7 +305,7 @@ const PackingPage: React.FC = () => {
                 {(['tracking', 'carrier', 'service'] as const).map((name) =>
                   field(p, name, p[name], (value) => record(p, name, { [name]: value })))}
                 {(['dt_shipped', 'dt_delivered'] as const).map((name) =>
-                  field(p, name, dayOf(p[name]), (day) => record(p, name, { [name]: day ? Date.parse(day) : 0 }), 'date'))}
+                  field(p, name, dayOf(p[name]), (day) => record(p, name, { [name]: msOf(day) }), 'date'))}
                 {field(p, 'freight_cost', '', (value) => record(p, 'freight_cost', { freight_cost: Number(value) }), 'number')}
                 {insuredValue(p)}
               </>))}

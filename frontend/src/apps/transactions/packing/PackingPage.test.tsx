@@ -2,6 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+// A shipper west of Greenwich: a day typed is that day at 23:59 there, never the UTC day before it.
+vi.hoisted(() => { process.env.TZ = 'America/Chicago'; });
+
 const callCommand = vi.fn();
 vi.mock('@/components/common/WorkflowSelect', () => ({ callCommand: (...args: unknown[]) => callCommand(...args) }));
 vi.mock('@/components/common/DevIdentifier', () => ({ withDevIdentifier: (component: unknown) => component }));
@@ -87,7 +90,8 @@ it('records what the shipper knows on each package, insures an open one and give
   await change('tracking of 7-so-b1', 'NEW');
   expect(callCommand).toHaveBeenCalledWith('package', 1, 'tracking', { tracking: 'NEW' });
   await change('dt_shipped of 7-so-b1', '2026-12-26');
-  expect(callCommand).toHaveBeenCalledWith('package', 1, 'tracking', { dt_shipped: Date.UTC(2026, 11, 26) });
+  // The day typed is stored as its last minute where the shipper is (the date-only rule), in UTC epoch ms.
+  expect(callCommand).toHaveBeenCalledWith('package', 1, 'tracking', { dt_shipped: Date.UTC(2026, 11, 27, 5, 59, 59, 999) });
   await change('insured_value of 7-so-b2', '50');
   expect(callCommand).toHaveBeenCalledWith('package', 2, 'insure', { insured: true, insured_value: 50 });
   expect(screen.queryByLabelText('tracking of 7-so-b2')).toBeNull();
@@ -95,4 +99,15 @@ it('records what the shipper knows on each package, insures an open one and give
   expect(callCommand).toHaveBeenCalledWith('package', 1, 'insure', { insured: true, insured_value: 80 });
   await press('Void');
   expect(callCommand).toHaveBeenCalledWith('package', 2, 'void', {});
+});
+
+it('shows a ship date as the local day it was typed for, and an empty date sends 0', async () => {
+  expect(new Date(2026, 11, 26).getTimezoneOffset()).toBe(360);
+  (answer as any).packages[0].dt_shipped = Date.UTC(2026, 11, 27, 5, 59, 59, 999);
+  (answer as any).packages[0].dt_delivered = Date.UTC(2026, 11, 29, 2, 0);   // 20:00 on the 28th, Central
+  await open();
+  expect((screen.getByLabelText('dt_shipped of 7-so-b1') as HTMLInputElement).value).toBe('2026-12-26');
+  expect((screen.getByLabelText('dt_delivered of 7-so-b1') as HTMLInputElement).value).toBe('2026-12-28');
+  await change('dt_delivered of 7-so-b1', '');
+  expect(callCommand).toHaveBeenCalledWith('package', 1, 'tracking', { dt_delivered: 0 });
 });
