@@ -104,7 +104,7 @@ def register() -> None:
     invoiced = ('invoice_id', 'invoice_ida', 'messages')
     moves = ('invoice_line', 'cash', 'accounts.erosion', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS)
     register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over', *invoiced), roles=OPERATIONS_ROLES,
-                     makes=('invoice',), writes=('invoice',), posts=moves)
+                     makes=('invoice',), posts=moves)      # extending one is a save as the caller, who must edit it
     register_command('order', 'unpack', unpack, says=('order_id', 'unpacked', *invoiced), roles=OPERATIONS_ROLES,
                      writes=('invoice',), posts=moves)
     to_pack = Holds('order_line', by='line_id', says=('line_id',), shows={
