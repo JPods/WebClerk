@@ -160,6 +160,14 @@ export function hasLineCard(layout: DetailLayout | null): boolean {
   return !!layout?.sections?.some((s: any) => s.type === 'line_card');
 }
 
+/** A held record after the server's copy moved: its plain values, refs and comments are taken,
+ *  except the fields named in `edited`. Lines and figures wait for a full read, as before. */
+export function movedElsewhere(prev: any, record: any, edited: string[] = []): any {
+  const taken = Object.entries(record).filter(([k, v]) => !edited.includes(k)
+    && (v === null || typeof v !== 'object' || k === 'comments'));
+  return { ...prev, ...Object.fromEntries(taken), refs: record.refs, version: record.version, dt_modified: record.dt_modified };
+}
+
 export function useRecordForm(opts: RecordFormOptions) {
   const { modelName, recordId, layout, autoEdit, draft, onRegisterDraft,
           onRegisterActions, onEditStateChange, onAfterSave } = opts;
@@ -436,18 +444,21 @@ export function useRecordForm(opts: RecordFormOptions) {
   }), [modelName, isEditing, fetchData]);
 
   // A save elsewhere can write this record's side of a link on the server, which moves its
-  // version (reciprocal_links). Take the server's refs and version; unsaved edits stay.
+  // version (reciprocal_links), or finish it (a signoff completes its action). Take what moved;
+  // unsaved edits stay.
   const heldVersion = useRef<number | undefined>(undefined);
   heldVersion.current = data?.version;
+  const held = useRef({ data, editData });
+  held.current = { data, editData };
   useEffect(() => windowChannel.on('record-saved', async () => {
     if (!recordId || heldVersion.current === undefined) return;
     try {
       const response = await getRecord(modelName, recordId);
       const record = (response as any)?.record || response;
       if (!record || record.version === heldVersion.current) return;
-      const pick = (prev: any) => prev && ({ ...prev, refs: record.refs, version: record.version, dt_modified: record.dt_modified });
-      setData(pick);
-      setEditData(pick);
+      const { data: was, editData: edit } = held.current;
+      setData((prev: any) => prev && movedElsewhere(prev, record));
+      setEditData((prev: any) => prev && movedElsewhere(prev, record, was && edit ? Object.keys(changedFields(was, edit)) : []));
     } catch { /* the next save reports it */ }
   }), [modelName, recordId]);
 

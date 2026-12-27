@@ -41,12 +41,14 @@ _ALIASES = {
     'source_cash': 'transactions.Cash', 'source_pending': 'core.Pending', 'outbound_touch': 'communications.Touch',
     'original_quote_line': 'transactions.QuoteLine', 'gl': 'accounts.GlJournal', 'reversal_of': 'accounts.GlJournal',
     'from_order': 'transactions.Order', 'from': _CONTACT, 'to': _CONTACT,       # Touch refs.parents
+    'for': _CONTACT,                                                            # whom a signoff is signed for
 }
 #: A line of the row's own document, or of the row's own kind when it is a line.
 _OWN_LINE = ('line', 'parent_line', 'root_line', 'of_line')
 #: ``*_id`` leaves that number something other than a record of WebClerk.
 NOT_RECORDS = frozenset(('event', 'type', 'batch', 'email_message', 'gateway_transaction', 'gateway_payment_intent',
-                         'linkage', 'cash_method', 'tax_exempt', 'token', 'client', 'hypothesis'))
+                         'linkage', 'cash_method', 'tax_exempt', 'token', 'client', 'hypothesis',
+                         'question', 'answer'))      # a checklist's own numbering (docs/services/checklists.py)
 #: The field beside an id that says what kind it names, in the order they are asked.
 _SAID_BY = {'parent': ('parent_model',), 'source': ('source_model', 'source_type'), 'original': ('converted_from',),
             'record': ('model_name', 'record_model', 'target_model', 'parent_model'), 'line': ('line_model',)}
@@ -72,9 +74,13 @@ NUMBERS = frozenset((
     'line_increment', 'line_number', 'burndown', 'profit_velocity', 'impact', 'plan', 'attempts', 'linkage',
     # envelopes
     'taxable', 'recorded', 'claimed', 'difference', 'consume', 'created', 'places', 'depth', 'build', 'active', 'remaining', 'on_hand', 'on_in', 'on_po', 'on_qt', 'on_so', 'on_wo', 'on_rc',
+    # a checklist, its rounds and its signoff
+    'round', 'corrects', 'answered', 'open', 'pass_threshold', 'image_max',
     # a report's form
     'cols', 'lines_page_1', 'lines_following', 'max_description_lines', 'checked_out_at',
 ))
+#: Where a checklist's questions and answers carry their own ids: the set, the standard answers, what was offered.
+_CHECKLIST_IDS = ('config.questions', 'config.answers', 'config.checklist.answers')
 DEFINITIONS = ('core.Setting', 'core.Report')
 #: Tick-boxes of a definition whose names end as an id's does: true and false, and nothing else.
 _FLAGS = ('collect_tax_ids', 'track_sales_id')
@@ -162,8 +168,10 @@ def _entry_kind(container: str, entry: dict, path: str) -> tuple[bool, Optional[
     """The same for a JSON entry's own ``id``, by the name it is kept under."""
     if '.' not in path and container in ('actions', 'events'):
         return False, None                      # the row's own list, numbered by itself
-    if container in ('questions', 'answers') and path.startswith('config.qa_templates.'):
+    if container in ('questions', 'answers') and (path.startswith('config.qa_templates.') or path in _CHECKLIST_IDS):
         return False, None                      # a template's own numbering
+    if path == 'config.signoff.entries':
+        return True, 'docs.QuestionAnswer'
     if container == 'lines' and not path.endswith('children_active.lines'):
         return False, None                      # lines kept in a document's JSON number themselves
     if path.endswith('actions.items'):
@@ -193,7 +201,7 @@ def _json_leaf(key: str, holder: dict, container: str, path: str, label: str, li
     if name.endswith('_id'):
         return (*_named(name[:-3], holder, label), True)
     if name.endswith('_ids'):
-        return True, kind(name[:-4]), True
+        return name[:-4] not in NOT_RECORDS, kind(name[:-4]), True
     if container == 'links':                    # refs.links.<kind>: an entry may be the bare id
         return True, _one_of(name), True
     if label in DEFINITIONS and name == 'order':

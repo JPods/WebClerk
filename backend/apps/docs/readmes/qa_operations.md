@@ -1,172 +1,64 @@
-# QA System — Wisdom of the Many + Retrospection
-**Status:** Design complete, QAResult model needs building | **Source:** Bill 2026-07-04
+# Checklists and signoff
+**Status:** built 2026-12-26 on branch `checklists` (Bill, Q695, Q697) | **Design:** Bill, 2026-07-04
 
----
+## Why
+A checklist is not a form. It is the mechanism for:
+- **Signoff**: an installation is done and an action is complete when someone says so, by name.
+- **Retrospection**: the same question asked again, and across many efforts. The gap between answers is where the lesson is.
+- **Preemption**: the same small defect on many records shows a batch or vendor problem before a failure.
+- **Wisdom of the many**: a question has the same uuid in every company, so companies that agree to can compare.
 
-## Why QA Matters
+## What is what
 
-QA isn't forms. It's the mechanism for:
-- **Wisdom of the Many** — aggregated QA across companies reveals patterns no single company can see
-- **Retrospection** — QA results measured against previous answers = the gap where real lessons are
-- **Preemption** — non-critical defects aggregated by ID reveal batch/vendor problems BEFORE failure
-- **Small-Stings** — customers assess fines for unresolved problems; JPods pays customers for retrospections
+| Thing | Where it is kept |
+|---|---|
+| Set of questions | Document, purpose `checklist`, `config.questions[]` |
+| Standard answers | one Document, purpose `standard-answers`, `config.answers[]` |
+| Round | `question_answer` rows, purpose `checklist`, one per question, with the same `document_id` and `round` |
+| Signoff | one `question_answer` row, purpose `signoff`, holding a copy of the round and its sha256 |
 
----
+A set is known by its `purpose`, not by a keyword: a save writes `refs.keywords` anew.
+Each row keeps the question and the offered answers as they were when asked. A later edit of the set changes nothing already asked.
 
-## Architecture
+## Ids
 
-### Questions (Setting records)
-
-```
-Setting (purpose='qa_questions', parent_model='item' or 'serial' or 'contact')
-  config: {
-    questions: [
-      {
-        unique_id: "Q001",              // stable within company
-        uuid: "a1b2c3...",             // stable across companies (for WCHQ aggregation)
-        text: "Is the flue liner intact?",
-        type: "select",                 // select | text | number | boolean | photo
-        required: true,
-        answer_set_id: "AS001",         // points to answer Setting
-        sequence: 10
-      },
-      ...
-    ]
-  }
-```
-
-### Answers (Setting records)
-
-```
-Setting (purpose='qa_answers', name='AS001')
-  config: {
-    answers: [
-      {
-        unique_id: "A001",
-        uuid: "d4e5f6...",
-        text: "Yes, intact",
-        value: "intact",
-        is_default: true               // likely answer (90% case)
-      },
-      {
-        unique_id: "A002",
-        uuid: "g7h8i9...",
-        text: "No, damaged",
-        value: "damaged",
-        severity: "critical"
-      },
-      ...
-    ]
-  }
-```
-
-### QAResult (NEW MODEL — needs building)
-
-```
-QAResult
-  ├── parent_model         → what this QA is about: 'serial', 'item', 'contact', 'invoice', etc.
-  ├── parent_id            → FK to the specific record
-  ├── question_set_id      → which Setting (qa_questions) was used
-  ├── inspector_id         → who performed the inspection (Contact FK)
-  ├── dt_inspected         → when
-  ├── results              → JSON: [{question_unique_id, answer_unique_id, value, freeform_text, photo_doc_id}]
-  ├── summary              → text: inspector's overall assessment
-  ├── severity             → highest severity found: none | minor | major | critical
-  ├── refs.links           → {serial_id, item_id, customer_id, invoice_id, workorder_id}
-  └── metadata             → {question_set_uuid, answer_uuids[], dt_reported_to_wchq}
-```
-
----
-
-## Use Cases
-
-### 1. Fireplace Installation Inspection
-
-```
-Inspector arrives at site
-  → opens QA for 'installation_inspection' question set
-  → answers: flue liner? Yes. Clearance? 3 inches (below code). Gas line? Passed.
-  → QAResult created with parent_model='contact', parent_id=customer_id
-  → severity='major' (clearance below code)
-  → Action created: "Clearance issue at Smith residence — requires remediation"
-```
-
-Aggregation: across 500 inspections, "clearance below code" appears in 12%. That's an industry signal — WCHQ shares the pattern (anonymized): "12% of installations in the Midwest have clearance issues."
-
-### 2. Serialized Item Inspection
-
-```
-Technician inspects serial #WIL-2026-0001
-  → opens QA for 'annual_service' question set
-  → answers defined questions + adds freeform note: "slight vibration at high RPM"
-  → QAResult created with parent_model='serial', parent_id=serial.id
-  → severity='minor'
-```
-
-Over 50 inspections of the same model, "slight vibration" appears 8 times — all from the same production batch. The unique_id on that answer aggregates the signal. Before any failure, the pattern is visible.
-
-### 3. Vendor Quality Tracking
-
-```
-QAResults filtered by refs.links.vendor_id
-  → vendor A: 2% defect rate across 200 inspections
-  → vendor B: 8% defect rate across 150 inspections
-  → Alice flags: "Vendor B defect rate 4x vendor A for the same product"
-```
-
----
-
-## ID Strategy
-
-| ID | Scope | Purpose |
+| Id | Scope | Use |
 |---|---|---|
-| `unique_id` | Within one company | Stable reference for local aggregation and reporting |
-| `uuid` | Across all companies | WCHQ aggregation — same question in different companies carries the same uuid |
+| `id` | one company | tallies |
+| `uuid` | every company | comparing the same question or answer between companies |
+| `rev` | the words | goes up when the words change; the ids stay |
 
-Questions evolve within a company (unique_id stays, text changes). Across companies, the uuid lets WCHQ know "this is the same question being asked everywhere."
+The server gives the ids when the Document is saved. The same standard answer, such as "Yes", has one id in every set.
 
----
+## Commands
 
-## WCHQ Integration (sovereignty)
+| Command | Body | What it does |
+|---|---|---|
+| `POST /wcapi/<record>/<id>/ask_set/` | `document_id`, `corrects?` | asks a set as a new round |
+| `POST /wcapi/question_answer/<id>/answer/` | `answer_ids?`, `text?` | answers one question |
+| `POST /wcapi/<record>/<id>/sign_off/` | `document_id?`, `round?`, `for_name?`, `for_id?`, `note?` | signs a round, or the record itself |
+| `POST /wcapi/document/<id>/tally/` | `question_id?`, `parent_model?`, `parent_id?`, `by?`, `rounds?` | counts the answers to this set's questions, wherever they were asked |
 
-Same permission model as Alice coaching:
-- `none` — QA data stays local
-- `aggregate_only` — share answer patterns (no company identity)
-- `full` — share with company context
+Records that can be asked: quote, order, invoice, purchase, receipt, workorder, project, action, customer, vendor, contact, item, serial.
 
-WCHQ aggregates: "Question uuid X answered 'damaged' in 12% of inspections across the network." That's the Wisdom of the Many — no single company sees it, the network does.
+## Rules
+- Standard answers are a trail, not a fence: any words are taken.
+- Open questions do not stop a signoff. They are counted and listed in what is signed.
+- Someone may sign for another person (Q697: "The assistant can note the phone call in comments.process"). The login that signed, the name signed for and the note are all kept. The company sets its own ethical practice.
+- An agent login (Alice) asks, answers and comments; a person signs. A company may let agents sign: Defaults, "Agents may sign off" (`POST /wcapi/setting/<company profile id>/agent_sign_off/ {on}`, the owner or an admin; kept in `config.sign_off.agents`, off as shipped). The signoff then says that an agent signed, and which login. A file never turns it on, and no save of the profile changes it, a superuser's included.
+- Who answered is the login that saved the answer. A payload that names someone else is not believed.
+- A signed round is not changed. To correct one, ask the set again with `corrects`: the new round starts from the signed answers and takes the signed round's place in the tally.
+- A repeat without `corrects` counts as its own round.
+- An Action is complete when the last round of each of its sets is signed.
 
----
+## On the screen
+The `qa` tab: `+ checklist` asks a set, the answer is the select, `sign off` and `correct` stand in each round's heading. The report **Checklist Signoff** prints a signoff row and works its hash out again, so a changed copy says so.
 
-## Retrospection Loop
+## Not built
+- An editor for sets (they are Documents: edit `config.questions`), and choosing several answers on the screen.
+- Rounds that follow a quote to its order and invoice.
+- Photos on an answer, and a customer signing through the portal.
+- Sharing tallies with WCHQ. Bill's rule for it: `none`, `aggregate_only` or `full`, chosen by the company.
 
-```
-Inspection 1: QAResult {Q001: intact, Q002: 3 inches, Q003: passed}
-Inspection 2: QAResult {Q001: intact, Q002: 4 inches, Q003: passed}
-                                        ↑ improved from 3 to 4
-Gap analysis: Q002 improved — remediation worked. Grade: B+.
-```
-
-QA results compared against previous results for the same parent = the retrospection measurement. The gap is where the learning is.
-
----
-
-## What Needs Building
-
-1. **QAResult model** — as described above
-2. **QA service** — create_qa_result, list_results_for_parent, aggregate_by_question
-3. **DataBrowser spawn link** — any record → [Q&A ↗] opens QAResults for that record
-4. **API endpoints** — CRUD for QAResults
-5. **Alice integration** — pattern detection on aggregated answers, severity escalation
-6. **WCHQ export** — anonymized QA patterns (with permission)
-
----
-
-## Files (current + planned)
-
-| File | Status | Purpose |
-|------|--------|---------|
-| `apps/docs/models/question_answer.py` | Exists | Basic QuestionAnswer model (needs QAResult extension) |
-| `apps/core/models/setting.py` | Exists | Stores qa_questions and qa_answers |
-| `apps/docs/services/qa_services.py` | Needs building | QA operations |
-| `apps/docs/views/qa_views.py` | Needs building | API endpoints |
+## Files
+`services/checklists.py` (the rules), `behaviours.py` (what a save may change), `management/commands/seed_qa_templates.py` (the shipped sets), `frontend/src/apps/common/components/panels/ChecklistPanel.tsx`, `tests/test_checklists.py`.

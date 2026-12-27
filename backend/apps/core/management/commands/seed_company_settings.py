@@ -107,6 +107,8 @@ COMPANY_PROFILE_CONFIG = {
     },
     # The public catalogue search (apps/webserving): answers visitors with no login when true.
     "webserving": {"public_search": False},
+    # Whether an agent login may sign off (docs/services/checklists.py). Off: a person signs.
+    "sign_off": {"agents": False},
     "paths": {
         "bundles": {
             "unposted": "bundles/unposted/",

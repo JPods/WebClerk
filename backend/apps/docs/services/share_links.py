@@ -75,15 +75,20 @@ def count_opening(link) -> bool:
 
 # ── the commands ──────────────────────────────────────────────────────
 
-def _person(ctx):
-    """The signed-in person. An agent's login is refused, whatever else it may do."""
+def is_agent(user) -> bool:
+    """An agent's login: its contact is an agent, or its address is one of this installation's
+    agents, whatever role or flag it carries."""
     from django.conf import settings
-    from apps.core.services.door import Refused
-    user = getattr(ctx.actor, 'user', None)
     agents = {(getattr(settings, k, '') or '').strip().lower()
               for k in ('ALICE_WC_EMAIL', 'ANDI_WC_EMAIL', 'ATHENA_WC_EMAIL')} - {''}
-    if (user is None or getattr(user, 'role', '') == 'agent'
-            or (getattr(user, 'email', '') or '').strip().lower() in agents):
+    return getattr(user, 'role', '') == 'agent' or (getattr(user, 'email', '') or '').strip().lower() in agents
+
+
+def _person(ctx):
+    """The signed-in person. An agent's login is refused, whatever else it may do."""
+    from apps.core.services.door import Refused
+    user = getattr(ctx.actor, 'user', None)
+    if user is None or is_agent(user):
         raise Refused(403, 'person_required', 'A private link is made and cancelled by a person, not by an agent.')
     return user
 

@@ -27,7 +27,7 @@ vi.mock('@/utils/jsonLimits', () => ({
 }));
 vi.mock('@/utils/windowChannel', () => ({ windowChannel: { on: () => () => {}, send: () => {} } }));
 
-import { useRecordForm, editTierOf, nestedWrite, repriceNote } from './useRecordForm';
+import { movedElsewhere, useRecordForm, editTierOf, nestedWrite, repriceNote } from './useRecordForm';
 
 const contactLayout: any = { model: 'contact', family: 'core', sections: [{ type: 'header', columns: [] }],
   edit_rules: { status_field: 'status', locked_statuses: ['canceled'] } };
@@ -256,5 +256,14 @@ describe('useRecordForm', () => {
     act(() => result.current.setField('dt_created', '2026-10-01T04:59:59.999Z'));
     await act(() => result.current.save());
     expect(toasts[toasts.length - 1]).toEqual({ message: 'Save failed: Unjournalize, change the date, journalize again.', type: 'error' });
+  });
+});
+
+describe('movedElsewhere', () => {
+  const prev = { id: 1, version: 3, status: 'open', priority: 1, totals: { total: 5 }, lines: [{ id: 9 }], refs: {} };
+  const record = { id: 1, version: 4, status: 'complete', priority: 2, totals: { total: 7 }, lines: [], refs: { a: 1 }, comments: { process: [1] } };
+  it('takes what the server changed and keeps what the person is editing', () => {
+    expect(movedElsewhere({ ...prev, priority: 8 }, record, ['priority'])).toEqual({
+      ...prev, version: 4, status: 'complete', priority: 8, refs: { a: 1 }, comments: { process: [1] }, dt_modified: undefined });
   });
 });

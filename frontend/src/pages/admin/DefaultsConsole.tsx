@@ -15,6 +15,7 @@ import { useDispatch } from 'react-redux';
 import { getRecords, saveRecord } from '@/api/wcapi';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusalMessage } from '@/hooks/useRecordForm';
+import AgentSignOff from './AgentSignOff';
 import AutomaticEmail from './AutomaticEmail';
 
 export interface DefaultsRow {
@@ -63,7 +64,7 @@ const DefaultsConsole: React.FC = () => {
   const [consoleDef, setConsole] = useState<{ models: string[]; shared: string[]; formatting: string[] } | null>(null);
   const [rows, setRows] = useState<DefaultsRow[]>([]);
   /** The company profile's formatting: what every model follows unless its own cell says otherwise. */
-  const [company, setCompany] = useState<{ settingId: number; version: number; formatting: Record<string, unknown> } | null>(null);
+  const [company, setCompany] = useState<{ settingId: number; version: number; agentsSign: boolean; formatting: Record<string, unknown> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});   // "model|block|field" → typed value
 
@@ -74,7 +75,7 @@ const DefaultsConsole: React.FC = () => {
       if (!def) { setError('No defaults console in this installation — a staff member runs: manage.py seed_consoles'); return; }
       setConsole({ models: def.models || [], shared: def.shared || [], formatting: def.formatting || [] });
       const profile: any = (await getRecords('setting', { purpose: 'wc:company_profile', limit: 1 }) as any)?.results?.[0];
-      setCompany(profile ? { settingId: profile.id, version: profile.version, formatting: profile.config?.defaults?.formatting || {} } : null);
+      setCompany(profile ? { settingId: profile.id, version: profile.version, agentsSign: profile.config?.sign_off?.agents === true, formatting: profile.config?.defaults?.formatting || {} } : null);
       const defs: any = await getRecords('setting', { purpose: 'wc:model', limit: 200 });
       const byModel = new Map<string, any>((defs?.results || []).map((s: any) => [s.parent_model, s]));
       setRows((def.models || []).filter((m: string) => byModel.has(m)).map((m: string) => {
@@ -142,6 +143,7 @@ const DefaultsConsole: React.FC = () => {
         shown dimmed, and a value typed there overrides it for that model.
       </p>
       {company && <AutomaticEmail company={company} onSaved={load} />}
+      {company && <AgentSignOff company={company} onSaved={load} />}
       <table style={{ borderCollapse: 'collapse', fontSize: 13 }} data-wc-defaults-console>
         <thead>
           <tr>

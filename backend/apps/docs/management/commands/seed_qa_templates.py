@@ -5,21 +5,18 @@ Usage:
     python manage.py seed_qa_templates
     python manage.py seed_qa_templates --force   # overwrite existing
 
-Each Document record represents one checklist/inspection type.
-Questions and answer choices live in Document.config.questions[].
-Every question and every answer has a stable unique ID for metrics.
-
-When a user fills out a checklist, QuestionAnswer records are created
-with document FK + question_id + answer_id linking back to these IDs.
-
-ID scheme:
-  - question ids: {template_prefix}{sequence} (e.g., RCV-1, RCV-2)
-  - answer ids: {question_id}-{sequence} (e.g., RCV-1-1, RCV-1-2)
-  This makes every answer globally unique and traceable in metrics.
+Each Document is one checklist. The saved record's ids are the server's (docs/services/checklists.py);
+the ids below ('RCV-1') name the shipped questions, and each gives its question a uuid that is the
+same in every company. --force writes the shipped set over the stored one, which keeps its ids.
 """
-from common.levels import NEW_RECORD_LEVEL
+import copy
+import uuid
+
 from django.core.management.base import BaseCommand
+from apps.core.services.door import Actor
+from apps.core.services.save import save_record
 from apps.docs.models.document import Document
+from apps.docs.services import checklists
 
 
 # ─── Template definitions ────────────────────────────────────────────────
@@ -41,7 +38,7 @@ TEMPLATES = [
                  'answers': [{'id': 'RCV-1-1', 'answer': 'Yes'}, {'id': 'RCV-1-2', 'answer': 'No'}, {'id': 'RCV-1-3', 'answer': 'N/A'}]},
                 {'id': 'RCV-2', 'question': 'Quantity received matches PO quantity?', 'sequence': 2, 'type': 'select',
                  'answers': [{'id': 'RCV-2-1', 'answer': 'Yes'}, {'id': 'RCV-2-2', 'answer': 'No — short'}, {'id': 'RCV-2-3', 'answer': 'No — over'}]},
-                {'id': 'RCV-3', 'question': 'Packaging intact — no visible damage?', 'sequence': 3, 'type': 'select', 'photo_required': True,
+                {'id': 'RCV-3', 'question': 'Packaging intact — no visible damage?', 'sequence': 3, 'type': 'select', 'require_image': True,
                  'answers': [{'id': 'RCV-3-1', 'answer': 'Yes'}, {'id': 'RCV-3-2', 'answer': 'Minor damage'}, {'id': 'RCV-3-3', 'answer': 'Major damage — segregate'}]},
                 {'id': 'RCV-4', 'question': 'Items match description on PO?', 'sequence': 4, 'type': 'select',
                  'answers': [{'id': 'RCV-4-1', 'answer': 'Yes'}, {'id': 'RCV-4-2', 'answer': 'No — wrong item'}, {'id': 'RCV-4-3', 'answer': 'Partial match'}]},
@@ -52,7 +49,7 @@ TEMPLATES = [
                 {'id': 'RCV-7', 'question': 'Notes', 'sequence': 7, 'type': 'text', 'answers': []},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'receiving', 'inspection'], 'standards': ['QM-10']},
+        'refs': {'tags': ['receiving', 'inspection'], 'standards': ['QM-10']},
     },
 
     {
@@ -75,7 +72,7 @@ TEMPLATES = [
                 {'id': 'SHP-6', 'question': 'Tracking number', 'sequence': 6, 'type': 'text', 'answers': []},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'shipping', 'verification'], 'standards': []},
+        'refs': {'tags': ['shipping', 'verification'], 'standards': []},
     },
 
     {
@@ -105,7 +102,7 @@ TEMPLATES = [
                  'answers': [{'id': 'NCO-8-1', 'answer': 'Yes'}, {'id': 'NCO-8-2', 'answer': 'No'}]},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'customer', 'onboarding'], 'standards': []},
+        'refs': {'tags': ['customer', 'onboarding'], 'standards': []},
     },
 
     {
@@ -132,7 +129,7 @@ TEMPLATES = [
                 {'id': 'VQ-7', 'question': 'Notes', 'sequence': 7, 'type': 'text', 'answers': []},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'vendor', 'qualification'], 'standards': ['QM-06']},
+        'refs': {'tags': ['vendor', 'qualification'], 'standards': ['QM-06']},
     },
 
     {
@@ -155,7 +152,7 @@ TEMPLATES = [
                 {'id': 'CYC-7', 'question': 'Notes', 'sequence': 7, 'type': 'text', 'answers': []},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'inventory', 'cycle_count'], 'standards': ['QM-12']},
+        'refs': {'tags': ['inventory', 'cycle_count'], 'standards': ['QM-12']},
     },
 
     {
@@ -183,7 +180,7 @@ TEMPLATES = [
                 {'id': 'NCR-8', 'question': 'Notes', 'sequence': 8, 'type': 'text', 'answers': []},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'ncr', 'nonconformance'], 'standards': ['QM-13']},
+        'refs': {'tags': ['ncr', 'nonconformance'], 'standards': ['QM-13']},
     },
 
     {
@@ -209,7 +206,7 @@ TEMPLATES = [
                  'answers': [{'id': 'EMP-6-1', 'answer': 'Yes'}, {'id': 'EMP-6-2', 'answer': 'No'}]},
             ],
         },
-        'refs': {'keywords': ['qa_template', 'employee', 'onboarding', 'training'], 'standards': ['QM-18']},
+        'refs': {'tags': ['employee', 'onboarding', 'training'], 'standards': ['QM-18']},
     },
 ]
 
@@ -218,37 +215,31 @@ class Command(BaseCommand):
     help = 'Seed universal QA template Documents (7 templates)'
 
     def add_arguments(self, parser):
-        parser.add_argument('--force', action='store_true', help='Delete existing and re-seed')
+        parser.add_argument('--force', action='store_true', help='Write the shipped sets over the stored ones')
 
     def handle(self, *args, **options):
         from apps.core.services.data_set import require_disposable
         if options.get('force'):
-            require_disposable('delete the checklist documents and write them again')
-        if options.get('force'):
-            idas = [t['ida'] for t in TEMPLATES]
-            deleted, _ = Document.objects.filter(ida__in=idas).delete()
-            self.stdout.write(f'Deleted {deleted} existing QA templates')
-
+            require_disposable('write the shipped checklists over the stored ones')
         created = skipped = 0
         for t in TEMPLATES:
-            if Document.objects.filter(ida=t['ida']).exists():
+            stored = Document.objects.filter(ida=t['ida']).first()
+            if stored and not options.get('force'):
                 skipped += 1
                 continue
 
-            Document.objects.create(
-                ida=t['ida'],
-                name=t['name'],
-                description=t.get('description', ''),
-                body=t.get('body', ''),
-                config=t['config'],
-                refs=t.get('refs', {}),
-                status='active',
-                is_active=True,
-                security_level=NEW_RECORD_LEVEL,
-            )
+            config = copy.deepcopy(t['config'])
+            for q in config['questions']:
+                q['uuid'] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"webclerk:question:{q.pop('id')}"))
+            # Through the door: the save gives the questions and answers their ids.
+            save_record(Actor.system(source='seed_qa_templates'), {
+                **({'id': stored.pk, 'version': stored.version} if stored else {}),
+                'ida': t['ida'], 'name': t['name'], 'description': t.get('description', ''),
+                'body': t.get('body', ''), 'config': config, 'refs': copy.deepcopy(t.get('refs', {})),
+                'purpose': checklists.TEMPLATE, 'status': 'active', 'is_active': True}, model_key='document')
             created += 1
             q_count = len(t['config']['questions'])
             self.stdout.write(f'  {t["ida"]}: {q_count} questions')
 
         self.stdout.write(self.style.SUCCESS(
-            f'\nQA templates: {created} created, {skipped} already exist'))
+            f'\nQA templates: {created} written, {skipped} already exist'))

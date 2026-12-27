@@ -33,6 +33,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from apps.core.models import Action, Log
+from apps.core.services.action_complete import completion
 
 logger = logging.getLogger(__name__)
 
@@ -186,9 +187,8 @@ def open_alice_actions(role: str | None = None, **details):
 def resolve_pending(action_id: int) -> Action:
     """Mark an Alice to-do done."""
     action = Action.objects.get(pk=action_id, purpose="alice")
-    action.status = "complete"
-    action.kanban_column = "Complete"
-    action.dt_completed = int(timezone.now().timestamp() * 1000)
+    for name, value in completion().items():
+        setattr(action, name, value)
     action.save(update_fields=["status", "kanban_column", "dt_completed", "dt_modified"])
     logger.info("Alice to-do resolved: action=%s", action.pk)
     return action

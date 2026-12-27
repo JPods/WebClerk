@@ -237,6 +237,7 @@ def sanitize_setting(setting: dict) -> dict:
         # The role map points into a chart; it travels with the chart (the gls bundle, or
         # chart.install from apps/accounts/charts/), never ahead of it (Bill, 2026-10-30).
         config.pop("gl_defaults", None)
+        config.pop("sign_off", None)           # whether agents sign is each company's own choice
         primary = config.get("primary_org")
         if isinstance(primary, dict):
             primary.pop("wc2defaults", None)

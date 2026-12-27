@@ -28,7 +28,7 @@ DEFAULT: dict[str, list[str]] = {
     'catalog_line': ['catalog_id', 'item_id'],
     **{f'{head}_line': [f'{head}_id', 'line_number'] for head in _LINES},
     'domain': ['contact_id', 'sequence'],
-    'question_answer': ['document_id', 'sequence'],
+    'question_answer': ['document_id', '-round', 'sequence'],
     'linkage': ['group_id', 'sequence'],
     'report': ['target_model', 'sort_order', 'name'],
     'tag': ['sequence', 'name'],

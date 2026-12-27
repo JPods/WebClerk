@@ -71,7 +71,7 @@ interface LinkedRecordsPanelProps {
   collapseWhenEmpty?: boolean;
   /** Allow add/remove (default true) */
   editable?: boolean;
-  /** Extra columns beyond the defaults */
+  /** The panel's own columns: one with a layout column's key takes its place; others come after. */
   extraColumns?: DbColumnDef<Rec>[];
   /** Callback after link changes */
   onLinksChanged?: (linkedIds: number[]) => void;
@@ -422,7 +422,8 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   // Columns from Setting config.layout.panel — single source of truth
   // If no Setting exists, show a flag so Alice/WC_HQ can create one
   const columns = settingPanelCols
-    ? [...settingPanelCols, actionCol, ...(extraColumns || [])]
+    ? [...settingPanelCols.map(c => extraColumns?.find(x => x.key === c.key) ?? c), actionCol,
+      ...(extraColumns || []).filter(x => !settingPanelCols.some(c => c.key === x.key))]
     : [actionCol];  // minimal — missing panel definition
 
   const missingPanelDef = settingLoaded && !settingPanelCols;

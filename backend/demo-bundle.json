@@ -27817,6 +27817,14 @@
             {
               "label": "Serial trends",
               "value": "serial-trends"
+            },
+            {
+              "label": "Checklist",
+              "value": "checklist"
+            },
+            {
+              "label": "Standard answers",
+              "value": "standard-answers"
             }
           ],
           "confidential": [
@@ -63440,9 +63448,10 @@
                 "health_rating",
                 "question",
                 "answer",
-                "document",
+                "document_id",
                 "question_id",
-                "answer_id",
+                "answer_ids",
+                "round",
                 "parent_model",
                 "parent_id",
                 "answered_by",
@@ -63469,9 +63478,10 @@
                 "comments",
                 "question",
                 "answer",
-                "document",
+                "document_id",
                 "question_id",
-                "answer_id",
+                "answer_ids",
+                "round",
                 "parent_model",
                 "parent_id",
                 "answered_by",
@@ -63504,9 +63514,10 @@
                 "config",
                 "question",
                 "answer",
-                "document",
+                "document_id",
                 "question_id",
-                "answer_id",
+                "answer_ids",
+                "round",
                 "parent_model",
                 "parent_id",
                 "sequence",
@@ -63626,8 +63637,8 @@
                   "label": "count_accessed"
                 },
                 {
-                  "field": "document",
-                  "label": "document"
+                  "field": "document_id",
+                  "label": "document_id"
                 },
                 {
                   "field": "health_rating",
@@ -63730,8 +63741,8 @@
                           "label": "count_accessed"
                         },
                         {
-                          "field": "document",
-                          "label": "document"
+                          "field": "document_id",
+                          "label": "document_id"
                         },
                         {
                           "field": "health_rating",
@@ -63943,7 +63954,7 @@
                 "health_rating",
                 "question",
                 "answer",
-                "document",
+                "document_id",
                 "parent_model",
                 "parent_id",
                 "sequence",
@@ -64032,12 +64043,6 @@
             "type": "json-tree",
             "label": "comments"
           },
-          "document": {
-            "type": "lookup",
-            "label": "document",
-            "model": "document",
-            "display": "name"
-          },
           "metadata": {
             "type": "json-tree",
             "label": "metadata"
@@ -64049,10 +64054,6 @@
           "sequence": {
             "type": "number",
             "label": "sequence"
-          },
-          "answer_id": {
-            "type": "number",
-            "label": "answer id"
           },
           "is_active": {
             "type": "boolean",
@@ -64149,6 +64150,15 @@
           "dt_completed": {
             "type": "date",
             "label": "dt completed"
+          },
+          "document_id": {
+            "type": "lookup",
+            "model": "document",
+            "label": "document id"
+          },
+          "round": {
+            "type": "number",
+            "label": "round"
           }
         },
         "enrichment": {},
@@ -64191,6 +64201,10 @@
             {
               "label": "Question",
               "value": "question"
+            },
+            {
+              "label": "Signoff",
+              "value": "signoff"
             }
           ]
         },
@@ -64204,9 +64218,9 @@
               "purpose",
               "question",
               "answer",
-              "document",
+              "document_id",
               "question_id",
-              "answer_id",
+              "answer_ids",
               "answered_by",
               "sequence",
               "count_accessed",

@@ -1,18 +1,18 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 5,
- "commit": "d4b1e563c0590ebc70928491edfa6a9756f38284",
- "dt_packed": "2026-12-26T20:29:28Z",
+ "version": 7,
+ "commit": "47266c3445160ab1fb6dfb62d9cdaeafa5a45c4e",
+ "dt_packed": "2026-12-27T02:48:35Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "4978e5d66ef852d0e8fc64e4f4e821fef20fec1cc54bc9d9233993946caddb24",
-   "bytes": 3708376
+   "sha256": "9cdde0bb43aa148d8be22d77f547704efc5d7879f325a3c6a933f0ca59c19147",
+   "bytes": 3712706
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 116,
+  "core.Report": 117,
   "core.Setting": 99
  },
  "settings": {
@@ -236,6 +236,7 @@
    "admin-tool-seed-company-settings",
    "admin-tool-seed-demo",
    "admin-tool-seed-model-definitions",
+   "checklist-signoff",
    "search-assigned-active",
    "search-assigned-period",
    "search-assigned-priority",

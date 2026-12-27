@@ -18709,8 +18709,8 @@
       "label": "count_accessed"
      },
      {
-      "field": "document",
-      "label": "document"
+      "field": "document_id",
+      "label": "document_id"
      },
      {
       "field": "health_rating",
@@ -18813,8 +18813,8 @@
           "label": "count_accessed"
          },
          {
-          "field": "document",
-          "label": "document"
+          "field": "document_id",
+          "label": "document_id"
          },
          {
           "field": "health_rating",
@@ -19026,7 +19026,7 @@
      "health_rating",
      "question",
      "answer",
-     "document",
+     "document_id",
      "parent_model",
      "parent_id",
      "sequence",

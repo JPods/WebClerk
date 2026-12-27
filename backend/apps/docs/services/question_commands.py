@@ -7,7 +7,8 @@ to be searchable".
     question_answer~guess      {text, confidence?}   my best guess, before the answer. One a person;
                                                      never changed.
     question_answer~answer     {text}                the one asked answers, in their words. The
-                                                     question is complete.
+                                                     question is complete. A checklist entry takes
+                                                     {answer_ids?, text?} (checklists.py).
     question_answer~score      {contact_id, score}   the guess by that contact marked hit, part or
                                                      miss against the answer.
     question_answer~to_action  {}                    the work the question needs: an Action, linked
@@ -65,10 +66,15 @@ def _question(ctx):
         raise Refused(409, 'not_a_question',
                       f"This is a {obj.purpose or 'checklist'} entry, not a question put to someone. "
                       "Set its purpose to 'question' first.", {'purpose': obj.purpose})
+    return obj, _person(ctx)
+
+
+def _person(ctx):
+    from apps.core.services.door import Refused
     user = getattr(ctx.actor, 'user', None)
     if user is None or not getattr(user, 'pk', None):
         raise Refused(403, 'person_required', 'A person or an agent with a login does this.')
-    return obj, user
+    return user
 
 
 def guess(ctx) -> Dict[str, Any]:
@@ -100,6 +106,12 @@ def guess(ctx) -> Dict[str, Any]:
 def answer(ctx) -> Dict[str, Any]:
     """The one the question is put to answers it, in their words. It is then complete."""
     from apps.core.services.door import Refused
+    if ctx.obj.purpose != QUESTION:
+        from .checklists import answer_entry
+        user = _person(ctx)
+        answer_entry(ctx.obj, user, ctx.data or {})
+        return {'number': f'Q{ctx.obj.pk}', 'to_score': 0,
+                'process_note': f'question_answer~answer by {_name(user)}: {ctx.obj.answer}'}
     obj, user = _question(ctx)
     text = str((ctx.data or {}).get('text') or '').strip()
     if not text:

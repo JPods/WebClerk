@@ -261,6 +261,9 @@ SERVER_KEPT_LEAVES = {
     'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'dt_applied', 'source', 'dt_end', 'percent_active'),
     # What a serial's claim, service and resolve found (serial_service._record_facts).
     'action': ('config.serial',),
+    # What a set asked, which answers were picked, who answered and what was signed: checklists.py and
+    # docs/behaviours.py write them.
+    'question_answer': ('answered_by', 'round', 'question_id', 'answer_ids', 'document_id', 'config.checklist', 'config.signoff'),
     'report': ('metadata.used',),      # the stack of recent uses (services/report_use.py)
     # Where a document's file lies: only the upload and the sanitizer write it. A save that could
     # set it pointed a document at any file under DATA_DIR (a backup, a held upload) and the
@@ -1038,6 +1041,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     _values_are_listed(actor, obj, snapshot, model_key)
     _values_fit(obj, snapshot, model_key)
     _tick_boxes_are_the_actors(actor, obj, snapshot, model_key, is_update)
+    if model_key == 'setting':
+        from apps.core.services.company_profile import keep_sign_off
+        keep_sign_off(obj, snapshot)
 
     try:
         obj.save()
