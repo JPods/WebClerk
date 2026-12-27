@@ -279,7 +279,7 @@ SERVER_KEPT_LEAVES = {
     # outside receipts, so the server owns them wherever they appear (the lead, 2026-11-29).
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed')
        for m in ('purchase', 'quote', 'workorder')},
-    # The boxes: order~pack, order~unpack and order~ship write them, so an order form left open
+    # The boxes: order~pack, ~unpack, ~ship and ~tracking write them, so an order form left open
     # while someone packs does not put the old boxes back (fulfillment_pack.py, 2026-12-26).
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'shipping.packages', 'shipping.package_count')
        for m in ('invoice', 'order')},
@@ -288,8 +288,8 @@ SERVER_KEPT_LEAVES = {
 
 #: Kept leaves a form sends back as a matter of course, changed since by their own command while
 #: the form was open: dropped without a "Not saved" message, since nobody asked to change them.
-KEPT_QUIETLY: frozenset = frozenset((m, f'shipping.{leaf}') for m in ('order', 'invoice')
-                                    for leaf in ('packages', 'package_count'))
+#: An order's boxes change while its form is open; an invoice's only by invoice~tracking, so there it is said.
+KEPT_QUIETLY: frozenset = frozenset(('order', f'shipping.{leaf}') for leaf in ('packages', 'package_count'))
 
 
 def _strip_server_kept(obj, model_key: str, data: dict) -> tuple:

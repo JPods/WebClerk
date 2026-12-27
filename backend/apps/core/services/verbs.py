@@ -102,6 +102,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'ship': _command('ship'),                   # order~ship: invoice what was packed (order_commands.py)
     'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
     'unpack': _command('unpack'),               # order~unpack: a box undone, or goods taken out of it
+    'tracking': _command('tracking'),           # order~tracking, invoice~tracking: the tracking number of one box
     'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'packed': _command('packed'),               # order~packed: what this shipment holds, for its slip; writes nothing

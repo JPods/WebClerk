@@ -10,6 +10,7 @@
 .wc-pack button.is-main { background: var(--db-accent); border-color: var(--db-accent); color: #fff; font-weight: 600; }
 .wc-pack input.wc-pack-scan { font-size: 18px; padding: 8px 12px; width: 340px; max-width: 100%; }
 .wc-pack input.wc-pack-num { width: 76px; text-align: right; }
+.wc-pack input.wc-pack-tracking { width: 160px; }
 .wc-pack table { width: 100%; border-collapse: collapse; }
 .wc-pack th { text-align: left; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--db-border); }
 .wc-pack td { padding: 4px 6px; border-bottom: 1px solid var(--db-border-light); }

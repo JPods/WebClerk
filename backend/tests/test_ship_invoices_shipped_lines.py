@@ -7,7 +7,7 @@ invoice had none — and read result keys the engine does not return.
 """
 import pytest
 
-from apps.core.services.door import Actor
+from apps.core.services.door import Actor, Refused
 from tests.conftest import OrderFactory, OrderLineFactory
 
 pytestmark = pytest.mark.django_db
@@ -62,7 +62,7 @@ def test_shipping_twice_without_a_new_pack_is_refused():
     pack(order, {'items': [{'line_id': a.pk, 'quantity': 2}]})
     _ship(order)
 
-    with pytest.raises(ValueError, match='nothing packed'):
+    with pytest.raises(Refused, match='nothing packed'):
         _ship(order)
 
 
@@ -76,7 +76,7 @@ def test_shipping_more_than_is_left_to_invoice_is_refused_before_anything_is_sav
     type(b).objects.filter(pk=b.pk).update(quantity={'active': 3, 'remaining': 3})
     before = Invoice.objects.count()
 
-    with pytest.raises(ValueError, match='only 3'):
+    with pytest.raises(Refused, match='4 packed and 3 left'):
         _ship(order)
 
     assert Invoice.objects.count() == before, "the header rolls back with the refusal"

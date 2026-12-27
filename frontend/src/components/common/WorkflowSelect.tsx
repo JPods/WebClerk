@@ -126,6 +126,9 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
       when: (r) => !r?.dt_journaled },
     { key: 'assign_serial_on_ship', label: 'Assign Serial', needsDialog: true },
+    // Its boxes, on its order's packing screen: where a tracking number is corrected.
+    { key: 'boxes', label: 'Boxes', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.shipping?.packages?.length,
+      opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this invoice with fresh dates?',
       params: (r) => ({ model_name: 'invoice', record_id: r.id, include_children: true }) },

@@ -5,6 +5,9 @@ items WC2's LoadItem). It is in one place: on the order while it is packed, and 
 once order~ship has shipped it. Deleting that invoice puts its boxes back on the order, ready to
 ship again (WC2 PKShredInvoice). Bill, 2026-12-26, Q611: "Lets build these. It was very useful."
 
+Hours are not goods: To Invoice bills them, from the approved time (time_billing.py). A line that
+sells hours is in no box.
+
 The bench is where a mistake is cheap, so it is refused there: more than the line has left, a
 line of another order, a box whose weight does not fit its goods. The weight is typed; a person
 may confirm it as it is, and the box keeps that it was confirmed.
@@ -23,6 +26,8 @@ LB_PER_KG = 1 / 0.45359237
 #: carton and filling. Company Profile shipping.pack_check {weight_percent, tare_percent} changes them.
 WEIGHT_PERCENT, TARE_PERCENT = 3.0, 25.0
 EPSILON = 1e-6
+#: What goods are packed in. A pallet holds boxes and is made by {pallet: [ids]}.
+BOX_TYPES = ('box', 'envelope', 'tube')
 
 
 def _refuse(code: str, message: str, status: int = 409):
@@ -137,12 +142,27 @@ def _next_id(order) -> int:
 
 
 def _lines_by_id(order) -> Dict[int, Any]:
-    return {line.pk: line for line in order.lines.select_related('item_fk').order_by('line_number', 'pk')}
+    """The order's lines that can be packed: all but its hours."""
+    from apps.transactions.services.time_billing import sells_hours
+    return {line.pk: line for line in order.lines.select_related('item_fk').order_by('line_number', 'pk')
+            if not sells_hours(line.item_fk)}
+
+
+def _refuse_hours(order, **which) -> None:
+    """Refuse a line of this order that ``_lines_by_id`` leaves out, for what it is."""
+    line = order.lines.select_related('item_fk').filter(**which).first()
+    if line is not None and line.pk not in _lines_by_id(order):
+        _refuse('sold_by_the_hour', f'{_name(line)} is sold by the hour, so it is not packed. '
+                'To Invoice on the order bills its approved hours.')
 
 
 def _box(box_id: int, rows: List[tuple], sent: dict, confirm_weight: bool) -> dict:
     """One box of (line, quantity) rows, with its weight checked."""
     from common.schemas.transaction_envelopes import ShippingPackage
+    kind = str(sent.get('type') or 'box')
+    if kind not in (BOX_TYPES if rows else ('pallet',)):
+        _refuse('not_a_box_type', f'Goods are packed in a {", ".join(BOX_TYPES)}; you sent {kind!r}. '
+                f'For a pallet, pack the boxes first and then put them on it.', status=400)
     items, product, known = [], 0.0, True
     for line, quantity in rows:
         each = unit_weight(line)
@@ -153,7 +173,7 @@ def _box(box_id: int, rows: List[tuple], sent: dict, confirm_weight: bool) -> di
     weight = _number(sent.get('weight'), 'weight')
     confirmed = bool(weight) and _check_weight(f'Box {box_id}', weight, product if known else None, confirm_weight)
     return ShippingPackage(
-        id=str(box_id), type=str(sent.get('type') or 'box'), items=items, dt_packed=int(time.time() * 1000),
+        id=str(box_id), type=kind, items=items, dt_packed=int(time.time() * 1000),
         weight=weight or (round(product, 3) if known else 0.0), goods_weight=round(product, 3) if known else 0.0,
         weighed=bool(weight), weight_confirmed=confirmed, tracking=str(sent.get('tracking') or '').strip(),
         declared_value=_number(sent.get('declared_value'), 'declared_value'),
@@ -166,6 +186,8 @@ def _rows(order, lines, packed: Dict[int, float], sent_items) -> List[tuple]:
     for row in sent_items if isinstance(sent_items, list) else []:
         line_id = row.get('line_id') if isinstance(row, dict) else None
         if not str(line_id).isdigit() or int(line_id) not in lines:
+            if str(line_id).isdigit():
+                _refuse_hours(order, pk=int(line_id))
             _refuse('not_on_order', f'Line {line_id} is not on order {order.ida or order.pk}. Nothing was packed.', status=400)
         wanted[int(line_id)] = wanted.get(int(line_id), 0) + _number(row.get('quantity'), 'quantity')
     rows = []
@@ -230,6 +252,8 @@ def _cartons(order, lines, packed, asked) -> tuple:
     asked = asked if isinstance(asked, dict) else {}
     mine = [l for l in lines.values() if l.item_fk_id and str(l.item_fk_id) == str(asked.get('item_id'))]
     if not mine:
+        if str(asked.get('item_id')).isdigit():
+            _refuse_hours(order, item_fk_id=int(asked['item_id']))
         _refuse('not_on_order', f'That item is not on order {order.ida or order.pk}. Nothing was packed.', status=400)
     each, quantity = carton_quantity(mine[0]), _number(asked.get('quantity'), 'quantity')
     if each <= 1:
@@ -311,19 +335,40 @@ def unpack(order, data: dict) -> Dict[str, Any]:
             if other.get('parent_id') == box_id:
                 other['parent_id'] = ''
     held_pallets = {b.get('parent_id') for b in boxes}
-    boxes = [b for b in boxes if b.get('type') != 'pallet' or b['id'] in held_pallets]    # an empty pallet goes
+    boxes = [b for b in boxes if b.get('type') != 'pallet' or b.get('items') or b['id'] in held_pallets]    # an empty pallet goes
     keep_boxes(order, boxes)
     return {'order_id': order.pk, 'unpacked': out, 'process_note': f'order~unpack: {out}'}
 
 
 def boxes_to_ship(order, named) -> List[dict]:
-    """Every packed box, or those named (a pallet with the boxes on it)."""
+    """Every packed box when none is named (None), or those named (a pallet with the boxes on it),
+    each of goods the order has left to invoice."""
     boxes = boxes_of(order)
     if not boxes:
-        raise ValueError(f"Order #{order.pk} has nothing packed that is not already "
-                         f"invoiced. Confirm the pack first; a shipment invoices what was packed.")
-    if not named:
-        return boxes
+        _refuse('nothing_packed', f'Order {order.ida or order.pk} has nothing packed that has not shipped. '
+                f'Pack it first (Workflow, Pack): a shipment invoices what is in its boxes.')
+    going = boxes if named is None else _named(order, boxes, named)
+    _still_owed(order, going)
+    return going
+
+
+def _still_owed(order, going: List[dict]) -> None:
+    """Refuse a box whose line was cut, invoiced another way or turned into hours since it was closed."""
+    lines, shipping = _lines_by_id(order), quantities_in(going)
+    for line_id, quantity in shipping.items():
+        holding = ', '.join(b['id'] for b in going if any(int(i.get('line_id') or 0) == line_id for i in b.get('items') or []))
+        line = lines.get(line_id)
+        if line is None and order.lines.filter(pk=line_id).exists():
+            _refuse('sold_by_the_hour', f'{_name(order.lines.get(pk=line_id))} is sold by the hour, so it does not ship. '
+                    f'Undo box {holding}, then use To Invoice on the order for its approved hours. Nothing was shipped.')
+        left = left_to_pack(line, {}) if line is not None else 0.0
+        if quantity > left + EPSILON:
+            name = _name(line) if line is not None else f'A line no longer on the order ({line_id})'
+            _refuse('more_than_left', f'{name}: {quantity:g} packed and {left:g} left to invoice on order '
+                    f'{order.ida or order.pk}. Undo box {holding} and pack what is left. Nothing was shipped.')
+
+
+def _named(order, boxes: List[dict], named) -> List[dict]:
     ids = {str(i) for i in named} if isinstance(named, list) else set()
     unknown = ids - {b['id'] for b in boxes}
     if unknown or not ids:
@@ -337,8 +382,26 @@ def boxes_to_ship(order, named) -> List[dict]:
     return going
 
 
+def set_tracking(document, data: dict) -> Dict[str, Any]:
+    """{box, tracking}: one box's tracking number, on its order while packed or its invoice once
+    shipped; empty clears it."""
+    data = data or {}
+    if not isinstance(data.get('tracking'), str):
+        _refuse('tracking_required', 'Send the tracking number of the box, or an empty one to clear it.', status=400)
+    boxes, box_id = copy.deepcopy(boxes_of(document)), str(data.get('box') or '')
+    box = next((b for b in boxes if b.get('id') == box_id), None)
+    if box is None:
+        _refuse('no_such_box', f'{document._meta.model_name.title()} {document.ida or document.pk} has no box '
+                f'{box_id or "named"}. A packed box is on its order; once shipped it is on its invoice.', status=404)
+    was, box['tracking'] = box.get('tracking') or '', data['tracking'].strip()
+    keep_boxes(document, boxes)
+    return {'box': box_id, 'tracking': box['tracking'],
+            'process_note': f'{document._meta.model_name}~tracking: box {box_id} from {was or "none"} to {box["tracking"] or "none"}'}
+
+
 def return_boxes(invoice) -> List[str]:
-    """A deleted invoice's boxes go back to its order, still packed (WC2 PKShredInvoice). Their
+    """A deleted invoice's boxes go back to its order, still packed (WC2 PKShredInvoice), in the
+    delete's own transaction (signals.py): if they cannot, the invoice stays. Their
     tracking numbers were that shipment's: kept, the old number would stand over the next one."""
     boxes = copy.deepcopy(boxes_of(invoice))
     if not boxes or invoice.parent_model != 'order' or not invoice.parent_id:
@@ -354,7 +417,8 @@ def return_boxes(invoice) -> List[str]:
 
 
 def packing(order, code: str = '') -> Dict[str, Any]:
-    """What the packing screen shows: every line with what is left to pack, and the open boxes.
+    """What the packing screen shows: every line of goods with what is left to pack, the packed boxes, and
+    those shipped, by invoice.
     With ``code``, a scanned or typed item number, bar code or maker's part number, ``found`` is
     the line to pack: the first of that item with some left. Writes nothing."""
     lines, boxes = _lines_by_id(order), boxes_of(order)
@@ -368,7 +432,8 @@ def packing(order, code: str = '') -> Dict[str, Any]:
                      'ordered': float(quantity.get('active') or 0), 'remaining': float(quantity.get('remaining') or 0),
                      'packed': packed.get(line.pk, 0), 'left': left_to_pack(line, packed),
                      'weight_each': round(each, 4) if each else None, 'carton': carton_quantity(line)})
-    out = {'order_id': order.pk, 'lines': rows, 'packages': boxes, 'found': None}
+    shipments = [{'invoice_id': i.pk, 'invoice_ida': i.ida or '', 'packages': boxes_of(i)} for i in shipments_of(order)]
+    out = {'order_id': order.pk, 'lines': rows, 'packages': boxes, 'shipments': shipments, 'found': None}
     if str(code or '').strip():
         out['found'] = _scanned(order, rows, str(code).strip())
     return out
@@ -381,6 +446,7 @@ def _scanned(order, rows: List[dict], code: str) -> int:
         _refuse('unknown_code', f'{code} is not an item number, bar code or part number here.', status=404)
     mine = [r for r in rows if r['item_id'] == item['item_id']]
     if not mine:
+        _refuse_hours(order, item_fk_id=item['item_id'])
         _refuse('not_on_order', f'{item["item_ida"]} is not on order {order.ida or order.pk}. Put it back.')
     left = next((r for r in mine if r['left'] > 0), None)
     if left is None:

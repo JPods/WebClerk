@@ -1458,7 +1458,7 @@ class ShippingCosts(BaseModel):
 
 class ShippingPackage(BaseModel):
     """One package in a shipment (LoadTag equivalent). Weights in pounds, sides in inches.
-    Written by order~pack, order~unpack and order~ship only (fulfillment_pack.py)."""
+    Written by order~pack, ~unpack, ~ship and ~tracking only (fulfillment_pack.py)."""
     id: str = ''                              # its number on the order: 1, 2, 3
     parent_id: str = ''                       # the pallet it is on
     type: str = ''                            # box, pallet, envelope, tube

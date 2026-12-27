@@ -115,8 +115,8 @@ def generate_pick_list(order_id: int) -> List[Dict[str, Any]]:
         [{item_id, item_ida, item_name, qty, bin_location, warehouse}]
     """
     order = _get_order(order_id)
-    lines = _get_order_lines(order)
-    from .fulfillment_pack import boxes_of, left_to_pack, quantities_in
+    from .fulfillment_pack import _lines_by_id, boxes_of, left_to_pack, quantities_in
+    lines = _lines_by_id(order).values()
     packed = quantities_in(boxes_of(order))         # already in a box: not picked again
     pick_list = []
 
@@ -196,8 +196,11 @@ def ship_order(
     """
     from apps.transactions.services.convert.convert import convert_record
 
-    from .fulfillment_pack import boxes_of, boxes_to_ship, keep_boxes, quantities_in
+    from .fulfillment_pack import _number, _refuse, boxes_of, boxes_to_ship, keep_boxes, quantities_in
 
+    if not isinstance(shipping_data, dict):
+        _refuse('not_a_shipment', 'shipping_data is {carrier, service, tracking_number, freight_cost}.', status=400)
+    paid = _number(shipping_data.get("freight_cost"), 'freight_cost')
     going = copy.deepcopy(boxes_to_ship(_get_order(order_id), boxes))
     shipped_qty = quantities_in(going)
     shipped_lines: list = []
@@ -209,17 +212,11 @@ def ship_order(
             qty = shipped_qty.pop(source_line_id, 0)
             if not qty:
                 continue
-            remaining = float((review.get("quantity") or {}).get("remaining", 0) or 0)
-            if qty > remaining:
-                raise ValueError(f"Order line {source_line_id}: {qty} packed, but only "
-                                 f"{remaining} is left to invoice. Correct the pack before "
-                                 f"shipping.")
             review["quantity"] = {**review["quantity"], "active": qty, "staged": qty,
                                   "remaining": qty}
             lines.append(review)
-        if shipped_qty:
-            raise ValueError(f"Order #{order_id}: packed line(s) {sorted(shipped_qty)} have "
-                             f"nothing left to invoice. Correct the pack before shipping.")
+        if shipped_qty:                     # boxes_to_ship checked each; the order row is locked since
+            raise RuntimeError(f"Order {order_id}: line(s) {sorted(shipped_qty)} are in a box and not in the invoice.")
         return lines
 
     tracking = str(shipping_data.get("tracking_number") or "").strip()
@@ -234,7 +231,7 @@ def ship_order(
                                 service=str(shipping_data.get("service") or ""), packages=going,
                                 package_count=sum(1 for b in going if b.get("type") != "pallet"),
                                 weight={"gross": round(sum(float(b.get("weight") or 0) for b in on_floor), 3)},
-                                costs={"actual": float(shipping_data.get("freight_cost", 0) or 0)},
+                                costs={"actual": paid},
                                 dt_shipped=_now_ms()).model_dump()})
 
     order = _get_order(order_id)            # its lines' remaining moved with the invoice

@@ -44,6 +44,13 @@ def unpack(ctx) -> Dict[str, Any]:
     return unpack_box(ctx.obj, ctx.data)
 
 
+def tracking(ctx) -> Dict[str, Any]:
+    """order~tracking, invoice~tracking {box, tracking}: the tracking number of one box
+    (fulfillment_pack.set_tracking)."""
+    from apps.transactions.services.fulfillment.fulfillment_pack import set_tracking
+    return set_tracking(ctx.obj, ctx.data)
+
+
 def packing(ctx) -> Dict[str, Any]:
     """{code?}: the packing screen's lines and open boxes, and the line a scanned code is; writes
     nothing (fulfillment_pack.packing)."""
@@ -115,7 +122,10 @@ def register() -> None:
         'ordered': 'quantity.active', 'remaining': 'quantity.remaining', 'packed': 'quantity.staged',
         'left': 'quantity.remaining', 'weight_each': 'physical.weight', 'carton': 'item.item_id'})
     register_command('order', 'packing', packing, says=('order_id', 'found'), shows={'packages': 'shipping.packages'},
-                     holds={'lines': to_pack}, roles=OPERATIONS_ROLES)
+                     holds={'lines': to_pack, 'shipments': Holds('invoice', by='invoice_id', says=('invoice_id',), shows={
+                         'invoice_ida': 'ida', 'packages': 'shipping.packages'})}, roles=OPERATIONS_ROLES)
+    for document in ('order', 'invoice'):
+        register_command(document, 'tracking', tracking, says=('box', 'tracking'), roles=OPERATIONS_ROLES)
     # A pick line is the order line, with where the item's stock is: the bin and warehouse go to
     # a caller who reads the item's stock (F7).
     picked = Holds('order_line', by='line_id', says=('line_id',), shows={

@@ -556,8 +556,9 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
     events.unit_cost, commission.reps); profit is margin by another name (project.profit,
     profit_velocity). 'process' for the internal process comments at any depth
     (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
-    which holds them. None otherwise. `costs` (shipping.costs.customer: what the customer is
-    charged for freight) is not our cost. ``key``, the model, adds the leaves OPAQUE_COST names
+    which holds them. What a carrier charges us is a cost: every leaf of shipping.costs and
+    shipping.packages.costs but `customer`, what the customer is charged. None otherwise; `costs`
+    anywhere else is not our cost. ``key``, the model, adds the leaves OPAQUE_COST names
     for it."""
     if path in OPAQUE_COST.get(key, ()):
         return 'cost'
@@ -568,6 +569,8 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
         if 'commission' in part:
             return 'commission'
         if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
+            return 'cost'
+        if part == 'costs' and 'shipping' in parts[:i] and parts[i + 1:] != ['customer']:
             return 'cost'
         if part == 'comments' and parts[i + 1:i + 2] in ([], ['process']):
             return 'process'
