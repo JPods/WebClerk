@@ -3,7 +3,8 @@
 Before 2026-09-19 an invoice's ledger was written once, from the total at first save,
 and never followed later changes; most demo invoices had none. This rebuilds each
 invoice's ledger rows from invoice.totals and re-spreads received + adjusted, then
-refreshes each customer's financial (including financial.summary).
+refreshes each customer's financial (including financial.summary). It closes the ledger-sync
+Pendings an older version left open, those of invoices since deleted included.
 
 Usage:
     python manage.py rebuild_invoice_ledgers --dry-run
@@ -11,6 +12,7 @@ Usage:
 """
 from django.core.management.base import BaseCommand
 
+from apps.core.models.pending import LEDGER_SYNC_PURPOSE, Pending
 from apps.transactions.models import Invoice
 
 
@@ -35,6 +37,10 @@ class Command(BaseCommand):
         for org in OrgBase.objects.filter(pk__in=customers):
             if not opts['dry_run']:
                 update_org_balances(org)
+        if not opts['dry_run']:         # each invoice closed its own; what is left names none that exists
+            for pending in Pending.objects.filter(purpose=LEDGER_SYNC_PURPOSE, dt_processed=0):
+                if not Invoice.objects.filter(pk=int(pending.record_id or 0)).exists():
+                    pending.mark_processed()
         out_of_step = 0
         if not opts['dry_run']:
             for org in OrgBase.objects.filter(pk__in=customers).only('financial'):

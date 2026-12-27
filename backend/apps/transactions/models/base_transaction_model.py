@@ -1,5 +1,5 @@
 from decimal import Decimal
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from typing import Callable, Dict, Any
 from common.models import BaseModel
@@ -301,8 +301,9 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
         # Populate company snapshot from linked OrgBase if not already set or if FK changed
         self._populate_company_snapshot()
 
-        super().save(*args, **kwargs)
-        self._cascade_parties_to_lines()
+        with transaction.atomic():      # the document and what its save writes (its ledger, its lines' party)
+            super().save(*args, **kwargs)
+            self._cascade_parties_to_lines()
 
     def _stamp_completed(self, kwargs) -> None:
         """dt_completed is when the document reached a terminal status (complete, canceled, paid,

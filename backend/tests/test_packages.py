@@ -484,7 +484,7 @@ def test_goods_credited_and_packed_again_are_no_fault_of_the_books():
     assert check_balances(scope=('packages',))['balanced'], 'advice: twenty in packages, ten invoiced'
 
 
-def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path):
+def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path, demo_data):
     from apps.core.services.bundle_references import references
     from tests.test_bundle_keeps_the_balances import _empty
     item = _item('BOLT', weight=2)

@@ -527,10 +527,12 @@ def apply_cash_pending(pending) -> bool:
 
             record_application_event(invoice, pending, changes, cash)
             refresh_invoice_cash(invoice)
-            available = refresh_cash_available(cash)        # and, saved, its own customer's figures
             from apps.accounts.services.journalize import customer_of
+            from apps.accounts.services.ledger_balance import lock_orgs, update_org_balances
+            # Both customers' rows, in id order, before either is refreshed.
+            lock_orgs({customer_of(cash), cash.vendor_id, invoice.customer_id})
+            available = refresh_cash_available(cash)        # and, saved, its own customer's figures
             if invoice.customer_id and invoice.customer_id != customer_of(cash):
-                from apps.accounts.services.ledger_balance import update_org_balances
                 update_org_balances(invoice.customer)       # the cash names nobody, or another
             note_application(pending, 'reversed' if changes.get('reverses') else 'applied',
                              cash, invoice)

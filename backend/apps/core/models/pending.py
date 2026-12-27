@@ -41,7 +41,7 @@ PURPOSES = {
     DEFICIT_PURPOSE: 'Inventory — a shortage open until receipts fill it',
     CASH_PURPOSE: 'Cash — applied to an invoice (AR)',
     RECEIPT_CASH_PURPOSE: 'Cash — applied to a receipt (AP)',
-    LEDGER_SYNC_PURPOSE: 'Ledger — a document to post to an outside ledger',
+    LEDGER_SYNC_PURPOSE: "Ledger — an invoice's ledger rebuilt, with its customer's balance",
     BUNDLE_OUT_PURPOSE: 'Sync — a bundle to send over a connection',
     LOG_WRITE_PURPOSE: 'Log — an entry whose first write failed',
     LINKS_REFRESH_PURPOSE: "Links — a record changed that other records copy; Alice's sweep rewrites the copies",
@@ -198,7 +198,8 @@ class Pending(CoreModel):
                 log_balance_event(self, applied)
             return applied
 
-        # ledger-sync and sync-bundle-out are applied by their celery processors.
+        # sync-bundle-out is applied by its celery processor. ledger-sync is written processed, with
+        # the ledger it records (ledger_balance.on_invoice_save).
         return False
 
     def _apply_inventory(self):

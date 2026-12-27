@@ -293,20 +293,18 @@ def _on_purchase_delete(sender, instance, **kwargs):
 def _on_record_deleted(sender, instance, **kwargs):
     """Ledger rows point at their record by ``parent_id`` with no FK, so a delete leaves
     them behind, still feeding aging and the org balances (wc_demo holds 37 such orphans).
-    They go with the record, and the party's balances are recomputed."""
+    They go with the record, and the balances of its parties are recomputed, and of every org the
+    rows were on: cash that names no customer is on its invoice's customer's account."""
     from apps.accounts.models import Ledger
-    from apps.accounts.services.ledger_balance import update_org_balances
-    from apps.orgs.models import OrgBase
+    from apps.accounts.services.ledger_balance import refresh_org_balances
 
-    model_name = sender._meta.model_name
-    Ledger.objects.filter(model_name=model_name, parent_id=instance.pk).delete()
-    for attr in ('customer_id', 'vendor_id'):
-        org_id = getattr(instance, attr, None)
-        org = OrgBase.objects.filter(pk=org_id).first() if org_id else None
-        if org is not None:
-            # Fail hard (Bill, 2026-09-22): balances that silently failed to recompute are
-            # balances nobody can trust. The delete fails with them.
-            update_org_balances(org)
+    rows = Ledger.objects.filter(model_name=sender._meta.model_name, parent_id=instance.pk)
+    orgs = {*rows.values_list('org_id', flat=True), getattr(instance, 'customer_id', None),
+            getattr(instance, 'vendor_id', None)}
+    rows.delete()
+    # Fail hard (Bill, 2026-09-22): balances that silently failed to recompute are balances nobody
+    # can trust. The delete fails with them.
+    refresh_org_balances(orgs)
 
 
 # ── a cash Pending is permanent, and frozen once processed ────────────

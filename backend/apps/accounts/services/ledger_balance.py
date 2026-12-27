@@ -30,6 +30,7 @@ RECONCILIATION:
 
 Key methods:
 - update_org_balances: Recalculates aging buckets from ledger records
+- refresh_org_balances: The same for every org a saved or deleted document touches
 - on_invoice_save: Creates ledger records and updates balances
 - on_cash_save: Creates cash ledger and updates balances
 - rebuild_org_ledgers: Complete ledger reconstruction from source documents
@@ -37,6 +38,7 @@ Key methods:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -45,10 +47,12 @@ from typing import TYPE_CHECKING, Optional, Dict, Any
 
 from django.db import models, transaction
 from django.apps import apps as dj_apps
+from pydantic import ValidationError as PydanticValidationError
 
 from apps.accounts.services.aging import age_group, days_late
 from apps.accounts.services.gl_defaults import get_invoice_cash_staging_defaults
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
+from apps.core.services.door import Refused
 
 if TYPE_CHECKING:
     from apps.orgs.models import OrgBase
@@ -307,6 +311,91 @@ def compute_org_summary(org_id):
     )
 
 
+#: The stored figures an invoice, receipt or cash moves, by org type: what each save of one brings into
+#: step, and what the balance check holds them to (balance_checker.check_stored_balances).
+_AGED = ('balances.due', 'balances.current', 'aging.future', 'aging.period_1', 'aging.period_2', 'aging.period_3')
+BALANCE_FIGURES = {
+    'customer': ('common.net_balance', *(f'customer.{f}' for f in _AGED), 'customer.deposits.unapplied',
+                 'summary.receivable', 'summary.receivable_ledger', 'summary.unapplied_cash',
+                 'summary.unapplied_cash_ledger', 'summary.net'),
+    'vendor': ('common.net_balance', *(f'vendor.{f}' for f in _AGED), 'summary.payable',
+               'summary.payable_ledger', 'summary.unapplied_payments', 'summary.net'),
+}
+#: Every leaf of org.financial update_org_balances writes. Any other leaf (a credit limit, a hold, a
+#: scorecard) is someone else's, and stays as it is stored.
+OWNED_FIGURES = {
+    'customer': (*BALANCE_FIGURES['customer'], 'summary', 'customer.credit.available', 'customer.credit.used',
+                 'customer.credit.high', 'customer.balances.open_orders', 'customer.balances.total_exposure',
+                 'customer.cash.days_avg_paid', 'customer.cash.invoices_settled',
+                 *(f'customer.sales.{f}' for f in ('mtd', 'ytd', 'last_year', 'lifetime', 'dt_last_sale',
+                                                   'last_sale_amount')),
+                 *(f'customer.margin.{f}' for f in ('mtd', 'ytd', 'last_year', 'pct'))),
+    'vendor': (*BALANCE_FIGURES['vendor'], 'summary', 'vendor.credit.available', 'vendor.credit.used',
+               *(f'vendor.purchases.{f}' for f in ('mtd', 'ytd', 'last_year', 'lifetime', 'dt_last_purchase',
+                                                   'last_purchase_amount'))),
+}
+
+
+def figure(financial: Optional[dict], path: str):
+    """The leaf of a stored financial at a dotted path; None when it is not there."""
+    value = financial
+    for key in path.split('.'):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _with_figures(stored: Optional[dict], worked_out: dict, paths) -> dict:
+    """The stored financial with these figures put in their places: nothing else in it changes, except
+    that a leaf the schema declares and the record lacks is filled with its default."""
+    from apps.orgs.models.constants import _deep_merge_dict
+    out = _deep_merge_dict(worked_out, stored or {})
+    for path in paths:
+        *parents, leaf = path.split('.')
+        node = out
+        for key in parents:
+            node = node[key]
+        node[leaf] = figure(worked_out, path)
+    return out
+
+
+def _read_financial(org):
+    """org.financial through its schema, the only shape it may take."""
+    from common.schemas.org_aspects import OrgFinancial
+    try:
+        return OrgFinancial.model_validate(org.financial or {})
+    except PydanticValidationError as e:
+        raise _unreadable_financial(org, e) from e
+
+
+def work_out_balances(org, as_of_date: Optional[date] = None):
+    """The org's financial (OrgFinancial) with its BALANCE_FIGURES worked out from its records, aged to
+    the date (today). Nothing is written. The refresh and the balance check both read this one answer."""
+    fin = _read_financial(org)
+    buckets = open_documents_aging(org.pk, org.org_type, as_of_date)
+    fin.common.net_balance = float(buckets['total'])
+    if org.org_type in ('customer', 'vendor'):
+        store_aging(getattr(fin, org.org_type), buckets)
+    if org.org_type == 'customer':
+        # Unapplied cash on account: the summary's figure, not a second sum of it.
+        # WC2: $oCust.balanceAvailableCashEntries := ds.Cash.query("amountAvailable # 0 & ida_customer").sum(amountAvailable)
+        fin.summary = compute_org_summary(org.pk)
+        fin.customer.deposits.unapplied = fin.summary.unapplied_cash
+        fin.common.net_balance = fin.summary.net
+    elif org.org_type == 'vendor':
+        fin.summary = compute_vendor_summary(org.pk)
+        fin.common.net_balance = -fin.summary.net          # we owe: negative to us
+    return fin
+
+
+def lock_orgs(org_ids) -> list:
+    """Hold these orgs' rows until the transaction ends, taken in id order, so two saves cannot each
+    wait on the other. Documents and cash are locked before orgs. ``no_key``: a document being inserted
+    for the org only checks that it exists, and does not wait."""
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    return list(OrgBase.objects.select_for_update(no_key=True, of=('self',))
+                .filter(pk__in=set(org_ids) - {None}).order_by('pk'))
+
+
 def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     """
     Update an org's financial.balances and financial.aging fields based on ledger records.
@@ -336,7 +425,13 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     AUDIT TRAIL:
     - This function does NOT create ledger records (that's on_invoice_save)
     - It only READS ledgers and WRITES to org.financial JSON
-    - org.save() updates dt_modified for change tracking
+    - Only the figures worked out here are written (OWNED_FIGURES, _store_figures), never the whole
+      org: a customer whose default ship_via left the list still has the right balance
+
+    TWO SAVES AT ONCE: when it saves, the org's row is locked first and the ledger summed after, so
+    the second of two saves waits, then counts the first one's rows. The financial and metrics worked
+    from are the locked row's, never the caller's copy: a credit limit changed since the caller read
+    the org stands.
     
     Args:
         org: The org instance to update
@@ -345,28 +440,28 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     Returns:
         The updated financial dict (for inspection/logging)
     """
-    from apps.orgs.models import OrgBase
-    
-    # Get org_id for ledger lookup
-    org_id = getattr(org, 'id', None) or getattr(org, 'customer_id', None)
-    
+    if not save:
+        return _work_out_figures(org)
+    with transaction.atomic():
+        locked = lock_orgs([org.pk])
+        if not locked:
+            raise type(org).DoesNotExist(f'org {org.pk} is gone: its balances cannot be stored')
+        org.financial, org.metrics = locked[0].financial, locked[0].metrics
+        _work_out_figures(org)
+        _store_figures(org, ('financial', 'metrics') if org.org_type == 'customer' else ('financial',))
+    return org.financial
+
+
+def _work_out_figures(org) -> Dict[str, Any]:
+    """Every figure of OWNED_FIGURES, worked out and set on the org in memory (and a customer's metrics)."""
+    org_id, org_type = org.pk, org.org_type
     # AUDIT: Recalculate from source ledger records (single source of truth)
     # This ensures displayed balances always match actual ledger state
-    org_type = getattr(org, 'org_type', 'customer')
-    buckets = open_documents_aging(org_id, org_type)
-    
-    # The schema is the only shape org.financial may take. Loading through it
-    # drops keys it does not declare and fills the ones it does.
-    from common.schemas.org_aspects import OrgFinancial
-    fin = OrgFinancial.model_validate(org.financial or {})
+    fin = work_out_balances(org)
 
-    total = float(buckets['total'])
-    fin.common.net_balance = total
-
-    org_type = getattr(org, 'org_type', 'customer')
     if org_type in ('customer', 'vendor'):
         role = getattr(fin, org_type)
-        store_aging(role, buckets)
+        total = role.balances.due
         if role.credit.limit:
             role.credit.available = max(0.0, role.credit.limit - total)
             role.credit.used = total
@@ -374,11 +469,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
     if org_type == 'customer':
         # --- Credit decision metrics (from WC2 mining) ---
         cust = fin.customer
-
-        # Unapplied cash on account: the summary's figure, not a second sum of it.
-        # WC2: $oCust.balanceAvailableCashEntries := ds.Cash.query("amountAvailable # 0 & ida_customer").sum(amountAvailable)
-        fin.summary = compute_org_summary(org_id)
-        cust.deposits.unapplied = fin.summary.unapplied_cash
 
         # High credit: peak balance ever reached.
         cust.credit.high = max(cust.credit.high, total)
@@ -400,7 +490,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         cust.cash.invoices_settled = len(days)
 
     if org_type == 'customer':
-        fin.common.net_balance = fin.summary.net
         from apps.orgs.services.org_metrics import compute_org_metrics
         org.metrics = compute_org_metrics(org)
         # The sales slots of financial are views of the metrics (one source).
@@ -423,8 +512,6 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         fin.customer.sales.dt_last_sale, fin.customer.sales.last_sale_amount = (
             (last[0], float(last[1])) if last else (None, 0.0))
     elif org_type == 'vendor':
-        fin.summary = compute_vendor_summary(org_id)
-        fin.common.net_balance = -fin.summary.net          # we owe: negative to us
         Purchase = dj_apps.get_model('transactions', 'Purchase')
         periods, last = compute_period_totals(
             Purchase.objects.filter(vendor_id=org_id),
@@ -434,15 +521,81 @@ def update_org_balances(org: 'OrgBase', save: bool = True) -> Dict[str, Any]:
         fin.vendor.purchases.dt_last_purchase, fin.vendor.purchases.last_purchase_amount = (
             (last[0], float(last[1])) if last else (None, 0.0))
 
-    financial = fin.model_dump()
+    org.financial = _with_figures(org.financial, fin.model_dump(),
+                                  OWNED_FIGURES.get(org_type, ('common.net_balance',)))
+    return org.financial
 
-    # Set on org
-    org.financial = financial
-    
-    if save:
-        org.save(update_fields=['financial', 'metrics'] if org_type == 'customer' else ['financial'])
-    
-    return financial
+
+def _store_figures(org: 'OrgBase', fields) -> None:
+    """Write figures the server worked out on an org, and those alone, as every other computed
+    figure is written (an item's buckets, a line's totals, a vendor's scorecard): a queryset
+    update. org.save judges the whole record, and refused a balance over an unrelated field. The
+    caller holds the org's row, and these fields are that row's with the figures put in. The
+    version moves on, so a form opened before this cannot save the old figures back."""
+    from apps.orgs.models import OrgBase
+    row = OrgBase.objects.filter(pk=org.pk)
+    org.dt_modified = int(timezone.now().timestamp() * 1000)
+    row.update(**{f: getattr(org, f) for f in fields}, dt_modified=org.dt_modified,
+               version=models.F('version') + 1)
+    org.version = row.values_list('version', flat=True).get()
+
+
+def _unreadable_financial(org, error) -> Refused:
+    """The org's stored financial does not fit its schema, so no balance can be worked out from it."""
+    fields = [f"financial.{'.'.join(map(str, e['loc']))}" for e in error.errors()]
+    wrong = '; '.join(f"{name}: {e['msg']}" for name, e in zip(fields, error.errors()))
+    return Refused(409, 'org_financial_unreadable',
+                   f"Nothing was changed: the balance of {org.org_type} {org.company or org.pk} cannot be worked "
+                   f"out from its own record ({wrong}). Correct it there, then try again.",
+                   {'org_id': org.pk, 'fields': fields})
+
+
+def refresh_org_balances(org_ids) -> None:
+    """Bring the stored balances of these orgs into step with their ledgers: every org a document
+    touches, the one it was on before this save included. A failure raises, and the save that
+    moved the ledger fails with it. In id order, so two saves cannot each wait on the other."""
+    with transaction.atomic():
+        for org in lock_orgs(org_ids):
+            update_org_balances(org)
+
+
+def _ledger_orgs(model_name: str, record_id) -> set:
+    """The orgs a document's own ledger rows are on now."""
+    Ledger = dj_apps.get_model('accounts', 'Ledger')
+    return set(Ledger.objects.filter(model_name=model_name, parent_id=record_id).values_list('org_id', flat=True))
+
+
+def _cash_rows_follow_the_invoice(invoice) -> set:
+    """Cash that names no customer is on its invoice's customer's account (cash_account_of), so when the
+    invoice changes hands its row is made again from the cash. The cash is locked: a save of it at the
+    same moment writes the same row. Returns the orgs the rows were on."""
+    Cash = dj_apps.get_model('transactions', 'Cash')
+    moved = [cash.pk for cash in Cash.objects.filter(invoice_id=invoice.pk, customer_id__isnull=True)
+             .select_related('invoice') if cash_row_orgs(cash) != _ledger_orgs('cash', cash.pk)]
+    before = set()
+    for cash in Cash.objects.select_for_update(of=('self',)).filter(pk__in=moved).order_by('pk'):
+        before |= write_cash_ledger(cash)
+    return before
+
+
+def cash_row_orgs(cash) -> set:
+    """The org a cash's ledger row belongs on, as a set: empty when it is on nobody's account."""
+    from .terms_ledger import cash_account_of
+    account = cash_account_of(cash, cash.invoice)
+    return {account[1]} if account else set()
+
+
+@contextmanager
+def _ledger_written(document):
+    """A ledger that cannot be written for a reason its writer names (terms that do not exist) refuses
+    the save and says so. Any other failure is a fault and raises as itself."""
+    try:
+        yield
+    except ValueError as e:
+        name = f"{document._meta.model_name} {getattr(document, 'ida', None) or document.pk}"
+        raise Refused(409, 'ledger_not_written',
+                      f"Nothing was changed: the ledger of {name} cannot be written. {e} Correct it, then try "
+                      f"again.") from e
 
 
 def _stamp_ledger_metadata(invoice, ledger_records, dt_sync: int) -> None:
@@ -461,9 +614,8 @@ def _stamp_ledger_metadata(invoice, ledger_records, dt_sync: int) -> None:
                 ...
             ],
             "total_original": 1000.0,
-            "dt_sync": <epoch_ms>   # >0  = fully synced
-                                     #  0  = ledger written but org balance
-                                     #       update failed / not yet confirmed
+            "dt_sync": <epoch_ms>   # when the ledger and the org balances were written,
+                                     # together. 0 only on a record an older version left.
         }
     """
     entries = []
@@ -558,27 +710,21 @@ def _stage_cash_gl_accounts(cash) -> None:
     if not isinstance(metadata, dict):
         metadata = {}
 
-    if is_received:
-        from apps.accounts.services.journalize import ADJUSTMENT_ROLES, _role
-        method = method_name.lower()
-        debit = ({'purpose': method, 'account': _role(ADJUSTMENT_ROLES[method])} if method in ADJUSTMENT_ROLES
-                 else {'purpose': 'cash_receipt', 'account': defaults.get('cash_receipt', '')})
-        metadata['gl_accounts'] = {
-            'event': 'cash-received',
-            'postings': [
-                {'side': 'debit', **debit, 'amount': float(abs_amount)},
-                {'side': 'credit', 'purpose': 'accounts_receivable',
-                 'account': defaults.get('accounts_receivable', ''), 'amount': float(abs_amount)},
-            ],
-        }
-    elif amount:
-        from apps.accounts.services.journalize import cash_out_accounts
-        stage = {'event': 'cash-disbursed', 'postings': []}
+    if amount:
+        from apps.accounts.services.journalize import ADJUSTMENT_ROLES, _role, cash_out_accounts
+        stage = {'event': 'cash-received' if is_received else 'cash-disbursed', 'postings': []}
         try:
-            debit, purpose, credit = cash_out_accounts(cash)
+            if is_received:
+                method = method_name.lower()
+                debit, purpose = ((_role(ADJUSTMENT_ROLES[method]), method) if method in ADJUSTMENT_ROLES
+                                  else (defaults.get('cash_receipt', ''), 'cash_receipt'))
+                credit, credit_purpose = defaults.get('accounts_receivable', ''), 'accounts_receivable'
+            else:
+                debit, purpose, credit = cash_out_accounts(cash)
+                credit_purpose = 'cash_disbursement'
             stage['postings'] = [
                 {'side': 'debit', 'purpose': purpose, 'account': debit, 'amount': float(abs_amount)},
-                {'side': 'credit', 'purpose': 'cash_disbursement', 'account': credit, 'amount': float(abs_amount)},
+                {'side': 'credit', 'purpose': credit_purpose, 'account': credit, 'amount': float(abs_amount)},
             ]
         except (ValueError, ValidationError) as e:      # it cannot post as it stands: say why
             stage['error'] = '; '.join(e.messages) if isinstance(e, ValidationError) else str(e)
@@ -663,42 +809,30 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
     return created
 
 
-def _create_ledger_sync_pending(invoice, ledger_records, reason: str = '') -> 'Pending':
-    """
-    Create a Pending record that commands a ledger ↔ invoice re-sync.
-
-    AUDIT: Every invoice save that touches ledgers creates one of these.
-    - Happy path: the Pending is marked processed immediately after the
-      org balance update succeeds.
-    - Failure path: the Pending stays unprocessed (dt_processed=0) and
-      Celery retries via ``process_ledger_sync_pending()``.
-    """
+def _record_ledger_sync(invoice, ledger_records) -> None:
+    """Write the Pending that says this invoice's ledger was rebuilt, already processed: the ledger, the
+    org balances and this record are one transaction, so none is ever committed open. One an older
+    version left open is closed too: this rebuild is what it asked for."""
     from apps.core.models import Pending
 
-    inv_id = getattr(invoice, 'id', None)
-    inv_ida = getattr(invoice, 'ida', '') or str(inv_id)
-    org_id = getattr(invoice, 'customer_id', None)
-
-    pending_data = {
-        'invoice_id': inv_id,
-        'invoice_ida': inv_ida,
-        'org_id': org_id,
-        'ledger_ids': [lr.pk for lr in (ledger_records or [])],
-        'total_original': sum(
-            float(getattr(lr, 'value_original', 0) or 0)
-            for lr in (ledger_records or [])
-        ),
-        'reason': reason or 'invoice-save',
-    }
-
-    pending = Pending.objects.create(
+    inv_ida = invoice.ida or str(invoice.pk)
+    for left_open in Pending.objects.filter(purpose=LEDGER_SYNC_PURPOSE, record_id=str(invoice.pk), dt_processed=0):
+        left_open.mark_processed()
+    Pending.objects.create(
         model_name='invoice',
-        record_id=str(inv_id),
+        record_id=str(invoice.pk),
         purpose=LEDGER_SYNC_PURPOSE,
-        name=f'Ledger Sync: Invoice {inv_ida}',
-        config=pending_data,
+        name=f'Ledger Sync: Invoice {inv_ida}'[:120],
+        dt_processed=int(timezone.now().timestamp() * 1000),
+        config={
+            'invoice_id': invoice.pk,
+            'invoice_ida': inv_ida,
+            'org_id': invoice.customer_id,
+            'ledger_ids': [lr.pk for lr in (ledger_records or [])],
+            'total_original': sum(float(lr.value_original or 0) for lr in (ledger_records or [])),
+            'reason': 'invoice-save',
+        },
     )
-    return pending
 
 
 def rebuild_invoice_ledger(invoice) -> None:
@@ -711,21 +845,21 @@ def rebuild_invoice_ledger(invoice) -> None:
         on_invoice_save(invoice, replace_ledgers=True)
 
 
+@transaction.atomic      # the ledger, the balances and the Pending, or none of them
 def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
     """
-    Handle invoice save: create ledger records, update org balances, and
-    create a ledger-sync Pending command.
+    Handle invoice save: create ledger records and update org balances, whole or not at all.
 
     AUDIT: This is the PRIMARY entry point for invoice-related ledger creation.
     Called via signal or directly after invoice.save().
 
     PIPELINE:
     1. Create/replace Ledger records based on cash terms
-    2. Stamp ``invoice.metadata.ledger`` with entries + ``dt_sync=0``
-    3. Create a Pending record (``purpose='ledger-sync'``)
-    4. Attempt org balance update (``update_org_balances``)
-    5. On success → stamp ``dt_sync = now``, mark Pending processed
-       On failure → ``dt_sync`` stays 0, Pending stays unprocessed for Celery
+       and move the ledger row of its cash that names no customer (_cash_rows_follow_the_invoice)
+    2. Update the balances of the invoice's customer, and of the customer its rows were on before
+    3. Stamp ``invoice.metadata.ledger`` with the entries and the time
+    4. Record it: a processed Pending (``purpose='ledger-sync'``)
+    A failure at any step raises: the invoice's save fails with it, and says what to correct.
 
     FINANCIAL IMPACT:
     - New invoice increases org balance_due
@@ -738,7 +872,6 @@ def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
     - value_original captures initial amount (immutable)
     - value_available tracks current unpaid balance (mutable via cash)
     - invoice.metadata.ledger records what the invoice thinks the ledger holds
-    - Pending record tracks sync lifecycle (created → processed)
 
     Args:
         invoice: The saved Invoice instance
@@ -746,54 +879,19 @@ def on_invoice_save(invoice, replace_ledgers: bool = True) -> None:
                         Set False only during batch rebuild operations
     """
     from .terms_ledger import apply_terms_for_invoice
-    from django.utils import timezone as tz
 
     _stage_invoice_gl_accounts(invoice)
 
-    # ── Step 1: Create/replace ledger records ────────────────────────
-    ledger_records = apply_terms_for_invoice(invoice, replace=replace_ledgers)
-
-    # ── Step 2: Stamp metadata.ledger with dt_sync=0 (not yet confirmed) ─
-    _stamp_ledger_metadata(invoice, ledger_records, dt_sync=0)
-
-    # ── Step 3: Create Pending command for this sync ─────────────────
-    pending = _create_ledger_sync_pending(
-        invoice, ledger_records, reason='invoice-save',
-    )
-
-    # ── Step 4: Attempt org balance update ────────────────────────────
-    org = getattr(invoice, 'customer', None)
-    if org is None:
-        org_id = getattr(invoice, 'customer_id', None)
-        if org_id:
-            OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-            try:
-                org = OrgBase.objects.get(id=org_id)
-            except OrgBase.DoesNotExist:
-                pass
-
-    org_synced = False
-    if org:
-        try:
-            update_org_balances(org)
-            org_synced = True
-        except Exception:
-            import logging
-            logging.getLogger(__name__).warning(
-                "Org balance update failed for invoice #%s; "
-                "Pending %s will retry via Celery.",
-                getattr(invoice, 'id', '?'), pending.pk,
-            )
-
-    # ── Step 5: Finalise sync state ──────────────────────────────────
-    if org_synced:
-        now_ms = int(tz.now().timestamp() * 1000)
-        # Mark metadata as fully synced
-        _stamp_ledger_metadata(invoice, ledger_records, dt_sync=now_ms)
-        # Mark Pending processed — no Celery retry needed
-        pending.mark_processed(save=True)
+    before = _ledger_orgs('invoice', invoice.pk)
+    with _ledger_written(invoice):
+        ledger_records = apply_terms_for_invoice(invoice, replace=replace_ledgers)
+        before |= _cash_rows_follow_the_invoice(invoice)
+    refresh_org_balances({invoice.customer_id, *before})
+    _stamp_ledger_metadata(invoice, ledger_records, dt_sync=int(timezone.now().timestamp() * 1000))
+    _record_ledger_sync(invoice, ledger_records)
 
 
+@transaction.atomic      # the ledger and the balances, or neither
 def on_cash_save(cash) -> None:
     """
     Handle cash save: create cash ledger and update org balances.
@@ -827,15 +925,13 @@ def on_cash_save(cash) -> None:
     """
     _stage_cash_gl_accounts(cash)
 
-    before = write_cash_ledger(cash)
+    with _ledger_written(cash):
+        before = write_cash_ledger(cash)
 
     # Update org balances: the cash's own customer, else its invoice's customer; its vendor; and the
     # org its row was on before this save.
-    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
     invoice = getattr(cash, 'invoice', None)
-    touched = {cash.customer_id or getattr(invoice, 'customer_id', None), cash.vendor_id, *before}
-    for org in OrgBase.objects.filter(id__in=touched - {None}).order_by('id'):
-        update_org_balances(org)
+    refresh_org_balances({cash.customer_id or getattr(invoice, 'customer_id', None), cash.vendor_id, *before})
 
 
 def write_cash_ledger(cash) -> set:
@@ -846,9 +942,8 @@ def write_cash_ledger(cash) -> set:
 
     # Both or neither: a rebuild that fails leaves the rows as they were.
     with transaction.atomic():
-        own = Ledger.objects.filter(model_name='cash', parent_id=cash.id)
-        before = set(own.values_list('org_id', flat=True))
-        own.delete()
+        before = _ledger_orgs('cash', cash.id)
+        Ledger.objects.filter(model_name='cash', parent_id=cash.id).delete()
 
         # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
         # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
@@ -859,6 +954,7 @@ def write_cash_ledger(cash) -> set:
     return before
 
 
+@transaction.atomic      # the ledger and the balances, or neither
 def on_receipt_save(receipt) -> None:
     """A payable's ledger echoes the payable (Bill: AP works just as AR does).
 
@@ -868,14 +964,11 @@ def on_receipt_save(receipt) -> None:
     shipments — the check a payables clerk does by hand.
     """
     from .terms_ledger import apply_terms_for_payable
-    apply_terms_for_payable(receipt, replace=True)
+    before = _ledger_orgs('receipt', receipt.pk)
+    with _ledger_written(receipt):
+        apply_terms_for_payable(receipt, replace=True)
     _flag_vendor_claim(receipt)
-
-    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    vendor_id = getattr(receipt, 'vendor_id', None)
-    org = OrgBase.objects.filter(pk=vendor_id).first() if vendor_id else None
-    if org:
-        update_org_balances(org)
+    refresh_org_balances({receipt.vendor_id, *before})
 
 
 def _flag_vendor_claim(receipt) -> None:

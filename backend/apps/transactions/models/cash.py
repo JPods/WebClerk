@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db import models
+from django.db import models, transaction
 from django.utils.timezone import now as django_now
 
 from common.models import BaseModel
@@ -413,7 +413,8 @@ class Cash(HardDeleteOnly, BaseModel):
             self.change = self.tendered - abs(self.amount)
         if self.gateway_response and self.gateway != 'manual':
             self.gateway_response = self.sanitize_gateway_response(self.gateway_response)
-        super().save(*args, **kwargs)
+        with transaction.atomic():      # the cash and its ledger, or neither
+            super().save(*args, **kwargs)
 
     def add_audit_entry(self, action: str, details: dict = None):
         """Add an entry to the audit trail. The caller saves: saving metadata alone here made

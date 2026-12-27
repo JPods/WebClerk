@@ -30,13 +30,19 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         from apps.accounts.services.ledger_balance import update_org_balances
         from apps.orgs.models import OrgBase
+        from common.schemas.org_aspects import OrgFinancial
 
         apply = opts['apply']
         removed_total = changed_total = orgs_changed = 0
         with transaction.atomic():
             for org in OrgBase.objects.order_by('id'):
                 before = _leaves(org.financial or {})
-                after = _leaves(update_org_balances(org, save=apply))
+                # The refresh leaves what is not its own; dropping what the schema does not declare is
+                # this command's work, on the row the refresh still holds.
+                shaped = OrgFinancial.model_validate(update_org_balances(org, save=apply)).model_dump()
+                if apply:
+                    OrgBase.objects.filter(pk=org.pk).update(financial=shaped)
+                after = _leaves(shaped)
                 removed = sorted(set(before) - set(after))
                 changed = sorted(p for p in set(before) & set(after) if before[p] != after[p])
                 added = sorted(p for p in set(after) - set(before) if after[p] not in (0, 0.0, '', None, False, [], 'USD', 'green', 'stable', 'salary', 30))

@@ -177,7 +177,8 @@ domains where record contention or transient failures can cause data drift.
 
 Key rules for all Pending domains:
 - Happy path creates AND processes the Pending in the same request cycle
-- Failure leaves `dt_processed=0` for Celery to retry
+- Failure leaves `dt_processed=0` for Celery to retry. `ledger-sync` is the exception: it is written
+  processed, in one transaction with the ledger it records, and a failure refuses the save
 - Processors must be idempotent (running twice = same result)
 - Stamp the source record with sync metadata when possible (e.g. `invoice.metadata.ledger.dt_sync`)
 - Never delete processed Pendings — they serve as audit trail

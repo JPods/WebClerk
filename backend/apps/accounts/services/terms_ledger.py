@@ -685,9 +685,10 @@ def allocate_received(invoice) -> None:
 
 def cash_date(cash) -> Optional[datetime]:
     """When this cash moved: its dt_cash, else when its record was made. A ledger row is an echo, so
-    its date is the primary record's, never the time of the save that rebuilt it (2026-12-19)."""
+    its date is the primary record's, never the time of the save that rebuilt it (2026-12-19). While a
+    cash is being saved the date may still be the text that was sent: read as its column stores it."""
     if getattr(cash, 'dt_cash', None):
-        return cash.dt_cash
+        return cash._meta.get_field('dt_cash').get_prep_value(cash.dt_cash)
     made = getattr(cash, 'dt_created', None)          # epoch ms, UTC
     return datetime.fromtimestamp(made / 1000, timezone.utc) if made else None
 

@@ -547,73 +547,48 @@ def send_cash_received_notification(sender, instance: Cash, created, **kwargs):
 
 @receiver(post_save, sender=Receipt)
 def create_receipt_ledger(sender, instance, created, **kwargs):
-    """A payable's ledger echoes the payable, as an invoice's does (Bill, 2026-09-19)."""
-    try:
-        from apps.accounts.services.ledger_balance import on_receipt_save
-        on_receipt_save(instance)
-    except Exception:
-        import logging
-        logging.getLogger('transactions.signals').warning(
-            "Failed to create ledger for receipt #%s", instance.pk, exc_info=True)
-
-
-@receiver(post_save, sender=Cash)
-def create_cash_ledger(sender, instance: Cash, created, **kwargs):
-    """Create/replace negative ledger record and update org aging balances."""
-    try:
-        from apps.accounts.services.ledger_balance import on_cash_save
-        on_cash_save(instance)
-    except Exception:
-        import logging
-        logging.getLogger('transactions.signals').warning(
-            "Failed to create ledger for cash #%s", instance.pk, exc_info=True
-        )
-    # Detect late-payment erosion (carrying cost)
-    try:
-        from apps.accounts.services.value_erosion import detect_late_payment
-        detect_late_payment(instance)
-    except Exception:
-        import logging
-        logging.getLogger('transactions.signals').warning(
-            "Failed to detect late-payment erosion for cash #%s", instance.pk, exc_info=True
-        )
+    """A payable's ledger echoes the payable, as an invoice's does (Bill, 2026-09-19). One that
+    cannot be written fails the save: the model's save holds both in one transaction."""
+    from apps.accounts.services.ledger_balance import on_receipt_save
+    on_receipt_save(instance)
 
 
 @receiver(post_save, sender=Cash)
 def update_order_received(sender, instance: Cash, created, **kwargs):
-    """When a cash entry references an order, update order.totals.received and balance."""
+    """When a cash entry references an order, update order.totals.received and balance. An order that
+    cannot take it fails the save of the cash: the order would show a balance the payments deny.
+    Before create_cash_ledger: documents are locked before orgs."""
     if not created:
         return
-    try:
-        refs = instance.refs if isinstance(instance.refs, dict) else {}
-        order_ids = refs.get('order_ids', [])
-        source = refs.get('source', {})
-        if source.get('type') == 'order' and source.get('id'):
-            oid = source['id']
-            if oid not in order_ids:
-                order_ids = list(order_ids) + [oid]
-        if not order_ids:
-            return
+    refs = instance.refs if isinstance(instance.refs, dict) else {}
+    order_ids = list(refs.get('order_ids') or [])
+    source = refs.get('source') or {}
+    if source.get('type') == 'order' and source.get('id') and source['id'] not in order_ids:
+        order_ids.append(source['id'])
+    if not order_ids:
+        return
 
-        from apps.transactions.services.cash.cash_pending import _applied
-        from apps.transactions.services.pricing.totals_compute import update_received
-        for oid in order_ids:
-            try:
-                order = Order.objects.get(pk=oid)
-            except Order.DoesNotExist:
-                continue
-            # What an order has received is what has been APPLIED to it, not the face
-            # value of every cash record that mentions it. This used to sum p.amount, so
-            # a payment split across documents counted in full against each of them, and
-            # it read refs.order_ids — a denormalized cache, not a source of truth.
-            # convert.py already states the rule: "someone applies it, which creates the
-            # application record received is computed from" (fixed 2026-09-20).
-            update_received(order, _applied(order_id=oid))
-    except Exception:
-        import logging
-        logging.getLogger('transactions.signals').warning(
-            "Failed to update order received for cash #%s", instance.pk, exc_info=True
-        )
+    from apps.transactions.services.cash.cash_pending import _applied
+    from apps.transactions.services.pricing.totals_compute import update_received
+    for order in Order.objects.filter(pk__in=order_ids).order_by('pk'):     # one since deleted has no totals
+        # What an order has received is what has been APPLIED to it, not the face
+        # value of every cash record that mentions it. This used to sum p.amount, so
+        # a payment split across documents counted in full against each of them, and
+        # it read refs.order_ids — a denormalized cache, not a source of truth.
+        # convert.py already states the rule: "someone applies it, which creates the
+        # application record received is computed from" (fixed 2026-09-20).
+        update_received(order, _applied(order_id=order.pk))
+
+
+@receiver(post_save, sender=Cash)
+def create_cash_ledger(sender, instance: Cash, created, **kwargs):
+    """Create/replace negative ledger record and update org aging balances, then record what a late
+    payment cost (the carrying cost). A failure of either fails the save: the model's save holds them
+    in one transaction."""
+    from apps.accounts.services.ledger_balance import on_cash_save
+    from apps.accounts.services.value_erosion import detect_late_payment
+    on_cash_save(instance)
+    detect_late_payment(instance)
 
 
 # =============================================================================
