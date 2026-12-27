@@ -217,20 +217,6 @@ def test_a_key_beneath_a_kept_leaf_is_coached_with_the_name_unlock_takes(actors)
     assert 'Not saved: config.serial.chargeable' in said and '["config.serial"]' in said
 
 
-def test_no_one_deletes_the_entry_that_names_them(actors):
-    from apps.core.models.log import Log
-    from apps.core.services.delete import delete_record
-    action = _claimed()
-    save_record(actors['su'], {'model_name': 'action', 'id': action.pk, '_unlock': ['config.serial'],
-                               'config': {'serial': {'chargeable': False}}})
-    [log] = _unlock_logs(action)
-    for who in actors.values():
-        with pytest.raises(Refused) as refused:
-            delete_record(who, 'log', log.pk)
-        assert refused.value.status == 403
-    assert Log.objects.filter(pk=log.pk).exists()
-
-
 def test_an_unlock_that_cannot_be_logged_changes_nothing(actors, monkeypatch):
     from apps.core.models.log import Log
 

@@ -1,5 +1,5 @@
 """
-Reset the entire database by clearing all data and resetting sequences.
+Reset the database by clearing all data but the log, and resetting sequences.
 """
 from django.core.management.base import BaseCommand
 from django.apps import apps
@@ -7,7 +7,7 @@ from django.db import connection
 
 
 class Command(BaseCommand):
-    help = "Clear all data from database tables and reset auto-increment sequences"
+    help = "Clear all data but the log from database tables and reset auto-increment sequences"
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -29,7 +29,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if not options['confirm']:
             self.stdout.write(self.style.ERROR(
-                "This command will DELETE ALL DATA from the database. "
+                "This command will DELETE ALL DATA but the log from the database. "
                 "Use --confirm to proceed."
             ))
             return
@@ -46,8 +46,8 @@ class Command(BaseCommand):
             if specific_apps and app_config.label not in specific_apps:
                 continue
             for model in app_config.get_models():
-                if model._meta.abstract or model._meta.proxy:
-                    continue
+                if model._meta.abstract or model._meta.proxy or model._meta.label == 'core.Log':
+                    continue        # the log keeps its entries (models/log.py refuse_early_delete)
                 all_models.append(model)
 
         if not all_models:

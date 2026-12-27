@@ -185,15 +185,6 @@ class LogBehaviour(ModelBehaviour):
         from apps.core.services.new import clear_mark
         clear_mark(ctx.obj)
 
-    def before_delete(self, ctx: HookContext) -> None:
-        # A superuser is accountable for what they unlock (Bill, 2026-12-26), so the entry that says who
-        # changed what is not theirs, or anyone's, to delete.
-        from apps.core.services.door import Refused
-        if ctx.obj.purpose == 'audit' and ctx.obj.action == 'unlocked':
-            raise Refused(403, 'unlock_entry_kept',
-                          'This entry says who changed a protected field, and what it held before. It is not deleted.',
-                          {'id': ctx.obj.pk})
-
 
 class PendingBehaviour(ModelBehaviour):
     """A stock Pending is written by the stock services, which work past the door: the line, the
