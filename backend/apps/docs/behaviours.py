@@ -51,6 +51,15 @@ class QuestionAnswerBehaviour(ModelBehaviour):
                 raise Refused(400, 'answer_by_command',
                               'A checklist entry is answered with question_answer~answer, which records who '
                               'answered and when.', {'command': 'answer', 'fields': changed})
+        elif ctx.actor.is_guarded:
+            # Who answered is the login that saved the answer, never what the payload says.
+            if 'answer' not in ctx.changed:
+                obj.answered_by = ctx.was.get('answered_by')
+            elif ctx.actor.user_id and (obj.answer or '').strip():
+                from apps.docs.services.question_commands import stamp
+                obj.answered_by = stamp(ctx.actor.user)
+            else:
+                obj.answered_by = None
         if obj.purpose != 'question':
             return
         sent = (ctx.data or {}).get('config')

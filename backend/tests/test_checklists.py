@@ -490,6 +490,174 @@ def test_a_file_does_not_let_agents_sign():
     with pytest.raises(AuthorityRefused) as refused:
         refuse_authority(settings=[{**row, 'config': {'sign_off': {'agents': True}}}])
     assert 'config.sign_off' in refused.value.wrong[0]
+    with pytest.raises(AuthorityRefused):                        # a row that does not say what it is
+        refuse_authority(settings=[{'ida': 'company-profile', 'config': {'sign_off': {'agents': True}}}])
+
+
+def _set_switch(on):
+    """The stored value itself, as an earlier day left it."""
+    from apps.core.models import Setting
+    company = _company()
+    config = {k: v for k, v in company.config.items() if k != 'sign_off'}
+    Setting.objects.filter(pk=company.pk).update(config=config if on is None else {**config, 'sign_off': {'agents': on}})
+
+
+@pytest.mark.parametrize('stored', [None, False, True])
+@pytest.mark.parametrize('role', ['sales', 'agent'])
+def test_no_save_changes_the_switch_not_even_a_superusers(role, stored):
+    _set_switch(stored)
+    other = stored is not True
+    client = APIClient()
+    client.force_authenticate(user=_person(role, is_superuser=True))
+    config = _company().config
+    for body in ({'config': {**config, 'sign_off': {'agents': other}}}, {'config': {'sign_off': {'agents': other}}},
+                 {'config': {'mode': 'update', 'value': {'sign_off': {'agents': other}}}},
+                 {'config.sign_off': {'agents': other}}, {'config.sign_off.agents': other}):
+        company = _company()
+        answer = client.put(f'/wcapi/setting/{company.pk}/', {'version': company.version, **body}, format='json')
+        if answer.status_code == 200:                    # a dotted key the field filter leaves out, and says so
+            assert 'config' not in body and 'Not saved: config.sign_off' in str(answer.content), body
+        else:
+            _refused(answer, 403, 'sign_off_by_command')
+        assert _company().config.get('sign_off') == config.get('sign_off'), body
+
+
+@pytest.mark.parametrize('stored', [None, True])
+def test_a_save_of_the_whole_profile_keeps_the_switch_as_it_is(stored):
+    _set_switch(stored)
+    client = APIClient()
+    client.force_authenticate(user=_person('sales', is_superuser=True))
+    had = _company().config.get('sign_off')
+    for sign_off in ({}, {'sign_off': had} if had else {'sign_off': {}}):
+        company = _company()
+        config = {k: v for k, v in company.config.items() if k != 'sign_off'}
+        tagline = f'Said {len(sign_off)}'
+        answer = client.put(f'/wcapi/setting/{company.pk}/', {'version': company.version, 'config': {
+            **config, 'company': {**(config.get('company') or {}), 'tagline': tagline}, **sign_off}}, format='json')
+        assert answer.status_code == 200, answer.content
+        assert _company().config['company']['tagline'] == tagline and _company().config.get('sign_off') == had
+    for gone in ('config.sign_off', 'config.sign_off.agents', 'config'):
+        company = _company()
+        client.put(f'/wcapi/setting/{company.pk}/', {'version': company.version, gone: {'mode': 'delete'}}, format='json')
+        assert _company().config.get('sign_off') == had, gone
+
+
+def test_no_new_or_renamed_setting_brings_the_switch_with_it():
+    from apps.core.models import Setting
+    from apps.core.services.door import Refused
+    actor = Actor(user=_person('sales', is_superuser=True), kind='user', source='test')
+    on = {'sign_off': {'agents': True}}
+    with pytest.raises(Refused) as refused:
+        save_record(actor, {'name': 'second', 'purpose': 'wc:company_profile', 'config': on}, model_key='setting')
+    assert refused.value.code == 'sign_off_by_command'
+    plain_row = Setting.authorized_get_or_create(purpose='wc:system', name='zz', defaults={'config': on})[0]
+    with pytest.raises(Refused) as refused:
+        save_record(actor, {'id': plain_row.pk, 'purpose': 'wc:company_profile'}, model_key='setting')
+    assert refused.value.code == 'sign_off_by_command'
+    assert Setting.objects.filter(purpose='wc:company_profile').count() == 1
+
+
+def test_the_switch_writes_only_its_own_value(bill):
+    from apps.core.models import Setting
+    company = _company()
+    stale = {**company.config, 'system_admin': {'id': 999999999, 'name': 'Gone'}}
+    Setting.objects.filter(pk=company.pk).update(config=stale)
+    assert _ok(_switch(bill, True)) == {'agents': True}
+    after = _company()
+    assert after.config == {**stale, 'sign_off': {'agents': True}} and after.version > company.version
+
+
+# ── who answered is the server's to say ──
+
+def test_a_save_does_not_say_who_answered(bill, job):
+    clerk = _person('admin', attention='Clerk')
+    entry = QuestionAnswer.objects.create(purpose='checklist', question='Bolts tight?', status='open',
+                                          parent_model='action', parent_id=job.pk)
+    forged = {'id': bill.pk, 'email': bill.email, 'dt': 1}
+    for body in ({'answer': 'Yes', 'answered_by': forged}, {'answered_by': forged}, {'answered_by.email': bill.email},
+                 {'answered_by': {'mode': 'update', 'value': forged}}):
+        assert _patch(clerk, entry, **body).status_code == 200, body
+        entry.refresh_from_db()
+        assert entry.answer == 'Yes' and entry.answered_by['id'] == clerk.pk, body
+        assert entry.answered_by['email'] == clerk.email
+    _ok(_sign(clerk, job))
+    signed = QuestionAnswer.objects.get(purpose='signoff').config['signoff']['entries']
+    assert [e['answered_by']['email'] for e in signed] == [clerk.email]
+
+
+def test_a_new_entry_with_an_answer_names_the_login_that_saved_it(bill):
+    clerk = _person('admin')
+    made = save_record(Actor(user=clerk, kind='user', source='test'), {
+        'purpose': 'checklist', 'question': 'Bolts tight?', 'answer': 'Yes', 'status': 'open',
+        'answered_by': {'id': bill.pk, 'email': bill.email}}, model_key='question_answer').obj
+    assert made.answered_by['id'] == clerk.pk
+    blank = save_record(Actor(user=clerk, kind='user', source='test'), {
+        'purpose': 'checklist', 'question': 'Panel clean?', 'status': 'open',
+        'answered_by': {'id': bill.pk, 'email': bill.email}}, model_key='question_answer').obj
+    assert not blank.answered_by
+
+
+# ── sets an earlier version made (migration 0015) ──
+
+def _upgrade():
+    import importlib
+    from django.apps import apps
+    importlib.import_module('apps.docs.migrations.0015_checklist_purposes').forward(apps, None)
+
+
+def _old_set(name, questions, **fields):
+    """A set as the earlier version stored it: written past the door, known by a keyword."""
+    doc = Document.objects.create(name=name, status='active', config={'pass_threshold': 100, 'questions': questions}, **fields)
+    Document.objects.filter(pk=doc.pk).update(purpose='', refs={'keywords': ['qa_template']})
+    return doc
+
+
+def test_an_old_set_is_upgraded_once_and_is_asked_tallied_and_saved(bill, job, capsys):
+    from apps.docs.management.commands.seed_qa_templates import TEMPLATES
+    QuestionAnswer.objects.create(question='Of old', question_id=700, answer_ids=[900], purpose='checklist')
+    shipped = _old_set('Receiving Inspection', [
+        {'id': 'RCV-1', 'question': 'PO number matches packing slip?', 'sequence': 1, 'type': 'select',
+         'answers': [{'id': 'RCV-1-1', 'answer': 'Yes'}, {'id': 'RCV-1-2', 'answer': 'No'}]},
+        {'id': 'RCV-3', 'question': 'Packaging intact?', 'sequence': 3, 'type': 'select', 'photo_required': True,
+         'color': 'red', 'answers': [{'id': 'RCV-3-1', 'answer': 'Yes'}, {'id': 'RCV-3-2', 'answer': 'Minor damage'}]},
+        {'id': 'RCV-7', 'question': 'Notes', 'sequence': 7, 'type': 'text', 'answers': []}], ida='qa-receiving')
+    own = _old_set('Pre-op', [{'id': 41, 'question': 'Brakes hold?', 'answers': [{'id': 88, 'answer': 'yes'}, 'No'],
+                              'require_image': False, 'sequence': 'first'}, {'question': '  '}])
+    _upgrade()
+    said = capsys.readouterr().out
+    assert 'color' in said and 'sequence' in said and 'no words' in said
+    after = {d.pk: Document.objects.get(pk=d.pk) for d in (shipped, own)}
+    one, two, three = after[shipped.pk].config['questions']
+    assert all(isinstance(q['id'], int) and q['uuid'] and q['rev'] == 1 for q in (one, two, three))
+    assert two['require_image'] is True and 'photo_required' not in two and 'answers' not in two
+    assert min(q['id'] for q in (one, two, three)) > 700
+    listed = checklists.standard_answers()
+    assert [listed[i]['answer'] for i in one['answer_ids']] == ['Yes', 'No'] and min(listed) > 900
+    brakes, = after[own.pk].config['questions']
+    assert brakes['id'] == 41 and brakes['answer_ids'] == one['answer_ids']       # one answer, one id
+
+    whole = lambda: list(Document.objects.order_by('pk').values_list('pk', 'purpose', 'config'))
+    first, counted = whole(), checklists.counters().config
+    _upgrade()
+    assert whole() == first and checklists.counters().config == counted
+
+    _ask(bill, job, shipped)
+    _ok(_answer(bill, _round(job)[0], answer_ids=[one['answer_ids'][0]]))
+    told = _ok(_post(bill, f'document/{shipped.pk}/tally'))
+    assert one['id'] in [q['question_id'] for q in told['questions']]
+    again = _save_set(after[shipped.pk].config['questions'], pk=shipped.pk, name='Receiving Inspection')
+    assert [q['id'] for q in again.config['questions']] == [one['id'], two['id'], three['id']]
+    call_command('seed_qa_templates', force=True)            # the shipped words, on the same ids
+    seeded = {q['uuid']: q['id'] for q in Document.objects.get(ida='qa-receiving').config['questions']}
+    assert seeded[one['uuid']] == one['id'] and seeded[two['uuid']] == two['id']
+    assert len(next(t for t in TEMPLATES if t['ida'] == 'qa-receiving')['config']['questions']) == len(seeded)
+
+
+def test_a_set_without_ids_is_refused_with_what_to_do(bill, job):
+    doc = Document.objects.create(name='From a file', status='active', purpose='checklist', config={
+        'questions': [{'id': 'X-1', 'question': 'Level?'}]})
+    for path in (f'action/{job.pk}/ask_set', f'document/{doc.pk}/tally'):
+        _refused(_post(bill, path, document_id=doc.pk), 409, 'set_has_no_ids')
 
 
 def test_the_printed_signoff_is_what_was_signed_and_says_when_its_copy_was_changed(bill, job, the_set):

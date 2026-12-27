@@ -1,4 +1,6 @@
 import importlib
+import time
+import uuid
 
 from django.db import migrations
 
@@ -88,6 +90,137 @@ def _access(Setting):
     clear_cache()
 
 
+#: What a question may hold (document_pydantic.QaQuestion), and the kind of each value.
+QUESTION = {'id': int, 'uuid': str, 'rev': int, 'question': str, 'answer_ids': list, 'is_active': bool,
+            'category': str, 'type': str, 'sequence': int, 'allow_freeform': bool, 'allow_multiple': bool,
+            'require_image': bool, 'image_max': int, 'image_types': list}
+#: The sets seed_qa_templates ships: their questions' uuids are made from the ids they were written with,
+#: the same in every company, so the shipped words can later be written over them.
+SHIPPED = ('qa-receiving', 'qa-shipping', 'qa-customer-onboarding', 'qa-vendor-qualification', 'qa-inventory-count',
+           'qa-ncr', 'qa-employee-onboarding')
+
+
+def _plain(words):
+    return ' '.join(str(words or '').split()).casefold()
+
+
+def _made(kind, name):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f'webclerk:{kind}:{name}'))
+
+
+def _is(value, kind):
+    return isinstance(value, kind) and not (kind is int and isinstance(value, bool))
+
+
+class _Ids:
+    """The next question and answer ids, past every one in use: the counters (checklists.allocate_ids),
+    and the ids that old sets and old entries already carry."""
+
+    def __init__(self, apps, sets):
+        QuestionAnswer = apps.get_model('docs', 'QuestionAnswer')
+        self.Setting = apps.get_model('core', 'Setting')
+        self.row = self.Setting.objects.filter(purpose='wc:qa_counters').order_by('pk').first()
+        config = (self.row.config if self.row else None) or {}
+        questions = [q for doc in sets for q in (doc.config or {}).get('questions') or [] if isinstance(q, dict)]
+        answers = [a.get('id') for q in questions for a in q.get('answers') or [] if isinstance(a, dict)]
+        rows = QuestionAnswer.objects
+        self.top = {
+            'question': max([config.get('question_max') or 0, *(q['id'] for q in questions if _is(q.get('id'), int)),
+                             *rows.filter(question_id__isnull=False).order_by('-question_id')
+                             .values_list('question_id', flat=True)[:1]]),
+            'answer': max([config.get('answer_max') or 0, *(a for a in answers if _is(a, int)),
+                           *(i for ids in rows.exclude(answer_ids=[]).values_list('answer_ids', flat=True) for i in ids)])}
+
+    def next(self, kind):
+        self.top[kind] += 1
+        return self.top[kind]
+
+    def keep(self):
+        counted = {'question_max': self.top['question'], 'answer_max': self.top['answer']}
+        if self.row is None:
+            now = int(time.time() * 1000)
+            self.Setting(purpose='wc:qa_counters', name='counters', parent_model='question_answer', role='all',
+                         is_active=True, uuid=uuid.uuid4(), dt_created=now, dt_modified=now,
+                         config=counted).save_base(raw=True, force_insert=True)
+        else:
+            self.Setting.objects.filter(pk=self.row.pk).update(config={**(self.row.config or {}), **counted})
+
+
+def _upgrade_sets(apps):
+    """Give the questions of a set an earlier version made what a save gives them now: an id, a uuid, and
+    their answers as ids of the one list of standard answers. A key a question no longer has is dropped
+    and printed; photo_required is now require_image. A set that is already so is left as it is."""
+    Document = apps.get_model('docs', 'Document')
+    sets = list(Document.objects.filter(purpose='checklist').order_by('pk'))
+    ids = _Ids(apps, sets)
+    listing = Document.objects.filter(purpose='standard-answers').order_by('pk').first()
+    answers = list(((listing.config if listing else None) or {}).get('answers') or [])
+    had = len(answers)
+    by_words = {_plain(a['answer']): a['id'] for a in answers}
+    owner = {}                                      # question id: its uuid, as the sets already upgraded have it
+    for doc in sets:
+        for q in (doc.config or {}).get('questions') or []:
+            if isinstance(q, dict) and _is(q.get('id'), int) and q.get('uuid'):
+                owner[q['id']] = q['uuid']
+
+    def answer_id(words):
+        if _plain(words) not in by_words:
+            given = ids.next('answer')
+            answers.append({'id': given, 'uuid': _made('answer', _plain(words)), 'rev': 1, 'answer': words.strip(),
+                            'is_active': True})
+            by_words[_plain(words)] = given
+        return by_words[_plain(words)]
+
+    for doc in sets:
+        config = doc.config if isinstance(doc.config, dict) else {}
+        out = []
+        for n, was in enumerate(config.get('questions') or [], 1):
+            def drop(what):
+                print(f'  checklist {doc.ida or doc.pk}, question {n}: {what}')
+            q = {'question': was} if isinstance(was, str) else dict(was) if isinstance(was, dict) else {}
+            if not _plain(q.get('question')):
+                drop(f'dropped, it has no words: {was!r}'[:300])
+                continue
+            photo = q.pop('photo_required', None)
+            if photo is not None and q.get('require_image') is None:
+                q['require_image'] = bool(photo)
+            offered = q.pop('answers', None) or []
+            wrote = q.get('id')
+            row = {k: v for k, v in q.items() if k in QUESTION and _is(v, QUESTION[k])}
+            for k in q:
+                if k not in row and q[k] is not None and k != 'id':
+                    drop(f'{k} dropped: {q[k]!r}'[:300])
+            picked = [i for i in row.get('answer_ids') or [] if _is(i, int)]
+            for a in offered if isinstance(offered, list) else []:
+                words = a if isinstance(a, str) else a.get('answer') if isinstance(a, dict) else None
+                if isinstance(words, str) and _plain(words):
+                    picked.append(answer_id(words))
+                else:
+                    drop(f'an answer dropped, it has no words: {a!r}'[:300])
+            row['answer_ids'] = list(dict.fromkeys(picked))
+            if not row.get('uuid'):
+                shipped = isinstance(wrote, str) and wrote and doc.ida in SHIPPED
+                row['uuid'] = _made('question', wrote) if shipped else str(uuid.uuid4())
+            if 'id' not in row or owner.get(row['id'], row['uuid']) != row['uuid']:
+                row['id'] = ids.next('question')    # none, words, or another question's
+            owner[row['id']] = row['uuid']
+            out.append({'rev': 1, 'is_active': True, 'category': '', 'type': 'select', **row})
+        if out != (config.get('questions') or []):
+            Document.objects.filter(pk=doc.pk).update(config={**config, 'questions': out})
+    if len(answers) != had:
+        if listing:
+            Document.objects.filter(pk=listing.pk).update(config={**(listing.config or {}), 'answers': answers})
+        else:
+            from apps.core.services.access import new_record_level
+            now = int(time.time() * 1000)
+            Document(name='Standard answers', description='The answers every checklist draws on.', status='active',
+                     purpose='standard-answers', ida='standard-answers', uuid=uuid.uuid4(), dt_created=now,
+                     dt_modified=now, security_level=new_record_level('document'),
+                     config={'answers': answers}).save_base(raw=True, force_insert=True)
+    if sets:
+        ids.keep()
+
+
 def forward(apps, schema_editor):
     Setting = apps.get_model('core', 'Setting')
     _access(Setting)
@@ -110,6 +243,7 @@ def forward(apps, schema_editor):
     quizzes = Document.objects.filter(refs__tags__contains=['quiz']).values('pk')
     marked = Document.objects.filter(refs__keywords__contains=['qa_template']).exclude(pk__in=quizzes)
     (marked.filter(purpose__isnull=True) | marked.filter(purpose='')).update(purpose='checklist')
+    _upgrade_sets(apps)
 
 
 class Migration(migrations.Migration):

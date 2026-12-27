@@ -45,7 +45,8 @@ Records that can be asked: quote, order, invoice, purchase, receipt, workorder, 
 - Standard answers are a trail, not a fence: any words are taken.
 - Open questions do not stop a signoff. They are counted and listed in what is signed.
 - Someone may sign for another person (Q697: "The assistant can note the phone call in comments.process"). The login that signed, the name signed for and the note are all kept. The company sets its own ethical practice.
-- An agent login (Alice) asks, answers and comments; a person signs. A company may let agents sign: Defaults, "Agents may sign off" (`POST /wcapi/setting/<company profile id>/agent_sign_off/ {on}`, the owner or an admin; kept in `config.sign_off.agents`, off as shipped). The signoff then says that an agent signed, and which login. A file never turns it on.
+- An agent login (Alice) asks, answers and comments; a person signs. A company may let agents sign: Defaults, "Agents may sign off" (`POST /wcapi/setting/<company profile id>/agent_sign_off/ {on}`, the owner or an admin; kept in `config.sign_off.agents`, off as shipped). The signoff then says that an agent signed, and which login. A file never turns it on, and no save of the profile changes it, a superuser's included.
+- Who answered is the login that saved the answer. A payload that names someone else is not believed.
 - A signed round is not changed. To correct one, ask the set again with `corrects`: the new round starts from the signed answers and takes the signed round's place in the tally.
 - A repeat without `corrects` counts as its own round.
 - An Action is complete when the last round of each of its sets is signed.

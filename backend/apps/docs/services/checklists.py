@@ -304,6 +304,15 @@ def _answered(entry) -> bool:
     return bool(entry.answer_ids or (entry.answer or '').strip())
 
 
+def _questions(doc) -> List[dict]:
+    """The set's questions, each with its ids; a set stored past the door without them is refused."""
+    questions = (doc.config or {}).get('questions') or []
+    if any(not isinstance(q.get('id'), int) or not q.get('uuid') for q in questions):
+        _refuse(409, 'set_has_no_ids', f'The questions of "{doc.name}" have no ids yet, so their answers could not '
+                'be counted. Open the checklist and save it: the save gives them.', {'document_id': doc.pk})
+    return questions
+
+
 def ask_set(ctx) -> Dict[str, Any]:
     """Ask a set on this record. The record is locked by the command, so rounds number in turn."""
     from apps.docs.models import QuestionAnswer
@@ -313,7 +322,7 @@ def ask_set(ctx) -> Dict[str, Any]:
     doc = _visible(ctx.actor, 'document', document_id)
     if doc is None or doc.purpose != TEMPLATE or not doc.is_active:
         _refuse(404, 'no_such_set', 'There is no checklist with that document_id.', {'document_id': document_id})
-    asked = [q for q in (doc.config or {}).get('questions') or [] if q.get('is_active', True)]
+    asked = [q for q in _questions(doc) if q.get('is_active', True)]
     if not asked:
         _refuse(409, 'set_is_empty', f'"{doc.name}" has no questions to ask.', {'document_id': document_id})
 
@@ -494,8 +503,12 @@ def agent_sign_off(ctx) -> Dict[str, Any]:
         _refuse(400, 'not_the_company_profile', 'Whether agents may sign off is kept in the company profile Setting.')
     if not isinstance(on, bool):
         _refuse(400, 'on_required', 'on is true or false.')
-    company.config = {**(company.config or {}), 'sign_off': {'agents': on}}
-    company.save()
+    # Its own value and no other: a stale value elsewhere in the profile does not stop the switch.
+    # The command holds the row's lock.
+    from django.db.models import F
+    from .question_commands import _now_ms
+    type(company).objects.filter(pk=company.pk).update(
+        config={**(company.config or {}), 'sign_off': {'agents': on}}, version=F('version') + 1, dt_modified=_now_ms())
     return {'agents': on, 'process_note': f"Sign-off by agent logins turned {'on' if on else 'off'}"}
 
 
@@ -538,7 +551,7 @@ def tally(ctx) -> Dict[str, Any]:
             _refuse(403, 'command_not_permitted', 'Your role does not read what this tally shows: '
                     + ', '.join(sorted(shown - tops)) + '.')
         rows = visible_queryset('question_answer', actor=actor)[1]
-    asks = [q['id'] for q in (doc.config or {}).get('questions') or [] if q.get('id')]
+    asks = [q['id'] for q in _questions(doc)]
     rows = rows.filter(purpose=CHECKLIST, question_id__isnull=False, round__gt=0).filter(
         Q(question_id__in=asks) | Q(document_id=doc.pk))       # and what it asked before an edit
     for name in ('question_id', 'parent_id'):
