@@ -544,6 +544,7 @@ def default_access(key: str) -> dict:
 VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receipt_line',
                                  'requisition', 'requisition_line'})
 #: What stays inside the company: three kinds of figure, and the staff's internal process comments.
+#: A narrowed set is named for these. The landed costs (LANDED_COSTS) go with them: see set_lacks.
 FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
 DERIVED_SET = '_less_'
 #: Operations, where each cost an agent sets is logged on the record for the users to clear
@@ -559,6 +560,8 @@ OPAQUE_COST = {'pending': frozenset({'changes'})}
 #: What we pay on top of a vendor's price to have goods in stock, kept on a receipt and spread over
 #: its lines (receipt.py). Every document's totals and allocations have the same leaves, so an order
 #: or an invoice names them too. What a customer is charged is totals.shipping, tax and other.
+#: A kind of their own: held from everyone outside the company, never from a rep, who answers for a
+#: viable margin (Q741).
 LANDED_COSTS = frozenset({'freight', 'duty', 'handling', 'vat', 'unallocated'})
 
 
@@ -569,8 +572,8 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
     profit_velocity). 'process' for the internal process comments at any depth
     (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
     which holds them. None otherwise. `costs` (shipping.costs.customer: what the customer is
-    charged for freight) is not our cost; the landed costs under totals or allocations are
-    (LANDED_COSTS). ``key``, the model, adds the leaves OPAQUE_COST names
+    charged for freight) is not our cost. 'landed' for the landed costs under totals or
+    allocations (LANDED_COSTS). ``key``, the model, adds the leaves OPAQUE_COST names
     for it."""
     if path in OPAQUE_COST.get(key, ()):
         return 'cost'
@@ -580,10 +583,10 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
             return 'margin'
         if 'commission' in part:
             return 'commission'
-        if part == 'cost' or part.startswith('cost_') or part.endswith('_cost') or part == 'landed':
+        if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
             return 'cost'
-        if part in LANDED_COSTS and {'totals', 'allocations'} & set(parts[:i]):
-            return 'cost'
+        if part == 'landed' or (part in LANDED_COSTS and {'totals', 'allocations'} & set(parts[:i])):
+            return 'landed'
         if part == 'comments' and parts[i + 1:i + 2] in ([], ['process']):
             return 'process'
     return None
@@ -596,13 +599,13 @@ def figures_held_from(role: str, key: str) -> frozenset:
     A rep: cost and margin (Q571, Q628; a rep still reads commission; whether they keep the
     process comments is not ruled, so they do). Anyone else is outside the company (customer,
     buyer, vendor, manufacturer, assignee, a guest, a role this code does not know): cost, margin,
-    commission and the internal process comments (Q562). On a buying document the cost is the
-    vendor's price, so it is held from no one."""
+    commission, landed costs and the internal process comments (Q562). On a buying document the cost
+    is the vendor's price, so it and the landed costs are held from no one."""
     if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
-    kinds = {'cost', 'margin'} if role == 'rep' else set(FIGURE_KINDS)
+    kinds = {'cost', 'margin'} if role == 'rep' else {*FIGURE_KINDS, 'landed'}
     if key in VENDOR_PRICE_MODELS:
-        kinds.discard('cost')
+        kinds -= {'cost', 'landed'}
     return frozenset(kinds)
 
 
@@ -613,6 +616,13 @@ def rules_own_set(name: str) -> Optional[str]:
     base, found, lacks = str(name).partition(DERIVED_SET)
     kinds = lacks.split('_') if found else []
     return base if base and kinds and all(kind in FIGURE_KINDS for kind in kinds) else None
+
+
+def set_lacks(name: str) -> frozenset:
+    """The kinds a set the rule narrowed lacks, read from its name. One made for people outside the
+    company ('..._commission_process') lacks the landed costs too; a rep's ('..._cost_margin') has them."""
+    kinds = set(str(name).partition(DERIVED_SET)[2].split('_'))
+    return frozenset(kinds | ({'landed'} if 'commission' in kinds else set()))
 
 
 def _agent_as_staff(acc: dict) -> tuple:
@@ -795,7 +805,7 @@ def grown(key: str, acc: dict) -> tuple:
     # The narrowed copies of 'all' (without_company_figures) grow with it, less what they lack.
     for name, members in acc['sets'].items():
         if rules_own_set(name) == 'all' and isinstance(members, list):
-            lacks = set(name[len('all' + DERIVED_SET):].split('_'))
+            lacks = set_lacks(name)
             sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
 

@@ -1,5 +1,5 @@
-"""Landed costs (freight, duty, handling, vat, and what is not spread yet) are what the company pays. No role
-outside it reads them on an order, quote or invoice; staff do, and so does whoever reads a buying document."""
+"""Landed costs (freight, duty, handling, vat, and what is not spread yet) are what the company pays. Nobody
+outside it reads them on an order, quote or invoice; staff and a rep do (Q741), and so does whoever reads a buying document."""
 import importlib
 import json
 from pathlib import Path
@@ -21,7 +21,7 @@ def _reads(acc, role):
 def test_the_rule_knows_a_landed_cost_from_what_a_customer_is_charged():
     kind = access.figure_kind
     assert [kind(p) for p in (*FOUR, 'totals.unallocated.vat', 'allocations.freight', 'allocations.method.duty',
-                              'lines.totals.landed.duty', 'totals.landed.vat')] == ['cost'] * 9
+                              'lines.totals.landed.duty', 'totals.landed.vat')] == ['landed'] * 9
     assert [kind(p) for p in ('totals.shipping', 'totals.tax', 'totals.other', 'allocations.discount_amount',
                               'shipping.costs.freight', 'handling', 'config.landed_class.vat')] == [None] * 7
     assert not [leaf for leaf in access.PORTAL_TOTALS if kind(leaf)]
@@ -61,11 +61,37 @@ def test_a_set_that_staff_read_too_stays_whole_for_them():
     assert MIGRATION.without_landed('order', after) == (after, [])
 
 
-def test_a_rep_on_the_narrowed_copy_loses_them_too():
+def test_a_rep_reads_them_and_a_customer_on_the_same_set_does_not():
     acc = {'sets': {'all': ['id', *FOUR], 'all_less_cost_margin': ['id', *FOUR]},
-           'roles': {'admin': {'view': ['@all']}, 'rep': {'view': ['@all_less_cost_margin'], 'edit': []}}}
+           'roles': {'admin': {'view': ['@all']}, 'rep': {'view': ['@all_less_cost_margin'], 'edit': []},
+                     'customer': {'view': ['@all_less_cost_margin'], 'edit': []}}}
     after, _ = MIGRATION.without_landed('quote', acc)
-    assert after['sets'] == {'all': ['id', *FOUR], 'all_less_cost_margin': ['id']}
+    assert _reads(after, 'rep') == ['id', *FOUR] and _reads(after, 'customer') == ['id']
+    del acc['roles']['customer']
+    assert MIGRATION.without_landed('quote', acc) == (acc, [])
+
+
+@pytest.mark.parametrize('key', ['order', 'quote', 'invoice'])
+def test_the_seed_holds_them_from_outsiders_and_not_from_a_rep(key):
+    acc = {'sets': {'all': ['id', *FOUR]}, 'roles': {r: {'view': ['@all'], 'edit': []} for r in ('admin', 'rep', *MIGRATION.OUTSIDE)}}
+    ruled, _ = access.without_company_figures(key, acc)
+    assert set(FOUR) <= set(_reads(ruled, 'rep')) and set(FOUR) <= set(_reads(ruled, 'admin'))
+    assert not [role for role in MIGRATION.OUTSIDE if set(FOUR) & set(_reads(ruled, role))]
+
+
+def test_a_set_made_for_outsiders_is_never_given_one_when_it_grows(monkeypatch):
+    from apps.core.services import field_leaves
+    monkeypatch.setattr(field_leaves, 'model_leaves', lambda key: {'leaves': ['id', 'zone', *FOUR], 'opaque': []})
+    outsiders, reps = 'all_less_cost_margin_commission_process', 'all_less_cost_margin'
+    after, _ = access.grown('order', {'sets': {'all': ['id'], outsiders: ['id'], reps: ['id']}, 'roles': {}})
+    assert after['sets'][outsiders] == ['id', 'zone'] and set(FOUR) <= set(after['sets'][reps])
+
+
+@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json'])
+def test_a_shipped_rep_reads_them(name):
+    held = {r['parent_model']: r['config']['access'] for r in json.loads((BACKEND / name).read_text())['settings']
+            if r.get('purpose') == 'wc:model' and r['parent_model'] in ('order', 'quote', 'invoice')}
+    assert len(held) == 3 and all(set(FOUR) <= set(_reads(acc, 'rep')) for acc in held.values())
 
 
 @pytest.mark.parametrize('acc', [

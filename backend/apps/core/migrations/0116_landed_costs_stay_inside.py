@@ -1,9 +1,9 @@
 """The landed costs on a document (freight, duty, handling, vat, and what is not yet spread) are what
-the company pays, and no role outside it reads them. A customer is charged totals.shipping, tax and other.
+the company pays, and nobody outside it reads them. A rep does: they answer for a viable margin. A customer is charged totals.shipping, tax and other.
 
-The sets the release wrote gave them to a customer, a buyer and a rep on orders and invoices. This takes
+The sets the release wrote gave them to a customer and a buyer on orders and invoices. This takes
 them out of those sets: '@customer_view', '@all', and the copies the release made of either
-('all_less_cost_margin'). A set that staff read too is left whole for them, and the outside role is
+('all_less_cost_margin'). A set that staff or a rep read too is left whole for them, and the outside role is
 pointed at a copy without the leaves. A set the company named, and a list that names its leaves, are the
 company's own: left alone, and printed so an owner can decide. Buying documents are not touched: the
 cost on them is the vendor's own price. Safe to run again. The reverse does nothing.
@@ -12,7 +12,7 @@ Frozen: the leaves, the roles and the names are literals here.
 from django.db import migrations
 
 LANDED = ('freight', 'duty', 'handling', 'vat', 'unallocated')
-OUTSIDE = ('customer', 'buyer', 'rep', 'vendor', 'manufacturer', 'assignee', 'guest')
+OUTSIDE = ('customer', 'buyer', 'vendor', 'manufacturer', 'assignee', 'guest')
 BUYING = ('purchase', 'purchase_line', 'receipt', 'receipt_line', 'requisition', 'requisition_line')
 RELEASE_SETS = ('customer_view', 'all')
 KINDS = ('cost', 'margin', 'commission', 'process')
@@ -57,8 +57,7 @@ def without_landed(model, access):
         if len(outside) == len(using):
             sets[name] = kept
         else:
-            base, _, lacks = name.partition('_less_')
-            copy = f'{base}_less_' + '_'.join(k for k in KINDS if k == 'cost' or k in lacks.split('_'))
+            copy = f'{name}_less_landed'
             sets[copy] = [m for m in sets.get(copy, kept) if not is_landed(m)]
             for role in outside:
                 for kind in ('view', 'edit'):
