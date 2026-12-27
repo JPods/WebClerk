@@ -42,3 +42,11 @@ def test_the_wchq_token_door_is_exempt_by_its_exact_path_only():
     for path in ("/wcapi/connection/7/athena_token/%0A", "/wcapi/connection/%D9%A7/athena_token/",
                  "/wcapi/connection/7/athena_token", "/wcapi/connection/7/athena_token/x/", "/wcapi/setting/7/athena_token/"):
         assert _post(path, body).status_code == 422, path
+
+
+def test_the_carrier_keys_door_is_exempt_by_its_exact_path_only():
+    body = {"keys": {"client_secret": "ab12" * 16}}
+    assert _post("/wcapi/connection/7/keep_keys/", body).content == b"stored"
+    for path in ("/wcapi/connection/7/keep_keys/%0A", "/wcapi/connection/7/keep_keys", "/wcapi/connection/7/keep_keys/x/",
+                 "/wcapi/connection/7/keys/", "/wcapi/setting/7/keep_keys/"):
+        assert _post(path, body).status_code == 422, path

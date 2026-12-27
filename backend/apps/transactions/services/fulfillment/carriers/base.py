@@ -24,19 +24,35 @@ WC2 heritage:
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import logging
+import math
 import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import httpx
 
 from apps.core.services.door import Refused
 
 logger = logging.getLogger(__name__)
+
+#: No label is bought or cancelled until a shipping screen asks for it and keeps it on the document: one
+#: bought now would be saved nowhere, and asked for again. The one place to open it (Q728).
+LABELS_OFFERED = False
+
+#: An answer is read to this size and for this long, and no further.
+ANSWER_BYTES = 10_000_000
+ANSWER_SECONDS = 60
+
+#: Refusals after which nobody here knows what the carrier did.
+NO_CLEAR_ANSWER = ('carrier_unreachable', 'carrier_unclear')
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +110,7 @@ class Shipment:
     tracking_number: str = ''
     service_code: str = ''
     service_name: str = ''
-    total_cost: float = 0.0
+    total_cost: Optional[float] = None    # None: the carrier did not say
     label_format: str = ''       # 'pdf', 'gif', 'zpl', 'png'
     label_data: bytes = b''      # raw label content
     label_url: str = ''          # if carrier returns a URL instead
@@ -168,15 +184,17 @@ class CarrierBase(ABC):
         self.test_mode = bool(self.settings.get('test_mode', True))   # as CarrierSettings: real only when it says so
         self._token = ''
         self._token_expires = 0.0
+        self._buying = False         # a request that costs money has left
 
     # -- The one way out -----------------------------------------------------
 
-    def _send(self, method: str, url: str, **kw) -> Dict[str, Any]:
+    def _send(self, method: str, url: str, buys: bool = False, **kw) -> Dict[str, Any]:
         """Ask the carrier and return its JSON. Any failure is said, never passed over: a rate that
         did not come is not a rate of zero, and an address not checked is not a valid one."""
         kw.setdefault('timeout', 30)
+        self._buying = self._buying or buys
         try:
-            resp = httpx.request(method, url, **kw)
+            resp = self._ask(method, url, **kw)
         except httpx.HTTPError as e:
             logger.warning('%s did not answer: %s', self.carrier_name, type(e).__name__)
             raise Refused(502, 'carrier_unreachable',
@@ -186,15 +204,26 @@ class CarrierBase(ABC):
                           f'{self.carrier_name} refused the keys on {self.connection_name}. Check them '
                           f'(Workflow > Carrier keys), and that test_mode matches the kind of key.')
         if resp.is_error:
-            raise Refused(502, 'carrier_error',
-                          f'{self.carrier_name} answered {resp.status_code}: {self._without_keys(resp.text[:300])}')
+            # A 5xx, or a 408, is a gateway's word: what stood behind it may have done the work.
+            clear = resp.status_code < 500 and resp.status_code != 408
+            raise Refused(502, 'carrier_error' if clear else 'carrier_unclear',
+                          f'{self.carrier_name} answered {resp.status_code}: {self._without_keys(resp.text)[:300]}')
         try:
             answer = resp.json()
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
-            raise Refused(502, 'carrier_error', f'{self.carrier_name} sent an answer that cannot be read.')
+            raise Refused(502, 'carrier_unclear', f'{self.carrier_name} sent an answer that cannot be read.')
         return answer
+
+    def _ask(self, method: str, url: str, **kw) -> httpx.Response:
+        until, held = time.monotonic() + ANSWER_SECONDS, bytearray()
+        with httpx.stream(method, url, **kw) as resp:
+            for part in resp.iter_bytes():
+                held += part
+                if len(held) > ANSWER_BYTES or time.monotonic() > until:
+                    raise Refused(502, 'carrier_unclear', f'{self.carrier_name} sent an answer that is too large or too slow.')
+            return httpx.Response(resp.status_code, content=bytes(held))
 
     def _bearer(self, url: str, lasts: int, **kw) -> str:
         """The carrier's OAuth token for these keys, asked for again when it runs out."""
@@ -216,10 +245,33 @@ class CarrierBase(ABC):
         return number
 
     def _without_keys(self, text: str) -> str:
-        for value in self.credentials.values():
-            if value:
-                text = text.replace(str(value), '[key]')
+        """The text without this carrier's keys, the live token, or the two keys as a Basic header has them."""
+        held = self.credentials
+        secret = {str(v) for v in (*held.values(), self._token) if v}
+        secret |= {base64.b64encode(f'{held[who]}:{held[key]}'.encode()).decode()
+                   for who in ('user_id', 'client_id') for key in ('password', 'client_secret')
+                   if held.get(who) and held.get(key)}
+        written = {form for v in secret for form in (v, quote(v, safe=''), json.dumps(v)[1:-1])}
+        for form in sorted(written, key=len, reverse=True):
+            text = text.replace(form, '[key]')
         return text
+
+    @staticmethod
+    def _cost(said: Any) -> Optional[float]:
+        """What a label cost; None when the carrier's figure is missing or no number."""
+        try:
+            cost = float(said)
+        except (TypeError, ValueError):
+            return None
+        return cost if math.isfinite(cost) else None
+
+    @staticmethod
+    def _label(said: Any) -> bytes:
+        """The label's bytes; empty when it is missing or damaged, which ship() reports with its number."""
+        try:
+            return base64.b64decode(re.sub(r'\s', '', said or ''), validate=True)
+        except (TypeError, binascii.Error, ValueError):
+            return b''
 
     # -- What a price needs --------------------------------------------------
 
@@ -245,16 +297,25 @@ class CarrierBase(ABC):
             # The answer read here holds the first package's label; the others would be paid for and lost.
             raise Refused(409, 'one_package_a_label',
                           f'{self.carrier_name} labels are made here one package at a time. Ask for each package by itself.')
-        look = f'It may have been charged: look for it with {self.carrier_name} before you try again.'
+        look = f'It may have been charged: look for it with {self.carrier_name} before you ask again.'
+        self._buying = False
         try:
             made = self.create_shipment(origin, destination, packages, service_code, ship_date, reference)
         except Refused as refused:
-            if refused.code != 'carrier_unreachable':
+            if not self._buying or refused.code not in NO_CLEAR_ANSWER:
+                raise                       # nothing was asked for yet, or the carrier said no
+            said = refused.message if refused.code == 'carrier_unclear' else f'{self.carrier_name} did not answer.'
+            raise Refused(502, refused.code, f'{said} {look}')
+        except (ValueError, TypeError, LookupError, AttributeError) as e:
+            if not self._buying:
                 raise
-            raise Refused(502, refused.code, f'{self.carrier_name} did not answer about this label. {look}')
+            logger.error('%s: the answer about a label could not be read: %s', self.carrier_name, type(e).__name__)
+            raise Refused(502, 'label_incomplete', f'{self.carrier_name} sent an answer that cannot be read. {look}')
         if not made.tracking_number or not (made.label_data or made.label_url):
+            number = f'tracking number {made.tracking_number}' if made.tracking_number else 'no tracking number'
             raise Refused(502, 'label_incomplete',
-                          f'{self.carrier_name} answered without a tracking number or without the label. {look}')
+                          f'{self.carrier_name} answered with {number} and '
+                          f"{'a' if made.label_data or made.label_url else 'no usable'} label. {look}")
         return made
 
     def _lacks(self, origin: Address, destination: Address, packages: List[Package]) -> List[str]:

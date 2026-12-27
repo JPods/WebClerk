@@ -147,24 +147,21 @@ class DHLCarrier(CarrierBase):
             },
         }
 
-        data = self._send('POST', url, json=payload, auth=self._auth(), headers=self._headers(), timeout=30)
+        data = self._send('POST', url, buys=True, json=payload, auth=self._auth(), headers=self._headers(), timeout=30)
 
         track_num = data.get('shipmentTrackingNumber', '')
         documents = [d for d in data.get('documents', []) if d.get('typeCode') == 'label']
         label_b64 = documents[0].get('content', '') if documents else ''
-
-        import base64
-        label_bytes = base64.b64decode(label_b64) if label_b64 else b''
 
         return Shipment(
             carrier='dhl',
             tracking_number=track_num,
             service_code=service_code,
             service_name=DHL_SERVICES.get(service_code, service_code),
-            total_cost=next((float(c.get('price') or 0) for c in data.get('shipmentCharges', [])
-                             if c.get('currencyType') == 'BILLC'), 0.0),
+            total_cost=self._cost(next((c.get('price') for c in data.get('shipmentCharges') or []
+                                        if c.get('currencyType') == 'BILLC'), None)),
             label_format=label_fmt,
-            label_data=label_bytes,
+            label_data=self._label(label_b64),
             ship_date=(ship_date or date.today()).isoformat(),
             raw=data,
         )

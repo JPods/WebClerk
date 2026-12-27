@@ -215,7 +215,7 @@ class UPSCarrier(CarrierBase):
             for pkg in payload['ShipmentRequest']['Shipment']['Package']:
                 pkg['ReferenceNumber'] = [{'Value': reference[:35]}]
 
-        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
+        data = self._send('POST', url, buys=True, json=payload, headers=self._headers(), timeout=30)
 
         ship_result = data.get('ShipmentResponse', {}).get('ShipmentResults', {})
         tracking = ship_result.get('PackageResults', [])
@@ -227,17 +227,14 @@ class UPSCarrier(CarrierBase):
         charges = ((ship_result.get('NegotiatedRateCharges') or {}).get('TotalCharge')
                    or ship_result.get('ShipmentCharges', {}).get('TotalCharges', {}))
 
-        import base64
-        label_bytes = base64.b64decode(label_img) if label_img else b''
-
         return Shipment(
             carrier='ups',
             tracking_number=track_num,
             service_code=service_code,
             service_name=UPS_SERVICES.get(service_code, service_code),
-            total_cost=float(charges.get('MonetaryValue', 0)),
+            total_cost=self._cost(charges.get('MonetaryValue')),
             label_format=label_code.lower(),
-            label_data=label_bytes,
+            label_data=self._label(label_img),
             ship_date=(ship_date or date.today()).isoformat(),
             raw=data,
         )

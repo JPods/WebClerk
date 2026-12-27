@@ -14,7 +14,6 @@ Each connection class represents a category of external integration:
 
 Usage:
     ./manage.py seed_connections
-    ./manage.py seed_connections --force   # overwrite existing config
 """
 
 from django.core.management.base import BaseCommand
@@ -960,19 +959,14 @@ CONNECTIONS = [
 
 
 class Command(BaseCommand):
-    help = 'Seed Connection records for agent communication channels'
+    help = 'Make the Connections that are missing; one that is there is left as it is'
 
     def add_arguments(self, parser):
-        parser.add_argument(
-            '--force', action='store_true',
-            help='Overwrite config on existing records',
-        )
         parser.add_argument('--only', default='', help='Comma-separated connection idas to seed (e.g. conn-carrier-ups,conn-carrier-usps)')
 
     def handle(self, *args, **options):
-        force = options.get('force', False)
         only = {i.strip() for i in (options.get('only') or '').split(',') if i.strip()}
-        created = updated = skipped = 0
+        created = there = 0
 
         # WC_HQ url, key and instance identity are in .env (WCHQ_URL, WCHQ_API_KEY,
         # WC_INSTANCE_UUID) — never on a Connection.
@@ -980,44 +974,19 @@ class Command(BaseCommand):
             if only and spec['ida'] not in only:
                 continue
             ida = spec['ida']
+            # Once made, a Connection is its owner's: whether it is in use, its settings, its keys and
+            # the notes of who changed them. A second run touches none of it.
+            if Connection.objects.filter(ida=ida).exists():
+                there += 1
+                self.stdout.write(f'  Already there: {spec["name"]} ({ida})')
+                continue
             # Build comments from spec — 'comment' (string) or 'comments' (dict)
-            comments_val = spec.get('comments', {})
-            if not comments_val and spec.get('comment'):
-                comments_val = {'public': [{'text': spec['comment']}]}
+            comments = spec.get('comments') or ({'public': [{'text': spec['comment']}]} if spec.get('comment') else {})
+            Connection.objects.create(
+                ida=ida, name=spec['name'], type=spec['type'], purpose=spec.get('purpose', ''),
+                status=spec.get('status', 'draft'), is_active=True, comments=comments,
+                config=spec.get('config', {}), rules=spec.get('rules', {}), metadata=spec.get('metadata', {}))
+            created += 1
+            self.stdout.write(f'  Created: {spec["name"]} ({ida})')
 
-            defaults = {
-                'name': spec['name'],
-                'type': spec['type'],
-                'purpose': spec.get('purpose', ''),
-                'comments': comments_val,
-                'is_active': True,
-            }
-
-            # status is the owner's decision — set on create, never reset by a reseed
-            conn, was_created = Connection.objects.update_or_create(
-                ida=ida, defaults=defaults,
-                create_defaults={**defaults, 'status': spec.get('status', 'draft')},
-            )
-
-            if was_created:
-                conn.config = spec.get('config', {})
-                conn.rules = spec.get('rules', {})
-                conn.metadata = spec.get('metadata', {})
-                conn.save(update_fields=['config', 'rules', 'metadata'])
-                created += 1
-                self.stdout.write(f'  Created: {spec["name"]} ({ida})')
-            else:
-                if force:
-                    conn.config = spec.get('config', {})
-                    conn.rules = spec.get('rules', {})
-                    conn.metadata = spec.get('metadata', {})
-                    conn.save(update_fields=['config', 'rules', 'metadata'])
-                    updated += 1
-                    self.stdout.write(f'  Updated: {spec["name"]} ({ida})')
-                else:
-                    skipped += 1
-                    self.stdout.write(f'  Skipped: {spec["name"]} ({ida}) — use --force')
-
-        self.stdout.write(self.style.SUCCESS(
-            f'Connections: {created} created, {updated} updated, {skipped} skipped'
-        ))
+        self.stdout.write(self.style.SUCCESS(f'Connections: {created} created, {there} already there'))

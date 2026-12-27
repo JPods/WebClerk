@@ -178,7 +178,7 @@ class FedExCarrier(CarrierBase):
             },
         }
 
-        data = self._send('POST', url, json=payload, headers=self._headers(), timeout=30)
+        data = self._send('POST', url, buys=True, json=payload, headers=self._headers(), timeout=30)
 
         output = (data.get('output', {}).get('transactionShipments') or [{}])[0]
         pieces = output.get('pieceResponses', [{}])
@@ -187,17 +187,14 @@ class FedExCarrier(CarrierBase):
         rated = ((output.get('completedShipmentDetail') or {}).get('shipmentRating') or {}).get('shipmentRateDetails') or [{}]
         charges = rated[0].get('totalNetCharge')
 
-        import base64
-        label_bytes = base64.b64decode(label_b64) if label_b64 else b''
-
         return Shipment(
             carrier='fedex',
             tracking_number=track_num,
             service_code=service_code,
             service_name=FEDEX_SERVICES.get(service_code, service_code),
-            total_cost=float(charges) if charges else 0,
+            total_cost=self._cost(charges),
             label_format=self.settings['label_format'].lower(),
-            label_data=label_bytes,
+            label_data=self._label(label_b64),
             ship_date=(ship_date or date.today()).isoformat(),
             raw=data,
         )

@@ -62,6 +62,13 @@ def _payload_from_form(obj, form, change: bool) -> dict:
 class WcAdminMixin:
     """Routes an admin save through the one door."""
 
+    def lookup_allowed(self, lookup, value, request=None):  # noqa: D102 - Django's contract
+        """No list is chosen by a secret column, here or on a related record."""
+        from apps.core.services.secret_columns import COLUMNS
+        if {name.rsplit('.', 1)[-1] for name in COLUMNS} & set(lookup.split('__')):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
     def save_model(self, request, obj, form, change):  # noqa: D102 - Django's contract
         actor = Actor(user=getattr(request, 'user', None), kind='staff', source='admin')
         try:

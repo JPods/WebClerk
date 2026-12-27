@@ -40,8 +40,10 @@ def keep_token(ctx) -> dict:
 
 
 def register() -> None:
+    from apps.core.services.access import CONNECTION_KEY_ROLES
     from apps.core.services.verbs import register_command
-    register_command('connection', 'athena_token', keep_token, says=('kept',))
+    # Its one caller is the /setup page, where an administrator registers the installation.
+    register_command('connection', 'athena_token', keep_token, roles=CONNECTION_KEY_ROLES, says=('kept',))
 
 
 def validate_athena(request):

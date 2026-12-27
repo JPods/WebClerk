@@ -131,8 +131,15 @@ def _carrier_action(method_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     the implementation (ups, fedex, usps, dhl, local).
     """
     from apps.sync.models.connection import Connection
+    from apps.core.services.door import Refused
+    from apps.transactions.services.fulfillment.carriers import base
     from apps.transactions.services.fulfillment.carriers.base import get_carrier, Address, Package
     from dataclasses import asdict
+
+    if method_name in ('create_shipment', 'cancel_shipment') and not base.LABELS_OFFERED:
+        raise Refused(409, 'labels_not_offered',
+                      'Labels are not bought or cancelled here yet: they come with the shipping screens. '
+                      'Do it with the carrier, and enter the tracking number.')
 
     def told(answer) -> Dict[str, Any]:
         """What the carrier said, as we read it. Its own words (raw) stay here: they can repeat the account."""

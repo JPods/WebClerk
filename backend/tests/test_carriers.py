@@ -1,20 +1,25 @@
 """Carriers on Connections: each company's own keys, kept where no read shows them, used by the
 server, and a refusal that says what to do when they are missing (Bill, 2026-12-26, Q612).
-No test reaches a carrier: httpx.request is replaced."""
+No test reaches a carrier: ``answers_with`` stands in for the one place that asks one."""
+import base64
 import importlib
+import json
 import secrets
+from contextlib import contextmanager
 
 import httpx
 import pytest
 from django.apps import apps
+from django.contrib import admin
 from django.core.management import call_command
 from django.db import router
+from django.urls import path
 
-from apps.core.models import Setting
+from apps.core.models import Contact, Setting
 from apps.core.services import access, demo_bundle, secret_columns
 from apps.core.services.door import Refused
 
-from apps.sync.models import Connection
+from apps.sync.models import Bundle, Connection
 from apps.sync.services.connections import credentials
 from apps.transactions.services.fulfillment.carriers import base
 from tests import command_roles
@@ -33,11 +38,19 @@ def carriers(db):
     return {c: Connection.objects.get(ida=f'conn-carrier-{c}') for c in CODES}
 
 
+def answers_with(monkeypatch, answer):
+    """answer(method, url, **kw) -> httpx.Response, in place of the network."""
+    @contextmanager
+    def stream(method, url, **kw):
+        yield answer(method, url, **kw)
+    monkeypatch.setattr(httpx, 'stream', stream)
+
+
 @pytest.fixture
 def no_network(monkeypatch):
     def refuse(*a, **k):
         raise AssertionError('a test reached for the network')
-    monkeypatch.setattr(httpx, 'request', refuse)
+    answers_with(monkeypatch, refuse)
 
 
 def _login(client, django_user_model, role='admin', **kw):
@@ -73,11 +86,19 @@ def test_five_stubs_with_no_keys_and_not_in_use(carriers):
         assert base.carrier_class(conn).carrier_code == code
 
 
-def test_a_reseed_keeps_the_keys_and_the_status(carriers):
-    kept = _give_keys(carriers['ups'])
-    call_command('seed_connections', only='conn-carrier-ups', force=True, verbosity=0)
-    conn = Connection.objects.get(ida='conn-carrier-ups')
-    assert conn.status == 'active' and credentials(conn)['client_secret'] == kept['client_secret']
+def test_running_the_seed_again_changes_no_connection_that_is_there(carriers):
+    """The owner's choices and the notes of who changed which key stay; what is missing is added."""
+    conn = carriers['ups']
+    _give_keys(conn)
+    theirs = {'name': 'Our UPS', 'purpose': 'export', 'is_active': False, 'status': 'paused', 'rules': {'a': 1},
+              'comments': {'process': [{'mgs': 'connection~keep_keys: client_secret changed'}]},
+              'config': {'carrier_code': 'ups', 'settings': {'test_mode': False, 'label_format': 'zpl'}}}
+    Connection.objects.filter(pk=conn.pk).update(**theirs)
+    carriers['dhl'].delete()
+    before = Connection.objects.filter(pk=conn.pk).values().get()
+    call_command('seed_connections', only='conn-carrier-ups,conn-carrier-dhl', verbosity=0)
+    assert Connection.objects.filter(pk=conn.pk).values().get() == before
+    assert Connection.objects.get(ida='conn-carrier-dhl').config['carrier_code'] == 'dhl'
 
 
 @pytest.mark.parametrize('extra', [{'is_superuser': True}, {}], ids=['superuser', 'plain admin'])
@@ -165,6 +186,31 @@ def test_an_installed_connection_definition_learns_the_new_leaves(db):
     access.clear_cache()
 
 
+@pytest.mark.parametrize('role', [r for r in access.ROLES if r not in ('superuser', 'admin')])
+def test_only_an_owner_or_an_admin_changes_a_carriers_settings_or_status(shipped_access, carriers, role):
+    """Bill, 2026-12-26, Q730: "owner and admin". At a level the role can see, so it is the save that is refused."""
+    conn = carriers['ups']
+    Connection.objects.filter(pk=conn.pk).update(security_level=1)
+    before = Connection.objects.filter(pk=conn.pk).values().get()
+    _person, theirs = command_roles.login(role)
+    for change in ({'status': 'active'}, {'config': {'settings': {'test_mode': False}}}, {'is_active': False}):
+        got = theirs.patch(f'/wcapi/connection/{conn.pk}/', change, format='json')
+        assert got.status_code in (403, 404), (change, got.content)
+    assert Connection.objects.filter(pk=conn.pk).values().get() == before
+
+
+def test_an_owner_and_an_admin_change_them(shipped_access, carriers):
+    conn = carriers['ups']
+    for role, more in (('admin', {}), ('admin', {'is_superuser': True})):
+        Connection.objects.filter(pk=conn.pk).update(status='draft')
+        _person, boss = command_roles.login(role, **more)
+        got = boss.patch(f'/wcapi/connection/{conn.pk}/', {
+            'status': 'active', 'config': {'settings': {'test_mode': bool(more)}}}, format='json')
+        assert got.status_code == 200, got.content
+        conn.refresh_from_db()
+        assert (conn.status, conn.config['settings']['test_mode']) == ('active', bool(more))
+
+
 def test_a_copy_of_the_database_uses_no_carrier_key(client, django_user_model, carriers, no_network):
     conn = carriers['ups']
     _give_keys(conn)
@@ -207,7 +253,7 @@ def test_a_failed_request_is_said_and_never_a_rate(client, django_user_model, ca
         if status is None:
             raise httpx.ConnectTimeout('slow')
         return httpx.Response(status, text='bad ' + ' '.join(held.values()), request=httpx.Request(method, url))
-    monkeypatch.setattr(httpx, 'request', answer)
+    answers_with(monkeypatch, answer)
     got = _rates(_login(client, django_user_model, is_superuser=True), carriers[code])
     assert got.status_code == 502, got.content
     assert not any(v in got.content.decode() for v in held.values())
@@ -243,7 +289,7 @@ def wire(monkeypatch):
         sent.append((method, url, kw.get('json')))
         return httpx.Response(200, json=body.pop(0) if isinstance(body, list) else body,
                               request=httpx.Request(method, url))
-    monkeypatch.setattr(httpx, 'request', answer)
+    answers_with(monkeypatch, answer)
     return sent, answers
 
 
@@ -356,6 +402,12 @@ def test_what_a_price_needs_is_asked_for_not_assumed(carriers, no_network, code,
         _carrier(carriers[code]).rates(HERE, THERE, [base.Package(**box)])
 
 
+@pytest.fixture
+def labels_offered(monkeypatch):
+    """As it will be when the shipping screens come."""
+    monkeypatch.setattr(base, 'LABELS_OFFERED', True, raising=False)
+
+
 # ── Only the carrier's own address, and nothing paid for by mistake ──
 
 def _manage(client, action, conn, **params):
@@ -377,7 +429,7 @@ def test_the_server_calls_the_carriers_own_host_whatever_is_sent(client, django_
     def answer(method, url, **kw):
         went.append((httpx.URL(url).host, kw['timeout'], kw.get('follow_redirects', False)))
         return httpx.Response(200, json={'access_token': 't'}, request=httpx.Request(method, url))
-    monkeypatch.setattr(httpx, 'request', answer)
+    answers_with(monkeypatch, answer)
     got = _rates(_login(client, django_user_model, is_superuser=True), conn, url='https://elsewhere.invalid')
     assert got.status_code == 200, got.content
     assert went and {host for host, _t, _r in went} == {HOSTS[code]}
@@ -388,7 +440,7 @@ def test_the_server_calls_the_carriers_own_host_whatever_is_sent(client, django_
                                           ('dhl', 'track_shipment'), ('ups', 'cancel_carrier_shipment'),
                                           ('fedex', 'cancel_carrier_shipment')])
 @pytest.mark.parametrize('number', ['../../x', '1Z9?a=b', '1Z9/..', '1Z9%2F', '', 'é1'])
-def test_a_tracking_number_is_letters_and_digits(client, django_user_model, carriers, wire, code, action, number):
+def test_a_tracking_number_is_letters_and_digits(client, django_user_model, carriers, wire, labels_offered, code, action, number):
     _give_keys(carriers[code])
     got = _manage(_login(client, django_user_model, is_superuser=True), action, carriers[code], tracking_number=number)
     assert got.status_code == 400 and got.json()['error']['code'] == 'tracking_number_invalid', got.content
@@ -426,7 +478,7 @@ def test_a_label_that_did_not_come_says_it_may_have_been_charged(carriers, wire,
 
     def slow(*a, **k):
         raise httpx.ReadTimeout('slow')
-    monkeypatch.setattr(httpx, 'request', slow)
+    answers_with(monkeypatch, slow)
     with pytest.raises(Refused, match='may have been charged'):
         fedex.ship(HERE, THERE, ONE, 'FEDEX_GROUND')
 
@@ -435,3 +487,158 @@ def test_an_answer_with_no_token_is_said(carriers, wire):
     wire[1]['token'] = {}
     with pytest.raises(Refused, match='no token'):
         _carrier(carriers['ups']).rates(HERE, THERE, ONE)
+
+
+# ── No label is bought or cancelled until there is a screen that keeps it ──
+
+LABEL = {'origin': {'zip_code': '10001', 'city': 'New York', 'street1': '1 Main'},
+         'destination': {'zip_code': '27601', 'city': 'Raleigh', 'street1': '2 Oak'}, 'packages': [BOX],
+         'service_code': '03', 'tracking_number': '1Z9'}
+
+
+@pytest.mark.parametrize('action', ['create_carrier_shipment', 'cancel_carrier_shipment'])
+@pytest.mark.parametrize('role', ['superuser', 'admin', 'warehouse', 'sales', 'support'])
+def test_no_one_buys_or_cancels_a_label_yet(client, django_user_model, carriers, no_network, role, action):
+    who = _login(client, django_user_model, **({'is_superuser': True} if role == 'superuser' else {'role': role}))
+    for code in CODES:
+        _give_keys(carriers[code])
+        got = _manage(who, action, carriers[code], **LABEL)
+        assert got.status_code == 409 and got.json()['error']['code'] == 'labels_not_offered', (code, got.content)
+        assert 'shipping screens' in got.json()['message']
+
+
+UPS_LABEL = {'ShipmentResponse': {'ShipmentResults': {
+    'PackageResults': [{'TrackingNumber': '1Z999', 'ShippingLabel': {'GraphicImage': 'aGk='}}],
+    'ShipmentCharges': {'TotalCharges': {'MonetaryValue': '15.20'}}}}}
+
+
+def _buys(client, django_user_model, carriers, monkeypatch, status, content, code='ups'):
+    conn = carriers[code]
+    _give_keys(conn)
+
+    def answer(method, url, **kw):
+        if url.endswith('token'):
+            return httpx.Response(200, json={'access_token': 't'}, request=httpx.Request(method, url))
+        return httpx.Response(status, content=content, request=httpx.Request(method, url))
+    answers_with(monkeypatch, answer)
+    return _manage(_login(client, django_user_model, is_superuser=True), 'create_carrier_shipment', conn, **LABEL)
+
+
+@pytest.mark.parametrize('code', ['ups', 'fedex', 'dhl'])
+@pytest.mark.parametrize('status, content', [(502, b'bad gateway'), (504, b''), (500, b'{}'), (408, b''), (200, b'<html>'), (200, b'[]'),
+                                             (200, b'{"output": 5, "ShipmentResponse": 5, "documents": 5}')])
+def test_a_label_answer_that_cannot_be_read_says_it_may_have_been_charged(
+        client, django_user_model, carriers, monkeypatch, labels_offered, code, status, content):
+    got = _buys(client, django_user_model, carriers, monkeypatch, status, content, code)
+    assert got.status_code == 502 and 'may have been charged' in got.json()['message'], got.content
+
+
+def test_a_label_the_carrier_turned_down_was_not_charged(client, django_user_model, carriers, monkeypatch, labels_offered):
+    got = _buys(client, django_user_model, carriers, monkeypatch, 400, b'no such service')
+    assert got.status_code == 502 and 'charged' not in got.json()['message'] and 'no such service' in got.json()['message']
+
+
+@pytest.mark.parametrize('damage', ['a', '!!!!', ''])
+def test_a_damaged_label_does_not_lose_the_tracking_number(client, django_user_model, carriers, monkeypatch, labels_offered, damage):
+    answer = json.loads(json.dumps(UPS_LABEL))
+    answer['ShipmentResponse']['ShipmentResults']['PackageResults'][0]['ShippingLabel']['GraphicImage'] = damage
+    got = _buys(client, django_user_model, carriers, monkeypatch, 200, json.dumps(answer).encode())
+    assert got.status_code == 502, got.content
+    assert '1Z999' in got.json()['message'] and 'may have been charged' in got.json()['message']
+
+
+@pytest.mark.parametrize('price', ['', 'NaN', None])
+def test_an_empty_price_does_not_lose_the_label(client, django_user_model, carriers, monkeypatch, labels_offered, price):
+    answer = json.loads(json.dumps(UPS_LABEL))
+    answer['ShipmentResponse']['ShipmentResults']['ShipmentCharges']['TotalCharges']['MonetaryValue'] = price
+    got = _buys(client, django_user_model, carriers, monkeypatch, 200, json.dumps(answer).encode())
+    assert got.status_code == 200, got.content
+    made = got.json()['data']
+    assert (made['tracking_number'], made['label_data'], made['total_cost']) == ('1Z999', 'aGk=', None)
+
+
+# ── What a carrier says back ──
+
+@pytest.mark.parametrize('code', ['ups', 'fedex', 'usps', 'dhl'])
+def test_a_key_across_the_cut_and_the_live_token_are_not_repeated(client, django_user_model, carriers, monkeypatch, code):
+    held = _give_keys(carriers[code])
+    first = held.get('client_secret') or held['password']
+    live = secrets.token_hex(12)
+    pair = base64.b64encode(f"{held.get('user_id') or held['client_id']}:{first}".encode()).decode()
+
+    def answer(method, url, **kw):
+        if url.endswith('token'):
+            return httpx.Response(200, json={'access_token': live}, request=httpx.Request(method, url))
+        return httpx.Response(400, text=f'Bearer {live} Basic {pair} '.ljust(290) + first, request=httpx.Request(method, url))
+    answers_with(monkeypatch, answer)
+    said = _rates(_login(client, django_user_model, is_superuser=True), carriers[code]).json()['message']
+    assert 'answered 400' in said and '[key]' in said
+    assert first[:6] not in said and pair[:12] not in said and (code == 'dhl' or live not in said)
+
+
+def test_an_answer_too_large_is_not_read(carriers, monkeypatch):
+    read = []
+
+    class Endless(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(400):
+                read.append(1)
+                yield b' ' * 100_000
+    answers_with(monkeypatch, lambda method, url, **kw: httpx.Response(200, stream=Endless(), request=httpx.Request(method, url)))
+    with pytest.raises(Refused, match='too large'):
+        _carrier(carriers['dhl']).track('1')
+    assert len(read) < 150
+
+
+# ── Django admin, when the owner has switched it on ──
+
+class AdminOn:
+    """The addresses as they are with ADMIN_ENABLED."""
+    urlpatterns = [path('admin/', admin.site.urls)]
+
+
+@pytest.fixture
+def boss(rf, django_user_model, settings, carriers):
+    settings.ROOT_URLCONF = AdminOn
+    request = rf.get('/')
+    request.user = django_user_model.objects.create_user(email='a@wc.test', password='x', username='', is_superuser=True, is_staff=True)
+    return request
+
+
+def test_django_admin_shows_whether_keys_are_set_and_never_one(boss, carriers):
+    held = _give_keys(carriers['ups'])
+    shown = {}
+    for code in ('ups', 'fedex'):
+        page = admin.site._registry[Connection].changeform_view(boss, str(carriers[code].pk))
+        shown[code] = page.render().content.decode()
+        assert 'name="encryption"' not in shown[code]
+    assert not any(v in shown['ups'] for v in held.values())
+    assert 'encryption: set' in shown['ups'] and 'encryption: not set' in shown['fedex']
+
+
+def test_no_django_admin_form_holds_a_withheld_column(boss):
+    """Contact is Django's own user page: its password line is read-only and shows no hash that could be used."""
+    pages = {m: page for m, page in admin.site._registry.items() if secret_columns.withheld_columns(m) and m is not Contact}
+    assert {Connection, Bundle} <= set(pages)
+    for model, page in pages.items():
+        withheld = secret_columns.withheld_columns(model)
+        named = {n for _title, part in page.get_fieldsets(boss) for n in part['fields']}
+        assert not withheld & (named | set(page.list_display) | set(page.get_search_fields(boss))), model
+        assert not withheld & set(page.get_form(boss).base_fields), model
+
+
+def test_no_django_admin_list_is_chosen_by_a_withheld_column(boss):
+    for model, page in admin.site._registry.items():
+        for lookup in ('encryption__credentials__password__startswith', 'connection__encryption__credentials__password__startswith'):
+            assert not page.lookup_allowed(lookup, 'a', boss), (model, lookup)
+
+
+# ── WC_HQ's token ──
+
+@pytest.mark.parametrize('role', [r for r in access.ROLES if r not in access.CONNECTION_KEY_ROLES])
+def test_only_an_owner_or_an_admin_keeps_the_wchq_token(shipped_access, db, role):
+    upstream = Connection.objects.create(ida='wchq-conn-upstream', name='WC_HQ', type='api', status='active', security_level=1)
+    _person, theirs = command_roles.login(role)
+    assert command_roles.run(theirs, 'connection', upstream.pk, 'athena_token', {'token': 'ab12' * 16}).status_code in (403, 404)
+    upstream.refresh_from_db()
+    assert not (upstream.encryption or {}).get('athena_token')

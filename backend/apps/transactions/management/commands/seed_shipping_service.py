@@ -50,6 +50,7 @@ SHIPPING_SERVICE_CONFIG = {
             "carrier_code": "usps",
             "account": "USPS",
             "gl_account": "",
+            # A placeholder (Bill, 2026-12-26, Q729): the company puts its own rate here.
             "rate_method": "percent-of-goods",
             "rate_percent": 4,
             "is_default": True,
