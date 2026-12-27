@@ -11,8 +11,8 @@ import { refusalMessage } from "@/hooks/useRecordForm";
 import { showToast } from "@/store/slices/toastSlice";
 import "./AutomaticEmail.css";
 
-export default function AutomaticEmail({ company, onSaved }: {
-  company: { settingId: number; version: number }; onSaved: () => void;
+export default function AutomaticEmail({ company, mayEdit, onSaved }: {
+  company: { settingId: number; version: number }; mayEdit: boolean; onSaved: () => void;
 }) {
   const dispatch = useDispatch();
   const [on, setOn] = useState<boolean | null>(null);
@@ -35,10 +35,12 @@ export default function AutomaticEmail({ company, onSaved }: {
   if (on === null) return null;
   return (
     <div className="automatic-email" data-wc="automatic-email">
-      <label>
-        <input type="checkbox" checked={on} onChange={(e) => save(e.target.checked)} />
-        Send document emails automatically
-      </label>
+      {mayEdit ? (
+        <label>
+          <input type="checkbox" checked={on} onChange={(e) => save(e.target.checked)} />
+          Send document emails automatically
+        </label>
+      ) : <span>Document emails are sent automatically: {on ? "yes" : "no"}</span>}
       <p>
         To the customer: a quote or an invoice when it is released, an order when it is made, a payment when it is
         received. When this is off, whoever saves the document is told and can send the email then. It never stops a
