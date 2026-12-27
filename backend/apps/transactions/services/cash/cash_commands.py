@@ -63,14 +63,22 @@ class CannotCharge(Exception):
 
 NO_KEYS = ("Card payments are not set up: the payment gateway's keys must be entered, with Workflow > Keys on its "
            'Connection. Nothing was sent to the gateway.')
+NONE_IN_USE = ('Card payments are not set up: no Spreedly Connection is in use. Enter its keys with Workflow > Keys '
+               'on the Spreedly Connection, then set its status to active. Nothing was sent to the gateway.')
+SEVERAL_IN_USE = ('Card payments are off: more than one Spreedly Connection is active, and WebClerk does not choose '
+                  'between them. Set all but one to paused. Nothing was sent to the gateway.')
 
 
 def _gateway():
+    """The Spreedly Connection is found directly: no Setting names it (Bill, 2026-12-27, Q748)."""
     from apps.sync.services.connections import ConnectionUnavailable
-    from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
+    from apps.transactions.services.cash import spreedly_gateway as sg
     try:
-        return SpreedlyService.from_settings()
-    except (RuntimeError, ConnectionUnavailable) as e:
+        return sg.SpreedlyService.from_connection()
+    except sg.NotSetUp as e:
+        logger.error('Card payments are off: %s', e)
+        raise CannotCharge({sg.NoneInUse: NONE_IN_USE, sg.SeveralInUse: SEVERAL_IN_USE}.get(type(e), NO_KEYS)) from e
+    except ConnectionUnavailable as e:
         logger.error('Card payments are off: %s', e)
         raise CannotCharge(NO_KEYS) from e
 

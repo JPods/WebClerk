@@ -7,7 +7,7 @@ Each connection class represents a category of external integration:
   - Tax: Avalara, TaxJar, Vertex
   - Communication: Gmail, Outlook (email)
   - Calendar: Google Calendar, Outlook Calendar
-  - Cash: Stripe, Square, PayPal
+  - Cash: Spreedly (the one that charges cards), Stripe, Square, PayPal
   - Accounting: QuickBooks, Xero (WC3 produces GL journal entries)
   - Banking: bank feed import (Statement Sorter)
   - Identity: MyCarryOn (portable sovereign identity)
@@ -543,6 +543,36 @@ CONNECTIONS = [
         },
     },
     # -- Cash connections ---------------------------------------------------
+    # Spreedly is the doorway card payments go through (transactions/services/cash/spreedly_gateway.py finds
+    # the one active Connection whose config.provider is 'spreedly'). No keys here: each company enters its own.
+    {
+        'ida': 'conn-pay-spreedly',
+        'name': 'Spreedly',
+        'type': 'api',
+        'purpose': 'sync',
+        'status': 'draft',
+        'comment': (
+            'Card payments, through your own Spreedly account. Get your keys at spreedly.com and enter them '
+            'with Workflow > Keys: Client ID is the Spreedly environment key, Client secret is the Spreedly '
+            'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank). '
+            'Then set status to active. Leave settings.test_mode on while the gateway token is a test gateway. '
+            'WebClerk never holds a card number: Spreedly takes the card and gives back a reference.'
+        ),
+        'config': {
+            'provider': 'spreedly',
+            'developer_portal': 'https://docs.spreedly.com',
+            'settings': {
+                'test_mode': True,
+            },
+        },
+        'rules': {
+            'pci': {
+                'no_card_storage': True,
+                'tokenize_only': True,
+            },
+        },
+        'metadata': {'established': '2026-12-27', 'class': 'cash'},
+    },
     {
         'ida': 'conn-pay-stripe',
         'name': 'Stripe',

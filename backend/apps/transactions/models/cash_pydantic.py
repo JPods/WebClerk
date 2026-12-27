@@ -24,19 +24,15 @@ from common.schemas.envelopes import (
 class GatewayEntry(BaseModel):
     """One cash gateway in the config.gateway array.
 
-    Thin registry entry. Denormalized from Connection for scanning.
-    Manual gateways (wire/check): connection_id is null, type is 'manual'.
-    Spreedly gateways: connection_id points to a Connection record.
+    A manual account (wire, check). Card payments are not listed here: they go through the
+    one Spreedly Connection in use (services/cash/spreedly_gateway.card_connection).
     Cash.method and StatementLine.source both map to gateway.name.
     """
     name: str                                     # unique key — matches Cash.method
-    type: str = 'manual'                          # manual | spreedly
+    type: str = 'manual'
     account: str = ''                             # display label: "Wells Fargo ****3425"
     gl_account: str = ''                          # cash-side GL account
     is_default: bool = False
-    connection_id: Optional[int] = None           # null = manual, no API
-    connection_purpose: str = ''                  # Connection.purpose (e.g. 'wc:spreedly')
-    connection_status: str = ''                   # Connection.status (active/inactive/...)
 
     class Config:
         extra = "forbid"
@@ -51,7 +47,6 @@ class CashGatewayConfig(BaseModel):
     gateway: list[GatewayEntry] = Field(default_factory=list)
     token_rule: dict = Field(default_factory=dict)
     currency: str = 'USD'
-    test_mode: bool = True
 
     class Config:
         extra = "forbid"

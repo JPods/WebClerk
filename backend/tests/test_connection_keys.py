@@ -194,11 +194,8 @@ def test_claude_is_sent_it(monkeypatch):
 def test_the_card_gateway_is_built_with_all_three():
     from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
     keys = {'client_id': made_up(), 'client_secret': made_up(), 'token': made_up()}
-    conn = connection(**keys)
-    Setting.objects.filter(purpose='wc:cash_gateway').delete()
-    Setting.authorized_create(purpose='wc:cash_gateway', name='Gateway', config={
-        'gateway': [{'name': 'zz', 'type': 'spreedly', 'connection_id': conn.pk}]})
-    service = SpreedlyService.from_gateway()
+    connection({'provider': 'spreedly'}, **keys)
+    service = SpreedlyService.from_connection()
     assert (service.env_key, service.access_secret, service.gateway_token) == tuple(keys.values())
 
 

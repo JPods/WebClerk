@@ -1,13 +1,12 @@
 """Seed the cash gateway Setting record.
 
 Creates a Setting with purpose='wc:cash_gateway' that holds:
-  - config.gateway[] — scannable registry of gateway entries
+  - config.gateway[] — the manual accounts money is taken into (checking, check)
   - config.token_rule — what WC3 stores vs never stores
   - config.currency — installation default
 
-Each gateway entry is thin — just name, type, GL, and connection_id.
-Rules, statement_source, credentials live on Connection.config.
-Manual gateways (wire/check) need no Connection.
+Card payments are not named here. They go through the one Spreedly Connection in use
+(seed_connections: conn-pay-spreedly), which holds its keys and its test mode.
 
 Usage: ./manage.py seed_cash_gateway
 """
@@ -23,7 +22,6 @@ CASH_GATEWAY_CONFIG = {
             "account": "Wells Fargo Business Checking",
             "gl_account": "",
             "is_default": True,
-            "connection_id": None,
         },
         {
             "name": "check",
@@ -31,7 +29,6 @@ CASH_GATEWAY_CONFIG = {
             "account": "Business checks",
             "gl_account": "",
             "is_default": False,
-            "connection_id": None,
         },
     ],
     "token_rule": {
@@ -40,7 +37,6 @@ CASH_GATEWAY_CONFIG = {
         "note": "Token in a token. WC3 stores a reference to Spreedly's token. Card data never enters WC3.",
     },
     "currency": "USD",
-    "test_mode": True,
 }
 
 
@@ -63,9 +59,8 @@ class Command(BaseCommand):
             for gw in CASH_GATEWAY_CONFIG['gateway']:
                 default = " (default)" if gw.get('is_default') else ""
                 self.stdout.write(f"  - {gw['name']} [{gw['type']}]{default}")
-            self.stdout.write("\nTo add Spreedly:")
-            self.stdout.write("  1. Create a Connection with Spreedly credentials in config.spreedly")
-            self.stdout.write("  2. Add a gateway entry with type='spreedly' and connection_id=<Connection.id>")
+            self.stdout.write("\nCard payments: enter the keys on the Spreedly Connection (Workflow > Keys), "
+                              "then set its status to active.")
         else:
             config = setting.config or {}
             for key, val in CASH_GATEWAY_CONFIG.items():

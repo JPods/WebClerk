@@ -69,34 +69,27 @@ def gateway_config(request):
     and test_mode flag. NEVER exposes access_secret.
     """
     from apps.core.models import Setting
+    from apps.transactions.services.cash.spreedly_gateway import NotSetUp
+    from apps.sync.services.connections import ConnectionUnavailable, refusal
+    from common.api_responses import api_response
+    # The environment key (credentials.client_id) and test mode are on the Spreedly Connection in use;
+    # the currency is the installation's, in Setting wc:cash_gateway with the manual accounts.
     try:
-        setting = Setting.objects.get(purpose='wc:cash_gateway', is_active=True)
-        config = setting.config or {}
-        # The environment key is on the gateway's Connection (credentials.client_id).
-        from apps.transactions.services.cash.spreedly_gateway import SpreedlyService
-        from apps.sync.services.connections import ConnectionUnavailable, refusal
-        try:
-            environment_key = SpreedlyService.from_gateway().env_key
-        except RuntimeError:
-            environment_key = ''
-        except ConnectionUnavailable as e:
-            logger.error('Card payments are off: %s', e)
-            why = refusal(e)
-            return api_response(success=False, status_code=why.status, message='Card payments are not available.',
-                                error={'code': why.code, 'details': 'Card payments are not available.'})
-        gateway_response = {
-            'environment_key': environment_key,
-            'test_mode': config.get('test_mode', True),
-            'active_gateway_type': config.get('active_gateway_type', ''),
-            'currency': config.get('currency', 'USD'),
-        }
-    except Setting.DoesNotExist:
-        gateway_response = {
-            'environment_key': '',
-            'test_mode': True,
-            'active_gateway_type': '',
-            'currency': 'USD',
-        }
+        service = SpreedlyService.from_connection()
+        environment_key, test_mode = service.env_key, service.test_mode
+    except NotSetUp:
+        environment_key, test_mode = '', True
+    except ConnectionUnavailable as e:
+        logger.error('Card payments are off: %s', e)
+        why = refusal(e)
+        return api_response(success=False, status_code=why.status, message='Card payments are not available.',
+                            error={'code': why.code, 'details': 'Card payments are not available.'})
+    setting = Setting.objects.filter(purpose='wc:cash_gateway', is_active=True).first()
+    gateway_response = {
+        'environment_key': environment_key,
+        'test_mode': test_mode,
+        'currency': ((setting.config if setting else None) or {}).get('currency', 'USD'),
+    }
 
     # Include dual pricing config (public fields only — no GL accounts)
     dp_config = get_dual_pricing_config()
