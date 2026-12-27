@@ -19,9 +19,10 @@ import RecordFiles from './RecordFiles';
 import PublicRecord from './PublicRecord';
 import { NOT_AVAILABLE, given, sumGiven } from '@/utils/given';
 import ItemImage from '@/components/common/ItemImage';
+import { safeHref } from '@/utils/safeHref';
 
 type Rec = Record<string, any>;
-type Tab = 'home' | 'order' | 'invoices' | 'units' | 'support' | 'account';
+type Tab = 'home' | 'order' | 'invoices' | 'packages' | 'units' | 'support' | 'account';
 
 /** Mirrors access.PORTAL_OPEN_ACTIONS; the server's 409 is the authority. */
 const OPEN_REQUEST_LIMIT = 3;
@@ -353,6 +354,32 @@ const UnitsPanel: React.FC = () => {
   );
 };
 
+/* ── Packages: where their goods are ─────────────────────────────────────── */
+// Hand-built by Bill's ruling Q751 (2026-12-27, "Hand-built. We can change it later"): to become a data-driven list.
+// The server sends a customer only the packages on their own invoices, and of those only these fields
+// (access.PORTAL_CUSTOMER_ACCESS): never a cost, the insurance or the contents. A package's ida names its order.
+const PackagesPanel: React.FC = () => {
+  const [packages, setPackages] = useState<Rec[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    getRecords('package', { limit: 200, sort: '-dt_shipped' })
+      .then((r) => setPackages(r?.results || []))
+      .catch((e) => setError(refusedFrom(e, 'Could not load your packages').message));
+  }, []);
+  // A tracking number is text; one stored as a web address opens there, in a new tab.
+  const tracking = (p: Rec) => (/^https?:/i.test(String(p.tracking || '')) && safeHref(p.tracking)
+    ? <a href={safeHref(p.tracking)} target="_blank" rel="noopener noreferrer">{p.tracking} ↗</a> : p.tracking || '');
+  return (
+    <>
+      <Notice text={error} />
+      {packages && (
+        <Table head={['Package', 'Kind', 'Carrier', 'Service', 'Tracking', 'Shipped', 'Delivered']} empty="No packages yet."
+               rows={packages.map((p) => [p.ida, p.kind || '', p.carrier || '', p.service || '', tracking(p), day(p.dt_shipped), day(p.dt_delivered)])} />
+      )}
+    </>
+  );
+};
+
 /* ── Account: their contact (editable) and their customer record (read) ──── */
 const AccountPanel: React.FC<{ contactId: number | string | undefined }> = ({ contactId }) => {
   const [contact, setContact] = useState<Rec | null>(null);
@@ -434,7 +461,7 @@ const CustomerConsole: React.FC = () => {
   const openRequests = requests.filter((r) => !CLOSED.includes(String(r.status || '').toLowerCase())).length;
 
   const tabs: Array<[Tab, string]> = [
-    ['home', 'Home'], ['order', 'Place an order'], ['invoices', 'Invoices'], ['units', 'Units'], ['support', 'Support'], ['account', 'Account'],
+    ['home', 'Home'], ['order', 'Place an order'], ['invoices', 'Invoices'], ['packages', 'Packages'], ['units', 'Units'], ['support', 'Support'], ['account', 'Account'],
   ];
 
   return (
@@ -485,6 +512,7 @@ const CustomerConsole: React.FC = () => {
       )}
       {tab === 'order' && <OrderPanel onPlaced={load} />}
       {tab === 'invoices' && <InvoicesPanel invoices={invoices} onPaid={load} />}
+      {tab === 'packages' && <PackagesPanel />}
       {tab === 'units' && <UnitsPanel />}
       {tab === 'support' && <SupportPanel requests={requests} onAdded={load} />}
       {tab === 'account' && <AccountPanel contactId={user?.id} />}

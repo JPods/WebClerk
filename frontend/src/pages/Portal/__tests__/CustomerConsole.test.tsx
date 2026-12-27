@@ -143,4 +143,35 @@ describe('CustomerConsole', () => {
     fireEvent.click(await screen.findByText('Add'));
     expect(screen.getByText('Estimate: price on request')).toBeTruthy();
   });
+
+  it('Packages lists where their goods are, dates as the local day, and nothing the server holds back', async () => {
+    const shipped = new Date(2026, 11, 26, 23, 59, 59, 999).getTime();      // the 26th here, whatever the UTC day
+    data.package = [
+      { id: 1, ida: '1002-so-b1', kind: 'box', carrier: 'UPS', service: 'Ground', tracking: '1Z999', dt_shipped: shipped, dt_delivered: 0,
+        // Never sent to a customer; were one to arrive, the list still shows none of it.
+        costs: { freight: 41.17 }, insurance: { insured_value: 777 }, contents: { items: [{ ida: 'BOLT' }] }, status: 'shipped' },
+      { id: 2, ida: '1002-so-b2', kind: 'tube', carrier: 'Acme', tracking: 'https://track.example.com/T2', dt_shipped: shipped, dt_delivered: shipped },
+      { id: 3, ida: '1002-so-b3', kind: 'box', tracking: 'javascript:alert(1)' },
+    ];
+    render(<CustomerConsole />);
+    fireEvent.click(screen.getByText('Packages'));
+    const table = (await screen.findByText('1002-so-b1')).closest('table')!;
+    expect(getRecords).toHaveBeenCalledWith('package', { limit: 200, sort: '-dt_shipped' });
+    expect([...table.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['Package', 'Kind', 'Carrier', 'Service', 'Tracking', 'Shipped', 'Delivered']);
+    const cells = [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(cells[0].slice(0, 5)).toEqual(['1002-so-b1', 'box', 'UPS', 'Ground', '1Z999']);
+    expect(cells[0][5]).toMatch(/26/);
+    expect(cells[0][5]).toBe(cells[1][6]);
+    expect(cells[0][6]).toBe('');
+    for (const hidden of ['41.17', '777', 'BOLT', 'shipped']) expect(table.textContent).not.toContain(hidden);
+    const links = [...table.querySelectorAll('a')];
+    expect(links.map((a) => [a.getAttribute('href'), a.target, a.rel])).toEqual([['https://track.example.com/T2', '_blank', 'noopener noreferrer']]);
+    expect(table.querySelector('[style]')).toBeNull();
+  });
+
+  it('Packages says so when there are none yet', async () => {
+    render(<CustomerConsole />);
+    fireEvent.click(screen.getByText('Packages'));
+    expect(await screen.findByText('No packages yet.')).toBeTruthy();
+  });
 });
