@@ -82,7 +82,10 @@ export function applyFieldUpdate(line: any, field: string, value: unknown): any 
       const costExt = updated.totals?.cost ?? 0;
       const existingComm = updated.commission || {};
       const existingReps = existingComm.reps || [];
-      const basis = existingComm.basis || 'revenue';
+      // Another rep shares this line and this reader is not shown it: the server sent no basis or total,
+      // which are that rep's too, so neither is sent back.
+      const shared = existingReps.length > 0 && !existingComm.basis;
+      const basis = existingComm.basis || existingReps[0]?.basis || 'revenue';
       const levelFactor = existingReps[0]?.level_factor ?? 1.0;
       const splitPct = existingReps[0]?.split_pct ?? 100;
       const baseAmount = basis === 'margin' ? (priceExt - costExt) : priceExt;
@@ -106,8 +109,7 @@ export function applyFieldUpdate(line: any, field: string, value: unknown): any 
         commission: {
           ...existingComm,
           reps: [newRep, ...otherReps],
-          total: dec(amount).add(dec(otherTotal)).toNumber(),
-          basis,
+          ...(shared ? {} : { total: dec(amount).add(dec(otherTotal)).toNumber(), basis }),
         },
       };
     }

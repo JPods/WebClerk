@@ -35,6 +35,8 @@ export interface DetailToolbarProps {
   mode?: 'add' | 'edit' | 'view';
   isEditing?: boolean;
   canEdit?: boolean;
+  /** The server's may_edit for this record, whatever its state: what the workflow list goes by. */
+  mayEdit?: boolean;
   saving?: boolean;
   /** Why Save is off: the edit would break a size limit. Shown beside the button. */
   saveBlocked?: string;
@@ -71,7 +73,7 @@ export interface DetailToolbarProps {
 const DetailToolbar: React.FC<DetailToolbarProps> = ({
   data, currentData, modelName, layout,
   mode: modeProp, isEditing: isEditingProp,
-  canEdit = true, saving = false, saveBlocked, canDelete = true,
+  canEdit = true, mayEdit, saving = false, saveBlocked, canDelete = true,
   companyInfo, logos, documentText,
   onEdit, onAddNew, onSave, onCancel, onClose, onDelete,
   onWorkflowComplete, onWorkflowSaveFirst, onWorkflowRefresh,
@@ -214,7 +216,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       />
 
       <WorkflowSelect modelName={modelName} record={data} onComplete={onWorkflowComplete || (() => {})}
-        onSaveFirst={onWorkflowSaveFirst} onRefresh={onWorkflowRefresh} />
+        onSaveFirst={onWorkflowSaveFirst} onRefresh={onWorkflowRefresh} mayEdit={mayEdit} />
 
       {/* Cash buttons */}
       {onAddCash && data?.id && (

@@ -249,6 +249,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
 
   // ── Detail component state (reported via callbacks) ──
   const [detailIsEditing, setDetailIsEditing] = useState(true); // default true for app mode
+  const [detailMayEdit, setDetailMayEdit] = useState<boolean | undefined>(undefined); // the form's may_edit, once read
   // Edit-in-list (Bill, 2026-10-31): offered only when the company turns it on
   // (company profile prefs.behavior.edit_in_list); off each time a model's list opens.
   const editInListOffered = useAppSelector((s) => s.company.behavior?.edit_in_list === true);
@@ -879,6 +880,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               <ToolbarIcon action={TB.print} title="Report / Print" disabled={!db.selectedId} onClick={() => setShowReportsDialog('detail')} />
               <WorkflowSelect modelName={converted?.model ?? db.selectedModel}
                               record={converted ? { id: converted.id } : db.selectedRecord}
+                              mayEdit={detailMayEdit}
                               onComplete={(result: any) => {
                                 const target = madeDocument(result);
                                 if (target) setConverted(target);
@@ -1099,10 +1101,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   onRegisterDraft={registerDraft}
                   draft={restoring && !restoring.admin && restoring.id === detailId ? restoring.draft : null}
                   onCancelInline={() => { db.setSelectedId(null); }}
-                  onRegisterActions={(actions: { save?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void }) => {
+                  onRegisterActions={(actions: { save?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void; mayEdit?: boolean }) => {
                     detailSaveRef.current = actions.save || null;
                     detailCancelRef.current = actions.cancel || null;
                     detailDeleteRef.current = actions.delete || null;
+                    setDetailMayEdit(actions.mayEdit);
                   }}
                   onEditStateChange={(editing: boolean) => setDetailIsEditing(editing)}
                 />

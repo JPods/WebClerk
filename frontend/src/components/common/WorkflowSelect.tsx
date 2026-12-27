@@ -10,6 +10,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
 import { useNavigate } from 'react-router-dom';
+import { usePermissions } from '@/context/PermissionsContext';
 import { PageRoutes } from '@/routes/Routes';
 import { requestReset } from '@/api/auth';
 import { isAdminLogin, type Login } from '@/utils/adminLogin';
@@ -34,6 +35,12 @@ interface ActionDef {
   reload?: boolean;
   /** Shown only when this holds for the record and the person signed in. */
   when?: (record: any, user?: Login | null) => boolean;
+  /** What the server asks of the role beside this record: the kind of record the command makes or
+   *  writes. Not offered to a role that may not (a rep makes no invoice; Bill, 2026-12-26, Q742). */
+  needs?: [model: string, right: 'create' | 'edit'];
+  /** It changes this record, so it is offered only where this person may change it (may_edit): a
+   *  rep's order that has an invoice is with operations (Q743). */
+  edits?: boolean;
   /** A dialog gathers the command's body first. */
   dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
@@ -104,27 +111,27 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   ],
   contact: [...invitation, ...['customer', 'vendor', 'manufacturer', 'rep'].map(delinkFrom)],
   order: [
-    { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
+    { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice', needs: ['invoice', 'create'], edits: true,
       confirm: 'Post this order to an invoice?',
       params: () => ({}) },
     // The packing screen: packages, cartons, weights; To Invoice with a weigh-and-count check in front (Bill, 2026-12-26, Q611).
-    { key: 'pack', label: 'Pack', saveFirst: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
+    { key: 'pack', label: 'Pack', saveFirst: true, needs: ['invoice', 'create'], edits: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
     // Hours meant for this order or its customer, applied to it (Q534); To Invoice then bills them.
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
-      when: (r) => !r?.dt_journaled },
-    { key: 'to_purchase', label: 'To Purchase', command: 'to_purchase',
+      needs: ['time_entry', 'edit'], edits: true, when: (r) => !r?.dt_journaled },
+    { key: 'to_purchase', label: 'To Purchase', command: 'to_purchase', needs: ['purchase', 'create'], edits: true,
       confirm: 'Post this order to a purchase order?',
       params: (r) => ({ vendor_id: r.vendor_id || r.vendor }) },
-    { key: 'spawn_workorder', label: 'To Work Order',
+    { key: 'spawn_workorder', label: 'To Work Order', needs: ['workorder', 'create'], edits: true,
       confirm: 'Post this order to a work order?',
       params: (r) => ({ order_id: r.id }) },
     // No blind confirm: an order with open lines is refused with them, and the two-step dialog
     // sends the count the person saw (OrderOpenLinesDialog; Bill, 2026-11-29).
-    { key: 'complete_order', label: 'Complete', command: 'complete', reload: true,
+    { key: 'complete_order', label: 'Complete', command: 'complete', reload: true, edits: true,
       params: () => ({}) },
-    { key: 'clone_record', label: 'Clone',
+    { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['order', 'create'], edits: true,
       confirm: 'Duplicate this order with fresh dates?',
-      params: (r) => ({ model_name: 'order', record_id: r.id, include_children: true }) },
+      params: () => ({ include_children: true }) },
   ],
   invoice: [
     // One door: the journalize command refuses an incomplete or unreleased invoice with coaching.
@@ -148,15 +155,15 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'create_serial_on_receive', label: 'Create Serial', needsDialog: true },
   ],
   quote: [
-    { key: 'to_order', label: 'To Order', command: 'to_order',
+    { key: 'to_order', label: 'To Order', command: 'to_order', needs: ['order', 'create'], edits: true,
       confirm: 'Post this quote to an order?',
       params: () => ({}) },
-    { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice',
+    { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice', needs: ['invoice', 'create'], edits: true,
       confirm: 'Post directly to invoice (over-the-counter)?',
       params: () => ({}) },
-    { key: 'clone_record', label: 'Clone',
+    { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['quote', 'create'], edits: true,
       confirm: 'Duplicate this quote with fresh dates?',
-      params: (r) => ({ model_name: 'quote', record_id: r.id, include_children: true }) },
+      params: () => ({ include_children: true }) },
   ],
   receipt: [
     // Spread is not here: it is a button in the receipt's landed panel, above the methods it
@@ -230,9 +237,12 @@ interface WorkflowSelectProps {
   onSaveFirst?: () => Promise<boolean>;
   /** Reloads the record after a command that rewrote it. */
   onRefresh?: () => void;
+  /** The server's may_edit for this record. Absent: not known, and the server answers. */
+  mayEdit?: boolean;
 }
 
-const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onComplete, onSaveFirst, onRefresh }) => {
+const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onComplete, onSaveFirst, onRefresh, mayEdit }) => {
+  const { hasModelAccess } = usePermissions();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -243,7 +253,8 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const [completeReport, setCompleteReport] = useState<CompleteReport | null>(null);
   const user = useSelector((state: any) => state?.auth?.user as Login | null | undefined);
   const actions = (ACTION_CONFIGS[modelName] || [])
-    .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record, user)));
+    .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record, user))
+      && (!a.needs || hasModelAccess(...a.needs)) && !(a.edits && mayEdit === false));
 
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}): Promise<void> => {
     try {

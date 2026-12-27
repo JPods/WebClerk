@@ -27,6 +27,7 @@ import { callCommand } from '@/components/common/WorkflowSelect';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { heldNotice } from '@/hooks/useEditHold';
 import { useDetailLayout, type DetailLayout } from '@/hooks/useDetailLayout';
+import { usePermissions } from '@/context/PermissionsContext';
 import { useRecordForm, ORGS_WITH_CONTACTS, refusalMessage, type RecordFormActions } from '@/hooks/useRecordForm';
 import type { DraftGetter } from '@/hooks/useFormDraft';
 import { stashClosedDraft } from '@/hooks/closedDrafts';
@@ -113,6 +114,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
 
   const dispatch = useDispatch();
   const windowManager = useWindowManager();
+  const { hasModelAccess } = usePermissions();
   const authUser = useSelector((s: RootState) => s.auth?.user);
   const companyInfo = useSelector(selectCompanyInfo);
   const logos = useSelector(selectLogos);
@@ -282,7 +284,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   }
 
   const commSpec = form.comm.spec;
-  const isCashIn = CASH_IN_MODELS.includes(modelName);
+  const isCashIn = CASH_IN_MODELS.includes(modelName) && form.mayEdit && hasModelAccess('cash', 'edit');    // as <document>~add_cash asks
   // The stored formatting: the model's definition, overlaid by the party org's (readme 106).
   const formatting = resolveFormatting(activeLayout?.formatting ?? layout?.formatting, data?.customer_config);
 
@@ -339,6 +341,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           layout={activeLayout}
           isEditing={isEditing}
           canEdit={form.canEdit}
+          mayEdit={form.mayEdit}
           saving={form.saving}
           saveBlocked={form.saveBlocked}
           companyInfo={companyInfo}
