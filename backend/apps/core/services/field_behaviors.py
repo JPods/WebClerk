@@ -594,6 +594,8 @@ SEED_PURPOSES = {
     'action': [{'value': 'alice', 'label': 'Alice — her to-do'}],
     'address': [{'value': v, 'label': v.title()} for v in
                 ('billing', 'shipping', 'mailing', 'location', 'other')],
+    # What a card payment writes (transactions/services/cash/cash_commands.py: PAYSERVICE, PAYMENT; Q757).
+    'cash': [USER_DEFINED_PURPOSE, *({'value': v, 'label': v} for v in ('connection-payservice', 'payment'))],
     'document': [{'value': v, 'label': v.title()} for v in
                  ('attachment', 'template', 'image', 'reference', 'certificate', 'checklist')]
                 + [{'value': 'standard-answers', 'label': 'Standard answers'}],

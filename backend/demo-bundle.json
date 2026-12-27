@@ -18099,6 +18099,10 @@
             {
               "label": "Credit transfer",
               "value": "credit-transfer"
+            },
+            {
+              "label": "card",
+              "value": "card"
             }
           ],
           "status": [
@@ -18153,6 +18157,22 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "processing",
+              "value": "processing"
+            },
+            {
+              "label": "failed",
+              "value": "failed"
+            },
+            {
+              "label": "refunded",
+              "value": "refunded"
+            },
+            {
+              "label": "partially-refunded",
+              "value": "partially-refunded"
             }
           ],
           "gateway": [
@@ -18173,6 +18193,14 @@
             {
               "label": "User defined",
               "value": "user-defined"
+            },
+            {
+              "label": "connection-payservice",
+              "value": "connection-payservice"
+            },
+            {
+              "label": "payment",
+              "value": "payment"
             }
           ],
           "category": [

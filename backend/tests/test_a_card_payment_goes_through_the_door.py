@@ -1,20 +1,26 @@
-"""A card payment goes through WebClerk's door (Bill, 2026-12-27, Q756).
+"""A card payment goes through WebClerk's door (Bill, 2026-12-27, Q756 and Q757).
 
 Q756: the card form's payment_method_token is let past the secret detector on the cash pay route, by that
 name and that route only; everything else in the body, and that name anywhere else, is scanned as before.
 What is then kept of the token is followed here, place by place.
 
+Q757: a database built as an installation builds it lists the values the card path writes, so the screen's
+two calls and the pay are not refused, for the accounting role as for an admin.
+
 No test reaches Spreedly: the gateway is a fake, and no key is entered.
 """
 import json
 import random
+import re
 import string
+from pathlib import Path
 
 import pytest
+from django.core.management import call_command
 from django.db import connection
 
 from apps.core.models.pending import Pending
-from apps.transactions.models import Cash
+from apps.transactions.models import Cash, Invoice
 from apps.transactions.services.cash import cash_commands
 from tests.test_cash_commands import FakeGateway, invoice  # noqa: F401
 from tests.utils import sign_in
@@ -192,3 +198,101 @@ def test_the_token_is_kept_in_one_place_and_shown_in_none(client, django_user_mo
     assert kept == {paid_token: [(Cash._meta.db_table, ['refs.card.pm_token'])],
                     declined_token: [(Cash._meta.db_table, ['refs.card.pm_token'])],
                     refused_token: []}
+
+
+# ── Q757: an installation lists what the card path writes ─────────────
+
+@pytest.fixture
+def installed(db):
+    """A database built the way install.sh builds one."""
+    from apps.core.models import Setting
+    # What conftest gives a test database and an install does not have; what migrate makes stays.
+    Setting.objects.filter(purpose__in=('wc:model', 'wc:company_profile')).delete()
+    call_command('seed_freshstart', verbosity=0)
+    call_command('unpack_init_bundle', verbosity=0)
+    yield
+    from apps.core.services import definition
+    definition.clear()          # the lists read here are rolled back with the test; the cache is not
+
+
+def _card_path_writes():
+    """{field: the values cash_commands.py sets on a Cash}, read from the code: a value it starts to write
+    is asked of the lists here, by name."""
+    source = Path(cash_commands.__file__).read_text()
+    writes = {field: set(re.findall(r"""(?:=|\bor|\belse)\s*'([a-z-]+)'""", ' '.join(lines)))
+              for field in ('status', 'method', 'gateway', 'purpose')
+              for lines in [re.findall(rf'^\s*cash\.{field} (= .*)$', source, re.M)]}
+    writes['purpose'] |= {cash_commands.PAYSERVICE, cash_commands.PAYMENT}
+    return writes
+
+
+def test_the_card_path_writes_what_this_test_says_it_does():
+    assert _card_path_writes() == {
+        'purpose': {'connection-payservice', 'payment'}, 'method': {'card'}, 'gateway': {'spreedly'},
+        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded'}}
+
+
+def test_an_installation_lists_every_value_the_card_path_writes(installed):
+    from apps.core.services import select_lists
+    listed = select_lists.lists('cash')
+    missing = {field: sorted(values - listed.get(field, frozenset())) for field, values in _card_path_writes().items()}
+    assert not any(missing.values()), missing
+
+
+def test_on_an_installation_accounting_takes_a_card_payment(client, django_user_model, installed, invoice, gateway,
+                                                            django_capture_on_commit_callbacks):
+    """Parts one and two together: the screen's two calls, then the pay, as the accounting role. Then a card
+    the gateway declines, and a refund of the first: each status the path writes, on the installation's lists."""
+    from apps.core.services import access
+    # The fixture's invoice is made past the door, at level 0, which only an admin reads: as the door saves one.
+    Invoice.objects.filter(pk=invoice.pk).update(security_level=access.NEW_RECORD_LEVEL)
+    _login(client, django_user_model, 'accounting')
+    cash_id, token = _card_cash(client, invoice), card_token()
+    paid = _pay(client, django_capture_on_commit_callbacks, cash_id, {'amount': '60.00', 'payment_method_token': token})
+    assert paid.status_code == 200, paid.content
+    assert paid.json()['data']['result']['status'] == 'processing'
+    cash = Cash.objects.get(pk=cash_id)
+    assert (cash.status, cash.purpose, cash.method, cash.gateway) == ('complete', 'payment', 'card', 'spreedly')
+    assert Invoice.objects.get(pk=invoice.pk).totals['balance'] == 40.0
+
+    gateway.succeeds = False
+    declined_id = _card_cash(client, invoice)
+    declined = _pay(client, django_capture_on_commit_callbacks, declined_id,
+                    {'amount': '40.00', 'payment_method_token': card_token(2)})
+    assert declined.status_code == 200, declined.content
+    assert Cash.objects.get(pk=declined_id).status == 'failed'
+    assert Invoice.objects.get(pk=invoice.pk).totals['balance'] == 40.0
+
+    with django_capture_on_commit_callbacks(execute=True):
+        refunded = client.post(f'/wcapi/cash/{cash_id}/refund/', {'amount_cents': 2000}, content_type=J)
+    assert refunded.status_code == 200, refunded.content
+    assert Cash.objects.get(pk=cash_id).status == 'partially-refunded'
+    with django_capture_on_commit_callbacks(execute=True):
+        refunded = client.post(f'/wcapi/cash/{cash_id}/refund/', {}, content_type=J)
+    assert refunded.status_code == 200, refunded.content
+    assert Cash.objects.get(pk=cash_id).status == 'refunded'
+    # A person can still save a Cash the card path has finished with: its status is on the list.
+    noted = client.put(f'/wcapi/cash/{cash_id}/', {'reference_number': 'zz-1'}, content_type=J)
+    assert noted.status_code == 200, noted.content
+
+
+def test_an_installation_from_before_gets_the_values_when_its_admin_loads_the_init_file_again(installed):
+    """Nothing loads them at an upgrade (migrate carries no list). `manage.py unpack_init_bundle` does:
+    a list both carry becomes the union, so the owner's own values and labels stay."""
+    from apps.core.models import Setting
+    from apps.core.services import definition, select_lists
+    writes = _card_path_writes()
+    cash = Setting.objects.get(purpose='wc:model', parent_model='cash')
+    lists = cash.config['selectlists']
+    older = {field: [o for o in lists[field] if o['value'] not in writes[field] or o['value'] in ('complete', 'spreedly')]
+             for field in writes}
+    older['method'].append({'value': 'zz-barter', 'label': 'Barter (ours)'})
+    Setting.objects.filter(pk=cash.pk).update(config={**cash.config, 'selectlists': {**lists, **older}})
+    definition.clear('cash')
+    assert not {'card', 'payment', 'processing'} & set().union(*select_lists.lists('cash').values())
+
+    call_command('unpack_init_bundle', verbosity=0)
+    definition.clear('cash')
+    listed = select_lists.lists('cash')
+    assert not any(values - listed[field] for field, values in writes.items())
+    assert select_lists.labels('cash')['method']['zz-barter'] == 'Barter (ours)'
