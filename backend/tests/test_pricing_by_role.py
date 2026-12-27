@@ -2,7 +2,7 @@
 discount for customers they may see, and cost and margin where their view list on item names them:
 an employee, an agent (Q670, Bill 2026-12-25: "Q656 Alice needs price and cost, she is like staff")
 and a rep (Q741, Bill 2026-12-26: "reps can see cost and margins. They are responsible for selling
-with viable margins"). A rep still sets no cost.
+with viable margins"). A rep sets cost on a quote or order as sales does (Q742).
 
 Rewritten to Q670 from the reading that priced an agent as a rep: the agent case of
 test_a_rep_prices_a_line_without_cost_or_margin moved to the employees' test; the three
@@ -481,14 +481,13 @@ def test_a_purchase_line_of_another_item_or_one_the_caller_cannot_read_fills_at_
     assert line.cost['unit'] == 45.0                                   # a purchase they cannot open tells them nothing
 
 
-@pytest.mark.parametrize('sent', [{}, {'cost': {'unit': 12}}], ids=['no cost', 'typed 12'])
-def test_a_rep_who_sees_cost_still_sets_none_at_the_save_door(sent, people, item, model_defaults):
-    """The save-door tests above narrow the rep's item list first, so they would pass if the rule
-    let a rep who sees cost set it. Here the list is '@all', as shipped (Q741): only
-    access.figures_held_from(…, 'edit') keeps the rep's typed cost off the line."""
+@pytest.mark.parametrize('sent, unit, margin', [({}, 45.0, 110.0), ({'cost': {'unit': 12}}, 12.0, 176.0)], ids=['no cost', 'typed 12'])
+def test_a_rep_who_sees_cost_sets_it_at_the_save_door_as_sales_does(sent, unit, margin, people, item, model_defaults):
+    """The save-door tests above narrow the rep's item list first. Here it is '@all', as shipped (Q741), and a
+    cost the rep types on a quote stands (Q742); a line sent without one gets the item's."""
     _grant('item', 'rep', {'view': ['@all']})
     _as_the_rule_leaves('quote', 'rep')
     assert pr.sees_cost_and_margin(Actor(user=people['rep'], kind='user', source='wcapi')) == (True, True)
     _, line, result = _saved_line(people['rep'], 'quote', {'price': {'unit': 100}, **sent}, item)
-    assert line.cost['unit'] == 45.0 and float(line.totals['margin']) == 110.0
-    assert any('Not saved: the cost' in str(m) for m in result.messages) == bool(sent)
+    assert line.cost['unit'] == unit and float(line.totals['margin']) == margin
+    assert not any('Not saved: the cost' in str(m) for m in result.messages)

@@ -49061,7 +49061,9 @@
         "access": {
           "roles": {
             "rep": {
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "view": [
                 "id",
                 "uuid",
@@ -49115,7 +49117,7 @@
                 "shipping",
                 "cost"
               ],
-              "create": false,
+              "create": true,
               "delete": false,
               "scope": {
                 "OR": [
@@ -57177,7 +57179,9 @@
         "access": {
           "roles": {
             "rep": {
-              "edit": [],
+              "edit": [
+                "@all"
+              ],
               "view": [
                 "id",
                 "uuid",
@@ -57232,7 +57236,7 @@
                 "dt_due",
                 "cost"
               ],
-              "create": false,
+              "create": true,
               "delete": false,
               "scope": {
                 "OR": [

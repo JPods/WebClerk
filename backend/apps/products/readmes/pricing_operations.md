@@ -162,8 +162,8 @@ Who sees what (Q670, Q741): the actions below answer as the person asking may se
 an agent or a rep gets cost and margin where their role's view list on item names them; nobody
 outside the company does. A customer the person may not see is refused
 (404). A new line saved without a cost gets the item's (`_fill_unsent_cost`). A cost sent on a quote,
-order or invoice line by a role that does not see cost, or by a rep, who sees it and does not set it,
-is left out, zero included, and the answer says so (`drop_unseen_cost`).
+order or invoice line by a role that does not see cost, or whose edit list on the document leaves
+`lines.cost.unit` out, is left out, zero included, and the answer says so (`drop_unseen_cost`).
 
 Manage actions: `price_lines`, `resolve_price`, `resolve_cost`, `get_price_matrix`,
 `apply_line_pricing`.

@@ -142,6 +142,17 @@ def _copy_line_fields(line_obj, line_data: dict, skip_fields: tuple, writable: d
         setattr(line_obj, attname, field_value)
 
 
+def _keep_hidden_commission(line_obj, stored, actor, norm_model: str, notes: list) -> None:
+    """On a quote or order line, the shares of a commission a rep is not shown stand (with_hidden_commission)."""
+    from apps.core.services.access import REP_SELLS
+    from apps.core.services.field_projection import SHARED_COMMISSION, with_hidden_commission
+    if norm_model not in REP_SELLS:
+        return
+    line_obj.commission, whole = with_hidden_commission(actor, stored, line_obj.commission)
+    if not whole and SHARED_COMMISSION not in notes:
+        notes.append(SHARED_COMMISSION)
+
+
 def _item_id(envelope) -> object:
     if not isinstance(envelope, dict):
         return None
@@ -284,17 +295,17 @@ def _is_the_servers_cost(line: dict) -> bool:
 
 def drop_unseen_cost(actor, model_key: str, data: dict) -> str:
     """Take the cost off the sell lines a caller sent when their role is not shown it (the role data
-    says, price_resolver.sees_cost_and_margin) or does not set it (a rep sees it, Q741): zero or
+    says, price_resolver.sees_cost_and_margin) or may not set it (their edit list on the document): zero or
     any other figure, on a new line or a saved one. The server's own stands: _fill_unsent_cost on a new
     line, the stored one on a saved line. Lines the server built (a conversion's) do not come here.
     Returns what to tell the caller, or '' (none was sent, or only the server's own came back)."""
-    from apps.core.services import access
+    from apps.core.services.role_filter import get_allowed_fields
     from apps.products.services.price_resolver import sees_cost_and_margin
     lines = data.get('lines')
     if (_normalize_model_key(model_key) not in SELL_MODELS or not isinstance(lines, list)
             or not any(isinstance(line, dict) and 'cost' in line for line in lines)
             or (sees_cost_and_margin(actor)[0]
-                and not (actor.is_guarded and 'cost' in access.figures_held_from(actor.role, model_key, 'edit')))):
+                and not (actor.is_guarded and 'lines.cost.unit' not in get_allowed_fields(actor, model_key, 'edit')))):
         return ''
     shown = sees_cost_and_margin(actor)[0]
     typed = [line for line in lines if isinstance(line, dict) and 'cost' in line
@@ -452,6 +463,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
             setattr(line_obj, f'{fk_field_name}_id', obj.pk)
             _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=False,
                               model_key=model_key)
+            _keep_hidden_commission(line_obj, {}, actor, norm_model, notes)
             if not getattr(line_obj, 'line_number', 0):
                 line_obj.line_number = next_number
                 next_number += 10
@@ -487,8 +499,10 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                            'current': getattr(line_obj, 'version', None)})
         held_identity = _item_identity(line_obj)
         before_quantity = dict(line_obj.quantity or {})
+        stored_commission = getattr(line_obj, 'commission', None)
         _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=True,
                           model_key=model_key)
+        _keep_hidden_commission(line_obj, stored_commission, actor, norm_model, notes)
         _derive_item_fk(line_obj, line_data)
         _refuse_identity_change(line_obj, held_identity, model_key)
         _serial_note(line_obj, line_key, before_quantity.get('active') or 0, notes)

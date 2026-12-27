@@ -108,6 +108,8 @@ def _hold_figures_from(role, model):
     acc = setting.config['access']
     acc['sets']['our_view'] = [p for p in acc['sets']['all'] if access.figure_kind(p) not in ('cost', 'margin')]
     acc['roles'][role]['view'] = ['@our_view']
+    if acc['roles'][role]['edit']:                      # nobody edits what they do not see
+        acc['roles'][role]['edit'] = ['@our_view']
     setting.save()
     access.clear_cache()
 

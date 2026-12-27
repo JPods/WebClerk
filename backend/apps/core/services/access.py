@@ -586,8 +586,13 @@ OPAQUE_COST = {'pending': frozenset({'changes'})}
 #: its lines (receipt.py). Every document's totals and allocations have the same leaves, so an order
 #: or an invoice names them too. What a customer is charged is totals.shipping, tax and other.
 #: A kind of their own: held from everyone outside the company; a rep, who answers for a viable
-#: margin, reads them and edits none (Q741).
+#: margin, reads them (Q741).
 LANDED_COSTS = frozenset({'freight', 'duty', 'handling', 'vat', 'unallocated'})
+#: What a rep edits as sales does, leaf for leaf (Q742, Bill 2026-12-26: "Reps have to act like staff relative to
+#: taking orders ... They can just not process them into invoices"; Q743: "they need to do what is necessary to
+#: close the order, even changing their commission"). The edit list is the sales role's own (rep_edits_as_sales).
+#: Which rows: REP_SCOPES, and no order that has an invoice (role_filter.edit_scope_q).
+REP_SELLS = frozenset({'quote', 'order'})
 
 
 def figure_kind(path: str, key: str = '') -> Optional[str]:
@@ -626,16 +631,16 @@ def figures_held_from(role: str, key: str, doing: str = 'view') -> frozenset:
     price and cost, she is like staff"; this widens Q656 and overrides Q628 for the agent alone).
     A rep views every kind too (Q741, Bill 2026-12-26: "reps can see cost and margins. They are
     responsible for selling with viable margins", which replaces Q571 and Q628 for these two), their
-    own commission alone (Q571; field_projection), and edits none of cost, margin, commission and the
-    landed costs: what a thing costs and what a sale pays are the company's to set. What a carrier
-    charges us (shipping.costs) they do edit on their own quotes and orders, as staff do (Q742). Anyone else is outside the company (customer, buyer, vendor, manufacturer,
+    own commission alone (Q571; field_projection). On a quote or order they edit every kind, as sales
+    does (REP_SELLS: Q742, Q743); on any other record none of cost, margin, commission and the landed
+    costs. Anyone else is outside the company (customer, buyer, vendor, manufacturer,
     assignee, a guest, a role this code does not know): cost, margin, commission, freight, landed costs
     and the internal process comments (Q562). On a buying document the cost is the vendor's price, so
     it, the freight and the landed costs are held from no one."""
     if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
     if role == 'rep':
-        kinds = {'cost', 'margin', 'commission', 'landed'} if doing == 'edit' else set()
+        kinds = {'cost', 'margin', 'commission', 'landed'} if doing == 'edit' and key not in REP_SELLS else set()
     else:
         kinds = {*FIGURE_KINDS, *OUTSIDE_KINDS}
     if key in VENDOR_PRICE_MODELS:
@@ -654,8 +659,8 @@ def rules_own_set(name: str) -> Optional[str]:
 
 def set_lacks(name: str) -> frozenset:
     """The kinds a set the rule narrowed lacks, read from its name. A copy for people
-    outside the company ('..._commission_process') lacks OUTSIDE_KINDS too; what a rep edits
-    ('..._cost_margin_commission') lacks the landed costs and keeps freight (Q742)."""
+    outside the company ('..._commission_process') lacks OUTSIDE_KINDS too; what a rep edits of a customer
+    or a contact ('..._cost_margin_commission') lacks the landed costs."""
     kinds = set(str(name).partition(DERIVED_SET)[2].split('_'))
     return frozenset(kinds | ({'landed'} if 'commission' in kinds else set()) | ({'freight'} if 'process' in kinds else set()))
 
@@ -691,11 +696,41 @@ def _as_staff(acc: dict) -> tuple:
             if paths and not whole:                           # names its leaves, or a company's own set
                 left.setdefault(role, []).append((kind, paths))
             block[kind] = moved
+    _drop_unused_copies(acc)
+    return acc, left
+
+
+def _drop_unused_copies(acc: dict) -> None:
+    """Remove the narrowed copies the rule made that no role points at any more. A company's set never goes."""
+    sets, roles = acc.get('sets') or {}, acc.get('roles') or {}
     used = {p[1:] for b in roles.values() if isinstance(b, dict) for kind in ('view', 'edit')
             for p in (b.get(kind) if isinstance(b.get(kind), list) else []) if isinstance(p, str) and p.startswith('@')}
     for name in [n for n in sets if rules_own_set(n) and n not in used]:
         del sets[name]
-    return acc, left
+
+
+def rep_edits_as_sales(key: str, acc: dict) -> tuple:
+    """``(access, left)``: on a quote or order (REP_SELLS) the rep's edit list made the sales role's own, the one
+    place a rep's right to change a document comes from. ``left`` is the rep's list where it is the company's and
+    differs from sales': one that names leaves or a set the company named, an empty one, or one whose view list
+    does not show all that sales edits. Only a list that is whole pointers at 'all', or at a copy the rule
+    narrowed from it, is the rule's to replace. None when nothing was left."""
+    import copy
+    acc = copy.deepcopy(acc or {})
+    sets, roles = acc.get('sets') or {}, acc.get('roles') or {}
+    rep, sales = roles.get('rep'), roles.get('sales')
+    if key not in REP_SELLS or not isinstance(rep, dict) or not isinstance(sales, dict):
+        return acc, None
+    held, theirs = rep.get('edit') or [], sales.get('edit') or []
+    if held == theirs:
+        return acc, None
+    rules = bool(held) and all(isinstance(p, str) and p.startswith('@') and (p == '@all' or rules_own_set(p[1:]) == 'all')
+                               for p in held)
+    if not rules or not set(expand_sets(theirs, sets)) <= set(expand_sets(rep.get('view') or [], sets)):
+        return acc, held
+    rep['edit'] = list(theirs)
+    _drop_unused_copies(acc)
+    return acc, None
 
 
 def agent_lists_left(key: str, acc: dict) -> list:
@@ -777,9 +812,9 @@ REP_CHANGES_NO = frozenset({'invoice'})
 
 
 def _held_to_the_rulings(key: str, roles: dict) -> dict:
-    """The resolved roles as the server applies them. What a ruling says a rep never edits (an
-    invoice, Q624; a cost, margin or commission, Q741, Q571) is no part of their edit list, whatever a
-    stored list says."""
+    """The resolved roles as the server applies them. What a rep never edits (an invoice, Q624; a cost,
+    margin or commission anywhere but on a quote or order, REP_SELLS) is no part of their edit list, whatever
+    a stored list says."""
     held = figures_held_from('rep', key, 'edit')
     rep = roles.get('rep')
     if rep:
@@ -830,6 +865,7 @@ def as_ruled(key: str, acc: dict) -> tuple:
     - a rep creates no invoice (Q669: REP_CREATES_NO) and changes none (Q624: REP_CHANGES_NO);
     - the company's figures and process comments stay inside (without_company_figures), and an
       agent is inside for them, as staff is, and a rep for viewing them (Q670, Q741: _as_staff);
+    - on a quote or order a rep edits what sales does (Q742, Q743: rep_edits_as_sales);
     - an agent has no block on the ledger: with one it read every customer's receivables
       (L2c-022; the w3 review, 2026-12-25);
     - nor has a rep whose ledger block names no scope, which read the same (the w3 re-review,
@@ -838,7 +874,7 @@ def as_ruled(key: str, acc: dict) -> tuple:
       shipped one: without a scope it reads no rows (role_filter), and a rep with no customers,
       orders or quotes cannot work (the w10 review, b). Nothing is listed in ``removed`` for it.
     """
-    acc = _as_staff(acc)[0]
+    acc = rep_edits_as_sales(key, _as_staff(acc)[0])[0]
     rep = (acc.get('roles') or {}).get('rep')
     unedited = []
     if key in REP_CHANGES_NO and isinstance(rep, dict) and rep.get('edit'):

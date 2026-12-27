@@ -329,16 +329,9 @@ def void_with_invoice(sender, instance, **kwargs) -> None:
 
 def refuse_order_with_invoices(sender, instance, **kwargs) -> None:
     """An order that was invoiced is not deleted; it is reversed by credit memo (Bill, 2026-12-26, Q735).
-    One that was not goes, and its open packages with it. An invoice is found by its parent, by its lines
-    and by the packages it ships, so one whose parent was lost is found too."""
-    from django.db.models import Q
-    from apps.transactions.models import Invoice, InvoiceLine
-    by_line = InvoiceLine.objects.filter(parent_line_id__in=list(instance.lines.values_list('pk', flat=True)),
-                                         refs__source__has_key='order_line_id').values('invoice_id')
-    by_package = Package.objects.filter(order_id=instance.pk, invoice_id__gt=0).values('invoice_id')
-    idas = [ida or f'#{pk}' for pk, ida in Invoice.objects.filter(
-        Q(parent_model='order', parent_id=instance.pk) | Q(pk__in=by_line) | Q(pk__in=by_package))
-        .order_by('pk').values_list('pk', 'ida')]
+    One that was not goes, and its open packages with it (order_invoices.invoices_of says which it has)."""
+    from apps.transactions.services.order_invoices import invoices_of
+    idas = [ida or f'#{pk}' for pk, ida in invoices_of(instance.pk).order_by('pk').values_list('pk', 'ida')]
     if idas:
         listed = ', '.join(idas[:5]) + (f' and {len(idas) - 5} more' if len(idas) > 5 else '')
         raise OrderHasInvoices(f'Order {instance.ida or instance.pk} has {"an invoice" if len(idas) == 1 else "invoices"} '

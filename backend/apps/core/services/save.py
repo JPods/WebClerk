@@ -1051,7 +1051,12 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     _tick_boxes_are_booleans(model_key, data)
     snapshot = _snapshot(obj)
     from apps.core.services import cost_log
+    from apps.core.services.access import REP_SELLS
     _assign(obj, data, model_cls, model_key, norm_key, is_update)
+    commission_whole = True
+    if model_key in REP_SELLS and 'commission' not in (server_set or {}):       # a conversion's is the server's copy
+        from apps.core.services.field_projection import SHARED_COMMISSION, with_hidden_commission
+        obj.commission, commission_whole = with_hidden_commission(actor, snapshot.get('commission'), obj.commission)
     cost_log.hold(actor, model_key, obj, snapshot)     # the log only loses entries, and only to a person
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
     _terms_are_named(obj, snapshot)
@@ -1069,6 +1074,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         ctx.messages.append(not_saved)
     if cost_dropped:
         ctx.messages.append(cost_dropped)
+    if not commission_whole:
+        ctx.messages.append(SHARED_COMMISSION)
     verbs.before(ctx)
     # A record's own action links save as the actions' display summaries (action_summary).
     from apps.core.services import action_summary
