@@ -17,6 +17,8 @@ runs it again whenever they want another superuser or have lost every way in. `m
   answer must be what install.sh wrote in .env (DATA_SET_KIND); demo loads load_demo_data and
   marks the data demo on the company profile (mark_data_set), in one transaction, the mark first.
   `--data company|demo` answers it.
+- The owner's contact and its email are at level 4 (common.levels.EMPLOYEE_LEVEL, Q752): employees and
+  agents read them; reps, vendors and customers do not. One below it is raised when this runs again.
 - A contact who exists is made a superuser. One who has a password keeps it unless asked
   otherwise: at a terminal the command asks whether to choose a new one (default no), and
   `--link` prints the one-time link to choose a new one. That is the way back in for an owner
@@ -51,7 +53,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         from apps.core.models import Contact
+        from apps.communications.services.attention import raise_with_emails
         from apps.core.services import invitation
+        from common.levels import EMPLOYEE_LEVEL
         at_terminal = sys.stdin.isatty()
         if not opts['link'] and not at_terminal:
             raise CommandError('add_owner takes the password from a person at a terminal. Run it in a '
@@ -73,7 +77,8 @@ class Command(BaseCommand):
         if contact is None:
             first = (opts['first'] or ask('first', 'First name')).strip()
             last = (opts['last'] or ask('last', 'Last name')).strip()
-            contact = Contact.objects.create_superuser(email=email, name_first=first, name_last=last)
+            contact = Contact.objects.create_superuser(email=email, name_first=first, name_last=last,
+                                                       security_level=EMPLOYEE_LEVEL)
             self.stdout.write(f'Created {first} {last} (contact {contact.pk}): superuser, role admin.')
         else:
             if contact.role == 'agent':
@@ -82,6 +87,7 @@ class Command(BaseCommand):
             contact.is_superuser = contact.is_staff = contact.is_active = True
             contact.role = contact.role if contact.role in invitation.OWN_PEOPLE_ROLES else 'admin'
             contact.save(update_fields=['is_superuser', 'is_staff', 'is_active', 'role'])
+            raise_with_emails(contact, EMPLOYEE_LEVEL)
             self.stdout.write(f'Contact {contact.pk} ({email}) is now a superuser, role {contact.role}.')
             if invitation.has_login(contact) and not opts['link']:
                 # At a terminal (checked above). Nothing is reset unless the person says so.

@@ -62,8 +62,6 @@ PARTY_LISTS = ('customer', 'vendor', 'rep', 'manufacturer', 'employee')
 
 # ── known defects, by number (working/audit/fixes/browser-pass-int.md) ──────────────────────
 # Each mark is strict: the day the fix lands the test passes, the suite goes red, the mark comes off.
-#: Where the owner's and the agent logins' own contacts and their emails are found: a known defect of its own.
-OWNERS_OWN = {'contact': 'pk__in', 'email': 'contact_id__in'}
 EVERY_LIST = [pytest.param(who, model, id=f'{who}-{model}') for who in LOGINS for model in NAV]
 
 
@@ -83,6 +81,18 @@ def _rows(answer):
 def _json(client, method, path, body=None):
     send = getattr(client, method)
     return send(path, json.dumps(body or {}), content_type='application/json') if method != 'get' else send(path, body or {})
+
+
+def _own_logins_seen(own):
+    """{role: (contacts, emails)} of the owner's and the agent logins' own that the role's level reads."""
+    from apps.communications.models import Email
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor
+    seen = {}
+    for role in ('sales', 'agent', 'rep', 'customer'):
+        gate = access.level_q(Actor(user=Contact(role=role, is_active=True)))
+        seen[role] = (Contact.objects.filter(gate, pk__in=own).count(), Email.objects.filter(gate, contact_id__in=own).count())
+    return seen
 
 
 def _install():
@@ -182,8 +192,6 @@ def _look(facts, who, contact):
         if not block.get('view') or block.get('scope'):
             continue
         kept = _published(model_cls, model_key)
-        if model_key in OWNERS_OWN:                         # held to by its own test, below
-            kept = kept.exclude(**{OWNERS_OWN[model_key]: [facts['owner']['id'], *facts['agent_levels']]})
         if any(f.name == 'is_active' for f in model_cls._meta.concrete_fields):
             kept = kept.filter(is_active=True)              # a record switched off is in no list, for anyone
         stored = kept.count()
@@ -220,6 +228,7 @@ def install(django_db_setup, django_db_blocker):
             facts['superusers'] = list(Contact.objects.filter(is_superuser=True).values_list('email', flat=True))
             facts['agent_levels'] = dict(Contact.objects.filter(role='agent', is_active=True, is_superuser=False)
                                          .values_list('pk', 'security_level'))
+            facts['own_seen'] = _own_logins_seen([owner.pk, *facts['agent_levels']])
             facts['kind'] = (data_set.server_kind(), data_set.database_kind(), data_set.data_set_kind())
             owner_client = _look(facts, OWNER, owner)
             facts['system_info'] = owner_client.get('/wcapi/_system_info/').json()['data']['data_set']
@@ -332,18 +341,13 @@ def test_no_stored_row_is_out_of_reach_of_a_role_the_shipped_access_names(instal
     assert install['out_of_reach'][who] == {}
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "found by the walk above: add_owner makes the owner's contact past the save door (create_superuser), at level 0, so no "
-    'employee reads it or its email. Comes off when the owner rules on it, and add_owner gives access.new_record_level'))
-def test_the_owners_own_contact_is_seen_by_the_employees(install):
-    assert install['owner']['level'] == access.new_record_level('contact')
-
-
-@pytest.mark.xfail(strict=True, reason=(
-    'the same defect: sync_agent_logins makes the three agent contacts past the save door (create_user), at level 0, so '
-    'no employee reads them or their emails (fresh-setup.md, finding 7). Comes off with the ruling on the owner\'s own'))
-def test_the_agent_logins_own_contacts_are_seen_by_the_employees(install):
-    assert set(install['agent_levels'].values()) == {access.new_record_level('contact')}
+def test_the_owners_and_the_agent_logins_own_records_are_read_by_employees_and_no_outsider(install):
+    """Q752 (Bill, 2026-12-27): "set at 4. Employees need to see". add_owner and sync_agent_logins made the
+    four contacts past the save door at level 0, so no employee read them or their emails."""
+    from common.levels import EMPLOYEE_LEVEL
+    assert install['owner']['level'] == EMPLOYEE_LEVEL
+    assert set(install['agent_levels'].values()) == {EMPLOYEE_LEVEL}
+    assert install['own_seen'] == {'sales': (4, 4), 'agent': (4, 4), 'rep': (0, 0), 'customer': (0, 0)}
 
 
 # ── the owner's screens ──────────────────────────────────────────────────────────────────────

@@ -117,6 +117,24 @@ def _owner_with_a_password():
     return pat, known
 
 
+def test_the_owners_contact_and_email_are_at_the_employees_level_new_or_raised(somebody, monkeypatch):
+    """Q752: "set at 4. Employees need to see". One an installation made at 0 is raised by running it again."""
+    from apps.communications.models import Email
+    from common.levels import EMPLOYEE_LEVEL
+    chosen = secrets.token_urlsafe(16)
+    _terminal(monkeypatch, [chosen, chosen])
+    _run()
+    pat = Contact.objects.get(email=EMAIL)
+    emails = Email.objects.filter(contact=pat)
+    assert emails.exists() and {pat.security_level, *emails.values_list('security_level', flat=True)} == {EMPLOYEE_LEVEL}
+    Contact.objects.filter(pk=pat.pk).update(security_level=0)
+    emails.update(security_level=0)
+    monkeypatch.setattr('builtins.input', lambda prompt='': 'n')
+    _run()
+    pat.refresh_from_db()
+    assert {pat.security_level, *emails.all().values_list('security_level', flat=True)} == {EMPLOYEE_LEVEL}
+
+
 def test_an_owner_who_forgot_the_password_gets_a_link_to_choose_a_new_one(somebody, monkeypatch, settings, caplog):
     """Review of fix/w9, change 4: with no mail, "Forgot password?" sends nothing, and this command
     answered "They keep the password they have" and stopped."""

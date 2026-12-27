@@ -27,6 +27,19 @@ def level_with_contact(own, contact_level) -> int:
     return max(own or 0, contact_level or 0)
 
 
+def raise_with_emails(contact, level: int) -> bool:
+    """A contact below ``level``, and its email records below it, are raised to it; True when the contact
+    was. For the owner and the agent logins (add_owner, sync_agent_logins), whose records an installation
+    made at 0 before Q752. Nothing is lowered."""
+    from apps.communications.models import Email
+    Email.objects.filter(contact_id=contact.pk, security_level__lt=level).update(security_level=level)
+    if contact.security_level >= level:
+        return False
+    contact.security_level = level
+    contact.save(update_fields=['security_level'])
+    return True
+
+
 def take_level(record) -> None:
     """Before a new email, phone, address or domain saves: as visible as its contact, whoever writes it.
     A later save changes no level: what somebody hid stays hidden."""

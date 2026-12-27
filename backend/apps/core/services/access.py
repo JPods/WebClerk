@@ -193,10 +193,11 @@ def reads_openly(actor, name: str) -> bool:
 # when 0 < security_level <= their ceiling. Roles live in code (Bill: they rarely change).
 STAFF_LEVEL = 9
 PUBLIC_LEVEL = 1          # the anonymous visitor's ceiling
-STAFF_FLAG_LEVEL = 4      # a login flagged is_staff (Bill, 2026-09-23)
+from common.levels import EMPLOYEE_LEVEL  # noqa: E402  (add_owner and sync_agent_logins read it too)
+STAFF_FLAG_LEVEL = EMPLOYEE_LEVEL      # a login flagged is_staff (Bill, 2026-09-23)
 LEVEL_CEILING = {
     'superuser': STAFF_LEVEL, 'admin': STAFF_LEVEL,
-    'support': 4, 'accounting': 4, 'sales': 4, 'production': 4, 'warehouse': 4, 'agent': 4,
+    **dict.fromkeys(('support', 'accounting', 'sales', 'production', 'warehouse', 'agent'), EMPLOYEE_LEVEL),
     'rep': 3, 'vendor': 3, 'manufacturer': 3,
     'customer': 2, 'buyer': 2,
     # The same ceiling as the customer that placed the unit: what the customer reads of a unit

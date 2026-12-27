@@ -157,3 +157,24 @@ def test_an_agent_login_that_was_made_a_superuser_is_one_no_longer(settings):
     again = StringIO()
     call_command('sync_agent_logins', stdout=again)
     assert 'repaired' not in again.getvalue()
+
+
+@pytest.mark.django_db
+def test_an_agent_login_made_at_level_0_is_raised_with_its_email(settings):
+    """Q752: an installation made before the ruling has the three at 0; the deploy's own step raises them."""
+    from io import StringIO
+    from django.core.management import call_command
+    from apps.communications.models import Email
+    from apps.core.models import Contact
+    from common.levels import EMPLOYEE_LEVEL
+    _agent_logins(settings)
+    call_command('sync_agent_logins', stdout=StringIO())
+    agents = Contact.objects.filter(role='agent')
+    emails = Email.objects.filter(contact__in=agents)
+    assert emails.count() == 3 and {c.security_level for c in agents} == {e.security_level for e in emails} == {EMPLOYEE_LEVEL}
+    agents.update(security_level=0)
+    emails.update(security_level=0)
+    said = StringIO()
+    call_command('sync_agent_logins', stdout=said)
+    assert said.getvalue().count(f'repaired: security level {EMPLOYEE_LEVEL}') == 3
+    assert {c.security_level for c in agents.all()} == {e.security_level for e in emails.all()} == {EMPLOYEE_LEVEL}

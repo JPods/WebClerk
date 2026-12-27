@@ -2,7 +2,8 @@
 
 Every WebClerk instance has three agent logins (role 'agent'). .env is the source
 (ALICE_WC_*, ANDI_WC_*, ATHENA_WC_* — written by init_instance_env); this command
-creates or repairs the three Contacts: active, role 'agent', not a superuser, password set.
+creates or repairs the three Contacts: active, role 'agent', not a superuser, password set, and with
+their emails at level 4 (common.levels.EMPLOYEE_LEVEL, Q752), so employees read them.
 Run it at install and at every deploy; after a database restore it brings the agents
 back. Without an LLM (OLLAMA_BASE_URL empty) they are passengers — they still log in.
 
@@ -25,7 +26,9 @@ class Command(BaseCommand):
     help = 'Create or repair the Alice and Andi agent logins from .env'
 
     def handle(self, *args, **opts):
+        from apps.communications.services.attention import raise_with_emails
         from apps.core.models import Contact
+        from common.levels import EMPLOYEE_LEVEL
         missing = [k for _, e, p in AGENTS for k in (e, p) if not getattr(settings, k, '')]
         if missing:
             raise CommandError(f'.env is missing {", ".join(missing)} — run: manage.py init_instance_env')
@@ -43,7 +46,8 @@ class Command(BaseCommand):
                 created = contact is None
                 if created:
                     contact = Contact.objects.create_user(email=email, name_first=name, name_last='',
-                                                          role='agent', source_name='instance agent')
+                                                          role='agent', source_name='instance agent',
+                                                          security_level=EMPLOYEE_LEVEL)
                 changed = []
                 if contact.role != 'agent':
                     contact.role = 'agent'; changed.append('role')
@@ -55,6 +59,8 @@ class Command(BaseCommand):
                     contact.set_password(password); changed.append('password')
                 if changed:
                     contact.save()
+                if raise_with_emails(contact, EMPLOYEE_LEVEL):
+                    changed.append(f'security level {EMPLOYEE_LEVEL}')
                 state = 'created' if created else ('repaired: ' + ', '.join(changed) if changed else 'ok')
                 self.stdout.write(f'  {name:6} {email}  {state}')
         self.stdout.write(f'  LLM: {"none — the agents are passengers" if passenger else settings.OLLAMA_BASE_URL}')
