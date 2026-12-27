@@ -32,7 +32,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from apps.core.models.contact import now_ms
-from apps.products.models.serial import DAY_MS
+from apps.products.models.serial import DAY_MS, stored_dt
 
 ASSIGNEE = 'assignee'
 
@@ -207,7 +207,7 @@ def assign(ctx) -> Dict[str, Any]:
     warranty = dict(serial.warranty) if isinstance(serial.warranty, dict) else {}
     started = False
     now = now_ms()
-    by = (warranty.get('shelf_life') or {}).get('dt_end') if isinstance(warranty.get('shelf_life'), dict) else None
+    by = stored_dt(serial, warranty.get('shelf_life'), 'dt_end', 'warranty.shelf_life')
     in_time = bool(by) and now <= by
     if first_time and warranty.get('days') and warranty.get('started_by') == 'shelf-life' and in_time:
         warranty.update(dt_start=now, dt_end=now + int(warranty['days']) * DAY_MS,

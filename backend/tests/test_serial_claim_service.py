@@ -325,3 +325,89 @@ def test_the_migration_turns_stored_text_into_epoch_ms(unit):
     Serial.objects.filter(pk=serial.pk).update(warranty={'dt_end': 'next spring'})
     with pytest.raises(ValueError, match=f'Serial {serial.pk} warranty.dt_end'):
         migrate(apps, None)
+
+
+@pytest.mark.parametrize('bad', ['2027-01-01', '2027-01-01T00:00:00Z', 1830006020, 1830006020000.5, True])
+@pytest.mark.parametrize('at', ['warranty', 'shelf_life', 'config', 'warranty path', 'shelf_life path', 'config path'])
+def test_a_date_that_is_not_epoch_ms_is_refused_at_the_door_with_what_to_send(unit, at, bad):
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.save import save_record
+    serial, *_ = unit
+    before = dict(serial.warranty)
+    sent = {'warranty': {'warranty': {'dt_end': bad}}, 'shelf_life': {'warranty': {'shelf_life': {'days': 90, 'dt_end': bad}}},
+            'config': {'config': {'dt_received': bad}}, 'warranty path': {'warranty.dt_end': bad},
+            'shelf_life path': {'warranty.shelf_life.dt_end': bad}, 'config path': {'config.dt_received': bad}}[at]
+    boss = Actor(user=Contact.objects.create(email='boss@example.com', role='admin', is_superuser=True))
+    with pytest.raises(Refused) as refused:
+        save_record(boss, {'model_name': 'serial', 'id': serial.pk, **sent})
+    assert refused.value.status == 400 and 'epoch milliseconds' in str(refused.value.message)
+    serial.refresh_from_db()
+    assert serial.warranty == before
+
+
+def test_a_file_with_a_warranty_date_in_text_is_refused():
+    from apps.core.services.row_refusals import RowsRefused, refuse_undeclared
+    row = {'id': 9, 'serial_ida': 'SN-9', 'warranty': {'days': 365, 'dt_end': '2027-01-01'}}
+    with pytest.raises(RowsRefused) as refused:
+        refuse_undeclared({'products.Serial': [row]})
+    assert 'warranty.dt_end' in str(refused.value) and 'products.Serial 9' in str(refused.value)
+    refuse_undeclared({'products.Serial': [{**row, 'warranty': {'days': 365, 'dt_end': 1830006020000}}]})
+
+
+def test_a_stored_text_date_is_refused_by_name_never_a_crash_nor_a_charge(unit):
+    from apps.products.services.serial.serial_trends import consolidate_serial_trends
+    serial, *_ = unit
+    type(serial).objects.filter(pk=serial.pk).update(warranty={'days': 365, 'dt_end': '2027-01-01'})
+    response = _run(_client(), serial, 'claim')
+    assert response.status_code == 409 and 'warranty.dt_end' in response.json()['message']
+    assert not Action.objects.filter(purpose='warranty-claim').exists()
+    assert consolidate_serial_trends(serial.item_id).config['data']['warranty']['unreadable'] == 1
+
+
+def _migrate():
+    import importlib
+    from django.apps import apps
+    importlib.import_module('apps.products.migrations.0034_serial_dates_are_epoch_ms').to_epoch_ms(apps, None)
+
+
+@pytest.mark.parametrize('zone, ends', [('America/Chicago', 1830059940000), (None, 1830038340000), ('Maple Ford', None)])
+def test_the_migration_reads_a_day_as_its_last_minute_where_the_company_is(unit, zone, ends):
+    from apps.core.models import Setting
+    serial, *_ = unit
+    company = Setting.objects.filter(purpose='wc:company_profile', is_active=True).first()
+    if company is None:
+        company = Setting(purpose='wc:company_profile', name='Company')
+        company._setting_create_authorized = True
+        company.save()
+    Setting.objects.filter(pk=company.pk).update(config={**(company.config or {}), 'regional': {'timezone': zone} if zone else {}})
+    type(serial).objects.filter(pk=serial.pk).update(warranty={'dt_end': '2027-12-28'})
+    if ends is None:                       # a zone that is none: named, not guessed
+        with pytest.raises(ValueError, match='regional.timezone'):
+            _migrate()
+        return
+    _migrate()
+    serial.refresh_from_db()
+    assert serial.warranty['dt_end'] == ends
+
+
+def test_the_migration_stops_on_seconds_and_passes_an_empty_claim(unit):
+    serial, *_ = unit
+    action = Action.objects.create(action={'en': 'Claim'})
+    Action.objects.filter(pk=action.pk).update(config={'serial': None})
+    _migrate()
+    action.refresh_from_db()
+    assert action.config == {'serial': None}
+    Action.objects.filter(pk=action.pk).update(config={'serial': 'SN-1'})
+    with pytest.raises(ValueError, match=f'Action {action.pk} config.serial'):
+        _migrate()
+    Action.objects.filter(pk=action.pk).delete()
+    for bad in (1830006020, 1830006020000.5, '1830006020000', '12/28/2027', '1970-01-02', True, ['2027-12-28']):
+        type(serial).objects.filter(pk=serial.pk).update(warranty={'dt_end': bad})
+        with pytest.raises(ValueError, match=f'Serial {serial.pk} warranty.dt_end'):
+            _migrate()
+    for value, kept in ((0, 0), (None, None), ('', None), ('  ', None), (1830006020000.0, 1830006020000),
+                        ('2027-12-28T09:00:20-06:00', 1830006020000)):
+        type(serial).objects.filter(pk=serial.pk).update(warranty={'dt_end': value})
+        _migrate()
+        serial.refresh_from_db()
+        assert serial.warranty == {'dt_end': kept} and type(serial.warranty['dt_end']) is type(kept)

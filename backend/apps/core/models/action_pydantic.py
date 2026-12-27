@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, field_validator
 
+from common.schemas.epoch_ms import EpochMs
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
 
 
@@ -206,7 +207,7 @@ class ActionSerialPerson(BaseModel):
 class ActionSerialService(BaseModel):
     by: Optional[ActionSerialPerson] = None
     notes: StrictStr = ''
-    dt: Optional[StrictInt] = None            # UTC epoch ms
+    dt: Optional[EpochMs] = None
 
     class Config:
         extra = 'forbid'
@@ -218,7 +219,7 @@ class ActionSerial(BaseModel):
     serial_id: Optional[StrictInt] = None
     in_warranty: Optional[StrictBool] = None
     chargeable: Optional[StrictBool] = None
-    dt_warranty_end: Optional[StrictInt] = None   # UTC epoch ms
+    dt_warranty_end: Optional[EpochMs] = None
     opened_by: Optional[ActionSerialPerson] = None
     service: Optional[ActionSerialService] = None
     outcome: Optional[Literal['to-customer', 'to-stock', 'scrapped']] = None

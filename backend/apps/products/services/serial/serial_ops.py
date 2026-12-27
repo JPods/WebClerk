@@ -7,7 +7,6 @@ Pattern source: WC2 Srl_IssueSale, Srl_RcvrPO, Srl_SalvageSale, Srl_Transaction,
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 from django.db import transaction
@@ -178,8 +177,6 @@ def _build_warranty(days: int, start_today: bool = False) -> dict:
         now = _now_ms()
         w['dt_start'] = now
         w['dt_end'] = now + (days * 86400000)
-        w['date_start'] = date.today().isoformat()
-        w['date_end'] = (date.today() + timedelta(days=days)).isoformat()
     return w
 
 

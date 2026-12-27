@@ -20,6 +20,7 @@ from django.utils import timezone
 from apps.docs.models.document import Document
 from apps.products.models.serial import Serial
 from apps.products.models.item import Item
+from common.schemas.epoch_ms import is_epoch_ms
 
 
 # -- Standard lifecycle action names (match Setting.serial.config) -----------
@@ -65,6 +66,7 @@ def consolidate_serial_trends(item_id: int) -> Optional[Document]:
     inspections_passed = 0
     warranty_active = 0
     warranty_expiring_30d = 0
+    warranty_unreadable = 0
     warranty_claims = 0
     days_to_claim: list[int] = []
     days_on_plan: list[int] = []
@@ -99,8 +101,10 @@ def consolidate_serial_trends(item_id: int) -> Optional[Document]:
 
         # Warranty
         warranty = serial.warranty or {}
-        if warranty.get('dt_end'):
-            end_ms = warranty['dt_end']
+        end_ms = warranty.get('dt_end')
+        if end_ms and not is_epoch_ms(end_ms):
+            warranty_unreadable += 1
+        elif end_ms:
             if end_ms > now_ms:
                 warranty_active += 1
                 if end_ms - now_ms < thirty_days_ms:
@@ -187,6 +191,7 @@ def consolidate_serial_trends(item_id: int) -> Optional[Document]:
         },
         'warranty': {
             'active': warranty_active,
+            'unreadable': warranty_unreadable,     # a stored end that is no date: correct it on the unit
             'expiring_30d': warranty_expiring_30d,
             'claims_total': warranty_claims,
             'claim_rate': round(warranty_claims / serial_count, 3) if serial_count else 0,

@@ -183,3 +183,11 @@ def test_issue_writes_the_shelf_life_and_twelve_months_is_a_year():
     assert w['days'] == 365 and shelf['days'] == 90 and w['started_by'] == 'shelf-life'
     assert start - sold == timedelta(days=90) and end - start == timedelta(days=365) and shelf['dt_end'] == w['dt_start']
     assert set(shelf) == {'days', 'dt_start', 'dt_end'}
+
+
+def test_a_shelf_life_stored_as_text_is_refused_by_name(unit):
+    serial, customer = unit
+    warranty = {**serial.warranty, 'shelf_life': {'days': 90, 'dt_end': '2027-01-01'}}
+    type(serial).objects.filter(pk=serial.pk).update(warranty=warranty)
+    response = _assign(_client(role='customer', customer_id=customer.pk), serial, email='olive2@example.com')
+    assert response.status_code == 409 and 'warranty.shelf_life.dt_end' in response.json()['message']

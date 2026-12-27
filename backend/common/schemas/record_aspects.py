@@ -9,6 +9,8 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+from common.schemas.epoch_ms import EpochMs
+
 
 # ── Item ────────────────────────────────────────────────────────────────
 
@@ -158,17 +160,16 @@ class SerialShelfLife(BaseModel):
     """From our sale: the time the customer has to place the unit with its own customer. The
     warranty starts at the placement, or when the shelf life ends (Bill, 2026-12-01)."""
     days: Optional[int] = None
-    dt_start: Optional[str] = None
-    dt_end: Optional[str] = None
+    dt_start: Optional[EpochMs] = None
+    dt_end: Optional[EpochMs] = None
 
 
 class SerialWarranty(BaseModel):
     provider: str = ''
     terms: str = ''
     days: Optional[int] = None
-    #: ISO-8601 UTC text, as the code writes them. Typed int until 2026-12-01, which no writer matched.
-    dt_start: Optional[str] = None
-    dt_end: Optional[str] = None
+    dt_start: Optional[EpochMs] = None
+    dt_end: Optional[EpochMs] = None
     #: What started it: 'assign' (placed in time), 'shelf-life' (the shelf life ran out), 'sale'.
     started_by: str = ''
     shelf_life: Optional[SerialShelfLife] = None

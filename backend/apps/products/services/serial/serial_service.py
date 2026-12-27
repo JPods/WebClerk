@@ -60,7 +60,8 @@ def in_warranty(serial, now: Optional[int] = None) -> bool:
 
 def _warranty_end(serial) -> Optional[int]:
     """When the warranty ends, UTC epoch ms, or None."""
-    return (serial.warranty.get('dt_end') if isinstance(serial.warranty, dict) else None) or None
+    from apps.products.models.serial import stored_dt
+    return stored_dt(serial, serial.warranty, 'dt_end', 'warranty')
 
 
 def _links(serial, *extra) -> Dict[str, List[dict]]:

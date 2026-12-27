@@ -8,6 +8,18 @@ from .warehouse import Warehouse
 DAY_MS = 86_400_000
 
 
+def stored_dt(serial, branch: dict, name: str, where: str):
+    """A serial's stored date, UTC epoch ms, or None when none is set. One that is no such date is refused,
+    named: read as none, it would charge a customer for a unit under warranty."""
+    from apps.core.services.door import Refused
+    from common.schemas.epoch_ms import COACHING, is_epoch_ms
+    value = branch.get(name) if isinstance(branch, dict) else None
+    if value and not is_epoch_ms(value):
+        raise Refused(409, 'serial_date_unreadable', f'Serial {serial.serial_ida}: {where}.{name} {value!r:.60} {COACHING}. '
+                      'Correct it, then try again.', {'serial_id': serial.pk, 'field': f'{where}.{name}'})
+    return value or None
+
+
 SERIAL_STATUS_CHOICES = [
     ('available', 'Available'),
     ('received', 'Received'),
@@ -219,7 +231,7 @@ class Serial(BaseModel):
         cfg['discount'] = discount
         cfg['dt_shipped'] = now
         # Calculate days on plan
-        dt_received = cfg.get('dt_received')
+        dt_received = stored_dt(self, cfg, 'dt_received', 'config')
         if dt_received:
             cfg['days_on_plan'] = (now - dt_received) // DAY_MS
         self.config = cfg

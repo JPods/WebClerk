@@ -688,9 +688,9 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
         console_logger.error("[SAVE] Field coercion errors for %s: %s", model_key, details)
         raise Refused(400, 'invalid_field', 'Invalid field values', details)
 
-    envelope_fields = set(data.keys()) & {'metadata', 'config', 'refs', 'prefs'}
+    from apps.core.services.save_envelope import fields_to_check, validate_and_reject
+    envelope_fields = fields_to_check(model_key, data)
     if envelope_fields:
-        from apps.core.services.save_envelope import validate_and_reject
         envelope_error = validate_and_reject(obj, model_key, envelope_fields)
         if envelope_error:
             raise Refused(400, 'envelope_invalid',
