@@ -360,6 +360,14 @@ PORTAL_ORDER_MODELS = frozenset({'order', 'quote'})
 PORTAL_ORDER_FIELDS = ('attention', 'dt_needed', 'ship_via', 'purpose',
                        'lines.item.item_id', 'lines.quantity.active')
 
+#: What a customer or buyer reads of the amounts on their own order, quote and invoice: what they
+#: are charged, what they paid and what they owe. Withheld: cost, margin and margin_pc (Q562, Q571,
+#: Q628), custom (no schema, so it may hold anything), and a receipt's landed costs (freight, duty,
+#: handling, vat, unallocated), which are what we pay. Named leaf by leaf: 'totals' whole is never given.
+PORTAL_TOTALS = tuple(f'totals.{leaf}' for leaf in (
+    'amount', 'discount', 'taxable', 'tax', 'shipping', 'other', 'finance_charge', 'total',
+    'received', 'paid', 'adjusted', 'balance', 'cash_state'))
+
 #: What a customer or buyer may do (Bill, 2026-09-28): "customers should only be able to
 #: place new orders, pay for them, and add a limited number of action records to request
 #: support" — plus their own contact (which they may edit), their own customer record, their
@@ -375,11 +383,11 @@ PORTAL_CUSTOMER_ACCESS = {
                           'price_level', 'tax_exempt_code'],
                  'edit': [], 'scope': {'id__in': '$user.org_ids.customer'},
                  'create': False, 'delete': False},
-    'order': {'view': ['@customer_view'], 'edit': list(PORTAL_ORDER_FIELDS),
+    'order': {'view': ['@customer_view', *PORTAL_TOTALS], 'edit': list(PORTAL_ORDER_FIELDS),
               'scope': _OWN_CUSTOMER, 'create': True, 'delete': False},
-    'quote': {'view': ['@customer_view'], 'edit': [], 'scope': _OWN_CUSTOMER,
+    'quote': {'view': ['@customer_view', *PORTAL_TOTALS], 'edit': [], 'scope': _OWN_CUSTOMER,
               'create': False, 'delete': False},
-    'invoice': {'view': ['@customer_view'], 'edit': [], 'scope': _OWN_CUSTOMER,
+    'invoice': {'view': ['@customer_view', *PORTAL_TOTALS], 'edit': [], 'scope': _OWN_CUSTOMER,
                 'create': False, 'delete': False},
     # Paying: a new Cash (purpose payservice only — the door refuses any other) and the pay
     # command on it. The card form saves purpose, invoice_id and method before pay; pay

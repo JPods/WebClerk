@@ -41145,10 +41145,23 @@
               "edit_scope": {}
             },
             "buyer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -41167,10 +41180,23 @@
               "delete": false
             },
             "customer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -55289,6 +55315,22 @@
               "edit_scope": {}
             },
             "buyer": {
+              "view": [
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
+              ],
               "edit": [
                 "attention",
                 "dt_needed",
@@ -55296,9 +55338,6 @@
                 "purpose",
                 "lines.item.item_id",
                 "lines.quantity.active"
-              ],
-              "view": [
-                "@customer_view"
               ],
               "scope": {
                 "OR": [
@@ -55318,6 +55357,22 @@
               "delete": false
             },
             "customer": {
+              "view": [
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
+              ],
               "edit": [
                 "attention",
                 "dt_needed",
@@ -55325,9 +55380,6 @@
                 "purpose",
                 "lines.item.item_id",
                 "lines.quantity.active"
-              ],
-              "view": [
-                "@customer_view"
               ],
               "scope": {
                 "OR": [
@@ -65604,10 +65656,23 @@
               "edit_scope": {}
             },
             "buyer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -65626,10 +65691,23 @@
               "delete": false
             },
             "customer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
