@@ -112,9 +112,9 @@ def test_order_pack_records_the_box_with_its_hooks_and_change_report():
                                   {'packages': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and after.call_count == 1
-    from apps.transactions.models import Invoice
-    invoice = Invoice.objects.get(pk=response.json()['data']['result']['invoice_id'])
-    assert [i['line_id'] for b in invoice.shipping['packages'] for i in b['items']] == [line.pk]
+    from apps.transactions.models import Package
+    package = Package.objects.get(invoice_id=response.json()['data']['result']['invoice_id'])
+    assert [i['line_id'] for i in package.contents['items']] == [line.pk]
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=order.pk).exists()
 
 

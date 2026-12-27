@@ -29,6 +29,7 @@ NO_EMPLOYEE_RULE = {
     'log': 'its own rows only (access.STAFF_LOG_ACCESS)',
     'campaign': 'sales edits, the others view (support/services/campaigns.access)',
     'setting': 'open read; a superuser edits',
+    'package': 'its commands write it, nobody types one (access.package_blocks)',
     'alice_observation': 'Alice', 'alice_preset': 'Alice',
     'databrowser': 'a screen, not records', 'gantt': 'a screen, not records', 'wc': 'a screen, not records',
     'inventory_reservation': 'no such model any more (demo bundle)',

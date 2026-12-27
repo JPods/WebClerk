@@ -110233,7 +110233,8 @@
               "edit": [],
               "scope": {},
               "create": false,
-              "delete": false
+              "delete": false,
+              "edit_scope": {}
             },
             "customer": {
               "view": [

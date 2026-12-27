@@ -487,7 +487,7 @@ def package_blocks() -> dict:
     them; a rep reads the packages of the orders they read (PackageBehaviour.rows_visible_to), costs and insurance too (Q741, Bill: "reps can see cost and margins")."""
     block = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': False, 'delete': False}
     return {**{role: dict(block, delete=role in ('superuser', 'admin')) for role in (*EMPLOYEE_ROLES, 'agent')},
-            'rep': dict(block, edit=[])}
+            'rep': dict(block, edit=[], edit_scope={})}
 
 
 def portal_block(table: dict, key: str) -> Optional[dict]:
@@ -619,6 +619,13 @@ def rules_own_set(name: str) -> Optional[str]:
     base, found, lacks = str(name).partition(DERIVED_SET)
     kinds = lacks.split('_') if found else []
     return base if base and kinds and all(kind in FIGURE_KINDS for kind in kinds) else None
+
+
+def kinds_lacking(name: str) -> set:
+    """The kinds of figure a narrowed copy lacks, by its name. One that lacks commission is an outsider's,
+    and lacks freight too: those copies were named before freight was a kind."""
+    lacks = set(str(name).partition(DERIVED_SET)[2].split('_'))
+    return lacks | {'freight'} if 'commission' in lacks else lacks
 
 
 def _agent_as_staff(acc: dict) -> tuple:
@@ -802,9 +809,7 @@ def grown(key: str, acc: dict) -> tuple:
     # The narrowed copies of 'all' (without_company_figures) grow with it, less what they lack.
     for name, members in acc['sets'].items():
         if rules_own_set(name) == 'all' and isinstance(members, list):
-            lacks = set(name[len('all' + DERIVED_SET):].split('_'))
-            if 'commission' in lacks:                    # an outsider's copy, named before freight was a kind
-                lacks.add('freight')
+            lacks = kinds_lacking(name)
             sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
 

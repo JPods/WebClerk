@@ -386,11 +386,19 @@ def test_a_narrowed_set_lacks_what_its_name_says(name):
         for set_name, members in (acc.get('sets') or {}).items():
             if access.DERIVED_SET not in set_name:
                 continue
-            lacks = set(set_name.split(access.DERIVED_SET, 1)[1].split('_'))
+            lacks = access.kinds_lacking(set_name)
             wrong += [f'{key}/{set_name}: {m}' for m in members if access.figure_kind(m) in lacks]
             wrong += [f'{key}/{role} on {set_name}' for role, block in acc['roles'].items()
                       if f'@{set_name}' in (block.get('view') or []) and not access.figures_held_from(role, key) <= lacks]
     assert not wrong, wrong[:10]
+
+
+def test_a_new_freight_leaf_reaches_a_reps_copy_and_no_outsiders():
+    """Q741: a rep reads what a carrier charges us. An outsider's copy was named before freight was a kind."""
+    outsiders, reps = 'all_less_cost_margin_commission_process', 'all_less_cost_margin'
+    leaf = 'shipping.costs.freight'
+    grown, added = access.grown('order', {'sets': {'all': ['id'], outsiders: ['id'], reps: ['id']}, 'roles': {}})
+    assert leaf in added and leaf in grown['sets'][reps] and leaf not in grown['sets'][outsiders]
 
 
 @pytest.mark.django_db
