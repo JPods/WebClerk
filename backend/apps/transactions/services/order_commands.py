@@ -23,25 +23,18 @@ def complete(ctx) -> Dict[str, Any]:
 
 
 def pack(ctx) -> Dict[str, Any]:
-    """Boxes checked by weight and count, then invoiced by order~to_invoice (fulfillment_pack.pack
+    """Packages checked by weight and count, then invoiced by order~to_invoice (fulfillment_pack.pack
     says what is sent)."""
-    from apps.transactions.services.fulfillment.fulfillment_pack import pack as pack_boxes
-    return pack_boxes(ctx.obj, ctx.data, ctx.actor)
-
-
-def tracking(ctx) -> Dict[str, Any]:
-    """invoice~tracking: a box's tracking number, or the shipment's carrier, service, ship date and
-    freight cost (fulfillment_pack.set_tracking)."""
-    from apps.transactions.services.fulfillment.fulfillment_pack import set_tracking
-    return set_tracking(ctx.obj, ctx.data)
+    from apps.transactions.services.fulfillment.fulfillment_pack import pack as pack_packages
+    return pack_packages(ctx.obj, ctx.data, ctx.actor)
 
 
 def packing(ctx) -> Dict[str, Any]:
-    """{code?, boxes?}: the packing screen's lines and boxes, the line a scanned code is, and a check of
-    boxes about to be packed; writes nothing (fulfillment_pack.packing)."""
+    """{code?, packages?}: the packing screen's lines and packages, the line a scanned code is, and a check of
+    packages about to be packed; writes nothing (fulfillment_pack.packing)."""
     from apps.transactions.services.fulfillment.fulfillment_pack import packing as packing_of
     data = ctx.data or {}
-    return packing_of(ctx.obj, data.get('code') or '', data.get('boxes'))
+    return packing_of(ctx.obj, data.get('code') or '', data.get('packages'))
 
 
 def pick(ctx) -> Dict[str, Any]:
@@ -95,17 +88,15 @@ def register() -> None:
                                           'made_from_left_open': made_from}))
     # Packing is order~to_invoice with a check in front, open to whoever that is open to. What it
     # writes is what To Invoice writes (convert.register).
-    register_command('order', 'pack', pack, says=('order_id', 'boxes', 'left_over', 'invoice_id', 'invoice_ida', 'messages'),
-                     makes=('invoice',), posts=('invoice_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
+    register_command('order', 'pack', pack, says=('order_id', 'packages', 'left_over', 'invoice_id', 'invoice_ida', 'messages'),
+                     makes=('invoice',), posts=('package', 'invoice_line', 'action', 'time_entry', 'time_sheet', *NEW_DOCUMENT_POSTS, *PARTY_POSTS))
     to_pack = Holds('order_line', by='line_id', says=('line_id',), shows={
         'item_id': 'item.item_id', 'item_ida': 'item.ida_item', 'item_name': 'item.description',
         'ordered': 'quantity.active', 'packed': 'quantity.staged',
         'left': 'quantity.remaining', 'weight_each': 'physical.weight', 'carton': 'item.item_id'})
-    register_command('order', 'packing', packing, says=('order_id', 'found'), shows={'checked': 'shipping.packages'},
-                     holds={'lines': to_pack, 'shipments': Holds('invoice', by='invoice_id', says=('invoice_id',), shows={
-                         'invoice_ida': 'ida', 'packages': 'shipping.packages', 'carrier': 'shipping.carrier',
-                         'service': 'shipping.service', 'dt_shipped': 'shipping.dt_shipped'})}, roles=OPERATIONS_ROLES)
-    register_command('invoice', 'tracking', tracking, says=('invoice_id',), roles=OPERATIONS_ROLES)
+    register_command('order', 'packing', packing, says=('order_id', 'found'),
+                     holds={'lines': to_pack, 'packages': Holds('package', by='id'), 'checked': Holds('package'),
+                            'invoices': Holds('invoice', by='id')}, roles=OPERATIONS_ROLES)
     # A pick line is the order line, with where the item's stock is: the bin and warehouse go to
     # a caller who reads the item's stock (F7).
     picked = Holds('order_line', by='line_id', says=('line_id',), shows={

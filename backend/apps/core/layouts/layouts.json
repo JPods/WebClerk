@@ -5888,6 +5888,10 @@
         "content": "touches"
        },
        {
+        "label": "packages",
+        "content": "packages"
+       },
+       {
         "label": "documents",
         "content": "documents"
        },
@@ -6009,6 +6013,7 @@
    "contacts",
    "actions",
    "touches",
+   "packages",
    "documents",
    "files"
   ],
@@ -10590,6 +10595,10 @@
         "content": "touches"
        },
        {
+        "label": "packages",
+        "content": "packages"
+       },
+       {
         "label": "documents",
         "content": "documents"
        },
@@ -10742,6 +10751,7 @@
    "contacts",
    "actions",
    "touches",
+   "packages",
    "documents",
    "files"
   ],
@@ -15218,6 +15228,10 @@
         "content": "touches"
        },
        {
+        "label": "packages",
+        "content": "packages"
+       },
+       {
         "label": "documents",
         "content": "documents"
        },
@@ -15370,6 +15384,7 @@
    "contacts",
    "actions",
    "touches",
+   "packages",
    "documents",
    "files"
   ],
@@ -29113,6 +29128,768 @@
    }
   },
   "tabs": [
+   "contacts",
+   "actions",
+   "touches",
+   "documents",
+   "files"
+  ]
+ },
+ "package": {
+  "active": {
+   "form": "default",
+   "list": "default",
+   "column": "default",
+   "detail": "default"
+  },
+  "card": {
+   "identity": {
+    "title": "identity",
+    "fields": [
+     {
+      "type": "readonly",
+      "field": "ida",
+      "label": "ida"
+     },
+     {
+      "type": "readonly",
+      "field": "kind",
+      "label": "kind"
+     },
+     {
+      "type": "readonly",
+      "field": "status",
+      "label": "status"
+     },
+     {
+      "type": "readonly",
+      "field": "tracking",
+      "label": "tracking"
+     },
+     {
+      "type": "readonly",
+      "field": "carrier",
+      "label": "carrier"
+     },
+     {
+      "type": "readonly",
+      "field": "service",
+      "label": "service"
+     },
+     {
+      "field": "purpose",
+      "label": "purpose"
+     }
+    ]
+   },
+   "goods": {
+    "title": "goods",
+    "fields": [
+     {
+      "type": "readonly",
+      "field": "customer_id",
+      "label": "customer_id"
+     },
+     {
+      "type": "readonly",
+      "field": "order_id",
+      "label": "order_id"
+     },
+     {
+      "type": "readonly",
+      "field": "invoice_id",
+      "label": "invoice_id"
+     },
+     {
+      "type": "readonly",
+      "field": "ship_to.company",
+      "label": "company"
+     },
+     {
+      "type": "readonly",
+      "field": "ship_to.attention",
+      "label": "attention"
+     },
+     {
+      "type": "readonly",
+      "field": "ship_to.full_address",
+      "label": "full_address"
+     },
+     {
+      "type": "readonly",
+      "field": "ship_to.phone",
+      "label": "phone"
+     }
+    ]
+   },
+   "measure": {
+    "title": "measure",
+    "fields": [
+     {
+      "type": "readonly",
+      "field": "measure.weight",
+      "label": "weight"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.goods_weight",
+      "label": "goods_weight"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.weighed",
+      "label": "weighed"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.weight_confirmed",
+      "label": "weight_confirmed"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.length",
+      "label": "length"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.width",
+      "label": "width"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.height",
+      "label": "height"
+     },
+     {
+      "type": "readonly",
+      "field": "measure.declared_value",
+      "label": "declared_value"
+     }
+    ]
+   },
+   "schedule": {
+    "title": "schedule",
+    "fields": [
+     {
+      "type": "date",
+      "field": "dt_packed",
+      "label": "dt_packed",
+      "readonly": true
+     },
+     {
+      "type": "date",
+      "field": "dt_shipped",
+      "label": "dt_shipped",
+      "readonly": true
+     },
+     {
+      "type": "date",
+      "field": "dt_delivered",
+      "label": "dt_delivered",
+      "readonly": true
+     },
+     {
+      "type": "date",
+      "field": "dt_created",
+      "label": "dt_created",
+      "readonly": true
+     },
+     {
+      "type": "date",
+      "field": "dt_modified",
+      "label": "dt_modified",
+      "readonly": true
+     }
+    ]
+   },
+   "insurance": {
+    "title": "insurance",
+    "fields": [
+     {
+      "type": "readonly",
+      "field": "insurance.insured",
+      "label": "insured"
+     },
+     {
+      "type": "readonly",
+      "field": "insurance.insured_value",
+      "label": "insured_value"
+     },
+     {
+      "type": "readonly",
+      "field": "insurance.provider",
+      "label": "provider"
+     },
+     {
+      "type": "readonly",
+      "field": "insurance.policy",
+      "label": "policy"
+     },
+     {
+      "type": "readonly",
+      "field": "insurance.claim.number",
+      "label": "number"
+     },
+     {
+      "type": "readonly",
+      "field": "insurance.claim.state",
+      "label": "state"
+     },
+     {
+      "type": "readonly",
+      "field": "insurance.claim.amount",
+      "label": "amount"
+     }
+    ]
+   },
+   "costs": {
+    "title": "costs",
+    "fields": [
+     {
+      "type": "readonly",
+      "field": "costs.actual",
+      "label": "actual"
+     },
+     {
+      "type": "readonly",
+      "field": "costs.freight",
+      "label": "freight"
+     },
+     {
+      "type": "readonly",
+      "field": "costs.fuel_surcharge",
+      "label": "fuel_surcharge"
+     },
+     {
+      "type": "readonly",
+      "field": "costs.insurance",
+      "label": "insurance"
+     },
+     {
+      "type": "readonly",
+      "field": "costs.handling",
+      "label": "handling"
+     }
+    ]
+   }
+  },
+  "column": {
+   "default": {
+    "form": "default",
+    "detail": "default",
+    "columns": [
+     {
+      "field": "ida",
+      "label": "ida",
+      "width": 130
+     },
+     {
+      "field": "kind",
+      "label": "kind",
+      "width": 80
+     },
+     {
+      "field": "status",
+      "label": "status",
+      "width": 80
+     },
+     {
+      "field": "carrier",
+      "label": "carrier",
+      "width": 90
+     },
+     {
+      "field": "tracking",
+      "label": "tracking",
+      "width": 180
+     },
+     {
+      "field": "measure.weight",
+      "label": "weight",
+      "width": 80,
+      "align": "right"
+     }
+    ]
+   }
+  },
+  "detail": {
+   "default": {
+    "form": "default",
+    "list": "default",
+    "fields": [
+     "ida",
+     "kind",
+     "status",
+     "customer_id",
+     "order_id",
+     "invoice_id",
+     "carrier",
+     "service",
+     "tracking",
+     "dt_packed",
+     "dt_shipped",
+     "dt_delivered",
+     "contents",
+     "measure",
+     "ship_to",
+     "insurance",
+     "label",
+     "costs",
+     "events",
+     "comments"
+    ]
+   }
+  },
+  "form": {
+   "default": {
+    "list": "default",
+    "model": "package",
+    "detail": "default",
+    "family": "core",
+    "sections": [
+     {
+      "type": "header",
+      "layout": "three-column",
+      "columns": [
+       {
+        "title": "identity",
+        "fields": [
+         {
+          "type": "readonly",
+          "field": "ida",
+          "label": "ida"
+         },
+         {
+          "type": "readonly",
+          "field": "kind",
+          "label": "kind"
+         },
+         {
+          "type": "readonly",
+          "field": "status",
+          "label": "status"
+         },
+         {
+          "type": "readonly",
+          "field": "tracking",
+          "label": "tracking"
+         },
+         {
+          "type": "readonly",
+          "field": "carrier",
+          "label": "carrier"
+         },
+         {
+          "type": "readonly",
+          "field": "service",
+          "label": "service"
+         },
+         {
+          "field": "purpose",
+          "label": "purpose"
+         }
+        ]
+       },
+       {
+        "title": "goods",
+        "fields": [
+         {
+          "type": "readonly",
+          "field": "customer_id",
+          "label": "customer_id"
+         },
+         {
+          "type": "readonly",
+          "field": "order_id",
+          "label": "order_id"
+         },
+         {
+          "type": "readonly",
+          "field": "invoice_id",
+          "label": "invoice_id"
+         },
+         {
+          "type": "readonly",
+          "field": "ship_to.company",
+          "label": "company"
+         },
+         {
+          "type": "readonly",
+          "field": "ship_to.attention",
+          "label": "attention"
+         },
+         {
+          "type": "readonly",
+          "field": "ship_to.full_address",
+          "label": "full_address"
+         },
+         {
+          "type": "readonly",
+          "field": "ship_to.phone",
+          "label": "phone"
+         }
+        ]
+       },
+       {
+        "title": "schedule",
+        "fields": [
+         {
+          "type": "date",
+          "field": "dt_packed",
+          "label": "dt_packed",
+          "readonly": true
+         },
+         {
+          "type": "date",
+          "field": "dt_shipped",
+          "label": "dt_shipped",
+          "readonly": true
+         },
+         {
+          "type": "date",
+          "field": "dt_delivered",
+          "label": "dt_delivered",
+          "readonly": true
+         },
+         {
+          "type": "date",
+          "field": "dt_created",
+          "label": "dt_created",
+          "readonly": true
+         },
+         {
+          "type": "date",
+          "field": "dt_modified",
+          "label": "dt_modified",
+          "readonly": true
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "header",
+      "layout": "three-column",
+      "columns": [
+       {
+        "title": "measure",
+        "fields": [
+         {
+          "type": "readonly",
+          "field": "measure.weight",
+          "label": "weight"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.goods_weight",
+          "label": "goods_weight"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.weighed",
+          "label": "weighed"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.weight_confirmed",
+          "label": "weight_confirmed"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.length",
+          "label": "length"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.width",
+          "label": "width"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.height",
+          "label": "height"
+         },
+         {
+          "type": "readonly",
+          "field": "measure.declared_value",
+          "label": "declared_value"
+         }
+        ]
+       },
+       {
+        "title": "insurance",
+        "fields": [
+         {
+          "type": "readonly",
+          "field": "insurance.insured",
+          "label": "insured"
+         },
+         {
+          "type": "readonly",
+          "field": "insurance.insured_value",
+          "label": "insured_value"
+         },
+         {
+          "type": "readonly",
+          "field": "insurance.provider",
+          "label": "provider"
+         },
+         {
+          "type": "readonly",
+          "field": "insurance.policy",
+          "label": "policy"
+         },
+         {
+          "type": "readonly",
+          "field": "insurance.claim.number",
+          "label": "number"
+         },
+         {
+          "type": "readonly",
+          "field": "insurance.claim.state",
+          "label": "state"
+         },
+         {
+          "type": "readonly",
+          "field": "insurance.claim.amount",
+          "label": "amount"
+         }
+        ]
+       },
+       {
+        "title": "costs",
+        "fields": [
+         {
+          "type": "readonly",
+          "field": "costs.actual",
+          "label": "actual"
+         },
+         {
+          "type": "readonly",
+          "field": "costs.freight",
+          "label": "freight"
+         },
+         {
+          "type": "readonly",
+          "field": "costs.fuel_surcharge",
+          "label": "fuel_surcharge"
+         },
+         {
+          "type": "readonly",
+          "field": "costs.insurance",
+          "label": "insurance"
+         },
+         {
+          "type": "readonly",
+          "field": "costs.handling",
+          "label": "handling"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "label": "comments",
+      "config": {
+       "channels": [
+        {
+         "key": "process",
+         "color": "var(--db-accent-green)",
+         "label": "process"
+        },
+        {
+         "key": "public",
+         "color": "var(--db-accent)",
+         "label": "public"
+        },
+        {
+         "key": "partner",
+         "color": "var(--db-accent-purple)",
+         "label": "foreign"
+        }
+       ]
+      },
+      "content": "comments"
+     },
+     {
+      "tabs": [
+       {
+        "label": "contents",
+        "content": "contents"
+       },
+       {
+        "label": "events",
+        "content": "events"
+       },
+       {
+        "label": "contacts",
+        "content": "contacts"
+       },
+       {
+        "label": "actions",
+        "content": "actions"
+       },
+       {
+        "label": "touches",
+        "content": "touches"
+       },
+       {
+        "label": "documents",
+        "content": "documents"
+       },
+       {
+        "label": "files",
+        "content": "files"
+       }
+      ],
+      "type": "tabs"
+     }
+    ],
+    "edit_rules": {
+     "status_field": "status",
+     "locked_statuses": []
+    }
+   }
+  },
+  "list": {
+   "default": {
+    "form": "default",
+    "detail": "default",
+    "columns": [
+     {
+      "field": "ida",
+      "label": "ida",
+      "width": 130,
+      "visible": true
+     },
+     {
+      "field": "kind",
+      "label": "kind",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "field": "status",
+      "label": "status",
+      "width": 80,
+      "visible": true
+     },
+     {
+      "field": "carrier",
+      "label": "carrier",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "field": "tracking",
+      "label": "tracking",
+      "width": 180,
+      "visible": true
+     },
+     {
+      "field": "measure.weight",
+      "label": "weight",
+      "width": 80,
+      "visible": true,
+      "align": "right"
+     },
+     {
+      "field": "dt_packed",
+      "label": "dt_packed",
+      "width": 100,
+      "visible": true,
+      "format": "date"
+     },
+     {
+      "field": "dt_shipped",
+      "label": "dt_shipped",
+      "width": 100,
+      "visible": true,
+      "format": "date"
+     },
+     {
+      "field": "dt_delivered",
+      "label": "dt_delivered",
+      "width": 100,
+      "visible": true,
+      "format": "date"
+     },
+     {
+      "field": "order_id",
+      "label": "order_id",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "field": "invoice_id",
+      "label": "invoice_id",
+      "width": 90,
+      "visible": true
+     },
+     {
+      "field": "customer_id",
+      "label": "customer_id",
+      "width": 90,
+      "visible": true
+     }
+    ]
+   }
+  },
+  "panel": [
+   {
+    "field": "ida",
+    "label": "ida",
+    "width": 130
+   },
+   {
+    "field": "kind",
+    "label": "kind",
+    "width": 80
+   },
+   {
+    "field": "status",
+    "label": "status",
+    "width": 80
+   },
+   {
+    "field": "carrier",
+    "label": "carrier",
+    "width": 90
+   },
+   {
+    "field": "tracking",
+    "label": "tracking",
+    "width": 180
+   },
+   {
+    "field": "measure.weight",
+    "label": "weight",
+    "width": 80,
+    "align": "right"
+   },
+   {
+    "field": "dt_packed",
+    "label": "dt_packed",
+    "width": 100,
+    "format": "date"
+   },
+   {
+    "field": "dt_shipped",
+    "label": "dt_shipped",
+    "width": 100,
+    "format": "date"
+   },
+   {
+    "field": "dt_delivered",
+    "label": "dt_delivered",
+    "width": 100,
+    "format": "date"
+   }
+  ],
+  "tabs": [
+   "contents",
+   "events",
    "contacts",
    "actions",
    "touches",

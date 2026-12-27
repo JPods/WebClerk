@@ -6,7 +6,7 @@ Pick list generation and shipment status. Packing is fulfillment_pack.py; the in
 order~to_invoice's, so inventory, commission and links are handled by the ONE PATH.
 
   - Partial shipments create one invoice per shipment.
-  - The boxes, their tracking and weights are on the invoice (shipping.packages).
+  - What went in which package, with its tracking and weight, is a Package record (packages.py).
   - All datetimes are UTC (Axiom 14).
 """
 from __future__ import annotations
@@ -99,11 +99,13 @@ def generate_pick_list(order_id: int) -> List[Dict[str, Any]]:
     """
     order = _get_order(order_id)
     from .fulfillment_pack import _lines_by_id, left_to_pack
+    from .packages import OPEN, quantities_in, standing
+    aside = quantities_in(standing(order_id=order.pk, status=OPEN))
     lines = _lines_by_id(order).values()
     pick_list = []
 
     for line in lines:
-        to_pick = left_to_pack(line, {})
+        to_pick = left_to_pack(line, aside)
         if not to_pick:
             continue
 
@@ -135,9 +137,10 @@ def generate_pick_list(order_id: int) -> List[Dict[str, Any]]:
 def packed_in_shipment(order) -> Dict[int, float]:
     """{order line id: quantity} packed in the order's last shipment, for its packing slip (Bill,
     2026-12-18, Q314). Empty when nothing was packed."""
-    from .fulfillment_pack import boxes_of, quantities_in, shipments_of
-    shipped = shipments_of(order)
-    return quantities_in(boxes_of(shipped[-1])) if shipped else {}
+    from .packages import quantities_in, standing
+    shipped = standing(order_id=order.pk, invoice_id__gt=0)
+    last = shipped.order_by('-invoice_id').first()
+    return quantities_in(shipped.filter(invoice_id=last.invoice_id)) if last else {}
 
 
 def get_shipment_status(order_id: int) -> Dict[str, Any]:
@@ -170,14 +173,18 @@ def get_shipment_status(order_id: int) -> Dict[str, Any]:
         else:
             pending_lines += 1
 
-    from .fulfillment_pack import boxes_of, shipments_of
+    from .packages import standing
+    by_invoice: Dict[int, list] = {}
+    for package in standing(order_id=order.pk, invoice_id__gt=0).order_by("invoice_id", "pk"):
+        by_invoice.setdefault(package.invoice_id, []).append(package)
+    idas = dict(dj_apps.get_model("transactions", "Invoice").objects.filter(pk__in=by_invoice).values_list("pk", "ida"))
     shipments = [{
-        "invoice_id": invoice.pk,
-        "invoice_ida": invoice.ida or "",
-        "tracking": ", ".join(dict.fromkeys(b["tracking"] for b in boxes_of(invoice) if b.get("tracking"))),
-        "carrier": invoice.shipping.get("carrier", ""),
-        "dt_shipped": invoice.shipping.get("dt_shipped"),
-    } for invoice in shipments_of(order)]
+        "invoice_id": pk,
+        "invoice_ida": idas.get(pk) or "",
+        "tracking": ", ".join(dict.fromkeys(p.tracking for p in packages if p.tracking)),
+        "carrier": ", ".join(dict.fromkeys(p.carrier for p in packages if p.carrier)),
+        "dt_shipped": max(p.dt_shipped for p in packages) or None,
+    } for pk, packages in by_invoice.items()]
 
     return {
         "order_id": order_id,

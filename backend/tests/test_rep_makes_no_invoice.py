@@ -101,6 +101,6 @@ def test_an_agent_packs(rep_creates_no_invoice):
     _agent, client = login('agent')
     order, line = _document(Order, OrderLine, buyer)
 
-    packed = result(run(client, 'order', order.pk, 'pack', {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}))
+    packed = result(run(client, 'order', order.pk, 'pack', {'packages': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}))
 
     assert Invoice.objects.get(pk=packed['invoice_id']).lines.count() == 1

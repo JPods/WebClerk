@@ -1,8 +1,7 @@
-"""What a carrier charges us is a cost, held from a rep and from everyone outside the company
-(access.figure_kind; Q562, Q571, Q628). order~ship keeps it in shipping.costs.actual, and the stored
+"""What a carrier charges us is held from everyone outside the company; a rep reads it
+(access.figure_kind; Q562, Q741). A document keeps it in shipping.costs, and the stored
 lists of a definition narrowed before the rule knew these leaves still name them. This takes them out
-of the copies the rule narrowed for lacking cost, of a set only held roles use, and of a held role's own
-list. A set the company named itself and shares with its staff is left alone and printed (Q706).
+of a set only held roles use, and of a held role's own list. A set the company named itself and shares with its staff is left alone and printed (Q706).
 
 As core 0105, it prints what each role loses and keeps the access as it stood in a Log row. Safe to run
 again; one way. Frozen: the leaves are literals here.
@@ -13,16 +12,16 @@ import uuid
 from django.db import migrations
 
 MODELS = ('order', 'invoice', 'quote', 'workorder')
-LEAVES = frozenset(f'shipping.{under}costs.{leaf}' for under in ('', 'packages.')
+LEAVES = frozenset(f'shipping.costs.{leaf}'
                    for leaf in ('actual', 'estimated', 'freight', 'fuel_surcharge', 'insurance', 'handling'))
 
 
 def narrowed(model, held):
     """(access without the leaves for who is held from cost, {role: leaves lost}, [(set, role) left alone])."""
-    from apps.core.services.access import figures_held_from, rules_own_set
+    from apps.core.services.access import figures_held_from
     sets = dict(held.get('sets') or {})
     roles = {r: dict(b) if isinstance(b, dict) else b for r, b in (held.get('roles') or {}).items()}
-    outside = {r for r in roles if 'cost' in figures_held_from(r, model)}
+    outside = {r for r in roles if 'freight' in figures_held_from(r, model)}
     users = {}
     for role, block in roles.items():
         for kind in ('view', 'edit'):
@@ -36,8 +35,7 @@ def narrowed(model, held):
         if not there:
             continue
         using = users.get(name, set())
-        lacks_cost = rules_own_set(name) and 'cost' in name.partition('_less_')[2].split('_')
-        if lacks_cost or (using and using <= outside):
+        if using and using <= outside:
             sets[name] = [m for m in members if m not in LEAVES]
             for role in using & outside:
                 lost.setdefault(role, set()).update(there)
@@ -74,7 +72,7 @@ def forward(apps, schema_editor):
                 print(f'  core.0114 {model}: {role} loses {len(leaves)}: {", ".join(leaves)}')
             entry = Log.objects.create(
                 uuid=uuid.uuid4(), purpose='audit', action='access_narrowed', model_name=model, record_id=s.pk,
-                config={'name': f'{model}: what a carrier charges us is a cost (core migration 0114)',
+                config={'name': f'{model}: what a carrier charges us stays inside (core migration 0114)',
                         'changes': lost, 'details': {'access_before': held}},
                 refs={'actor': {'kind': 'system', 'source': 'migration core.0114'}}, dt_created=now, dt_modified=now)
             Log.objects.filter(pk=entry.pk).update(ida=str(entry.pk))
@@ -83,5 +81,5 @@ def forward(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('core', '0113_packing_leaves')]
+    dependencies = [('core', '0112_rep_reads_named_settings')]
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]

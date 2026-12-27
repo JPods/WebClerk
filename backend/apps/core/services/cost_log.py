@@ -122,7 +122,7 @@ def _figures(key: str, values: Dict[str, Any], verb: str = 'save') -> Dict[str, 
             for name, inner in value.items():
                 if name not in NOT_FIGURES:
                     walk(f'{path}.{name}', inner)
-        elif (not isinstance(value, list) and access.figure_kind(path, key) == 'cost'
+        elif (not isinstance(value, list) and access.figure_kind(path, key) in ('cost', 'freight')
               and not _servers(path, key, verb)):
             out[path] = value
 

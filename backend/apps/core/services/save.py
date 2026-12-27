@@ -278,10 +278,12 @@ SERVER_KEPT_LEAVES = {
     # The same leaves sit on every document through the shared schema; no service writes them
     # outside receipts, so the server owns them wherever they appear (the lead, 2026-11-29).
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed')
-       for m in ('order', 'purchase', 'quote', 'workorder')},
-    # An invoice's boxes: order~pack and invoice~tracking write them, and a line lowered takes its goods out
-    # (fulfillment_pack.py, 2026-12-26).
-    'invoice': ('allocations.spread', 'totals.unallocated', 'dt_completed', 'shipping.packages', 'shipping.package_count'),
+       for m in ('order', 'purchase', 'quote', 'workorder', 'invoice')},
+    # A package is its commands' to write (order~pack, package~tracking, ~insure, ~void); a save changes
+    # its comments, tags and links (fulfillment/packages.py, 2026-12-26).
+    'package': ('kind', 'status', 'customer_id', 'order_id', 'invoice_id', 'connection_id', 'carrier', 'service', 'tracking',
+                'dt_packed', 'dt_shipped', 'dt_delivered', 'contents', 'measure', 'ship_to', 'label', 'insurance',
+                'costs', 'events'),
 }
 
 

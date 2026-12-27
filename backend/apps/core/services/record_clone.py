@@ -45,8 +45,8 @@ SKIP_FIELDS = {
 COUNTED = {
     'item': ('quantity', 'cost.avg', 'cost.last', 'cost.landed', 'cost.history', 'price.history', 'stats',
              'row_version', 'margin_velocity', 'margin_pct', 'annual_turns', 'velocity_category'),
-    # The boxes and the shipment they left in are the source's (fulfillment_pack.py).
-    'invoice': ('shipping.packages', 'shipping.package_count', 'shipping.status', 'shipping.dt_shipped',
+    # The shipment is the source's, and its packages are records of their own that name it.
+    'invoice': ('shipping.status', 'shipping.dt_shipped',
                 'shipping.dt_delivered', 'shipping.weight', 'shipping.costs'),
 }
 #: What a line copy carries: what a person enters on a line. The rest (physical, dimensions,

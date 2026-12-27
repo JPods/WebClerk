@@ -78,7 +78,7 @@ def test_the_edit_scope_holds_for_a_command():
 def test_order_pack_invoices_as_the_person_acting_through_to_invoice_and_its_hooks():
     order, line = _order_with_line()
     with mock.patch.object(OrderBehaviour, 'before_to_invoice', create=True) as before:
-        response = _client().post(f'/wcapi/order/{order.pk}/pack/', {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
+        response = _client().post(f'/wcapi/order/{order.pk}/pack/', {'packages': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and before.call_args.args[0].actor.user_id is not None
 
@@ -109,7 +109,7 @@ def test_order_pack_records_the_box_with_its_hooks_and_change_report():
     with mock.patch.object(OrderBehaviour, 'before_pack', create=True) as before, \
          mock.patch.object(OrderBehaviour, 'after_pack', create=True) as after:
         response = _client().post(f'/wcapi/order/{order.pk}/pack/',
-                                  {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
+                                  {'packages': [{'items': [{'line_id': line.pk, 'quantity': 2}]}]}, format='json')
     assert response.status_code == 200, response.content
     assert before.call_count == 1 and after.call_count == 1
     from apps.transactions.models import Invoice
@@ -141,5 +141,5 @@ def test_a_role_that_cannot_edit_orders_does_not_pack():
     _grant('order', 'warehouse', {'view': ['id', 'status'], 'edit': [], 'scope': {}})
     order, line = _order_with_line()
     response = _client('warehouse').post(f'/wcapi/order/{order.pk}/pack/',
-                                         {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 1}]}]}, format='json')
+                                         {'packages': [{'items': [{'line_id': line.pk, 'quantity': 1}]}]}, format='json')
     assert response.status_code == 403

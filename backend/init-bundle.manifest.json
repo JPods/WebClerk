@@ -1,19 +1,19 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 8,
- "commit": "0d1eadac5fa480728ad36d2ae1bc184f6622c517",
- "dt_packed": "2026-12-27T01:31:11Z",
+ "version": 9,
+ "commit": "71c3cbeb069ba8054f637037bd61b2e8249459e1",
+ "dt_packed": "2026-12-27T06:05:09Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "0c1264fb2c63af2f4961d9270461cd8c87d43a002846719d95efa7b0729b8f87",
-   "bytes": 3714260
+   "sha256": "63a9fed29ce1d1ebda4195234f76fdc9c1227af55e3ac964f600f8cb4cc88a85",
+   "bytes": 3753050
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 117,
-  "core.Setting": 99
+  "core.Report": 119,
+  "core.Setting": 100
  },
  "settings": {
   "wc:admin": 2,
@@ -22,7 +22,7 @@
   "wc:console": 16,
   "wc:dd_card": 1,
   "wc:escalation": 1,
-  "wc:model": 71,
+  "wc:model": 72,
   "wc:security": 1,
   "wc:shipping_service": 1,
   "wc:system": 3,
@@ -96,6 +96,7 @@
    "wc-model-order",
    "wc-model-order_line",
    "wc-model-other_org",
+   "wc-model-package",
    "wc-model-pending_inventory_adjustment",
    "wc-model-phone",
    "wc-model-project",
@@ -229,6 +230,8 @@
    "RPT-INVOICE-PACKING",
    "RPT-ORDER-COMMISSION-INVOICE",
    "RPT-ORDER-SPLIT-VENDOR",
+   "RPT-PACKAGE-SLIP",
+   "RPT-PACKAGE-TAG",
    "admin-tool-audit-field-behaviors",
    "admin-tool-audit-select-lists",
    "admin-tool-journal-formatter",

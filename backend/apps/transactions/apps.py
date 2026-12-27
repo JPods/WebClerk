@@ -56,6 +56,10 @@ class TransactionsConfig(AppConfig):
         from .services import order_commands
         order_commands.register()
 
+        # package~tracking, package~insure, package~void (services/fulfillment/packages.py).
+        from .services.fulfillment import packages
+        packages.register_commands()
+
         # Family 3: <document>~recalc, <line>~recalc, <line>~reprice (services/recalc_commands.py).
         from .services import recalc_commands
         recalc_commands.register()
@@ -82,6 +86,9 @@ class TransactionsConfig(AppConfig):
         # A customer or vendor with business still open refuses deletion (Bill, 2026-10-25).
         from .services import org_delete_guard
         org_delete_guard.connect()
+
+        # An order with invoices refuses deletion, and an invoice's packages are void when it goes (Q735).
+        packages.connect()
 
         # The cash door: a delete reverses its applications, and a cash Pending is
         # permanent (services/cash/cash_door.py).

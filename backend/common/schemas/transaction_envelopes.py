@@ -1430,18 +1430,6 @@ class OrgDomain(BaseModel):
 # Transaction Shipping — logistics envelope (not the dollar amount; that's totals.shipping)
 # ═══════════════════════════════════════════════════════════════════════
 
-class ShippingPackageItem(BaseModel):
-    """One order line's goods in a package (WC2 LoadItem). weight is theirs together, in pounds."""
-    line_id: Optional[int] = None             # the order line, the invoice line's source
-    item_id: Optional[int] = None
-    description: str = ''
-    quantity: float = 0.0
-    weight: float = 0.0
-
-    class Config:
-        extra = 'forbid'
-
-
 class ShippingCosts(BaseModel):
     """Cost breakdown for a shipment."""
     freight: float = Field(0.0, ge=0, title="Freight", description="Base carrier freight cost", json_schema_extra={'widget': 'currency', 'precision': 2})
@@ -1451,29 +1439,6 @@ class ShippingCosts(BaseModel):
     estimated: float = Field(0.0, ge=0, title="Estimated", description="Pre-ship estimate", json_schema_extra={'widget': 'currency', 'precision': 2})
     actual: float = Field(0.0, ge=0, title="Actual", description="What we paid the carrier", json_schema_extra={'widget': 'currency', 'precision': 2})
     customer: float = Field(0.0, ge=0, title="Customer Charge", description="What we charge the customer (mirrors totals.shipping)", json_schema_extra={'widget': 'currency', 'precision': 2})
-
-    class Config:
-        extra = 'forbid'
-
-
-class ShippingPackage(BaseModel):
-    """One package in a shipment (LoadTag equivalent). Weights in pounds, sides in inches.
-    Written by order~pack and invoice~tracking, and cut when an invoice line is lowered (fulfillment_pack.py)."""
-    id: str = ''                              # its number on the order: 1, 2, 3
-    parent_id: str = ''                       # the pallet it is on
-    type: str = ''                            # box, pallet, envelope, tube
-    tracking: str = ''
-    weight: float = 0.0                       # as weighed, else goods_weight
-    goods_weight: float = 0.0                 # the goods alone, from their unit weights; 0 when not known
-    weighed: bool = False                     # a person typed the weight
-    weight_confirmed: bool = False            # it did not fit its goods, and a person said it is right
-    dt_packed: Optional[int] = None           # epoch ms UTC
-    length: float = 0.0
-    width: float = 0.0
-    height: float = 0.0
-    declared_value: float = 0.0
-    items: list[ShippingPackageItem] = Field(default_factory=list)
-    costs: ShippingCosts = Field(default_factory=ShippingCosts)
 
     class Config:
         extra = 'forbid'
@@ -1506,18 +1471,16 @@ class ShipToSnapshot(BaseModel):
 
 
 class TransactionShipping(BaseModel):
-    """Shipping logistics on a transaction header — carrier, costs, weight, packages.
+    """Shipping logistics on a transaction header — carrier, costs, weight.
 
-    packages[] is the operational array (LoadTag/LoadItem from WC2).
+    What went in which package is a Package record that names the document (transactions/models/package.py).
     """
     status: str = Field('', title="Status", description="Fulfillment status: partial, shipped, delivered", json_schema_extra={'widget': 'select'})
     carrier: str = Field('', title="Carrier", description="UPS, FedEx, USPS, freight, etc.", json_schema_extra={'widget': 'select'})
     carrier_account: str = Field('', title="Carrier Account", description="Carrier account number for third-party billing", json_schema_extra={'widget': 'text'})
     service: str = Field('', title="Service", description="Ground, 2Day, NextDay, etc.", json_schema_extra={'widget': 'select'})
-    package_count: int = Field(0, ge=0, title="Package Count", json_schema_extra={'widget': 'number'})
     warehouse_id: Optional[int] = Field(None, title="Warehouse", description="Where this document's goods leave from or return to; a line's physical.warehouse_id overrides it", json_schema_extra={'widget': 'number'})
     ship_to: ShipToSnapshot = Field(default_factory=ShipToSnapshot)
-    packages: list[ShippingPackage] = Field(default_factory=list)
     costs: ShippingCosts = Field(default_factory=ShippingCosts)
     weight: ShippingWeight = Field(default_factory=ShippingWeight)
     dt_shipped: Optional[int] = Field(None, title="Date Shipped", description="When the last package shipped (epoch ms UTC)", json_schema_extra={'widget': 'date'})

@@ -99,8 +99,11 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
                                                 # nothing; an order's open lines completed as the complete
                                                 # tick completes them, after two confirmations (order_commands.py)
-    'pack': _command('pack'),                   # order~pack: record what went in which box (order_commands.py)
-    'tracking': _command('tracking'),           # invoice~tracking: a box's tracking number, the shipment's carrier and date
+    'pack': _command('pack'),                   # order~pack: weighed, counted, invoiced; its packages kept (order_commands.py)
+    'tracking': _command('tracking'),           # package~tracking: its number, carrier, dates and freight (fulfillment/packages.py)
+    'insure': _command('insure'),               # package~insure: what it is insured for, a claim, the premium
+    'void': _command('void'),                   # package~void: an open package given up; its goods are the order's again
+    'barcode': _command('barcode'),             # package~barcode: its tag number as bars, for the printed tag; writes nothing
     'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
     'packed': _command('packed'),               # order~packed: what this shipment holds, for its slip; writes nothing
@@ -438,7 +441,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 

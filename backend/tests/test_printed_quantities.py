@@ -85,12 +85,12 @@ def test_an_orders_packing_slip_shows_what_was_packed_in_that_shipment():
         assert float(printed) == data['lines'].get(str(line.pk), 0)      # the browser's figure is the server's
         return printed
 
-    first = pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]}]}, Actor.system())
+    first = pack(order, {'packages': [{'items': [{'line_id': line.pk, 'quantity': 4}, {'line_id': line.pk, 'quantity': 2}]}]}, Actor.system())
     assert shown() == '6'
-    run_command(Actor.system(), 'tracking', 'invoice', first['invoice_id'], {'dt_shipped': 1790000000000})
+    run_command(Actor.system(), 'tracking', 'package', first['packages'][0], {'dt_shipped': 1790000000000})
     assert shown() == '6'
     order.refresh_from_db()
-    pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 3}]}]}, Actor.system())
+    pack(order, {'packages': [{'items': [{'line_id': line.pk, 'quantity': 3}]}]}, Actor.system())
     assert shown() == '3'
     assert _cells('pick_list', 'order', order)[3] == '1'
 
@@ -109,7 +109,7 @@ def test_the_browsers_packed_reply_is_the_one_the_server_gives():
     line.item_fk, line.item = item, {**ITEM, 'item_id': item.pk}
     line.save()
     _to_a_customer(order)
-    pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': 6}]}]}, Actor.system())
+    pack(order, {'packages': [{'items': [{'line_id': line.pk, 'quantity': 6}]}]}, Actor.system())
     reply = make_authenticated_client().post(f'/wcapi/order/{order.pk}/packed/', {}, format='json')
     assert reply.status_code == 200, reply.content
     got = reply.json()

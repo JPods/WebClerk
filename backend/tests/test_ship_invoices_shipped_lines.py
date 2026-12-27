@@ -26,11 +26,11 @@ def _order_with_two_lines():
 
 def _pack(order, line, quantity, **more):
     from apps.transactions.services.fulfillment.fulfillment_pack import pack
-    return pack(order, {'boxes': [{'items': [{'line_id': line.pk, 'quantity': quantity}], **more}]}, Actor.system(source='command'))
+    return pack(order, {'packages': [{'items': [{'line_id': line.pk, 'quantity': quantity}], **more}]}, Actor.system(source='command'))
 
 
 def test_the_invoice_carries_exactly_what_was_packed():
-    from apps.transactions.models import Invoice, InvoiceLine
+    from apps.transactions.models import Invoice, InvoiceLine, Package
 
     order, a, b = _order_with_two_lines()
     result = _pack(order, a, 6, tracking='1Z')
@@ -45,11 +45,10 @@ def test_the_invoice_carries_exactly_what_was_packed():
     assert float(a.quantity['remaining']) == 4, "the order line keeps what was not packed"
     assert float(b.quantity['remaining']) == 4, "an unpacked line is untouched"
 
-    order.refresh_from_db()
-    assert order.shipping['packages'] == [], "a box is on its invoice"
-    [box] = invoice.shipping['packages']
-    assert box['items'][0]['quantity'] == 6 and box['tracking'] == '1Z'
-    assert invoice.shipping['package_count'] == 1 and not invoice.shipping['dt_shipped'], "when it left is the shipper's to say"
+    [package] = Package.objects.filter(order_id=order.pk)
+    assert (package.invoice_id, package.customer_id, package.status) == (invoice.pk, order.customer_id, 'closed')
+    assert package.contents['items'][0]['quantity'] == 6 and package.tracking == '1Z'
+    assert not package.dt_shipped, "when it left is the shipper's to say"
 
 
 def test_a_box_the_order_no_longer_covers_is_refused_before_anything_is_saved():
@@ -77,7 +76,7 @@ def test_a_box_closed_through_the_door_makes_the_invoice_and_writes_what_it_decl
     client = APIClient()
     client.force_authenticate(user=Contact.objects.create(email='shipper@example.com', role='admin'))
 
-    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'boxes': [{'items': [{'line_id': a.pk, 'quantity': 6}]}]},
+    packed = client.post(f'/wcapi/order/{order.pk}/pack/', {'packages': [{'items': [{'line_id': a.pk, 'quantity': 6}]}]},
                          format='json')
 
     assert packed.status_code == 200, packed.content

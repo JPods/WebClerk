@@ -414,6 +414,12 @@ PORTAL_CUSTOMER_ACCESS = {
                         'warranty.dt_start', 'warranty.dt_end', 'site.contact'],
                'edit': [], 'scope': {'refs__links__customer__contains': [{'id': '$user.org_ids.customer'}]},
                'create': False, 'delete': False},
+    # Where their goods are (Bill, 2026-12-26): the packages on their invoices, never what a package cost
+    # or what it is insured for. One still open, or void, is on no invoice and is not theirs to see.
+    'package': {'view': ['id', 'ida', 'kind', 'tracking', 'dt_packed', 'dt_shipped', 'dt_delivered',
+                         'events.dt', 'events.status', 'events.location', 'events.message'],
+                'edit': [], 'scope': {'customer_id__in': '$user.org_ids.customer', 'invoice_id__gt': 0},
+                'create': False, 'delete': False},
     # Unpublished items are security_level 0, staff only: the catalog is what is published.
     'item': {'view': ['catalog.categories', 'catalog.web.short', 'catalog.web.slug',
                       'catalog.web.title', 'description', 'id', 'ida', 'kind', 'name',
@@ -475,6 +481,15 @@ PORTAL_OPEN_ACTIONS = 3
 PORTAL_CLOSED_ACTION_STATUSES = ('complete', 'canceled')
 
 
+def package_blocks() -> dict:
+    """A package's record is its commands' to write (fulfillment/packages.py; save.SERVER_KEPT_LEAVES), so no
+    role makes one by typing. Every employee and the agent may edit, which is what opens the commands to
+    them; a rep reads the packages of the orders they read (PackageBehaviour.rows_visible_to), costs and insurance too (Q741, Bill: "reps can see cost and margins")."""
+    block = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': False, 'delete': False}
+    return {**{role: dict(block, delete=role in ('superuser', 'admin')) for role in (*EMPLOYEE_ROLES, 'agent')},
+            'rep': dict(block, edit=[])}
+
+
 def portal_block(table: dict, key: str) -> Optional[dict]:
     """One portal table's block for one model, copied; None = that role has none."""
     block = table.get(key)
@@ -505,6 +520,8 @@ def default_access(key: str) -> dict:
     if key in ACCOUNTING_MODELS:
         agent.update(edit=[], create=False)
     roles = {'superuser': full, 'admin': dict(full), 'agent': agent}
+    if key == 'package':
+        roles = package_blocks()
     for own_rows, staff_roles, block in (('log', LOG_STAFF_ROLES, STAFF_LOG_ACCESS),
                                          ('ai_message', MESSAGE_STAFF_ROLES, STAFF_MESSAGE_ACCESS)):
         if key == own_rows:
@@ -535,8 +552,8 @@ def default_access(key: str) -> dict:
 #: whoever buys for us) reads. Margin and commission on them are still the company's.
 VENDOR_PRICE_MODELS = frozenset({'purchase', 'purchase_line', 'receipt', 'receipt_line',
                                  'requisition', 'requisition_line'})
-#: What stays inside the company: three kinds of figure, and the staff's internal process comments.
-FIGURE_KINDS = ('cost', 'margin', 'commission', 'process')
+#: What stays inside the company: four kinds of figure, and the staff's internal process comments.
+FIGURE_KINDS = ('cost', 'margin', 'commission', 'process', 'freight')
 DERIVED_SET = '_less_'
 #: Operations, where each cost an agent sets is logged on the record for the users to clear
 #: (Q656, Bill 2026-12-25: "yes Alice can set costs, but should alert the user when she must.
@@ -551,13 +568,13 @@ OPAQUE_COST = {'pending': frozenset({'changes'})}
 
 
 def figure_kind(path: str, key: str = '') -> Optional[str]:
-    """'cost', 'margin' or 'commission' when a leaf path names one of the company's own figures
+    """'cost', 'margin', 'commission' or 'freight' when a leaf path names one of the company's own figures
     or lies under one (cost.unit, lines.totals.margin, stats.values.avg_margin_pct,
     events.unit_cost, commission.reps); profit is margin by another name (project.profit,
     profit_velocity). 'process' for the internal process comments at any depth
     (comments.process.mgs, lines.comments.process.user), and for a comments branch named whole,
-    which holds them. What a carrier charges us is a cost: every leaf of shipping.costs and
-    shipping.packages.costs but `customer`, what the customer is charged. None otherwise; `costs`
+    which holds them. 'freight' is what a carrier charges us: every leaf of a package's costs and
+    of a document's shipping.costs but `customer`, what the customer is charged. None otherwise; `costs`
     anywhere else is not our cost. ``key``, the model, adds the leaves OPAQUE_COST names
     for it."""
     if path in OPAQUE_COST.get(key, ()):
@@ -570,8 +587,8 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
             return 'commission'
         if part == 'cost' or part.startswith('cost_') or part.endswith('_cost'):
             return 'cost'
-        if part == 'costs' and 'shipping' in parts[:i] and parts[i + 1:] != ['customer']:
-            return 'cost'
+        if part == 'costs' and (i == 0 or 'shipping' in parts[:i]) and parts[i + 1:] != ['customer']:
+            return 'freight'
         if part == 'comments' and parts[i + 1:i + 2] in ([], ['process']):
             return 'process'
     return None
@@ -582,15 +599,16 @@ def figures_held_from(role: str, key: str) -> frozenset:
     agent: none either, on documents as in operations (Q670, Bill 2026-12-25: "Q656 Alice needs
     price and cost, she is like staff"; this widens Q656 and overrides Q628 for the agent alone).
     A rep: cost and margin (Q571, Q628; a rep still reads commission; whether they keep the
-    process comments is not ruled, so they do). Anyone else is outside the company (customer,
+    process comments is not ruled, so they do), and not what a carrier charges us (Q741, Bill
+    2026-12-26: "reps can see cost and margins", applied here to freight alone). Anyone else is outside the company (customer,
     buyer, vendor, manufacturer, assignee, a guest, a role this code does not know): cost, margin,
-    commission and the internal process comments (Q562). On a buying document the cost is the
+    commission, freight and the internal process comments (Q562). On a buying document the cost is the
     vendor's price, so it is held from no one."""
     if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
     kinds = {'cost', 'margin'} if role == 'rep' else set(FIGURE_KINDS)
     if key in VENDOR_PRICE_MODELS:
-        kinds.discard('cost')
+        kinds -= {'cost', 'freight'}
     return frozenset(kinds)
 
 
@@ -724,6 +742,7 @@ REP_SCOPES = {
     'order': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
     'quote': {'scope': dict(_REP_OWN), 'edit_scope': dict(_REP_OWN)},
     'item': {'scope': {}, 'edit_scope': {}},
+    'package': {'scope': {}, 'edit_scope': {}},
     'log': {'scope': {'purpose__in': ['alice', 'quiz']}, 'edit_scope': {'user_id': '$user.contact_id'}},
     'setting': {'scope': {'purpose__in': list(REP_SETTINGS)}, 'edit_scope': {}},
 }
@@ -784,6 +803,8 @@ def grown(key: str, acc: dict) -> tuple:
     for name, members in acc['sets'].items():
         if rules_own_set(name) == 'all' and isinstance(members, list):
             lacks = set(name[len('all' + DERIVED_SET):].split('_'))
+            if 'commission' in lacks:                    # an outsider's copy, named before freight was a kind
+                lacks.add('freight')
             sets[name] = sorted({*members, *(leaf for leaf in added if figure_kind(leaf, key) not in lacks)})
     return {**acc, 'sets': sets}, added
 

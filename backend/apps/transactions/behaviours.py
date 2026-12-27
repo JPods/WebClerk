@@ -195,7 +195,7 @@ class InvoiceBehaviour(DocumentBehaviour):
         detect_margin_erosion(ctx.obj)
         detect_discount_erosion(ctx.obj)
         if ctx.is_update and ctx.data.get('lines'):
-            from apps.transactions.services.fulfillment.fulfillment_pack import follow_invoice
+            from apps.transactions.services.fulfillment.packages import follow_invoice
             ctx.messages.extend(follow_invoice(ctx.obj))
 
 

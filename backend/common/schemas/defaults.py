@@ -109,6 +109,7 @@ _APP_SCHEMA_MAP = {
     'project':                       'apps.transactions.models.project_pydantic',
     'time_entry':                    'apps.transactions.models.time_entry_pydantic',
     'time_sheet':                    'apps.transactions.models.time_sheet_pydantic',
+    'package':                       'apps.transactions.models.package_pydantic',
     'quote':                      'apps.transactions.models.quote_pydantic',
     'quote_line':                 'apps.transactions.models.quote_line_pydantic',
     'purchase':                      'apps.transactions.models.purchase_pydantic',

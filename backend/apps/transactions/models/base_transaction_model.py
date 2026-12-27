@@ -109,14 +109,9 @@ def default_source() -> Dict[str, Any]:
 
 
 def default_shipping() -> Dict[str, Any]:
-    """Shipping envelope — tracks packages, carrier, costs, and fulfillment status.
+    """Shipping envelope — a document's carrier, costs, weight and shipment status.
 
-    WC2 lineage: LoadTag (container) + LoadItem (item-in-container).
-    WC3: single JSON envelope on transaction header. packages[] replaces LoadTag table,
-    each package.items[] replaces LoadItem table.
-
-    Hierarchy: item → package (box) → pallet → shipment.
-    A box on a pallet names it in parent_id; a pallet holds no items of its own.
+    What went in which package (WC2 LoadTag and LoadItem) is a Package record: models/package.py.
     """
     return {
         "status": "",                # "" | partial | shipped | delivered
@@ -124,10 +119,6 @@ def default_shipping() -> Dict[str, Any]:
         "carrier_account": "",       # carrier account number (3rd party billing)
         "service": "",               # Ground, 2Day, NextDay, etc.
         "ship_to": {},               # snapshot of shipping address at time of ship
-        "packages": [
-            # LoadTag and LoadItem: ShippingPackage in common/schemas/transaction_envelopes.py.
-            # On an invoice only: what it was packed in (fulfillment_pack.py).
-        ],
         "costs": {                   # header-level shipping cost summary
             "freight": 0.0,          # base carrier freight
             "fuel_surcharge": 0.0,
@@ -141,7 +132,6 @@ def default_shipping() -> Dict[str, Any]:
             "gross": 0.0,
             "unit": "lbs"
         },
-        "package_count": 0,
         "dt_shipped": "",            # epoch ms UTC — when last package shipped
         "dt_delivered": "",          # epoch ms UTC — carrier delivery confirmation
         "notes": ""
