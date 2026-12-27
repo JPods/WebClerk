@@ -19,6 +19,7 @@ import { useSelector } from 'react-redux';
 import { selectCurrency } from '@/store/slices/companySlice';
 import { lineKey, lineWarehouseId } from '@/apps/transactions/utils/lineHelpers';
 import { applyFieldUpdate } from '@/apps/transactions/utils/lineFields';
+import { given, sumGiven } from '@/utils/given';
 import type { RichColumn } from '@/components/common/DataGrid';
 import { useItemImagePopup } from '@/components/common/ItemImagePopup';
 import { useItemCard } from '@/components/common/ItemCard';
@@ -106,6 +107,11 @@ export function lineItemId(line: any): number {
   return Number(line.item_id ?? line.item?.id ?? line.item?.item_id ?? 0);
 }
 
+/** The lines' amounts added up; undefined when one of them did not come. */
+export function linesAmount(records: { amount?: number }[]): number | undefined {
+  return sumGiven(records.map((r) => r.amount));
+}
+
 /** Extract a flat record from a nested line for DataGrid consumption. */
 function flattenLine(line: any, idx: number): any {
   const lineRecord = line as unknown as Record<string, unknown>;
@@ -127,8 +133,9 @@ function flattenLine(line: any, idx: number): any {
 
   // line.totals is the server's as saved; while editing, the browser engine's by the same rule
   // (useRecordForm.currentData, readme 107) — one formula, never a local one here.
-  const discountedUnit = Number(line.totals?.discounted_unit ?? 0);
-  const extended = Number(line.totals?.amount ?? 0);
+  // One that did not come stays missing: the cell is blank, never 0.00.
+  const discountedUnit = given(line.totals?.discounted_unit);
+  const extended = given(line.totals?.amount);
 
   const weight = Number(line.physical?.weight ?? 0);
 

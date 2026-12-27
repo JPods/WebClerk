@@ -498,6 +498,7 @@ export default function DataGrid(props: DataGridProps) {
         const v = Number(valueAt(rec, f));
         if (valueAt(rec, f) != null && valueAt(rec, f) !== '' && !isNaN(v)) { sum += v; count++; }
       });
+      if (kind !== 'count' && !count && filteredRecords.length) return;      // no row has a value: no sum, not 0
       result[f] = { kind, value: kind === 'count' ? count : kind === 'average' ? (count ? sum / count : 0) : sum };
     });
     return result;
