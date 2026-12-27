@@ -55,3 +55,30 @@ describe('the print page shows record text as text (security audit H6, 2026-11-2
     expect(html).toContain('<img src="/images/logo/webclerk.png"');
   });
 });
+
+describe('an amount the server did not send is not printed as 0', () => {
+  const line = (totals: any, unit: any = 10) => ({ item: { ida_item: 'A' }, quantity: { active: 1 }, price: { unit }, totals });
+  const print = (record: any) => renderPrintHtml(record, { name: 'Us' }, {}, 'invoice', null, '');
+  const foot = (html: string) => /<tfoot>(.*?)<\/tfoot>/s.exec(html)?.[1].replace(/<[^>]+>/g, ' ').trim().split(/\s+/);
+
+  it('the total says it is not available; tax and shipping are left out', () => {
+    const html = print({ ...quote, totals: {}, lines: [line({ amount: 10 }), line({})] });
+    expect(html).toContain('total: Not available');
+    expect(html).not.toMatch(/tax:|ship:|\$0\.00|>0\.00/);
+    expect(foot(html)).toEqual(['2']);                      // the count of goods, and no sum of a part of the lines
+  });
+
+  it('the lines are summed when each has its amount, and never passed off as the total', () => {
+    const html = print({ ...quote, totals: {}, lines: [line({ amount: 10 }), line({ amount: 5.5 })] });
+    expect(foot(html)).toEqual(['2', '15.50']);
+    expect(html).toContain('total: Not available');
+  });
+
+  it('a true 0 is printed', () => {
+    const html = print({ ...quote, totals: { amount: 0, tax: 0, shipping: 0, total: 0 }, lines: [line({ amount: 0 }, 0)] });
+    expect(html).toContain('tax: $0.00');
+    expect(html).toContain('ship: $0.00');
+    expect(html).toContain('total: $0.00');
+    expect(foot(html)).toEqual(['1', '0.00']);
+  });
+});

@@ -7,7 +7,7 @@
  * Route: /alice-dashboard
  */
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
-import { getRecords, saveRecord, createRecord } from '@/api/wcapi';
+import { getRecords, mayEditRecord, saveRecord, createRecord } from '@/api/wcapi';
 import { createAliceNote } from '@/apps/support/services/aiApi';
 
 /** A question for Alice: an Alice to-do (Action) she reviews in her next coaching cycle; the
@@ -108,6 +108,8 @@ export default function AliceDashboard() {
   const [activeTab, setActiveTab] = useState<'coaching' | 'console' | 'actions' | 'training' | 'health' | 'llm' | 'quiz' | 'data-quality' | 'import' | 'library' | 'readmes' | 'parades'>(urlTab);
   // Internal AI agents: one wc:ai Setting each (ida ai-<agent>); users may add agents.
   const [aiAgents, setAiAgents] = useState<any[]>([]);
+  /** The server takes a save of an agent's Setting from this person: only then is LLM Config offered. */
+  const [mayEditAgents, setMayEditAgents] = useState(false);
   const [aiIndex, setAiIndex] = useState(0);
   const [newAgent, setNewAgent] = useState('');
   const [llmSaving, setLlmSaving] = useState(false);
@@ -142,6 +144,8 @@ export default function AliceDashboard() {
         // Internal AI agents
         const aRes2 = await getRecords('setting', { purpose: 'wc:ai', ordering: 'ida' }) as any;
         setAiAgents(aRes2?.results || []);
+        const asked = aRes2?.results?.[0]?.id ?? cRes?.results?.[0]?.id;
+        setMayEditAgents(asked ? await mayEditRecord('setting', asked) : false);
       } catch { /* silent */ }
       finally { setLoading(false); }
     })();
@@ -232,7 +236,7 @@ export default function AliceDashboard() {
             { tab: 'library', label: 'Library', desc: 'File upload, Celery pipeline, cloud transfer' },
             { tab: 'readmes', label: 'Readmes', desc: 'The documents this installation holds' },
             { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
-          ].map((item) => (
+          ].filter((item) => item.tab !== 'llm' || mayEditAgents).map((item) => (
             <button key={item.tab} onClick={() => setActiveTab(item.tab as any)}
               className={`text-left p-2 rounded border transition ${
                 activeTab === item.tab
@@ -253,7 +257,7 @@ export default function AliceDashboard() {
         {tabBtn('actions', 'My Actions', actions.length)}
         {tabBtn('training', 'Training', trainingDocs.length)}
         {tabBtn('health', 'System Health')}
-        {tabBtn('llm', 'LLM Config')}
+        {mayEditAgents && tabBtn('llm', 'LLM Config')}
         {tabBtn('quiz', 'Quiz')}
         {tabBtn('data-quality', 'Data Quality')}
         {tabBtn('import', 'Import Data')}
@@ -513,7 +517,7 @@ export default function AliceDashboard() {
       )}
 
       {/* ═══ LLM Config — one wc:ai Setting per internal agent ═══ */}
-      {activeTab === 'llm' && (
+      {activeTab === 'llm' && mayEditAgents && (
         <div className="space-y-4">
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
             <div className="flex items-center gap-2 mb-4">
@@ -548,7 +552,7 @@ export default function AliceDashboard() {
                   className="w-full px-3 py-2 text-sm rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800" placeholder="gpt-oss:20b" />
               </div>
               <div>
-                <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1">Endpoint URL (empty: this instance\u2019s LLM)</label>
+                <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1">Endpoint URL (empty: this instance’s LLM)</label>
                 <input type="text" value={llmConfig.endpoint || ""} onChange={(e) => setLlmConfig({ ...llmConfig, endpoint: e.target.value })}
                   className="w-full px-3 py-2 text-sm rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800" placeholder="http://localhost:11434" />
               </div>
@@ -983,6 +987,7 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
       {activeTab === 'data-quality' && (
         <div className="p-4 space-y-4 text-sm">
           <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Data Quality — Automated Tasks</h3>
+          {/* What the tasks are. No Run button here: no request to the server would start one. */}
           <p className="text-gray-500 text-xs">Three-tier processing: algorithms → Alice LLM → general LLM. Full readme: <code>readmes/topics/ai/alice-data-quality.md</code></p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1010,10 +1015,6 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">{task.desc}</p>
                 <div className="flex justify-between items-center">
                   <span className="text-[10px] text-gray-400">{task.schedule}</span>
-                  <div className="flex gap-1">
-                    <button className="text-[10px] px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200">Run Now</button>
-                    <button className="text-[10px] px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200">History</button>
-                  </div>
                 </div>
               </div>
             ))}

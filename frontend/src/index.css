@@ -1049,6 +1049,8 @@ span.flatpickr-weekday,
 /* ═══════════════════════════════════════════════════════════════════
    Portal Dashboard
    ═══════════════════════════════════════════════════════════════════ */
+/* The page every route stands on: the theme's own, so text and page change together. */
+.wc-app { background: var(--wc-bg); color: var(--wc-text); }
 .wc-portal-dashboard { padding: 16px; max-width: 1200px; }
 .wc-portal-header { margin-bottom: 24px; }
 .wc-portal-header h2 { font-size: calc(var(--wc-font-size, 13px) + 11px); font-weight: 600; color: var(--wc-text, #111); margin: 0; }
@@ -1063,7 +1065,7 @@ span.flatpickr-weekday,
 .wc-portal-table { width: 100%; border-collapse: collapse; font-size: var(--wc-font-size, 13px); }
 .wc-portal-table th { text-align: left; padding: 8px 12px; border-bottom: 2px solid var(--wc-border, #e5e7eb); font-weight: 600; color: var(--wc-text-muted, #666); }
 .wc-portal-table td { padding: 8px 12px; border-bottom: 1px solid var(--wc-border, #e5e7eb); color: var(--wc-text, #111); }
-.wc-portal-table tr.wc-clickable:hover { background: var(--wc-hover, #f9fafb); cursor: pointer; }
+.wc-portal-table tr.wc-clickable:hover { background: var(--wc-surface-alt); cursor: pointer; }
 .wc-portal-empty { color: var(--wc-text-muted, #999); font-size: calc(var(--wc-font-size, 13px) + 1px); padding: 16px 0; }
 .wc-portal-loading { padding: 40px; text-align: center; color: var(--wc-text-muted, #666); }
 .wc-portal-header { display: flex; justify-content: space-between; align-items: flex-start; }
@@ -1074,15 +1076,14 @@ button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 .wc-console-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--wc-border, #e5e7eb); margin-bottom: 16px; }
 .wc-console-tabs button { padding: 8px 14px; border: none; background: none; font: inherit; color: var(--wc-text-muted, #666); border-bottom: 2px solid transparent; cursor: pointer; }
 .wc-console-tabs button.is-active { color: var(--wc-text, #111); border-bottom-color: var(--wc-accent, #2563eb); font-weight: 600; }
-.wc-portal-dashboard button:not(.wc-portal-card):not(.wc-console-link):not(.wc-console-tabs button) { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--wc-accent, #2563eb); background: var(--wc-accent, #2563eb); color: #fff; font: inherit; cursor: pointer; }
+.wc-portal-dashboard button:not(.wc-portal-card):not(.wc-console-link):not(.wc-console-tabs button) { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--wc-accent, #2563eb); background: var(--wc-accent, #2563eb); color: var(--wc-bg); font: inherit; cursor: pointer; }
 .wc-portal-dashboard button:disabled { opacity: .5; cursor: default; }
 .wc-portal-dashboard input, .wc-portal-dashboard textarea { padding: 6px 8px; border: 1px solid var(--wc-border, #e5e7eb); border-radius: 6px; font: inherit; background: var(--wc-surface, #fff); color: var(--wc-text, #111); }
-.wc-console-link { background: none; border: none; color: var(--wc-accent, #2563eb); cursor: pointer; font: inherit; padding: 4px 0; }
 .wc-console-notice { margin: 12px 0; padding: 8px 12px; border-radius: 6px; font-size: calc(var(--wc-font-size, 13px) + 1px); }
 .wc-console-notice-error { background: var(--color-error-50, #fef2f2); color: var(--color-error-700, #b91c1c); }
 .wc-console-notice-ok { background: var(--color-success-50, #f0fdf4); color: var(--color-success-700, #15803d); }
 .wc-console-hint { color: var(--wc-text-muted, #666); font-size: calc(var(--wc-font-size, 13px) - 1px); margin: 6px 0; }
-.wc-console-link { background: none; border: none; padding: 0; color: var(--wc-link, #2563eb); text-decoration: underline; cursor: pointer; font: inherit; }
+.wc-console-link { background: none; border: none; padding: 0; color: var(--wc-accent); text-decoration: underline; cursor: pointer; font: inherit; }
 .wc-console-file-list { list-style: none; padding: 0; margin: 8px 0; }
 .wc-console-file-list li { padding: 4px 0; }
 .wc-console-order { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
@@ -1091,7 +1092,7 @@ button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 .wc-console-search input { flex: 1; }
 .wc-console-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .wc-console-item { border: 1px solid var(--wc-border, #e5e7eb); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; background: var(--wc-surface, #fff); }
-.wc-console-item img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--wc-hover, #f9fafb); border-radius: 6px; }
+.wc-console-item img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--wc-surface-alt); border-radius: 6px; }
 .wc-console-item-name { font-weight: 600; color: var(--wc-text, #111); }
 .wc-console-item-sku { color: var(--wc-text-muted, #666); font-size: calc(var(--wc-font-size, 13px) - 1px); }
 .wc-console-item-price { font-weight: 600; margin-bottom: 4px; }
@@ -1102,25 +1103,26 @@ button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 .wc-console-pay, .wc-console-request { border: 1px solid var(--wc-border, #e5e7eb); border-radius: 8px; padding: 12px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 560px; background: var(--wc-surface, #fff); }
 /* The password pages (/accept, /forgot) sit on the sign-in card, which is always white. They
    name their own colours so a dark theme cannot make them dark on dark (Bill, 2026-12-13). */
-.wc-auth-form { --wc-text: #111827; --wc-text-muted: #6b7280; --wc-surface: #fff; --wc-border: #d1d5db; --wc-hover: #f9fafb; color: #111827; color-scheme: light; border: none; padding: 0; }
+.wc-auth-form { --wc-accent: #2563eb; --wc-text: #111827; --wc-text-muted: #6b7280; --wc-surface: #fff; --wc-surface-alt: #f9fafb; --wc-border: #d1d5db; color: #111827; color-scheme: light; border: none; padding: 0; }
 .wc-auth-form input { padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; font: inherit; min-width: 0; }
 .wc-auth-form button[type="submit"] { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--wc-accent, #2563eb); background: var(--wc-accent, #2563eb); color: #fff; font: inherit; cursor: pointer; }
 .wc-auth-form button[type="submit"]:disabled { opacity: 0.5; cursor: default; }
+.wc-auth-form label { color: var(--wc-text); }
 .wc-auth-form a { color: var(--wc-accent, #2563eb); text-decoration: underline; }
 .wc-console-account { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
 .wc-console-field { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; margin-bottom: 8px; }
 .wc-console-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 8px; }
 .wc-console-dl dt { color: var(--wc-text-muted, #666); }
 .wc-console-dialog { max-width: 520px; padding: 24px; }
-.wc-console-dialog select { padding: 6px 8px; border: 1px solid var(--wc-border, #e5e7eb); border-radius: 6px; font: inherit; }
-.wc-console-dialog button:not(.wc-console-link) { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--wc-accent, #2563eb); background: var(--wc-accent, #2563eb); color: #fff; font: inherit; cursor: pointer; }
+.wc-console-dialog select { padding: 6px 8px; border: 1px solid var(--wc-border, #e5e7eb); border-radius: 6px; font: inherit; background: var(--wc-surface); color: var(--wc-text); }
+.wc-console-dialog button:not(.wc-console-link) { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--wc-accent, #2563eb); background: var(--wc-accent, #2563eb); color: var(--wc-bg); font: inherit; cursor: pointer; }
 .wc-console-check p { margin: 6px 0; }
-.wc-console-payto { font-style: normal; margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--wc-accent, #2563eb); background: var(--wc-hover, #f9fafb); }
+.wc-console-payto { font-style: normal; margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--wc-accent, #2563eb); background: var(--wc-surface-alt); }
 
 /* Kanban bar */
 .wc-kanban-bar { position: relative; height: 20px; background: var(--wc-border, #e5e7eb); border-radius: 4px; overflow: hidden; min-width: 120px; }
 .wc-kanban-fill { height: 100%; border-radius: 4px; transition: width 0.3s; }
-.wc-kanban-label { position: absolute; top: 0; left: 6px; line-height: 20px; font-size: calc(var(--wc-font-size, 13px) - 2px); color: #333; white-space: nowrap; }
+.wc-kanban-label { position: absolute; top: 0; left: 6px; line-height: 20px; font-size: calc(var(--wc-font-size, 13px) - 2px); color: var(--wc-text); white-space: nowrap; }
 
 /* ═══════════════════════════════════════════════════════════════════
    SEGA Spare Parts Viewer

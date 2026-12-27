@@ -5,6 +5,7 @@ import { formatDt } from '@/utils/fieldFormatters';
 import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { loadModelBehaviors } from '@/hooks/useModelBehaviors';
 import { formatCurrency } from '@/utils/stringUtils';
+import { NOT_AVAILABLE, given, sumGiven } from '@/utils/given';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
 import { companyText, esc, logReportPrint, intoPrintWindow } from '@/components/print/UniversalPrint';
@@ -119,24 +120,26 @@ export function renderPrintHtml(
     const price = l.price || {};
     const cost = l.cost || {};
     const qty = l.quantity || {};
-    const unitVal = isSellSide ? (price.unit ?? 0) : (cost.unit ?? 0);
-    const extVal = l.totals?.amount ?? 0;
+    const unitVal = given(isSellSide ? price.unit : cost.unit);
+    const extVal = given(l.totals?.amount);
     return `<tr>
       <td>${esc(item.ida_item)}</td>
       <td style="text-align:right">${esc(qty.active)}</td>
       <td style="text-align:right;font-style:italic">${esc(qty.remaining)}</td>
       <td>${esc(item.description)}</td>
-      <td style="text-align:right">${unitVal ? esc(number(unitVal, fmt, 2)) : ''}</td>
-      <td style="text-align:right;font-style:italic">${extVal ? esc(number(extVal, fmt)) : ''}</td>
+      <td style="text-align:right">${unitVal === undefined ? '' : esc(number(unitVal, fmt, 2))}</td>
+      <td style="text-align:right;font-style:italic">${extVal === undefined ? '' : esc(number(extVal, fmt))}</td>
     </tr>`;
   }).join('');
 
   // Qty total: no server-side aggregate — aggregate of per-line server values
-  const totalQty = lines.reduce((s: number, l: any) => s + (l.quantity?.active ?? 0), 0);
-  // Extended total: use server totals envelope when available, fall back to line aggregate
-  const totalExt = Number(totals.amount ?? totals.total) || lines.reduce((s: number, l: any) => {
-    return s + (l.totals?.amount ?? 0);
-  }, 0);
+  const totalQty = sumGiven(lines.map((l: any) => l.quantity?.active));
+  // Extended total: the document's own, else the sum of its lines. An amount the server did not
+  // send prints as nothing (the total: "Not available"), never as 0.00.
+  const totalExt = given(totals.amount) ?? sumGiven(lines.map((l: any) => l.totals?.amount));
+  const extra = (label: string, value: unknown) =>
+    given(value) === undefined ? '' : `<span>${label}: ${esc(formatCurrency(given(value), fmt))}</span>`;
+  const documentTotal = given(totals.total) === undefined ? NOT_AVAILABLE : formatCurrency(given(totals.total), fmt);
 
   const printName = `${modelName.toUpperCase()}_${d.ida}_${companyText(d.company).replace(/\s+/g, '_')}`;
 
@@ -164,8 +167,8 @@ export function renderPrintHtml(
     <div class="hdr">${headerHtml}</div>
     <table><thead><tr><th>item</th><th style="text-align:right">qty</th><th style="text-align:right;font-style:italic">remain</th><th>description</th><th style="text-align:right">${esc(priceLabel)}</th><th style="text-align:right;font-style:italic">extended</th></tr></thead>
     <tbody>${lineRows}</tbody>
-    <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${esc(totalQty)}</td><td></td><td></td><td></td><td style="text-align:right">${esc(number(totalExt, fmt))}</td></tr></tfoot></table>
-    <div class="footer"><span>tax: ${esc(formatCurrency(totals.tax ?? 0, fmt))}</span><span>ship: ${esc(formatCurrency(totals.shipping ?? 0, fmt))}</span><span>|</span><span class="total">total: ${esc(formatCurrency(totals.total ?? totalExt, fmt))}</span></div>
+    <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${esc(totalQty)}</td><td></td><td></td><td></td><td style="text-align:right">${totalExt === undefined ? '' : esc(number(totalExt, fmt))}</td></tr></tfoot></table>
+    <div class="footer">${extra('tax', totals.tax)}${extra('ship', totals.shipping)}<span>|</span><span class="total">total: ${esc(documentTotal)}</span></div>
     ${d.comments?.public ? `<div class="terms"><strong>Notes:</strong> ${esc(d.comments.public)}</div>` : ''}
     ${d.conditions_description ? `<div class="terms"><strong>Conditions:</strong> <em>${esc(d.conditions_description)}</em><br>${esc(conditionsText)}</div>` : ''}
     ${d.terms || documentText?.invoice_comment ? `<div class="terms">${d.terms ? '<strong>Terms:</strong> ' + esc(d.terms) : ''}${documentText?.invoice_comment ? '<br>' + esc(documentText.invoice_comment) : ''}</div>` : ''}

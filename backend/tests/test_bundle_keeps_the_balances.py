@@ -25,7 +25,7 @@ from apps.transactions.models import Cash, Invoice, Receipt
 from tests.test_deficit_fill import _item, _net, _receive
 from tests.test_stock_layers_follow_sales import _invoice, _line
 
-pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts', 'demo_data')]
 COGS = '5000-cost_of_goods_sold'
 
 

@@ -11,13 +11,13 @@ import { showToast } from '@/store/slices/toastSlice';
 import { refusedFrom } from '@/api/wcapi';
 import { useNavigate } from 'react-router-dom';
 import { PageRoutes } from '@/routes/Routes';
+import { requestReset } from '@/api/auth';
+import { isAdminLogin, type Login } from '@/utils/adminLogin';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
 import ConnectionKeysDialog from './ConnectionKeysDialog';
-
-interface Login { is_superuser?: boolean; role?: string | null }
 
 interface ActionDef {
   key: string;
@@ -72,11 +72,12 @@ const isOpenCorrection = (r: any): boolean => r?.category === 'correction' && r?
  *  admin's invitation). Offered to an admin on a contact that has an email; the server decides
  *  who may, and refuses with the reason (a contact with a password, no role that signs in). */
 export const inviteOffered = (r: any, user?: Login | null): boolean =>
-  !!r?.email && !!user && (!!user.is_superuser || user.role === 'admin');
+  !!r?.email && isAdminLogin(user);
 const invitation: ActionDef[] = [
   { key: 'invite', label: 'Invite to sign in', command: 'invite', saveFirst: true, reload: true, when: inviteOffered,
     confirm: 'Send this contact a one-time link to choose a password? They then sign in with the role on this '
-      + 'record. Any earlier link stops working.',
+      + 'record. If they were invited before and have not used the link, this sends a new one and the '
+      + 'earlier link stops working.',
     params: () => ({}) },
   { key: 'uninvite', label: 'Withdraw invitation', command: 'uninvite', reload: true, when: inviteOffered,
     confirm: 'Withdraw the invitation? The link sent to this contact stops working.',
@@ -283,6 +284,17 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       if (action.command === 'to_invoice' && refusal.code === 'nothing_in_stock' && !extra.beyond_stock) {
         // Warned, not refused: the person may take stock below zero (Bill, 2026-12-17).
         if (confirm(`${refusal.message}\n\nInvoice it anyway?`)) await run(action, { ...extra, beyond_stock: true });
+        return;
+      }
+      if (action.command === 'invite' && refusal.code === 'has_login' && (refusal.details as any)?.command === 'reset') {
+        // They have a password already: what can be sent again is the link to choose a new one.
+        if (confirm(`${refusal.message}\n\nEmail that link to ${record?.email} now?`)) {
+          try {
+            dispatch(showToast({ message: await requestReset(record.email), type: 'success' }));
+          } catch (e) {
+            dispatch(showToast({ message: refusedFrom(e, 'The link was not sent').message, type: 'error' }));
+          }
+        }
         return;
       }
       dispatch(showToast({ message: refusal.message, type: 'error' }));

@@ -117,3 +117,26 @@ def test_the_model_list_names_only_what_the_role_may_view():
     assert 'order' in admin and 'gl_journal' in admin
     assert customer < admin and 'gl_journal' not in customer and 'journal_batch' not in customer
     assert not (nobody - {'setting'}) and 'order' not in nobody       # a login with no role
+
+
+def test_the_model_list_offers_only_what_opens_as_a_list():
+    """wc, gantt and databrowser are sections of the Setting model, with no records of their own; a
+    registered database view is offered where the database has it, to those who may query views."""
+    from django.db import connection
+    from apps.core.models import Setting
+    from tests.conftest import make_setting
+    Setting.objects.filter(ida='wc-views').delete()
+    config = {'views': {'made_view': {'label': 'Made'}, 'never_made': {'label': 'Never'}}}
+    make_setting(ida='wc-views', name='views', purpose='wc:system', config=config)
+    with connection.cursor() as cursor:
+        cursor.execute('CREATE VIEW made_view AS SELECT 1 AS id')
+
+    def answered(role):
+        client = APIClient()
+        client.force_authenticate(user=Contact.objects.create(email=f'{role}-views@example.com', role=role))
+        return client.get('/wcapi/_model_list/').json()['data']
+
+    staff = answered('sales')
+    assert staff['views'] == {'made_view': {'label': 'Made'}}
+    assert 'setting' in staff['model_names'] and not {'wc', 'gantt', 'databrowser'} & set(staff['model_names'])
+    assert answered('customer')['views'] == {}

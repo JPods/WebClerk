@@ -155,6 +155,11 @@ if [ -f "$UNFINISHED" ]; then
   rm "$UNFINISHED"
 fi
 
+# Alice, Andi and Athena sign in with the logins init_instance_env wrote to .env. Safe to repeat: an
+# install run again repairs them. After the filling, which starts from an empty database.
+echo "Making the agent logins..."
+venv/bin/python manage.py sync_agent_logins
+
 # Create logs directory
 mkdir -p logs
 

@@ -17,6 +17,7 @@ from rest_framework.test import APIClient
 
 from apps.core.management.commands import add_owner
 from apps.core.models import Contact
+from apps.core.services import data_set
 
 pytestmark = pytest.mark.django_db
 EMAIL = 'pat@example.fake'
@@ -184,8 +185,13 @@ def test_createsuperuser_is_the_same_command(somebody, monkeypatch):
 def loads(monkeypatch):
     ran = []
     real = add_owner.call_command
-    monkeypatch.setattr(add_owner, 'call_command',
-                        lambda name, *a, **kw: ran.append(name) if name == 'load_demo_data' else real(name, *a, **kw))
+
+    def stand_in(name, *a, **kw):
+        if name != 'load_demo_data':
+            return real(name, *a, **kw)
+        data_set.require_disposable(name)           # as the command itself asks first
+        ran.append(name)
+    monkeypatch.setattr(add_owner, 'call_command', stand_in)
     return ran
 
 
@@ -210,7 +216,6 @@ def test_an_empty_database_on_a_demo_server_loads_the_demo_data(monkeypatch, loa
 def test_the_demo_data_is_marked_demo_in_the_step_that_loads_it(monkeypatch, loads, settings):
     """Browser pass 2026-12-26, defect 5: .env said demo, the company profile said nothing, so a
     new demo install was treated as live until mark_data_set was run by hand."""
-    from apps.core.services import data_set
     Contact.objects.exclude(role='agent').delete()
     settings.DATA_SET_KIND = 'demo'
     settings.PORTAL_URL, settings.DEBUG = 'http://localhost:5173', True      # as install.sh writes a demo's .env
@@ -221,7 +226,6 @@ def test_the_demo_data_is_marked_demo_in_the_step_that_loads_it(monkeypatch, loa
 
 
 def test_a_new_company_is_not_marked(monkeypatch, loads, settings):
-    from apps.core.services import data_set
     Contact.objects.exclude(role='agent').delete()
     settings.DATA_SET_KIND = 'live'
     settings.PORTAL_URL = 'https://name.example.com'

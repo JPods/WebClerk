@@ -15,7 +15,7 @@ superuser or have lost every way in. `manage.py createsuperuser` is this command
 - No mail is needed and none is sent.
 - On a database with no person in it yet, it first asks: a new company, or the demo data? The
   answer must be what install.sh wrote in .env (DATA_SET_KIND); demo loads load_demo_data and
-  marks the data demo on the company profile (mark_data_set), in one transaction.
+  marks the data demo on the company profile (mark_data_set), in one transaction, the mark first.
   `--data company|demo` answers it.
 - A contact who exists is made a superuser. One who has a password keeps it unless asked
   otherwise: at a terminal the command asks whether to choose a new one (default no), and
@@ -137,8 +137,10 @@ class Command(BaseCommand):
             from django.db import transaction
             self.stdout.write('Loading the demo data...')
             with transaction.atomic():
-                call_command('load_demo_data', stdout=self.stdout)
                 call_command('mark_data_set', said, apply=True, stdout=self.stdout)
+                call_command('load_demo_data', stdout=self.stdout)      # runs only on data so marked
+                if not data_set.is_demo():
+                    raise CommandError('The demo data replaced the company profile\'s demo mark. Nothing was loaded.')
         else:
             self.stdout.write('A new company: no sample data is loaded.')
 

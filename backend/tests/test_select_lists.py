@@ -18,18 +18,20 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def action_lists():
     Setting.objects.filter(purpose='wc:model', parent_model='action').delete()
+    allowed = access.default_access('action')
+    allowed['roles']['sales'] = allowed['roles']['admin']       # these tests are of lists, not of fields
     make_setting(purpose='wc:model', parent_model='action', name='action', config={
-        'access': access.default_access('action'),
+        'access': allowed,
         'selectlists': {'purpose': [{'value': 'alice', 'label': 'Alice'}],
                         'kanban_column': [{'value': 'Backlog', 'label': 'Backlog'},
                                           {'value': 'Complete', 'label': 'Complete'}]}})
     access.clear_cache()
 
 
-def _person(django_user_model, *, staff):
+def _person(django_user_model, *, staff, role='admin'):
     person = django_user_model.objects.create_user(
         email=f'{get_random_string(8).lower()}@example.com', password=get_random_string(20),
-        role='admin', is_staff=staff)
+        role=role, is_staff=staff)
     return person
 
 
@@ -65,13 +67,13 @@ def test_a_person_is_asked_first(action_lists, django_user_model):
     _as(staff, {'action': {'en': 'new column'}, 'kanban_column': 'Review'})
 
 
-def test_only_staff_change_lists(action_lists, django_user_model):
-    clerk = _person(django_user_model, staff=False)
+def test_an_ordinary_login_changes_no_list(action_lists, django_user_model):
+    clerk = _person(django_user_model, staff=False, role='sales')
     with pytest.raises(Refused) as refused:
         _as(clerk, {'action': {'en': 'x'}, 'kanban_column': 'Review'})
     assert refused.value.details['may_add'] == {'kanban_column': False}
-    assert 'ask a staff member' in refused.value.message
-    with pytest.raises(Refused, match='Only staff'):
+    assert 'ask an admin' in refused.value.message
+    with pytest.raises(Refused, match='Only an admin'):
         select_lists.add_value('action', 'kanban_column', 'Review', actor=Actor(user=clerk, kind='user'))
 
 
@@ -84,7 +86,7 @@ def test_the_list_endpoint_adds_and_replaces(action_lists, django_user_model):
     r = client.post('/wcapi/_selectlist/', {'model': 'action', 'field': 'kanban_column', 'options': [
         {'value': 'Complete', 'label': 'Done'}, {'value': 'Backlog', 'label': 'Backlog'}]}, format='json')
     assert [o['value'] for o in r.json()['data']['options']] == ['Complete', 'Backlog']
-    client.force_authenticate(_person(django_user_model, staff=False))
+    client.force_authenticate(_person(django_user_model, staff=False, role='sales'))
     r = client.post('/wcapi/_selectlist/', {'model': 'action', 'field': 'kanban_column', 'add': 'X'},
                     format='json')
     assert r.status_code == 403
@@ -114,3 +116,39 @@ def test_an_edited_list_keeps_what_else_its_entries_say(action_lists, django_use
                      {'value': 7, 'label': 'Seven', 'x': 1}, {'value': 'meals', 'label': 'Meals'}]
     stored = Setting.objects.get(purpose='wc:model', parent_model='cash').config['selectlists']['category']
     assert stored == after
+
+
+REORDERED = {'model': 'action', 'field': 'kanban_column', 'options': [
+    {'value': 'Complete', 'label': 'Done'}, {'value': 'Backlog', 'label': 'Backlog'}]}
+
+
+@pytest.mark.parametrize('role, staff, status', [
+    ('admin', False, 200),           # an invited admin holds no is_staff tick: the role is enough (Q731)
+    ('sales', False, 403), ('accounting', False, 403), ('agent', False, 403),
+    ('sales', True, 403),            # the tick adds a value a save asks about; it does not rewrite a list
+])
+def test_the_list_editor_is_the_admins(action_lists, django_user_model, role, staff, status):
+    client = APIClient()
+    client.force_authenticate(_person(django_user_model, staff=staff, role=role))
+    r = client.post('/wcapi/_selectlist/', REORDERED, format='json')
+    assert r.status_code == status, r.content
+    stored = Setting.objects.get(purpose='wc:model', parent_model='action').config['selectlists']['kanban_column']
+    assert (stored == REORDERED['options']) is (status == 200)
+
+
+def test_a_superuser_edits_a_list(action_lists, django_user_model):
+    owner = _person(django_user_model, staff=False)
+    owner.is_superuser = True
+    owner.save(update_fields=['is_superuser'])
+    client = APIClient()
+    client.force_authenticate(owner)
+    assert client.post('/wcapi/_selectlist/', REORDERED, format='json').status_code == 200
+
+
+def test_a_ticked_login_still_adds_the_value_a_save_asked_about(action_lists, django_user_model):
+    clerk = _person(django_user_model, staff=True, role='sales')
+    with pytest.raises(Refused) as refused:
+        _as(clerk, {'action': {'en': 'x'}, 'kanban_column': 'Review'})
+    assert refused.value.details['may_add'] == {'kanban_column': True}
+    select_lists.add_value('action', 'kanban_column', 'Review', actor=Actor(user=clerk, kind='user'))
+    assert 'Review' in select_lists.lists('action')['kanban_column']

@@ -30,6 +30,8 @@ export interface ModelNamesPayload {
   /** Each model's app and kind (the parades group by app) */
   models: { name: string; app: string; kind: string; label: string }[];
   count: number;
+  /** The database views this installation has, by name, for those who may query them */
+  views?: Record<string, { label?: string; columns?: { field: string }[] }>;
 }
 
 export interface ModelDetailPayload {
@@ -483,6 +485,12 @@ export async function getRecord(model_name: string, id: number) {
   return payload;
 }
 
+/** The server's own answer to "would a save of this record by this person be taken" (save.may_edit).
+ *  A screen offers its edit controls on this, never on a role name of its own. */
+export async function mayEditRecord(model_name: string, id: number): Promise<boolean> {
+  return ((await getRecord(model_name, id)) as { may_edit?: boolean }).may_edit === true;
+}
+
 // Computed property fields that don't exist as model columns — they cause envelope_invalid
 // errors when the backend tries to pack them into config. These are @property methods on
 // TransactionBaseModel, not real DB fields. An Email record's `email` is its own column, not the
@@ -554,7 +562,7 @@ export interface ListOption {
 }
 
 /** POST /wcapi/_selectlist/ — one value joins a model field's list, or the list is replaced
- * ([{value, label}]: rename, remove, reorder). A login flagged is_staff changes lists. */
+ * ([{value, label}]: rename, remove, reorder). An admin or a superuser changes lists. */
 export async function changeSelectList(model: string, field: string,
                                        change: { add: unknown; label?: string } | { options: ListOption[] }) {
   const res = await apiClient.post<ApiEnvelope<{ options: ListOption[] }>>(

@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Type, cast
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models, transaction
 
@@ -217,8 +218,10 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     sent = data
     data, denied_fields = _enumerated_edit(actor, obj, model_key, data)
     obj._unlocked = _read_unlock(actor, data, obj, model_key)
-    data, kept_denied = _strip_server_kept(obj, model_key, data, obj._unlocked)
+    held = _held_for_a_superuser(actor, obj, model_key)
+    data, kept_denied = _strip_server_kept(obj, model_key, data, obj._unlocked, held)
     obj._kept_by_server = set(kept_denied)
+    obj._superusers_own = {n for n in kept_denied if any(f'{_plain_key(n, model_key)}.'.startswith(f'{leaf}.') for leaf in held)}
     obj._unlock_name = {sent_as: leaf for sent_as in kept_denied for leaf in _unlockable_leaves(model_key)
                         if f'{_plain_key(sent_as, model_key)}.'.startswith(f'{leaf}.')}
     obj._not_cleared = {path.split('.')[0]: path for path in kept_denied
@@ -331,11 +334,11 @@ def _unlockable_leaves(model_key: str) -> tuple:
 KEPT_QUIETLY: frozenset = frozenset()
 
 
-def _strip_server_kept(obj, model_key: str, data: dict, unlocked=frozenset()) -> tuple:
-    """(data without the server-kept leaves, the ones the payload tried to change). Those a superuser
-    unlocked for this save stay in it."""
+def _strip_server_kept(obj, model_key: str, data: dict, unlocked=frozenset(), also: tuple = ()) -> tuple:
+    """(data without the server-kept leaves and those in ``also``, the ones the payload tried to change).
+    Those a superuser unlocked for this save stay in it."""
     from apps.core.services.save_field_assignment import _normalize_envelope
-    paths = SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ())
+    paths = (*SERVER_KEPT_LEAVES.get(_model_key(model_key) or model_key, ()), *also)
     once = KEPT_ONCE_SET.get(_model_key(model_key) or model_key, ())
     if once and all(getattr(obj, name, None) for name in once):
         paths = (*paths, *once)
@@ -411,17 +414,23 @@ def not_saved_message(actor: Actor, obj) -> Optional[str]:
     names = getattr(obj, '_not_saved', None)
     if not names:
         return None
-    kept = [n for n in names if n in getattr(obj, '_kept_by_server', ())]
-    theirs = [n for n in names if n not in kept]
+    superusers = getattr(obj, '_superusers_own', None) or set()
+    owned = [n for n in names if n in superusers]
+    kept = [n for n in names if n in getattr(obj, '_kept_by_server', ()) and n not in superusers]
+    theirs = [n for n in names if n not in kept and n not in superusers]
     role = actor.role or 'your'
     said = []
     if theirs:
         said.append(f"Not saved: {', '.join(theirs)}. The {role} role may not change "
                     f"{'it' if len(theirs) == 1 else 'them'}; an admin can.")
     for field_name, leaf in sorted((getattr(obj, '_not_cleared', None) or {}).items()):
-        kept = [n for n in kept if n.split('.')[0] != field_name]
+        kept, owned = ([n for n in group if n.split('.')[0] != field_name] for group in (kept, owned))
+        whose = 'only a superuser changes' if leaf in superusers else 'WebClerk writes itself'
         said.append(f"Not saved: {field_name} was not cleared, and nothing in it changed: it holds {leaf}, which "
-                    f"WebClerk writes itself. Clear the other leaves by name." + _coaching(obj, [leaf]))
+                    f"{whose}. Clear the other leaves by name." + _coaching(obj, [leaf]))
+    if owned:
+        said.append(f"Not saved: {', '.join(owned)}. The {role} role may not change "
+                    f"{'it' if len(owned) == 1 else 'them'}; a superuser can.")
     if kept:
         said.append(f"Not saved: {', '.join(kept)}. WebClerk writes {'it' if len(kept) == 1 else 'them'} itself."
                     + _coaching(obj, kept))
@@ -569,6 +578,19 @@ def _edit_list(actor: Actor, obj, model_key: str) -> set:
     return allowed
 
 
+#: What makes a Report an admin tool: the command it runs, and the role it is assigned to (Q565).
+TOOL_FIELDS = ('config.command', 'role_required')
+
+
+def _held_for_a_superuser(actor: Actor, obj, model_key: str) -> tuple:
+    """The leaves of this record only a superuser's own login changes. On a Report: config.command, and
+    role_required once the Report has a command. Any other Report's role is an admin's to set."""
+    if (_model_key(model_key) or model_key) != 'report' or actor.is_superuser_login:
+        return ()
+    is_tool = bool(_leaf_value(getattr(obj, 'config', None) or {}, 'command'))
+    return TOOL_FIELDS if is_tool else ('config.command',)
+
+
 def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
     """Keep only what the role's edit list enumerates — the one field authority.
 
@@ -688,6 +710,13 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
     # Hashed straight out of the assignment, never held in a local: the value is the
     # user's, and a named variable is one more place it can be read or logged.
     if assignment.get('raw_password') is not None and hasattr(obj, 'set_password'):
+        # The rule every page that sets a password is held to (settings.AUTH_PASSWORD_VALIDATORS),
+        # on the text sign-in will compare: it trims the ends (views/auth_views.py).
+        assignment['raw_password'] = str(assignment['raw_password']).strip()
+        try:
+            validate_password(assignment['raw_password'], user=obj)
+        except DjangoValidationError as e:
+            raise Refused(400, 'weak_password', 'Not saved: ' + '; '.join(e.messages), list(e.messages))
         try:
             obj.set_password(assignment['raw_password'])
         except Exception as e:  # noqa: BLE001 — the caller is told which step failed
@@ -800,7 +829,7 @@ def _values_are_listed(actor: Actor, obj, snapshot: Dict[str, Any], model_key: s
     add and whether they may; Bill, 2026-10-29). Code is refused (Bill, 2026-11-04): a value code
     writes that is not on the list is a bug in the writer, not a new value; adding it as it saved
     is how 'cancelled' and 'completed' joined lists beside 'canceled' and 'complete'."""
-    from apps.core.services import definition, select_lists
+    from apps.core.services import select_lists
     changed = {f.name: getattr(obj, f.attname, None) for f in obj._meta.concrete_fields
                if getattr(obj, f.attname, None) != snapshot.get(f.name)}
     off = select_lists.unlisted(model_key, changed)
@@ -814,9 +843,9 @@ def _values_are_listed(actor: Actor, obj, snapshot: Dict[str, Any], model_key: s
                       {'model_name': model_key, 'unlisted': off, 'may_add': {}})
     from apps.support.services import campaigns
     may_add = {f: (campaigns.may_add(actor) if select_lists.owned_by_campaigns(model_key, f)
-                   else definition.may_change(actor)) for f in off}
+                   else select_lists.may_add(actor)) for f in off}
     ask = ('Add it to the list and save again?' if all(may_add.values())
-           else 'Choose a listed value, or ask a staff member to add it.')
+           else 'Choose a listed value, or ask an admin to add it.')
     raise Refused(400, 'value_not_listed', f"Not on the {model_key} list yet: {names}. {ask}",
                   {'model_name': model_key, 'unlisted': off, 'may_add': may_add})
 

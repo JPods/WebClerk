@@ -2,7 +2,7 @@
 
 Every WebClerk instance has three agent logins (role 'agent'). .env is the source
 (ALICE_WC_*, ANDI_WC_*, ATHENA_WC_* — written by init_instance_env); this command
-creates or repairs the three Contacts: active, role 'agent', password set.
+creates or repairs the three Contacts: active, role 'agent', not a superuser, password set.
 Run it at install and at every deploy; after a database restore it brings the agents
 back. Without an LLM (OLLAMA_BASE_URL empty) they are passengers — they still log in.
 
@@ -39,6 +39,8 @@ class Command(BaseCommand):
                 changed = []
                 if contact.role != 'agent':
                     contact.role = 'agent'; changed.append('role')
+                if contact.is_superuser:                    # an agent is never a superuser (Q574)
+                    contact.is_superuser = False; changed.append('superuser flag taken off')
                 if not contact.is_active:
                     contact.is_active = True; changed.append('is_active')
                 if not contact.check_password(password):

@@ -135,7 +135,6 @@ const Router: React.FC = () => {
           <Route path="transactions" element={<DDCardDashboard dashboardName="transactions" />} />
           <Route path="operations" element={<DDCardDashboard dashboardName="operations" />} />
           <Route path="administration" element={<DDCardDashboard dashboardName="operations" />} />
-          <Route path="accounting" element={<DDCardDashboard dashboardName="accounting" />} />
           <Route path="inventory-dashboard" element={<S><InventoryDashboard /></S>} />
           <Route path="inventory-adjust" element={<S><InventoryAdjust /></S>} />
           <Route path="transactions/apply-cash" element={<S><ApplyCash /></S>} />

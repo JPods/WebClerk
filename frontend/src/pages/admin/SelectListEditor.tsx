@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { changeSelectList, getRecords } from '@/api/wcapi';
 import { useAppSelector } from '@/store/hooks';
+import { isAdminLogin } from '@/utils/adminLogin';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 
@@ -221,8 +222,8 @@ export default function SelectListEditor() {
       .sort();
   }, [selectedField, modelData]);
 
-  if (!user?.is_superuser) {
-    return <div className="p-8" style={{ color: 'var(--db-text-muted)' }}>Superuser access required.</div>;
+  if (!isAdminLogin(user)) {
+    return <div className="p-8" style={{ color: 'var(--db-text-muted)' }}>Select Lists are for an admin or a superuser.</div>;
   }
 
   return (

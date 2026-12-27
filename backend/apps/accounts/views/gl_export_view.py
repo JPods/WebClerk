@@ -30,12 +30,8 @@ class GlExportView(APIView):
         asked_send = request.query_params.get('send', '').strip()
 
         if not report_name:
-            return api_response(
-                success=False, status_code=400,
-                message="'report' query parameter is required",
-                # The formats, from the one list (REPORT_NAME_MAP): the screen asks rather than copies.
-                error={'code': 'missing_report', 'available': list(REPORT_NAME_MAP.keys())},
-            )
+            # The formats, from the one list (REPORT_NAME_MAP): the screen asks rather than copies.
+            return api_response(success=True, data={'available': list(REPORT_NAME_MAP.keys())})
 
         from apps.accounts.services.period_send import all_sends, keep_download
         send = all_sends().filter(pk=int(asked_send)).first() if asked_send.isdigit() else None

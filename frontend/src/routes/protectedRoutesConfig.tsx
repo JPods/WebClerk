@@ -109,7 +109,6 @@ export const protectedRoutesConfig = [
   { path: "/administration", element: <DDCardDashboard dashboardName="operations" /> },
   { path: "/sync", element: <Navigate to="/operations?tab=sync" replace /> },
   { path: "/support", element: <Navigate to="/operations?tab=support" replace /> },
-  { path: "/accounting", element: <DDCardDashboard dashboardName="accounting" /> },
 
   // User-facing: Transactions — lists via DataBrowser, details via custom pages
   { path: PageRoutes.transactionsQuoteList, element: <Navigate to="/quote" replace /> },

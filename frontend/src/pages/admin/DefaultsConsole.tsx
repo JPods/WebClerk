@@ -9,12 +9,14 @@
  * that model's Setting (the gate refuses a field the model lacks or a value off its list, with
  * coaching), and the row reloads what the server kept. The console's own wc:console Setting
  * ('defaults', apps/core/consoles.py) names the models, the shared fields and the formatting keys.
+ * Whoever may not save a Setting (the server says: may_edit) reads the same grid as plain values.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useDispatch } from 'react-redux';
-import { getRecords, saveRecord } from '@/api/wcapi';
+import { useDispatch, useSelector } from 'react-redux';
+import { getRecords, mayEditRecord, saveRecord } from '@/api/wcapi';
 import { showToast } from '@/store/slices/toastSlice';
 import { refusalMessage } from '@/hooks/useRecordForm';
+import { isAdminLogin, type Login } from '@/utils/adminLogin';
 import AgentSignOff from './AgentSignOff';
 import AutomaticEmail from './AutomaticEmail';
 
@@ -65,6 +67,10 @@ const DefaultsConsole: React.FC = () => {
   const [rows, setRows] = useState<DefaultsRow[]>([]);
   /** The company profile's formatting: what every model follows unless its own cell says otherwise. */
   const [company, setCompany] = useState<{ settingId: number; version: number; agentsSign: boolean; formatting: Record<string, unknown> } | null>(null);
+  /** The server takes a save of these Settings from this person; false until it says so. */
+  const [mayEdit, setMayEdit] = useState(false);
+  /** The sign-off switch has a command of its own, which an admin may give too. */
+  const user = useSelector((state: any) => state?.auth?.user as Login | null | undefined);
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});   // "model|block|field" → typed value
 
@@ -77,6 +83,9 @@ const DefaultsConsole: React.FC = () => {
       const profile: any = (await getRecords('setting', { purpose: 'wc:company_profile', limit: 1 }) as any)?.results?.[0];
       setCompany(profile ? { settingId: profile.id, version: profile.version, agentsSign: profile.config?.sign_off?.agents === true, formatting: profile.config?.defaults?.formatting || {} } : null);
       const defs: any = await getRecords('setting', { purpose: 'wc:model', limit: 200 });
+      // One Setting answers for all: who writes Settings is decided by role, not by row.
+      const asked = profile?.id ?? defs?.results?.[0]?.id;
+      setMayEdit(asked ? await mayEditRecord('setting', asked) : false);
       const byModel = new Map<string, any>((defs?.results || []).map((s: any) => [s.parent_model, s]));
       setRows((def.models || []).filter((m: string) => byModel.has(m)).map((m: string) => {
         const s = byModel.get(m);
@@ -142,8 +151,9 @@ const DefaultsConsole: React.FC = () => {
         Formatting is the company's (the first row); a model's formatting cell left empty follows it,
         shown dimmed, and a value typed there overrides it for that model.
       </p>
-      {company && <AutomaticEmail company={company} onSaved={load} />}
-      {company && <AgentSignOff company={company} onSaved={load} />}
+      {!mayEdit && <p data-wc="defaults-read-only">You can read these. A superuser changes them.</p>}
+      {company && <AutomaticEmail company={company} mayEdit={mayEdit} onSaved={load} />}
+      {company && <AgentSignOff company={company} mayEdit={isAdminLogin(user)} onSaved={load} />}
       <table style={{ borderCollapse: 'collapse', fontSize: 13 }} data-wc-defaults-console>
         <thead>
           <tr>
@@ -163,10 +173,10 @@ const DefaultsConsole: React.FC = () => {
                 const value = edits[k] ?? String(company.formatting[f] ?? '');
                 return (
                   <td key={f} style={cell}>
-                    <input style={input} value={value} aria-label={`company ${f}`}
+                    {!mayEdit ? value : <input style={input} value={value} aria-label={`company ${f}`}
                       onChange={(e) => setEdits((p) => ({ ...p, [k]: e.target.value }))}
                       onBlur={(e) => { setEdits((p) => { const n = { ...p }; delete n[k]; return n; }); saveCompany(f, e.target.value); }}
-                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />}
                   </td>
                 );
               })}
@@ -184,7 +194,7 @@ const DefaultsConsole: React.FC = () => {
                 const style = { ...cell, background: bad ? 'var(--db-row-checked, #fef3c7)' : undefined };
                 return (
                   <td key={f} style={style} title={bad ? 'Differs from what most models share' : undefined} data-marked={bad || undefined}>
-                    {list && list.length ? (
+                    {!mayEdit ? (list?.find((o) => String(o.value) === value)?.label || value) : list && list.length ? (
                       <select style={input} value={value} onChange={(e) => save(r, 'fields', f, e.target.value)} aria-label={`${r.model} ${f}`}>
                         <option value="">—</option>
                         {list.map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label || String(o.value)}</option>)}
@@ -203,17 +213,17 @@ const DefaultsConsole: React.FC = () => {
                 const value = edits[k] ?? String(r.formatting[f] ?? '');
                 return (
                   <td key={f} style={{ ...cell, color: 'var(--db-text-dim, #6b7280)' }}>
-                    <input style={input} value={value} aria-label={`${r.model} ${f}`}
+                    {!mayEdit ? (value || String(company?.formatting[f] ?? '')) : <input style={input} value={value} aria-label={`${r.model} ${f}`}
                       placeholder={String(company?.formatting[f] ?? '')} title={value ? 'This model\'s own' : 'Follows the company'}
                       onChange={(e) => setEdits((p) => ({ ...p, [k]: e.target.value }))}
                       onBlur={(e) => { setEdits((p) => { const n = { ...p }; delete n[k]; return n; }); save(r, 'formatting', f, e.target.value); }}
-                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />}
                   </td>
                 );
               })}
               {switches.map((name) => (
                 <td key={name} style={{ ...cell, textAlign: 'center' }}>
-                  {r.features && name in r.features ? (
+                  {r.features && name in r.features ? !mayEdit ? (r.features[name] === true ? 'on' : 'off') : (
                     <input type="checkbox" checked={r.features[name] === true} data-wc-switch={`${r.model}.${name}`}
                       aria-label={`${r.model} ${name.replace(/_/g, ' ')}`}
                       onChange={(e) => saveSwitch(r, name, e.target.checked)} />

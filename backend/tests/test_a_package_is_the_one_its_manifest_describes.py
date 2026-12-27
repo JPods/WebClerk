@@ -41,6 +41,7 @@ def _load(command, path):
     call_command(command, input=str(path), **({'settings_only': True} if command == 'load_demo_data' else {}))
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 @pytest.mark.parametrize('command', ['unpack_init_bundle', 'load_demo_data'])
 def test_a_whole_package_loads_and_a_changed_or_unnamed_one_does_not(package, command):

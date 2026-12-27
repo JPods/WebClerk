@@ -15,7 +15,7 @@
  */
 import ValueLabel from '@/components/common/ValueLabel';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { getRecords } from '@/api/wcapi';
+import { getRecords, refusedFrom } from '@/api/wcapi';
 import { getModelDetailPath } from './getModelDetailPath';
 import { formatCurrency } from '@/utils/stringUtils';
 import { DbColumns, type DbColumnDef } from './DbColumns';
@@ -80,9 +80,10 @@ const MODEL_LABELS: Record<string, string> = {
 
 const MODEL_ORDER = ['order', 'invoice', 'purchase', 'cash', 'customer', 'contact'];
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+/** A day as the date boxes hold it (YYYY-MM-DD), in the reader's own time zone. */
+const dayOf = (d: Date): string =>
+  [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+const todayISO = (): string => dayOf(new Date());
 
 
 function aggregateLinks(actions: ActionRecord[]): CardSummary[] {
@@ -190,6 +191,7 @@ const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({
   const [dateTo, setDateTo] = useState(defaultDate || todayISO());
   const [actions, setActions] = useState<ActionRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
 
   // Load staff list
@@ -208,8 +210,8 @@ const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({
         if (!selectedStaffId && contacts.length > 0) {
           setSelectedStaffId(contacts[0].id);
         }
-      } catch {
-        // Staff list unavailable
+      } catch (e) {
+        setError(refusedFrom(e, 'The staff list did not load').message);
       }
     })();
   }, []);
@@ -218,15 +220,17 @@ const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({
   const fetchActions = useCallback(async () => {
     if (!selectedStaffId) return;
     setLoading(true);
+    setError('');
     try {
       const res = await getRecords('action', {
         contact_id: selectedStaffId,
-        dt_created__gte: `${dateFrom}T00:00:00Z`,
-        dt_created__lte: `${dateTo}T23:59:59Z`,
+        dt_created__gte: new Date(`${dateFrom}T00:00:00`).getTime(),
+        dt_created__lte: new Date(`${dateTo}T23:59:59.999`).getTime(),
       }) as any;
       setActions(res?.results || res || []);
-    } catch {
+    } catch (e) {
       setActions([]);
+      setError(refusedFrom(e, 'The actions did not load').message);
     }
     setLoading(false);
   }, [selectedStaffId, dateFrom, dateTo]);
@@ -251,12 +255,12 @@ const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({
         setDateFrom(today); setDateTo(today); break;
       case 'yesterday': {
         d.setDate(d.getDate() - 1);
-        const y = d.toISOString().slice(0, 10);
+        const y = dayOf(d);
         setDateFrom(y); setDateTo(y); break;
       }
       case 'week': {
         d.setDate(d.getDate() - d.getDay());
-        setDateFrom(d.toISOString().slice(0, 10)); setDateTo(today); break;
+        setDateFrom(dayOf(d)); setDateTo(today); break;
       }
       case 'month': {
         setDateFrom(`${today.slice(0, 7)}-01`); setDateTo(today); break;
@@ -346,9 +350,10 @@ const ActionDailyDashboard: React.FC<ActionDailyDashboardProps> = ({
         />
 
         <span className="db-text-dim" style={{ fontSize: baseFontSize - 2, marginLeft: 'auto' }}>
-          {loading ? 'Loading...' : `${actions.length} actions`}
+          {loading ? 'Loading...' : error ? '' : `${actions.length} actions`}
         </span>
       </div>
+      {error && <p className="db-text-red" role="alert">{error}</p>}
 
       {/* ── Summary Cards ────────────────────────────────────── */}
       {cards.length > 0 && (

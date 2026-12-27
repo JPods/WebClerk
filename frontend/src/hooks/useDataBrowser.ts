@@ -676,19 +676,12 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         setLoadingModels(true); setModelsError(null);
         const data = await getModelNames();
         const dbModelNames = (Array.isArray(data.model_names) ? data.model_names : []).slice();
-        // Fetch registered VIEWs and add to model list
-        try {
-          const viewRes = await getRecords('setting', { ida: 'wc-views', limit: 1 }) as any;
-          const viewSetting = viewRes?.results?.[0];
-          const views = viewSetting?.config?.views;
-          if (views && typeof views === 'object') {
-            for (const vName of Object.keys(views)) {
-              if (!dbModelNames.includes(vName)) dbModelNames.unshift(vName);
-            }
-            // Store view configs for later use
-            (window as any).__WC_VIEW_CONFIGS = views;
-          }
-        } catch { /* no views */ }
+        // The database views this installation has are listed with the models.
+        const views = data.views ?? {};
+        for (const vName of Object.keys(views)) {
+          if (!dbModelNames.includes(vName)) dbModelNames.unshift(vName);
+        }
+        (window as any).__WC_VIEW_CONFIGS = views;
         setModelNames(dbModelNames.sort((a, b) => a.localeCompare(b)));
         const settings = await getAllWorkbenchFieldsSettings();
         const map: Record<string, WorkbenchFieldsSetting> = {};

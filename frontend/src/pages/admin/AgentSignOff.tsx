@@ -10,8 +10,8 @@ import { refusalMessage } from "@/hooks/useRecordForm";
 import { showToast } from "@/store/slices/toastSlice";
 import "./AutomaticEmail.css";
 
-export default function AgentSignOff({ company, onSaved }: {
-  company: { settingId: number; agentsSign: boolean }; onSaved: () => void;
+export default function AgentSignOff({ company, mayEdit, onSaved }: {
+  company: { settingId: number; agentsSign: boolean }; mayEdit: boolean; onSaved: () => void;
 }) {
   const dispatch = useDispatch();
   const save = async (on: boolean) => {
@@ -25,10 +25,12 @@ export default function AgentSignOff({ company, onSaved }: {
   };
   return (
     <div className="automatic-email" data-wc="agent-sign-off">
-      <label>
-        <input type="checkbox" checked={company.agentsSign} onChange={(e) => save(e.target.checked)} />
-        Agents may sign off
-      </label>
+      {mayEdit ? (
+        <label>
+          <input type="checkbox" checked={company.agentsSign} onChange={(e) => save(e.target.checked)} />
+          Agents may sign off
+        </label>
+      ) : <span>Agents may sign off: {company.agentsSign ? "yes" : "no"}</span>}
       <p>
         When this is off, an agent login such as Alice asks a checklist, answers it and comments, and a person signs.
         When it is on, an agent may sign too, and the signoff says that an agent signed and which login.

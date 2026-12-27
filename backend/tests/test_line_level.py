@@ -219,13 +219,13 @@ def chart():
         GlAccount.objects.get_or_create(ida=ida, defaults={'name': ida})
 
 
-def test_the_demo_seed_is_seen_by_staff(monkeypatch, chart):
-    from apps.core.services import data_set
-    monkeypatch.setattr(data_set, 'data_set_kind', lambda: 'demo')
+@pytest.mark.usefixtures('demo_data')
+def test_the_demo_seed_is_seen_by_staff(chart):
     call_command('seed_demo', stdout=io.StringIO())
     _all_seen('item', 'bill_of_material', 'quote', 'quote_line', 'order', 'order_line', 'invoice', 'invoice_line')
 
 
+@pytest.mark.usefixtures('demo_data')
 def test_a_loaded_bundle_gives_lines_their_documents_level(tmp_path):
     """A row that names no level starts at 1; a line the old save left at 0 takes its document's."""
     import uuid

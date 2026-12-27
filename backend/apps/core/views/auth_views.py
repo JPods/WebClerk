@@ -325,7 +325,7 @@ class AuthAcceptView(APIView):
             contact = invitation.accept(body.get("c"), str(body.get("t") or ""), password)
         except ValidationError as e:
             return api_response(
-                data=None, message="invalid password", status_code=400,
+                data=None, message="; ".join(e.messages), status_code=400,
                 error={"code": "validation_error", "details": list(e.messages)},
             )
         if contact is None:

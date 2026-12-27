@@ -60,7 +60,7 @@ def check_settings_health() -> dict[str, Any]:
         }
     """
     from apps.core.models.setting import Setting
-    from apps.core.constants.model_registry import MODEL_REGISTRY
+    from apps.core.constants.model_registry import MODEL_REGISTRY, SETTING_SECTIONS
 
     missing = []
     corrupt = []
@@ -77,8 +77,7 @@ def check_settings_health() -> dict[str, Any]:
             })
 
     # ── Check wc:model Settings — one per registered model ──────────
-    skip_keys = {'wc', 'gantt', 'databrowser'}
-    registry_keys = {k for k in MODEL_REGISTRY if k not in skip_keys}
+    registry_keys = {k for k in MODEL_REGISTRY if k not in SETTING_SECTIONS}
 
     model_settings = {}
     for s in Setting.objects.filter(purpose='wc:model', is_active=True):

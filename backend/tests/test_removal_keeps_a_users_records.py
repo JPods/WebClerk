@@ -12,7 +12,7 @@ from apps.core.services.record_clone import clone
 from apps.products.models import InventoryLayer, Item, Serial, Warehouse
 from apps.transactions.models import WorkOrder, WorkOrderLine
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('demo_data')]
 TAG = {'demo_source': 'demo-baseline'}
 
 

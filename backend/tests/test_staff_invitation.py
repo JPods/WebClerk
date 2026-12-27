@@ -294,3 +294,59 @@ def test_a_person_who_has_a_password_keeps_it_when_their_role_changes():
     assert _accept(_run(admin, pat).json()['data']['result']['link'], chosen).status_code == 200
     assert _as(admin).put(f'/wcapi/contact/{pat.pk}/', {'role': 'warehouse'}, format='json').status_code == 200
     assert _login(pat, chosen).status_code == 200
+
+
+# ── after the link is used ────────────────────────────────────────────
+
+def _with_a_password(admin):
+    pat = _make(admin)
+    chosen = secrets.token_urlsafe(16)
+    _accept(invitation.link_for(pat), chosen)
+    pat.refresh_from_db()
+    return pat, chosen
+
+
+def test_inviting_a_person_who_has_a_password_says_what_can_be_sent_instead(mail_set_up):
+    admin = _person('admin')
+    pat, _chosen = _with_a_password(admin)
+    refused = _run(admin, pat)
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'has_login'
+    assert refused.json()['error']['details'] == {'command': 'reset'}
+    assert 'no invitation to send again' in refused.json()['message'] and 'new password' in refused.json()['message']
+
+
+def test_with_no_mail_connection_that_answer_says_what_to_set_up_first():
+    admin = _person('admin')
+    pat, _chosen = _with_a_password(admin)
+    refused = _run(admin, pat)
+    assert refused.status_code == 409 and not (refused.json()['error'].get('details') or {}).get('command')
+    assert 'set up the outbound mail Connection' in refused.json()['message']
+
+
+# ── one rule for what a password may be ───────────────────────────────
+
+def test_a_long_password_is_taken_and_signs_in(mail_set_up):
+    pat = _make(_person('admin'))
+    long_one = secrets.token_urlsafe(48)                                 # 64 characters
+    assert _accept(invitation.link_for(pat), long_one).status_code == 200
+    assert _login(pat, long_one).status_code == 200
+
+
+def test_a_password_the_rule_refuses_is_refused_by_the_link_and_by_a_save_alike():
+    admin = _person('admin')
+    pat, chosen = _with_a_password(admin)
+    for poor in ('abc123', '12345678901'):
+        by_link = _accept(invitation.link_for(pat), poor)
+        assert by_link.status_code == 400
+        by_save = _as(admin).put(f'/wcapi/contact/{pat.pk}/', {'password': poor}, format='json')
+        assert by_save.status_code == 400 and by_save.json()['error']['code'] == 'weak_password'
+        assert by_link.json()['message'] in by_save.json()['message']    # each names the rule, in the same words
+    assert _login(pat, chosen).status_code == 200
+
+
+def test_an_admin_sets_a_password_by_a_save_and_it_signs_in():
+    admin = _person('admin')
+    pat, _chosen = _with_a_password(admin)
+    new = secrets.token_urlsafe(40)
+    assert _as(admin).put(f'/wcapi/contact/{pat.pk}/', {'password': new}, format='json').status_code == 200
+    assert _login(pat, new).status_code == 200

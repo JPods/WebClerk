@@ -67,8 +67,10 @@ def is_disposable() -> bool:
 
 
 def require_disposable(what: str) -> None:
-    """The one refusal of a shell command that deletes or rewrites business records (Bill, Q569): it runs
-    on demo, training or dev data only. ``what`` says what the command does, as in 'delete every order'."""
+    """The one refusal of a command that makes, deletes or rewrites business records (Bill, Q569): it runs on
+    demo, training or dev data only. ``what`` says what the command does, as in 'delete every order'. A command
+    whose whole work is sample records asks it first, a dry run included, so the answer is the same from the
+    shell, from Admin Tools and from another command."""
     from django.core.management.base import CommandError
     if not is_disposable():
         raise CommandError(f'Nothing was changed. This would {what}, and this is live data: it runs on a demo, '

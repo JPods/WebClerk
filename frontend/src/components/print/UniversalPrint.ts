@@ -7,6 +7,7 @@
  * Alice drafts the PrintLayout JSON from user-uploaded PDF/image examples.
  * Users tweak field mappings in the DataBrowser Setting editor.
  */
+import { sumGiven } from '@/utils/given';
 import { formatDt } from '@/utils/fieldFormatters';
 import apiClient from '@/api/axios';
 import { getRecords, manageAction, recordPath } from '@/api/wcapi';
@@ -212,18 +213,12 @@ function renderLineItems(section: LineItemsSection, data: any): string {
   if (section.show_footer_totals && lines.length > 0) {
     const footCells = cols.map((c) => {
       if (c.format === 'currency') {
-        const total = lines.reduce((s: number, l: any) => {
-          const v = resolve(l, c.field);
-          return s + (typeof v === 'number' ? v : Number(v) || 0);
-        }, 0);
+        const total = sumGiven(lines.map((l: any) => resolve(l, c.field)));
         return `<td${styleAttr(c)} style="font-weight:700;border-top:2px solid #333;${c.align === 'right' ? 'text-align:right' : ''}">${fmtCurrency(total)}</td>`;
       }
       if (c.field.includes('quantity') || c.field.includes('qty')) {
-        const total = lines.reduce((s: number, l: any) => {
-          const v = resolve(l, c.field);
-          return s + (typeof v === 'number' ? v : Number(v) || 0);
-        }, 0);
-        return `<td${styleAttr(c)} style="font-weight:700;border-top:2px solid #333;${c.align === 'right' ? 'text-align:right' : ''}">${total}</td>`;
+        const total = sumGiven(lines.map((l: any) => resolve(l, c.field)));
+        return `<td${styleAttr(c)} style="font-weight:700;border-top:2px solid #333;${c.align === 'right' ? 'text-align:right' : ''}">${total ?? ''}</td>`;
       }
       return `<td style="border-top:2px solid #333"></td>`;
     }).join('');

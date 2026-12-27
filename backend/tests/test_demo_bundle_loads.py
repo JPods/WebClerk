@@ -37,6 +37,7 @@ def test_every_value_in_the_bundle_fits_a_column_of_its_model():
     assert not wrong, sorted(wrong)
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_the_demo_records_load_into_an_installed_database():
     """As install.sh leaves a new database (migrated, definitions in), then the sample company."""
@@ -68,6 +69,7 @@ def _installed():
     call_command('unpack_init_bundle')
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_the_demo_loads_beside_the_terms_chart_and_carriers_install_sh_gives():
     """Its terms, accounts and carriers came with numbers and uuids of their own, so the load was
@@ -114,6 +116,7 @@ def _the_books_agree_with_the_documents():
     assert held(receivable, 'cash') == {pk: -amount for pk, amount in paid.items() if amount > 0}
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_and_a_second_load():
     """What was shipped, paid and posted agrees, and still does when each figure is made again."""
@@ -157,6 +160,7 @@ def test_the_demos_books_balance_after_a_load_a_recalculation_a_ledger_rebuild_a
     assert figures() == loaded
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_the_demo_goes_again_whole():
     from apps.core.models.pending import Pending
@@ -170,6 +174,7 @@ def test_the_demo_goes_again_whole():
     assert Item.objects.filter(pk=mine.pk).exists() and not Item.objects.filter(ida='AF-4884').exists()
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_a_database_with_no_posting_roles_is_told_to_be_filled_first():
     from apps.transactions.models import Invoice
@@ -178,6 +183,7 @@ def test_a_database_with_no_posting_roles_is_told_to_be_filled_first():
     assert not Invoice.objects.exists()
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_the_next_document_of_each_kind_has_a_number_of_its_own():
     """The demo holds payments to 1035-c and work order 1001-wo; its settings said 1029 and 1001 were next."""

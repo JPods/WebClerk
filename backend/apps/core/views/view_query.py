@@ -49,17 +49,16 @@ def _filter_clause(key: str, value: str, columns: list[str]) -> tuple[str, list]
     return (f'({sql}) IS NOT TRUE' if leave_out else sql), params
 
 
-def _get_view_config(view_name: str) -> dict | None:
-    """Look up a VIEW definition from the wc-views Setting."""
+def _registered_views() -> dict:
+    """The VIEW definitions of the wc-views Setting, by name."""
     from apps.core.models import Setting
-    try:
-        s = Setting.objects.filter(ida='wc-views', is_active=True).first()
-        if not s or not isinstance(s.config, dict):
-            return None
-        views = s.config.get('views', {})
-        return views.get(view_name)
-    except Exception:
-        return None
+    s = Setting.objects.filter(ida='wc-views', is_active=True).first()
+    return (s.config.get('views') or {}) if s and isinstance(s.config, dict) else {}
+
+
+def views_to_offer() -> dict:
+    """The registered views this database has, by name: one that was never made opens nothing."""
+    return {name: config for name, config in _registered_views().items() if _get_view_columns(name)}
 
 
 def _get_view_columns(view_name: str) -> list[str]:
@@ -87,7 +86,7 @@ class ViewQueryView(APIView):
             return api_response(error={'code': 'invalid_view', 'details': 'Missing or invalid view name'}, status_code=400)
 
         # Check registry
-        config = _get_view_config(view_name)
+        config = _registered_views().get(view_name)
         if not config:
             return api_response(error={'code': 'unknown_view', 'details': f'View "{view_name}" not registered in wc-views'}, status_code=404)
 

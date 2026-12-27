@@ -3,7 +3,7 @@ import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { useDispatch } from 'react-redux';
 import { useAppSelector } from '@/store/hooks';
 import DataGrid from '@/components/common/DataGrid';
-import { useLineCard, lineItemId } from '@/hooks/useLineCard';
+import { useLineCard, lineItemId, linesAmount } from '@/hooks/useLineCard';
 import { lineFieldPath } from '@/apps/transactions/utils/lineFields';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { showToast } from '@/store/slices/toastSlice';
@@ -23,6 +23,7 @@ import type { LineCardSection } from '@/hooks/useDetailLayout';
 import type { TransactionLine } from '../../types/transactionTypes';
 import { formatCurrency } from '@/utils/stringUtils';
 import { useFormatting } from '@/context/FormattingContext';
+import { sumGiven } from '@/utils/given';
 import { everyRecord } from '@/api/everyRecord';
 import { refusedFrom } from '@/api/wcapi';
 import LineSerialsDialog, { isSerialDocument, itemIsSerialized, serialsNotYet, type LineSerialsResult } from './LineSerialsDialog';
@@ -317,8 +318,12 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     ? lc.records.filter(r => lc.selectedLineIds.has(r.id))
     : lc.records;
   const footerQty = activeRecords.reduce((s, r) => s + (r.qty ?? 0), 0);
-  const footerExtended = activeRecords.reduce((s, r) => s + (r.amount ?? 0), 0);
-  const footerBacklog = activeRecords.reduce((s, r) => s + (r._hasBacklog ? r.remaining * (lc.isSellSide ? r.discounted_unit : r.unit_cost) : 0), 0);
+  const footerExtended = linesAmount(activeRecords);
+  const footerBacklog = sumGiven(activeRecords.map((r) => {
+    if (!r._hasBacklog) return 0;
+    const unit = lc.isSellSide ? r.discounted_unit : r.unit_cost;
+    return unit === undefined ? undefined : r.remaining * unit;
+  }));
   const selectionLabel = lc.selectedLineIds.size > 0 ? ` (${lc.selectedLineIds.size} selected)` : '';
 
   if (!lines.length && !isEditing) {
@@ -431,19 +436,19 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         <span className="text-slate-400 dark:text-slate-500">lines:</span>
         <span className="font-mono text-slate-600 dark:text-slate-300 w-16 text-right">{formatCurrency(footerExtended, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">tax:</span>
-        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.tax ?? 0, fmt)}</span>
+        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.tax, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">ship:</span>
-        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.shipping ?? 0, fmt)}</span>
+        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.shipping, fmt)}</span>
         <span className="text-slate-400 dark:text-slate-500">other:</span>
-        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.other ?? 0, fmt)}</span>
+        <span className="font-mono text-slate-600 dark:text-slate-300 w-14 text-right">{formatCurrency(data?.totals?.other, fmt)}</span>
         {lc.showCommission && isStaff && (
           <>
             <span className="text-purple-400 dark:text-purple-300">comm:</span>
-            <span className="font-mono text-purple-600 dark:text-purple-300 w-14 text-right">{formatCurrency(data?.commission?.total ?? 0, fmt)}</span>
+            <span className="font-mono text-purple-600 dark:text-purple-300 w-14 text-right">{formatCurrency(data?.commission?.total, fmt)}</span>
           </>
         )}
         <span className="text-slate-300 dark:text-slate-600 not-italic">|</span>
-        {onEnterCash ? (
+        {onEnterCash && (
           <>
             <button
               type="button"
@@ -456,19 +461,14 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
             </button>
             <span
               className="font-mono text-green-700 dark:text-green-400 min-w-[4rem] whitespace-nowrap text-right not-italic cursor-default"
-              title={`Paid: ${formatCurrency(data?.totals?.received ?? 0, fmt)}\nBalance: ${formatCurrency(data?.totals?.balance ?? 0, fmt)}`}
+              title={`Paid: ${formatCurrency(data?.totals?.received, fmt)}\nBalance: ${formatCurrency(data?.totals?.balance, fmt)}`}
             >
               <span className="text-slate-400 dark:text-slate-500 italic mr-0.5" style={{ fontSize: '0.85em' }}>bal:</span>
-              {formatCurrency(data?.totals?.balance ?? 0, fmt)}
+              {formatCurrency(data?.totals?.balance, fmt)}
             </span>
           </>
-        ) : (
-          <>
-            <span className="text-slate-500 dark:text-slate-400">deposit:</span>
-            <span className="font-mono font-medium text-slate-800 dark:text-slate-200 w-16 text-right">{formatCurrency(data?.totals?.deposit ?? 0, fmt)}</span>
-          </>
         )}
-        {footerBacklog > 0 && (
+        {footerBacklog !== undefined && footerBacklog > 0 && (
           <>
             <span className="text-red-500 dark:text-red-400">backlog:</span>
             <span className="font-mono font-medium text-red-600 dark:text-red-400 min-w-[4rem] whitespace-nowrap text-right">{formatCurrency(footerBacklog, fmt)}</span>
@@ -476,7 +476,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         )}
         <span className="text-slate-700 dark:text-slate-200 not-italic font-semibold">total:</span>
         <span className="font-bold text-slate-900 dark:text-white w-24 text-right not-italic"
-              title="The document's total — the server's as saved; while editing, the browser's by the same rule">{formatCurrency(data?.totals?.total ?? footerExtended, fmt)}</span>
+              title="The document's total — the server's as saved; while editing, the browser's by the same rule">{formatCurrency(data?.totals?.total, fmt)}</span>
       </div>
     </div>
   );

@@ -40665,18 +40665,14 @@
               "totals.balance",
               "totals.cash_state",
               "totals.discount",
-              "totals.duty",
               "totals.finance_charge",
-              "totals.freight",
-              "totals.handling",
               "totals.other",
               "totals.paid",
               "totals.received",
               "totals.shipping",
               "totals.tax",
               "totals.taxable",
-              "totals.total",
-              "totals.vat"
+              "totals.total"
             ],
             "all_less_cost_margin": [
               "actions.extra",
@@ -41187,10 +41183,23 @@
               "edit_scope": {}
             },
             "buyer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -41209,10 +41218,23 @@
               "delete": false
             },
             "customer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -54630,18 +54652,14 @@
               "totals.balance",
               "totals.cash_state",
               "totals.discount",
-              "totals.duty",
               "totals.finance_charge",
-              "totals.freight",
-              "totals.handling",
               "totals.other",
               "totals.paid",
               "totals.received",
               "totals.shipping",
               "totals.tax",
               "totals.taxable",
-              "totals.total",
-              "totals.vat"
+              "totals.total"
             ],
             "manufacturer_view": [
               "attention",
@@ -55274,6 +55292,22 @@
               "edit_scope": {}
             },
             "buyer": {
+              "view": [
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
+              ],
               "edit": [
                 "attention",
                 "dt_needed",
@@ -55281,9 +55315,6 @@
                 "purpose",
                 "lines.item.item_id",
                 "lines.quantity.active"
-              ],
-              "view": [
-                "@customer_view"
               ],
               "scope": {
                 "OR": [
@@ -55303,6 +55334,22 @@
               "delete": false
             },
             "customer": {
+              "view": [
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
+              ],
               "edit": [
                 "attention",
                 "dt_needed",
@@ -55310,9 +55357,6 @@
                 "purpose",
                 "lines.item.item_id",
                 "lines.quantity.active"
-              ],
-              "view": [
-                "@customer_view"
               ],
               "scope": {
                 "OR": [
@@ -65532,10 +65576,23 @@
               "edit_scope": {}
             },
             "buyer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -65554,10 +65611,23 @@
               "delete": false
             },
             "customer": {
-              "edit": [],
               "view": [
-                "@customer_view"
+                "@customer_view",
+                "totals.amount",
+                "totals.discount",
+                "totals.taxable",
+                "totals.tax",
+                "totals.shipping",
+                "totals.other",
+                "totals.finance_charge",
+                "totals.total",
+                "totals.received",
+                "totals.paid",
+                "totals.adjusted",
+                "totals.balance",
+                "totals.cash_state"
               ],
+              "edit": [],
               "scope": {
                 "OR": [
                   {
@@ -124471,7 +124541,7 @@
       "record_id": "",
       "output_type": "json",
       "category": "utility",
-      "role_required": "admin",
+      "role_required": "superuser",
       "sort_order": 50,
       "explanation": "Loads a demo bundle (Settings + sample data) from a JSON file. All non-Setting records are tagged refs.source=\"demo-baseline\" so they can be cleanly removed later. Settings are merged (add missing, never replace existing).",
       "paths": {},
@@ -124636,7 +124706,7 @@
       "record_id": "",
       "output_type": "json",
       "category": "utility",
-      "role_required": "admin",
+      "role_required": "superuser",
       "sort_order": 60,
       "explanation": "Removes all data records where refs.source matches the given tag (default: demo-baseline). Deletes in dependency order (GL → payments → lines → transactions → items → contacts). Settings are NEVER removed — they are system infrastructure.",
       "paths": {},
@@ -124790,7 +124860,7 @@
       "record_id": "",
       "output_type": "json",
       "category": "utility",
-      "role_required": "admin",
+      "role_required": "superuser",
       "sort_order": 40,
       "explanation": "Creates the company-profile Setting (purpose=wc:company_profile) with address, ship-to address, logos, print defaults, receivables settings, and accounting config. Merges new keys without overwriting existing values.",
       "paths": {},
@@ -124933,7 +125003,7 @@
       "record_id": "",
       "output_type": "json",
       "category": "utility",
-      "role_required": "admin",
+      "role_required": "superuser",
       "sort_order": 70,
       "explanation": "Creates 12 items (bats, balls, gloves, bags, training, kit with BOM), 5 customers, 1 vendor, and 7 contacts. All tagged refs.source=\"demo-baseline\".",
       "paths": {},
@@ -125081,7 +125151,7 @@
       "record_id": "",
       "output_type": "json",
       "category": "utility",
-      "role_required": "admin",
+      "role_required": "superuser",
       "sort_order": 30,
       "explanation": "Creates or updates the consolidated wc:model Setting record for each model. Each record contains schema, access roles, behaviors, field groups, layouts, select lists, formatting, and defaults. Without --force, skips existing records.",
       "paths": {},

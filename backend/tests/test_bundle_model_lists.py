@@ -49,6 +49,7 @@ def _work():
     return project, action, order
 
 
+@pytest.mark.usefixtures('demo_data')
 @pytest.mark.django_db
 def test_operations_records_are_packed_loaded_and_removed(tmp_path):
     rows = _work()
