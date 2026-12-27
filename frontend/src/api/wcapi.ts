@@ -3,6 +3,7 @@ import apiClient from "./axios";
 import { windowChannel } from '@/utils/windowChannel';
 import { resolveModelName } from "./modelNameResolver";
 import { validateEnvelope } from "../utils/validateEnvelope";
+import { transactionBody } from "./transactionBody";
 import { checkJsonLimits, describeJsonLimitProblems, loadJsonLimits } from "../utils/jsonLimits";
 import { MAX_PAYLOAD_BYTES } from "../constants/envelopeLimits";
 import { computeAthenaToken } from "../utils/athenaToken";
@@ -598,41 +599,7 @@ async function addUnlistedIfAsked(err: any): Promise<boolean> {
  */
 export async function saveTransactionWithLines(model_name: string, payload: any) {
   const resolved = resolveModelName(model_name);
-  // Strip read-only and calculated fields — only send what the server needs
-  const headerStripKeys = [
-    'uuid', 'customer_config', 'customer_company',
-    'totals', 'actions', 'refs', 'metadata',
-    // finance stays: it carries the tax jurisdiction and rate the user chose.
-    'sell', 'cost', 'flow',
-    'prefs', 'commission', 'health_rating',
-    'dt_created', 'dt_modified',
-    'is_archived',
-    // 'version' stays: the server refuses a stale save (412) only when it is sent (C2-04).
-    'security_level',
-  ];
-  const lineStripKeys = [
-    // 'tax' stays: a rate typed on a line is the user's input (recheck 2).
-    // 'totals' is stripped: line results belong to the server's totals engine.
-    // '_removed' is the local display flag and never goes over the wire;
-    // '_delete' DOES — it is how the backend is told to delete that row.
-    '_removed',
-    'uuid', 'metadata', 'prefs',
-    'physical', 'actions', 'totals',
-    'dt_created', 'dt_modified', 'health_rating',
-    'is_archived',
-    'security_level',
-  ];
-  const cleanPayload = Object.fromEntries(
-    Object.entries(payload).filter(([k]) => !headerStripKeys.includes(k)),
-  );
-  // Strip read-only/calculated fields from lines too
-  if (Array.isArray(cleanPayload.lines)) {
-    cleanPayload.lines = cleanPayload.lines.map((line: any) => {
-      return Object.fromEntries(
-        Object.entries(line).filter(([k]) => !lineStripKeys.includes(k)),
-      );
-    });
-  }
+  const cleanPayload = transactionBody(payload);
   const { id: docId, model_name: _model, mode: _mode, ...docFields } = cleanPayload;
   const body = docFields;                                   // flat: model and id are the path
 

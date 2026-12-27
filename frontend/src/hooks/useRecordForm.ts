@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { getRecord, RecordNotFound, saveRecord, saveTransactionWithLines } from '@/api/wcapi';
+import { transactionBody } from '@/api/transactionBody';
 import { showToast } from '@/store/slices/toastSlice';
 import { useAddRecord } from '@/hooks/useAddRecord';
 import { useEditHold, type HeldBy } from '@/hooks/useEditHold';
@@ -51,6 +52,45 @@ export function lineRefsToSend(body: Record<string, any>, loaded?: Record<string
   const now = contactsToSend(refs.contacts);
   const before = contactsToSend(loaded?.refs?.contacts);
   return JSON.stringify(now) === JSON.stringify(before) ? rest : { ...rest, refs: { contacts: now } };
+}
+
+/**
+ * The body a save sends, built once: `save` sends it and the size check weighs it, so the
+ * check never refuses for what does not go (it weighed the whole `lines` array, and no line
+ * edit could be saved on a document of seven lines or more; 2026-12-27).
+ *
+ *   body      — what is handed to the save (saveTransactionWithLines when lines go, else saveRecord)
+ *   sent      — what of it reaches the server: a document save strips the server's own fields
+ *   withLines — a touched or removed line goes with the header
+ */
+export function saveBody(modelName: string, data: Record<string, any> | null | undefined, editData: Record<string, any>,
+                         previewTotals?: Record<string, any>): { body: Record<string, any>; sent: Record<string, any>; withLines: boolean } {
+  // A removed line that was never saved simply disappears. A removed line that exists
+  // in the database STAYS in the payload, identified with `_delete: true`, so the
+  // backend deletes that row inside the same save as the header. Only its id goes with it:
+  // the rest of the line is checked field by field, and refused every removal (2026-12-19).
+  const allLines: TransactionLine[] = editData.lines || [];
+  const deletions = getRemovedLines(allLines).filter(isPersistedLine)
+    .map((l: TransactionLine) => ({ id: l.id, _delete: true }));
+  const dirtyLines = getActiveLines(allLines).filter((l: any) => l._dirty || l._new);
+  // Only what changed goes: the header fields that differ from the record as loaded and
+  // the lines the person touched. The door accepts the fields the role's enumeration
+  // names and refuses the rest, so echoing the whole record back refused every save
+  // with lines from 2026-09-20 to 2026-10-25 (wc3).
+  const editedHeader: Record<string, any> = { ...editData };
+  for (const k of ["lines", ...DISPLAY_ONLY_KEYS]) delete editedHeader[k];
+  const loadedById = new Map<number, any>((data?.lines || []).map((l: any) => [l.id, l]));
+  const linesToSend = dirtyLines.map((l: any) => lineRefsToSend(isPersistedLine(l)
+    ? { ...changedFields(loadedById.get(l.id), l), _dirty: true }
+    : withoutEmpties(l), loadedById.get(l.id)));
+  // A changed document date carries its unlock signal (admin or superuser; the server decides).
+  const header: Record<string, any> = withDocumentDateUnlock(modelName, changedFields(data, editedHeader));
+  // The figures the person saw: the server compares them with what it saved and says so.
+  // Not on the party pick: its save reprices the lines, so the figures change by right.
+  if (previewTotals) header._totals_preview = Object.fromEntries(PREVIEW_REPORT_KEYS.map((k) => [k, previewTotals[k]]));
+  const withLines = linesToSend.length > 0 || deletions.length > 0;
+  const body = withLines ? { ...header, lines: [...linesToSend, ...deletions] } : header;
+  return { body, sent: withLines ? transactionBody(body) : body, withLines };
 }
 
 /** Orgs whose primary contact's name, email, phone and address they show (PrimaryContactCard). */
@@ -347,7 +387,7 @@ export function useRecordForm(opts: RecordFormOptions) {
   useEffect(() => { loadJsonLimits().then((l) => setLimitsReady(!!l)); }, []);
   const saveBlocked = useMemo(() => {
     if (!limitsReady || !isEditing || !editData) return undefined;
-    const problems = checkJsonLimits(modelName, changedFields(data, editData), editData);
+    const problems = checkJsonLimits(modelName, saveBody(modelName, data, editData).sent, editData);
     return problems.length ? describeJsonLimitProblems(problems) : undefined;
   }, [limitsReady, isEditing, editData, data, modelName]);
 
@@ -356,32 +396,9 @@ export function useRecordForm(opts: RecordFormOptions) {
     if (!editData || saveBlocked) { opts?.onRefused?.(saveBlocked || 'The record is not loaded.'); return false; }
     setSaving(true);
     try {
-      // A removed line that was never saved simply disappears. A removed line that exists
-      // in the database STAYS in the payload, identified with `_delete: true`, so the
-      // backend deletes that row inside the same save as the header. Only its id goes with it:
-      // the rest of the line is checked field by field, and refused every removal (2026-12-19).
-      const allLines: TransactionLine[] = editData.lines || [];
-      const deletions = getRemovedLines(allLines).filter(isPersistedLine)
-        .map((l: TransactionLine) => ({ id: l.id, _delete: true }));
-      const dirtyLines = getActiveLines(allLines).filter((l: any) => l._dirty || l._new);
-      // Only what changed goes: the header fields that differ from the record as loaded and
-      // the lines the person touched. The door accepts the fields the role's enumeration
-      // names and refuses the rest, so echoing the whole record back refused every save
-      // with lines from 2026-09-20 to 2026-10-25 (wc3).
-      const editedHeader: Record<string, any> = { ...editData };
-      for (const k of ["lines", ...DISPLAY_ONLY_KEYS]) delete editedHeader[k];
-      const loadedById = new Map<number, any>((data?.lines || []).map((l: any) => [l.id, l]));
-      const linesToSend = dirtyLines.map((l: any) => lineRefsToSend(isPersistedLine(l)
-        ? { ...changedFields(loadedById.get(l.id), l), _dirty: true }
-        : withoutEmpties(l), loadedById.get(l.id)));
-      // A changed document date carries its unlock signal (admin or superuser; the server decides).
-      const header: Record<string, any> = withDocumentDateUnlock(modelName, changedFields(data, editedHeader));
-      // The figures the person saw: the server compares them with what it saved and says so.
-      // Not on the party pick: its save reprices the lines, so the figures change by right.
-      if (preview && opts?.report !== false) header._totals_preview = Object.fromEntries(PREVIEW_REPORT_KEYS.map((k) => [k, preview.totals[k]]));
-      const saved = (linesToSend.length || deletions.length)
-        ? await saveTransactionWithLines(modelName, { ...header, lines: [...linesToSend, ...deletions] })
-        : await saveRecord(modelName, header);
+      const { body, withLines: sendsLines } = saveBody(modelName, data, editData,
+        preview && opts?.report !== false ? preview.totals : undefined);
+      const saved = sendsLines ? await saveTransactionWithLines(modelName, body) : await saveRecord(modelName, body);
       const repriced = repriceNote(saved?.messages);
       const said = (Array.isArray(saved?.messages) ? saved.messages : []).filter((m: unknown) => typeof m === 'string');
       dispatch(showToast({ message: [opts?.message || `${modelName} saved`, repriced, ...said].filter(Boolean).join('. '), type: 'success' }));
