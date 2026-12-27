@@ -158,9 +158,9 @@ def test_the_migration_moves_the_tools_that_still_say_admin(capsys):
     made = {c: Report.objects.create(ida=f't-{c}', name=c, target_model='setting', category='utility',
                                      role_required=role, config={'command': c})
             for c, role in (('seed_demo', 'admin'), ('load_demo_data', 'sales'), ('audit_select_lists', 'admin'))}
-    forward = importlib.import_module('apps.core.migrations.0117_tools_that_write_settings_or_sample_data').forward
+    forward = importlib.import_module('apps.core.migrations.0118_tools_that_write_settings_or_sample_data').forward
     forward(registry, None)
     forward(registry, None)
     assert {c: Report.objects.get(pk=r.pk).role_required for c, r in made.items()} == {
         'seed_demo': 'superuser', 'load_demo_data': 'sales', 'audit_select_lists': 'admin'}
-    assert capsys.readouterr().out.count('core.0117') == 1
+    assert capsys.readouterr().out.count('core.0118') == 1

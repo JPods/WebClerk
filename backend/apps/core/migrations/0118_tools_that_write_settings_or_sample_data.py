@@ -14,9 +14,9 @@ def forward(apps, schema_editor):
     for tool in Report.objects.filter(target_model='setting', category='utility', config__command__in=COMMANDS,
                                       role_required__iexact='admin').order_by('pk'):
         Report.objects.filter(pk=tool.pk).update(role_required='superuser')
-        print(f'  core.0117 {tool.name} ({tool.config["command"]}): admin -> superuser')
+        print(f'  core.0118 {tool.name} ({tool.config["command"]}): admin -> superuser')
 
 
 class Migration(migrations.Migration):
-    dependencies = [('core', '0116_landed_costs_stay_inside')]
+    dependencies = [('core', '0117_landed_costs_stay_inside')]
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]

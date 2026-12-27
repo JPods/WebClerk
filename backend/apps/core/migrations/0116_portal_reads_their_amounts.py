@@ -57,12 +57,12 @@ def forward(apps, schema_editor):
             continue
         access, notes = with_the_amounts(s.parent_model, held)
         for note in notes:
-            print(f'  core.0114 {note}')
+            print(f'  core.0116 {note}')
         if access != held:
             Setting.objects.filter(pk=s.pk).update(config={**s.config, 'access': access})
     clear_cache()
 
 
 class Migration(migrations.Migration):
-    dependencies = [('core', '0112_rep_reads_named_settings')]
+    dependencies = [('core', '0115_packages_have_their_own_record')]
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]

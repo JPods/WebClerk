@@ -10,7 +10,7 @@ from apps.core.models import Setting
 from apps.core.services import access
 
 BACKEND = Path(__file__).resolve().parents[1]
-MIGRATION = importlib.import_module('apps.core.migrations.0116_landed_costs_stay_inside')
+MIGRATION = importlib.import_module('apps.core.migrations.0117_landed_costs_stay_inside')
 FOUR = ['totals.freight', 'totals.duty', 'totals.handling', 'totals.vat']
 
 
@@ -117,5 +117,5 @@ def test_the_migration_writes_the_stored_definitions(capsys):
     MIGRATION.forward(registry, None)
     row.refresh_from_db()
     assert row.config['access']['sets'] == {'customer_view': ['id', 'totals.total']}
-    assert 'core.0116 invoice: buyer, customer no longer read' in capsys.readouterr().out
+    assert 'core.0117 invoice: buyer, customer no longer read' in capsys.readouterr().out
     access.clear_cache()

@@ -19,7 +19,7 @@ from tests.test_time_entry import _approve, new_york, steve, task  # noqa: F401
 pytestmark = pytest.mark.django_db
 
 PACKED = 'apps.transactions.migrations.0079_packed_goods_are_packages'
-FREIGHT = 'apps.core.migrations.0114_what_we_pay_a_carrier_is_a_cost'
+FREIGHT = 'apps.core.migrations.0113_what_we_pay_a_carrier_is_a_cost'
 
 
 def _error(response):
@@ -122,7 +122,7 @@ def test_a_stored_definition_loses_the_carriers_cost_for_who_is_outside_and_nobo
             assert acc['sets'] == {'all': held, 'all_less_cost_margin': held, 'all_less_private': held, 'outside': ['id', kept]}
             assert acc['roles']['customer'] == {'view': ['@outside']}
         said = capsys.readouterr().out
-        assert said.count('core.0114 invoice: customer loses') == 1 and 'rep loses' not in said
+        assert said.count('core.0113 invoice: customer loses') == 1 and 'rep loses' not in said
         assert 'all_less_private, shared with staff' in said
         assert Log.objects.filter(action='access_narrowed', record_id=setting.pk).count() == 1
     finally:
@@ -446,7 +446,7 @@ def test_an_installation_with_its_reports_gets_the_packing_documents_once():
     from django.apps import apps
     from apps.core.models import Report
     from tests.shipped_reports import report
-    run_it = lambda: importlib.import_module('apps.core.migrations.0115_packing_documents_report').forward(apps, None)
+    run_it = lambda: importlib.import_module('apps.core.migrations.0114_packing_documents_report').forward(apps, None)
     Report.objects.all().delete()
     run_it()
     assert not Report.objects.exists(), 'a new installation is given it by its package'

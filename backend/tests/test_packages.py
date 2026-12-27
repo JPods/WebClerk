@@ -520,7 +520,7 @@ def test_a_database_with_packages_is_packed_loaded_and_removed(tmp_path):
 
 # ── What an installation is given ────────────────────────────────────────────
 
-CORE = 'apps.core.migrations.0117_packages_have_their_own_record'
+CORE = 'apps.core.migrations.0115_packages_have_their_own_record'
 
 
 def test_an_installation_learns_that_a_package_is_a_record_and_a_second_run_changes_nothing():

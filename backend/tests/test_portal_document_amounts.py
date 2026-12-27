@@ -21,7 +21,7 @@ from apps.transactions.models import Invoice, Order, OrderLine, Purchase, Quote
 
 pytestmark = pytest.mark.django_db
 BACKEND = Path(__file__).resolve().parents[1]
-MIGRATION = 'apps.core.migrations.0114_portal_reads_their_amounts'
+MIGRATION = 'apps.core.migrations.0116_portal_reads_their_amounts'
 
 #: Written out here, not read from the code.
 GRANTED = {'amount', 'discount', 'taxable', 'tax', 'shipping', 'other', 'finance_charge', 'total',
@@ -121,7 +121,7 @@ def test_a_supplier_reads_the_total_of_their_own_purchase(role):
     assert rows[0]['totals'] == {'total': 120.25}
 
 
-# ── core 0114, on a stored definition ─────────────────────────────────────────────────────────
+# ── core 0116, on a stored definition ─────────────────────────────────────────────────────────
 
 IDENTITY = ['id', 'ida', 'status', 'dt_created']
 

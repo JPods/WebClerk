@@ -85,5 +85,5 @@ def forward(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('core', '0115_packing_documents_report'), ('transactions', '0079_packed_goods_are_packages')]
+    dependencies = [('core', '0114_packing_documents_report'), ('transactions', '0079_packed_goods_are_packages')]
     operations = [migrations.RunPython(forward, migrations.RunPython.noop)]
