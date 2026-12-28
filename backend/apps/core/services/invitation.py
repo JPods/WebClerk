@@ -340,6 +340,28 @@ def request_reset(email: str) -> bool:
     return True
 
 
+def tell_old_address(contact_id, address: str) -> bool:
+    """Tell the person, at the address they signed in with, that another changed it (Q812). True when sent;
+    never raises, as the change stands. The new address is not named: the old mailbox may not be theirs."""
+    from django.conf import settings
+    from common import outbound_mail
+    if not has_mail_connection():
+        logger.info('[LOGIN] contact %s not told that its address was changed: no mail Connection', contact_id)
+        return False
+    company = getattr(settings, 'COMPANY_NAME', '') or 'WebClerk'
+    try:
+        outcome = outbound_mail.send(subject=f'Your sign-in address at {company} was changed', to=[address], text=(
+            f'An administrator at {company} changed the address you sign in with. This address no longer signs '
+            'you in, and you were signed out everywhere.\n\n'
+            f'If you did not expect this, tell {company} now.\n'))
+    except Exception as exc:  # the change stands
+        logger.error('[LOGIN] could not tell contact %s that its address was changed: %s', contact_id, exc)
+        return False
+    if not outcome.sent:
+        logger.info('[LOGIN] contact %s not told that its address was changed: %s', contact_id, outcome.why)
+    return outcome.sent
+
+
 class MailNotSetUp(Exception):
     """This installation cannot send a sign-up link now. ``why`` is a code, str() is for the visitor."""
 
