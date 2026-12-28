@@ -5,7 +5,6 @@
 from django.urls import path
 
 from apps.core.views.cookie_token_refresh import CookieTokenRefreshView
-from apps.core.token_views import RoleTokenObtainPairView
 
 from apps.core.views.auth_views import AuthAcceptView, AuthResetView, AuthLoginView, AuthLogoutView, AuthMeView, AuthSignUpView
 from apps.core.views.wcapi import (
@@ -38,8 +37,8 @@ from apps.core.views.init_bundle_view import InitBundleView, NamedBundleView
 from apps.core.views.register_installation_view import RegisterInstallationView, SubscriptionView
 from apps.core.views.instance_submit_view import InstanceSubmitView
 from apps.core.views.hook_clearance_view import HookClearanceView
-from common.rate_limit import rate_limited
 from apps.core.views.hook_submit_view import HookSubmitView
+from common.rate_limit import rate_limited
 
 urlpatterns = [
     # ── Auth (no prefix — user-facing) ─────────────────────────────
@@ -49,7 +48,6 @@ urlpatterns = [
     path("wcapi/reset/", AuthResetView.as_view(), name="api-auth-reset"),
     path("wcapi/logout/", AuthLogoutView.as_view(), name="api-auth-logout"),
     path("wcapi/me/", AuthMeView.as_view(), name="api-auth-me"),
-    path("wcapi/token/", RoleTokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("wcapi/token_refresh/", CookieTokenRefreshView.as_view(), name="token_refresh"),
 
     # ── Data CRUD (no prefix — business records) ───────────────────

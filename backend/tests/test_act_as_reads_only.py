@@ -15,9 +15,10 @@ pytestmark = pytest.mark.django_db
 def _agent():
     """A real access token: act-as is resolved by the JWT authentication class, which
     force_authenticate would skip."""
-    from apps.core.token_views import RoleTokenObtainPairSerializer
+    from rest_framework_simplejwt.tokens import RefreshToken
     agent = Contact.objects.create(email='agent-act@example.com', role='agent', is_staff=True)
-    token = RoleTokenObtainPairSerializer.get_token(agent).access_token
+    token = RefreshToken.for_user(agent).access_token
+    token['role'] = 'agent'
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
     return client

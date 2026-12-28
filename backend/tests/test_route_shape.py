@@ -19,7 +19,6 @@ OUT_OF_RULE = frozenset({
     'wcapi/login/',
     'wcapi/logout/',
     'wcapi/me/',
-    'wcapi/token/',
     'wcapi/token_refresh/',
     'wcapi/reset/',
     'wcapi/signup/',
