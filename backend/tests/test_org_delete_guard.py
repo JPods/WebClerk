@@ -4,6 +4,7 @@ on the vendor side. Users clean these up first."""
 from __future__ import annotations
 
 import pytest
+from django.db import transaction
 from django.utils.crypto import get_random_string
 
 from apps.core.services.delete import delete_record
@@ -83,3 +84,56 @@ def test_an_org_with_nothing_open_deletes(actor):
     c = Customer.objects.create(company='Clean Co')
     assert delete_record(actor, 'customer', c.pk).deleted
 
+
+
+# ── posted records and ledger rows (Q558, Bill 2026-12-25; finding L9-021) ──
+
+def _paid_and_posted(customer):
+    invoice = Invoice.objects.create(customer=customer, totals={'total': 50, 'balance': 0})
+    Invoice.objects.filter(pk=invoice.pk).update(dt_journaled=1_798_000_000_000, totals={'total': 50, 'balance': 0})
+    return invoice
+
+
+@pytest.mark.django_db
+def test_a_customer_whose_invoices_are_all_paid_keeps_them(actor):
+    from apps.accounts.models import Ledger
+    c = Customer.objects.create(company='Paid Up Co')
+    invoice = _paid_and_posted(c)
+    Ledger.objects.all().delete()                                  # the posted invoice alone is enough
+    message = _refusal(actor, 'customer', c)
+    assert '1 posted invoice records' in message and 'inactive' in message
+    with pytest.raises(ValueError), transaction.atomic():
+        Customer.objects.filter(pk=c.pk).delete()
+    invoice.refresh_from_db()
+    assert invoice.customer_id == c.pk
+
+
+@pytest.mark.django_db
+def test_a_ledger_row_or_a_posted_payment_or_bill_holds_the_org(actor):
+    from apps.accounts.models import Ledger
+    owed, payer, vendor = [cls.objects.create(company=name) for cls, name in
+                           ((Customer, 'Row Co'), (Customer, 'Payer Co'), (Vendor, 'Bill Co'))]
+    Ledger.objects.create(org_id=owed.pk, model_name='invoice', value_original=5, value_available=0)
+    cash = Cash.objects.create(customer=payer, amount=0, available=0)
+    Cash.objects.filter(pk=cash.pk).update(dt_journaled=1_798_000_000_000)
+    Purchase.objects.create(vendor=vendor)
+    Purchase.objects.filter(vendor=vendor).update(dt_journaled=1_798_000_000_000)
+    assert '1 ledger rows' in _refusal(actor, 'customer', owed)
+    assert 'posted cash records' in _refusal(actor, 'customer', payer)
+    assert 'posted purchase records' in _refusal(actor, 'vendor', vendor)
+
+
+@pytest.mark.django_db
+def test_a_merge_of_a_customer_with_a_paid_invoice_is_refused_whole(actor, tmp_path, monkeypatch):
+    from apps.core.services import record_dedup
+    monkeypatch.setattr(record_dedup, 'DEDUP_JOURNAL_DIR', tmp_path)
+    winner, clean, loser = [Customer.objects.create(company=name) for name in ('Winner', 'Clean', 'Loser')]
+    Customer.objects.filter(pk=clean.pk).update(attention='Pat')
+    invoice = _paid_and_posted(loser)
+    with pytest.raises(Refused) as caught:
+        record_dedup.merge_records(actor, 'customer', winner.pk, [clean.pk, loser.pk])
+    assert caught.value.status == 409 and 'nor merged into another' in caught.value.message
+    invoice.refresh_from_db(), winner.refresh_from_db()
+    assert invoice.customer_id == loser.pk and not winner.attention
+    assert Customer.objects.filter(pk__in=[clean.pk, loser.pk]).count() == 2
+    assert record_dedup.merge_records(actor, 'customer', winner.pk, [clean.pk])['merged'] == 1
