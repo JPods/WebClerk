@@ -172,8 +172,10 @@ def test_the_list_is_ones_own(turned_off, ann, buyer, customer):
     bob = Contact.objects.create(email='bob@staff.test', role='sales')
     _release(ann, _quote(customer, buyer))
     assert _list(bob)['emails'] == []
+    cleo = Contact.objects.create(email='cleo@staff.test', role='admin', is_staff=True)
     for verb in ('unsent_emails', 'send_email', 'dismiss_email'):
-        assert _do(bob, verb, {'all': True}, of=ann).status_code == 403
+        assert _do(bob, verb, {'all': True}, of=ann).status_code == 404       # not a person they see (L9-005)
+        assert _do(cleo, verb, {'all': True}, of=ann).status_code == 403      # one they see, and not themselves
     assert len(_list(ann)['emails']) == 1
 
 
