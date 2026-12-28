@@ -71,3 +71,35 @@ def test_every_editable_form_field_is_one_the_door_accepts(model_key):
     """Bill, 2026-11-05: "saving customer is not working" — the form edited display_name, a
     property; the door refused it. A layout edits only what the model has."""
     assert refused_on_save(model_key, designed()[model_key].get('form') or {}) == []
+
+
+BUNDLES = ('init-bundle.json', 'settings-bundle.json', 'demo-bundle.json', '../settings-bundle.json')
+
+
+def _synonyms(node, out):
+    """(field, label) of every top-level field labelled with other words than its name."""
+    if isinstance(node, dict):
+        name, label = node.get('field'), node.get('label')
+        if isinstance(name, str) and '.' not in name and isinstance(label, str) and label != name:
+            out.append((name, label))
+        for v in node.values():
+            _synonyms(v, out)
+    elif isinstance(node, list):
+        for x in node:
+            _synonyms(x, out)
+    return out
+
+
+def test_a_shipped_layout_labels_a_field_with_its_own_name():
+    """L8b-010 (Bill, 2026-11-28): "internally labels need to map to model understanding". A nested
+    path whose leaf alone misleads (phones.bill_to.number) is not yet ruled on, and is not judged."""
+    assert _synonyms(designed(), []) == []
+
+
+@pytest.mark.parametrize('name', BUNDLES)
+def test_a_packaged_layout_labels_a_field_with_its_own_name(name):
+    import json
+    from tests.shipped_reports import BACKEND
+    layouts = [s['config'].get('layout') for s in json.loads((BACKEND / name).read_text())['settings']
+               if s.get('purpose') == 'wc:model']
+    assert len(layouts) > 50 and _synonyms(layouts, []) == []
