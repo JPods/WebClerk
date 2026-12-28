@@ -554,7 +554,8 @@ CONNECTIONS = [
         'comment': (
             'Card payments, through your own Spreedly account. Get your keys at spreedly.com and enter them '
             'with Workflow > Keys: Client ID is the Spreedly environment key, Client secret is the Spreedly '
-            'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank). '
+            'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank), '
+            'Signing key is the environment signing secret, without which the events Spreedly sends are refused. '
             'Then set status to active. Leave settings.test_mode on while the gateway token is a test gateway. '
             'WebClerk never holds a card number: Spreedly takes the card and gives back a reference.'
         ),

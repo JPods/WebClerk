@@ -452,20 +452,34 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
 # ── receive: the gateway's webhook ────────────────────────────────────
 
 def receive(ctx) -> Dict[str, Any]:
-    """The one command the public actor reaches (plan §11.7d). The body is not trusted: the
-    event is confirmed by asking the provider (Spreedly's show_transaction) before anything
-    is looked up or recorded, so an unconfirmed token learns nothing."""
+    """The one command the public actor reaches (plan §11.7d). The event must carry the provider's signature, made
+    with the signing key on the Connection; with no signing key there, every event is refused. Even then the body is
+    not trusted: the event is confirmed by asking the provider (Spreedly's show_transaction) before anything is
+    looked up or recorded, so an unconfirmed token learns nothing."""
+    from apps.transactions.services.cash.spreedly_gateway import SigningKeyMissing
     provider = ctx.data.get('_provider') or ''
     if provider not in PROVIDERS:
         raise Refused(400, 'unknown_provider',
                       f'No payment provider {provider!r} is configured here.',
                       {'providers': list(PROVIDERS)})
     body = ctx.data.get('_body') or {}
-    token = ((body.get('transaction') or {}).get('token') or '') if isinstance(body, dict) else ''
-    if not token:
+    event = body.get('transaction') if isinstance(body, dict) else None
+    token = event.get('token') if isinstance(event, dict) else None
+    if not token or not isinstance(token, str):
         raise Refused(400, 'no_transaction_token', 'The event names no transaction.')
     try:
-        verified = _gateway().show_transaction(token).get('transaction', {})
+        gateway = _gateway()
+        signed = gateway.is_signed(event)
+    except (CannotCharge, SigningKeyMissing) as e:       # the provider will retry
+        logger.error('A payment webhook was refused and nothing was recorded: %s. Enter the signing secret of the '
+                     'Spreedly environment as the Signing key, with Workflow > Keys on the Spreedly Connection.', e)
+        raise Refused(503, 'webhook_not_set_up', 'This WebClerk cannot check payment events yet.') from e
+    if not signed:
+        logger.warning('A payment webhook was refused: its signature is not the one the signing key on the Spreedly '
+                       'Connection makes.')
+        raise Refused(403, 'webhook_signature', 'The event does not carry a signature this WebClerk accepts.')
+    try:
+        verified = gateway.show_transaction(token).get('transaction', {})
     except Exception as e:  # noqa: BLE001 — the provider will retry; nothing was recorded
         raise Refused(502, 'verification_failed', 'Could not confirm the event.') from e
 

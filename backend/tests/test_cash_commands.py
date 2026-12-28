@@ -5,6 +5,8 @@ per effect, however many times the gateway answers. A completed charge applies i
 its invoice; a refund reverses through the cash door; a Cash is saved empty for its id and
 a command claims it.
 """
+import hashlib
+import hmac
 from decimal import Decimal
 
 import pytest
@@ -16,13 +18,29 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.transactions.models import Cash, Invoice
 from apps.transactions.services.cash import cash_commands, cash_door
+from apps.transactions.services.cash.spreedly_gateway import SigningKeyMissing, SpreedlyService
 from tests.utils import sign_in, sign_out
 
 pytestmark = pytest.mark.django_db
 
 
+SIGNING_KEY = 'zz-signing'
+
+
+def signed(token='txn-1', key=SIGNING_KEY, algorithm='sha1', fields='amount callback_url succeeded token', **says):
+    """A webhook's body as Spreedly signs one: null is nothing, true and false are in small letters."""
+    event = {'token': token, 'amount': 10000, 'callback_url': None, 'succeeded': True, **says}
+    words = {None: '', True: 'true', False: 'false'}
+    said = '|'.join(words[v] if v is None or isinstance(v, bool) else str(v) for v in map(event.get, fields.split()))
+    signature = hmac.new(key.encode(), said.encode(), getattr(hashlib, algorithm)).hexdigest()
+    return {'transaction': {**event, 'signed': {'signature': signature, 'fields': fields, 'algorithm': algorithm}}}
+
+
 class FakeGateway:
     """Spreedly as the tests need it: a charge token per purchase, and what it says later."""
+
+    signing_key = SIGNING_KEY
+    is_signed = SpreedlyService.is_signed          # the real check
 
     def __init__(self, succeeds=True):
         self.succeeds = succeeds
@@ -108,7 +126,7 @@ def test_a_completed_charge_applies_itself_to_its_invoice_once(
     cash_commands.record_outcome(cash.pk, state='succeeded',
                                  txn={'token': 'txn-1', 'succeeded': True})
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': {'transaction': {'token': 'txn-1'}}})
+                      {'_provider': 'spreedly', '_body': signed()})
     assert _applications(cash).count() == 1, 'one Pending per effect'
     assert _balance(invoice) == Decimal('0')
 
@@ -274,7 +292,7 @@ def test_the_routes(client, django_user_model, invoice, gateway,
 
     sign_out(client)
     hook = client.post('/wcapi/cash/_receive/spreedly/',
-                       data='{"transaction": {"token": "txn-1"}}',
+                       data=signed(),
                        content_type='application/json')
     assert hook.status_code == 200, hook.content
     assert _applications(Cash.objects.get(pk=cash_id)).count() == 1
@@ -317,7 +335,7 @@ def test_a_webhook_before_the_charges_own_answer_settles_it_once(
     answer = gateway.purchase('pm-1', 10000, order_id=f'wc3-{cash.pk}')['transaction']
 
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': {'transaction': {'token': 'txn-1'}}})
+                      {'_provider': 'spreedly', '_body': signed()})
     cash.refresh_from_db()
     assert cash.status == 'complete' and cash.gateway_transaction_id == 'txn-1'
     cash_commands.record_outcome(cash.pk, state='succeeded', txn=answer)
@@ -343,7 +361,7 @@ def test_a_charge_that_fails_to_settle_is_kept_and_the_webhook_settles_it(
     assert cash.status == 'processing' and not _applications(cash).exists()
 
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': {'transaction': {'token': 'txn-1'}}})
+                      {'_provider': 'spreedly', '_body': signed()})
     cash.refresh_from_db()
     assert cash.status == 'complete' and _applications(cash).count() == 1
 
@@ -548,3 +566,81 @@ def test_a_gateway_that_cannot_be_reached_leaves_no_key_on_the_cash(
     _pay(cash, django_capture_on_commit_callbacks)
     held = str(Cash.objects.filter(pk=cash.pk).values().get())
     assert 'gateway_unanswered' in held and 'zz-gateway' not in held and 'zz-secret' not in held
+
+
+# ── the webhook's signature ───────────────────────────────────────────
+
+def _late(invoice, gateway, capture):
+    """A charge that went through and whose answer has not arrived: only its webhook can settle it."""
+    cash = _payservice_cash(invoice)
+    with capture(execute=False):
+        verbs.run(Actor.system(), 'pay', 'cash', {'id': cash.pk, 'payment_method_token': 'pm-1', **cash._pays})
+    gateway.purchase('pm-1', 10000, order_id=f'wc3-{cash.pk}')
+    gateway.asked = []
+    show = gateway.show_transaction
+    gateway.show_transaction = lambda token: gateway.asked.append(token) or show(token)
+    return cash
+
+
+def _receive(client, body):
+    return client.post('/wcapi/cash/_receive/spreedly/', data=body, content_type='application/json')
+
+
+def _tampered():
+    body = signed()
+    body['transaction']['amount'] = 1
+    return body
+
+
+@pytest.mark.parametrize('body', [
+    {'transaction': {'token': 'txn-1'}}, signed(key='zz-another'), _tampered(), signed(fields='amount succeeded'),
+    {'transaction': {**signed()['transaction'], 'signed': 'yes'}},
+    {'transaction': {**signed()['transaction'], 'signed': {**signed()['transaction']['signed'], 'algorithm': 'new'}}},
+    {'transaction': {**signed()['transaction'], 'signed': {**signed()['transaction']['signed'], 'signature': None}}},
+], ids=['unsigned', 'another key', 'changed after', 'token not signed', 'not a signature', 'no such digest', 'empty'])
+def test_an_event_without_the_gateways_signature_is_refused_and_nothing_is_asked(
+        client, invoice, gateway, django_capture_on_commit_callbacks, body):
+    cash = _late(invoice, gateway, django_capture_on_commit_callbacks)
+    answer = _receive(client, body)
+    assert (answer.status_code, answer.json()['error']['code']) == (403, 'webhook_signature'), answer.content
+    cash.refresh_from_db()
+    assert cash.status == 'processing' and gateway.asked == [] and _balance(invoice) == Decimal('100')
+
+
+@pytest.mark.parametrize('algorithm', ['sha1', 'sha256'])
+def test_a_signed_event_settles_the_charge(client, invoice, gateway, django_capture_on_commit_callbacks, algorithm):
+    cash = _late(invoice, gateway, django_capture_on_commit_callbacks)
+    assert _receive(client, signed(algorithm=algorithm)).status_code == 200
+    cash.refresh_from_db()
+    assert cash.status == 'complete' and _balance(invoice) == Decimal('0')
+
+
+def test_with_no_signing_key_on_the_connection_every_event_is_refused_loudly(
+        client, invoice, gateway, caplog, django_capture_on_commit_callbacks):
+    cash = _late(invoice, gateway, django_capture_on_commit_callbacks)
+    gateway.signing_key = ''
+    for body in (signed(), signed(key='x'), {'transaction': {'token': 'txn-1'}}):
+        answer = _receive(client, body)
+        assert (answer.status_code, answer.json()['error']['code']) == (503, 'webhook_not_set_up')
+        assert 'igning' not in answer.json()['message']              # a stranger is not told what is missing
+    assert 'no signing key' in caplog.text and 'Workflow > Keys' in caplog.text
+    assert [r.levelname for r in caplog.records if 'webhook' in r.getMessage()] == ['ERROR'] * 3
+    cash.refresh_from_db()
+    assert cash.status == 'processing' and gateway.asked == []
+
+
+def test_the_signing_key_is_the_connections_and_no_gateway_secret_is_a_setting_of_the_server(db):
+    from django.conf import settings
+    from apps.sync.models import Connection
+    from apps.sync.services.connections import set_credentials
+    conn = Connection(name='zz', type='api', status='active', config={'provider': 'spreedly'})
+    set_credentials(conn, {'client_id': 'zz-env', 'client_secret': 'zz-secret', 'token': 'zz-gateway'})
+    conn.save()
+    service = SpreedlyService.from_connection()                      # charging does not need it
+    with pytest.raises(SigningKeyMissing):
+        service.is_signed(signed()['transaction'])
+    set_credentials(conn, {'signing_key': SIGNING_KEY})
+    conn.save()
+    service = SpreedlyService.from_connection()
+    assert service.is_signed(signed()['transaction']) and not service.is_signed(signed(key='x')['transaction'])
+    assert [n for n in dir(settings) if n.startswith(('SPREEDLY', 'STRIPE', 'PAYPAL'))] == []

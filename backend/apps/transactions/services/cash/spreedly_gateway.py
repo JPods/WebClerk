@@ -14,6 +14,8 @@ TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768, Q774: "Last four + r
   and Spreedly keeps a card for later charges only when asked.
 """
 
+import hashlib
+import hmac
 import logging
 import requests
 from decimal import Decimal
@@ -27,11 +29,13 @@ class SpreedlyService:
 
     BASE = "https://core.spreedly.com/v1"
 
-    def __init__(self, env_key: str, access_secret: str, gateway_token: str, test_mode: bool = True):
+    def __init__(self, env_key: str, access_secret: str, gateway_token: str, test_mode: bool = True,
+                 signing_key: str = ''):
         self.env_key = env_key
         self.access_secret = access_secret
         self.gateway_token = gateway_token
         self.test_mode = test_mode          # as the Connection says: real only when it says so
+        self.signing_key = signing_key      # what Spreedly signs its webhook with; needed for nothing else
 
     @classmethod
     def from_connection(cls):
@@ -40,14 +44,15 @@ class SpreedlyService:
         or cannot be opened."""
         conn = card_connection()
         # encryption.credentials: client_id = Spreedly environment key, client_secret =
-        # access secret, token = gateway token (apps/sync/models/connection_pydantic.py).
+        # access secret, token = gateway token, signing_key = the environment's signing secret
+        # (apps/sync/models/connection_pydantic.py).
         from apps.sync.services.connections import credentials
         creds = credentials(conn)
         if not (creds.get('client_id') and creds.get('client_secret') and creds.get('token')):
             raise KeysMissing(f'Connection {conn.pk} ({conn.name}) does not hold all three keys')
         settings = (conn.config or {}).get('settings') or {}
         return cls(creds['client_id'], creds['client_secret'], creds['token'],
-                   test_mode=bool(settings.get('test_mode', True)))
+                   test_mode=bool(settings.get('test_mode', True)), signing_key=creds.get('signing_key') or '')
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         """Make authenticated request to Spreedly API: the one way in and out. The path can hold the gateway's
@@ -77,14 +82,14 @@ class SpreedlyService:
         return self._without_keys(data, cards)
 
     def _without_keys(self, said, cards=()):
-        """What the gateway said, text or a whole answer, with the company's two keys and these cards' tokens
+        """What the gateway said, text or a whole answer, with the company's keys and these cards' tokens
         taken out of every text in it."""
         if isinstance(said, dict):
             return {name: self._without_keys(value, cards) for name, value in said.items()}
         if isinstance(said, list):
             return [self._without_keys(value, cards) for value in said]
         if isinstance(said, str):
-            for key in (self.gateway_token, self.access_secret, *cards):
+            for key in (self.gateway_token, self.access_secret, self.signing_key, *cards):
                 said = said.replace(key, '[key removed]') if key else said
         return said
 
@@ -149,6 +154,23 @@ class SpreedlyService:
         """The transaction as the gateway holds it — how a webhook is confirmed."""
         return self._request("GET", f"/transactions/{transaction_token}.json")
 
+    def is_signed(self, txn: dict) -> bool:
+        """Whether Spreedly signed this transaction of a webhook: the HMAC, keyed with the environment's signing
+        secret, of the values its `signed.fields` names, in that order, joined by "|"
+        (https://developer.spreedly.com/docs/signed-requests). The transaction's token must be among them. Raises
+        SigningKeyMissing when the Connection holds no signing key: nothing can be checked, so nothing is taken."""
+        if not self.signing_key:
+            raise SigningKeyMissing('the Spreedly Connection in use holds no signing key')
+        signed = txn.get('signed')
+        if not isinstance(signed, dict) or signed.get('algorithm') not in SIGNED_WITH:
+            return False
+        fields = str(signed.get('fields') or '').split()
+        if 'token' not in fields:
+            return False
+        said = '|'.join(_as_signed(txn.get(name)) for name in fields)
+        ours = hmac.new(self.signing_key.encode(), said.encode(), getattr(hashlib, signed['algorithm'])).hexdigest()
+        return hmac.compare_digest(ours.encode(), str(signed.get('signature') or '').encode())
+
     # ── Gateway management ───────────────────────────────────────────
 
     def add_gateway(self, gateway_type: str, credentials: dict) -> dict:
@@ -169,6 +191,15 @@ class SpreedlyService:
     def redact_payment_method(self, pm_token: str) -> dict:
         """Permanently remove a Spreedly payment method from the vault."""
         return self._request("PUT", f"/payment_methods/{pm_token}/redact.json")
+
+
+#: The digests a webhook may name. Spreedly's guide shows sha1.
+SIGNED_WITH = ('sha1', 'sha256', 'sha512')
+
+
+def _as_signed(value) -> str:
+    """A value as Spreedly writes it in what it signs: nothing for null, true and false in small letters."""
+    return '' if value is None else str(value).lower() if isinstance(value, bool) else str(value)
 
 
 def _card_tokens(path: str, *bodies) -> set:
@@ -248,6 +279,10 @@ class SeveralInUse(NotSetUp):
 
 class KeysMissing(NotSetUp):
     """The one in use does not hold all three keys."""
+
+
+class SigningKeyMissing(NotSetUp):
+    """The one in use holds no signing key, so no webhook can be checked. Charging does not need it."""
 
 
 def card_connection():
