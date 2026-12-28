@@ -274,11 +274,13 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
     def _assert_not_journalized(self) -> None:
         # The lock is the STORED dt_journaled, never the incoming value: a request that
         # sets the mark to 0 must not unlock the save that carries it (C2-01).
+        self._posted_company = None
         if self._state.adding or self.pk is None:
             return
-        stored = type(self).objects.filter(pk=self.pk).values('totals', 'dt_journaled').first()
+        stored = type(self).objects.filter(pk=self.pk).values('totals', 'dt_journaled', 'company').first()
         if not stored or not stored.get('dt_journaled'):
             return
+        self._posted_company = stored.get('company')
         was = stored.get('totals') or {}
         now = self.totals if isinstance(self.totals, dict) else {}
         changed = sorted(
@@ -338,9 +340,14 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
         The counterparty is the party the table names for this document (the vendor on a
         purchase or receipt, else the customer). Their contact details live in the party
         block, filled when the party is picked (services/party_fill) — not here.
+        A posted document keeps the name it was posted with (Bill, Q798); an unposted one takes a new
+        name here, and when its party is renamed (services/party_rename).
         (The field's help_text still lists the old keys: changing it is a schema migration
         on six tables for a comment.)
         """
+        if self._posted_company:
+            self.company = self._posted_company
+            return
         buys = self._meta.model_name in ('purchase', 'receipt')
         org = None
         for party in (('vendor', 'customer') if buys else ('customer', 'vendor')):

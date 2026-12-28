@@ -351,6 +351,9 @@ class Cash(HardDeleteOnly, BaseModel):
             from apps.core.models import Contact as ContactModel
             contact = ContactModel.objects.filter(pk=self.contact_id).first()
         current = self.company if isinstance(self.company, dict) else {}
+        # Posted, it keeps the name it was posted with (Bill, Q798); unposted, a rename reaches it (party_rename).
+        if self.dt_journaled and current.get('name'):
+            return
         # One taken before the org had a contact names none, and is taken again now that it has.
         if (current.get('id') == org.id
                 and current.get('name')
