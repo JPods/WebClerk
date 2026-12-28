@@ -59,10 +59,10 @@ def _refuse_if_invoiced(ctx) -> None:
     no invoices"): the invoice was made to the customer the order had."""
     from apps.core.services.door import Refused
     from apps.core.services.record_serialize import visible_queryset
-    from apps.transactions.models import Invoice
+    from apps.transactions.services.order_invoices import invoices_of
     if not _was_party(ctx, 'customer'):
         return
-    made = list(Invoice.objects.filter(parent_model='order', parent_id=ctx.obj.pk).order_by('pk').values_list('pk', flat=True))
+    made = list(invoices_of(ctx.obj.pk).order_by('pk').values_list('pk', flat=True))
     if not made:
         return
     named = [ida or f'#{pk}' for pk, ida in visible_queryset('invoice', actor=ctx.actor)[1].filter(pk__in=made)

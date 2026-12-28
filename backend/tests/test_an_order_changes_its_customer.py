@@ -6,7 +6,7 @@ from apps.accounts.models import Term
 from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.orgs.models import Customer
-from apps.transactions.models import Invoice, Order
+from apps.transactions.models import Invoice, InvoiceLine, Order, OrderLine
 
 pytestmark = pytest.mark.django_db
 
@@ -62,6 +62,16 @@ def test_one_with_an_invoice_keeps_its_customer(two):
     assert _save(id=order.pk, customer=ann.pk, terms='N30').obj.terms == 'N30'     # the same customer is no change
     Invoice.objects.filter(pk=invoice.pk).delete()
     assert _save(id=order.pk, customer=bob.pk).obj.customer_id == bob.pk
+
+
+def test_an_invoice_that_only_a_line_joins_to_the_order_counts(two):
+    ann, bob, _cy = two
+    order = _save(customer=ann.pk).obj
+    line = OrderLine.objects.create(order=order, quantity={'active': 1}, price={'unit': 1})
+    InvoiceLine.objects.create(invoice=Invoice.objects.create(customer_id=ann.pk), refs={'source': {'order_line_id': line.pk}})
+    with pytest.raises(Refused) as refused:
+        _save(id=order.pk, customer=bob.pk)
+    assert refused.value.code == 'order_has_invoices'
 
 
 def test_a_customer_picked_first_keeps_terms_already_typed(two):
