@@ -8,8 +8,7 @@
  * either way. POST /wcapi/<model>/<id>/journal_preview/ and …/journalize/.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import apiClient from '@/api/axios';
-import { getRecords } from '@/api/wcapi';
+import { getRecords, runCommand } from '@/api/wcapi';
 import { formatCurrency } from '@/utils/stringUtils';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
@@ -74,8 +73,7 @@ function headline(doc: JournalDoc, p: Preview): string {
 }
 
 export async function command(doc: JournalDoc, verb: 'journal_preview' | 'journalize') {
-  const res = await apiClient.post(`/wcapi/${doc.model}/${doc.id}/${verb}/`, {});
-  return res.data?.data?.result;
+  return runCommand(doc.model, doc.id, verb);
 }
 
 /** The cash applied to an invoice — payments, discounts, write-offs — read through the cash

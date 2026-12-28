@@ -6,12 +6,9 @@
  * entries. Every figure is the server's. Accounting, an admin or a superuser only.
  */
 import React, { useEffect, useState } from 'react';
-import apiClient from '@/api/axios';
-import { manageAction, refusedFrom } from '@/api/wcapi';
+import { getGlExportFile, getGlExportFormats, manageAction, refusedFrom } from '@/api/wcapi';
 import { formatCurrency } from '@/utils/stringUtils';
 import { formatDt } from '@/utils/fieldFormatters';
-
-const FILE_URL = '/wcapi/reports/gl-export/';
 
 export interface Send {
   id: number; dt_created: number; start_date: string | null; end_date: string; division: string;
@@ -60,8 +57,7 @@ const SendPeriodToAccounting: React.FC<Props> = ({ closes, maySend, dayLabel, on
   // The formats are the server's list (gl_export.REPORT_NAME_MAP): asked, not copied here.
   useEffect(() => {
     if (!maySend) return;
-    apiClient.get(FILE_URL).then((res) => {
-      const available: string[] = res.data.data.available;
+    getGlExportFormats().then((available) => {
       setFormats(available);
       setFormat((f) => f || available[0] || '');
     }).catch((e) => setError(refusedFrom(e, 'The export formats did not load').message));
@@ -74,10 +70,10 @@ const SendPeriodToAccounting: React.FC<Props> = ({ closes, maySend, dayLabel, on
     try { await onChanged(); } finally { setBusy(false); }
   };
   const download = async (id: number) => {
-    const res = await apiClient.get(FILE_URL, { params: { report: format, send: id }, responseType: 'blob' });
+    const { file, disposition } = await getGlExportFile(format, id);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(res.data as Blob);
-    a.download = fileNameOf(res.headers?.['content-disposition']);
+    a.href = URL.createObjectURL(file);
+    a.download = fileNameOf(disposition);
     a.click();
     URL.revokeObjectURL(a.href);
   };
