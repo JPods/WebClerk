@@ -5,6 +5,7 @@ import time
 
 import pytest
 from django.core.management import CommandError, call_command, get_commands
+from django.test.utils import CaptureQueriesContext
 
 from apps.core.services import named_backup
 
@@ -36,6 +37,21 @@ def test_the_command_to_copy_dumps_this_database_and_shows_no_password(settings)
     assert str(settings.DATA_DIR) in line and 'PASSWORD' not in line.upper()
 
 
+#: Commands that write business records and stay: each reads on a bare run and is refused without a backup.
+REPAIRS = (
+    'ai_intelligence',
+)
+
+
+@pytest.mark.parametrize('command', REPAIRS)
+def test_apply_without_a_backup_is_refused_before_anything_is_read(command, capsys):
+    from django.db import connection
+    with CaptureQueriesContext(connection) as asked, pytest.raises(CommandError, match='Nothing was changed.*--backup'):
+        call_command(command, '--apply')
+    assert [q['sql'] for q in asked if 'SAVEPOINT' not in q['sql']] == []
+    assert 'pg_dump -Fc' in capsys.readouterr().out          # the command to copy came first
+
+
 #: Repairs of a moment that is past, or that guessed. Nothing asked for them, and each wrote on live data.
 RETIRED = (
     'fix_overpaid_invoices',        # L2b-002: put money on instead of taking it off
@@ -50,3 +66,21 @@ RETIRED = (
 @pytest.mark.parametrize('command', RETIRED)
 def test_a_retired_repair_is_gone(command):
     assert command not in get_commands()
+
+
+def test_ai_intelligence_writes_nothing_on_a_bare_run(backup_file, monkeypatch, capsys):
+    """L9c-101: it called itself a dry run and wrote health_rating, and proposals to the cleanup console."""
+    from apps.ai_assistant.models.alice import AliceObservation
+    from apps.communications.models.phone import Phone
+    from apps.core.models import Contact, Log
+    person = Contact.objects.create(email='rated@example.com', name_first='Rated')
+    Contact.objects.filter(pk=person.pk).update(health_rating=77)
+    Phone.objects.create(number='(217) 555-0100', country_code='')
+    kept = lambda: (Contact.objects.get(pk=person.pk).health_rating, AliceObservation.objects.count(), Log.objects.count())
+    before = kept()
+    call_command('ai_intelligence')
+    out = capsys.readouterr().out
+    assert kept() == before
+    assert 'Would update' in out and 'Nothing was written' in out
+    call_command('ai_intelligence', '--task', 'health', '--apply', '--backup', backup_file)
+    assert Contact.objects.get(pk=person.pk).health_rating != 77

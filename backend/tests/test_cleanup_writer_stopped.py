@@ -42,8 +42,8 @@ def test_the_full_run_changes_no_address_or_phone_field(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_the_shell_command_changes_no_address_or_phone_field():
+def test_the_shell_command_changes_no_address_or_phone_field(backup_file):
     rows = _typed()
     before = _stored(*rows)
-    call_command('ai_intelligence', task='cleanup')
+    call_command('ai_intelligence', task='cleanup', apply=True, backup=backup_file)
     assert _stored(*rows) == before

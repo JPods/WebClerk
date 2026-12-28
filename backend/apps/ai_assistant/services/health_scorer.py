@@ -8,9 +8,9 @@ Usage:
     from apps.ai_assistant.services.health_scorer import HealthScorer
 
     scorer = HealthScorer()
-    result = scorer.score_all(limit=500)       # nightly bulk run
+    result = scorer.score_all(limit=500, apply=True)    # nightly bulk run; apply=False only counts
     result = scorer.score_record(obj)           # single record
-    result = scorer.score_model('contact', limit=200)
+    result = scorer.score_model('contact', limit=200, apply=False)
 """
 from __future__ import annotations
 
@@ -299,8 +299,9 @@ class HealthScorer:
 
     # ── Bulk scoring ───────────────────────────────────────────────────
 
-    def score_model(self, model_name: str, limit: int = 500) -> dict[str, Any]:
-        """Score all records of a specific model type.
+    def score_model(self, model_name: str, limit: int = 500, *, apply: bool) -> dict[str, Any]:
+        """Score all records of a specific model type. health_rating is written only with apply;
+        'updated' counts the ratings that changed, or would.
 
         Returns:
             {
@@ -344,7 +345,8 @@ class HealthScorer:
                 score = min(score + bonus, 100)
 
             if obj.health_rating != score:
-                model_cls.objects.filter(pk=obj.pk).update(health_rating=score)
+                if apply:
+                    model_cls.objects.filter(pk=obj.pk).update(health_rating=score)
                 updated += 1
 
             total_score += score
@@ -372,7 +374,7 @@ class HealthScorer:
             "distribution": distribution,
         }
 
-    def score_all(self, limit: int = 500) -> dict[str, Any]:
+    def score_all(self, limit: int = 500, *, apply: bool) -> dict[str, Any]:
         """Score all models that have HealthMixin.
 
         Returns summary with per-model results.
@@ -389,7 +391,7 @@ class HealthScorer:
                 models_found.append(model_cls.__name__.lower())
 
         for model_name in sorted(models_found):
-            results[model_name] = self.score_model(model_name, limit=limit)
+            results[model_name] = self.score_model(model_name, limit=limit, apply=apply)
 
         total_processed = sum(r.get("processed", 0) for r in results.values())
         total_updated = sum(r.get("updated", 0) for r in results.values())
