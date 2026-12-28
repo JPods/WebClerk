@@ -13,7 +13,7 @@ from tests.utils import received_receipt_line
 from apps.transactions.models import Cash, Invoice, InvoiceLine
 
 
-def _invoice(total_unit=20.00, customer_id=None, rate=0.05):
+def _invoice(total_unit=20.00, customer_id=None, rate=5):
     inv = Invoice.objects.create(finance={"sales_tax_rate": rate}, customer_id=customer_id)
     InvoiceLine.objects.create(invoice=inv, quantity={"active": 1},
                                price={"unit": total_unit, "precision": 2}, cost={"unit": 0})
@@ -295,12 +295,12 @@ def test_tax_on_shipping_and_on_costs_are_off_until_the_company_turns_them_on(ch
     from apps.transactions.models import Purchase, PurchaseLine
     call_command('seed_shipping_service', verbosity=0)
     inv = Invoice.objects.create(ship_via='test_4%',
-                                 finance={"sales_tax_rate": 0.08, "tax_on_shipping_rate": 0.08})
+                                 finance={"sales_tax_rate": 8, "tax_on_shipping_rate": 8})
     InvoiceLine.objects.create(invoice=inv, quantity={"active": 5},
                                price={"unit": 20.00, "precision": 2}, cost={"unit": 0})
     inv.refresh_from_db()
     assert inv.totals["tax"] == pytest.approx(8.00)                # shipping not taxed
-    po = Purchase.objects.create(finance={"sales_tax_rate": 0.08})
+    po = Purchase.objects.create(finance={"sales_tax_rate": 8})
     PurchaseLine.objects.create(purchase=po, quantity={"active": 2}, cost={"unit": 50.00})
     po.refresh_from_db()
     assert po.totals["tax"] == 0                                   # costs not taxed
@@ -336,7 +336,7 @@ def test_flight_simulator_reads_its_rates_from_the_records(chart_of_accounts):
     assert cash["total"] == pytest.approx(67.20)             # 60 + 2.40 + 4.80
     # the defaults the console puts on each record it creates
     d = sim_header_defaults()
-    assert d["ship_via"] == 'test_4%' and d["finance"]["sales_tax_rate"] == 0.08
+    assert d["ship_via"] == 'test_4%' and d["finance"]["sales_tax_rate"] == 8.0
 
 
 @pytest.mark.django_db

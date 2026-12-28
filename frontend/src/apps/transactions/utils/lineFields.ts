@@ -130,7 +130,7 @@ export const LINE_COLUMNS: Record<string, LineColumn> = {
   lot: {},
   serial_batch: { heading: 'serial' },
   tax_rate: {
-    path: 'tax.sales_rate',
+    heading: 'tax%', path: 'tax.sales_rate',
     set: (line, value) => ({ ...line, tax: { ...line.tax, sales_rate: Number(value), rate_source: 'line' } }),
   },
 };

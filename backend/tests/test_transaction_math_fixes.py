@@ -38,7 +38,7 @@ def _order_line_from(order, src, qty):
 @pytest.mark.django_db
 def test_taxable_is_the_base_tax_was_computed_on():
     """#4: taxable = net of line discounts, once; non-taxable lines excluded."""
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.05})
+    q = Quote.objects.create(finance={"sales_tax_rate": 5})
     _line(q, 15, 10.00)                                  # 150.00
     _line(q, 3, 19.99, discount_percent=12.5)            # 59.97 − 7.50 = 52.47
     _line(q, 2, 7.33, discount_amount=1.00, tax_code='NONTAXABLE')  # 13.66, untaxed
@@ -56,7 +56,7 @@ def test_header_rate_change_recomputes_totals():
     _line(q, 4, 10.00)
     q.refresh_from_db()
     assert q.totals["tax"] == 0.0
-    q.finance = {"sales_tax_rate": 10}                   # percent form is accepted
+    q.finance = {"sales_tax_rate": 10}                   # a percent
     q.save()
     q.refresh_from_db()
     assert q.totals["tax"] == pytest.approx(4.00)
@@ -66,12 +66,12 @@ def test_header_rate_change_recomputes_totals():
 @pytest.mark.django_db
 def test_conversion_keeps_line_type_and_tax_rate():
     """#1, #3: a discount line stays a discount; the order keeps the quote's tax rate."""
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.05, "sales_tax_name": "test"})
+    q = Quote.objects.create(finance={"sales_tax_rate": 5, "sales_tax_name": "test"})
     _line(q, 1, 100.00)
     _line(q, 1, 10.00, line_type='discount')
     result = convert_quote_to_order(q.pk)
     order = Order.objects.get(pk=result["order_id"])
-    assert order.finance.get("sales_tax_rate") == 0.05
+    assert order.finance.get("sales_tax_rate") == 5
     # the discount line became allocations on the quote; it carries as a percent, not a line
     assert [l.line_type for l in order.lines.all()] == ["product"]
     assert order.allocations["discount_percent"] == pytest.approx(10.0)   # $10 of $100
@@ -106,20 +106,34 @@ def test_flat_discount_last_child_takes_the_remainder():
 
 
 @pytest.mark.django_db
-def test_the_engine_reads_a_rate_of_5_and_0_05_alike():
-    """#9: a sales tax rate written as a percent or a fraction taxes the discounted price."""
+def test_a_tax_rate_is_a_percent_at_or_below_one_too():
+    """Bill, Q556 (L2p-006): 1 is 1%, not 100%, on the header, on a line and on shipping."""
     from types import SimpleNamespace
-    from apps.transactions.services.pricing.totals_compute import compute_totals
-    line = SimpleNamespace(pk=None, line_type="product", quantity={"active": 2},
-                           price={"unit": 50.0, "discount_amount": 10.0}, cost={}, tax={},
-                           physical={}, item={}, line_number=10)
-    for rate in (5, 0.05):
-        header = SimpleNamespace(finance={"sales_tax_rate": rate}, allocations={},
-                                 customer_id=None, tax={}, cost={}, ship_via="", totals={})
-        t = compute_totals(header, [line], "quote")["totals"]
-        assert float(t["amount"]) == pytest.approx(90.00)
-        assert float(t["tax"]) == pytest.approx(4.50)   # tax on the discounted price
-        assert float(t["total"]) == pytest.approx(94.50)
+    from apps.transactions.services.pricing import totals_compute
+    def tax(rate, line_tax=None, **header):
+        line = SimpleNamespace(pk=None, line_type="product", quantity={"active": 2},
+                               price={"unit": 55.0, "discount_amount": 10.0}, cost={}, tax=line_tax or {},
+                               physical={}, item={}, line_number=10)
+        doc = SimpleNamespace(**{**dict(finance={"sales_tax_rate": rate}, allocations={}, customer_id=None,
+                                        tax={}, cost={}, ship_via="", totals={}), **header})
+        found = totals_compute.compute_totals(doc, [line], "quote")
+        (kept,) = found["line_totals"].values()
+        return found["totals"]["tax"], kept["tax_rate"]
+    for rate, dollars in ((5, 5.00), (1, 1.00), (0.5, 0.50), (0, 0.00)):
+        assert tax(rate) == (dollars, rate)                                  # on the 100.00 left after the discount
+        assert tax(9, {"sales_rate": rate, "rate_source": "line"}) == (dollars, rate)
+
+
+@pytest.mark.django_db
+def test_a_shipping_tax_rate_of_one_is_one_percent():
+    from apps.core.models import Setting
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**company.config, 'tax_policy': {'tax_on_shipping': True}}
+    company.save()
+    q = Quote.objects.create(finance={"sales_tax_rate": 0, "tax_on_shipping_rate": 1}, allocations={"shipping": 100.00})
+    _line(q, 1, 10.00)
+    q.refresh_from_db()
+    assert q.totals["tax"] == pytest.approx(1.00)
 
 
 KEYS = ('amount', 'discount', 'taxable', 'tax', 'shipping', 'other', 'finance_charge', 'cost', 'margin', 'total')
@@ -137,7 +151,7 @@ def _assert_document_is_sum_of_lines(header):
 def test_tax_is_applied_to_the_discounted_price():
     """A document discount (a discount line) goes into allocations and is spread over the
     lines as a per-unit reduction; each line is taxed on its own discounted amount."""
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.05})
+    q = Quote.objects.create(finance={"sales_tax_rate": 5})
     a = _line(q, 15, 10.00)                                              # 150.00
     b = _line(q, 3, 19.99, discount_percent=12.5)                        # 17.49 × 3 = 52.47
     c = _line(q, 2, 7.33, discount_amount=1.00, tax_code='NONTAXABLE')   # 6.83 × 2 = 13.66
@@ -165,7 +179,7 @@ def test_tax_is_applied_to_the_discounted_price():
 def test_a_document_percent_discount_follows_lines_added_later():
     """Bill: a 10% discount applied later is distributed over the lines in proportion."""
     from apps.transactions.services.pricing.document_discount import apply_document_discount
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.10})
+    q = Quote.objects.create(finance={"sales_tax_rate": 10})
     _line(q, 2, 10.00)
     apply_document_discount(q, percent=10)
     q.refresh_from_db()
@@ -180,7 +194,7 @@ def test_a_document_percent_discount_follows_lines_added_later():
 @pytest.mark.django_db
 def test_document_shipping_and_other_are_spread_exactly():
     """Total = amount + line taxes + shipping + finance charge + other; each is Σ lines."""
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.10},
+    q = Quote.objects.create(finance={"sales_tax_rate": 10},
                              allocations={"shipping": 10.00, "other": 7.00})
     a = _line(q, 1, 10.00)
     b = _line(q, 2, 10.00)
@@ -193,10 +207,10 @@ def test_document_shipping_and_other_are_spread_exactly():
 
 @pytest.mark.django_db
 def test_a_rate_typed_on_the_line_wins():
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.10})
+    q = Quote.objects.create(finance={"sales_tax_rate": 10})
     line = QuoteLine.objects.create(
         quote=q, quantity={"active": 1}, price={"unit": 100.0, "precision": 2},
-        cost={"unit": 0}, tax={"sales_rate": 0.02, "rate_source": "line"})
+        cost={"unit": 0}, tax={"sales_rate": 2, "rate_source": "line"})
     line.refresh_from_db(); q.refresh_from_db()
     assert line.totals["tax"] == pytest.approx(2.00)
     assert q.totals["tax"] == pytest.approx(2.00)
@@ -206,7 +220,7 @@ def test_a_rate_typed_on_the_line_wins():
 def test_a_cash_discount_line_reduces_the_invoice_whatever_its_sign():
     """Bite 2 #1: cash_pending stores the discount unit negative; it must still reduce."""
     from apps.transactions.models import Invoice, InvoiceLine
-    inv = Invoice.objects.create(finance={"sales_tax_rate": 0.05})
+    inv = Invoice.objects.create(finance={"sales_tax_rate": 5})
     InvoiceLine.objects.create(invoice=inv, quantity={"active": 1},
                                price={"unit": 20.0, "precision": 2}, cost={"unit": 0})
     InvoiceLine.objects.create(invoice=inv, line_type='discount', purpose='cash-discount',
@@ -254,7 +268,7 @@ def test_a_tax_exempt_customer_pays_no_tax():
     from apps.orgs.models import Customer
     c = Customer.objects.create(company='Exempt Co', financial={
         'common': {'settings': {'tax_exempt': True, 'tax_exempt_id': 'E-123'}}})
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.08}, customer_id=c.pk)
+    q = Quote.objects.create(finance={"sales_tax_rate": 8}, customer_id=c.pk)
     line = _line(q, 2, 50.00)
     line.refresh_from_db(); q.refresh_from_db()
     assert line.totals["tax"] == 0 and line.totals["rate_source"] == "exempt"
@@ -264,7 +278,7 @@ def test_a_tax_exempt_customer_pays_no_tax():
 @pytest.mark.django_db
 def test_a_deleted_line_leaves_the_totals():
     """Recheck 2: a line that is gone must leave the document's totals."""
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.08})
+    q = Quote.objects.create(finance={"sales_tax_rate": 8})
     keep = _line(q, 1, 100.00)
     gone = _line(q, 1, 40.00)
     q.refresh_from_db()
@@ -301,10 +315,10 @@ def test_editing_the_discount_record_line_is_refused_and_deleting_it_removes_the
 @pytest.mark.django_db
 def test_a_rate_left_by_the_old_engine_is_not_treated_as_typed():
     """Recheck 2: 39 legacy lines looked as though a user had typed their rate."""
-    q = Quote.objects.create(finance={"sales_tax_rate": 0.08})
+    q = Quote.objects.create(finance={"sales_tax_rate": 8})
     line = QuoteLine.objects.create(
         quote=q, quantity={"active": 1}, price={"unit": 100.0, "precision": 2},
-        cost={"unit": 0}, tax={"sales_rate": 0.05})          # no rate_source: the old engine's
+        cost={"unit": 0}, tax={"sales_rate": 5})          # no rate_source: the old engine's
     line.refresh_from_db(); q.refresh_from_db()
     assert line.totals["rate_source"] == "header"
     assert line.totals["tax"] == pytest.approx(8.00)         # the header's 8%, not the stale 5%

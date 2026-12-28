@@ -116,13 +116,12 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
   const live = active.filter((l) => l) as any[];
 
   const finance = header?.finance || {};
-  let headerTaxRate = dec(finance.sales_tax_rate || 0, 6);
-  if (headerTaxRate.gt(dec(1))) headerTaxRate = headerTaxRate.div(dec(100));
+  // Every tax rate is a percent: 8.25 is 8.25% and 1 is 1% (Bill, Q556).
+  const headerTaxRate = dec(finance.sales_tax_rate || 0, 6);
   const taxEnv = header?.tax || {};
   let isExempt = !!(taxEnv.exempt_code || finance.tax_exempt_id || finance.tax_exempt);
   if (!isExempt) isExempt = !!ctx.customer_exempt;
   let shippingTaxRate = dec(taxEnv.shipping || finance.tax_on_shipping_rate || 0, 6);
-  if (shippingTaxRate.gt(dec(1))) shippingTaxRate = shippingTaxRate.div(dec(100));
   if (isExempt || !policy.tax_on_shipping) shippingTaxRate = Dec.zero;
 
   const alloc = header?.allocations || {};
@@ -189,7 +188,7 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
     const taxCode = String(costEnv.tax_code || '').toUpperCase();
     let rate: Dec; let source: string;
     if (isExempt) { rate = Dec.zero; source = 'exempt'; }
-    else if (lineTax.rate_source === 'line') { rate = typed.gt(dec(1)) ? typed.div(dec(100)) : typed; source = 'line'; }
+    else if (lineTax.rate_source === 'line') { rate = typed; source = 'line'; }
     else if (!isSell && !policy.tax_on_costs) { rate = Dec.zero; source = 'costs-not-taxed'; }
     else if (['EXEMPT', 'NONTAXABLE', 'NON-TAXABLE'].includes(taxCode)) { rate = Dec.zero; source = 'item-exempt'; }
     else { rate = headerTaxRate; source = 'header'; }
@@ -201,7 +200,7 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
       taxable: rate.gt(Dec.zero) ? amount : Dec.zero,
       tax_rate: rate.toNumber(),
       rate_source: source,
-      tax: amount.mul(rate).quantize(2),
+      tax: amount.mul(rate).div(dec(100)).quantize(2),
       shipping: num(costEnv, 'shipping').add(num(costEnv, 'handling')),
       other: Dec.zero,
       finance_charge: Dec.zero,
@@ -265,7 +264,7 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
   for (const t of lineTotals.values()) {
     for (const k of LINE_TOTAL_KEYS) t[k] ??= Dec.zero;
     if (!t.shipping.isZero() && !shippingTaxRate.isZero()) {
-      t.tax = t.tax.add(t.shipping.mul(shippingTaxRate).quantize(2));
+      t.tax = t.tax.add(t.shipping.mul(shippingTaxRate).div(dec(100)).quantize(2));
       t.taxable = t.taxable.add(t.shipping);
     }
     t.margin = isSell ? t.amount.sub(t.cost) : Dec.zero;

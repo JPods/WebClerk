@@ -230628,7 +230628,7 @@
             "lines": [
               {
                 "tax": 22.43,
-                "rate": 0.1,
+                "rate": 10.0,
                 "source": "header-rate",
                 "line_id": 365,
                 "taxable": 224.25,
@@ -230636,7 +230636,7 @@
               }
             ],
             "exempt": false,
-            "header_rate": 0.1,
+            "header_rate": 10.0,
             "jurisdiction": "Oklahoma"
           }
         },
@@ -311419,7 +311419,7 @@
             "lines": [
               {
                 "tax": 3.5,
-                "rate": 0.05,
+                "rate": 5.0,
                 "source": "header",
                 "line_id": 243,
                 "taxable": 70.0,
@@ -311427,7 +311427,7 @@
               }
             ],
             "exempt": false,
-            "header_rate": 0.05,
+            "header_rate": 5.0,
             "jurisdiction": "audit 5%"
           }
         }
@@ -312247,7 +312247,7 @@
             "lines": [
               {
                 "tax": 3.43,
-                "rate": 0.05,
+                "rate": 5.0,
                 "source": "header",
                 "line_id": 246,
                 "taxable": 68.6,
@@ -312255,7 +312255,7 @@
               }
             ],
             "exempt": false,
-            "header_rate": 0.05,
+            "header_rate": 5.0,
             "jurisdiction": "audit 5%"
           }
         }
@@ -344287,7 +344287,7 @@
           "taxable": 70.0,
           "discount": 0.0,
           "shipping": 0.0,
-          "tax_rate": 0.05,
+          "tax_rate": 5.0,
           "rate_source": "header",
           "finance_charge": 0.0,
           "discounted_unit": 10.0
@@ -344776,7 +344776,7 @@
           "taxable": 68.6,
           "discount": 1.4,
           "shipping": 0.0,
-          "tax_rate": 0.05,
+          "tax_rate": 5.0,
           "rate_source": "header",
           "finance_charge": 0.0,
           "discounted_unit": 9.8

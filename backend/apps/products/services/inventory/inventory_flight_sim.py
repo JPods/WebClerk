@@ -84,7 +84,7 @@ def sim_rates() -> Dict[str, Any]:
     return {
         'tax_jurisdiction': SIM_TAX_JURISDICTION,
         'tax_name': tj.tax_name,
-        'tax_rate': Decimal(str(tj.tax_rate_sales or 0)),
+        'tax_rate': Decimal(str(tj.tax_rate_sales or 0)) / 100,      # the simulator multiplies by both rates
         'ship_via': SIM_SHIP_VIA,
         'shipping_rate': Decimal(str(svc.get('rate_percent') or 0)) / 100,
     }
@@ -581,7 +581,7 @@ def sim_header_defaults() -> Dict[str, Any]:
     R = sim_rates()
     return {
         'ship_via': R['ship_via'],
-        'finance': {'sales_tax_rate': float(R['tax_rate']), 'sales_tax_name': R['tax_name'],
+        'finance': {'sales_tax_rate': float(R['tax_rate'] * 100), 'sales_tax_name': R['tax_name'],
                     'tax_jurisdiction': R['tax_jurisdiction']},
     }
 
@@ -682,7 +682,7 @@ def _get_invoice_lines(item_id: int, item_dict: dict) -> list:
         tax_amount = Decimal(str(line_totals.get('tax', 0) or 0))          # the line's own tax
         shipping_amount = Decimal(str(line_totals.get('shipping', 0) or 0))
         ar_total = Decimal(str(line_totals.get('total', 0) or 0)) or (extended + tax_amount + shipping_amount)
-        rate_pct = _pct(Decimal(str(line_totals.get('tax_rate', 0) or 0)))
+        rate_pct = _pct(Decimal(str(line_totals.get('tax_rate', 0) or 0)) / 100)
         cogs_amount = unit_cost * active_qty
         commission_amount = (extended * COMMISSION_RATE).quantize(Decimal('0.01'))
 

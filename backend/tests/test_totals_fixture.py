@@ -121,11 +121,12 @@ CASES = [
          [line(1, 2, 10, ship=3.5, handling=1.25)], finance=TAX10),
 
     # ── Tax: every source ──
-    case('tax_header_rate_as_fraction', 'order', [line(1, 1, 100)], finance={'sales_tax_rate': 0.0825}),
-    case('tax_header_rate_as_percent', 'order', [line(1, 1, 100)], finance={'sales_tax_rate': 8.25}),
+    case('tax_header_rate_of_one_percent', 'order', [line(1, 1, 100)], finance={'sales_tax_rate': 1}),
+    case('tax_header_rate_below_one_percent', 'order', [line(1, 1, 100)], finance={'sales_tax_rate': 0.0825}),
+    case('tax_header_rate_8_25', 'order', [line(1, 1, 100)], finance={'sales_tax_rate': 8.25}),
     case('tax_typed_on_line', 'order',
          [line(1, 1, 100, tax={'sales_rate': 5, 'rate_source': 'line'}),
-          line(2, 1, 100, tax={'sales_rate': 0.02, 'rate_source': 'line'}), line(3, 1, 100)],
+          line(2, 1, 100, tax={'sales_rate': 0.5, 'rate_source': 'line'}), line(3, 1, 100)],
          finance=TAX10),
     case('tax_item_exempt_code', 'order',
          [line(1, 1, 100, tax_code='exempt'), line(2, 1, 100, tax_code='NON-TAXABLE'), line(3, 1, 100)],
