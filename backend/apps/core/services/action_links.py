@@ -196,53 +196,48 @@ def auto_schedule_from_parents(action, save=True):
     latest_parent_id = None
     
     for parent_id in parents:
+        parent_id_str = str(parent_id)
+        # Try to get parent as integer ID
         try:
-            parent_id_str = str(parent_id)
-            # Try to get parent as integer ID
-            try:
-                parent_id_int = int(parent_id_str)
-                parent_action = Action.objects.filter(id=parent_id_int).first()
-            except (ValueError, TypeError):
-                continue
-            
-            if not parent_action:
-                logger.debug(f"[AutoSchedule] Parent {parent_id} not found for action {action.id}")
-                continue
-            
-            # Calculate parent's effective end date for scheduling:
-            # 1. Use dt_start + duration (the scheduled/planned end)
-            # 2. Fall back to dt_deadline if no duration
-            # 3. Last resort: dt_completed (when it was actually finished)
-            parent_end = None
-            ms_per_day = 24 * 60 * 60 * 1000
-            
-            if parent_action.dt_start and parent_action.duration:
-                # Use calculated end: dt_start + duration (days -> ms)
-                parent_end = parent_action.dt_start + (parent_action.duration * ms_per_day)
-                logger.debug(f"[AutoSchedule] Parent {parent_id} using dt_start + duration: {parent_end}")
-            elif parent_action.dt_deadline:
-                parent_end = parent_action.dt_deadline
-                logger.debug(f"[AutoSchedule] Parent {parent_id} using dt_deadline: {parent_end}")
-            elif parent_action.dt_completed:
-                parent_end = parent_action.dt_completed
-                logger.debug(f"[AutoSchedule] Parent {parent_id} using dt_completed: {parent_end}")
-            else:
-                logger.debug(f"[AutoSchedule] Parent {parent_id} has no end date info")
-                continue
-            
-            # Ensure we're comparing integers
-            if parent_end is not None:
-                parent_end = int(parent_end)
-            
-            # Track the LARGEST end date (furthest in future = finishes last)
-            if parent_end and (latest_end is None or parent_end > latest_end):
-                latest_end = parent_end
-                latest_parent_id = parent_id_str
-                logger.debug(f"[AutoSchedule] New latest_end from parent {parent_id}: {latest_end}")
-                
-        except Exception as e:
-            logger.warning(f"[AutoSchedule] Error processing parent {parent_id}: {e}")
+            parent_id_int = int(parent_id_str)
+            parent_action = Action.objects.filter(id=parent_id_int).first()
+        except (ValueError, TypeError):
             continue
+        
+        if not parent_action:
+            logger.debug(f"[AutoSchedule] Parent {parent_id} not found for action {action.id}")
+            continue
+        
+        # Calculate parent's effective end date for scheduling:
+        # 1. Use dt_start + duration (the scheduled/planned end)
+        # 2. Fall back to dt_deadline if no duration
+        # 3. Last resort: dt_completed (when it was actually finished)
+        parent_end = None
+        ms_per_day = 24 * 60 * 60 * 1000
+        
+        if parent_action.dt_start and parent_action.duration:
+            # Use calculated end: dt_start + duration (days -> ms)
+            parent_end = parent_action.dt_start + (parent_action.duration * ms_per_day)
+            logger.debug(f"[AutoSchedule] Parent {parent_id} using dt_start + duration: {parent_end}")
+        elif parent_action.dt_deadline:
+            parent_end = parent_action.dt_deadline
+            logger.debug(f"[AutoSchedule] Parent {parent_id} using dt_deadline: {parent_end}")
+        elif parent_action.dt_completed:
+            parent_end = parent_action.dt_completed
+            logger.debug(f"[AutoSchedule] Parent {parent_id} using dt_completed: {parent_end}")
+        else:
+            logger.debug(f"[AutoSchedule] Parent {parent_id} has no end date info")
+            continue
+        
+        # Ensure we're comparing integers
+        if parent_end is not None:
+            parent_end = int(parent_end)
+        
+        # Track the LARGEST end date (furthest in future = finishes last)
+        if parent_end and (latest_end is None or parent_end > latest_end):
+            latest_end = parent_end
+            latest_parent_id = parent_id_str
+            logger.debug(f"[AutoSchedule] New latest_end from parent {parent_id}: {latest_end}")
     
     if latest_end is not None and latest_parent_id:
         # Update the action's start date (keep the same duration)
@@ -300,28 +295,12 @@ def check_and_reschedule_children(action, save=True):
     
     # Find all actions that have this action in their refs.parents
     # We need to search for actions where refs.parents contains this action's ID
-    try:
-        # Query actions where refs->parents array contains this action's ID
-        from django.db.models import Q
-        from django.db.models.functions import Cast
-        from django.db.models import TextField
-        
-        # PostgreSQL JSON containment - refs->'parents' @> '["action_id"]'
-        children = Action.objects.filter(
-            refs__parents__contains=[action_id_str]
-        ) | Action.objects.filter(
-            refs__parents__contains=[action.id]
-        )
-        
-        for child in children:
-            result = auto_schedule_from_parents(child, save=save)
-            if result['updated']:
-                rescheduled.append(child.id)
-                logger.info(f"[AutoSchedule] Rescheduled child action {child.id}")
-                
-    except Exception as e:
-        logger.warning(f"[AutoSchedule] Error rescheduling children of action {action.id}: {e}")
-    
+    children = Action.objects.filter(refs__parents__contains=[action_id_str]) | Action.objects.filter(
+        refs__parents__contains=[action.id])
+    for child in children:
+        if auto_schedule_from_parents(child, save=save)['updated']:
+            rescheduled.append(child.id)
+            logger.info(f"[AutoSchedule] Rescheduled child action {child.id}")
     return rescheduled
 
 

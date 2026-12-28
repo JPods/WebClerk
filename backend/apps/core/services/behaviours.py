@@ -25,12 +25,10 @@ each moment — see ``verbs.py``.
 """
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 import functools
 from typing import Optional, Any, Dict, FrozenSet, List, Optional, Tuple
 
-console_logger = logging.getLogger('console')
 
 
 @dataclass
@@ -337,9 +335,12 @@ class ActionBehaviour(ModelBehaviour):
                     have.add(contact_id)
             links['contact'] = listed
             obj.refs = refs
+        from apps.core.services.door import Refused
+        pending = ctx.data.get('_attachments')
+        if isinstance(pending, list) and not all(str(doc_id).isdigit() for doc_id in pending):
+            raise Refused(400, 'attachment_not_an_id', 'Each attachment is the id of a document.', {'_attachments': pending})
         if not ({'project_id', 'project_name'} & set(ctx.changed)):
             return
-        from apps.core.services.door import Refused
         from apps.transactions.models import Project
         project = None
         if 'project_id' in ctx.changed:
@@ -369,36 +370,18 @@ class ActionBehaviour(ModelBehaviour):
             follow_bill_to(ctx.obj)
         pending = ctx.data.get('_attachments')
         if isinstance(pending, list) and pending:
-            note = _link_action_attachments(ctx.obj, pending)
-            if note:
-                ctx.messages.append(note)
+            _link_action_attachments(ctx.obj, pending)
         from apps.core.services.action_links import (append_contact_link,
                                                      auto_schedule_from_parents,
                                                      check_and_reschedule_children)
+        # A failure here rises: verbs.after undoes this hook's own work, says so on the save and tells an
+        # admin. Caught and logged here, the save stood with the work half done (L9-028).
         if ctx.user_id:
-            try:
-                append_contact_link(ctx.obj, ctx.user_id)
-            except Exception as e:  # noqa: BLE001
-                console_logger.error("[SAVE] Failed to append contact link: %s", e)
-
-        try:
-            refs = getattr(ctx.obj, 'refs', {}) or {}
-            if isinstance(refs, dict) and refs.get('parents'):
-                scheduled = auto_schedule_from_parents(ctx.obj, save=True)
-                if scheduled.get('updated'):
-                    console_logger.info("[SAVE] Auto-scheduled action %s to %s",
-                                        ctx.obj.id, scheduled.get('dt_start'))
-        except Exception as e:  # noqa: BLE001
-            console_logger.error("[SAVE] Failed to auto-schedule action: %s", e)
-
-        try:
-            if 'dt_start' in ctx.data or 'duration' in ctx.data:
-                rescheduled = check_and_reschedule_children(ctx.obj, save=True)
-                if rescheduled:
-                    console_logger.info("[SAVE] Rescheduled %s children of action %s",
-                                        len(rescheduled), ctx.obj.id)
-        except Exception as e:  # noqa: BLE001
-            console_logger.error("[SAVE] Failed to cascade reschedule children: %s", e)
+            append_contact_link(ctx.obj, ctx.user_id)
+        if (ctx.obj.refs or {}).get('parents'):
+            auto_schedule_from_parents(ctx.obj, save=True)
+        if 'dt_start' in ctx.data or 'duration' in ctx.data:
+            check_and_reschedule_children(ctx.obj, save=True)
 
 
 class DomainBehaviour(ModelBehaviour):
@@ -460,58 +443,19 @@ class TouchBehaviour(ModelBehaviour):
 
 # ── helpers moved off the models ──────────────────────────────────────
 
-def _link_action_attachments(obj, pending) -> Optional[str]:
-    """Attachments named on the payload become LinkageEntry rows (moved from
-    Action.post_save_hook)."""
-    try:
-        from apps.docs.models import LinkageEntry
-        from django.db import transaction
-
-        with transaction.atomic():
-            # Get or create a group ID for this action's attachments
-            existing_entries = LinkageEntry.objects.filter(
-                model_name='action',
-                record_id=obj.id
-            )
-            
-            if existing_entries.exists():
-                # Use existing group
-                group_id = existing_entries.first().group_id
-                # Remove existing entries for this action
-                existing_entries.delete()
-            else:
-                # Create new group
-                group_id = LinkageEntry.next_group_id()
-
-            # Create entry for the action
-            LinkageEntry.objects.create(
-                group_id=group_id,
-                model_name='action',
-                record_id=obj.id,
-                purpose='attachment',
-                name=f'Action {obj.id} attachments',
-                role='parent'
-            )
-
-            # Create entries for each document
-            for doc_id in pending:
-                try:
-                    doc_id_int = int(doc_id)
-                    LinkageEntry.objects.create(
-                        group_id=group_id,
-                        model_name='document',
-                        record_id=doc_id_int,
-                        purpose='attachment',
-                        name=f'Attachment for Action {obj.id}',
-                        role='child'
-                    )
-                except (ValueError, TypeError):
-                    continue
-
-    except Exception as e:
-        console_logger.error(f"[SAVE] action Failed to create attachment linkages: {e}")
-        return f"Failed to link attachments: {str(e)}"
-    return None
+def _link_action_attachments(obj, pending) -> None:
+    """Attachments named on the payload become LinkageEntry rows (moved from Action.post_save_hook):
+    the action's group is written again whole."""
+    from apps.docs.models import LinkageEntry
+    existing = LinkageEntry.objects.filter(model_name='action', record_id=obj.id)
+    first = existing.first()
+    group_id = first.group_id if first else LinkageEntry.next_group_id()
+    existing.delete()
+    LinkageEntry.objects.create(group_id=group_id, model_name='action', record_id=obj.id, purpose='attachment',
+                                name=f'Action {obj.id} attachments', role='parent')
+    for doc_id in pending:
+        LinkageEntry.objects.create(group_id=group_id, model_name='document', record_id=int(doc_id), purpose='attachment',
+                                    name=f'Attachment for Action {obj.id}', role='child')
 
 
 def _register_defaults() -> None:
