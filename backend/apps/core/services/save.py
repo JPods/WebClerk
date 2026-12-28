@@ -239,6 +239,11 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     return data
 
 
+def _asks_for_something(data: dict) -> bool:
+    """The payload, once the role's lists have trimmed it, still names a field, a line or a signal."""
+    return any(key not in PASSTHROUGH_KEYS or (key in ('lines', 'password') and value) for key, value in data.items())
+
+
 def _echoes_stored(obj, key: str, value) -> bool:
     """True when the payload only repeats what the record already holds for this field."""
     if '.' in key or not hasattr(obj, key):
@@ -1053,6 +1058,12 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         cost_dropped = drop_unseen_cost(actor, model_key, data)
     data = _authorize(actor, obj, model_cls, model_key, data, is_update)
     if servers_cost is not None:
+    not_saved = not_saved_message(actor, obj)
+    if is_update and not_saved and not server_set and not _asks_for_something(data):
+        # Nothing sent may be kept, so there is nothing to save: no hook runs, no version moves (L9-004).
+        ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data, is_update=True)
+        ctx.messages += [m for m in (not_saved, cost_dropped) if m]
+        return ctx
         lines = data.get('lines')
         if not isinstance(lines, list) or len(lines) != len(servers_cost):
             raise Refused(500, 'lines_changed', 'The lines were changed on the way in; nothing was saved.')
