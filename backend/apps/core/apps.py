@@ -9,17 +9,11 @@ class CoreConfig(AppConfig):
         # Django admin goes through the save and delete doors like every other writer
         # (Bill, 2026-09-22: "everything should flow through this one door including
         # Django admin. No staff backdoor."). Applied to every registered ModelAdmin, so
-        # one written later cannot opt out by not knowing about it.
-        try:
-            from apps.core import admin_door
-            admin_door.install()
-        except Exception:  # noqa: BLE001 — never block startup
-            import logging
-            logging.getLogger(__name__).exception('admin door not installed')
-        else:
-            # Whatever autodiscover registers after this point comes through the wrapped
-            # register(), so late registrations are covered too.
-            pass
+        # one written later cannot opt out by not knowing about it. Whatever autodiscover registers
+        # after this point comes through the wrapped register(). No try: a server whose admin
+        # would write past the door does not start (S1-028).
+        from apps.core import admin_door
+        admin_door.install()
 
         # Initialize WCAPI registry (safe, no database calls)
         try:
