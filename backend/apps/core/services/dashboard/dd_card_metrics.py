@@ -1,6 +1,6 @@
 """Dashboard card figures, computed by the server over every row the asker may see.
 
-A dd_card (seed_dd_cards, the wc:dd_card Setting) names a model, filters, metrics and an optional
+A dd_card (the wc:dd_card Setting, shipped in the bundles) names a model, filters, metrics and an optional
 distribution. The browser used to fetch 500 rows and add them up itself, reading r['total'] on a
 record that carries totals.total, so every card said $0.00 (FAULT 20261103T221823). The server is
 the source of truth (Bill, 2026-11-04); the browser only formats what comes back.

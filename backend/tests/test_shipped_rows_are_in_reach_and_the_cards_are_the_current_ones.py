@@ -6,17 +6,26 @@ import pytest
 from django.core.management import call_command
 from django.test import Client
 
-from apps.core.management.commands.seed_dd_cards import DD_CARD_CONFIG
-from tests.shipped_reports import BACKEND
+from tests.shipped_reports import BACKEND, dd_cards
 from tests.utils import sign_in
 
 FILES = ('init-bundle.json', 'settings-bundle.json', 'demo-bundle.json', '../settings-bundle.json')
 
 
 @pytest.mark.parametrize('name', FILES)
-def test_every_shipped_file_holds_the_card_the_seed_writes(name):
-    settings = json.loads((BACKEND / name).read_text())['settings']
-    assert [s['config'] for s in settings if s['ida'] == 'wc-dd-card-base'] == [DD_CARD_CONFIG]
+def test_every_shipped_file_holds_the_same_cards_and_every_figure_is_a_field(name):
+    """L8b-083: the packages asked for order.total, which no order has. They are the one source of the cards."""
+    from apps.core.constants.model_registry import get_model_meta
+    from apps.core.services.dashboard.dd_card_metrics import _expression
+    shipped = dd_cards(name)
+    assert shipped == dd_cards()
+    asked = 0
+    for model_key, card in shipped['cards'].items():
+        for metric in card.get('metrics') or ():
+            for path in metric.get('fields') or [metric['field']]:
+                _expression(get_model_meta(model_key).import_model(), model_key, path)      # refuses a name the model lacks
+                asked += 1
+    assert asked > 40
 
 
 @pytest.mark.usefixtures('demo_data')

@@ -1,4 +1,4 @@
-"""The Reports WebClerk ships, read from the one place they are kept: the bundle files."""
+"""The Reports and dashboard cards WebClerk ships, read from the one place they are kept: the bundle files."""
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -23,3 +23,9 @@ def report(ida, bundle='init-bundle.json'):
 
 def form(ida):
     return report(ida)['config']['form']
+
+
+def dd_cards(bundle='init-bundle.json'):
+    """The shipped dashboard cards (the wc:dd_card Setting's config)."""
+    config, = [s['config'] for s in json.loads((BACKEND / bundle).read_text())['settings'] if s['ida'] == 'wc-dd-card-base']
+    return config

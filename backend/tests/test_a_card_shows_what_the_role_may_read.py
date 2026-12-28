@@ -9,12 +9,14 @@ import json
 
 import pytest
 
-from apps.core.management.commands.seed_dd_cards import DD_CARD_CONFIG
 from apps.core.models import Contact, Setting
 from apps.core.services.access import EMPLOYEE_ROLES
 from apps.orgs.models import OrgBase
 from apps.transactions.models import Invoice, Order, Quote
 from tests.command_roles import login, rep_of, shipped_access  # noqa: F401  the fixture
+from tests.shipped_reports import dd_cards
+
+DD_CARD_CONFIG = dd_cards()
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('shipped_access')]
 
