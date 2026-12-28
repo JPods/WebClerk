@@ -17,6 +17,7 @@ time. Backwards nothing goes.
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import migrations
+from django.db.models import F
 
 RATES = {'finance': ('sales_tax_rate', 'cost_tax_rate', 'tax_on_shipping_rate'),
          'tax': ('sales_rate', 'cost_rate', 'shipping'), 'cost': ('tax_rate',), 'totals': ('tax_rate',)}
@@ -30,6 +31,11 @@ def percent(rate):
         return None
     # The engine read a rate to 6 places before it multiplied; said the same way, no cent moves.
     return float(Decimal(str(rate)).quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP) * 100)
+
+
+def _next_version(model):
+    """The version moves on, so a form opened before the release is refused when it saves the fraction back."""
+    return {'version': F('version') + 1} if any(f.name == 'version' for f in model._meta.concrete_fields) else {}
 
 
 def _keys(envelope, keys, path, was):
@@ -61,8 +67,11 @@ def _documents(model):
     held = [name for name in RATES if name in names]
     if 'tax' not in names and 'finance' not in names:
         return 0, []
-    changed, unlikely = 0, []
-    for row in model.objects.values('pk', 'metadata', *(['ida'] if 'ida' in names else []), *held).iterator():
+    changed, unlikely, parents = 0, [], set()
+    parent = model._meta.model_name.removesuffix('line')         # orderline -> order; a document is its own name
+    is_line = parent != model._meta.model_name and parent in names
+    for row in model.objects.values('pk', 'metadata', *(['ida'] if 'ida' in names else []), *held,
+                                    *([f'{parent}_id'] if is_line else [])).iterator():
         metadata = row['metadata'] if isinstance(row['metadata'], dict) else {}
         if WAS in metadata:
             continue
@@ -72,10 +81,15 @@ def _documents(model):
         if not was:
             continue
         new['metadata'] = {**new['metadata'], WAS: was}
-        model.objects.filter(pk=row['pk']).update(**new)
+        model.objects.filter(pk=row['pk']).update(**new, **_next_version(model))
         changed += 1
+        if is_line:
+            parents.add(row[f'{parent}_id'])
         if any(percent(rate) > UNLIKELY for rate in was.values()):
             unlikely.append(f"{model._meta.model_name} {row.get('ida') or row['pk']}")
+    if parents:                          # the form saves a document's lines under the document's version
+        document = model._meta.get_field(parent).related_model
+        document.objects.filter(pk__in=parents).update(**_next_version(document))
     return changed, unlikely
 
 
@@ -88,7 +102,7 @@ def _jurisdictions(TaxJurisdiction):
         if WAS in metadata or not new:
             continue
         TaxJurisdiction.objects.filter(pk=row['pk']).update(
-            metadata={**metadata, WAS: {f: row[f] for f in new}}, **new)
+            metadata={**metadata, WAS: {f: row[f] for f in new}}, **new, **_next_version(TaxJurisdiction))
         changed += 1
         if max(new.values()) > UNLIKELY:
             unlikely.append(f"tax jurisdiction {row['tax_jurisdiction'] or row['pk']}")

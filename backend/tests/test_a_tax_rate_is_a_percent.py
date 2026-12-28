@@ -96,3 +96,22 @@ def test_the_report_names_commission_and_cash_to_check(chart_of_accounts):
     assert 'invoice TWICE-inv (journalized): 20.00 in the GL, 10.00 expected' in told
     assert 'order 987654: 10.00' in told and f'pending {second.pk} reverses pending {first.pk}' in told
     assert GlJournal.objects.count() == before
+
+
+def test_a_form_opened_before_the_release_does_not_save_the_fraction_back(capsys):
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.save import save_record
+    quote, _ = _stored_as_before(7.25, 0.0725)
+    typed, line = _stored_as_before(0, 0, {'sales_rate': 2, 'rate_source': 'line'}, {'sales_rate': 0.02})
+    place = TaxJurisdiction.objects.create(tax_jurisdiction='Fractionville', tax_rate_sales=0.0475)
+    held = {}
+    for doc in (quote, typed, place):
+        doc.refresh_from_db()
+        held[doc] = doc.version
+    to_percents(apps, None)
+    for doc, data in ((quote, {'finance': quote.finance}), (typed, {'lines': [{'id': line.pk, 'tax': {'sales_rate': 0.02}}]}),
+                      (place, {'tax_rate_sales': 0.0475})):
+        with pytest.raises(Refused) as refused:
+            save_record(Actor.system(), {'id': doc.pk, 'version': held[doc], **data}, model_key=doc._meta.model_name.replace('taxj', 'tax_j'))
+        assert refused.value.code == 'version_conflict'
+    assert _rates(quote) == (7.25,) * 4
