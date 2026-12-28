@@ -13,6 +13,8 @@ Q770: it lists the other methods the program writes or offers too: small-balance
 
 Q774: of a card a Cash keeps the last four digits, with the gateway's references to the charge and its refunds.
 
+Q775: a card payment has one name, card; credit-card is on no list and in no record.
+
 No test reaches Spreedly: the gateway is a fake, or the real client with its HTTP replaced; no key is entered.
 """
 import importlib
@@ -538,13 +540,16 @@ BEFORE = {
         'Complete', 'pending', 'delete')],
 }
 ADDED = {'purpose': ['connection-payservice', 'payment'],
-         'method': ['card', 'small-balance', 'manual', 'fx-gain', 'fx-loss'],
+         'method': ['small-balance', 'manual', 'fx-gain', 'fx-loss'],
          'status': ['processing', 'failed', 'refunded', 'partially-refunded']}
+
+
+CARD_OPTION = {'label': 'card', 'value': 'card'}
 
 
 @pytest.fixture
 def upgrade(db):
-    """(the cash definition's lists set to these, what they are after the migration's function)."""
+    """(the cash definition's lists set to these, and any other part of it; what it is after the migration's function)."""
     from django.apps import apps
     from apps.core.models import Setting
     from apps.core.services import definition
@@ -552,9 +557,9 @@ def upgrade(db):
         'apps.transactions.migrations.0080_cash_lists_what_the_program_writes').forward
     cash = Setting.objects.filter(purpose='wc:model', parent_model='cash')
 
-    def run(lists=None):
+    def run(lists=None, **more):
         if lists is not None:
-            cash.update(config={**cash.get().config, 'selectlists': lists})
+            cash.update(config={**cash.get().config, 'selectlists': lists, **more})
         forward(apps, None)
         definition.clear('cash')
         return getattr(cash.first(), 'config', None)
@@ -566,9 +571,11 @@ def test_an_upgrade_by_migrate_alone_lists_what_the_program_writes(upgrade):
     from apps.core.services import select_lists
     category = [{'label': 'Deposit', 'value': 'deposit', 'expense': False}]
     config = upgrade({**BEFORE, 'category': category})
-    # The company's lists as they were, then the values they did not have; no other list changes.
+    # The company's lists as they were, credit-card now card in its place (Q775), then the values they did not
+    # have; no other list changes.
+    before = {**BEFORE, 'method': [CARD_OPTION if o['value'] == 'credit-card' else o for o in BEFORE['method']]}
     assert config['selectlists'] == {'category': category, **{
-        field: [*BEFORE[field], *({'label': v, 'value': v} for v in values)] for field, values in ADDED.items()}}
+        field: [*before[field], *({'label': v, 'value': v} for v in values)] for field, values in ADDED.items()}}
     listed = select_lists.lists('cash')
     assert not any(_card_path_writes()[field] - listed[field] for field in ADDED)
     assert not _methods_of_the_program() - listed['method']
@@ -580,7 +587,26 @@ def test_the_upgrade_adds_only_what_is_missing(upgrade):
     ours = [{'label': 'Card (ours)', 'value': 'card'}, {'label': 'By hand', 'value': 'manual'}, *BEFORE['method']]
     config = upgrade({**BEFORE, 'method': ours})
     assert config['selectlists']['method'] == [
-        *ours, *({'label': v, 'value': v} for v in ('small-balance', 'fx-gain', 'fx-loss'))]
+        *(o for o in ours if o['value'] != 'credit-card'),
+        *({'label': v, 'value': v} for v in ('small-balance', 'fx-gain', 'fx-loss'))]
+
+
+def test_the_upgrade_leaves_card_alone_on_every_list_of_the_method(upgrade):
+    """Q775. In place where card was not listed, dropped where it was; the company's own label stays."""
+    offered = [{'label': 'Check', 'value': 'check'}, {'label': 'Plastic (ours)', 'value': 'credit-card'}, 'zz-barter']
+    layout = {'form': {'fields': [{'field': 'method', 'options': ['credit-card', 'check']},
+                                  {'field': 'category', 'options': ['credit-card']}]}}
+    config = upgrade({**BEFORE, 'method': offered}, layout=layout, behaviors={
+        'method': {'type': 'select', 'options': [{'label': 'Card', 'value': 'card'}, {'label': 'Credit Card', 'value': 'credit-card'}]},
+        'terms': {'options': ['credit-card']}})
+    assert config['selectlists']['method'][:3] == [
+        offered[0], {'label': 'Plastic (ours)', 'value': 'card'}, 'zz-barter']
+    assert [o['value'] for o in config['selectlists']['method'][3:]] == ADDED['method']
+    assert config['behaviors'] == {'method': {'type': 'select', 'options': [{'label': 'Card', 'value': 'card'}]},
+                                   'terms': {'options': ['credit-card']}}
+    assert config['layout'] == {'form': {'fields': [{'field': 'method', 'options': ['card', 'check']},
+                                                    {'field': 'category', 'options': ['credit-card']}]}}
+    assert upgrade() == config, 'a second run changes nothing'
 
 
 def test_the_upgrade_makes_no_list_and_no_definition(upgrade):
@@ -597,7 +623,18 @@ def test_the_upgrade_changes_nothing_where_the_package_brought_the_values(instal
     assert upgrade() == shipped
 
 
-@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'])
+def test_no_package_file_names_credit_card():
+    """Q775: "card only". The older settings file at the repository's root spelled it with "_"."""
+    backend = Path(__file__).resolve().parents[1]
+    for path in (*(backend / name for name in BUNDLES), backend.parent / 'settings-bundle.json'):
+        shipped = json.loads(path.read_text())
+        [cash] = [s for s in shipped['settings'] if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'cash']
+        for offered in (cash['config']['selectlists']['method'], cash['config']['behaviors']['method']['options']):
+            assert [o['value'] for o in offered].count('card') == 1, path
+        assert not [p for p in _paths_holding(shipped, 'credit-card') + _paths_holding(shipped, 'credit_card')], path
+
+
+@pytest.mark.parametrize('name', BUNDLES)
 def test_the_shipped_cash_status_list_names_each_value_once(name):
     shipped = json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
     [cash] = [s for s in shipped if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'cash']

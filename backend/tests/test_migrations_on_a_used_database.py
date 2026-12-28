@@ -20,7 +20,7 @@ from django.db import connection, migrations
 from django.db.migrations.loader import MigrationLoader
 
 from apps.accounts.models import Ledger
-from apps.core.models import Contact, Report, Setting
+from apps.core.models import Contact, Pending, Report, Setting
 from apps.core.models.log import Log
 from apps.core.services import access, definition
 from apps.orgs.models import OrgBase
@@ -387,3 +387,69 @@ def test_the_releases_data_steps_run_in_order_on_a_used_database(capsys):
     for app, name in RELEASE:
         _migrate(app, name)
     assert capsys.readouterr().out == '' and rows() == after
+
+
+# ── transactions 0081 ────────────────────────────────────────────────────────
+
+def test_0081_moves_every_place_that_holds_credit_card_to_card():
+    """The places core 0092 wrote it. What only mentions it, and every other method, is left."""
+    name = '0081_a_card_payment_is_card'
+    old, stage = 'credit-card', {'event': 'cash-received', 'postings': [
+        {'side': 'debit', 'purpose': 'credit-card', 'account': '1000', 'amount': 5.0},
+        {'side': 'credit', 'purpose': 'accounts_receivable', 'account': '1100', 'amount': 5.0}]}
+    cash, plain, staged = (Cash.objects.create(amount=5, method=m, reference_number='zz') for m in (old, 'check', 'check'))
+    Cash.objects.filter(pk=cash.pk).update(refs={'keywords': ['credit-card', 'zz'], 'kept': 1},
+                                           metadata={'type': old, 'gl_accounts': stage, 'note': 'by credit-card'})
+    Cash.objects.filter(pk=staged.pk).update(metadata={'gl_accounts': stage}, refs={'keywords': ['credit-card']})
+    Cash.objects.filter(pk=plain.pk).update(metadata={'type': 'check', 'note': old}, refs=None)
+    invoice = Invoice.objects.create(totals={})
+    Invoice.objects.filter(pk=invoice.pk).update(events=[{'kind': old, 'method': old, 'amount': 5}, {'method': 'write-off'}])
+    pending = Pending.objects.create(purpose='zz', model_name='cash', record_id=str(cash.pk), changes={'cash_id': cash.pk})
+    Pending.objects.filter(pk=pending.pk).update(changes={'kind': old, 'reason': old})
+    report = Report.objects.create(name='zz', target_model='cash')
+    Report.objects.filter(pk=report.pk).update(config={
+        'fields': {'method': {'options': [old, 'check']}}, 'filter': {'method__in': f'check,{old}', 'reference_number': old},
+        'request_filters': {'how': {'field': 'method', 'value': old}, 'category': {'value': old}}})
+    other = Report.objects.create(name='zz2', target_model='invoice')
+    Report.objects.filter(pk=other.pk).update(config={'filter': {'method': old}})
+    definition_pk = _store('cash', defaults={'method': old, 'fields': {'method': old, 'status': 'new'}})
+    board = Setting.authorized_create(purpose='wc:zz_board', name='zz board', config={})
+    Setting.objects.filter(pk=board.pk).update(config={'cards': {'cash': {'metrics': [
+        {'field': 'id'}, {'field': 'amount', 'exclude': {'method__in': ['write-off', old, 'card']}}]}}})
+
+    def held(row):
+        return type(row).objects.filter(pk=row.pk).values().get()
+    untouched = held(plain), held(other)
+    after = None
+    for _ in range(2):
+        _migrate('transactions', name)
+        now = [held(r) for r in (cash, staged, invoice, pending, report)] + [_config(definition_pk), _config(board.pk)]
+        assert after in (None, now), 'a second run changes nothing'
+        after = now
+    moved = {**stage, 'postings': [{**stage['postings'][0], 'purpose': 'card'}, stage['postings'][1]]}
+    assert after[0]['method'] == 'card' and after[0]['refs'] == {'keywords': ['card', 'zz'], 'kept': 1}
+    assert after[0]['metadata'] == {'type': 'card', 'gl_accounts': moved, 'note': 'by credit-card'}
+    assert (after[1]['method'], after[1]['metadata'], after[1]['refs']) == (
+        'check', {'gl_accounts': moved}, {'keywords': ['credit-card']})
+    assert after[2]['events'] == [{'kind': 'card', 'method': 'card', 'amount': 5}, {'method': 'write-off'}]
+    assert after[3]['changes'] == {'kind': 'card', 'reason': old}
+    assert after[4]['config'] == {
+        'fields': {'method': {'options': ['card', 'check']}}, 'filter': {'method__in': 'check,card', 'reference_number': old},
+        'request_filters': {'how': {'field': 'method', 'value': 'card'}, 'category': {'value': old}}}
+    assert after[5]['defaults'] == {'method': 'card', 'fields': {'method': 'card', 'status': 'new'}}
+    assert after[6]['cards']['cash']['metrics'][1]['exclude'] == {'method__in': ['write-off', 'card']}
+    assert (held(plain), held(other)) == untouched
+
+
+@pytest.mark.parametrize('config', [[], {}, {'cards': None}, {'cards': {'cash': {'metrics': [None, {'exclude': None}]}}}])
+def test_0081_finds_nothing_where_nothing_holds_it(config):
+    """A database with no credit-card anywhere, and settings of any shape."""
+    cash = Cash.objects.create(amount=5, method='check')
+    Cash.objects.filter(pk=cash.pk).update(metadata=None, refs=None)
+    board = Setting.authorized_create(purpose='wc:zz_board', name='zz board', config={})
+    Setting.objects.filter(pk=board.pk).update(config=config)
+    Setting.objects.filter(purpose='wc:model', parent_model='cash').update(config=config)
+    _migrate('transactions', '0080_cash_lists_what_the_program_writes')
+    _migrate('transactions', '0081_a_card_payment_is_card')
+    assert _config(board.pk) == config and Cash.objects.get(pk=cash.pk).method == 'check'
+    assert Setting.objects.get(purpose='wc:model', parent_model='cash').config == config

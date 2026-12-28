@@ -17749,8 +17749,8 @@
                 "value": "wire"
               },
               {
-                "label": "Credit Card",
-                "value": "credit-card"
+                "label": "card",
+                "value": "card"
               },
               {
                 "label": "Cash",
@@ -18033,10 +18033,6 @@
             {
               "label": "Wire",
               "value": "wire"
-            },
-            {
-              "label": "Credit Card",
-              "value": "credit-card"
             },
             {
               "label": "Cash",
