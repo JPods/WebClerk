@@ -24,6 +24,7 @@ from django.apps import apps
 from django.core import serializers
 from django.db import connection, router, transaction
 
+from apps.core.services.named_backup import pg_dump_args
 from apps.core.services.secret_columns import is_withheld_table, withheld_columns
 
 EXPORT_KEEP_DAYS = 7
@@ -97,18 +98,7 @@ class Command(BaseCommand):
             return
 
         dump_path = os.path.join(target_dir, f"{db_name}.dump")
-        cmd = ['pg_dump', '-Fc', db_name, '-f', dump_path]
-
-        # Add connection params if not default
-        host = db.get('HOST', '')
-        port = db.get('PORT', '')
-        user = db.get('USER', '')
-        if host and host != 'localhost':
-            cmd.extend(['-h', host])
-        if port:
-            cmd.extend(['-p', str(port)])
-        if user:
-            cmd.extend(['-U', user])
+        cmd = pg_dump_args(dump_path)
 
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)

@@ -93,18 +93,17 @@ def test_the_profiles_unread_currency_keys_go_and_the_precisions_stay(model_defa
     assert defaults_sweep.find_profile_currency() == []
 
 
-def test_the_command_is_a_dry_run_unless_a_backup_is_named(admin, model_defaults, tmp_path):
+def test_the_command_is_a_dry_run_unless_a_backup_is_named(admin, model_defaults, backup_file):
     from django.core.management.base import CommandError
     bare = Quote.objects.create(finance={'sales_tax_rate': 0})
     out = StringIO()
     call_command('sweep_defaults', stdout=out)
-    assert 'Dry run' in out.getvalue() and 'quote.terms' in out.getvalue()
+    assert 'Nothing was written' in out.getvalue() and 'quote.terms' in out.getvalue()
     bare.refresh_from_db(); assert bare.terms is None
     with pytest.raises(CommandError, match='backup'):
         call_command('sweep_defaults', '--apply', stdout=StringIO())
-    dump = tmp_path / 'wc.dump'; dump.write_bytes(b'x')
     out = StringIO()
-    call_command('sweep_defaults', '--apply', '--backup', str(dump), stdout=out)
+    call_command('sweep_defaults', '--apply', '--backup', backup_file, stdout=out)
     bare.refresh_from_db(); assert bare.terms == 'N30'
     assert 'Applied' in out.getvalue()
 
