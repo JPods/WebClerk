@@ -51,13 +51,12 @@ NEVER_EDIT = [
 # Comments envelope is not a business envelope — stays hardcoded.
 
 def _build_leaf_behaviors():
-    """Build LEAF_BEHAVIORS from Pydantic schemas + comments (non-schema)."""
-    try:
-        from common.schemas.transaction_envelopes import get_all_leaf_behaviors
-        behaviors = get_all_leaf_behaviors()
-    except Exception:
-        # Fallback if schemas not yet available (e.g., during migrations)
-        behaviors = {}
+    """Build LEAF_BEHAVIORS from Pydantic schemas + comments (non-schema). The schemas are plain
+    Python: one that does not import stops the server here, not a form drawn with no behaviors."""
+    from common.schemas.transaction_envelopes import (
+        TransactionCost, get_all_leaf_behaviors, schema_to_leaf_behaviors,
+    )
+    behaviors = get_all_leaf_behaviors()
 
     # Comments envelope is structural, not business — no Pydantic schema needed
     behaviors['comments'] = {
@@ -70,17 +69,9 @@ def _build_leaf_behaviors():
     # Header-level cost envelope uses TransactionCost schema but is mapped
     # to the 'cost' key alongside LineCost fields. Merge both.
     if 'cost' in behaviors:
-        try:
-            from common.schemas.transaction_envelopes import (
-                TransactionCost, schema_to_leaf_behaviors,
-            )
-            header_cost = schema_to_leaf_behaviors(TransactionCost)
-            # LineCost fields take precedence; header-only fields get added
-            for k, v in header_cost.items():
-                if k not in behaviors['cost']:
-                    behaviors['cost'][k] = v
-        except Exception:
-            pass
+        # LineCost fields take precedence; header-only fields get added
+        for k, v in schema_to_leaf_behaviors(TransactionCost).items():
+            behaviors['cost'].setdefault(k, v)
 
     return behaviors
 
@@ -111,18 +102,16 @@ _DJANGO_AUTH_FIELDS = {'groups', 'user_permissions', 'logentry'}
 
 
 def get_model_field_map(model_key):
-    """Get {field_name: field_object} for a model. No DB hit."""
+    """Get {field_name: field_object} for a model. No DB hit. A registered name whose model does
+    not import raises: an empty map would be stored as a definition with no fields."""
     meta = get_model_meta(model_key)
     if not meta:
         return {}
-    try:
-        model_cls = meta.import_model()
-        return {
-            f.name: f for f in model_cls._meta.get_fields()
-            if hasattr(f, 'column') and f.name not in _DJANGO_AUTH_FIELDS
-        }
-    except Exception:
-        return {}
+    model_cls = meta.import_model()
+    return {
+        f.name: f for f in model_cls._meta.get_fields()
+        if hasattr(f, 'column') and f.name not in _DJANGO_AUTH_FIELDS
+    }
 
 
 def get_model_fields(model_key):

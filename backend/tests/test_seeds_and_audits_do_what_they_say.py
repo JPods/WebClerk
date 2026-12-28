@@ -27,6 +27,29 @@ def test_a_missing_layouts_file_stops_the_seed(monkeypatch, tmp_path):
         layouts.build('order')
 
 
+def test_a_model_that_does_not_import_is_an_error_not_a_definition_with_no_fields(monkeypatch):
+    """L8b-009: every exception became an empty field map, and an empty map was stored."""
+    from apps.core.services import field_behaviors
+
+    class Broken:
+        def import_model(self):
+            raise ImportError('no such module')
+    monkeypatch.setattr(field_behaviors, 'get_model_meta', lambda key: Broken())
+    with pytest.raises(ImportError):
+        field_behaviors.get_model_field_map('order')
+
+
+def test_schemas_that_do_not_load_are_an_error_not_forms_with_no_behaviors(monkeypatch):
+    from common.schemas import transaction_envelopes
+
+    def broken():
+        raise TypeError('a schema is wrong')
+    monkeypatch.setattr(transaction_envelopes, 'get_all_leaf_behaviors', broken)
+    from apps.core.services import field_behaviors
+    with pytest.raises(TypeError):
+        field_behaviors._build_leaf_behaviors()
+
+
 def test_seed_layouts_names_the_definition_it_could_not_save():
     Setting.objects.filter(purpose='wc:model', parent_model='tag').delete()
     row = make_setting(purpose='wc:model', parent_model='tag', name='tag', config={'layout': {}})
