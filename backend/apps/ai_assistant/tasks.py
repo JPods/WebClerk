@@ -201,7 +201,9 @@ def margin_tracking_task(limit: int = 500, use_llm: bool = False) -> dict:
 def velocity_task(limit: int = 500, use_llm: bool = False) -> dict:
     """Weekly task: compute inventory velocity and investment efficiency.
 
-    Measures margin earned per unit of time capital is tied up.
+    Measures margin earned per unit of time capital is tied up. It is worked out when asked and
+    stored nowhere: a month's ItemUsage row belongs to what was used, and the stock bounds count
+    each one as a month of demand.
     """
     logger.info("Starting velocity task (limit=%d)", limit)
     started = timezone.now()
@@ -211,9 +213,6 @@ def velocity_task(limit: int = 500, use_llm: bool = False) -> dict:
     tracker = MarginTracker(use_llm=use_llm)
     velocity_report = tracker.compute_velocity(limit=limit)
 
-    # Update ItemUsage records with velocity metrics
-    update_result = tracker.update_usage_velocity(limit=limit)
-
     llm_analysis = ""
     if use_llm:
         llm_analysis = tracker.llm_velocity_analysis(velocity_report)
@@ -221,7 +220,6 @@ def velocity_task(limit: int = 500, use_llm: bool = False) -> dict:
     duration = (timezone.now() - started).total_seconds()
     result = {
         "velocity": velocity_report,
-        "usage_updated": update_result.get("updated", 0),
         "llm_analysis": llm_analysis,
         "duration_seconds": duration,
     }
