@@ -253,6 +253,9 @@ class ConnectionConfig(ConfigBase):
     gateway: list[GatewayEntry] = Field(default_factory=list)
     currency: str = ''
     token_rule: Optional[TokenRule] = None
+    #: Whether /wcapi/cash/_receive/<provider>/ takes the service's payment events. Off as shipped (Bill,
+    #: 2026-12-28, Q792: "off and say so. Turning it on is a support issue"): no real event has been proved yet.
+    webhook_on: bool = False
     help_url: str = ''                       # WebClerk how-to-connect page
     developer_portal: str = ''               # carrier developer site for credentials
     # WC_HQ link (url and key: settings.WCHQ_URL / WCHQ_API_KEY from .env)

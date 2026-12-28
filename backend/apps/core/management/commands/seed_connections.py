@@ -567,7 +567,11 @@ CONNECTIONS = [
             'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank), '
             'Signing key is the environment signing secret, without which the events Spreedly sends are refused. '
             'Then set status to active. Leave settings.test_mode on while the gateway token is a test gateway. '
-            'WebClerk never holds a card number: Spreedly takes the card and gives back a reference.'
+            'WebClerk never holds a card number: Spreedly takes the card and gives back a reference. '
+            'Payment events (the webhook) are OFF in this release: WebClerk refuses what Spreedly sends, and a card '
+            'payment is confirmed only by the answer to the charge itself. A payment whose answer never came stays '
+            'at processing: look it up at Spreedly by its order id, wc3- and the number of the Cash. Turning '
+            'events on (config.webhook_on) is done with WebClerk support.'
         ),
         'config': {
             'provider': 'spreedly',
@@ -582,6 +586,7 @@ CONNECTIONS = [
             ],
             'currency': 'USD',
             'token_rule': TOKEN_RULE,
+            'webhook_on': False,          # Q792: no real event has been proved yet
         },
         'rules': {
             'pci': {

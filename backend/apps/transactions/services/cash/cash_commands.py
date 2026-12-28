@@ -20,7 +20,8 @@ and only through the cash door, once.
   the Cash to its invoice, once, the Pending carrying the gateway event id, which Pending
   holds unique (Bill: a completed charge applies itself). If settling fails, the stamped
   Cash waits for the webhook, which settles it the same way; a charge whose answer never
-  came is found by its order reference, ``wc3-<cash id>``.
+  came is found by its order reference, ``wc3-<cash id>``. The webhook is off as shipped
+  (receive, Q792): such a Cash then stays at processing, and says so in its comments.
 - **Refund** calls the gateway after the commit and records what it refunded in its own
   commit — from then the money is spent (it never becomes available again) — and then
   reverses applications through the cash door for whatever of it was applied, newest
@@ -210,10 +211,10 @@ def charge_card(cash_id: int, token: str) -> str:
             logger.warning('Cash %s: the gateway declined the charge: %s', cash_id, e)
             record_outcome(cash_id, state='failed', txn={'message': str(e)})
             return str(e)[:300]
-        _note(cash_id, 'gateway_unanswered', {'message': str(e)})    # it may have charged: the webhook says
+        _charge_unknown(cash_id, str(e))
         return ''
     except Exception as e:  # noqa: BLE001 — a timeout: the charge may have gone through
-        _note(cash_id, 'gateway_unanswered', {'message': f'{type(e).__name__}: {e}'})
+        _charge_unknown(cash_id, f'{type(e).__name__}: {e}')
         return ''
 
     txn = result.get('transaction', {})
@@ -232,6 +233,21 @@ def _note(cash_id: int, action: str, details: Dict[str, Any]) -> None:
     cash = Cash.objects.select_for_update().get(pk=cash_id)
     cash.add_audit_entry(action, details)
     cash.save(update_fields=['metadata', 'version', 'dt_modified'])
+
+
+@transaction.atomic
+def _charge_unknown(cash_id: int, why: str) -> None:
+    """The card may or may not have been charged, and with the webhook off nothing comes to say (Q792). The
+    Cash stays at processing and holds no money; its comments tell a person how to find out."""
+    from apps.core.services.comment_stamp import append_comment
+    from apps.transactions.models import Cash
+    cash = Cash.objects.select_for_update().get(pk=cash_id)
+    cash.add_audit_entry('gateway_unanswered', {'message': why})
+    append_comment(cash, 'process', (
+        f'The card processor gave no clear answer to this charge, so the card may have been charged. Look it up at '
+        f'Spreedly by the order id wc3-{cash_id} before the customer pays again. This Cash holds no money and '
+        f'nothing was applied to the invoice.'), user=cash.contact_id, source='cash~pay')
+    cash.save(update_fields=['metadata', 'comments', 'version', 'dt_modified'])
 
 
 def _stamp_fields(cash, txn: Dict[str, Any]) -> None:
@@ -486,7 +502,9 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
 # ── receive: the gateway's webhook ────────────────────────────────────
 
 def receive(ctx) -> Dict[str, Any]:
-    """The one command the public actor reaches (plan §11.7d). The event must carry the provider's signature, made
+    """The one command the public actor reaches (plan §11.7d). It is off in this release and refuses every event,
+    before reading it, unless config.webhook_on on the Connection in use is true (Bill, 2026-12-28, Q792: "off
+    and say so. Turning it on is a support issue"). When it is on: the event must carry the provider's signature, made
     with the signing key on the Connection; with no signing key there, every event is refused. Even then the body is
     not trusted: the event is confirmed by asking the provider (Spreedly's show_transaction) before anything is
     looked up or recorded, so an unconfirmed token learns nothing."""
@@ -496,15 +514,23 @@ def receive(ctx) -> Dict[str, Any]:
         raise Refused(400, 'unknown_provider',
                       f'No payment provider {provider!r} is configured here.',
                       {'providers': list(PROVIDERS)})
+    try:
+        gateway = _gateway()
+    except CannotCharge as e:                            # logged there; the provider will retry
+        raise Refused(503, 'webhook_not_set_up', 'This WebClerk cannot check payment events yet.') from e
+    if not gateway.webhook_on:
+        logger.warning('A payment event was refused: the webhook is off (config.webhook_on on the Spreedly '
+                       'Connection). Turning it on is done with WebClerk support.')
+        raise Refused(503, 'webhook_off', 'This WebClerk does not take payment events: its webhook is switched off. '
+                      'Nothing was read or recorded.')
     body = ctx.data.get('_body') or {}
     event = body.get('transaction') if isinstance(body, dict) else None
     token = event.get('token') if isinstance(event, dict) else None
     if not token or not isinstance(token, str):
         raise Refused(400, 'no_transaction_token', 'The event names no transaction.')
     try:
-        gateway = _gateway()
         signed = gateway.is_signed(event)
-    except (CannotCharge, SigningKeyMissing) as e:       # the provider will retry
+    except SigningKeyMissing as e:       # the provider will retry
         logger.error('A payment webhook was refused and nothing was recorded: %s. Enter the signing secret of the '
                      'Spreedly environment as the Signing key, with Workflow > Keys on the Spreedly Connection.', e)
         raise Refused(503, 'webhook_not_set_up', 'This WebClerk cannot check payment events yet.') from e
