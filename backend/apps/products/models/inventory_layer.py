@@ -110,6 +110,12 @@ class InventoryLayer(ItemLinkedBase):
         scrapped = Decimal(str(q.get('scrapped', 0) or 0))
         return received - issued - scrapped
 
+    def unit_cost(self) -> Decimal:
+        """What one unit of this layer is carried at and leaves at: landed (the price paid with its share
+        of freight, duty, handling and VAT), else the price paid. Every value of stock reads this."""
+        c = getattr(self, 'cost', None) or {}
+        return Decimal(str(c.get('landed') or c.get('unit_po') or 0))
+
     def mark_issue(self, qty: Decimal | float):
         q = getattr(self, 'quantity', {}) or {}
         issued = Decimal(str(q.get('issued', 0) or 0)) + Decimal(str(qty))

@@ -262,14 +262,12 @@ def _on_hand_analysis(category: Optional[str]) -> Dict[str, Any]:
         "U": {"class": "U", "item_count": 0, "value": Decimal("0")},  # unclassified
     }
 
-    for item in item_qs.only("id", "quantity", "cost", "price", "velocity_category"):
-        qty_blob = item.quantity if isinstance(item.quantity, dict) else {}
-        cost_blob = item.cost if isinstance(item.cost, dict) else {}
-        on_hand = _safe_decimal(qty_blob.get("on_hand", 0))
-        avg_cost = _safe_decimal(
-            cost_blob.get("avg") or cost_blob.get("standard") or cost_blob.get("last") or 0
-        )
-        item_value = on_hand * avg_cost
+    # Stock is worth what its layers hold it at, here as everywhere (inventory_layers.stock_values).
+    from apps.products.services.inventory.inventory_layers import stock_values
+    values = stock_values(item_qs.values("id"))
+
+    for item in item_qs.only("id"):
+        item_value = values.get(item.id, Decimal("0"))
 
         total_value += item_value
 
