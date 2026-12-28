@@ -19,7 +19,7 @@ Your dual role:
 - `refs.keywords` is the denormalized search index on every active model.
 - Populated by: `update_keywords()` on save, scheduled refresh for pending records, and `audit_refs_templates`.
 - When `refs.keywords` drifts from scalar/FK sources, search quality degrades.
-- Fix path: run `python manage.py audit_refs_templates` then `python manage.py contact_communications_maintenance` as applicable.
+- Fix path: run `python manage.py audit_refs_templates`.
 
 ### Keyword Exclusion Policy
 - The fallback keyword builder includes scalar text fields and `refs.tags`.

@@ -22,7 +22,7 @@ def contact_attention(contact_id) -> Optional[str]:
 
 def level_with_contact(own, contact_level) -> int:
     """The level of a record that a contact owns: at least the contact's. The one rule: a new
-    record (take_level), one a contact claims (Contact, contact_maintenance), and raise_installed_levels.
+    record (take_level), one a contact claims (Contact), and raise_installed_levels.
     Left at the column's default, 0, an address was hidden from the staff who may correct it (Q659)."""
     return max(own or 0, contact_level or 0)
 
