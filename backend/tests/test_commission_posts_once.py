@@ -134,7 +134,7 @@ def test_a_commission_left_behind_by_an_older_unjournalize_has_a_way_out(buyer, 
     from apps.transactions.services.pricing import commission_compute
     _run('journalize', invoice)
     with monkeypatch.context() as before:
-        before.setattr(commission_compute, 'reverse_commission', lambda *args, **kwargs: None)
+        before.setattr(commission_compute, 'reverse_commission', lambda *args, **kwargs: 0)
         _run('unjournalize', invoice, {'reason': 'as it was then'})
     assert not invoice.dt_journaled and _expense(invoice) == 10.0
     with pytest.raises(Refused) as refused:
