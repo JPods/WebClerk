@@ -18,6 +18,15 @@ from tests.test_nobody_becomes_an_agent import _as, _person, _row, _sync, agents
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def own_cache(settings):
+    """The renewals here are counted apart: a visitor's limit a minute is shared by every test file."""
+    settings.CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+                                   'LOCATION': 'test-sessions-end'}}
+    from django.core.cache import cache
+    cache.clear()
+
+
 class Session:
     """A signed-in device, its access token made this many seconds ago."""
 

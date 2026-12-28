@@ -24,8 +24,8 @@ def end_sessions(contact_id, why: str) -> int:
     """End every session of this login. Returns how many refresh tokens were still good."""
     from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
     held = list(OutstandingToken.objects.filter(user_id=contact_id, blacklistedtoken__isnull=True))
-    BlacklistedToken.objects.bulk_create([BlacklistedToken(token=t) for t in held], ignore_conflicts=True)
     if held:
+        BlacklistedToken.objects.bulk_create([BlacklistedToken(token=t) for t in held], ignore_conflicts=True)
         logger.info('[SESSIONS] %s ended for contact %s: %s', len(held), contact_id, why)
     return len(held)
 
