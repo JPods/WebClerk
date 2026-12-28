@@ -18,6 +18,7 @@ TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768, Q774: "Last four + r
 import hashlib
 import hmac
 import logging
+import re
 import requests
 from decimal import Decimal
 from django.utils import timezone
@@ -61,7 +62,8 @@ class SpreedlyService:
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         """Make authenticated request to Spreedly API: the one way in and out. The path can hold the gateway's
         token, and requests puts the path in the text of its errors; Spreedly's answer can quote the card's
-        token. None of them is logged, raised or returned (_without_keys)."""
+        token. None of them is logged, raised or returned (_without_keys). A refund, a void or a look-up does not
+        name the card it is about, so a token there is known by its form alone (_without_a_token)."""
         does = path.rsplit('/', 1)[-1].removesuffix('.json') if path.startswith('/gateways/') else path
         try:
             resp = requests.request(
@@ -81,9 +83,10 @@ class SpreedlyService:
         if resp.status_code >= 400:
             errors = data.get('errors', [])
             msg = self._without_keys(errors[0].get('message', resp.text) if errors else resp.text, cards)
+            msg = _without_a_token(msg, path)
             logger.error('Spreedly %s %s → %s: %s', method, self._without_keys(does, cards), resp.status_code, msg)
             raise SpreedlyError(msg, status_code=resp.status_code)
-        return self._without_keys(data, cards)
+        return _worded_without_a_token(self._without_keys(data, cards), path)
 
     def _without_keys(self, said, cards=()):
         """What the gateway said, text or a whole answer, with the company's keys and these cards' tokens
@@ -195,6 +198,25 @@ class SpreedlyService:
     def redact_payment_method(self, pm_token: str) -> dict:
         """Permanently remove a Spreedly payment method from the vault."""
         return self._request("PUT", f"/payment_methods/{pm_token}/redact.json")
+
+
+#: The form of Spreedly's tokens: one unbroken run of letters and digits, both among them (27 of them in its guides).
+_A_TOKEN = re.compile(r'(?<![A-Za-z0-9])(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{20,}(?![A-Za-z0-9])')
+
+
+def _without_a_token(text: str, path: str) -> str:
+    """A sentence of the gateway's without anything that has a token's form, but for what the call itself named in its
+    path: the transaction a person may need to look up."""
+    named = set() if path.startswith('/payment_methods/') else set(re.split(r'[/.]', path))
+    return _A_TOKEN.sub(lambda found: found[0] if found[0] in named else '[key removed]', text)
+
+
+def _worded_without_a_token(node, path: str):
+    """An answer with every sentence in it (its `message` leaves) so. Its own references are not sentences and stay."""
+    if isinstance(node, dict):
+        return {name: _without_a_token(value, path) if name == 'message' and isinstance(value, str)
+                else _worded_without_a_token(value, path) for name, value in node.items()}
+    return [_worded_without_a_token(value, path) for value in node] if isinstance(node, list) else node
 
 
 #: The digests a webhook may name. Spreedly's guide shows sha1.

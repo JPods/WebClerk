@@ -307,6 +307,63 @@ def test_a_refund_and_a_look_at_a_card_say_no_token_either(spreedly, caplog):
     assert token not in str(refused.value) and 'redact' in caplog.text and token not in _logged(caplog)
 
 
+@pytest.mark.parametrize('errors', [True, False], ids=['worded', 'unworded'])
+@pytest.mark.parametrize('status', [404, 422, 500])
+@pytest.mark.parametrize('ask', [
+    lambda service, txn: service.refund(txn, 100, full=False), lambda service, txn: service.refund(txn, 100, full=True),
+    lambda service, txn: service.void(txn), lambda service, txn: service.show_transaction(txn)],
+    ids=['credit', 'void then credit', 'void', 'look-up'])
+def test_an_error_on_a_call_that_does_not_name_the_card_is_passed_on_without_its_token(
+        spreedly, caplog, ask, status, errors):
+    """Nothing here says which card it is: the token is known by its form. The transaction asked about may be named."""
+    caplog.set_level('DEBUG')
+    token, txn = card_token(6, 27), card_token(7, 27)
+    spreedly.update(card=token, status=status, errors=errors)
+    with pytest.raises(spreedly_gateway.SpreedlyError) as refused:
+        ask(cash_commands._gateway(), txn)
+    assert 'The card [key removed] on [key removed] said so' in str(refused.value)
+    assert token not in _logged(caplog) and 'said so' in caplog.text and txn in caplog.text
+
+
+def test_a_sentence_keeps_its_words_and_the_transaction_asked_about():
+    txn = card_token(7, 27)
+    said = f'Transaction {txn} of order wc3-1234 is not refundable: code 20260101000000000000, unauthorizedtransaction'
+    assert spreedly_gateway._without_a_token(said, f'/transactions/{txn}/credit.json') == said
+    assert spreedly_gateway._worded_without_a_token(
+        {'transaction': {'token': txn, 'message': f'no {txn}', 'response': {'message': None}}}, '/gateways/x') == {
+            'transaction': {'token': txn, 'message': 'no [key removed]', 'response': {'message': None}}}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_refund_the_gateway_refuses_in_words_with_the_token_keeps_it_nowhere(
+        client, django_user_model, invoice, spreedly, caplog):
+    caplog.set_level('DEBUG')
+    _login(client, django_user_model, 'admin')
+    cash_id, token = _card_cash(client, invoice), card_token(8)
+    assert _send_pay(client, cash_id, token, '60.00').status_code == 200
+    spreedly.update(status=422)
+    refunded = client.post(f'/wcapi/cash/{cash_id}/refund/', {'amount_cents': 1000}, content_type=J)
+    assert refunded.status_code == 200, refunded.content
+    last = Cash.objects.get(pk=cash_id).metadata['audit_trail'][-1]
+    assert last['action'] == 'refund_failed' and 'The card [key removed]' in last['details']['message']
+    assert _rows_holding(token) == [] and token not in _logged(caplog) and token not in refunded.content.decode()
+
+
+# ── a token that is not text ──────────────────────────────────────────
+
+@pytest.mark.parametrize('held, code', [
+    (12345, 'invalid'), (True, 'invalid'), (['zz'], 'invalid'), ({'a': 'zz'}, 'invalid'), ('   ', 'invalid'),
+    (0, 'invalid'), ([], 'invalid'), ({}, 'invalid'), (False, 'invalid'), ('', 'required'), (None, 'required')])
+def test_a_pay_whose_token_is_not_text_is_refused_and_says_what_to_send(
+        client, django_user_model, invoice, gateway, django_capture_on_commit_callbacks, held, code):
+    _login(client, django_user_model, 'admin')
+    cash_id = _card_cash(client, invoice)
+    answer = _pay(client, django_capture_on_commit_callbacks, cash_id, {'amount': '100.00', 'payment_method_token': held})
+    assert (answer.status_code, answer.json()['error']['code']) == (400, f'payment_method_token_{code}'), answer.content
+    assert 'card form' in answer.json()['message'] and not gateway.purchases
+    assert Cash.objects.get(pk=cash_id).status in (None, '', 'new')
+
+
 # ── Q776: the gateway is not asked to keep the card ───────────────────
 
 @pytest.mark.django_db(transaction=True)

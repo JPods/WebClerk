@@ -98,9 +98,13 @@ def _seen(event_id: Optional[str]) -> bool:
 def pay(ctx) -> Dict[str, Any]:
     cash = ctx.obj
     token = ctx.data.get('payment_method_token')
-    if not token:
+    if token in (None, ''):
         raise Refused(400, 'payment_method_token_required',
                       'A card payment needs the payment_method_token from the card form.')
+    if not isinstance(token, str) or not token.strip():
+        raise Refused(400, 'payment_method_token_invalid',
+                      'payment_method_token is the text the card form gives back for the card: send that text as it is, '
+                      'not a number, a list or an object. Enter the card again to get a new one. Nothing was charged.')
     if ctx.data.get('method') not in (None, '', 'card'):
         raise Refused(400, 'pay_method_is_card',
                       'A payment through the card form is a card payment: the pay sets the method itself. Send it '
