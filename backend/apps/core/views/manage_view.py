@@ -82,14 +82,16 @@ _ADMIN_TOOL_COMMANDS = {
     'seed_freshstart',
     'load_demo_data',
     'remove_demo_data',
-    'pack_demo_bundle',
     'seed_demo',
 }
 
-#: Of those, the ones that write Settings, or a file at a path the caller names. Settings are a
+#: pack_demo_bundle is not one of them: it writes a file at a path its caller names, and no request
+#: chooses a path on the server (L9c-036). It is run in a shell.
+
+#: Of those, the ones that write Settings. Settings are a
 #: superuser's to write (save.py: superuser_only_model), so these are too, whatever role a Report names.
 _SUPERUSER_COMMANDS = frozenset({'seed_model_definitions', 'seed_company_settings', 'seed_freshstart',
-                                 'load_demo_data', 'pack_demo_bundle'})
+                                 'load_demo_data'})
 
 
 def _refuse_a_tool_of_another_role(command: str) -> None:
