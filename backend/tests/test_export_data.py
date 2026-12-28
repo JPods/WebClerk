@@ -12,7 +12,7 @@ from apps.core.management.commands import export_data
 from apps.core.services import secret_columns
 from apps.sync.models import Connection
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(databases='__all__')      # the export reads the side databases too
 
 
 @pytest.fixture

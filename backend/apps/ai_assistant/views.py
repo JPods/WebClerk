@@ -24,6 +24,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.views import APIView
 
+from apps.core.services.door import Actor, Refused
 from common.api_responses import api_response
 from .models import Conversation, Message
 from .services.embeddings import EmbeddingUnavailable, knn
@@ -800,7 +801,7 @@ class NoteView(APIView):
 
     PATCH /wcapi/ai/note/
     Body: { "id": 123 }
-    Resolves an Alice to-do (the Action is marked complete).
+    Closes an Alice to-do (the Action is marked complete), when the caller's role may change it.
     """
     permission_classes = [IsAuthenticated]
 
@@ -850,13 +851,13 @@ class NoteView(APIView):
                 error_code="missing_id",
             )
         try:
-            action = resolve_pending(int(note_id))
-        except Exception as exc:
-            return api_response(
-                status_code=status.HTTP_404_NOT_FOUND,
-                message=str(exc),
-                error_code="not_found",
-            )
+            action = resolve_pending(Actor.from_request(request), int(note_id))
+        except (TypeError, ValueError):
+            return api_response(status_code=status.HTTP_400_BAD_REQUEST, message="id is a number",
+                                error_code="invalid_id")
+        except Refused as refused:
+            return api_response(success=False, status_code=refused.status,
+                                message=refused.message, error=refused.as_error())
 
         return api_response(data={
             "id": action.pk,
@@ -874,6 +875,8 @@ class ReportView(APIView):
         parent_model  — filter to one model
         role          — filter to one role
         resolved      — "true" to include resolved pending items
+
+    The rows and leaves the caller's role reads on the action and log models, as their lists do.
     """
     permission_classes = [IsAuthenticated]
 
@@ -886,12 +889,16 @@ class ReportView(APIView):
 
         try:
             report = get_report(
+                Actor.from_request(request),
                 category,
                 days=days,
                 parent_model=parent_model,
                 role=role,
                 include_resolved=include_resolved,
             )
+        except Refused as refused:
+            return api_response(success=False, status_code=refused.status,
+                                message=refused.message, error=refused.as_error())
         except ValueError as exc:
             return api_response(
                 status_code=status.HTTP_400_BAD_REQUEST,

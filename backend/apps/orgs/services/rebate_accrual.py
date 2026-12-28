@@ -12,9 +12,10 @@ All functions single-purpose. Called from wcapi/manage.
 """
 from __future__ import annotations
 from typing import Dict, List, Optional
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from django.apps import apps as dj_apps
 from django.db import transaction
+from django.db.models import Max
 import time
 
 
@@ -28,14 +29,25 @@ def _dec(v) -> Decimal:
     return Decimal(str(v))
 
 
+def _event(purchase) -> str:
+    """The name a purchase's rebate is posted under."""
+    return f'purchase-{purchase.pk}'
+
+
+@transaction.atomic
 def accrue_manufacturer_rebate(
     manufacturer_id: int,
     period_start_ms: Optional[int] = None,
     period_end_ms: Optional[int] = None,
 ) -> Dict:
-    """Calculate rebate earned from purchases in a period.
+    """Accrue the rebate on the purchases of a period that have not had theirs accrued.
 
-    Rebate earned = total purchases in period * rebate_rate_pct / 100.
+    Rebate earned = each purchase's total * rebate_rate_pct / 100, to the cent. Each purchase is its own
+    pair of GL rows (event_id ``purchase-<id>``), so a second run, or one of an overlapping period, posts
+    only the purchases not posted before; one posted keeps its amount. Rows written before the pairs named
+    their purchase do not say what they covered: they can hold no purchase made after them, so a run
+    accrues those and answers how many earlier ones it left (``not_known``).
+
     Updates manufacturer.financial.manufacturer.rebates (earned_ytd, pending).
     Creates GL entries if rebate amount > 0:
       - Debit: ASSET-AR-000 (Rebate Receivable)
@@ -47,14 +59,14 @@ def accrue_manufacturer_rebate(
         period_end_ms: epoch ms end of period (default: now)
 
     Returns: {manufacturer_id, rebate_rate_pct, purchases_total, rebate_earned,
-              earned_ytd, pending, gl_entries_created}
+              already_accrued, not_known, earned_ytd, pending, gl_entries_created}
     """
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
     Purchase = dj_apps.get_model('transactions', 'Purchase')
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
 
     try:
-        manufacturer = OrgBase.objects.get(pk=manufacturer_id)
+        manufacturer = OrgBase.objects.select_for_update(of=('self',)).get(pk=manufacturer_id)   # one run at a time
     except OrgBase.DoesNotExist:
         return {'error': f'Manufacturer {manufacturer_id} not found'}
 
@@ -85,21 +97,39 @@ def accrue_manufacturer_rebate(
         dt_created__lte=period_end_ms,
     )
 
+    rows = GlJournal.objects.filter(source='rebate', source_model='orgbase', source_id=manufacturer_id)
+    accrued = set(rows.exclude(event_id='').values_list('event_id', flat=True))
+    unnamed_until = rows.filter(event_id='').aggregate(last=Max('dt_created'))['last'] or 0
+
     # json.path.value — read from totals envelope, never scalar
-    purchases_total = Decimal('0')
-    for p in purchases:
+    purchases_total, earned, already, not_known = Decimal('0'), [], 0, 0
+    for p in purchases.order_by('dt_created', 'pk'):
+        if _event(p) in accrued:
+            already += 1
+            continue
+        if p.dt_created <= unnamed_until:
+            not_known += 1
+            continue
         totals = p.totals if isinstance(p.totals, dict) else {}
-        purchases_total += _dec(totals.get('total', 0))
+        total = _dec(totals.get('total', 0))
+        rebate = (total * rebate_rate_pct / Decimal('100')).quantize(Decimal('0.01'), ROUND_HALF_UP)
+        if rebate:
+            purchases_total += total
+            earned.append((p, rebate))
 
-    rebate_earned = (purchases_total * rebate_rate_pct) / Decimal('100')
+    rebate_earned = sum((rebate for _p, rebate in earned), Decimal('0'))
+    counted = {'already_accrued': already, 'not_known': not_known}
 
-    if rebate_earned <= 0:
+    if not earned:
         return {
             'manufacturer_id': manufacturer_id,
             'rebate_rate_pct': str(rebate_rate_pct),
             'purchases_total': str(purchases_total),
             'rebate_earned': '0',
-            'note': 'No purchases in period',
+            **counted,
+            'note': ('Every purchase in the period has its rebate accrued' if already and not not_known
+                     else 'An earlier accrual does not say whether it covered these purchases' if not_known
+                     else 'No purchases in period'),
         }
 
     # Update financial.manufacturer.rebates
@@ -129,34 +159,27 @@ def accrue_manufacturer_rebate(
     from apps.accounts.services.chart import role_account
     receivable = role_account('other_receivables', used_by=f'rebate accrual for manufacturer {manufacturer_id}')
     income = role_account('other_income', used_by=f'rebate accrual for manufacturer {manufacturer_id}')
-    with transaction.atomic():
-        # Debit: Rebate Receivable (asset)
-        GlJournal.objects.create(
-            account=receivable,
-            debit=float(rebate_earned),
-            credit=None,
-            source='rebate',
-            type='accrual',
-            source_id=manufacturer_id,
-            source_model='orgbase',
-        )
-        # Credit: Rebate Income (revenue)
-        GlJournal.objects.create(
-            account=income,
-            debit=None,
-            credit=float(rebate_earned),
-            source='rebate',
-            type='accrual',
-            source_id=manufacturer_id,
-            source_model='orgbase',
-        )
-        gl_entries_created = 2
+    for purchase, rebate in earned:
+        # Debit Rebate Receivable (asset), credit Rebate Income; a purchase credited back is the reverse.
+        debit, credit = (receivable, income) if rebate > 0 else (income, receivable)
+        for account, side in ((debit, 'debit'), (credit, 'credit')):
+            GlJournal.objects.create(
+                account=account,
+                source='rebate',
+                type='accrual',
+                source_id=manufacturer_id,
+                source_model='orgbase',
+                event_id=_event(purchase),
+                **{side: float(abs(rebate))},
+            )
+            gl_entries_created += 1
 
     return {
         'manufacturer_id': manufacturer_id,
         'rebate_rate_pct': str(rebate_rate_pct),
         'purchases_total': str(purchases_total),
         'rebate_earned': str(rebate_earned),
+        **counted,
         'earned_ytd': str(new_earned_ytd),
         'pending': str(new_pending),
         'gl_entries_created': gl_entries_created,

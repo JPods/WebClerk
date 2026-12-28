@@ -298,6 +298,9 @@ SERVER_KEPT_LEAVES = {
     # record_signoff (validate_status.py) write it.
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'config.signoff')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
+    # What is left to apply is the amount less the applications (cash_pending.available_by_journal). The
+    # audit trail, the amount held for the gateway's answer and the card's reference are what pay wrote.
+    'cash': ('available', 'metadata.audit_trail', 'metadata.payservice', 'refs.card'),
     # A package is its commands' to write (order~pack, package~tracking, ~insure, ~void); a save changes
     # its comments, tags and links (fulfillment/packages.py, 2026-12-26).
     'package': ('kind', 'status', 'customer_id', 'order_id', 'invoice_id', 'connection_id', 'carrier', 'service', 'tracking',
@@ -320,6 +323,7 @@ NEVER_UNLOCKED = {
                            'config.inline_encoding', 'config.inline_size_bytes'}),
     'sync_bundle': frozenset({'config.payload_path'}),
     'connection': frozenset({'owned_by'}),
+    'cash': frozenset({'available'}),
     **{m: frozenset({'totals.unallocated'}) for m in TRANSACTION_LINE_MODELS},
 }
 

@@ -126,10 +126,12 @@ class TestAliceNotes:
         assert isinstance(todo, Action) and (todo.purpose, todo.status) == ('alice', 'open')
         assert todo.config['alice'] == {'role': 'action_required', 'model': 'item', 'details': {'item_id': 5}}
         assert not Setting.objects.filter(purpose__in=('alice_log', 'alice_pending')).exists()
-        report = get_report(days=1)
+        from apps.core.services.door import Actor
+        system = Actor.system(source='test')
+        report = get_report(system, days=1)
         assert {i['category'] for i in report['items']} == {'log', 'pending'}
-        assert resolve_pending(todo.pk).status == 'complete'
-        assert get_report(category='pending', days=1)['total'] == 0
+        assert resolve_pending(system, todo.pk).status == 'complete'
+        assert get_report(system, category='pending', days=1)['total'] == 0
 
 
 @pytest.mark.django_db
