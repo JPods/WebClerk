@@ -42,6 +42,20 @@ def applied(ctx) -> Dict[str, Any]:
         'said': p.changes.get('reason') or ''} for p, left in _here(ctx)]}
 
 
+def _refuse_a_locked_document(ctx, application) -> None:
+    """An unapply asked on the Cash changes the document it paid, so a lock stops it there as it does on the document
+    itself (audit M5, 2026-12-28)."""
+    from django.apps import apps as dj_apps
+    from apps.transactions.services import document_lock
+    if ctx.model_key != 'cash' or 'unapply' in document_lock.COMMANDS_WHILE_LOCKED:
+        return
+    said = application.changes or {}
+    for model, key in (('Invoice', 'invoice_id'), ('Receipt', 'receipt_id')):
+        document = dj_apps.get_model('transactions', model).objects.filter(pk=said.get(key) or 0).first()
+        if document is not None:
+            document_lock.refuse_if_locked(ctx, document)
+
+
 def unapply(ctx) -> Dict[str, Any]:
     """Take one application back, with the reason: the money returns to its Cash and the document is open again."""
     from apps.transactions.services.cash.cash_door import CashDoorError
@@ -51,7 +65,8 @@ def unapply(ctx) -> Dict[str, Any]:
     if not reason:
         raise Refused(400, 'reason_required', 'Say why this money is taken back: the reason stays on the record.',
                       ctx.model_key)
-    here = {p.pk: left for p, left in _here(ctx)}
+    found = {p.pk: (p, left) for p, left in _here(ctx)}
+    here = {pk: left for pk, (_, left) in found.items()}
     try:
         asked = int(ctx.data.get('application') or 0)
     except (TypeError, ValueError):
@@ -61,6 +76,7 @@ def unapply(ctx) -> Dict[str, Any]:
                       f'Name one application on {name}: {{"application": n, "reason": "…"}}. '
                       + (f'It has: {", ".join(map(str, here))}.' if here else 'It has none to unapply.'),
                       {'applications': list(here)})
+    _refuse_a_locked_document(ctx, found[asked][0])
     try:
         result = unapply_cash_application(asked, reason, acted_by=ctx.user_id)
     except (ValueError, CashDoorError) as e:

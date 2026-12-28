@@ -280,6 +280,8 @@ def test_unapply_on_a_hand_locked_invoice(invoice, admin):  # noqa: F811
                                method='check', status='complete', purpose='payment')
     app = apply_cash_to_invoice(cash.pk, invoice.pk, Decimal('60'))['pending_id']
     run_command(admin, 'lock', 'invoice', invoice.pk, {'reason': 'zz'})
-    tryit('locked: applied', lambda: run_command(admin, 'applied', 'invoice', invoice.pk, {}))
-    tryit('locked: invoice~unapply', lambda: run_command(admin, 'unapply', 'invoice', invoice.pk, {'application': app, 'reason': 'r'}))
-    tryit('locked: cash~unapply', lambda: run_command(admin, 'unapply', 'cash', cash.pk, {'application': app, 'reason': 'r'}))
+    for name, model, pk, body in (('applied', 'invoice', invoice.pk, {}), ('unapply', 'invoice', invoice.pk, {'application': app, 'reason': 'r'}),
+                                  ('unapply', 'cash', cash.pk, {'application': app, 'reason': 'r'})):
+        with pytest.raises(Refused) as refused:
+            run_command(admin, name, model, pk, body)
+        assert refused.value.code == 'document_locked', (name, model)

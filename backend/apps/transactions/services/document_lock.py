@@ -32,7 +32,9 @@ from apps.docs.services.checklists import COMMANDS as CHECKLIST_COMMANDS
 LOCKABLE_MODELS = ('quote', 'order', 'invoice', 'purchase', 'receipt')
 #: Commands a locked document still answers: its unlock, money arriving, and its totals,
 #: journal preview, packed figures and packing list (which write nothing), and its checklists: the work is
-#: often signed off after it is invoiced.
+#: often signed off after it is invoiced. 'unapply' and 'applied' are not here: whether money may be taken off a locked
+#: document is the owner's open question, and until it is answered both doors refuse it, the invoice's and the cash's
+#: (cash~unapply reads this set; audit M5, 2026-12-28). Adding both names opens both.
 COMMANDS_WHILE_LOCKED = frozenset({'unlock', 'add_cash', 'apply_balance', 'totals', 'journal_preview', 'packed', 'packing',
                                    *CHECKLIST_COMMANDS})
 #: What a save to a locked document may carry: the record's address, its version, comments.
@@ -67,7 +69,7 @@ def locked_coaching(model_key: str, obj, lock: Dict[str, Any]) -> str:
     by = (lock.get('by') or {}).get('name') or 'someone'
     return (f'{model_key} {getattr(obj, "ida", None) or obj.pk} is locked — by {by} on '
             f'{_when(int(lock.get("dt") or 0))}: {lock.get("reason") or "no reason given"}. '
-            f'Comments and payments still go through; an admin or superuser can unlock it.')
+            f'Comments and payments still go through, and what is paid stays on it; an admin or superuser can unlock it.')
 
 
 def _reason(ctx) -> str:

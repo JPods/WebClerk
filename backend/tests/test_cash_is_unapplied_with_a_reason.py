@@ -95,3 +95,20 @@ def test_no_other_role_unapplies(client, django_user_model, paid, role):
         answer = client.post(f'/wcapi/cash/{cash.pk}/{command}/', {'application': application.pk, 'reason': 'x'}, content_type=J)
         assert answer.status_code in (403, 404), answer.content
     assert Cash.objects.get(pk=cash.pk).available == Decimal('0.00')
+
+
+def test_a_document_locked_by_hand_refuses_it_from_both_doors(client, django_user_model, paid):
+    """Audit M5: the invoice refused and the cash let the same application go."""
+    cash, inv, application = paid
+    _login(client, django_user_model, 'admin')
+    locked = client.post(f'/wcapi/invoice/{inv.pk}/lock/', {'reason': 'zz'}, content_type=J)
+    assert locked.status_code == 200, locked.content
+    body = {'application': application.pk, 'reason': 'zz'}
+    said = set()
+    for path, sent in ((f'invoice/{inv.pk}/applied', {}), (f'invoice/{inv.pk}/unapply', body), (f'cash/{cash.pk}/unapply', body)):
+        answer = client.post(f'/wcapi/{path}/', sent, content_type=J)
+        assert answer.status_code == 409 and 'document_locked' in answer.content.decode(), (path, answer.content)
+        said.add(answer.json()['message'])
+    assert len(said) == 1 and 'what is paid stays on it' in said.pop()
+    assert client.post(f'/wcapi/invoice/{inv.pk}/unlock/', {'reason': 'zz'}, content_type=J).status_code == 200
+    assert client.post(f'/wcapi/cash/{cash.pk}/unapply/', body, content_type=J).status_code == 200
