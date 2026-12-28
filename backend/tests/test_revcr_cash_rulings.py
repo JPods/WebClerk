@@ -257,6 +257,7 @@ def test_card_number_typed_as_reference(client, django_user_model, invoice, gate
     r = client.post(f'/wcapi/cash/{cash.pk}/settle_refund/', {'outcome': 'refunded', 'reference': '4111 1111 1111 1111'}, content_type=J)
     cash.refresh_from_db()
     say('PAN reference', r.status_code, r.content[:250], 'STORED' if '4111 1111' in str(cash.metadata) + str(cash.comments) else 'not stored')
+    assert r.status_code == 400 and '4111 1111' not in str(cash.metadata) + str(cash.comments)
 
 
 def test_junk_amounts(invoice, gateway):  # noqa: F811

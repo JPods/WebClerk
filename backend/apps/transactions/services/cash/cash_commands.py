@@ -638,6 +638,26 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
 STILL_ASKING_SECONDS = 180
 
 
+def _reference(ctx) -> str:
+    """The processor's reference a person typed, checked before any of it is kept: it goes into the audit trail and the
+    comments, and a card's number belongs in neither (audit M4, 2026-12-28). What is refused is not repeated."""
+    from apps.core.utils.secret_guard import holds_card_number, scan
+    reference = str(ctx.data.get('reference') or '').strip()
+    if holds_card_number(reference):
+        raise Refused(400, 'reference_is_a_card_number',
+                      "That looks like a card's number, which WebClerk never keeps. Enter the reference the card "
+                      'processor gives the transaction, such as its transaction token. Nothing was recorded.', 'reference')
+    if scan(reference):
+        raise Refused(400, 'reference_is_a_secret',
+                      'That looks like a password or a key, which WebClerk never keeps here. Enter only the reference the '
+                      'card processor gives the transaction. Nothing was recorded.', 'reference')
+    if len(reference) > 100:
+        raise Refused(400, 'reference_too_long',
+                      f'The reference is {len(reference)} characters and 100 are kept. Enter only the one the card '
+                      f'processor gives the transaction. Nothing was recorded.', 'reference')
+    return reference
+
+
 def settle_refund(ctx) -> Dict[str, Any]:
     """A person records what the processor shows of a refund whose outcome was unknown (Bill, 2026-12-28, Q789):
     {"outcome": "refunded" | "not-refunded", "reference"?: "…"}. Refunded: the refund is recorded and taken off the
@@ -656,7 +676,7 @@ def settle_refund(ctx) -> Dict[str, Any]:
         raise Refused(409, 'refund_in_progress',
                       f'The card processor is still being asked for this refund. Look at cash {cash.pk} again in a few '
                       f'minutes, and settle it then if its outcome is still unknown.', cash.pk)
-    cents, reference = int(asked['amount_cents']), str(ctx.data.get('reference') or '').strip()[:100]
+    cents, reference = int(asked['amount_cents']), _reference(ctx)
     shown = f' Its reference there: {reference}.' if reference else ''
     if said == 'refunded':
         event_id = f"settled-{cash.pk}-{asked['dt']}"

@@ -1,5 +1,6 @@
 """A refund whose outcome is unknown stops the next one until a person records what the processor shows (Bill,
 2026-12-28, Q789), and every answer that does not say succeeded or declined is unknown (critic B1)."""
+import secrets
 from datetime import timedelta
 from decimal import Decimal
 
@@ -145,3 +146,25 @@ def test_a_save_does_not_clear_the_refund_that_is_out(unknown, django_user_model
         pass
     cash.refresh_from_db()
     assert cash.metadata['refund_asked']['amount_cents'] == 10000
+
+
+@pytest.mark.parametrize('reference, code', [
+    ('4111 1111 1111 1111', 'reference_is_a_card_number'), ('ref 4111-1111-1111-1111 ok', 'reference_is_a_card_number'),
+    ('378282246310005', 'reference_is_a_card_number'), ('12/30 5555.5555.5555.4444', 'reference_is_a_card_number'),
+    pytest.param(f'password: {secrets.token_urlsafe(16)}1a', 'reference_is_a_secret', id='a password'), ('z' * 101, 'reference_too_long')])
+def test_a_reference_that_is_a_card_number_or_a_secret_is_refused_and_not_kept(unknown, reference, code):
+    """Audit M4: whatever was typed went into the audit trail and the comments."""
+    cash, _ = unknown
+    with pytest.raises(Refused) as refused:
+        run_command(Actor.system(), 'settle_refund', 'cash', cash.pk, {'outcome': 'refunded', 'reference': reference})
+    assert refused.value.code == code and 'reference' in refused.value.message and reference not in str(refused.value.message)
+    cash.refresh_from_db()
+    assert cash.status == 'refund-unknown' and reference not in str(cash.metadata) + str(cash.comments)
+
+
+@pytest.mark.parametrize('reference', ['', '7RkBqW2mZx9LhT4vNc1YdPe8Gs3', 'ch_3NqLkZ2eZvKYlo2C0a1b2c3d', '20261228-000123', '4111111111111112'])
+def test_a_processors_own_reference_is_kept(unknown, reference):
+    cash, _ = unknown
+    run_command(Actor.system(), 'settle_refund', 'cash', cash.pk, {'outcome': 'not-refunded', 'reference': reference})
+    cash.refresh_from_db()
+    assert cash.metadata['audit_trail'][-1]['details']['reference'] == reference
