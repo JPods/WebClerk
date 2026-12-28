@@ -5,6 +5,7 @@ per effect, however many times the gateway answers. A completed charge applies i
 its invoice; a refund reverses through the cash door; a Cash is saved empty for its id and
 a command claims it.
 """
+import json
 from decimal import Decimal
 
 import pytest
@@ -223,6 +224,69 @@ def test_a_partial_refund_is_a_credit_not_a_void(
     with pytest.raises(Refused) as refused:
         verbs.run(Actor.system(), 'refund', 'cash', {'id': cash.pk, 'amount_cents': 9000})
     assert refused.value.code == 'refund_amount', 'no more than is left'
+
+
+def _spreedly(monkeypatch, says):
+    """The real client over a scripted wire: ``says`` maps 'void' and 'credit' to (status, body) or an
+    exception. Returns the calls made."""
+    import requests
+    from apps.transactions.services.cash import spreedly_gateway as sg
+    calls = []
+
+    def request(method, url, **kw):
+        verb = url.rsplit('/', 1)[-1].removesuffix('.json')
+        calls.append(verb)
+        if isinstance(says[verb], Exception):
+            raise says[verb]
+        answer = requests.Response()
+        answer.status_code, body = says[verb]
+        answer._content = json.dumps(body).encode()
+        return answer
+    monkeypatch.setattr(sg.requests, 'request', request)
+    monkeypatch.setattr(cash_commands, '_gateway', lambda: sg.SpreedlyService('env', 'zz-secret', 'zz-gateway'))
+    return calls
+
+
+def _refund_answer(cash, capture, **data):
+    with capture(execute=True):
+        return verbs.run(Actor.system(), 'refund', 'cash', {'id': cash.pk, **data})
+
+
+def _audited(cash):
+    return [e['action'] for e in cash.metadata['audit_trail'] if e['action'].startswith('refund')]
+
+
+@pytest.mark.parametrize('void', ['timeout', 'gateway error'])
+def test_a_refund_with_no_answer_is_unknown_not_failed(
+        invoice, gateway, monkeypatch, django_capture_on_commit_callbacks, void):
+    """L2b-047: the processor may have refunded it. The Cash says so, and says what to do."""
+    import requests
+    cash = _payservice_cash(invoice)
+    _pay(cash, django_capture_on_commit_callbacks)
+    calls = _spreedly(monkeypatch, {
+        'void': requests.Timeout('no answer') if void == 'timeout' else (502, {'errors': [{'message': 'bad gateway'}]}),
+        'credit': (200, {'transaction': {'succeeded': True}})})
+    answer = _refund_answer(cash, django_capture_on_commit_callbacks)
+    cash.refresh_from_db()
+    assert calls == ['void'], 'a void that may have been done is not followed by a credit'
+    assert _audited(cash) == ['refund_requested', 'refund_unknown']
+    said = cash.comments['process'][-1]['mgs']
+    assert 'unknown' in said and 'with the processor before you refund it again' in said and 'txn-1' in said
+    assert answer['message'] == said and 'zz-' not in said
+    # Nothing is adjusted by a guess.
+    assert cash.status == 'complete' and not cash.metadata.get('refunds') and _balance(invoice) == Decimal('0')
+
+
+def test_a_refund_the_gateway_refuses_is_failed_and_the_person_is_told(
+        invoice, gateway, monkeypatch, django_capture_on_commit_callbacks):
+    cash = _payservice_cash(invoice)
+    _pay(cash, django_capture_on_commit_callbacks)
+    no = (422, {'errors': [{'message': 'too old to refund'}]})
+    calls = _spreedly(monkeypatch, {'void': no, 'credit': no})
+    answer = _refund_answer(cash, django_capture_on_commit_callbacks)
+    cash.refresh_from_db()
+    assert calls == ['void', 'credit'] and _audited(cash) == ['refund_requested', 'refund_failed']
+    assert 'too old to refund' in answer['message'] and cash.status == 'complete'
 
 
 def test_an_uncharged_cash_cannot_be_refunded(invoice, gateway):

@@ -137,12 +137,15 @@ class SpreedlyService:
     def refund(self, transaction_token: str, amount_cents: int | None = None, *,
                full: bool = True) -> dict:
         """A full refund tries void first (before settlement) and falls back to credit. A
-        partial refund is always a credit of that amount: a void cancels the whole charge."""
+        partial refund is always a credit of that amount: a void cancels the whole charge.
+        Only a void the gateway refused (4xx) is followed by a credit: one that failed at the
+        gateway (5xx) may have been done (L2b-047)."""
         if full:
             try:
                 return self.void(transaction_token)
-            except SpreedlyError:
-                pass
+            except SpreedlyError as e:
+                if not 400 <= e.status_code < 500:
+                    raise
         return self.credit(transaction_token, amount_cents)
 
     def show_transaction(self, transaction_token: str) -> dict:
