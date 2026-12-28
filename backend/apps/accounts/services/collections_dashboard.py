@@ -49,8 +49,7 @@ def get_customer_health(customer_id: int) -> Dict[str, Any]:
 
     aging = _extract_aging(customer)
     balance_due = aging['balance_due']
-    credit = customer.financial.get('credit', {}) if isinstance(customer.financial, dict) else {}
-    credit_limit = Decimal(str(credit.get('limit', 0) or 0))
+    credit_limit = _figure(customer, 'credit', 'limit')
     available_credit = float(credit_limit - Decimal(str(balance_due)))
 
     velocity_data = _get_cash_velocity(customer_id)
@@ -86,17 +85,7 @@ def _get_top_past_due() -> list:
 
     past_due_list = []
     for cust in customers:
-        financial = getattr(cust, 'financial', None)
-        if not isinstance(financial, dict):
-            continue
-        cust_fin = financial.get('customer', {})
-        aging = cust_fin.get('aging', {})
-        if not aging:
-            continue
-
-        p1 = Decimal(str(aging.get('period_1', 0) or 0))
-        p2 = Decimal(str(aging.get('period_2', 0) or 0))
-        p3 = Decimal(str(aging.get('period_3', 0) or 0))
+        p1, p2, p3 = (_figure(cust, 'aging', p) for p in ('period_1', 'period_2', 'period_3'))
         past_due_total = p1 + p2 + p3
 
         if past_due_total <= 0:
@@ -147,19 +136,7 @@ def _get_dso_current() -> Dict[str, Any]:
     # Total AR from aging summary
     customers = OrgBase.objects.filter(
         org_type='customer', is_active=True, )
-    total_ar = Decimal('0')
-    for cust in customers:
-        financial = getattr(cust, 'financial', None)
-        if not isinstance(financial, dict):
-            continue
-        cust_fin = financial.get('customer', {})
-        aging = cust_fin.get('aging', {})
-        if not aging:
-            continue
-        total_ar += Decimal(str(aging.get('current', 0) or 0))
-        total_ar += Decimal(str(aging.get('period_1', 0) or 0))
-        total_ar += Decimal(str(aging.get('period_2', 0) or 0))
-        total_ar += Decimal(str(aging.get('period_3', 0) or 0))
+    total_ar = sum((_figure(cust, 'balances', 'due') for cust in customers), Decimal('0'))
 
     # Credit sales last 90 days — invoices with status released or complete
     ninety_days_ago = timezone.now() - timedelta(days=90)
@@ -270,26 +247,21 @@ def _get_promises_broken() -> int:
     ).count()
 
 
+def _figure(customer, block: str, name: str) -> Decimal:
+    """One stored figure, financial.customer.<block>.<name>, where store_aging and update_org_balances
+    write it (accounts/services/ledger_balance.py; the shape is common/schemas/org_aspects.py)."""
+    figures = ((customer.financial or {}).get('customer') or {}).get(block) or {}
+    return Decimal(str(figures.get(name) or 0))
+
+
 def _extract_aging(customer) -> Dict[str, Any]:
-    """Extract aging dict from customer's financial JSON."""
-    financial = getattr(customer, 'financial', None)
-    if not isinstance(financial, dict):
-        return {'current': 0, 'past_1_30': 0, 'past_31_60': 0, 'past_61': 0, 'balance_due': 0}
-
-    cust_fin = financial.get('customer', {})
-    aging = cust_fin.get('aging', {})
-
-    current = float(Decimal(str(aging.get('current', 0) or 0)))
-    p1 = float(Decimal(str(aging.get('period_1', 0) or 0)))
-    p2 = float(Decimal(str(aging.get('period_2', 0) or 0)))
-    p3 = float(Decimal(str(aging.get('period_3', 0) or 0)))
-
+    """What the customer owes: all of it, what is not late yet, and what is late by age."""
     return {
-        'current': current,
-        'past_1_30': p1,
-        'past_31_60': p2,
-        'past_61': p3,
-        'balance_due': current + p1 + p2 + p3,
+        'current': float(_figure(customer, 'balances', 'current')),       # not late, however far off
+        'past_1_30': float(_figure(customer, 'aging', 'period_1')),
+        'past_31_60': float(_figure(customer, 'aging', 'period_2')),
+        'past_61': float(_figure(customer, 'aging', 'period_3')),
+        'balance_due': float(_figure(customer, 'balances', 'due')),
     }
 
 
