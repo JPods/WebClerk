@@ -109,6 +109,10 @@ async function writeDestination(d: Destination): Promise<string> {
   }
   return "";
 }
+const GONE: Record<string, string> = { item_id: "time item", order_line: "order line", invoice_id: "invoice", customer_id: "customer" };
+const goneText = (gone: string[]) => gone.includes("item_id") && gone.length === 1
+  ? "Its time item was deleted: put new hours on another line (+)"
+  : `The ${gone.filter((g) => g !== "item_id").map((g) => GONE[g] || g).join(" and ")} it goes to was deleted: choose another place in Goes to`;
 const destinationKey = (d: Destination) => `${d.order_line || ""}|${d.invoice_id || ""}|${d.customer_id || ""}`;
 
 const WeekSheetPage: React.FC = () => {
@@ -444,6 +448,8 @@ const WeekSheetPage: React.FC = () => {
                       <td style={td}>
                         <div>{name.label}</div>
                         <div style={{ ...muted, fontSize: "0.85em" }}>{name.sub}</div>
+                        {!!line.gone?.length && <div role="alert" data-wc="sheet-gone" style={{ color: "var(--db-accent-red, #ef4444)", fontSize: "0.85em" }}>
+                          {goneText(line.gone)}</div>}
                         {lineLocked(line) && <div data-wc="sheet-applied" style={{ ...muted, fontSize: "0.85em" }}>
                           applied to {destination}: change it there · new hours: + line</div>}
                       </td>

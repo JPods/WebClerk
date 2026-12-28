@@ -29,6 +29,8 @@ export interface SheetLine {
   planned: (number | null)[];
   /** ★: the line starts each new week. */
   is_kept: boolean;
+  /** What the line names that was deleted since, as the server found it (week read only). */
+  gone?: string[];
 }
 
 export interface TimeSheet {

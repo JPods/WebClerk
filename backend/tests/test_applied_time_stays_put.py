@@ -120,3 +120,29 @@ def test_what_a_save_says_stands_over_the_line(steve, hours_order):
     sheet = _sheet(steve, [{'item_id': line.item_fk_id, 'order_line': line.pk}])
     day = _typed(steve, sheet, 0, hours=1, customer_id=hours_order.customer_id, is_billable=False)
     assert (day.order_line_id, day.customer_id, day.is_billable) == (None, hours_order.customer_id, False)
+
+
+# ── L5-003: a deleted document does not lock the week ─────────────────────────
+
+def test_a_week_opens_and_saves_when_an_invoice_it_names_is_deleted(steve, task):
+    invoice = Invoice.objects.create(customer_id=task['order'].customer_id)
+    sheet = _sheet(steve, [{'project_id': task['pto'].pk, 'invoice_id': invoice.pk, 'is_billable': True}])
+    day = _entry(steve, sheet, sheet.config['lines'][0], 0, 3)
+    gone = invoice.pk
+    Invoice.objects.filter(pk=gone).delete()
+    week = _week(steve, sheet)
+    assert [(l['invoice_id'], l['gone']) for l in week['lines']] == [(gone, ['invoice_id'])]
+    assert _approve(steve, sheet)['approved'] == 1
+    key = week['lines'][0]['key']
+    refused = _refused('time_destination_not_found', run_command, Actor(user=steve), 'apply', 'time_sheet', sheet.pk, {'line': key})
+    assert 'was deleted' in refused.message
+    lines = [*week['lines'], {'project_id': task['pto'].pk}]                        # another line is still added
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': lines}})
+    lines[0] = {**lines[0], 'invoice_id': gone + 1}                                  # what is newly named must exist
+    _refused('time_destination_not_found', save_record, Actor(user=steve),
+             {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': lines}})
+    lines[0] = {**lines[0], 'invoice_id': None, 'customer_id': task['order'].customer_id}
+    save_record(Actor(user=steve), {'model_name': 'time_sheet', 'id': sheet.pk, 'config': {'lines': lines}})
+    day.refresh_from_db()
+    assert (day.invoice_id, day.customer_id, day.hours) == (None, task['order'].customer_id, Decimal('3'))
+    assert 'gone' not in TimeSheet.objects.get(pk=sheet.pk).config['lines'][0]
