@@ -39,7 +39,9 @@ def held(tmp_path, settings):
 
 
 def _client(role, email=None):
-    user = Contact.objects.create(email=email or f'{role}-{Contact.objects.count()}@example.com', role=role)
+    from tests.helpers.agents import role_or_mark
+    user = Contact.objects.create(email=email or f'{role}-{Contact.objects.count()}@example.com', role=role,
+                                  config=role_or_mark(email or ''))
     client = APIClient()
     client.force_authenticate(user=user)
     return client

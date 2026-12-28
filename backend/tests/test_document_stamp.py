@@ -27,7 +27,7 @@ PNG = _picture()
 def held(tmp_path, settings):
     settings.DATA_DIR = tmp_path
     settings.ATHENA_WC_EMAIL = ATHENA
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     path = tmp_path / 'quarantine' / 'a.png'
     path.parent.mkdir(parents=True)
     path.write_bytes(PNG)

@@ -165,6 +165,14 @@ class ContactUIConfig(_UIBlock):
     form: Optional[Dict[str, Any]] = None
 
 
+class AgentMark(BaseModel):
+    """config.agent — which of this installation's agents the login is: alice, andi or athena.
+
+    Writer: manage.py sync_agent_logins (and core migration 0123). Reader: core/services/agent_logins.py.
+    No save writes it (save.SERVER_KEPT_LEAVES)."""
+    key: str
+
+
 class ContactConfig(ConfigBase):
     """Structural data — import originals, touch preferences, merge backup, UI config."""
     original_mac: Optional[dict] = None
@@ -173,6 +181,7 @@ class ContactConfig(ConfigBase):
     backup: Optional[MergeBackup] = None
     deactivated_by_merge: Optional[DeactivatedByMerge] = None
     ui: Optional[ContactUIConfig] = None
+    agent: Optional[AgentMark] = None
 
     class Config:
         extra = "forbid"

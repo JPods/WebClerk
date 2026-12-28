@@ -443,10 +443,9 @@ def test_a_person_signs_whichever_way_the_switch_is(shipped_roles, bill, crew_jo
     assert row.config['signoff']['by_agent'] is False and 'agent' not in row.answer
 
 
-def test_an_agent_is_known_by_its_contact_or_its_address_whatever_flag_it_carries(settings, job):
-    settings.ALICE_WC_EMAIL = 'alice@farm.example'
+def test_an_agent_is_known_by_its_role_or_its_mark_whatever_flag_it_carries(job):
     for agent in (_person('agent', is_superuser=True),
-                  Contact.objects.create(email='alice@farm.example', role='admin')):
+                  Contact.objects.create(email='alice@farm.example', role='admin', config={'agent': {'key': 'alice'}})):
         _refused(_sign(agent, job), 403, 'person_signs')
         assert _switch(agent, True).status_code == 403 and not checklists.agents_may_sign_off()
 

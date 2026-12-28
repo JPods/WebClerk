@@ -137,7 +137,7 @@ def test_there_is_no_switch_every_clean_upload_is_held_until_athena_clears_it(tm
         client = _login('customer', ours)
         body = _upload(client, _invoice(ours)).json().get('data', {})
     assert body['review_state'] == 'waiting_for_review' and body['downloadable'] is False
-    Contact.objects.create(email='athena@held-test.internal', role='agent')
+    Contact.objects.create(email='athena@held-test.internal', role='agent', config={'agent': {'key': 'athena'}})
     athena_pass.run()
     assert client.get(f"/wcapi/document/{body['document_id']}/download/").status_code == 200
 
@@ -179,7 +179,7 @@ def test_alice_keeps_one_action_with_the_waiting_count_and_closes_it_at_zero(rev
     assert '1 document(s) wait' in action.description['en'] and 'no Athena login' in action.description['en']
     assert review_queue.tell_admin() == first                        # updated, not another
     settings.ATHENA_WC_EMAIL = 'athena@queue-test.internal'
-    Contact.objects.create(email='athena@queue-test.internal', role='agent')
+    Contact.objects.create(email='athena@queue-test.internal', role='agent', config={'agent': {'key': 'athena'}})
     from apps.docs.services import athena_pass
     athena_pass.run()
     assert review_queue.tell_admin() is None

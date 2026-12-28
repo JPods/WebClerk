@@ -52,7 +52,8 @@ LOOK_ALIKE_FIELDS = {
     'manufacturer': ('company',), 'rep': ('company',), 'employee': ('company',),
     'email': ('email',), 'phone': ('number',), 'warehouse': ('code', 'name'),
 }
-AGENTS = {'alice': 'ALICE_WC_EMAIL', 'athena': 'ATHENA_WC_EMAIL'}
+#: Whose two approvals an import needs, in this order (core/services/agent_logins.py says which logins they are).
+APPROVERS = ('alice', 'athena')
 #: The models a row of a bundle may be of: the one list, read when a bundle is read (preview,
 #: approval and import all refuse any other) and by the commands' registration. A model is added
 #: here before a bundle of it is imported. Never on it: what carries authority or the books' own
@@ -819,9 +820,8 @@ def approve(ctx) -> Dict[str, Any]:
     bundle = ctx.obj
     user = getattr(ctx.actor, 'user', None)
     email = (getattr(user, 'email', '') or '').lower()
-    who = next((name for name, key in AGENTS.items()
-                if getattr(settings, key, '') and email == getattr(settings, key, '').lower()), None)
-    if who is None or not is_approver(ctx.actor):
+    who = _approver(ctx.actor)
+    if who is None:
         raise Refused(403, 'approver_required', 'An import is approved by Alice and by Athena, each from '
                       'their own login.', {})
     rows = _records(bundle)
@@ -854,7 +854,7 @@ def approve(ctx) -> Dict[str, Any]:
                              'content_hash': current, 'notes': notes}
     _store_run(bundle, run)
     return {'approved_by': who, 'content_hash': current,
-            'waiting_for': [n for n in AGENTS if n not in run['approvals']]}
+            'waiting_for': [n for n in APPROVERS if n not in run['approvals']]}
 
 
 def _orders(actor, bundle, payload) -> Dict[str, Any]:
@@ -947,7 +947,7 @@ def run_import(ctx) -> Dict[str, Any]:
                       f'{done.get("by") or "a superuser"}; it is not imported twice. To bring these records in again, '
                       f'send a new bundle: it is previewed and approved as it then stands.', {'imported': done.get('dt')})
     writes, left = _split_as_previewed(bundle, run, rows)
-    missing = [n for n in AGENTS if (run['approvals'].get(n) or {}).get('content_hash') != current]
+    missing = [n for n in APPROVERS if (run['approvals'].get(n) or {}).get('content_hash') != current]
     if missing:
         raise Refused(409, 'approval_required', f'Waiting for {" and ".join(missing)} to approve this content '
                       f'(an approval of different content does not count).', {'waiting_for': missing})
@@ -1004,14 +1004,18 @@ def write_digest(day: str | None = None) -> Dict[str, Any]:
     return {'day': day, 'imports': len(lines), 'path': str(out / f'{day}.jsonl')}
 
 
-def is_approver(actor) -> bool:
-    """Alice's or Athena's own login (by the configured email), not acting as anyone."""
+def _approver(actor):
+    """'alice' or 'athena' when this is her own login, not acting as anyone; else None."""
+    from apps.core.services.agent_logins import is_agent_login
+    if getattr(actor, 'acting_as', None) or getattr(actor, 'kind', '') == 'sync':
+        return None
     user = getattr(actor, 'user', None)
-    email = (getattr(user, 'email', '') or '').lower()
-    # An agent login, not a person who set their email to the agent's (Fable).
-    return (not getattr(actor, 'acting_as', None) and bool(email)
-            and getattr(user, 'role', '') == 'agent' and getattr(user, 'is_active', False)
-            and any(email == (getattr(settings, key, '') or '').lower() for key in AGENTS.values()))
+    return next((name for name in APPROVERS if is_agent_login(user, name)), None)
+
+
+def is_approver(actor) -> bool:
+    """Alice's or Athena's own login."""
+    return _approver(actor) is not None
 
 
 def register() -> None:

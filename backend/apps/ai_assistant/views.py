@@ -406,7 +406,7 @@ class DeviceStatusView(APIView):
 
     Stored in Setting(purpose='device_status', parent_model='system').
     Dashboard reads GET; Andi/Mac scripts POST every 5 minutes, signed in as this instance's
-    Andi (settings.ANDI_WC_EMAIL). Nobody else writes it.
+    Andi (core/services/agent_logins.py). Nobody else writes it.
 
     The stress_rating (1-5) is computed from the telemetry:
       1 = cool and quiet, 5 = critical.
@@ -423,13 +423,12 @@ class DeviceStatusView(APIView):
         return api_response(data=setting.config)
 
     def post(self, request):
-        from django.conf import settings
         from apps.core.models import Setting
+        from apps.core.services.agent_logins import is_agent_login
         from apps.core.services.door import Actor
         from apps.core.services.save import save_record
 
-        andi = (settings.ANDI_WC_EMAIL or '').strip().lower()
-        if not andi or (request.user.email or '').strip().lower() != andi:
+        if not is_agent_login(request.user, 'andi'):
             return api_response(
                 status_code=status.HTTP_403_FORBIDDEN,
                 message="Device status is reported by this instance's Andi login only.",

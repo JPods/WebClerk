@@ -122,7 +122,7 @@ def test_a_customer_uploads_a_photo_to_their_invoice_and_sees_it(box, ours):
     from django.conf import settings
     from apps.docs.services import athena_pass
     settings.ATHENA_WC_EMAIL = 'athena@uploads-test.internal'
-    Contact.objects.create(email='athena@uploads-test.internal', role='agent')
+    Contact.objects.create(email='athena@uploads-test.internal', role='agent', config={'agent': {'key': 'athena'}})
     athena_pass.run()
     assert client.get(f'/wcapi/document/{doc.pk}/download/').status_code == 200
 

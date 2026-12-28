@@ -76,12 +76,10 @@ def count_opening(link) -> bool:
 # ── the commands ──────────────────────────────────────────────────────
 
 def is_agent(user) -> bool:
-    """An agent's login: its contact is an agent, or its address is one of this installation's
+    """An agent's login: its contact is an agent, or is marked as one of this installation's
     agents, whatever role or flag it carries."""
-    from django.conf import settings
-    agents = {(getattr(settings, k, '') or '').strip().lower()
-              for k in ('ALICE_WC_EMAIL', 'ANDI_WC_EMAIL', 'ATHENA_WC_EMAIL')} - {''}
-    return getattr(user, 'role', '') == 'agent' or (getattr(user, 'email', '') or '').strip().lower() in agents
+    from apps.core.services.agent_logins import agent_key
+    return getattr(user, 'role', '') == 'agent' or bool(agent_key(user))
 
 
 def _person(ctx):

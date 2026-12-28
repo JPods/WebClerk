@@ -2,7 +2,7 @@
 cleared through Athena. If it is a one person company, they still need to have documents cleaned
 ... We should not make a hole.").
 
-Only the installation's Athena login (settings.ATHENA_WC_EMAIL) runs them; every other login, admin
+Only the installation's Athena login (core/services/agent_logins.py) runs them; every other login, admin
 and superuser included, is refused with who clears and what state the document is in. Clear runs
 Athena's review itself (athena_review: PDF streams, Office macros, type against the record) and the
 upload checks again (document_sanitizer.check_stored, the virus scan included), on the bytes it releases, and
@@ -19,10 +19,8 @@ CLEARED_FROM_LOCAL = 'athena'
 
 
 def is_athena(actor) -> bool:
-    from django.conf import settings
-    email = (getattr(settings, 'ATHENA_WC_EMAIL', '') or '').strip().lower()
-    user = getattr(actor, 'user', None)
-    return bool(email) and bool(user) and (getattr(user, 'email', '') or '').strip().lower() == email
+    from apps.core.services.agent_logins import is_agent_login
+    return is_agent_login(getattr(actor, 'user', None), 'athena')
 
 
 def _refuse_unless_athena(ctx, verb: str) -> None:

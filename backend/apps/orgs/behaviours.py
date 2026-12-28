@@ -193,6 +193,10 @@ class ContactBehaviour(ModelBehaviour):
         why = last_superuser_denial(ctx.obj)
         if why:
             raise Refused(409, 'last_superuser', why)
+        from apps.core.services.agent_logins import change_denial
+        why = change_denial(ctx.actor.user, ctx.obj) if ctx.actor.is_guarded else ''
+        if why:
+            raise Refused(403, 'agent_login', why)
         if ctx.actor.is_guarded and ctx.obj.is_superuser and own_role(ctx.actor.user) != 'superuser':
             raise Refused(403, 'superuser_only',
                           "Only a superuser deletes a superuser's contact. Ask one, or have one "

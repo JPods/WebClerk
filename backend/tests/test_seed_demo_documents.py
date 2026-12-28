@@ -68,7 +68,7 @@ def test_a_customer_lists_and_downloads_its_own_invoice_pdf_and_not_anothers(dem
     from django.conf import settings
     from apps.docs.services import athena_pass
     settings.ATHENA_WC_EMAIL = 'athena@seed-test.internal'
-    Contact.objects.create(email='athena@seed-test.internal', role='agent')
+    Contact.objects.create(email='athena@seed-test.internal', role='agent', config={'agent': {'key': 'athena'}})
     athena_pass.run()
     mine = Document.objects.get(purpose='demo-seed', target_model='invoice', record_id=inv_ours.pk)
     other = Document.objects.get(purpose='demo-seed', target_model='invoice', record_id=inv_theirs.pk)

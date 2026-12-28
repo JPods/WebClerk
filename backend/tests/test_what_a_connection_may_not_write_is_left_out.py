@@ -172,7 +172,7 @@ def test_a_bundle_with_every_row_left_out_is_not_approved(client, django_user_mo
     assert status == 200 and shown['summary']['left_out_rows'] == 1, body
     sign_out(client)
     sign_in(client, django_user_model.objects.create_user(email=bundle_import.settings.ALICE_WC_EMAIL, password='x',
-                                                          username='', role='agent'))
+                                                          username='', role='agent', config={'agent': {'key': 'alice'}}))
     status, _, body = _cmd(client, b, 'approve')
     assert status == 409 and body['error']['code'] == 'nothing_to_import', body
 

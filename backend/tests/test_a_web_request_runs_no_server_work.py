@@ -35,20 +35,18 @@ def test_the_staff_tick_box_opens_no_admin_route(path):
 
 
 @pytest.mark.parametrize('role', ['customer', 'sales', 'admin', 'agent'])
-def test_only_this_instances_andi_reports_the_device(role, settings):
-    settings.ANDI_WC_EMAIL = ANDI
+def test_only_this_instances_andi_reports_the_device(role):
     assert _client(role).post('/wcapi/ai/device-status/', READINGS, format='json').status_code == 403
     assert _status() is None
 
 
-def test_with_no_andi_named_nobody_does(settings):
-    settings.ANDI_WC_EMAIL = ''
+def test_with_no_andi_marked_nobody_does(settings):
+    settings.ANDI_WC_EMAIL = ANDI                    # the address alone is no identity
     assert _client('agent', email=ANDI).post('/wcapi/ai/device-status/', READINGS, format='json').status_code == 403
 
 
-def test_andi_reports_twice_and_one_setting_holds_the_last(settings):
-    settings.ANDI_WC_EMAIL = ANDI
-    andi = _client('agent', email=ANDI)
+def test_andi_reports_twice_and_one_setting_holds_the_last():
+    andi = _client('agent', email=ANDI, config={'agent': {'key': 'andi'}})
     first = andi.post('/wcapi/ai/device-status/', READINGS, format='json')
     assert first.status_code == 200, first.content
     second = andi.post('/wcapi/ai/device-status/', {'cpu_temp_max_c': 90}, format='json')

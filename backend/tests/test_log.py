@@ -102,8 +102,8 @@ class TestAliceNotes:
                      config={'access': access.default_access('action')})
         access.clear_cache()
         alice = django_user_model.objects.create_user(
-            email='alice@test.internal', password=get_random_string(20), role='agent')
-        settings.ALICE_WC_EMAIL = alice.email
+            email='alice@test.internal', password=get_random_string(20), role='agent',
+            config={'agent': {'key': 'alice'}})
         asker = django_user_model.objects.create_user(
             email='asker@example.com', password=get_random_string(20), role='user')
 

@@ -352,6 +352,13 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     except Model.DoesNotExist:
         return {"error": f"Winner record {winner_id} not found"}
 
+    if actor.is_guarded and model_name.lower() == 'contact':
+        from apps.core.services.agent_logins import edit_denial      # the merge saves past the door
+        from apps.core.services.door import Refused
+        why = edit_denial(actor, winner.pk)
+        if why:
+            raise Refused(403, 'agent_login', why, {'contact_id': winner.pk})
+
     losers = list(Model.objects.filter(id__in=loser_ids))
     if not losers:
         return {"error": "No loser records found"}
@@ -371,7 +378,7 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
         'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'dt_joined',
         'version', 'is_active', 'is_archived',
         'password', 'is_superuser', 'is_staff', 'last_login',
-        'role',     # authority is given through the save door, never taken from a loser
+        'role', 'security_level',     # authority is given through the save door, never taken from a loser
         'metadata', 'refs', 'prefs', 'actions', 'comments', 'config',
     }
 
