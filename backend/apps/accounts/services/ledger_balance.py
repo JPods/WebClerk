@@ -50,7 +50,7 @@ from django.apps import apps as dj_apps
 from pydantic import ValidationError as PydanticValidationError
 
 from apps.accounts.services.aging import age_group, days_late
-from apps.accounts.services.gl_defaults import get_invoice_cash_staging_defaults
+from apps.accounts.services.gl_defaults import get_invoice_staging_defaults
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
 from apps.core.services.door import Refused
 
@@ -660,7 +660,7 @@ def _as_decimal_amount(value: object) -> Decimal:
 
 
 def _stage_invoice_gl_accounts(invoice) -> None:
-    defaults = get_invoice_cash_staging_defaults()
+    defaults = get_invoice_staging_defaults()
     total_val = _as_decimal_amount(((getattr(invoice, 'totals', None) or {}).get('total')))
     if total_val == 0:
         total_val = _as_decimal_amount(getattr(invoice, 'total', 0))
@@ -695,11 +695,6 @@ def _stage_invoice_gl_accounts(invoice) -> None:
 
 
 def _stage_cash_gl_accounts(cash) -> None:
-    method_name = getattr(cash, 'method', '') or ''
-    defaults = get_invoice_cash_staging_defaults(
-        cash_method_name=method_name,
-        cash_method_metadata=None,
-    )
     if cash.dt_journaled:
         return                          # posted: the preview stays what the journal holds
     amount = _as_decimal_amount(getattr(cash, 'amount', 0))
@@ -711,14 +706,12 @@ def _stage_cash_gl_accounts(cash) -> None:
         metadata = {}
 
     if amount:
-        from apps.accounts.services.journalize import ADJUSTMENT_ROLES, _role, cash_out_accounts
+        from apps.accounts.services.journalize import cash_in_accounts, cash_out_accounts
         stage = {'event': 'cash-received' if is_received else 'cash-disbursed', 'postings': []}
         try:
             if is_received:
-                method = method_name.lower()
-                debit, purpose = ((_role(ADJUSTMENT_ROLES[method]), method) if method in ADJUSTMENT_ROLES
-                                  else (defaults.get('cash_receipt', ''), 'cash_receipt'))
-                credit, credit_purpose = defaults.get('accounts_receivable', ''), 'accounts_receivable'
+                debit, purpose, credit, _ = cash_in_accounts(cash)
+                credit_purpose = 'accounts_receivable'
             else:
                 debit, purpose, credit = cash_out_accounts(cash)
                 credit_purpose = 'cash_disbursement'

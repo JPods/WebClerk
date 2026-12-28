@@ -602,6 +602,23 @@ def journalize_invoice(invoice_id: int) -> dict:
     with transaction.atomic():
         for account, data in postings.items():
             if data['debit'] > 0:
+def cash_in_accounts(cash) -> tuple:
+    """(debit account, its purpose, receivables account, cash account) of cash received: the one answer
+    for its journal entry and for its preview (metadata.gl_accounts).
+
+    It credits the account its customer's invoices debit: the customer is its invoice's, else the cash's
+    own, so money taken before it is applied sits on the same account as what it will pay. An
+    adjustment settles receivables without money: it debits its own account, never cash (Bite 2 #2)."""
+    payer = (cash.invoice.customer_id if cash.invoice_id else None) or cash.customer_id
+    cash_account = (payer and _get_org_gl_override(payer, 'cash')) or _role('undeposited_funds')
+    method = (cash.method or '').lower()
+    if method in ADJUSTMENT_ROLES:
+        debit = _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}'), method
+    else:
+        debit = cash_account, 'cash_receipt'
+    return (*debit, _receivable_account(payer), cash_account)
+
+
                 GlJournal.objects.create(
                     ida=ida,
                     account=account,
@@ -822,33 +839,9 @@ def journalize_cash(cash_id: int) -> dict:
     abs_amount = abs(amount)
     is_received = amount > 0  # positive = money in, negative = money out
 
-    # Determine accounts — check org overrides
-    cash_account = _role('undeposited_funds')
-
     if is_received:
-        # AR receipt: Cash debit, AR credit
-        offset_account = _role('accounts_receivable')
-        invoice_id = getattr(cash, 'invoice_id', None)
-        if invoice_id:
-            try:
-                Invoice = dj_apps.get_model('transactions', 'Invoice')
-                inv = Invoice.objects.get(pk=invoice_id)
-                if inv.customer_id:
-                    cash_override = _get_org_gl_override(inv.customer_id, 'cash')
-                    ar_override = _get_org_gl_override(inv.customer_id, 'ar')
-                    if cash_override:
-                        cash_account = cash_override
-                    if ar_override:
-                        offset_account = ar_override
-            except Exception:
-                pass
-        debit_account, debit_purpose = cash_account, 'cash_receipt'
-        credit_account, credit_purpose = offset_account, 'accounts_receivable'
-        # An adjustment settles AR without money: it debits its own account, never cash (Bite 2 #2).
-        method = (getattr(cash, 'method', '') or '').lower()
-        if method in ADJUSTMENT_ROLES:
-            debit_account = _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}')
-            debit_purpose = method
+        debit_account, debit_purpose, credit_account, cash_account = cash_in_accounts(cash)
+        credit_purpose = 'accounts_receivable'
     else:
         try:
             debit_account, debit_purpose, cash_account = cash_out_accounts(cash)

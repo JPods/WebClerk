@@ -45,23 +45,12 @@ def get_org_role_gl_defaults(org_type: str | None) -> dict[str, str]:
     return _roles_to_codes(role_map, f'{org_type} org gl_accounts defaults') if role_map else {}
 
 
-def get_invoice_cash_staging_defaults(cash_method_name: str | None = None, cash_method_metadata: dict | None = None) -> dict[str, str]:
-    """Accounts for the staged (preview) invoice/cash postings in metadata.
-
-    A cash method may name its own receipt account (metadata.gl_accounts.receipt);
-    it is checked against the chart like any other code.
-    """
-    from apps.accounts.services.chart import require_account
-
-    receipt = None
-    if isinstance(cash_method_metadata, dict):
-        gls = cash_method_metadata.get('gl_accounts')
-        if isinstance(gls, dict) and isinstance(gls.get('receipt'), str) and gls['receipt'].strip():
-            receipt = require_account(gls['receipt'].strip(), used_by=f'cash method {cash_method_name} gl_accounts.receipt').ida
+def get_invoice_staging_defaults() -> dict[str, str]:
+    """Accounts for the staged (preview) invoice postings in metadata. A cash's are journalize.cash_in_accounts
+    and cash_out_accounts, the ones it posts to."""
     return {
         'accounts_receivable': role_account('accounts_receivable', used_by='staged invoice', required=False),
         'sales_revenue': role_account('sales_revenue', used_by='staged invoice', required=False),
-        'cash_receipt': receipt or role_account('undeposited_funds', used_by='staged cash', required=False),
     }
 
 
