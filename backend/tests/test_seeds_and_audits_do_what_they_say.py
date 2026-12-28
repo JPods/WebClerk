@@ -19,6 +19,14 @@ def test_a_command_that_wrote_a_second_copy_of_a_shipped_list_is_gone(name):
     assert name not in get_commands()
 
 
+def test_a_missing_layouts_file_stops_the_seed(monkeypatch, tmp_path):
+    """L8b-008: it gave every model a guessed layout and said nothing."""
+    monkeypatch.setattr(layouts, '_designed', None)
+    monkeypatch.setattr(layouts, 'DESIGNED', tmp_path / 'layouts.json')
+    with pytest.raises(FileNotFoundError):
+        layouts.build('order')
+
+
 def test_seed_layouts_names_the_definition_it_could_not_save():
     Setting.objects.filter(purpose='wc:model', parent_model='tag').delete()
     row = make_setting(purpose='wc:model', parent_model='tag', name='tag', config={'layout': {}})

@@ -33,7 +33,7 @@ def designed() -> dict:
     """{model: layout} from layouts.json."""
     global _designed
     if _designed is None:
-        _designed = json.loads(DESIGNED.read_text()) if DESIGNED.exists() else {}
+        _designed = json.loads(DESIGNED.read_text())      # it ships with the code: missing is a broken install
     return _designed
 
 
