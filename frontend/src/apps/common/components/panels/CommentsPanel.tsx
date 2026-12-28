@@ -23,7 +23,7 @@ import {
   FaChevronDown,
   FaChevronUp,
 } from "react-icons/fa";
-import { usePermissions } from "./usePermissions";
+import { usePermissions } from "@/context/PermissionsContext";
 import { COMMENT_TEXT_MAX_LEN, COMMENT_CHANNEL_MAX_COUNT } from "../../../../constants/envelopeLimits";
 import type {
   BasePanelProps,
@@ -259,6 +259,7 @@ const ChannelSection: React.FC<ChannelSectionProps> = ({
 // ---------------------------------------------------------------------------
 
 const CommentsPanel: React.FC<CommentsPanelProps> = ({
+  entityType,
   comments: commentsProp = {},
   isEditing: isEditingProp = false,
   channels: channelsProp,
@@ -267,8 +268,6 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
   currentUser,
   currentUserId,
   readOnly = false,
-  viewRoles,
-  editRoles,
   className = "",
   title = "Comments",
   defaultCollapsed = false,
@@ -276,36 +275,22 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
 }) => {
   const [isSaving, setIsSaving] = useState(false);
   const authUser = useAppSelector((s) => s.auth.user);
-  const {
-    canView,
-    canEdit: permCanEdit,
-    isAdmin,
-  } = usePermissions({
-    panelType: "comments",
-    viewRoles,
-    editRoles,
-    forceReadOnly: readOnly,
-  });
-  const headerActions = useMemo(() => (isAdmin || isSaving) ? (
-    <>
-      {isAdmin && <span className="px-1.5 py-0.5 db-font-xs rounded db-text-gold">Admin</span>}
-      {isSaving && (
-        <span className="flex items-center gap-1 db-font-xs db-text-accent">
-          <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-blue-500" />
-          Saving...
-        </span>
-      )}
-    </>
-  ) : null, [isAdmin, isSaving]);
+  const { canViewField, canEditField } = usePermissions();
+  const headerActions = useMemo(() => isSaving ? (
+    <span className="flex items-center gap-1 db-font-xs db-text-accent">
+      <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-blue-500" />
+      Saving...
+    </span>
+  ) : null, [isSaving]);
   const displayName = currentUser
     || [authUser?.name_first, authUser?.name_last].filter(Boolean).join(' ')
     || authUser?.email
     || 'Unknown';
 
-  // Channels from Setting JSON, or default
-  const channels: ChannelDef[] = (Array.isArray(channelsProp) && channelsProp.length > 0)
+  // Channels from Setting JSON, or default; of them, those the server says this role reads
+  const channels: ChannelDef[] = ((Array.isArray(channelsProp) && channelsProp.length > 0)
     ? channelsProp
-    : DEFAULT_CHANNELS;
+    : DEFAULT_CHANNELS).filter((ch) => canViewField(entityType, `comments.${ch.key}.mgs`));
 
   // Normalize all channel keys to arrays
   const comments: Record<string, CommentMessage[]> = {};
@@ -314,9 +299,9 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
   }
 
 
-  const isEditing = isEditingProp && !!onChange && permCanEdit !== false;
+  const isEditing = isEditingProp && !!onChange && !readOnly;
 
-  if (canView === false) return null;
+  if (channels.length === 0) return null;
 
   // ---------------------------------------------------------------------------
   // Persist
@@ -377,7 +362,7 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
               key={ch.key}
               channel={ch}
               messages={comments[ch.key] || []}
-              isEditing={isEditing}
+              isEditing={isEditing && canEditField(entityType, `comments.${ch.key}.mgs`)}
               onAdd={() => handleAdd(ch.key)}
               onEdit={(idx, msg) => handleEdit(ch.key, idx, msg)}
               onDelete={(idx) => handleDelete(ch.key, idx)}

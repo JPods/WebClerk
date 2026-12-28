@@ -3,7 +3,7 @@
  * Zero dangerouslySetInnerHTML. Zero XSS surface.
  *
  * Uses --db-* CSS variables for theme-aware coloring.
- * Used by RawJsonCard, JsonCard, JsonFieldEditor, RawDataPanel, RefsPanel.
+ * Used by RawJsonCard, JsonCard, JsonFieldEditor, RawDataPanel.
  */
 import React from "react";
 

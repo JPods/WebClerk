@@ -22,11 +22,8 @@ import {
 import { useWindowManager } from "@/context/WindowManagerContext";
 import { PanelFrame } from "@/apps/common/components/CollapsiblePanel";
 import { getRecords } from "@/api/wcapi";
-import { usePermissions } from "./usePermissions";
-import { usePermissions as useRecordAccess } from "@/context/PermissionsContext";
+import { usePermissions } from "@/context/PermissionsContext";
 import { getModelDetailPath, getModelWindowTitle } from "./getModelDetailPath";
-import type { UserRole } from "./types";
-import { ALL_ROLES, USER_ROLES } from "./types";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import { DbColumns, type DbColumnDef } from "./DbColumns";
 import { formatDt } from '@/utils/fieldFormatters';
@@ -64,10 +61,6 @@ export interface TransactionsPanelProps {
   orgType: OrgType;
   /** Parent org ID to filter transactions */
   orgId: number;
-  /** Override default view roles */
-  viewRoles?: UserRole[];
-  /** Override default edit roles */
-  editRoles?: UserRole[];
   /** Additional CSS classes */
   className?: string;
   /** Compact display mode */
@@ -128,8 +121,6 @@ const formatDate = (ts?: number) => {
 const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
   orgType,
   orgId,
-  viewRoles = ALL_ROLES,
-  editRoles = USER_ROLES,
   className = "",
   compact = false,
   title = "Transactions",
@@ -146,15 +137,8 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
 
   const windowManager = useWindowManager();
 
-  const { canView } = usePermissions({
-    panelType: "transactions",
-    viewRoles,
-    editRoles,
-    forceReadOnly: true,
-  });
-
   // Only the kinds this login's role views are asked for and offered.
-  const { viewRefusal, loading: accessLoading } = useRecordAccess();
+  const { viewRefusal, loading: accessLoading } = usePermissions();
   const tables = useMemo(() => (SUB_TABLES[orgType] ?? []).filter((t) => !viewRefusal(t.model)), [orgType, viewRefusal]);
 
   // Column definitions for transaction rows
@@ -268,8 +252,6 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
       cancelled = true;
     };
   }, [orgId, orgType, tables, accessLoading]);
-
-  if (canView === false) return null;
 
   const filteredTables = activeFilter
     ? tables.filter((t) => t.model === activeFilter)
