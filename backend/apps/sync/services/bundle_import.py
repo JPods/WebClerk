@@ -1028,8 +1028,10 @@ def register() -> None:
                      posts=TAKEN_IN)
     # The approvers reach the staff-only bundle for this one command, and only this one.
     register_command('bundle', 'approve', approve, admit=is_approver,
+                     unseen='a bundle is staff-only, and Alice and Athena each approve it from their own login',
                      says=('approved_by', 'content_hash', 'waiting_for'))
-    register_command('bundle', 'import', run_import, admit=_may_ask_import, posts=TAKEN_IN,
+    register_command('bundle', 'import', run_import, admit=_may_ask_import,
+                     unseen='a bundle is staff-only, and an order that came in one is taken in by whoever takes orders', posts=TAKEN_IN,
                      refused=Holds('bundle', tells=('details',)),      # why the door refused one of its rows
                      says=('created', 'updated', 'skipped', 'recorded', 'order_id', 'order_ida', 'lines_created', 'dt_unpacked',
                            'left_out_rows', 'left_out_fields', 'left_out_action_id'))

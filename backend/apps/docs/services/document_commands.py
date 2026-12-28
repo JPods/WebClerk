@@ -105,6 +105,7 @@ def register() -> None:
     # Athena reviews every held document, whatever its level or scope: she is admitted past the
     # record's role gate for these two verbs only (verbs.register_command admit), as the import
     # approvers are on a bundle. Every other login meets the gate as usual, then the base refuses it.
-    register_command('document', 'clear', clear, admit=is_athena, says=('document_id', 'already', 'review_state'),
+    unseen = 'Athena reviews every held document, whatever its level or scope'
+    register_command('document', 'clear', clear, admit=is_athena, unseen=unseen, says=('document_id', 'already', 'review_state'),
                      shows={'checks': 'config.checkpoints'})
-    register_command('document', 'reject', reject, admit=is_athena, says=('document_id', 'reason', 'review_state'))
+    register_command('document', 'reject', reject, admit=is_athena, unseen=unseen, says=('document_id', 'reason', 'review_state'))

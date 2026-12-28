@@ -247,14 +247,16 @@ NEW_DOCUMENT_POSTS = ('setting', 'item')
 
 def command_spec(model_key: str, base: Callable, *,
                  needs_record: bool = True, public: bool = False,
-                 admit: Optional[Callable] = None, roles: Optional[Tuple[str, ...]] = None,
+                 admit: Optional[Callable] = None, unseen: str = '', roles: Optional[Tuple[str, ...]] = None,
                  says: Tuple[str, ...] = (), tells: Tuple[str, ...] = (),
                  shows: Optional[Mapping[str, str]] = None,
                  holds: Optional[Mapping[str, Holds]] = None, refused: Optional[Holds] = None,
                  writes: Tuple[str, ...] = (), makes: Tuple[str, ...] = (),
                  posts: Tuple[str, ...] = ()) -> dict:
     """One command as the registry holds it. What each word means is in register_command."""
-    return {'base': base, 'needs_record': needs_record, 'public': public, 'admit': admit,
+    if unseen and admit is None:
+        raise ValueError('unseen belongs to a command with admit: every other one finds its record through what the caller sees.')
+    return {'base': base, 'needs_record': needs_record, 'public': public, 'admit': admit, 'unseen': unseen,
             'roles': tuple(roles) if roles is not None else None,
             'answer': Holds(model_key, says=tuple(says), tells=tuple(tells), shows=dict(shows or {}), holds=dict(holds or {})),
             'refused': refused or Holds(model_key), 'writes': tuple(writes), 'makes': tuple(makes),
@@ -265,9 +267,14 @@ def register_command(model_key: str, verb: str, base: Callable, **declared) -> N
     """``needs_record``: POST /wcapi/<model>/<id>/<command>/; otherwise the command names no
     record. ``public``: admitted for the anonymous actor (a payment provider's event).
 
-    ``admit(actor) -> bool``: named actors this one command admits past the record's role
-    gate (the import approvers, Alice and Athena, on a staff-only bundle). Everyone else is
-    gated as usual; the base still decides what they may do.
+    ``admit(actor) -> bool``: named actors this one command admits though their role does not
+    edit the model, or not that record (an employee who scores a vendor they may only read). The
+    record must still be one they see, which the door checks. Everyone else is gated as usual;
+    the base still decides what they may do.
+
+    ``unseen``: why an admitted actor also reaches a record they do not see (Alice and Athena, on
+    a staff-only bundle). Said by name, never by omission; the base then says which records
+    (L9-005). tests/test_admitted_commands.py holds the list.
 
     ``roles``: the only roles the command is open to (Q553: journalize is accounting's and an
     admin's). An editable field on the record does not open it to anyone else (Q573).
@@ -335,7 +342,8 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
     the command is refused.
 
     Who may: the record must be one the actor can see, and their role must edit the model
-    — a command changes the record as a save does. A public command (receive) is admitted
+    — a command changes the record as a save does (``admit`` and ``unseen`` in register_command
+    say who is let past which). A public command (receive) is admitted
     for the anonymous actor on exactly that model and verb (plan §11.7d).
     """
     from apps.core.services.unit_of_work import flush, unit_of_work
@@ -367,7 +375,8 @@ def run_command(actor: Actor, verb: str, model_key: str, record_id, payload: dic
 
     with transaction.atomic(), unit_of_work():
         admitted = bool(spec.get('admit')) and spec['admit'](actor)
-        obj = (_command_record(actor, verb, model_key, record_id, admitted=admitted)
+        obj = (_command_record(actor, verb, model_key, record_id, admitted=admitted,
+                               unseen=admitted and bool(spec.get('unseen')))
                if spec['needs_record'] else None)
         if actor.is_guarded:
             _may_make(actor, verb, model_key, spec)
@@ -465,16 +474,20 @@ def _process_note(ctx, result) -> None:
         type(obj).objects.filter(pk=obj.pk).update(comments=obj.comments)
 
 
-def _command_record(actor: Actor, verb: str, model_key: str, record_id, admitted: bool = False):
+def _command_record(actor: Actor, verb: str, model_key: str, record_id, admitted: bool = False,
+                    unseen: bool = False):
+    """The record, locked: one the actor sees, and (unless this command admits them) one their role
+    changes. ``admitted`` and ``unseen`` are what register_command says of ``admit`` and ``unseen``."""
     from apps.core.services.door import resolve_model
     model_cls, model_key, _norm = resolve_model(model_key)
     if record_id is None:
         raise Refused(400, 'record_required', f'Name the {model_key}: /wcapi/{model_key}/<id>/.')
-    if actor.is_guarded and not admitted:
+    if actor.is_guarded and not unseen:
         from apps.core.services.record_serialize import visible_queryset
-        from apps.core.services.role_filter import edit_refusal, get_user_filter_config
         if not visible_queryset(model_key, actor=actor)[1].filter(pk=record_id).exists():
             raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+    if actor.is_guarded and not admitted:
+        from apps.core.services.role_filter import edit_refusal, get_user_filter_config
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted',
                           f'Your role may not change {model_key} records.', model_key)
