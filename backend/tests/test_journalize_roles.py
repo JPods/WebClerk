@@ -85,3 +85,19 @@ def test_every_model_that_posts_holds_both_commands_to_the_accounting_roles():
     assert {m for m, v in pairs if v == 'journalize'} == {'invoice', 'cash', 'receipt', 'workorder'}
     for pair in pairs:
         assert COMMANDS[pair]['roles'] == access.ACCOUNTING_ROLES, pair
+
+
+def test_a_page_is_told_who_may_post_from_the_same_list(released):
+    """L2c-040: the preview and the Journalize report say whether this person may post, by the command's own roles."""
+    from apps.accounts.services.journalize_report import executor
+    from apps.core.services.door import Actor, acts
+    from apps.core.services.verbs import open_to
+    from apps.transactions.services.journal_preview import journal_preview
+    _, invoice = released
+    preview = acts(lambda actor: journal_preview(type('Ctx', (), {'model_key': 'invoice', 'obj': invoice})()))
+    for role, may in (('accounting', True), ('admin', True), ('sales', False), ('warehouse', False)):
+        actor = Actor(user=login(role)[0], kind='user')
+        assert open_to(actor, 'journalize', 'invoice') is may, role
+        assert preview(actor)['may_post'] is may, role
+    assert result(run(login('accounting')[1], 'invoice', invoice.pk, 'journal_preview'))['may_post'] is True
+    assert executor('invoice')({}, Actor.system('test'))['may_post'] is True

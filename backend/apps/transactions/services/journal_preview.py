@@ -72,6 +72,9 @@ def preview_for(model_key: str, pk: int) -> Dict[str, Any]:
     credits = sum((Decimal(str(e['credit'])) for e in entries), Decimal('0'))
     answer = {'posted': posted, 'entries': entries, 'debits': float(debits), 'credits': float(credits),
               'balanced': debits == credits, 'note': note}
+    from apps.core.services.door import acting_actor
+    from apps.core.services.verbs import open_to
+    answer['may_post'] = open_to(acting_actor(), 'journalize', model_key)     # whether the page offers Post
     unallocated = {} if posted else (result.get('unallocated') or {})
     if unallocated:
         answer['unallocated'] = unallocated
@@ -95,5 +98,6 @@ def register() -> None:
                          says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning'),
                          holds={'entries': Holds('gl_journal', needed=True, shows={'name': 'account'}),
                                 'unallocated': unallocated},
+                         tells=('may_post',),
                          # Posted to work the entries out, and undone: a preview keeps nothing.
                          posts=('gl_journal', 'products.inventorymovement', 'accounts.erosion'))

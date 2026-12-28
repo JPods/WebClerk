@@ -420,16 +420,23 @@ def _may_make(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
                       f'not create. Ask someone whose role does.', {'command': verb, 'makes': unmade})
 
 
+def open_to(actor: Optional[Actor], verb: str, model_key: str) -> bool:
+    """Whether a command's own role list admits this actor: what a page asks before it offers the
+    command. The list is the registration's (register_command, ``roles``), and _may_run refuses by it."""
+    roles = COMMANDS[(model_key, verb)].get('roles')
+    return actor is not None and (not actor.is_guarded or roles is None or actor.role in roles)
+
+
 def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
     """What a command's registration asks of its caller, checked before the record is read or
     locked: the roles it is open to, the models its answer is for, the models it changes."""
     from apps.core.services.role_filter import get_allowed_fields, get_user_filter_config
     roles = spec.get('roles')
-    if roles is not None and actor.role not in roles:
-        open_to = ', '.join(r for r in roles if r != 'superuser')
+    if not open_to(actor, verb, model_key):
+        whose = ', '.join(r for r in roles if r != 'superuser')
         raise Refused(403, 'command_not_permitted',
-                      f'{verb} on a {model_key} is done by ' + (f'these roles: {open_to}. Ask someone who has one of them.'
-                                                                if open_to else 'a superuser only.'), {'command': verb, 'roles': list(roles)})
+                      f'{verb} on a {model_key} is done by ' + (f'these roles: {whose}. Ask someone who has one of them.'
+                                                                if whose else 'a superuser only.'), {'command': verb, 'roles': list(roles)})
     unread = sorted({part.model for part in spec['answer'].nested()
                      if part.needed and not get_allowed_fields(actor, part.model, mode='view')})
     if unread:

@@ -15,7 +15,8 @@ import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbC
 export interface JournalDoc { model: 'invoice' | 'cash' | 'receipt' | 'workorder'; id: number; ida: string }
 
 export interface Entry { account: string; name: string; debit: number; credit: number; purpose: string }
-export interface Preview { posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
+/** may_post: the server's answer for this person, from the journalize command's own role list. */
+export interface Preview { may_post?: boolean; posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
 
 const EXPLAIN_KEY = 'flightsim.journal.explain';
 
@@ -124,7 +125,7 @@ const DocEntry: React.FC<{ doc: JournalDoc; explain: boolean; onPosted: () => vo
             {preview.posted ? 'Posted' : 'Preview'}
           </span>
         )}
-        {preview && !preview.posted && preview.entries.length > 0 && (
+        {preview?.may_post && !preview.posted && preview.entries.length > 0 && (
           <button className="fs-btn" style={{ marginLeft: 'auto' }} onClick={post} disabled={posting}
                   title="Journalize this document: the entry below is written to the GL and the document locks">
             {posting ? 'Posting…' : 'Post'}
