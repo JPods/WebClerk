@@ -242,6 +242,22 @@ def _write(line, item_id: int, deltas: Dict[str, float], *, reason: str, layer=N
     )
 
 
+def stock_waiting(header) -> list:
+    """What the person who saved this document's lines is told of its stock changes that did not apply
+    (the item was locked by another save). They are not lost, and on hand is not right until they do."""
+    from apps.core.models import Pending
+    from apps.core.models.pending import INVENTORY_PURPOSES
+    ids = {int(i) for i in Pending.objects.filter(
+        model_name='item', purpose__in=INVENTORY_PURPOSES, dt_processed=0,
+        config__source_type=header._meta.model_name, config__source_id=header.pk).values_list('record_id', flat=True)}
+    if not ids:
+        return []
+    from apps.products.models import Item
+    names = ', '.join(ida or f'item {pk}' for pk, ida in Item.objects.filter(pk__in=ids).order_by('pk').values_list('pk', 'ida'))
+    return [f'Saved, but the stock change is waiting for {names}: another save holds the item. It applies by '
+            'itself when the item is free; until then its quantities do not show this change.']
+
+
 def _warehouse_of(line, header) -> Optional[int]:
     """Where a line's goods leave or land. The warehouse feature is set aside until the joint
     review (Bill, 2026-09-26; action 31277, due 2026-12-26): stock runs as one warehouse, so this

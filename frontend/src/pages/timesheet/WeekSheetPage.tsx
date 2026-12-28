@@ -109,6 +109,10 @@ async function writeDestination(d: Destination): Promise<string> {
   }
   return "";
 }
+const GONE: Record<string, string> = { item_id: "time item", order_line: "order line", invoice_id: "invoice", customer_id: "customer" };
+const goneText = (gone: string[]) => gone.includes("item_id") && gone.length === 1
+  ? "Its time item was deleted: put new hours on another line (+)"
+  : `The ${gone.filter((g) => g !== "item_id").map((g) => GONE[g] || g).join(" and ")} it goes to was deleted: choose another place in Goes to`;
 const destinationKey = (d: Destination) => `${d.order_line || ""}|${d.invoice_id || ""}|${d.customer_id || ""}`;
 
 const WeekSheetPage: React.FC = () => {
@@ -214,6 +218,10 @@ const WeekSheetPage: React.FC = () => {
     return fresh;
   };
 
+  /** The moment a day of this week begins: the server says, also for a sheet made just now. */
+  const dayBegin = async (sheetId: number, index: number): Promise<number> =>
+    (week ?? await readWeek(sheetId)).days[index];
+
   const act = async (what: () => Promise<unknown>, otherwise: string) => {
     setBusy(true);
     setMessage("");
@@ -247,14 +255,9 @@ const WeekSheetPage: React.FC = () => {
     }
     act(async () => {
       const current = await sheetForWeek();
-      const day = week?.days[index] ?? weekQuery(days[0]).moment + index * 86400000;
-      await newRecord("time_entry", {
-        dt_begin: day, contact: personId, time_sheet: current.id, line_key: line.key, hours: todo.hours,
-        ...(line.item_id ? { item: line.item_id } : {}), ...(line.project_id ? { project_id: line.project_id } : {}),
-        ...(line.action_id ? { action_id: line.action_id } : {}), ...(line.order_line ? { order_line: line.order_line } : {}),
-        ...(line.invoice_id ? { invoice_id: line.invoice_id } : {}), ...(line.customer_id ? { customer_id: line.customer_id } : {}),
-        ...(line.is_billable !== undefined ? { is_billable: line.is_billable } : {}),
-      });
+      // The line's work, destination and billable are the server's to put on the hours (L5-002).
+      await newRecord("time_entry", { dt_begin: await dayBegin(current.id, index), contact: personId,
+        time_sheet: current.id, line_key: line.key, hours: todo.hours });
     }, "The hours were not saved.");
   };
 
@@ -263,9 +266,8 @@ const WeekSheetPage: React.FC = () => {
     if (entry) { act(() => saveRecord("time_entry", { id: entry.id, notes: text }), "The note was not saved."); return; }
     act(async () => {
       const current = await sheetForWeek();
-      await newRecord("time_entry", { dt_begin: week?.days[index], contact: personId, time_sheet: current.id,
-        line_key: line.key, hours: 0, notes: text, ...(line.item_id ? { item: line.item_id } : {}),
-        ...(line.project_id ? { project_id: line.project_id } : {}), ...(line.action_id ? { action_id: line.action_id } : {}) });
+      await newRecord("time_entry", { dt_begin: await dayBegin(current.id, index), contact: personId,
+        time_sheet: current.id, line_key: line.key, hours: 0, notes: text });
     }, "The note was not saved.");
   };
 
@@ -446,6 +448,8 @@ const WeekSheetPage: React.FC = () => {
                       <td style={td}>
                         <div>{name.label}</div>
                         <div style={{ ...muted, fontSize: "0.85em" }}>{name.sub}</div>
+                        {!!line.gone?.length && <div role="alert" data-wc="sheet-gone" style={{ color: "var(--db-accent-red, #ef4444)", fontSize: "0.85em" }}>
+                          {goneText(line.gone)}</div>}
                         {lineLocked(line) && <div data-wc="sheet-applied" style={{ ...muted, fontSize: "0.85em" }}>
                           applied to {destination}: change it there · new hours: + line</div>}
                       </td>

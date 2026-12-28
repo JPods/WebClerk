@@ -189,3 +189,51 @@ def test_editing_a_line_releases_what_it_still_commits():
     order_line.refresh_from_db()
     assert float((order_line.quantity or {}).get('remaining')) == 2.0
     assert after - before == -3.0        # 9 -> 6, all of it still committed
+
+
+def _locked_by_another_save(monkeypatch):
+    """Every try for the item's row, as while another save holds it."""
+    from django.db import OperationalError
+    from django.db.models import QuerySet
+    from apps.products.models import Item
+    real = QuerySet.select_for_update
+
+    def locked(self, nowait=False, **k):
+        if nowait and self.model is Item:
+            raise OperationalError('could not obtain lock on row')
+        return real(self, nowait=nowait, **k)
+    monkeypatch.setattr(QuerySet, 'select_for_update', locked)
+
+
+def test_an_allocation_that_waits_says_so(monkeypatch):
+    """L4a-011: it answered as if done, with the item's old figures."""
+    from django.core.exceptions import ValidationError
+    from apps.products.services.inventory.inventory_allocate import allocate
+    item = _item(on_hand=10)
+    assert allocate(item.pk, 1, acted_by='sales1')['applied'] is True
+    with monkeypatch.context() as held:
+        _locked_by_another_save(held)
+        out = allocate(item.pk, 6, acted_by='sales1')
+        assert out['applied'] is False and out['allocated'] == 1.0
+        assert 'waiting' in out['messages'][0]
+        with pytest.raises(ValidationError):
+            allocate(item.pk, 5, acted_by='sales1')      # 1 held and 6 waiting: 5 more is past the 10 there
+
+
+def test_a_close_names_the_item_the_door_moves(caplog):
+    """L4a-015: it read the envelope first, the door the foreign key; and it read the bucket after the
+    release, so every close of a sound commitment warned."""
+    from apps.products.models import Item
+    from apps.transactions.models import OrderLine
+    from apps.transactions.services.close_transaction import close_transaction
+    order, _line, item = _order_with_a_commitment(qty=5)
+    close_transaction('order', order.pk, reason='abandoned', acted_by='tester')
+    assert 'never held' not in caplog.text
+
+    order, line, item = _order_with_a_commitment(qty=5)
+    other = Item.objects.create(name='Other', quantity={'on_hand': 0, 'on_so': 0})
+    OrderLine.objects.filter(pk=line.pk).update(item_fk=item, item={'item_id': other.pk})
+    Item.objects.filter(pk=item.pk).update(quantity={**item.quantity, 'on_so': 1})
+    close_transaction('order', order.pk, reason='abandoned', acted_by='tester')
+    assert f'from item {item.pk} on_so' in caplog.text
+    assert f'from item {other.pk} ' not in caplog.text

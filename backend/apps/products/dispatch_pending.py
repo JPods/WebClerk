@@ -2,8 +2,9 @@
 Dispatch helper for pending inventory processing.
 
 Tries Celery first (only if a worker is actually alive), otherwise
-processes inline synchronously. Used by save_view.py and
-transaction_save.py after lines are saved.
+processes inline synchronously. Called once lines are saved and committed
+(core/services/save_line_processing.py). With no worker, nothing else looks for
+stock changes that did not apply, so the inline path does, and tells the admins.
 """
 import logging
 import time
@@ -80,10 +81,16 @@ def dispatch_pending_processing(limit: int = 200, caller: str = '') -> dict:
         )
         summary = process_line_item_pending(limit=limit)
         logger.info("%sInline pending processing: %s", prefix, summary)
-        return {'method': 'inline', 'summary': summary}
+        done = {'method': 'inline', 'summary': summary}
+        failed = bool(summary.get('errors'))
     except Exception as exc:
-        logger.warning(
-            "%sInline pending processing failed (non-fatal): %s",
-            prefix, exc,
-        )
-        return {'method': 'failed', 'error': str(exc)}
+        logger.exception("%sInline pending processing failed: the stock changes waiting are not applied", prefix)
+        done = {'method': 'failed', 'error': str(exc)}
+        failed = True
+    try:
+        from apps.products import tasks
+        # A failure is told now; a change that is only waiting for a lock, once it is stale.
+        tasks.check_stale_inventory_records(older_than_s=0 if failed else None)
+    except Exception:  # the save is committed: its answer stands, and this line is the record
+        logger.exception("%sThe admins could not be told of stock changes not applied", prefix)
+    return done

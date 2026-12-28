@@ -213,7 +213,7 @@ def _consume(
         take = min(Decimal(str(avail)), remaining)
 
         # FIX #1: Always accumulate cost, including partial consumption
-        unit_cost = Decimal(str(layer.cost.get('landed', 0) or layer.cost.get('unit_po', 0)))
+        unit_cost = layer.unit_cost()
         total_cost += take * unit_cost
 
         layer.mark_issue(take)
@@ -266,6 +266,17 @@ def _consume(
 # 3. Average cost recalculation
 # ---------------------------------------------------------------------------
 
+def stock_values(item_ids) -> dict:
+    """{item_id: what its stock is worth}: each layer's remaining at the layer's own unit cost. An item
+    with no layer left is not in it."""
+    values: dict = {}
+    for layer in InventoryLayer.objects.filter(item_id__in=item_ids).only('id', 'item_id', 'quantity', 'cost'):
+        remaining = Decimal(str(layer.remaining_qty()))
+        if remaining > 0:
+            values[layer.item_id] = values.get(layer.item_id, Decimal('0')) + remaining * layer.unit_cost()
+    return values
+
+
 def recalc_average_cost(item_id: int) -> Decimal:
     """Weighted average cost across all layers with remaining qty."""
     layers = InventoryLayer.objects.filter(item_id=item_id)
@@ -276,7 +287,7 @@ def recalc_average_cost(item_id: int) -> Decimal:
         remaining = Decimal(str(layer.remaining_qty()))
         if remaining <= 0:
             continue
-        unit_cost = Decimal(str(layer.cost.get('landed', 0) or layer.cost.get('unit_po', 0)))
+        unit_cost = layer.unit_cost()
         total_value += remaining * unit_cost
         total_qty += remaining
 

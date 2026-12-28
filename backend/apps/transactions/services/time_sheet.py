@@ -100,9 +100,12 @@ def _id(value, where: str, name: str) -> Optional[int]:
         raise Refused(400, 'sheet_line', f'{where}: {name} "{value}" is not an id.', {'field': name})
 
 
-def tidy_lines(lines) -> List[dict]:
+def tidy_lines(lines, held=()) -> List[dict]:
     """The sheet's lines, each with a key, its work, at most one destination, and seven planned
-    positions. The same work may be on several lines, each going somewhere else."""
+    positions. The same work may be on several lines, each going somewhere else. ``held`` is the
+    lines as they stood: what one of them already named may have been deleted since, and does not
+    stop the rest of the week being saved (L5-003); what is newly named must exist."""
+    before = {l.get('key'): l for l in held or [] if isinstance(l, dict)}
     from apps.transactions.services.time_entry import check_destination
     out, keys = [], set()
     for n, line in enumerate(lines or [], start=1):
@@ -113,9 +116,11 @@ def tidy_lines(lines) -> List[dict]:
         if not any(tidy[k] for k in WORK):
             raise Refused(400, 'sheet_needs_work', f'{where}: say what the hours are for: a time item, a project, '
                           f'an action or an order line.', {'line': n})
-        check_destination({'order_line_id': tidy['order_line'], 'invoice_id': tidy['invoice_id'],
-                           'customer_id': tidy['customer_id']})
         key = str(line.get('key') or '').strip() or new_key()
+        was = before.get(key) or {}
+        check_destination({'order_line_id': tidy['order_line'], 'invoice_id': tidy['invoice_id'],
+                           'customer_id': tidy['customer_id']},
+                          exists=any(tidy[k] != was.get(k) for k in DESTINATION))
         if len(key) > 40:
             raise Refused(400, 'sheet_line_key', f'{where}: a line key is at most 40 characters.', {'line': n})
         if key in keys:
@@ -125,7 +130,7 @@ def tidy_lines(lines) -> List[dict]:
         out.append({'key': key, **tidy, 'is_billable': line.get('is_billable'),
                     'planned': [_hours(v, where) for v in _week(line.get('planned'), where, None)],
                     'is_kept': bool(line.get('is_kept'))})
-    items = _items(line['item_id'] for line in out)
+    items = _items((line['item_id'] for line in out), {l.get('item_id') for l in before.values()})
     for line in out:
         said = line['is_billable']
         line['is_billable'] = billable_guess(items.get(line['item_id'])) if said is None else bool(said)
@@ -139,13 +144,13 @@ def billable_guess(item) -> bool:
     return not (isinstance(billing, dict) and billing.get('is_billable') is False)
 
 
-def _items(ids) -> dict:
+def _items(ids, held=frozenset()) -> dict:
     ids = {i for i in ids if i}
     if not ids:
         return {}
     from apps.products.models import Item
     found = {item.pk: item for item in Item.objects.filter(pk__in=ids)}
-    missing = ids - set(found)
+    missing = ids - set(found) - set(held)
     if missing:
         raise Refused(400, 'sheet_item_not_found', f'There is no item {sorted(missing)[0]}.', {'items': sorted(missing)})
     return found
@@ -174,7 +179,9 @@ class TimeSheetBehaviour(ModelBehaviour):
         config = dict(obj.config) if isinstance(obj.config, dict) else {}
         if not ctx.is_update and not config.get('lines'):
             config['lines'] = _carried_lines(obj)          # last week's lines: a guess beats a blank
-        config['lines'] = tidy_lines(config.get('lines'))
+        # A save that leaves config alone has no ``was`` for it: the lines are the ones held.
+        held = ((ctx.was or {}).get('config', obj.config) or {}) if ctx.is_update else {}
+        config['lines'] = tidy_lines(config.get('lines'), held.get('lines') or ())
         if ctx.is_update and ctx.actor.kind != 'system':
             _applied_lines_unchanged(ctx, config['lines'])
         _time_items_only(ctx, config['lines'])
@@ -257,14 +264,27 @@ def _carried_lines(obj) -> List[dict]:
     return _still_there([{**{k: l.get(k) for k in LINE}, 'planned': [None] * DAYS} for l in (kept or lines)])
 
 
-def _still_there(lines: List[dict]) -> List[dict]:
+def gone(lines: List[dict]) -> List[List[str]]:
+    """For each line, which of the things it names (its item, order line, invoice, customer) are deleted."""
     from apps.orgs.models import OrgBase
     from apps.products.models import Item
     from apps.transactions.models import Invoice, OrderLine
     models = {'item_id': Item, 'order_line': OrderLine, 'invoice_id': Invoice, 'customer_id': OrgBase}
     held = {k: set(m.objects.filter(pk__in=[l[k] for l in lines if l.get(k)]).values_list('pk', flat=True))
             for k, m in models.items()}
-    return [l for l in lines if all(not l.get(k) or int(l[k]) in ids for k, ids in held.items())]
+    return [[k for k, ids in held.items() if l.get(k) and int(l[k]) not in ids] for l in lines]
+
+
+def _still_there(lines: List[dict]) -> List[dict]:
+    return [l for l, missing in zip(lines, gone(lines)) if not missing]
+
+
+def stored_lines(sheet) -> List[dict]:
+    """The sheet's lines as they are kept, each naming in ``gone`` what it points to that is deleted, so
+    the week still opens and the person can send the line somewhere else (L5-003). Checks nothing."""
+    lines = [{**{k: l.get(k) for k in LINE}, 'planned': l.get('planned') or [None] * DAYS}
+             for l in (sheet.config or {}).get('lines') or [] if isinstance(l, dict)]
+    return [{**l, 'gone': missing} for l, missing in zip(lines, gone(lines))]
 
 
 def week_end(dt_begin: int) -> int:
@@ -321,7 +341,7 @@ def both(entries) -> List[dict]:
 def week(ctx) -> Dict[str, Any]:
     """Everything My Week shows. A read: writes nothing.
 
-    lines       the sheet's lines
+    lines       the sheet's lines, each naming in ``gone`` what it points to that was deleted
     days        each day's 00:01, Monday to Sunday
     entries     each of the week's entries with its day (0 Monday), source, and whether it is
                 approved, billed, running, and on a line of this sheet (``on_line``: typed hours
@@ -336,7 +356,7 @@ def week(ctx) -> Dict[str, Any]:
     from apps.transactions.models.time_entry import CLOCK
     sheet = ctx.obj
     monday = company_day(sheet.dt_begin)
-    lines = tidy_lines((sheet.config or {}).get('lines'))
+    lines = stored_lines(sheet)
     keys = {l['key'] for l in lines}
     entries = list(week_entries(sheet).order_by('dt_begin', 'id'))
     actions = {a.pk: a for a in Action.objects.filter(pk__in={e.action_id for e in entries if e.action_id})}
@@ -459,6 +479,11 @@ def _applied_lines_unchanged(ctx, lines) -> None:
                           'invoice. Hours that go somewhere else go on a new line (+).', {'line_key': line.get('key')})
 
 
+def _deleted(what: str, line: dict) -> Refused:
+    return Refused(409, 'time_destination_not_found', f'The {what} this line goes to was deleted. Choose another '
+                   'place in Goes to, then apply.', {'line_key': line.get('key')})
+
+
 def apply(ctx) -> Dict[str, Any]:
     """My Week's Apply (Bill, 2026-12-23; Q532, Q533): a line's approved hours go to its order or invoice,
     and the line locks. {line: key}. To an order: onto the order's line of each item (added when missing,
@@ -466,7 +491,7 @@ def apply(ctx) -> Dict[str, Any]:
     as Add Time adds them. Hours for a customer are taken on the customer's order or invoice, Workflow
     → Add Time (Q534: we do not guess). Anyone who edits time may apply; only approved hours go."""
     from apps.core.services.door import Actor
-    from apps.transactions.models import Invoice, TimeEntry
+    from apps.transactions.models import Invoice, OrderLine, TimeEntry
     from apps.transactions.services import time_billing
     sheet, data = ctx.obj, ctx.data or {}
     line = next((l for l in (sheet.config or {}).get('lines') or [] if l.get('key') == data.get('line')), None)
@@ -485,12 +510,18 @@ def apply(ctx) -> Dict[str, Any]:
         raise Refused(409, 'nothing_to_apply', 'No approved hours on this line to apply. '
                       + (f'{len(waiting)} day(s) wait for an admin\'s approval.' if waiting else ''), {})
     if line.get('invoice_id'):
-        invoice = Invoice.objects.get(pk=line['invoice_id'])
+        invoice = Invoice.objects.filter(pk=line['invoice_id']).first()
+        if invoice is None:
+            raise _deleted('invoice', line)
         done = time_billing.add_time(SimpleNamespace(obj=invoice, data={'entries': [e.pk for e in ready]},
                                                      actor=Actor.system(source='command')))
         where = invoice.ida
     else:
-        done = time_billing.apply_to_order(ready, TimeEntry.objects.get(pk=ready[0].pk).order_line.order)
+        # The line says where its hours go, not whichever of its days came first (L5-002).
+        order_line = OrderLine.objects.select_related('order').filter(pk=line['order_line']).first()
+        if order_line is None:
+            raise _deleted('order line', line)
+        done = time_billing.apply_to_order(ready, order_line.order)
         where = done['order']
     hours = float(sum(e.hours for e in ready))
     said = f'{hours:g} hours applied to {where}. The line is locked: change these hours on {where}; ' \

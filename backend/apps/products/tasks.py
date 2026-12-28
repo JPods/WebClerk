@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from typing import Dict, Any, Optional
 
 from django.conf import settings
@@ -68,99 +67,65 @@ def reset_adaptive_state():
     logger.info(f"[INVENTORY] Adaptive state reset to base delay {INVENTORY_CLEAR_BASE_DELAY}s")
 
 
-def check_stale_inventory_records() -> Dict[str, Any]:
-    """
-    Check for and alert on stale pending inventory records.
-    
-    Returns dict with stale record info for logging/alerting.
-    """
+#: The one open Action to the admins about stock changes that did not apply.
+STUCK_KEY = 'stuck-stock'
+
+
+def check_stale_inventory_records(older_than_s: Optional[int] = None) -> Dict[str, Any]:
+    """The stock Pendings still not applied after ``older_than_s`` (INVENTORY_CLEAR_STALE_TIMEOUT when
+    not said), told to the admins in one open Action: opened when there are some, rewritten when they
+    are others, completed when none is left. A shortage (inventory-deficit) waits for goods, not for
+    a lock, and is not counted."""
     from apps.core.models import Pending
-    
-    timeout_seconds = INVENTORY_CLEAR_STALE_TIMEOUT
-    cutoff_ts = int((timezone.now() - timedelta(seconds=timeout_seconds)).timestamp() * 1000)
-    
-    # Find stale records (not yet processed, older than timeout)
-    # Note: Pending model stores extra info in 'data' JSONField, not 'metadata'
-    stale_qs = Pending.objects.filter(
-        purpose__startswith='inventory_',
-        dt_processed=0,
-        dt_created__lt=cutoff_ts
-    )
-    
-    # Exclude records that have already been alerted (check in data field)
-    # We'll filter in Python since data is a JSONField
-    stale_records = []
-    for record in stale_qs[:100]:  # Limit to prevent huge queries
-        data = record.config or {}
-        if not data.get('stale_alert_sent'):
-            stale_records.append(record)
-            if len(stale_records) >= 10:
-                break  # Enough for details
-    
-    stale_count = stale_qs.count()
-    
-    if not stale_records:
-        return {'stale_count': 0}
-    
-    # Get details for alerting
-    details = []
-    for record in stale_records:
-        data = record.config or {}
-        age_seconds = (timezone.now().timestamp() * 1000 - record.dt_created) / 1000
-        details.append({
-            'pending_id': record.pk,
-            'item_id': data.get('item_id'),
-            'purpose': record.purpose,
-            'dt_created': record.dt_created,
-            'age_seconds': round(age_seconds, 1),
-        })
-    
-    # Log warning
-    logger.warning(
-        f"[INVENTORY_STALE] {stale_count} pending records older than {timeout_seconds}s. "
-        f"Oldest items: {[d['item_id'] for d in details[:5]]}"
-    )
-    
-    # Send admin notification
-    try:
-        _notify_inventory_stale_alert(stale_count, details)
-    except Exception as e:
-        logger.error(f"[INVENTORY_STALE] Failed to send admin alert: {e}")
-    
-    # Mark records to prevent repeat alerts (store in data JSONField)
-    now_iso = timezone.now().isoformat()
-    alerted_count = 0
-    for record in stale_qs[:100]:
-        data = record.config or {}
-        if not data.get('stale_alert_sent'):
-            data['stale_alert_sent'] = True
-            data['stale_alert_time'] = now_iso
-            record.config = data
-            record.save(update_fields=['config'])
-            alerted_count += 1
-    
-    return {
-        'stale_count': stale_count,
-        'details': details,
-        'alerted': alerted_count,
-    }
+    from apps.core.models.pending import INVENTORY_PURPOSES
+
+    if older_than_s is None:
+        older_than_s = INVENTORY_CLEAR_STALE_TIMEOUT
+    now = int(timezone.now().timestamp() * 1000)
+    stuck = Pending.objects.filter(model_name='item', purpose__in=INVENTORY_PURPOSES, dt_processed=0,
+                                   dt_created__lte=now - older_than_s * 1000).order_by('dt_created', 'id')
+    count = stuck.count()
+    details = [{'pending_id': p.pk, 'item_id': p.record_id, 'purpose': p.purpose, 'name': p.name,
+                'dt_created': p.dt_created, 'attempts': p.attempts} for p in stuck[:10]]
+    if count:
+        logger.error('[INVENTORY_STALE] %s stock change(s) not applied; oldest: %s', count, details[:5])
+    _tell_stuck_stock(count, details)
+    return {'stale_count': count, 'details': details}
 
 
-def _notify_inventory_stale_alert(count: int, details: list):
-    """Send alert to admin about stale inventory records."""
-    try:
-        from apps.core.services.notification_service import send_admin_alert
-        send_admin_alert(
-            subject='[INVENTORY] Stale Pending Records Detected',
-            message=f'{count} inventory records have not been processed in over {INVENTORY_CLEAR_STALE_TIMEOUT} seconds.',
-            details=details,
-            severity='warning'
-        )
-    except ImportError:
-        # notification_service not available, just log
-        logger.warning(f"[INVENTORY_STALE] Admin alert: {count} stale records (notification service unavailable)")
-    except Exception as e:
-        logger.error(f"[INVENTORY_STALE] Admin alert failed: {e}")
+def _tell_stuck_stock(count: int, details: list) -> None:
+    from datetime import datetime, timezone as utc
+    from apps.core.services.action_complete import completion
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.core.services.verbs import open_admin_action, open_admin_actions
+    from apps.products.models import Item
+
+    action = open_admin_actions(refs__stuck_stock__key=STUCK_KEY).order_by('id').first()
+    as_system = Actor.system(source='inventory')
+    if not count:
+        if action is not None:
+            save_record(as_system, {'id': action.pk, **completion()}, model_key='action')
+        return
+    facts = {'key': STUCK_KEY, 'count': count, 'pendings': [d['pending_id'] for d in details]}
+    if action is not None and ((action.refs or {}).get('stuck_stock') or {}) == facts:
+        return                                   # already says so; checked every 30 seconds
+    names = dict(Item.objects.filter(pk__in={int(d['item_id']) for d in details if d['item_id']})
+                 .values_list('pk', 'ida'))
+    rows = '\n'.join(
+        f"- Pending {d['pending_id']}, item {names.get(int(d['item_id'] or 0)) or d['item_id']}: {d['name']}, since "
+        f"{datetime.fromtimestamp(d['dt_created'] / 1000, tz=utc.utc):%Y-%m-%d %H:%M} UTC" for d in details)
+    title = f'{count} stock change(s) are saved but not applied'
+    body = ('The documents were saved, but the items and their layers have not moved, so on hand is wrong for '
+            'these items until each change applies. It is tried again by the background worker and at the next '
+            'save of a document with lines. Check that the worker is running, and read the server log for the '
+            f'Pending ids below.\n\n{rows}' + (f'\n- and {count - len(details)} more' if count > len(details) else ''))
+    if action is None:
+        open_admin_action(source='inventory', title=title, description=body, priority=4,
+                          refs={'stuck_stock': facts})
+    else:
+        save_record(as_system, {'id': action.pk, 'action': {'en': title}, 'description': {'en': body},
+                                'refs.stuck_stock': facts}, model_key='action')
 
 
 def process_pending_inventory_adaptive(
@@ -197,7 +162,7 @@ def process_pending_inventory_adaptive(
     
     # Check for stale records
     stale_info = {}
-    if check_stale:
+    if check_stale and not dry_run:
         try:
             stale_info = check_stale_inventory_records()
         except Exception as e:

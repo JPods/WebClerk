@@ -18,8 +18,8 @@ week shows both and people sort them out (Q478).
   contact~clocks       the signed-in person's running clocks on every action; writes nothing
 
 ``span`` is the time entry's id. A command's body cannot call it ``id``: the route keeps that for
-the record. Hours on an invoice are locked by the entry's door; an approved piece that is changed
-waits for approval again (Q479).
+the record. Hours on an invoice, or applied to an order, are locked by the entry's door; an approved
+piece that is changed waits for approval again (Q479).
 """
 from __future__ import annotations
 
@@ -288,6 +288,10 @@ def clock_remove(ctx) -> Dict[str, Any]:
     from apps.core.services.delete import delete_record
     me = _person(ctx)
     entry = _find(ctx, (ctx.data or {}).get('span'), me)
+    if entry.dt_applied and not entry.invoice_line_id:
+        raise Refused(409, 'time_applied', 'These hours are applied to their order, so the clock no longer removes '
+                      'them. Ask an admin to delete the entry; the order then counts them out.',
+                      {'order_line': entry.order_line_id})
     delete_record(Actor.system(source='command'), 'time_entry', entry.pk, visible_only=False)
     return _answer(ctx, me, f'action~clock_remove: {Decimal(entry.hours):.2f} h')
 

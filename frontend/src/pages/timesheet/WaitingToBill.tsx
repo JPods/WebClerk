@@ -13,12 +13,13 @@ import { showHours } from "./weekSheet";
 
 interface Entry {
   hours: number | string; amount: number | string; order_line?: number | null; invoice_id?: number | null;
-  customer_id?: number | null; project_id?: number | null;
+  customer_id?: number | null; project_id?: number | null; status?: string | null;
 }
-export interface Waiting { order: number | null; invoice: number | null; customer: number | null; project: number | null; hours: number; amount: number }
+/** `applied`: the hours are on their order already, and To Invoice bills them. */
+export interface Waiting { order: number | null; applied: boolean; invoice: number | null; customer: number | null; project: number | null; hours: number; amount: number }
 
-/** One total for each order, invoice and customer the hours go to, then each project of hours
- * going nowhere yet, then hours on neither. */
+/** One total for each order (hours applied to it, and hours not yet applied, apart), invoice and
+ * customer the hours go to, then each project of hours going nowhere yet, then hours on neither. */
 export const groupWaiting = (entries: Entry[], orderOf: Record<number, number>): Waiting[] => {
   const groups = new Map<string, Waiting>();
   for (const e of entries) {
@@ -26,8 +27,9 @@ export const groupWaiting = (entries: Entry[], orderOf: Record<number, number>):
     const invoice = order ? null : e.invoice_id ?? null;
     const customer = order || invoice ? null : e.customer_id ?? null;
     const project = order || invoice || customer ? null : e.project_id ?? null;
-    const key = `${order}|${invoice}|${customer}|${project}`;
-    const g = groups.get(key) || { order, invoice, customer, project, hours: 0, amount: 0 };
+    const applied = !!order && e.status === "applied";
+    const key = `${order}|${applied}|${invoice}|${customer}|${project}`;
+    const g = groups.get(key) || { order, applied, invoice, customer, project, hours: 0, amount: 0 };
     groups.set(key, { ...g, hours: g.hours + Number(e.hours), amount: g.amount + Number(e.amount) });
   }
   const rank = (g: Waiting) => (g.order ? 0 : g.invoice ? 1 : g.customer ? 2 : g.project ? 3 : 4);
@@ -48,8 +50,9 @@ const WaitingToBill: React.FC<{ stamp: unknown }> = ({ stamp }) => {
   useEffect(() => {
     let alive = true;
     (async () => {
-      // ready to bill: billable, approved, not dismissed, on no invoice, open (not flagged), hours
-      const entries: Entry[] = ((await getRecords("time_entry", { is_billable: true, is_dismissed: false, status: "open",
+      // ready to bill: billable, approved, not dismissed, on no invoice, hours, and either still open
+      // or applied to their order: applied hours wait for To Invoice (L5-001). Flagged hours do not.
+      const entries: Entry[] = ((await getRecords("time_entry", { is_billable: true, is_dismissed: false, status__in: "open,applied",
         dt_approved__gt: 0, invoice_line__isnull: true, hours__gt: 0, limit: LIMIT }, { cache: false } as any)) as any)?.results || [];
       const lines = await byIds("order_line", entries.map((e) => e.order_line));
       const groups = groupWaiting(entries, Object.fromEntries(lines.map((l) => [l.id, Number(l.order_id ?? l.order)])));
@@ -80,13 +83,13 @@ const WaitingToBill: React.FC<{ stamp: unknown }> = ({ stamp }) => {
       {!!rows?.length && (
         <table style={{ borderCollapse: "collapse", marginTop: 6 }}><tbody>
           {rows.map((g) => (
-            <tr key={`${g.order}|${g.invoice}|${g.customer}|${g.project}`}>
+            <tr key={`${g.order}|${g.applied}|${g.invoice}|${g.customer}|${g.project}`}>
               <td style={cell}>{g.order ? <Link to={`/order/${g.order}`}>{g.label}</Link>
                 : g.invoice ? <Link to={`/invoice/${g.invoice}`}>{g.label}</Link> : g.label}</td>
               <td style={{ ...cell, textAlign: "right" }}>{showHours(g.hours)} h</td>
               <td style={{ ...cell, textAlign: "right" }} title="At the rates on the hours; the invoice uses the customer's price">
                 {g.amount ? `about ${g.amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ""}</td>
-              <td style={{ ...cell, ...muted }}>{g.order ? "open the order: Workflow, To Invoice, or an invoice: Add Time"
+              <td style={{ ...cell, ...muted }}>{g.order ? (g.applied ? "applied: open the order: Workflow, To Invoice" : "not applied yet: Apply on My Week, or open the order: Workflow, Add Time")
                 : g.invoice ? "open the invoice: Workflow, Add Time" : "open an invoice for the customer: Workflow, Add Time"}</td>
             </tr>
           ))}

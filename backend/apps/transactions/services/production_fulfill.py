@@ -10,7 +10,7 @@ one conversion engine (partial_ship, a second engine with its own stock Pending,
 All functions are single-purpose. Called from wcapi/manage.
 
 Flow:
-  1. spawn_workorder(order_id) → creates WO from order lines
+  1. spawn_workorder(actor, order_id) → creates WO from order lines
   2. spawn_requisition(order_id, lines) → creates requisition for items to purchase
   3. record_production_action(order_id, action, lines) → partial ship or complete
   4. complete_order(order_id) → closes order, creates final invoice
@@ -18,17 +18,12 @@ Flow:
 from __future__ import annotations
 from typing import List, Dict, Optional
 from django.db import transaction
-from apps.transactions.models import Order, OrderLine, Invoice, InvoiceLine, WorkOrder, WorkOrderLine
+from apps.transactions.models import Order, OrderLine, Invoice, InvoiceLine, WorkOrder
 from apps.transactions.models.base_line_model import left_to_convert, line_item_id
 from apps.core.models import Pending
 import time
-from apps.core.services.access import new_record_level
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
-
-
-def _now_ms():
-    return int(time.time() * 1000)
 
 
 def _is_made(order_line) -> bool:
@@ -60,13 +55,15 @@ def _to_make(order) -> tuple:
     return make, left_off
 
 
-def spawn_workorder(order_id: int) -> Dict:
-    """Create a Work Order from an Order's lines.
+def spawn_workorder(actor, order_id: int) -> Dict:
+    """Create a Work Order from an Order's lines, saved through the door as the person acting.
 
     Each order line with something left, of an item that is made, becomes a build line of what
     is left (_to_make); the answer names the lines left off. An order with nothing to make is
     refused. The line's status is its own list's: a document's is not written on it. The WO
-    inherits customer, vendor, contact, and terms from the order.
+    inherits customer, vendor, contact, and terms from the order. Its header and lines are the
+    server's copy of the order, so they ride past the role's field filter, as a conversion's do
+    (convert_record); that the role may make a work order is checked before this (DOOR_CREATES).
 
     Returns: {workorder_id, line_count, status, messages}
     """
@@ -77,53 +74,32 @@ def spawn_workorder(order_id: int) -> Dict:
         raise Refused(409, 'nothing_to_make', f'{order.ida or "This order"} has nothing for a work order to make: '
                       + ('; '.join(left_off) if left_off else 'it has no lines') + '.', {})
 
-    now = _now_ms()
-
+    lines = [{
+        '_dirty': True,
+        'line_type': 'build',               # an ordered item to make; complete builds it (workorder plan)
+        'line_number': line.line_number,
+        'item_fk_id': line_item_id(line),
+        # The item's envelope as the order line holds it: the line names its item on screen, and the
+        # commitment check reads it (found 2026-11-30).
+        'item': dict(line.item) if isinstance(line.item, dict) else {},
+        'quantity': quantity,
+        'cost': line.cost or {},
+        'refs': {'source': {'order_line_id': line.pk}},
+    } for line, quantity in make]
     with transaction.atomic():
-        wo = WorkOrder.objects.create(
-            status='planned',
-            security_level=new_record_level('workorder'),
-            parent_id=order.pk,
-            parent_model='order',
-            customer=order.customer,
-            vendor=order.vendor,
-            contact=order.contact,
-            attention=order.attention,
-            terms=order.terms,
-            priority=order.priority,
-            dt_created=now,
-            dt_modified=now,
-        )
+        made = save_record(actor, {}, model_key='workorder', server_set={
+            'status': 'planned', 'parent_model': 'order', 'parent_id': order.pk,
+            **{k: v for k, v in {
+                'customer_id': order.customer_id, 'vendor_id': order.vendor_id, 'contact_id': order.contact_id,
+                'attention': order.attention, 'terms': order.terms, 'priority': order.priority}.items() if v},
+            'lines': lines})
+        # The order lists the work order in its flow (the screen's flow indicator reads it).
+        flow = order.flow if isinstance(order.flow, dict) else {}
+        save_record(Actor.system(source='command'), {'id': order.pk}, model_key='order', server_set={
+            'flow': {**flow, 'children': [*(flow.get('children') or []), {'type': 'workorder', 'id': made.obj_id}]}})
 
-        line_count = 0
-        for ol, quantity in make:
-            WorkOrderLine.objects.create(
-                workorder=wo,
-                line_type='build',          # an ordered item to make; complete builds it (workorder plan)
-                line_number=ol.line_number,
-                item_fk=ol.item_fk,
-                # The item's envelope as the order line holds it: the line names its item on screen,
-                # and the commitment check reads it (found 2026-11-30: without it on_wo was moved
-                # for the item and the books read out of balance).
-                item=dict(ol.item) if isinstance(ol.item, dict) else {},
-                quantity=quantity,
-                cost=ol.cost or {},
-                metadata={'source': {'order_id': order.pk, 'order_line_id': ol.pk}},
-                dt_created=now,
-                dt_modified=now,
-            )
-            line_count += 1
-
-        # Link WO back to order via flow
-        flow = order.flow or {}
-        children = flow.get('children', [])
-        children.append({'type': 'workorder', 'id': wo.pk})
-        flow['children'] = children
-        order.flow = flow
-        order.save(update_fields=['flow', 'dt_modified'])
-
-    return {'workorder_id': wo.pk, 'line_count': line_count, 'status': 'planned',
-            'messages': [f"Not on the work order: {'; '.join(left_off)}."] if left_off else []}
+    return {'workorder_id': made.obj_id, 'line_count': len(lines), 'status': made.obj.status,
+            'messages': [*made.messages, *([f"Not on the work order: {'; '.join(left_off)}."] if left_off else [])]}
 
 
 def record_production_action(actor, order_id: int, action_text: str, assigned_to: int = None) -> Dict:

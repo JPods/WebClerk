@@ -319,6 +319,45 @@ def add_time_to_order(ctx) -> Dict[str, Any]:
             'process_note': f'order~add_time: {hours:g} hours on {len(done["lines"])} line(s)'}
 
 
+#: Hours that go to another document than the one they are being put on.
+ELSEWHERE = (409, 'time_elsewhere', 'Some of those hours are meant for another invoice or customer. '
+             'Change their destination on My Week first.')
+
+
+def _refuse_hours(which, status: int, code: str, message: str) -> None:
+    from apps.core.services.door import Refused
+    if which:
+        raise Refused(status, code, message, {'entries': [{'id': e.pk} for e in which]})
+
+
+def _takes_hours(invoice) -> None:
+    """A journalized invoice does not change, by Add Time or by hand (Q567)."""
+    from apps.core.services.door import Refused
+    if invoice.dt_journaled:
+        raise Refused(409, 'invoice_journalized', 'This invoice is journalized and takes no more hours. '
+                      'Put the hours on a new invoice.', {})
+
+
+def _can_be_billed(entries) -> None:
+    """What Add Time and applying by hand both ask of hours, whoever chose them (Q567)."""
+    from apps.transactions.services.time_entry import FLAGGED
+    _refuse_hours([e for e in entries if e.invoice_line_id], 409, 'time_already_billed',
+                  'Some of those hours are already on an invoice. Read the list again.')
+    _refuse_hours([e for e in entries if e.source == 'clock' and e.dt_end is None], 409, 'time_still_running',
+                  'A clock among those hours is still running. Stop it first.')
+    _refuse_hours([e for e in entries if not e.is_billable or e.is_dismissed or e.hours <= 0 or e.status == FLAGGED],
+                  409, 'time_not_billable', 'Some of those hours are not billable. Mark their line billable on My Week.')
+
+
+def _meant_elsewhere(invoice, entry) -> bool:
+    """Hours that name another invoice, or another customer's order or account. Hours meant for this
+    customer's order may be put here by hand; hours that go nowhere yet may be too."""
+    if entry.invoice_id:
+        return entry.invoice_id != invoice.pk
+    customer = entry.order_line.order.customer_id if entry.order_line_id else entry.customer_id
+    return bool(customer) and customer != invoice.customer_id
+
+
 def add_time(ctx) -> Dict[str, Any]:
     """Put chosen ready hours on this invoice, and lock them.
 
@@ -331,9 +370,7 @@ def add_time(ctx) -> Dict[str, Any]:
     from apps.products.models import Item
     from apps.products.services.price_resolver import flag_below_margin, resolve_price
     invoice, data = ctx.obj, ctx.data or {}
-    if invoice.dt_journaled:
-        raise Refused(409, 'invoice_journalized', 'This invoice is journalized and takes no more lines. '
-                      'Put the hours on a new invoice.', {})
+    _takes_hours(invoice)
     try:
         ids = sorted({int(i) for i in data.get('entries') or []})
         other = int(data['item']) if data.get('item') else None
@@ -348,18 +385,12 @@ def add_time(ctx) -> Dict[str, Any]:
         raise Refused(404, 'time_entry_not_found', 'Some of those hours are no longer there. Read the list again.',
                       {'entries': [{'id': i} for i in sorted(set(ids) - {e.pk for e in entries})]})
 
-    def refuse(which, status, code, message):
-        if which:
-            raise Refused(status, code, message, {'entries': [{'id': e.pk} for e in which]})
-    refuse([e for e in entries if e.invoice_line_id], 409, 'time_already_billed',
-           'Some of those hours are already on an invoice. Read the list again.')
+    _can_be_billed(entries)
+    refuse = _refuse_hours
     refuse([e for e in entries if not e.dt_approved], 409, 'time_not_approved',
            'Some of those hours are not approved yet. An admin approves them on My Week.')
-    refuse([e for e in entries if not e.is_billable or e.is_dismissed or e.hours <= 0 or e.status == 'delete'],
-           409, 'time_not_billable', 'Some of those hours are not billable. Mark their line billable on My Week.')
     meant = set(_for_invoice(invoice).filter(pk__in=ids).values_list('pk', flat=True))
-    refuse([e for e in entries if e.pk not in meant], 409, 'time_elsewhere',
-           'Some of those hours are meant for another invoice or customer. Change their destination on My Week first.')
+    refuse([e for e in entries if e.pk not in meant], *ELSEWHERE)
     refuse([e for e in entries if not (e.order_line_id or e.item_id or other)], 400, 'time_needs_item',
            'Some of those hours name no time item. Say what they are sold as: item.')
 
@@ -421,11 +452,13 @@ def apply_time(ctx) -> Dict[str, Any]:
     will give admin authority to everyone.").
 
     {entries: [ids], line: invoice_line id}. The entries are marked billed by that line. Approval is
-    left as it was: approving is an admin's, and separate. The line's quantity is not changed: the
+    left as it was: approving is an admin's, and separate. The rest is as Add Time asks (Q567: a
+    journalized invoice takes none; the hours are billable, unbilled and meant for no one else). The line's quantity is not changed: the
     person sets what the customer is charged, and the week shows the difference."""
     from apps.core.services.door import Refused
     from apps.core.services.verbs import changeable
     invoice, data = ctx.obj, ctx.data or {}
+    _takes_hours(invoice)
     try:
         ids = sorted({int(i) for i in data.get('entries') or []})
         line_id = int(data.get('line') or 0)
@@ -434,12 +467,12 @@ def apply_time(ctx) -> Dict[str, Any]:
     line = invoice.lines.filter(pk=line_id).first()
     if not ids or line is None:
         raise Refused(400, 'apply_needs', 'Name the hours (entries) and a line of this invoice (line).', {'line': line_id})
-    entries = list(changeable(ctx.actor, 'time_entry').select_for_update(of=('self',)).filter(pk__in=ids))
+    entries = list(changeable(ctx.actor, 'time_entry').select_for_update(of=('self',))
+                   .select_related('order_line__order').filter(pk__in=ids))
     if len(entries) != len(ids):
         raise Refused(404, 'time_entry_not_found', 'Some of those hours are no longer there.', {})
-    billed = [e.pk for e in entries if e.invoice_line_id]
-    if billed:
-        raise Refused(409, 'time_already_billed', 'Some of those hours are already on an invoice.', {'entries': billed})
+    _can_be_billed(entries)
+    _refuse_hours([e for e in entries if _meant_elsewhere(invoice, e)], *ELSEWHERE)
     for entry in entries:
         _bill(entry.pk, line.pk)
     hours = float(_hours(entries))
@@ -615,7 +648,7 @@ def register_time_billing() -> None:
     register_command('invoice', 'add_time', add_time, says=('entries', 'hours', 'lines', 'messages'),
                      writes=('time_entry',), posts=('action', 'item'), refused=asked)
     register_command('invoice', 'apply_time', apply_time, says=('line', 'entries', 'hours'),
-                     writes=('time_entry',))
+                     writes=('time_entry',), refused=asked)
 
 
 def release(invoice_line_id: int) -> int:

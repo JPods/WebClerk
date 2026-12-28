@@ -830,7 +830,7 @@ _ACTION_DISPATCH = {
     "get_held_documents": _get_held_documents,
     "export_report": _export_report,
     # ── Order Production (GAP-01) ──
-    "spawn_workorder": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['spawn_workorder']).spawn_workorder(p['order_id']),
+    "spawn_workorder": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['spawn_workorder']).spawn_workorder(_acting_actor(p), p['order_id']),
     "record_production_action": lambda p: __import__('apps.transactions.services.production_fulfill', fromlist=['record_production_action']).record_production_action(_acting_actor(p), p['order_id'], p.get('action_text', ''), p.get('assigned_to')),
     # Thin callers of the door commands order~complete (services/order_commands.py).
     "complete_order": lambda p: _door_command(p, 'complete', 'order', p['order_id'],

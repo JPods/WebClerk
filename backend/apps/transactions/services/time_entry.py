@@ -47,12 +47,15 @@ class TimeEntryBehaviour(ModelBehaviour):
                           'These hours are on an invoice and cannot be changed. Take them off the invoice '
                           'line, or enter the difference on another line.',
                           {'invoice_line': ctx.was.get('invoice_line_id') or obj.invoice_line_id})
-        if ctx.is_update and _was_applied(ctx) and changed and ctx.actor.kind != 'system':
+        # The server bills, releases and approves applied hours; it changes nothing else of them either: a
+        # clock command writes as the server for the person at the clock (L5-004).
+        if ctx.is_update and _was_applied(ctx) and changed and not (ctx.actor.kind == 'system' and changed <= SERVER_MARKS):
             raise Refused(409, 'time_applied',
                           'These hours are applied to their order and are changed there, on the order. '
                           'New hours go on a new line (+).', {'order_line': obj.order_line_id})
         if not ctx.is_update and ctx.actor.kind != 'system':
             _line_not_applied(obj)
+        from_line = _from_sheet_line(ctx, changed)
         _belongs_to(ctx)
         obj.purpose = obj.purpose or ACTUAL
         if obj.purpose not in PURPOSES:
@@ -64,11 +67,14 @@ class TimeEntryBehaviour(ModelBehaviour):
             _clock(obj)
         else:
             _typed(obj)
-        _one_destination(obj)
+        # What the hours name must exist when it is named; a document deleted since does not stop the
+        # hours being approved, noted or moved (L5-003).
+        named = None if not ctx.is_update else changed
+        _one_destination(obj, named)
         _take_from_line(obj)
-        _take_from_action(obj)
+        _take_from_action(obj, named)
         _take_from_item(obj)
-        if not ctx.is_update and 'is_billable' not in ctx.data:
+        if not ctx.is_update and 'is_billable' not in ctx.data and 'is_billable' not in from_line:
             obj.is_billable = _usually_billed(obj)       # a guess; what a person or a sheet says stands
         if not (obj.order_line_id or obj.project_id or obj.action_id or obj.item_id):
             raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
@@ -86,6 +92,12 @@ class TimeEntryBehaviour(ModelBehaviour):
         if ctx.obj.invoice_line_id:
             raise Refused(409, 'time_billed', 'These hours are on an invoice and cannot be deleted. Take them off '
                           'the invoice line first.', {'invoice_line': ctx.obj.invoice_line_id})
+
+    def after_delete(self, ctx: HookContext) -> None:
+        """Applied hours an admin deletes are counted out of the order line that held them."""
+        if ctx.obj.dt_applied and ctx.obj.order_line_id:
+            from apps.transactions.services.time_billing import cover_order_line
+            cover_order_line(ctx.obj.order_line_id)
 
 
 def _was_billed(ctx: HookContext) -> bool:
@@ -193,17 +205,46 @@ def billed_hours(entry) -> Decimal:
     return max(step, (hours / step).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * step).quantize(Decimal('0.01'))
 
 
-def _one_destination(obj) -> None:
-    check_destination({f: getattr(obj, f) for f in DESTINATIONS})
+def _from_sheet_line(ctx: HookContext, changed: set) -> set:
+    """Hours typed on a My Week line are that line's: what the save does not say (the work, where they
+    go, whether they are billed) comes from the line, so a day that began as a note goes where the line
+    goes. A day that has no destination takes the line's when its hours are typed (L5-002). The fields taken."""
+    from apps.transactions.models import TimeSheet
+    from apps.transactions.services.time_sheet import ON_ENTRY
+    obj = ctx.obj
+    if not (obj.time_sheet_id and obj.line_key) or (ctx.is_update and (ctx.actor.kind == 'system' or 'hours' not in changed)):
+        return set()
+    config = TimeSheet.objects.filter(pk=obj.time_sheet_id).values_list('config', flat=True).first() or {}
+    line = next((l for l in config.get('lines') or [] if isinstance(l, dict) and l.get('key') == obj.line_key), None)
+    if line is None:
+        return set()
+    taken = set()
+    said = {k[:-3] if k.endswith('_id') else k for k in ctx.data}
+    goes = {'order_line', 'invoice', 'customer'}
+    placed = bool(said & goes) or any(getattr(obj, f) for f in DESTINATIONS)
+    for field in ON_ENTRY:
+        name = field[:-3] if field.endswith('_id') else field
+        value = line.get(field)
+        if value is None or name in said or (placed if name in goes else ctx.is_update):
+            continue
+        setattr(obj, 'order_line_id' if field == 'order_line' else field, value)
+        taken.add(field)
+    return taken
 
 
-def check_destination(values: dict) -> None:
-    """Hours go to at most one of an order line, an invoice and a customer, and that one exists."""
+def _one_destination(obj, named=None) -> None:
+    check_destination({f: getattr(obj, f) for f in DESTINATIONS},
+                      exists=named is None or bool(named & {*DESTINATIONS, 'order_line'}))
+
+
+def check_destination(values: dict, exists: bool = True) -> None:
+    """Hours go to at most one of an order line, an invoice and a customer, and that one exists
+    (``exists`` False: it was named before this save, and may have been deleted since)."""
     named = [f for f in DESTINATIONS if values.get(f)]
     if len(named) > 1:
         raise Refused(400, 'time_one_destination', 'Hours go to one place: an order line, an invoice or a customer. '
                       'Put the rest on another line.', {'named': named})
-    if not named:
+    if not named or not exists:
         return
     from apps.orgs.models import OrgBase
     from apps.transactions.models import Invoice, OrderLine
@@ -228,7 +269,7 @@ def _take_from_line(obj) -> None:
         obj.rate = Decimal(str((line.price or {}).get('unit') or 0)).quantize(Decimal('0.01'))
 
 
-def _take_from_action(obj) -> None:
+def _take_from_action(obj, named=None) -> None:
     """An entry on an action with no order line takes the action's project and, when the entry
     names no rate, the action's billing rate (action.config.billable, set from a time item)."""
     if not obj.action_id or obj.order_line_id:
@@ -236,6 +277,8 @@ def _take_from_action(obj) -> None:
     from apps.core.models import Action
     action = Action.objects.filter(pk=obj.action_id).first()
     if action is None:
+        if named is not None and 'action_id' not in named:
+            return                                   # deleted since these hours were entered
         raise Refused(400, 'time_action_not_found', f'There is no action {obj.action_id}.', {'action_id': obj.action_id})
     if not obj.project_id and action.project_id:
         obj.project_id = action.project_id

@@ -186,10 +186,11 @@ def test_a_document_that_cannot_be_saved_leaves_its_lines(monkeypatch):
 
 def test_a_work_order_made_from_an_order_starts_where_staff_see_it(item):
     from apps.transactions.models import WorkOrder
+    from apps.core.services.door import Actor
     from apps.transactions.services.production_fulfill import spawn_workorder
     order = get_model('order').objects.create(security_level=1, status='released')
     _line('order', order, item_fk=item, item={'id_num': item.pk})
-    made = WorkOrder.objects.get(pk=spawn_workorder(order.pk)['workorder_id'])
+    made = WorkOrder.objects.get(pk=spawn_workorder(Actor.system(source='test'), order.pk)['workorder_id'])
     assert made.security_level == 1
     assert list(made.lines.values_list('security_level', flat=True)) == [1]
 

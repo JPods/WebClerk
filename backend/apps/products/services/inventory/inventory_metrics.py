@@ -20,7 +20,8 @@ def summarize_inventory_metrics(include_samples: bool = False, sample_limit: int
     now = timezone.now()
     # Pending inventory adjustments (via Pending model)
     from apps.core.models import Pending
-    padj_qs = Pending.objects.filter(model_name='item', purpose__startswith='inventory_')
+    from apps.core.models.pending import INVENTORY_PURPOSES
+    padj_qs = Pending.objects.filter(model_name='item', purpose__in=INVENTORY_PURPOSES)
     padj_processed = padj_qs.exclude(dt_processed=0).count()
     padj_unprocessed = padj_qs.filter(dt_processed=0).count()
     padj_state_counts = {'processed': padj_processed, 'unprocessed': padj_unprocessed}
