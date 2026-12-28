@@ -198,8 +198,9 @@ def login_address_denial(user, contact, *, a_file: bool = False) -> str:
     the address can ask "Forgot password?" for the new one and sign in as that contact, so:
       - a superuser's contact: a superuser only
       - an admin's contact: an admin or a superuser (own role, never act-as, never a Connection)
-      - a shipped agent's login (Alice, Andi, Athena; agent_logins): the same, and not the agent
-        itself. Whoever signs in as Athena clears held files, which no person does (Bill, 2026-11-29).
+      - an agent's login (role agent, marked as Alice, Andi or Athena or not; agent_logins): the
+        same, and not the agent itself. Whoever signs in as Athena clears held files, which no
+        person does (Bill, 2026-11-29).
     Every other contact (a customer's or vendor's person, an ordinary employee): the company's own
     staff, any employee role that may edit the record (Bill, 2026-12-25, Q659: "staff. If we make
     it admin, users will assign everyone admin"). A signed-in login from outside the company
@@ -219,10 +220,10 @@ def login_address_denial(user, contact, *, a_file: bool = False) -> str:
     could become one by sign-up (an invited person with no password yet counts), and may give a
     first address only to a contact that is nobody's login and nobody's person yet."""
     from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
-    from apps.core.services.agent_logins import agent_key, change_denial
+    from apps.core.services.agent_logins import change_denial, is_agents_login
     role = own_role(user)                 # None for nobody, a visitor or a Connection
     held = login_authority(contact)
-    if agent_key(contact) and held != 'superuser':
+    if is_agents_login(contact) and held != 'superuser':
         return change_denial(None if a_file else user, contact)
     if held == 'superuser':
         if role != 'superuser':
@@ -399,8 +400,8 @@ def _contact_account_denial(user, obj, data, is_update, actor=None):
             return roots[field], ''
     # Another person's email is judged above by login_address_denial, the same rule the email
     # card asks: any employee role for a customer, vendor or ordinary employee (Q659).
-    from apps.core.services.agent_logins import agent_key
-    if 'password' in roots and (not is_self or agent_key(obj)):
+    from apps.core.services.agent_logins import is_agents_login
+    if 'password' in roots and (not is_self or is_agents_login(obj)):
         return roots['password'], ''
     if is_update and 'security_level' in roots and not is_self:
         from apps.core.services.invitation import has_login

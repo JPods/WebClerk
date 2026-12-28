@@ -33,6 +33,14 @@ def agent_key(contact) -> str:
     return key if isinstance(key, str) and key in AGENTS else ''
 
 
+def is_agents_login(contact) -> bool:
+    """This contact is an agent's: it has the role, marked or not, or it carries a mark. Guarded as an
+    admin's is (change_denial). A login with the role alone opens no door kept for one agent, but its role
+    works operations and reads what no warehouse login reads, and most of an installation's agent logins
+    are made by hand and never marked (review of fix/gates, must-fix 1)."""
+    return (getattr(contact, 'role', '') or '').strip().lower() == 'agent' or bool(agent_key(contact))
+
+
 def marked(key: str):
     """The contacts that carry the mark, oldest first."""
     from apps.core.models import Contact
@@ -85,19 +93,19 @@ def edit_denial(actor, contact_id) -> str:
     user = None if actor.kind == 'sync' else actor.user
     if user is not None and getattr(user, 'pk', None) == contact_id:
         return ''
-    contact = Contact.objects.filter(pk=contact_id).only('id', 'config').first()
+    contact = Contact.objects.filter(pk=contact_id).only('id', 'config', 'role').first()
     return change_denial(user, contact) if contact is not None else ''
 
 
 def change_denial(user, contact) -> str:
     """Why this user may not change this agent's login; '' when they may, or it is no agent's.
 
-    An agent's login is the installation's own (its address and password come from .env), and it
-    opens doors no person has. So an admin or a superuser changes it, by their own role, and
+    An agent's login (is_agents_login: the role, marked or not) is the installation's own, and the
+    role is given what no other staff role has. So an admin or a superuser changes it, by their own role, and
     nobody else: not staff, who may move any other person's address (Q659, Q668), and not a login
     from outside. The agent's own login keeps its own preferences; its address, password, role
     and level are asked of save_view.login_address_denial and _contact_account_denial."""
-    if not agent_key(contact):
+    if not is_agents_login(contact):
         return ''
     from apps.core.services.access import own_role
     if own_role(user) in ('admin', 'superuser'):

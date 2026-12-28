@@ -108,9 +108,19 @@ def test_the_address_alone_opens_nothing(agents):
         assert not is_agent_login(thief, key) and is_agent_login(Contact.objects.get(pk=agent.pk), key)
 
 
-@pytest.mark.parametrize('role', STAFF + ['agent', 'rep'])
-def test_every_road_to_an_agents_login_is_shut(agents, role):
-    athena, client = agents['athena'], _as(_person(role))
+def _agent_with_no_mark():
+    """An agent login made by hand, as most of an installed database's are: the role, a password, no mark."""
+    helper = _person('agent')
+    helper.set_password(get_random_string(20))
+    helper.save()
+    Email.objects.filter(contact=helper).update(security_level=1)
+    return helper
+
+
+@pytest.mark.parametrize('marked', [True, False], ids=['marked', 'role-only'])
+@pytest.mark.parametrize('role', STAFF + ['agent', 'rep', 'customer'])
+def test_every_road_to_an_agents_login_is_shut(agents, role, marked):
+    athena, client = agents['athena'] if marked else _agent_with_no_mark(), _as(_person(role))
     before = Contact.objects.filter(pk=athena.pk).values().get()
     row = _row(athena)
     for body in ({'email': 'a@example.com'}, {'email': {'mode': 'update', 'value': 'a@example.com'}}, {'email_id': 1},
@@ -135,10 +145,11 @@ def test_every_road_to_an_agents_login_is_shut(agents, role):
     assert list(Email.objects.filter(contact_id=athena.pk).values_list('email', flat=True)) == [athena.email]
 
 
-def test_a_merge_does_not_reach_an_agents_login(agents):
+@pytest.mark.parametrize('marked', [True, False], ids=['marked', 'role-only'])
+def test_a_merge_does_not_reach_an_agents_login(agents, marked):
     from apps.core.services.door import Actor, Refused
     from apps.core.services.record_dedup import merge_records
-    athena, clerk, spare = agents['athena'], _person('sales'), _person('customer')
+    athena, clerk, spare = agents['athena'] if marked else _agent_with_no_mark(), _person('sales'), _person('customer')
     with pytest.raises(Refused) as into:
         merge_records(Actor(user=clerk), 'Contact', athena.pk, [spare.pk])
     assert into.value.code == 'agent_login'
@@ -171,6 +182,56 @@ def test_an_agent_keeps_its_own_preferences_and_not_its_own_address_or_password(
     assert client.put(f'/wcapi/contact/{athena.pk}/', {'prefs': {'language': 'es'}}, format='json').status_code == 200
     for body in ({'email': 'me@example.com'}, {'password': get_random_string(20)}, {'role': 'admin'}):
         assert client.put(f'/wcapi/contact/{athena.pk}/', body, format='json').status_code == 403, body
+
+
+def test_an_agent_with_no_mark_does_not_change_its_own_address_or_password_and_an_admin_does(agents):
+    helper = _agent_with_no_mark()
+    client, path = _as(helper), f'/wcapi/contact/{helper.pk}/'
+    for body in ({'email': 'me@example.com'}, {'password': get_random_string(20)}, {'role': 'admin'}):
+        assert client.put(path, body, format='json').status_code == 403, body
+    assert client.put(path, {'prefs': {'language': 'es'}}, format='json').status_code == 200
+    assert _as(_person('admin')).put(path, {'email': 'helper@farm.example'}, format='json').status_code == 200
+
+
+# ── X-WC-Act-As ──────────────────────────────────────────────────────────
+
+def _token(who, **headers):
+    """A real access token: act-as is read by the JWT authentication class, which sign_in passes by."""
+    from rest_framework_simplejwt.tokens import RefreshToken
+    token = RefreshToken.for_user(who).access_token
+    token['role'] = who.role
+    return APIClient(HTTP_AUTHORIZATION=f'Bearer {token}', **headers)
+
+
+def test_a_warehouse_login_does_not_reach_an_admins_reading_through_an_agent(agents, monkeypatch):
+    """The reviewer's chain: move the address of an agent login with no mark, ask for a new password at the
+    new address, sign in, and read as admin by a header. Each step is shut by itself."""
+    from apps.core.services.invitation import request_reset
+    from common import outbound_mail
+    sent = []
+    monkeypatch.setattr(outbound_mail, 'send', lambda **k: sent.append(k))
+    helper, thief = _agent_with_no_mark(), _person('warehouse')
+    secret = _person('admin', security_level=9)
+    assert _as(thief).put(f'/wcapi/contact/{helper.pk}/', {'email': 'thief@example.com'}, format='json').status_code == 403
+    assert request_reset('thief@example.com') is False and not sent
+    for reader in (_as(thief), _token(helper)):                 # a record out of reach is answered with none
+        assert not reader.get(f'/wcapi/contact/{secret.pk}/').json()['data'].get('record')
+    answer = _token(helper, HTTP_X_WC_ACT_AS='admin').get(f'/wcapi/contact/{secret.pk}/')
+    assert answer.status_code == 403 and "installation's own agents" in answer.content.decode(), answer.content
+
+
+def test_only_a_marked_agent_acts_as_another_role(agents):
+    from rest_framework.exceptions import PermissionDenied
+    from apps.core.services import access
+    as_sales = {access.ACT_AS_HEADER: 'sales', 'REQUEST_METHOD': 'GET'}
+    for agent in agents.values():
+        assert access.act_as_role(agent, as_sales) == 'sales'
+    for other in (_agent_with_no_mark(), _person('admin'), _person('warehouse')):
+        with pytest.raises(PermissionDenied):
+            access.act_as_role(other, as_sales)
+    Contact.objects.filter(pk=agents['andi'].pk).update(config={})
+    with pytest.raises(PermissionDenied):                       # the stored mark, not the one in hand
+        access.act_as_role(agents['andi'], as_sales)
 
 
 def test_an_agents_address_is_kept_for_it_before_it_is_made(settings):

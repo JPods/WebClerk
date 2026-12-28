@@ -28,8 +28,9 @@ field wildcard.
 
 The role is the login's role. The login is the Contact (AUTH_USER_MODEL =
 core.Contact), so there is one field: contact.role. 'user' is not a role: a
-contact whose role is 'user' has no access until given one. An agent may act as another role for a
-request (header X-WC-Act-As) so agents can test what that role sees; it may
+contact whose role is 'user' has no access until given one. One of the installation's own
+agents (Alice, Andi, Athena; agent_logins) may act as another role for a read
+(header X-WC-Act-As) so agents can test what that role sees; it may
 never act as superuser, and every act-as is logged.
 """
 from __future__ import annotations
@@ -130,7 +131,11 @@ def connection_role(connection) -> Optional[str]:
 def act_as_role(user, meta: dict) -> Optional[str]:
     """Validate X-WC-Act-As for an agent login. Returns the role to act as, or None.
 
-    Raises PermissionDenied when a non-agent asks, or the role is unknown or
+    Only this installation's own Alice, Andi or Athena may ask: the login that carries the mark
+    (agent_logins.agent_login). The role alone is not enough: a login with role agent and no mark
+    read all an admin reads by naming the role in a header (review of fix/gates, must-fix 1).
+
+    Raises PermissionDenied when anyone else asks, or the role is unknown or
     superuser — a refused act-as fails the request, it never falls back. The role is
     carried by the request's Actor (Actor.acting_as), never written onto the user
     object (Bill, 2026-09-23: the identity is per call, the login is a record).
@@ -142,6 +147,10 @@ def act_as_role(user, meta: dict) -> Optional[str]:
     mine = own_role(user)
     if mine != 'agent':
         raise PermissionDenied(f'act-as is for agents; this login is {mine!r}')
+    from apps.core.services.agent_logins import AGENTS, is_agent_login
+    if not any(is_agent_login(user, key) for key in AGENTS):
+        raise PermissionDenied("act-as is for this installation's own agents (Alice, Andi, Athena); this login "
+                               'has the role agent and is none of them. Send the request without X-WC-Act-As.')
     if wanted not in ROLES or wanted == 'superuser':
         raise PermissionDenied(f'cannot act as {wanted!r}')
     # Reads only (security audit M7, Bill 2026-11-29): act-as shows an agent what a role sees.

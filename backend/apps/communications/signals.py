@@ -81,12 +81,12 @@ def login_contacts_moved(instance, *, deleting: bool = False) -> list:
     the login of, when its address or owner changes or it goes; and the one it would become the
     login of. A contact mid-save is left out: its own save made this write and was judged there.
 
-    On a superuser's, an admin's or a shipped agent's contact every record counts, the login or not: an address
+    On a superuser's, an admin's or an agent's contact every record counts, the login or not: an address
     added or retyped there becomes the login the day the first one is deleted (the pointer
     moves to the lowest remaining id), so it asks the rule the day it is written (re-review of
     fix/w9, change A)."""
     from apps.core.models import Contact
-    from apps.core.services.agent_logins import agent_key
+    from apps.core.services.agent_logins import is_agents_login
     from apps.core.views.save_view import login_authority
     stored = (type(instance).objects.filter(pk=instance.pk).values_list('contact_id', 'email').first()
               if instance.pk else None)
@@ -104,7 +104,7 @@ def login_contacts_moved(instance, *, deleting: bool = False) -> list:
             moved.add(instance.contact_id)
         if retyped or rehomed:
             touched = {old_contact, instance.contact_id} - {None} - moved
-            moved |= {c.pk for c in Contact.objects.filter(pk__in=touched) if login_authority(c) or agent_key(c)}
+            moved |= {c.pk for c in Contact.objects.filter(pk__in=touched) if login_authority(c) or is_agents_login(c)}
     moved -= set(getattr(_saving, 'ids', None) or ())
     return list(Contact.objects.filter(pk__in=moved).order_by('pk')) if moved else []
 

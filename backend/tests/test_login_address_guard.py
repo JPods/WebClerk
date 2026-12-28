@@ -61,11 +61,15 @@ def test_the_rule_is_one_function():
     for who in (boss, admin, sales, _person('warehouse'), _person('support'), _person('accounting')):
         assert login_address_denial(who, customer) == ''
         assert login_address_denial(who, _person('production')) == ''
+    # an agent's login, marked or not, is an admin's to change, and not its own
+    for who in (sales, customer, agent, None):
+        assert "agent's login" in login_address_denial(who, agent)
+    assert login_address_denial(boss, agent) == '' and login_address_denial(admin, agent) == ''
     for role in ('customer', 'buyer', 'vendor', 'manufacturer', 'assignee', 'rep', 'agent', 'user'):
         outsider = _person(role)
         assert 'staff' in login_address_denial(outsider, customer), role
         assert 'staff' in login_address_denial(outsider, sales), role
-        assert login_address_denial(outsider, outsider) == ''          # their own
+        assert (login_address_denial(outsider, outsider) == '') == (role != 'agent'), role          # their own
 
 
 @pytest.mark.parametrize('actor_role, target', [('admin', 'superuser'), ('agent', 'superuser'), ('agent', 'admin')])
