@@ -140,40 +140,23 @@ def data_cleanup_task() -> dict:
 # ─── 5B: JSON Envelope Optimization ───────────────────────────────────
 
 @shared_task
-def json_optimize_task(limit: int = 500, dry_run: bool = True) -> dict:
-    """Nightly task: analyze and optionally compact JSON envelopes.
-
-    Set dry_run=False to actually apply auto-fixable optimizations.
-    """
-    logger.info("Starting JSON optimization task (limit=%d, dry_run=%s)", limit, dry_run)
+def json_optimize_task(limit: int = 500) -> dict:
+    """Nightly task: count what the JSON envelopes carry that nothing reads. It changes no record."""
+    logger.info("Starting JSON envelope analysis (limit=%d)", limit)
     started = timezone.now()
 
     from apps.ai_assistant.services.json_optimizer import JSONOptimizer
 
-    optimizer = JSONOptimizer()
-
-    # Analyze first
-    analysis = optimizer.analyze_all(limit=limit)
-
-    # Compact if not dry run
-    compact_result = None
-    if not dry_run:
-        compact_result = optimizer.compact_all(limit=limit, dry_run=False)
+    analysis = JSONOptimizer().analyze_all(limit=limit)
 
     duration = (timezone.now() - started).total_seconds()
-    result = {
-        "analysis": analysis,
-        "compact": compact_result,
-        "dry_run": dry_run,
-        "duration_seconds": duration,
-    }
     logger.info(
-        "JSON optimization complete: %d models, %d records with issues in %.1fs",
+        "JSON envelope analysis complete: %d models, %d records with issues in %.1fs",
         analysis.get("models_analyzed", 0),
         analysis.get("total_records_with_issues", 0),
         duration,
     )
-    return result
+    return {"analysis": analysis, "duration_seconds": duration}
 
 
 # ─── 5F: Margin Tracking ──────────────────────────────────────────────
@@ -319,12 +302,12 @@ def relationship_scan_task(customer_limit: int = 500, vendor_limit: int = 200) -
 # ─── Combined: Full Intelligence Run ──────────────────────────────────
 
 @shared_task
-def full_intelligence_run(limit: int = 500, use_llm: bool = False, dry_run: bool = True) -> dict:
+def full_intelligence_run(limit: int = 500, use_llm: bool = False) -> dict:
     """Run all Phase 5 tasks in sequence. Suitable for a nightly mega-task.
 
     Returns combined results from all sub-tasks.
     """
-    logger.info("Starting full intelligence run (limit=%d, use_llm=%s, dry_run=%s)", limit, use_llm, dry_run)
+    logger.info("Starting full intelligence run (limit=%d, use_llm=%s)", limit, use_llm)
     started = timezone.now()
 
     results = {}
@@ -332,7 +315,7 @@ def full_intelligence_run(limit: int = 500, use_llm: bool = False, dry_run: bool
     results["health"] = health_scoring_task(limit=limit, use_llm=use_llm)
     results["schema_drift"] = schema_drift_task(use_llm=use_llm)
     results["data_cleanup"] = data_cleanup_task()
-    results["json_optimization"] = json_optimize_task(limit=limit, dry_run=dry_run)
+    results["json_optimization"] = json_optimize_task(limit=limit)
     results["margins"] = margin_tracking_task(limit=limit, use_llm=use_llm)
     results["velocity"] = velocity_task(limit=limit, use_llm=use_llm)
     results["layout_drift"] = layout_drift_task(use_llm=use_llm)
