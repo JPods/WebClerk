@@ -186,7 +186,7 @@ def test_a_new_cash_filled_with_money_is_seeded_and_a_payservice_cash_is_not():
     from decimal import Decimal
     manual = _new('cash').obj
     save_record(Actor.system(), {'model_name': 'cash', 'id': manual.pk, 'amount': '100.00',
-                                 'method': 'check'})
+                                 'type': 'cash-in', 'method': 'check'})
     manual.refresh_from_db()
     assert manual.available == Decimal('100.00') and manual.tendered == Decimal('100.00')
 

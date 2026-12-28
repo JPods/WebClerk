@@ -635,7 +635,7 @@ def transfer_credit(actor, credit_invoice_id: int, invoice_id: int, amount, reas
         raise ValueError("credit can only move between invoices of the same customer")
 
     transfer = save_record(actor, {
-        'model_name': 'cash', 'amount': '0', 'status': 'complete', 'customer': memo.customer_id,
+        'model_name': 'cash', 'type': 'cash-in', 'amount': '0', 'status': 'complete', 'customer': memo.customer_id,
         'reference_number': f'CREDIT-{memo.pk}-{invoice.pk}',
     }, server_set={'method': 'credit-transfer', 'metadata': {
         'type': 'credit-transfer', 'reason': reason, 'credit_invoice_id': memo.pk, 'invoice_id': invoice.pk}}).obj

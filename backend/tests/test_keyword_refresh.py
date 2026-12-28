@@ -64,7 +64,7 @@ def test_every_model_a_scheduled_task_loads_has_a_table():
 
 def test_records_of_every_kind_get_their_words_and_are_done():
     _drain()
-    records = [_pending(Cash.objects.create(amount=5, method='check')),
+    records = [_pending(Cash.objects.create(type='cash-in', amount=5, method='check')),
                _pending(Project.objects.create(name='Riverbend trellis')),
                _pending(Contact.objects.create(email='quill@example.com', name_first='Quill')),
                _pending(Action.objects.create(action={'en': 'Call back'}))]
@@ -78,7 +78,7 @@ def test_records_of_every_kind_get_their_words_and_are_done():
 
 
 def test_a_run_stops_at_its_limit():
-    made = [Cash.objects.create(amount=n + 1) for n in range(3)]
+    made = [Cash.objects.create(type='cash-in', amount=n + 1) for n in range(3)]
     _drain()                                   # whatever else making them left pending
     for cash in made:
         _pending(cash)
@@ -87,7 +87,7 @@ def test_a_run_stops_at_its_limit():
 
 
 def test_only_the_words_change():
-    cash = _pending(Cash.objects.create(amount=5), refs={'tags': ['deposit']})
+    cash = _pending(Cash.objects.create(type='cash-in', amount=5), refs={'tags': ['deposit']})
     Cash.objects.filter(pk=cash.pk).update(version=7)
     _drain()
     refs, _ = _state(cash)
@@ -98,7 +98,7 @@ def test_only_the_words_change():
 def test_a_record_that_fails_is_named_keeps_its_mark_and_stops_no_other(monkeypatch):
     from apps.core.services import record_keywords
     _drain()
-    bad, good = _pending(Cash.objects.create(amount=1)), _pending(Project.objects.create(name='Riverbend'))
+    bad, good = _pending(Cash.objects.create(type='cash-in', amount=1)), _pending(Project.objects.create(name='Riverbend'))
     build = record_keywords.build_keywords_for_record
     monkeypatch.setattr(record_keywords, 'build_keywords_for_record',
                         lambda name, pk: [] if name == 'cash' else build(name, pk))

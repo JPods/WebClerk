@@ -45,7 +45,7 @@ def test_a_rolled_back_release_sends_nothing(sent, django_capture_on_commit_call
 
 
 def test_a_completed_cash_sends_one_received_email(sent, django_capture_on_commit_callbacks):
-    cash = Cash.objects.create(amount=10, status='processing', method='card')
+    cash = Cash.objects.create(type='cash-in', amount=10, status='processing', method='card')
     with django_capture_on_commit_callbacks(execute=True):
         cash.status = 'complete'
         cash.add_audit_entry('gateway_completed', {})

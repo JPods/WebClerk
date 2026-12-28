@@ -262,7 +262,7 @@ def test_other_cash_waits_for_the_person_and_tells_the_truth(kind, says, never, 
 
 
 def test_money_back_from_a_vendor_waits(ann, buyer, vendor, chart_of_accounts):
-    _complete(ann, amount=50, vendor=vendor, contact_id=buyer.pk, method='check')
+    _complete(ann, type='cash-in', amount=50, vendor=vendor, contact_id=buyer.pk, method='check')
     assert mail.outbox == [] and 'vendor' in _list(ann)['emails'][0]['detail']
 
 

@@ -70,7 +70,7 @@ def test_a_journalized_document_cannot_be_deleted_nor_its_lines():
 
 def test_reconciled_cash_cannot_be_deleted():
     from apps.transactions.models import Cash
-    cash = Cash.objects.create(amount=10)
+    cash = Cash.objects.create(type='cash-in', amount=10)
     Cash.objects.filter(pk=cash.pk).update(reconciled=True)
     cash.refresh_from_db()
     with pytest.raises(JournalizedDeleteRefused, match='reconciled'):

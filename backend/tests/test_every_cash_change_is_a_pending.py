@@ -39,18 +39,18 @@ def test_a_payment_recorded_corrected_and_deleted_leaves_three_records():
 
 
 def test_an_empty_cash_records_nothing_until_it_holds_money_and_a_loaded_one_is_history():
-    cash = Cash.objects.create(amount=0)
+    cash = Cash.objects.create(type='cash-in', amount=0)
     assert _changes(cash.pk) == []
     cash.amount = Decimal('20')
     cash.save()
     assert [c['event'] for c in _changes(cash.pk)] == ['recorded']
     with an_import():
-        loaded = Cash.objects.create(amount=Decimal('5'))
+        loaded = Cash.objects.create(type='cash-in', amount=Decimal('5'))
     assert _changes(loaded.pk) == []
 
 
 def test_the_record_is_permanent():
-    cash = Cash.objects.create(amount=Decimal('20'))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal('20'))
     record = Pending.objects.get(purpose=CASH_CHANGE_PURPOSE, record_id=str(cash.pk))
     with pytest.raises(CashDoorError), transaction.atomic():
         record.delete()

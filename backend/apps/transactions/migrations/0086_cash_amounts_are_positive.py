@@ -19,7 +19,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='cash',
             name='type',
-            field=models.CharField(choices=[('cash-in', 'Cash In'), ('cash-out', 'Cash Out')], db_index=True, default='cash-in', help_text='Which way the money went: cash-in=received, cash-out=paid out. Category tells the rest.', max_length=20),
+            field=models.CharField(blank=True, choices=[('cash-in', 'Cash In'), ('cash-out', 'Cash Out')], db_index=True, default='', help_text='Which way the money went: cash-in=received, cash-out=paid out. Blank only while there is no amount. Category tells the rest.', max_length=20),
         ),
         migrations.AddConstraint(
             model_name='cash',

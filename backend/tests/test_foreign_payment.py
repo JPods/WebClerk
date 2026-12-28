@@ -107,7 +107,7 @@ def test_a_payment_over_two_invoices_uses_each_ones_rate_and_share(rates, chart_
     from apps.core.models import Pending
     rates(EUR=0.90)
     a, b = _invoice(0.92), _invoice(0.88)
-    cash = Cash.objects.create(amount=Decimal('100.00'), status='complete')
+    cash = Cash.objects.create(type='cash-in', amount=Decimal('100.00'), status='complete')
     for inv, share in ((a, 60.0), (b, 40.0)):
         Pending.objects.create(model_name='cash', record_id=str(cash.pk), purpose='cash-application', dt_processed=1,
                                changes={'cash_id': cash.pk, 'invoice_id': inv.pk, 'amount': share, 'state': 'applied'})

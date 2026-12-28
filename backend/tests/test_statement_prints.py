@@ -151,7 +151,7 @@ def test_the_servers_vendor_statement_prints_with_a_payment():
     from apps.orgs.models import OrgBase
     _report('Vendor Statement', 'vendor', {'template': 'vendor_statement'})
     seller = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
-    Cash.objects.create(amount=Decimal('25.00'), vendor_id=seller.pk)
+    Cash.objects.create(type='cash-out', amount=Decimal('25.00'), vendor_id=seller.pk)
     html = render_report('Vendor Statement', 'vendor', seller.pk, fmt='html', actor=Actor.system('test'))['html']
     assert 'Recent Payments' in html and '25.00' in html
 

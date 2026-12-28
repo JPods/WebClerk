@@ -240,7 +240,7 @@ class TestSequence002(TestCase):
 
         # Create a cash entry
         Cash = apps.get_model('transactions', 'Cash')
-        cash = Cash.objects.create(
+        cash = Cash.objects.create(type='cash-in',
             ida='t-pay-002',
             amount=Decimal('200'),
             status='active',

@@ -230,7 +230,7 @@ def test_0070_backwards_takes_only_its_own_marks():
     name = '0070_cash_categories_that_are_no_expense'
     before = [{'label': 'Deposit', 'value': 'deposit'}, {'label': 'Travel', 'value': 'Travel', 'expense': True}, 'refund']
     pk = _store('cash', selectlists={'category': before, 'method': ['check']})
-    Cash.objects.create(amount=5, category='deposit')
+    Cash.objects.create(type='cash-in', amount=5, category='deposit')
     _migrate('transactions', name)
     assert _config(pk)['selectlists']['category'] == [
         {**before[0], 'expense': False}, before[1], {'label': 'refund', 'value': 'refund', 'expense': False}]
@@ -397,7 +397,7 @@ def test_0081_moves_every_place_that_holds_credit_card_to_card():
     old, stage = 'credit-card', {'event': 'cash-received', 'postings': [
         {'side': 'debit', 'purpose': 'credit-card', 'account': '1000', 'amount': 5.0},
         {'side': 'credit', 'purpose': 'accounts_receivable', 'account': '1100', 'amount': 5.0}]}
-    cash, plain, staged = (Cash.objects.create(amount=5, method=m, reference_number='zz') for m in (old, 'check', 'check'))
+    cash, plain, staged = (Cash.objects.create(type='cash-in', amount=5, method=m, reference_number='zz') for m in (old, 'check', 'check'))
     Cash.objects.filter(pk=cash.pk).update(refs={'keywords': ['credit-card', 'zz'], 'kept': 1},
                                            metadata={'type': old, 'gl_accounts': stage, 'note': 'by credit-card'})
     Cash.objects.filter(pk=staged.pk).update(metadata={'gl_accounts': stage}, refs={'keywords': ['credit-card']})
@@ -461,7 +461,7 @@ def test_0081_moves_every_place_that_holds_credit_card_to_card():
 @pytest.mark.parametrize('config', [[], {}, {'cards': None}, {'cards': {'cash': {'metrics': [None, {'exclude': None}]}}}])
 def test_0081_finds_nothing_where_nothing_holds_it(config):
     """A database with no credit-card anywhere, and settings of any shape."""
-    cash = Cash.objects.create(amount=5, method='check')
+    cash = Cash.objects.create(type='cash-in', amount=5, method='check')
     Cash.objects.filter(pk=cash.pk).update(metadata=None, refs=None)
     board = Setting.authorized_create(purpose='wc:zz_board', name='zz board', config={})
     Setting.objects.filter(pk=board.pk).update(config=config)

@@ -39,7 +39,7 @@ def test_sums_count_and_margin_over_json_paths(admin):
 
 
 def test_a_metric_filter_applies_to_that_metric_only(admin):
-    Cash.objects.create(amount=Decimal('100'), available=Decimal('100'), status='complete')
+    Cash.objects.create(type='cash-in', amount=Decimal('100'), available=Decimal('100'), status='complete')
     Cash.objects.create(type='cash-out', amount=Decimal('30'), available=Decimal('0'), status='complete')
     out = card_metrics({'model': 'cash', 'filters': {'is_active': True}, 'metrics': [
         {'field': 'id', 'agg': 'count', 'label': 'Count'},

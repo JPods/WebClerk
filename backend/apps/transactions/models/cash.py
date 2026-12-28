@@ -57,9 +57,9 @@ class Cash(HardDeleteOnly, BaseModel):
     type = models.CharField(
         max_length=20,
         choices=CASH_TYPE_CHOICES,
-        default='cash-in',
+        default='', blank=True,
         db_index=True,
-        help_text="Which way the money went: cash-in=received, cash-out=paid out. Category tells the rest."
+        help_text="Which way the money went: cash-in=received, cash-out=paid out. Blank only while there is no amount. Category tells the rest."
     )
 
     # Where this cash was created — polymorphic parent
@@ -385,11 +385,52 @@ class Cash(HardDeleteOnly, BaseModel):
         available = Decimal(str(self.available or 0))
         return -available if self.is_paid_out else available
 
+    #: The connection-payservice purpose (cash_commands.PAYSERVICE): a card payment, empty until its pay.
+    PAYSERVICE = 'connection-payservice'
+
+    def implied_type(self) -> str:
+        """Which way the money goes when no type was given, from what the record is for; '' when nothing says.
+        The one place it is worked out. A card payment and one on an invoice, an order or a customer is
+        received; a vendor prepayment and one on a receipt or a purchase is paid out; on an invoice or a
+        receipt that is a credit it goes the other way. A vendor alone does not say: we pay them, and they
+        send money back."""
+        if self.purpose == self.PAYSERVICE:
+            return 'cash-in'
+        if self.is_prepayment:
+            return 'cash-out'
+        for name, way, other in (('invoice', 'cash-in', 'cash-out'), ('receipt', 'cash-out', 'cash-in')):
+            if getattr(self, f'{name}_id'):
+                document = getattr(self, name)
+                return other if float((document.totals or {}).get('total') or 0) < 0 else way
+        if self.purchase_id or self.parent_model in ('purchase', 'receipt'):
+            return 'cash-out'
+        if self.parent_model in ('order', 'invoice', 'customer') or (self.customer_id and not self.vendor_id):
+            return 'cash-in'
+        return ''
+
+    def _take_direction(self, kwargs):
+        """A type not given is implied, once there is money to direct, or it is asked for. An empty draft
+        stays blank: what it is for may still change."""
+        amount = Decimal(str(self.amount or 0))
+        if self.type or not (amount > 0 or self.purpose == self.PAYSERVICE):
+            return
+        self.type = self.implied_type()
+        if not self.type:
+            from apps.core.services.door import Refused
+            raise Refused(400, 'cash_type_required',
+                          f'Say which way this {amount} went: set type to cash-in if it was received, or to cash-out '
+                          f'if it was paid out.' + (' A payment to a vendor is cash-out; money back from one is '
+                                                    'cash-in.' if self.vendor_id else ''),
+                          {'field': 'type', 'types': [value for value, _ in self.CASH_TYPE_CHOICES]})
+        if kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list({*kwargs['update_fields'], 'type'})
+
     def _assert_amount_and_direction(self):
-        """An amount is positive and the type is one of the two directions (Bill, Q540)."""
+        """An amount is positive and the type is one of the two directions (Bill, Q540); a record with no
+        amount may have none yet."""
         from apps.core.services.door import Refused
         directions = [value for value, _ in self.CASH_TYPE_CHOICES]
-        if self.type not in directions:
+        if self.type and self.type not in directions:
             raise Refused(400, 'cash_type', f'A cash record is cash-in (money received) or cash-out (money paid '
                           f'out), not {self.type!r}.', {'type': self.type, 'types': directions})
         if Decimal(str(self.amount or 0)) < 0:
@@ -413,7 +454,7 @@ class Cash(HardDeleteOnly, BaseModel):
         """Money actually moved. An empty Cash (saved for its id), a failed or cancelled
         one, and a card Cash not yet charged hold none: they credit no one's balance and
         cannot be applied. Manual cash (a check, cash in hand) holds what it says."""
-        if self.purpose == 'connection-payservice' or self.status in ('failed', 'canceled'):
+        if self.purpose == self.PAYSERVICE or self.status in ('failed', 'canceled'):
             return False
         if self.gateway and self.gateway != 'manual':
             return self.status not in self.UNSETTLED_GATEWAY_STATUSES
@@ -427,6 +468,7 @@ class Cash(HardDeleteOnly, BaseModel):
 
     def save(self, *args, **kwargs):
         self._assert_amount_and_direction()
+        self._take_direction(kwargs)
         self._assert_prepayment_is_paid_to_a_vendor()
         self._populate_company_snapshot()
         filling_new = getattr(self, '_filling_new', False) and self.holds_money

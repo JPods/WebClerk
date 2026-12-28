@@ -374,7 +374,7 @@ def test_a_vendor_statement_holds_only_what_the_role_views_and_the_rows_it_shows
     seller = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True, security_level=1)
     shown = Receipt.objects.create(vendor_id=seller.pk, totals={'total': 80.0, 'balance': 80.0}, security_level=1)
     held = Receipt.objects.create(vendor_id=seller.pk, totals={'total': 9.0, 'balance': 9.0}, security_level=1)
-    Cash.objects.create(amount=Decimal('25.00'), vendor_id=seller.pk, security_level=1)
+    Cash.objects.create(type='cash-out', amount=Decimal('25.00'), vendor_id=seller.pk, security_level=1)
     _client_, user = _client('accounting')
     actor = Actor(user=user, kind='user', source='test')
     prints = rr._STATEMENT_PRINTS

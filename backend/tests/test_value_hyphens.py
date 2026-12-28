@@ -165,7 +165,7 @@ def test_the_migration_converts_rows_once():
     Action.objects.filter(pk=action.pk).update(
         purpose='warranty_claim', status='in_progress', refs={'links': {}, 'tags': ['ui_ux']},
         config={'serial': {'outcome': 'to_stock', 'status': 'to_stock'}})
-    cash = Cash.objects.create(amount=5)
+    cash = Cash.objects.create(type='cash-in', amount=5)
     Cash.objects.filter(pk=cash.pk).update(type='cash_in', method='write_off', metadata={
         'type': 'write_off', 'gl_accounts': {'event': 'cash_received', 'postings': [
             {'purpose': 'write_off'}, {'purpose': 'accounts_receivable'}]}})

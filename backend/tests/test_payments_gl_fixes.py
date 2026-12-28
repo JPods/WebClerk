@@ -29,12 +29,11 @@ def _settle(inv, amount, method, acted_by=1):
 
 
 @pytest.mark.django_db
-def test_cash_takes_its_type_from_the_sign():
-    """#10: a receipt saved without a type is cash-in."""
-    c = Cash.objects.create(amount=Decimal("10.00"))
+def test_a_customers_payment_without_a_type_is_received():
+    """#10. What else implies a type, and when it is asked for: test_a_cash_says_which_way_it_went."""
+    from apps.orgs.models import Customer
+    c = Cash.objects.create(customer_id=Customer.objects.create(company='Ann').pk, amount=Decimal("10.00"))
     assert c.type == 'cash-in'
-    d = Cash.objects.create(type='cash-out', amount=Decimal("5.00"))
-    assert d.type == 'cash-out'
 
 
 @pytest.mark.django_db
@@ -45,7 +44,7 @@ def test_an_early_payment_discount_is_two_cash_records_and_the_invoice_is_unchan
     from apps.accounts.services.journalize import journalize_cash
     from apps.accounts.services.chart import role_account
     inv = _invoice(20.00)                                   # 20.00 + 1.00 tax = 21.00
-    money = Cash.objects.create(amount=Decimal("20.58"))    # 21.00 − 2%
+    money = Cash.objects.create(type='cash-in', amount=Decimal("20.58"))    # 21.00 − 2%
     apply_cash_to_invoice(money.pk, inv.pk, Decimal("20.58"))
     disc, _ = _settle(inv, "0.42", 'discount')
     inv.refresh_from_db()
@@ -78,7 +77,7 @@ def test_a_small_balance_dismissal_is_adjusted_not_received_and_posts_to_writeof
     from apps.accounts.services.journalize import journalize_cash
     from apps.accounts.services.chart import role_account
     inv = _invoice(20.00)                                   # 21.00
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     _settle(inv, "0.50", 'small-balance')
     inv.refresh_from_db()
@@ -97,7 +96,7 @@ def test_a_reversed_cash_can_be_posted_again(chart_of_accounts):
     """#4."""
     from apps.accounts.services.journalize import journalize_cash
     from apps.accounts.services.ledger_balance import reverse_gl_entries
-    cash = Cash.objects.create(amount=Decimal("10.00"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("10.00"))
     assert journalize_cash(cash.pk)["created"] == 2
     assert reverse_gl_entries(cash) == 2
     assert journalize_cash(cash.pk)["created"] == 2
@@ -147,7 +146,7 @@ def test_no_adjustment_without_a_user():
     """Bill: writing off anything is a positive action by a user, never automatic."""
     from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
     inv = _invoice(20.00)
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     with pytest.raises(ValueError, match="person's decision"):
         _settle(inv, "0.50", 'small-balance', acted_by=None)
@@ -157,7 +156,7 @@ def test_no_adjustment_without_a_user():
 def test_the_write_off_records_who_decided(chart_of_accounts):
     from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
     inv = _invoice(20.00)
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     _, applied = _settle(inv, "0.50", 'small-balance', acted_by=7)
     from apps.core.models.pending import Pending
@@ -175,7 +174,7 @@ def test_a_write_off_is_never_limited(chart_of_accounts):
     company._setting_create_authorized = True
     company.save()
     inv = _invoice(20.00)                                   # 21.00
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     _settle(inv, "0.50", 'small-balance')
     inv.refresh_from_db()

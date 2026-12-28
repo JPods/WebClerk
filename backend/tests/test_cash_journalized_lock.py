@@ -18,7 +18,7 @@ def admin(django_user_model):
 
 
 def _journalized():
-    return Cash.objects.create(amount=Decimal('100'), available=Decimal('100'), status='complete',
+    return Cash.objects.create(type='cash-in', amount=Decimal('100'), available=Decimal('100'), status='complete',
                                reference_number='chk-1', dt_journaled=1793800000000)
 
 
@@ -41,7 +41,7 @@ def test_reconciliation_and_notes_still_change_on_a_journalized_cash(admin):
 
 
 def test_an_unjournalized_cash_changes_as_before(admin):
-    cash = Cash.objects.create(amount=Decimal('100'), available=Decimal('100'), status='planned')
+    cash = Cash.objects.create(type='cash-in', amount=Decimal('100'), available=Decimal('100'), status='planned')
     save_record(Actor(user=admin, kind='user'), {'id': cash.pk, 'version': cash.version, 'reference_number': 'chk-9'}, model_key='cash')
     assert Cash.objects.get(pk=cash.pk).reference_number == 'chk-9'
 
