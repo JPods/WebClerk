@@ -53,7 +53,6 @@ Actions:
     get_budget_vs_actual           — compare budget vs actual (GlJournal) for a period
   Report Parade (Alice onboarding):
     start_parade                   — build parade manifest with sample data URLs
-    save_parade_feedback           — save Keep/Modify/Don't Need feedback on a report
 """
 from __future__ import annotations
 
@@ -974,7 +973,6 @@ _ACTION_DISPATCH = {
     # ── Dashboard Batch Counts ──
     # ── Report Parade (Alice onboarding) ──
     "start_parade": lambda p: __import__('apps.core.services.report_parade', fromlist=['build_parade_manifest']).build_parade_manifest(p.get('report_ids'), p.get('base_url', 'http://localhost:8000')),
-    "save_parade_feedback": lambda p: __import__('apps.core.services.report_parade', fromlist=['save_parade_feedback']).save_parade_feedback(p['report_id'], p['feedback'], p.get('notes', ''), p.get('user_id')),
     # ── CodeMap Architecture API ──
     "get_architecture_node": lambda p: __import__('apps.core.services.codemap', fromlist=['get_architecture_node']).get_architecture_node(p),
     "get_architecture_map": lambda p: __import__('apps.core.services.codemap', fromlist=['get_architecture_map']).get_architecture_map(p),
@@ -1187,8 +1185,7 @@ ADMIN_ACTIONS = frozenset({
     "promote_search_preset", "generate_kanban_projects", "get_held_documents",
     # The first step of merge_records; it reads a whole model with no row scope.
     "find_duplicates",
-    # The report parade writes its verdicts on Report records, which only an admin edits.
-    "start_parade", "save_parade_feedback",
+    "start_parade",
 })
 
 #: No screen and no script calls these (searched 2026-12-25): admin's until each is removed or

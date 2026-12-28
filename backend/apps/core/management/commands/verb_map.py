@@ -34,7 +34,7 @@ WHAT = {
     'journal_preview': 'Show the journal entry this document would make. Writes nothing.',
     'lock': 'A person locks a document against change.',
     'unlock': 'An admin or superuser lifts a lock.',
-    'parade_feedback': "Record Keep, Modify or Don't need on a layout from the parade.",
+    'parade_feedback': "Record Keep, Modify or Don't need on a layout or a report from the parade.",
     'pay': 'Take a payment through the payment provider.',
     'refund': 'Refund a payment through the payment provider.',
     'spread': "Spread a receipt's charges (freight, duty, handling) onto its lines.",

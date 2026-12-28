@@ -526,23 +526,3 @@ class ParadeManifestView(APIView):
         manifest = build_parade_manifest(base_url=base_url)
         from common.api_responses import api_response
         return api_response(success=True, data=manifest)
-
-
-class ParadeFeedbackView(APIView):
-    """POST /wcapi/_parade_feedback/ — a reviewer's Keep / Modify / Don't Need on a report.
-    Company staff only: it writes on the Report (until 2026-12-25 any login could, a customer included)."""
-    permission_classes = [IsStaffRole]
-
-    def post(self, request, *args, **kwargs):
-        from apps.core.services.report_parade import save_parade_feedback
-        report_id = request.data.get("report_id")
-        feedback = request.data.get("feedback", "")
-        notes = request.data.get("notes", "")
-        if not report_id or not feedback:
-            from common.api_responses import api_response
-            return api_response(success=False, status_code=400, message="report_id and feedback required")
-        ok = save_parade_feedback(report_id, feedback, notes, request.user.id)
-        from common.api_responses import api_response
-        if ok:
-            return api_response(success=True, message="Feedback saved")
-        return api_response(success=False, status_code=404, message="Report not found")

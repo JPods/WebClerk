@@ -27,7 +27,7 @@ from apps.core.views.bootstrap_view import BootstrapView
 from apps.core.views.refs_mismatch_view import RefsMismatchView
 from apps.core.views.permissions import UserPermissionsView, ModelPermissionsView
 from apps.core.views.image_view import ImageView
-from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView, ParadeFeedbackView
+from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView
 from apps.core.views.setting_parade import SettingParadeManifestView, SettingParadePreviewView, SettingParadeFeedbackView
 from apps.core.views.testing_parade import TestParadeManifestView, TestParadeRunView, TestParadeFeedbackView
 from apps.core.views.layout_parade import LayoutParadeView
@@ -78,7 +78,6 @@ urlpatterns = [
     # Report parade
     path("wcapi/_parade_preview/", ParadePreviewView.as_view(), name="wcapi-parade-preview"),
     path("wcapi/_parade_manifest/", ParadeManifestView.as_view(), name="wcapi-parade-manifest"),
-    path("wcapi/_parade_feedback/", ParadeFeedbackView.as_view(), name="wcapi-parade-feedback"),
     # Setting parade
     path("wcapi/_setting_parade_manifest/", SettingParadeManifestView.as_view(), name="wcapi-setting-parade-manifest"),
     path("wcapi/_setting_parade_preview/", SettingParadePreviewView.as_view(), name="wcapi-setting-parade-preview"),

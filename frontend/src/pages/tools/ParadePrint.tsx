@@ -84,7 +84,7 @@ const ParadePrint: React.FC = () => {
       emptyHint="A green dot has sample data to print"
       onSelect={(stop, alt) => load(stop, alt)}
       onFeedback={async (stop, fb) => {
-        await apiClient.post("/wcapi/_parade_feedback/", { report_id: Number(stop.key), feedback: fb.decision, notes: fb.notes });
+        await apiClient.post(`/wcapi/report/${stop.key}/parade_feedback/`, { decision: fb.decision, notes: fb.notes });
       }}
       toolbar={(stop) => (
         <>

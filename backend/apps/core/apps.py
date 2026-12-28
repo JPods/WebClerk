@@ -44,6 +44,8 @@ class CoreConfig(AppConfig):
         layouts.register()
         from apps.core.services import parade
         parade.register()
+        from apps.core.services import report_parade
+        report_parade.register()
         # One person edits a record at a time (services/edit_hold.py).
         from apps.core.services import edit_hold
         edit_hold.register()

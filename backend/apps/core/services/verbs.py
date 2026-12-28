@@ -149,7 +149,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'layout_reset': _command('layout_reset'),           # one part of a model's layout back to the code's (core/layouts)
     'hold': _command('hold'),          # edit hold (services/edit_hold.py): writes nothing to the record
     'release': _command('release'),
-    'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py)
+    'parade_feedback': _command('parade_feedback'),     # a parade's Keep/Modify/Don't Need on a model (services/parade.py) or a report (report_parade.py)
     'from_contact': _command('from_contact'),
     'athena_token': _command('athena_token'),   # connection~athena_token: keep WC_HQ's token where no read shows it
     'keys': _command('keys'),                   # connection~keys: which keys are set, never a value; writes nothing
