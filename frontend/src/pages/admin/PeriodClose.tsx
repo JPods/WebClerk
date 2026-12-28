@@ -7,6 +7,7 @@
  * and suggests the date. Warnings never stop a close ("We coach, not police"): the button reads "Close
  * anyway". A GL out of balance is an error, shown as one. Who may close is the server's answer too.
  */
+import HeldCounts, { type HeldCount } from '@/components/common/HeldCounts';
 import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -39,7 +40,9 @@ export interface PeriodStatus {
   suggested: { end_date: string; usual_end: string; length: 'week' | 'month'; today: string };
   period: { start_date: string | null; end_date: string; closes_again: number | null };
   gl: Gl; summary: Summary; unapplied_cash: { receivables: Side; payables: Side };
-  not_journalized: { count: number; documents: Unposted[] };
+  /** held: what a status keeps out of the GL, by model and status; its sentences are among the warnings. */
+  not_journalized: { count: number; documents: Unposted[]; held?: { model: string; status: string; count: number }[] };
+  held_counts?: HeldCount[];
   warnings: string[]; closed_through: string | null; reopen_warning: string; may_close: boolean; closes: Close[];
 }
 export type UnappliedRow = CashRow & { party: string };
@@ -187,6 +190,7 @@ const PeriodClose: React.FC = () => {
       {shown && (
         <>
           {!shown.may_close && <p className="pc-note pc-note--warn">You can read this. Accounting, an admin or a superuser closes the books.</p>}
+          <HeldCounts counts={shown.held_counts} />
           {shown.warnings.map((w) => <p key={w} className="pc-note pc-note--warn">{w}</p>)}
           {!shown.gl.balanced && (
             <div className="pc-note pc-note--bad" role="alert">

@@ -107,6 +107,16 @@ def _base_filters(params):
     return q
 
 
+def _held_counts(params, *kinds, **narrow):
+    """The planned and no-journal documents of a tab, of any date: an old plan is the one that is forgotten."""
+    from apps.core.services.dashboard.held_counts import held_counts
+    from apps.core.services.door import acting_actor
+    actor = acting_actor()
+    asked = {key: params[key] for key in narrow if params.get(key)}
+    return [count for kind in kinds for count in held_counts(
+        actor, [kind], {k: v for k, v in asked.items() if kind in narrow[k]})] if actor else []
+
+
 def get_sales_dashboard(params):
     from apps.transactions.models import Order, Invoice, Quote
 
@@ -167,6 +177,7 @@ def get_sales_dashboard(params):
     distribution = _margin_distribution(line_details)
 
     return {
+        'held_counts': _held_counts(params, 'quote', 'order', 'invoice', customer_id=('quote', 'order', 'invoice')),
         'transactions': {
             'orders': {'count': orders['count'] or 0, 'total': float(orders['total'] or 0)},
             'invoices': {'count': invoices['count'] or 0, 'total': float(invoices['total'] or 0)},
@@ -207,6 +218,7 @@ def get_purchasing_dashboard(params):
     } for s in stale.order_by('dt_created').values('id', 'ida', 'status', 'dt_created')[:20]]
 
     return {
+        'held_counts': _held_counts(params, 'purchase', 'receipt', 'workorder', vendor_id=('purchase', 'receipt')),
         'purchase_orders': {'total': purchases.count(), 'by_status': _by_status(purchases)},
         'workorders': {'total': workorders.count(), 'by_status': _by_status(workorders)},
         'receipts': {'count': Receipt.objects.filter(base_q).count()},
@@ -306,6 +318,7 @@ def get_accounting_dashboard(params):
     owed = payables['grand_totals']
 
     return {
+        'held_counts': _held_counts(params, 'invoice', 'receipt', 'cash'),
         'ar': {
             'open_count': sum(line['type'] == 'Invoice' for c in receivables['customers'] for line in c['lines']),
             'open_total': due['balance_due'],

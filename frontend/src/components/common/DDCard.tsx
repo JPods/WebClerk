@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import apiClient from "@/api/axios";
 import { refusedFrom } from "@/api/wcapi";
+import HeldCounts, { type HeldCount } from "@/components/common/HeldCounts";
 
 // ---------------------------------------------------------------------------
 // Types — match the dd_card:base Setting config shape
@@ -78,6 +79,7 @@ function shown(m: { label: string; value: number | string; format?: string }): {
 export default function DDCard({ model, config }: DDCardProps) {
   const [metrics, setMetrics] = useState<{ label: string; value: string }[]>([]);
   const [distribution, setDistribution] = useState<{ label: string; count: number }[]>([]);
+  const [held, setHeld] = useState<HeldCount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [dateRange, setDateRange] = useState<{ dateFrom: string; dateTo: string; staffId: number | null }>({ dateFrom: '', dateTo: '', staffId: null });
@@ -111,6 +113,7 @@ export default function DDCard({ model, config }: DDCardProps) {
         if (!mounted) return;
         setMetrics((data?.metrics ?? []).map(shown));
         setDistribution(data?.distribution ?? []);
+        setHeld(data?.held_counts ?? []);
         setError("");
       } catch (e) {
         if (!mounted) return;
@@ -223,12 +226,11 @@ export default function DDCard({ model, config }: DDCardProps) {
   };
 
   return (
-    <Link
-      to={config.link}
-      className="group block rounded border transition hover:-translate-y-[1px]"
-      style={cardStyle}
-    >
-      {cardBody}
-    </Link>
+    <div className="group rounded border transition hover:-translate-y-[1px]" style={cardStyle}>
+      <Link to={config.link} className="block">
+        {cardBody}
+      </Link>
+      <HeldCounts counts={held} named={held.some((h) => h.model !== model)} />
+    </div>
   );
 }

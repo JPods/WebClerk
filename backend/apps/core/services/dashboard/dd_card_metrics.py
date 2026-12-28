@@ -205,7 +205,9 @@ def offered(actor, config: dict) -> dict:
 
 
 def card_metrics(params: dict, actor) -> dict[str, Any]:
-    """{'metrics': [{label, value, format?}], 'distribution': [{label, count}]} for one card."""
+    """{'metrics': [{label, value, format?}], 'distribution': [{label, count}], 'held_counts': [...]} for one
+    card; held_counts are the planned and no-journal documents of a card on documents (held_counts.py)."""
+    from apps.core.services.dashboard.held_counts import held_counts
     actor = as_actor(actor)
     model_key = access.model_key(params.get('model') or '')
     meta = get_model_meta(model_key) if model_key else None
@@ -218,4 +220,5 @@ def card_metrics(params: dict, actor) -> dict[str, Any]:
     qs = qs.filter(**(params.get('filters') or {})).exclude(**(params.get('exclude') or {}))
     metrics = [_metric(qs, model, model_key, m) for m in (params.get('metrics') or [])]
     distribution = _distribution(qs, model, model_key, params['distribution']) if params.get('distribution') else []
-    return {'metrics': metrics, 'distribution': distribution}
+    return {'metrics': metrics, 'distribution': distribution,
+            'held_counts': held_counts(actor, [model_key], params.get('filters'))}

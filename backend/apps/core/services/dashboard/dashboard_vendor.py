@@ -25,7 +25,11 @@ def get_vendor_summary(params: dict = None) -> dict:
     po_count = Purchase.objects.filter(is_active=True).count()
     po_total = open_pos.get('total') or 0
 
+    from apps.core.services.dashboard.held_counts import held_counts
+    from apps.core.services.door import acting_actor
+    actor = acting_actor()
     return {
+        "held_counts": held_counts(actor, ["purchase"], {"is_active": True}) if actor else [],
         "metrics": [
             {"label": "Count", "value": f"{total:,}"},
             {"label": "Active", "value": f"{active:,}"},

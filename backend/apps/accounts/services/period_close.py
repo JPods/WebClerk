@@ -425,7 +425,10 @@ def get_period_status(end_date: Optional[str] = None) -> Dict[str, Any]:
     actor, closes = acting_actor(), list(_closes().order_by("-dt_created", "-pk")[:50])
     from apps.accounts.services.period_send import sends_of
     sends = sends_of(closes)
-    return {"suggested": suggested, "period": period, **_look(period),
+    from apps.accounts.services.journalize_report import POSTING_MODELS
+    from apps.core.services.dashboard.held_counts import held_counts
+    counts = held_counts(actor, POSTING_MODELS, {"dt_created__lte": period["dt_through"]}) if actor else []
+    return {"suggested": suggested, "period": period, **_look(period), "held_counts": counts,
             "closed_through": last.config["end_date"] if last else None, "last_close": last.pk if last else None,
             "reopen_warning": reopen_warning(sends.get(last.pk, {}).get("sends"), last.config.get("reconciled")) if last else "",
             "may_close": actor is not None and own_role(actor.user) in ACCOUNTING_ROLES,

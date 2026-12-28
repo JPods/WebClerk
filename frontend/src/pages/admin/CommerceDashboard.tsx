@@ -19,6 +19,7 @@ import { getUI, setUI } from '@/utils/contactUI';
 import { Link } from 'react-router-dom';
 import apiClient from '../../api/axios';
 import { getRecords } from '../../api/wcapi';
+import HeldCounts from '../../components/common/HeldCounts';
 import DataGrid from '../../components/common/DataGrid';
 import './CommerceDashboard.css';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
@@ -378,6 +379,7 @@ function SalesTab({ data, filters, themeKey }: { data: any; filters: Filters; th
 
   return (
     <div className="cd-tab-content">
+      <HeldCounts counts={data?.held_counts} />
       <div className="cd-metrics-row">
         <MetricCard label="Orders" value={tx.orders?.count ?? 0} sub={formatCurrency(tx.orders?.total ?? 0)}
           active={selected === 'order'} onClick={() => toggle('order')} />
@@ -423,6 +425,7 @@ export function PurchasingTab({ data, filters, themeKey }: { data: any; filters:
 
   return (
     <div className="cd-tab-content">
+      <HeldCounts counts={data?.held_counts} />
       <div className="cd-metrics-row">
         <MetricCard label="Purchases" value={po.total ?? 0}
           active={selected?.model === 'purchase' && !selected?.status} onClick={() => toggle('purchase')} />
@@ -535,6 +538,7 @@ export function AccountingTab({ data }: { data: any }) {
 
   return (
     <div className="cd-tab-content">
+      <HeldCounts counts={data?.held_counts} />
       {/* AR aging: what customers owe, from the ledger, by how late it is (the aged receivables report's groups) */}
       {(data?.ar) && (
         <div className="cd-section">
