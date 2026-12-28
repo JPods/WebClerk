@@ -39,6 +39,9 @@ def test_every_step_runs_on_a_database_with_no_terms_and_no_definitions():
     call_command('seed_freshstart', stdout=out)
     assert 'failed' not in out.getvalue() and 'seed_freshstart complete' in out.getvalue()
     assert Term.objects.exists() and Setting.objects.filter(purpose='wc:model', parent_model='order').exists()
+    # L8b-051: a model's layouts are in its one definition; two seeds made a second Setting per model.
+    assert Setting.objects.filter(purpose='wc:model', parent_model='order').get().config['layout']['list']
+    assert not Setting.objects.filter(purpose='wc:workbench_fields').exists()
 
 
 def test_terms_are_seeded_before_the_definitions_that_list_them():

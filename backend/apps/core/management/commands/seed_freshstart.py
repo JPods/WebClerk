@@ -5,8 +5,8 @@ Usage:
     python manage.py seed_freshstart
 
 Runs all seed commands in order to populate a new database with
-system configuration data: settings, reports, GL accounts, terms,
-DataBrowser layouts, RBAC, search presets, and Alice coaching.
+system configuration data: settings, model definitions with their
+layouts, GL accounts, terms, RBAC, and Alice coaching.
 
 After running, the database is ready for a new company to start
 entering their own contacts, items, and transactions.
@@ -28,10 +28,9 @@ SEED_SEQUENCE = [
     # Data — GL
     ('install_chart',           {}),
 
-    # UI — DataBrowser, layouts. Reports and saved searches come from init-bundle.json alone.
-    ('seed_databrowser',        {}),
+    # UI. A model's layouts are in its definition (config.layout), seeded above; reports and saved
+    # searches come from init-bundle.json alone.
     ('seed_column_widths',      {}),
-    ('seed_alice_layouts',      {}),
 
     # QA templates
     ('seed_qa_templates',       {}),

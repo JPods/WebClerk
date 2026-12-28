@@ -12,7 +12,7 @@ from tests.conftest import make_setting
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize('name', ['selectlist_bundle', 'seed_dd_cards'])
+@pytest.mark.parametrize('name', ['selectlist_bundle', 'seed_databrowser', 'seed_alice_layouts', 'seed_dd_cards'])
 def test_a_command_that_wrote_a_second_copy_of_a_shipped_list_is_gone(name):
     """L8b-075 lost an account list's GL accounts on the way back in; L8b-048 and L8b-051 laid layouts
     beside the definition; L8b-083 kept the cards twice. The bundles and the definitions hold them."""
