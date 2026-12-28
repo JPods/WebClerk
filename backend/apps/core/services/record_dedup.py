@@ -24,15 +24,17 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from django.apps import apps
-from django.db.models import Count
+from django.db.models import JSONField
 
-from apps.core.services.door import Refused, acts
+from apps.core.services.door import Refused, acts, resolve_model
 
 log = logging.getLogger(__name__)
 
 from django.conf import settings
 
 DEDUP_JOURNAL_DIR = Path(settings.DATA_DIR) / 'dedup_journal'
+#: One search compares this many records at most; more is refused, never cut short without a word.
+DEDUP_READ_LIMIT = 10000
 
 
 def _journal_record(model_name: str, record, action: str, context: str = ''):
@@ -97,9 +99,10 @@ NORMALIZERS = {
 }
 
 
-def find_duplicates(model_name, match_fields, limit=500, exclude_deleted=True):
+def find_duplicates(actor, model_name, match_fields, limit=500):
     """
-    Find duplicate groups in a model by match_fields.
+    Find duplicate groups in a model by match_fields, among the records ``actor`` sees. A field is
+    compared, and shown, only when their role reads it (S2-106).
 
     Args:
         model_name: Django model name (e.g., 'contact', 'item')
@@ -127,23 +130,13 @@ def find_duplicates(model_name, match_fields, limit=500, exclude_deleted=True):
             "total_duplicates": N,
         }
     """
-    try:
-        Model = apps.get_model('core', model_name)
-    except LookupError:
-        # Try other apps
-        for app in ['products', 'transactions', 'orgs', 'accounts', 'communications']:
-            try:
-                Model = apps.get_model(app, model_name)
-                break
-            except LookupError:
-                continue
-        else:
-            return {"error": f"Model '{model_name}' not found"}
-
-    qs = Model.objects.all()
-    if exclude_deleted and hasattr(Model):
-        qs = qs.all()
-    if hasattr(Model, 'is_active'):
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.role_filter import get_allowed_fields
+    Model, model_name, _norm = resolve_model(model_name or '')
+    qs = visible_queryset(model_name, actor=actor)[1]
+    columns = {f.name for f in Model._meta.concrete_fields if not isinstance(f, JSONField)} - {'password'}
+    shown = columns & (set(get_allowed_fields(actor, model_name, mode='view')) | {'id'})
+    if 'is_active' in columns:
         qs = qs.filter(is_active=True)
 
     # Parse match fields
@@ -167,26 +160,19 @@ def find_duplicates(model_name, match_fields, limit=500, exclude_deleted=True):
     groups_map = defaultdict(list)
 
     # Determine which fields to fetch for display
-    display_fields = set()
-    for fields, _ in parsed_fields:
-        display_fields.update(fields)
+    asked = {f for fields, _ in parsed_fields for f in fields}
+    refused = sorted(asked - shown)
+    if refused or not asked:
+        raise Refused(400, 'match_field_not_yours',
+                      f"Duplicates of {model_name} are found by fields it has and your role reads; not by: "
+                      f"{', '.join(refused) or '(none named)'}.", {'match_fields': refused})
     # Always include useful display fields
-    model_field_names = {fld.name for fld in Model._meta.get_fields() if hasattr(fld, 'column')}
-    for f in ['ida', 'email', 'phone', 'attention', 'name_first', 'name_last',
-              'company', 'title', 'source_name', 'health_rating', 'address_full',
-              'department', 'description', 'name', 'display_name']:
-        if f in model_field_names:
-            display_fields.add(f)
-
-    # Fetch records
-    try:
-        records = list(qs.values(*[f for f in display_fields if f != 'id'], 'id')[:10000])
-    except Exception:
-        # Some fields might not exist on this model — fetch just id + match fields
-        fetch_fields = set(['id'])
-        for fields, _ in parsed_fields:
-            fetch_fields.update(fields)
-        records = list(qs.values(*fetch_fields)[:10000])
+    display_fields = asked | (shown & {'ida', 'email', 'phone', 'attention', 'name_first', 'name_last', 'company', 'title',
+                                       'source_name', 'health_rating', 'department', 'description', 'name', 'display_name'})
+    records = list(qs.order_by('id').values(*display_fields, 'id')[:DEDUP_READ_LIMIT + 1])
+    if len(records) > DEDUP_READ_LIMIT:
+        raise Refused(400, 'too_many_to_compare', f'There are more than {DEDUP_READ_LIMIT:,} {model_name} records, '
+                      f'too many to compare at once. Nothing was compared.', {'limit': DEDUP_READ_LIMIT})
 
     for rec in records:
         # Build composite key
@@ -271,18 +257,7 @@ def find_duplicates(model_name, match_fields, limit=500, exclude_deleted=True):
 
 def journal_delete(model_name, record_ids):
     """Journal records before they are deleted via the dedup UI."""
-    try:
-        Model = apps.get_model('core', model_name)
-    except LookupError:
-        for app in ['products', 'transactions', 'orgs', 'accounts', 'communications']:
-            try:
-                Model = apps.get_model(app, model_name)
-                break
-            except LookupError:
-                continue
-        else:
-            return {"error": f"Model '{model_name}' not found"}
-
+    Model, model_name, _norm = resolve_model(model_name or '')
     records = list(Model.objects.filter(id__in=record_ids))
     for rec in records:
         _journal_record(model_name, rec, 'dedup_delete', f'deleted during dedup review')

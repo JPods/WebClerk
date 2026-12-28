@@ -968,7 +968,7 @@ _ACTION_DISPATCH = {
     "get_ui_config": lambda p: __import__('apps.core.services.ui_config', fromlist=['get_ui_config']).get_ui_config(p.get('_acting_user_id') or p.get('contact_id')),
     "save_wcui_prefs": lambda p: __import__('apps.core.services.ui_config', fromlist=['save_ui_config']).save_ui_config(p.get('prefs', {}), p.get('_acting_user_id') or p.get('contact_id')),  # legacy alias
     # ── Dedup (any model) ──
-    "find_duplicates": lambda p: __import__('apps.core.services.record_dedup', fromlist=['find_duplicates']).find_duplicates(p['model'], p.get('match_fields', ['name_first+name_last']), p.get('limit', 500)),
+    "find_duplicates": lambda p: __import__('apps.core.services.record_dedup', fromlist=['find_duplicates']).find_duplicates(_acting_actor(p), p['model'], p.get('match_fields', ['name_first+name_last']), p.get('limit', 500)),
     "merge_records": lambda p: __import__('apps.core.services.record_dedup', fromlist=['merge_records']).merge_records(_acting_actor(p), p['model'], p['winner_id'], p['loser_ids'], p.get('merge_strategy', 'fill_empty')),
     "journal_dedup_delete": lambda p: __import__('apps.core.services.record_dedup', fromlist=['journal_delete']).journal_delete(p['model'], p['record_ids']),
     # ── Feature Lifecycle (Alice + Allie + Andi) ──
@@ -1188,7 +1188,7 @@ ADMIN_ACTIONS = frozenset({
     "run_admin_tool", "flush_frontend", "scan_code_standards", "scan_changed_files",
     "get_migration_report", "merge_records", "journal_dedup_delete", "approve_field_change",
     "promote_search_preset", "generate_kanban_projects", "get_held_documents",
-    # The first step of merge_records; it reads a whole model with no row scope.
+    # The first step of merge_records.
     "find_duplicates",
     # The report parade writes its verdicts on Report records, which only an admin edits.
     "start_parade", "save_parade_feedback",
