@@ -141,7 +141,6 @@ def get_flight_transactions(item_id: int, since: Optional[int] = None) -> Dict[s
     STATE_COLUMNS = COLUMNS + ['allocated']
 
     Item = dj_apps.get_model('products', 'Item')
-    Pending = dj_apps.get_model('core', 'Pending')
 
     try:
         item = Item.objects.get(pk=item_id)
@@ -499,14 +498,13 @@ def get_item_by_ida(ida: str) -> Dict[str, Any]:
 
 
 def get_item_flight_state(item_id: int) -> Dict[str, Any]:
-    """Return the complete flight state for an item — all lines, pending, GL impact.
+    """Return the complete flight state for an item — its quantities, its lines and its Pendings.
 
     This is the real-time view. The flight simulator UI calls this after
     each user action to show what changed.
     """
     G = _gl_defaults()
     Item = dj_apps.get_model('products', 'Item')
-    Pending = dj_apps.get_model('core', 'Pending')
 
     try:
         item = Item.objects.get(pk=item_id)
@@ -549,16 +547,7 @@ def get_item_flight_state(item_id: int) -> Dict[str, Any]:
         },
     }
 
-    # Gather all transaction lines for this item
-    lines = []
-    lines.extend(_get_quote_lines(item_id, item_dict))
-    lines.extend(_get_order_lines(item_id, item_dict))
-    lines.extend(_get_invoice_lines(item_id, item_dict))
-    lines.extend(_get_purchase_lines(item_id, item_dict))
-    lines.extend(_get_workorder_lines(item_id, item_dict))
-
-    # Sort by dt_created
-    lines.sort(key=lambda x: x.get('dt_created') or 0)
+    lines = _get_lines(item_id)
 
     # Gather pending records
     pending = _get_pending_records(item_id)
@@ -568,8 +557,6 @@ def get_item_flight_state(item_id: int) -> Dict[str, Any]:
         'lines': lines,
         'pending': pending,
         'sim_rates': {k: (float(v) if isinstance(v, Decimal) else v) for k, v in sim_rates().items()},
-        'commission_rate': float(COMMISSION_RATE),
-        'gl_accounts': G,
         'dt_generated': _now_ms(),
     }
 
@@ -598,211 +585,27 @@ def _dec(val) -> float:
         return 0.0
 
 
-def _get_quote_lines(item_id: int, item_dict: dict) -> list:
-    """Get all quote lines for this item."""
-    try:
-        QuoteLine = dj_apps.get_model('transactions', 'QuoteLine')
-    except LookupError:
-        return []
-
+def _get_lines(item_id: int) -> list:
+    """Every document line of this item, oldest first. What a document posts is its journal preview
+    (journal_preview.py), which runs the real posting; nothing here works out an entry."""
     lines = []
-    for pl in QuoteLine.objects.filter(item_fk_id=item_id, is_active=True):
-        qty = _line_qty(pl)
-        price = _line_price(pl)
-        lines.append({
-            'type': 'quote_line',
-            'id': pl.pk,
-            'parent_id': pl.quote_id,
-            'parent_ida': getattr(pl.quote, 'ida', '') if hasattr(pl, 'quote') else '',
-            'parent_model': 'quote',
-            'quantity': qty,
-            'price': price,
-            'status': getattr(pl, 'status', ''),
-            'dt_created': getattr(pl, 'dt_created', None),
-            'gl_impact': {
-                'has_impact': False,
-                'reason': 'Quote — no GL impact (quote only)',
-                'entries': [],
-            },
-        })
-    return lines
-
-
-def _get_order_lines(item_id: int, item_dict: dict) -> list:
-    try:
-        OrderLine = dj_apps.get_model('transactions', 'OrderLine')
-    except LookupError:
-        return []
-
-    lines = []
-    for ol in OrderLine.objects.filter(item_fk_id=item_id, is_active=True):
-        qty = _line_qty(ol)
-        price = _line_price(ol)
-        lines.append({
-            'type': 'order_line',
-            'id': ol.pk,
-            'parent_id': ol.order_id,
-            'parent_ida': getattr(ol.order, 'ida', '') if hasattr(ol, 'order') else '',
-            'parent_model': 'order',
-            'quantity': qty,
-            'price': price,
-            'status': getattr(ol, 'status', ''),
-            'dt_created': getattr(ol, 'dt_created', None),
-            'gl_impact': {
-                'has_impact': False,
-                'reason': 'Order — no GL impact (commitment only)',
-                'entries': [],
-            },
-        })
-    return lines
-
-
-def _get_invoice_lines(item_id: int, item_dict: dict) -> list:
-    G = _gl_defaults()
-    try:
-        InvoiceLine = dj_apps.get_model('transactions', 'InvoiceLine')
-    except LookupError:
-        return []
-
-    unit_cost = Decimal(str(item_dict['cost']['standard'] or item_dict['cost']['avg'] or 0))
-    gl = item_dict['gls']
-
-    lines = []
-    for il in InvoiceLine.objects.filter(item_fk_id=item_id, is_active=True):
-        qty = _line_qty(il)
-        price = _line_price(il)
-        active_qty = Decimal(str(qty.get('active', qty.get('staged', 0)) or 0))
-        extended = Decimal(str((il.totals or {}).get('amount', 0) or 0))
-
-        if extended == 0 and active_qty > 0:
-            unit_price = Decimal(str(price.get('unit', price.get('base', 0)) or 0))
-            extended = unit_price * active_qty
-
-        line_totals = il.totals or {}
-        tax_amount = Decimal(str(line_totals.get('tax', 0) or 0))          # the line's own tax
-        shipping_amount = Decimal(str(line_totals.get('shipping', 0) or 0))
-        ar_total = Decimal(str(line_totals.get('total', 0) or 0)) or (extended + tax_amount + shipping_amount)
-        rate_pct = _pct(Decimal(str(line_totals.get('tax_rate', 0) or 0)))
-        cogs_amount = unit_cost * active_qty
-        commission_amount = (extended * COMMISSION_RATE).quantize(Decimal('0.01'))
-
-        entries = []
-        if extended > 0:
-            entries = [
-                {'account': G['ar'], 'side': 'debit',
-                 'amount': float(ar_total), 'purpose': f'AR ({active_qty} × price + shipping + {rate_pct} tax)'},
-                {'account': gl['revenue'], 'side': 'credit',
-                 'amount': float(extended), 'purpose': f'Revenue ({active_qty} × unit price)'},
-                {'account': G['tax_payable'], 'side': 'credit',
-                 'amount': float(tax_amount), 'purpose': f'Sales Tax ({rate_pct} × ${float(extended)})'},
-            ]
-            if shipping_amount > 0:
-                entries.append({'account': G['shipping'], 'side': 'credit',
-                                'amount': float(shipping_amount), 'purpose': 'Shipping revenue'})
-            if cogs_amount > 0:
-                entries.extend([
-                    {'account': gl['cogs'], 'side': 'debit',
-                     'amount': float(cogs_amount), 'purpose': f'COGS ({active_qty} × ${float(unit_cost)})'},
-                    {'account': gl['inventory'], 'side': 'credit',
-                     'amount': float(cogs_amount), 'purpose': 'Inventory reduction'},
-                ])
-            if commission_amount > 0:
-                entries.extend([
-                    {'account': G['commission_exp'], 'side': 'debit',
-                     'amount': float(commission_amount), 'purpose': f'Commission ({float(COMMISSION_RATE)*100}% × ${float(extended)})'},
-                    {'account': G['commission_pay'], 'side': 'credit',
-                     'amount': float(commission_amount), 'purpose': 'Commission payable to rep'},
-                ])
-
-        lines.append({
-            'type': 'invoice_line',
-            'id': il.pk,
-            'parent_id': il.invoice_id,
-            'parent_ida': getattr(il.invoice, 'ida', '') if hasattr(il, 'invoice') else '',
-            'parent_model': 'invoice',
-            'quantity': qty,
-            'price': price,
-            'status': getattr(il, 'status', ''),
-            'dt_created': getattr(il, 'dt_created', None),
-            'gl_impact': {
-                'has_impact': extended > 0,
-                'reason': 'Invoice — AR/Revenue/Tax/COGS/Inventory/Commission' if extended > 0 else 'Invoice — $0 line, no GL',
-                'entries': entries,
-            },
-        })
-    return lines
-
-
-def _get_purchase_lines(item_id: int, item_dict: dict) -> list:
-    G = _gl_defaults()
-    try:
-        PurchaseLine = dj_apps.get_model('transactions', 'PurchaseLine')
-    except LookupError:
-        return []
-
-    gl = item_dict['gls']
-    lines = []
-    for pl in PurchaseLine.objects.filter(item_fk_id=item_id, is_active=True):
-        qty = _line_qty(pl)
-        cost = getattr(pl, 'cost', None) or getattr(pl, 'price', None) or {}
-        if isinstance(cost, dict):
-            cost_dict = cost
-        else:
-            cost_dict = {}
-        extended = Decimal(str((pl.totals or {}).get('amount', 0) or 0))
-
-        # PO line has no GL until received
-        lines.append({
-            'type': 'purchase_line',
-            'id': pl.pk,
-            'parent_id': pl.purchase_id,
-            'parent_ida': getattr(pl.purchase, 'ida', '') if hasattr(pl, 'purchase') else '',
-            'parent_model': 'purchase',
-            'quantity': qty,
-            'price': cost_dict,
-            'status': getattr(pl, 'status', ''),
-            'dt_created': getattr(pl, 'dt_created', None),
-            'gl_impact': {
-                'has_impact': False,
-                'reason': 'Purchase Order — no GL impact until goods are received',
-                'entries': [],
-                'on_rc': [
-                    {'account': gl['inventory'], 'side': 'debit',
-                     'amount': float(extended), 'purpose': 'Inventory increase (when received)'},
-                    {'account': G['ap'], 'side': 'credit',
-                     'amount': float(extended), 'purpose': 'AP (owed to vendor, when received)'},
-                ] if extended > 0 else [],
-            },
-        })
-    return lines
-
-
-def _get_workorder_lines(item_id: int, item_dict: dict) -> list:
-    try:
-        WorkOrderLine = dj_apps.get_model('transactions', 'WorkOrderLine')
-    except LookupError:
-        return []
-
-    lines = []
-    for wl in WorkOrderLine.objects.filter(item_fk_id=item_id, is_active=True):
-        qty = _line_qty(wl)
-        lines.append({
-            'type': 'workorder_line',
-            'id': wl.pk,
-            'parent_id': wl.workorder_id if hasattr(wl, 'workorder_id') else None,
-            'parent_ida': '',
-            'parent_model': 'workorder',
-            'quantity': qty,
-            'price': {},
-            'status': getattr(wl, 'status', ''),
-            'dt_created': getattr(wl, 'dt_created', None),
-            'gl_impact': {
-                'has_impact': False,
-                'reason': 'Work Order — GL impact on completion (BOM build)',
-                'entries': [],
-            },
-        })
-    return lines
+    for parent, model_name in (('quote', 'QuoteLine'), ('order', 'OrderLine'), ('invoice', 'InvoiceLine'),
+                               ('purchase', 'PurchaseLine'), ('workorder', 'WorkOrderLine')):
+        Line = dj_apps.get_model('transactions', model_name)
+        for line in Line.objects.select_related(parent).filter(item_fk_id=item_id, is_active=True):
+            price = line.cost if parent == 'purchase' else getattr(line, 'price', None)
+            lines.append({
+                'type': f'{parent}_line',
+                'id': line.pk,
+                'parent_id': getattr(line, f'{parent}_id'),
+                'parent_ida': getattr(getattr(line, parent), 'ida', '') or '',
+                'parent_model': parent,
+                'quantity': _line_qty(line),
+                'price': price if isinstance(price, dict) else {},
+                'status': getattr(line, 'status', ''),
+                'dt_created': line.dt_created,
+            })
+    return sorted(lines, key=lambda x: x['dt_created'] or 0)
 
 
 def _get_pending_records(item_id: int) -> list:
@@ -845,12 +648,4 @@ def _line_qty(line) -> dict:
         return qty
     if isinstance(qty, (int, float)):
         return {'active': float(qty), 'staged': float(qty)}
-    return {}
-
-
-def _line_price(line) -> dict:
-    """Extract price dict from a line."""
-    price = getattr(line, 'price', None)
-    if isinstance(price, dict):
-        return price
     return {}
