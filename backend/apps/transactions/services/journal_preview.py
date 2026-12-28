@@ -10,7 +10,8 @@ transaction back. What the preview shows is what Post (the journalize command) w
 A document already posted shows the rows that stand (a reversed pair is not standing).
 
 Answer: {posted, entries: [{account, name, debit, credit, purpose}], debits, credits,
-balanced, note}. note says why there is nothing to post (on hold, already posted, nothing
+balanced, note, headline, headline_amount}. headline names what happened (headline_of) and
+headline_amount how much, so a screen never works it out from account names. note says why there is nothing to post (on hold, already posted, nothing
 received), in the poster's own words.
 """
 from __future__ import annotations
@@ -45,6 +46,29 @@ def _standing(model_key: str, pk: int):
     rows = GlJournal.objects.filter(source_model=model_key, source_id=pk)
     reversed_ids = set(rows.exclude(reversal_of__isnull=True).values_list('reversal_of', flat=True))
     return [r for r in rows.filter(reversal_of__isnull=True).order_by('pk') if r.pk not in reversed_ids]
+
+
+def headline_of(document) -> tuple:
+    """(what happened, how much) for a document's entry, read from the document as the poster reads it: an
+    invoice debits receivables with its total, a receipt credits the payable with its received lines, a cash
+    moves its amount. The accounts do not say it: a customer may have a receivables account of their own.
+    ('', 0) for a workorder, whose entry owes nobody."""
+    from apps.accounts.services.journalize import ADJUSTMENT_ROLES, receipt_payable
+    kind = document._meta.model_name
+    if kind == 'invoice':
+        total = Decimal(str((document.totals or {}).get('total', 0) or 0))
+        return ('customer_credited' if total < 0 else 'customer_owes'), abs(total)
+    if kind == 'receipt':
+        owed = receipt_payable(document.lines.all())
+        if document.source_type == 'small-sting':
+            return 'fine_owed', owed
+        return ('vendor_credited' if owed < 0 else 'vendor_owed'), abs(owed)
+    if kind == 'cash':
+        amount = Decimal(str(document.amount or 0))
+        if (document.method or '').lower() in ADJUSTMENT_ROLES:
+            return 'written_off', abs(amount)
+        return ('paid_out' if amount < 0 else 'customer_paid'), abs(amount)
+    return '', Decimal('0')
 
 
 def preview_for(model_key: str, pk: int) -> Dict[str, Any]:
@@ -82,7 +106,8 @@ def preview_for(model_key: str, pk: int) -> Dict[str, Any]:
 
 
 def journal_preview(ctx) -> Dict[str, Any]:
-    return preview_for(ctx.model_key, ctx.obj.pk)
+    kind, amount = headline_of(ctx.obj)
+    return {**preview_for(ctx.model_key, ctx.obj.pk), 'headline': kind, 'headline_amount': float(amount)}
 
 
 def register() -> None:
@@ -92,7 +117,8 @@ def register() -> None:
                                           for kind in ('duty', 'freight', 'handling', 'vat')})
     for model_key in JOURNAL_MODELS:
         register_command(model_key, 'journal_preview', journal_preview,
-                         says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning'),
+                         says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning', 'headline'),
+                         shows={'headline_amount': 'amount' if model_key == 'cash' else 'totals.total'},
                          holds={'entries': Holds('gl_journal', needed=True, shows={'name': 'account'}),
                                 'unallocated': unallocated},
                          # Posted to work the entries out, and undone: a preview keeps nothing.

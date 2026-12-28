@@ -975,6 +975,12 @@ def journalize_cash(cash_id: int) -> dict:
     return result
 
 
+def receipt_payable(lines) -> Decimal:
+    """What a receipt's journal entry owes the vendor: the amounts of its received lines."""
+    return sum((Decimal(str((l.totals or {}).get('amount', 0) or 0)) for l in lines
+                if float((l.quantity or {}).get('active') or 0) > 0), Decimal('0')).quantize(Decimal('0.01'))
+
+
 def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
     """Journalize a received receipt: payables from the receipt, inventory from its layers
     (Bill, 2026-09-28/30; plan 2026-09-30-gl-by-layer.md). The PO posts nothing.
@@ -1070,8 +1076,7 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
         rows.append((credit, Decimal('0'), abs(value), 'general', str(move.pk)))
     movements += fills
 
-    payable = sum((Decimal(str((l.totals or {}).get('amount', 0) or 0)) for l in received), Decimal('0'))
-    payable = payable.quantize(Decimal('0.01'))
+    payable = receipt_payable(received)
     if payable and receipt.source_type == 'small-sting':
         # A Small-Sting received nothing: it is a fine we owe the person who filed it (Bill,
         # 2026-10-22). A P&L event — Dr small_sting_expense / Cr small_stings_payable.
