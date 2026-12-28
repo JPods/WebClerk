@@ -3,7 +3,7 @@ Vector store manager — indexes documents for retrieval, in this instance's own
 
 Chunks and their embeddings are DocChunk rows. Embeddings come from the instance's own
 embedding model (services/embeddings.py); nearest-neighbour search is mimic.knn, a plain
-dot product over unit vectors. No separate vector database.
+dot product over unit vectors, an optional extra (embeddings.knn). No separate vector database.
 
 Usage:
     from apps.ai_assistant.services.vector_store import VectorStoreManager
@@ -17,8 +17,6 @@ import logging
 
 from django.conf import settings
 from django.db import transaction
-
-from mimic.knn import pack, top_k, unpack
 
 from . import embeddings
 
@@ -92,6 +90,7 @@ class VectorStoreManager:
         if existing and unchanged:
             return len(chunks)
 
+        pack = embeddings.knn().pack
         vectors = embeddings.embed_documents(chunks) if chunks else []
         rows = [
             DocChunk(
@@ -128,9 +127,10 @@ class VectorStoreManager:
         if not rows.exists():
             return []
 
+        knn = embeddings.knn()
         q = embeddings.embed_query(query)
-        candidates = ((pk, unpack(bytes(emb))) for pk, emb in rows.values_list("pk", "embedding").iterator())
-        nearest = top_k(q, candidates, k=n_results)
+        candidates = ((pk, knn.unpack(bytes(emb))) for pk, emb in rows.values_list("pk", "embedding").iterator())
+        nearest = knn.top_k(q, candidates, k=n_results)
         found = {r.pk: r for r in self._rows().filter(pk__in=[pk for pk, _ in nearest])}
         return [
             {"content": found[pk].content, "metadata": found[pk].metadata, "distance": distance}

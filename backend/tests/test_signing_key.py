@@ -24,6 +24,7 @@ def _line(value):
 
 def _start(key, debug='False', kind='live'):
     env = {**os.environ, 'SECRET_KEY': key, 'DEBUG': debug, 'DATA_SET_KIND': kind,
+           'PORTAL_URL': 'https://name.example.test', 'TRUSTED_PROXY_HOPS': '0',
            'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings'}
     return subprocess.run([sys.executable, '-c', 'import webclerk3_api.settings'], cwd=BACKEND, env=env,
                           capture_output=True, text=True, timeout=60)

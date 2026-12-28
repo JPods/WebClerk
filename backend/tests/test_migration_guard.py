@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = [pytest.mark.smoke, pytest.mark.fast]
 
 
-#: manage.py is a server start: it needs the line an installation's .env carries (settings.py,
-#: TRUSTED_PROXY_HOPS has no default). Given here so the check does not depend on this machine's .env.
-_ENV = {**os.environ, 'TRUSTED_PROXY_HOPS': '0'}
+#: manage.py is a server start: it needs the lines an installation's .env carries (settings.py:
+#: TRUSTED_PROXY_HOPS and PORTAL_URL have no default). Given here so the check does not depend on this machine's .env.
+_ENV = {**os.environ, 'TRUSTED_PROXY_HOPS': '0', 'PORTAL_URL': 'https://name.example.test'}
 
 
 @pytest.mark.django_db

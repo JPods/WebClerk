@@ -44,7 +44,8 @@ createdb commerce_expert
 cp .env.template .env
 python3 -I common/signing_key.py .env    # makes this installation's signing key; it does not start without one
 # Edit .env — set LOCAL_DATABASE_USER to your postgres user.
-# To try it on your own computer: DATA_SET_KIND=demo and DEBUG=True
+# To try it on your own computer: DATA_SET_KIND=demo, DEBUG=True and TRUSTED_PROXY_HOPS=0 (no nginx in front)
+# For a real company: PORTAL_URL, the https address people open it at
 
 # Initialize
 python manage.py init_instance_env
@@ -81,6 +82,7 @@ Both `.env` files are gitignored. The installer creates them from templates. Key
 - `CONNECTION_KEYS_KEY` — encrypts the keys kept on Connections; made by the installer. Keep a copy apart from the database backups
 - `DATA_SET_KIND` — `live` for a real company; `demo`, `training` or `dev` otherwise
 - `DEBUG` — `True` only where `DATA_SET_KIND` is not `live`; the server refuses to start otherwise
+- `PORTAL_URL` — the one https address people open it at, on your own domain. The server answers to that host name and no other, and does not start without it unless `DEBUG=True`
 
 **Frontend** (`frontend/.env`):
 - `VITE_API_URL` — backend URL (default `http://localhost:8000`)

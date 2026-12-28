@@ -112,13 +112,12 @@ def test_settings_reads_it_with_no_default_outside_a_test_run():
     assert "config('TRUSTED_PROXY_HOPS', default=1" not in source
 
 
-def test_the_layouts_that_reach_the_server_directly_write_zero():
-    """The installer's runserver has no proxy of ours in
-    front; with 1 there, a caller chose its own address and no sign-in limit held."""
+def test_each_layout_ships_with_its_own_number():
+    """A demo's runserver has no proxy of ours in front; with 1 there, a caller chose its own address and
+    no sign-in limit held. What install.sh writes for each kind: test_installer.py."""
     from pathlib import Path
     from django.conf import settings
     backend = Path(settings.BASE_DIR)
-    assert "\nTRUSTED_PROXY_HOPS=0\n" in (backend.parent / 'install.sh').read_text()
     # backend/install-webclerk.sh and the Docker files are gone (Q644, D3-05): install.sh is the one installer
     assert not [n for n in ('install-webclerk.sh', 'Dockerfile', 'docker-compose.yml') if (backend / n).exists()]
     # the hosted layout: the template says 1 and the service binds gunicorn to this machine only

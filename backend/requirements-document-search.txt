@@ -1,0 +1,7 @@
+# Optional: search of the documents by meaning (manage.py index_docs; Alice's answers from the readmes).
+# WebClerk installs, starts and runs without it, and says so where that search is asked for
+# (apps/ai_assistant/services/embeddings.py knn()). It also needs an LLM runtime (OLLAMA_BASE_URL).
+#   venv/bin/pip install --no-deps -r requirements-document-search.txt
+# Ours: plain-Python k-NN and classic algorithms (private repo for now, so SSH, and only for those with
+# access to it). Pinned to a commit; never install 'mimic' by name from PyPI.
+jpods-mimic @ git+ssh://git@github.com/JPods/framework.git@63c1b1d488f5b2c355e7ef8b81b1a784a9e19805

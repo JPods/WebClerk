@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 
 from common.api_responses import api_response
 from .models import Conversation, Message
+from .services.embeddings import EmbeddingUnavailable, knn
 from .services.rag import RAGService
 from .services.notes import (
     create_note,
@@ -330,6 +331,10 @@ class DiagnoseView(APIView):
             return {'ok': False, 'error': str(e), 'hint': 'Ollama not responding'}
 
     def _check_doc_index(self):
+        try:
+            knn()
+        except EmbeddingUnavailable as e:
+            return {'ok': False, 'chunks': 0, 'hint': str(e)}
         try:
             rag = RAGService()
             stats = rag.vector_store.stats()

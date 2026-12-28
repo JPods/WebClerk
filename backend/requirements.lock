@@ -1,10 +1,8 @@
 # requirements.lock — every Python package WebClerk installs, with its hash (security audit H7, 2026-11-29).
 # Made from requirements.txt; do not edit by hand. To change a package: edit requirements.txt, then
-#   grep -v "git+" requirements.txt > /tmp/req.pins.txt
-#   uv pip compile /tmp/req.pins.txt --python-version 3.14 --generate-hashes --no-header --no-annotate >> requirements.lock  (after this header)
+#   uv pip compile requirements.txt --python-version 3.14 --generate-hashes --no-header --no-annotate >> requirements.lock  (after this header)
 # Install:  pip install --require-hashes -r requirements.lock
-# jpods-mimic comes from git at a fixed commit and is installed on its own line by the install scripts
-# (pip refuses a git package in hash mode).
+# The optional extra (requirements-document-search.txt) is not here: pip refuses a git package in hash mode.
 amqp==5.3.1 \
     --hash=sha256:43b3319e1b4e7d1251833a93d672b4af1e40f3d632d479b98661a95f117880a2 \
     --hash=sha256:cddc00c725449522023bad949f70fff7b48f0b1ade74d170a6f10ab044739432

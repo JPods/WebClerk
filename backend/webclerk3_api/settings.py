@@ -6,7 +6,7 @@ import sentry_sdk
 from sentry_sdk.integrations.django import DjangoIntegration
 
 import common.decimals  # noqa: F401  sets the one rounding rule (half-up) for the process — readme 111
-from common import signing_key
+from common import portal_address, signing_key
 from common.this_database import connection_age, redis_name, refuse_borrowed_folders
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -84,10 +84,19 @@ if DEBUG and config('DATA_SET_KIND', default='live').strip().lower() not in DEBU
         'and training data only: set DEBUG=False, or DATA_SET_KIND to what this data really is.'
     )
 
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.webclerk.com']
+# The address people open this WebClerk at, said once (common/portal_address.py): the host answered here,
+# the origin a browser may write from, and where an invitation or a private link points. Outside DEBUG it is
+# required and https. No name is built in and there is no wildcard. SESSION_COOKIE_DOMAIN and
+# CSRF_COOKIE_DOMAIN stay unset: a cookie goes back to this host only.
+PORTAL_URL = portal_address.origin_of(
+    config('PORTAL_URL', default='') or (portal_address.ON_THIS_COMPUTER if DEBUG or TESTING else ''),
+    https_only=not (DEBUG or TESTING))
 
+# This machine's own names stay: a health check, and Django admin through an SSH tunnel.
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', portal_address.host_of(PORTAL_URL)]
 
-CORS_ALLOWED_ORIGINS = (
+# The development server's ports (npm run dev), another origin than runserver's. Only under DEBUG.
+_DEV_ORIGINS = [
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:5175',
@@ -95,25 +104,11 @@ CORS_ALLOWED_ORIGINS = (
     'http://localhost:5177',
     'http://127.0.0.1:5173',
     'http://127.0.0.1:5177',
-    'https://wcb.webclerk.com',
-    'https://webserving.com',
-    'https://www.webserving.com',
-)
+] if DEBUG else []
+CORS_ALLOWED_ORIGINS = [PORTAL_URL, *_DEV_ORIGINS]
 CORS_ALLOW_CREDENTIALS = True
 CORS_EXPOSE_HEADERS = ('X-WC-Email-Not-Sent',)      # common/middleware/actor.py
-
-# Required by Django when making cookie-authenticated requests from the Vite origin.
-CSRF_TRUSTED_ORIGINS = [
-    'http://localhost:5173',
-    'http://localhost:5174',
-    'http://localhost:5175',
-    'http://localhost:5176',
-    'http://localhost:5177',
-    'http://127.0.0.1:5173',
-    'http://127.0.0.1:5177',
-    'https://wcb.webclerk.com',
-    'https://*.webclerk.com',
-]
+CSRF_TRUSTED_ORIGINS = [PORTAL_URL, *_DEV_ORIGINS]
 
 INSTALLED_APPS = [
     'apps.accounts',
@@ -412,9 +407,6 @@ INQUIRY_SITES = {
     'jpods': {'name': 'JPods', 'form_url': 'https://library.jpods.com/register.html',
               'origins': ['https://jpods.com', 'https://www.jpods.com', 'https://library.jpods.com']},
 }
-
-# Where an emailed link to the portal points (an invitation: apps/core/services/invitation.py).
-PORTAL_URL = config('PORTAL_URL', default='http://localhost:5173')
 
 # Email Notification Settings
 COMPANY_NAME = config('COMPANY_NAME', default='WebClerk3')

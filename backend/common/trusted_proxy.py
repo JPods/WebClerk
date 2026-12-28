@@ -8,8 +8,8 @@ installation says which layout it is. Imports nothing, so settings.py can use it
 
 MISSING = (
     'TRUSTED_PROXY_HOPS is not set, so WebClerk will not start. Add one line to backend/.env:\n'
-    '  TRUSTED_PROXY_HOPS=0   gunicorn or runserver is reached directly (a development machine, '
-    'the installer, Docker)\n'
+    '  TRUSTED_PROXY_HOPS=0   gunicorn or runserver is reached directly (a demo or '
+    'development machine)\n'
     '  TRUSTED_PROXY_HOPS=1   the shipped nginx file is in front (tools/deploy/nginx/webclerk3.conf), '
     'which sets X-Forwarded-For to the address it saw\n'
     'It decides whose address the rate limits count; see backend/common/client_address.py.'

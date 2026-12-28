@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { SERVED_AT, servedAtTheRoot } from "./servedAtTheRoot";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import path from "path";
@@ -48,7 +49,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(getAppVersion()),
     },
-    base: env.VITE_BASE_PATH || '/',
+    base: SERVED_AT,
     build: {
       rollupOptions: {
         output: {
@@ -60,6 +61,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [
+      servedAtTheRoot(env),
       react(),
       svgr({
         svgrOptions: {
