@@ -522,7 +522,7 @@ function VelocityTab({ data }: { data: any }) {
   );
 }
 
-function AccountingTab({ data }: { data: any }) {
+export function AccountingTab({ data }: { data: any }) {
   const summary = data?.account_summary || [];
   const docs = data?.document_counts || {};
   const stale = data?.unaccounted_prior || {};
@@ -551,16 +551,17 @@ function AccountingTab({ data }: { data: any }) {
         </div>
       )}
 
-      {/* AP Aging summary */}
+      {/* AP aging: what we owe, from the ledger, by how late it is (the aged payables report's groups) */}
       {(data?.ap) && (
         <div className="cd-section">
           <h3 className="cd-section-title">Accounts Payable</h3>
           <div className="cd-metrics-row">
-            <MetricCard label="Open Purchases" value={data.ap.open_count} sub={formatCurrency(data.ap.open_total)} />
-            <MetricCard label="Current" value={formatCurrency(data.ap.current ?? 0)} sub="≤ 30 days" />
-            <MetricCard label="30-60 Days" value={formatCurrency(data.ap['30_60'] ?? 0)} />
-            <MetricCard label="60-90 Days" value={formatCurrency(data.ap['60_90'] ?? 0)} />
-            <MetricCard label="90+ Days" value={formatCurrency(data.ap.over_90 ?? 0)} />
+            <MetricCard label="Open Payables" value={data.ap.open_count} sub={formatCurrency(data.ap.open_total)} />
+            <MetricCard label="Due Later" value={formatCurrency(data.ap.future)} sub="in more than 30 days" />
+            <MetricCard label="Current" value={formatCurrency(data.ap.current)} sub="due within 30 days" />
+            <MetricCard label="1-30 Days Late" value={formatCurrency(data.ap.period_1)} />
+            <MetricCard label="31-60 Days Late" value={formatCurrency(data.ap.period_2)} />
+            <MetricCard label="Over 60 Days Late" value={formatCurrency(data.ap.period_3)} />
           </div>
         </div>
       )}

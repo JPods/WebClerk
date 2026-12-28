@@ -109,3 +109,19 @@ def test_an_unapplied_payment_is_a_credit_and_never_late():
     assert mine['balance_due'] == 30.0 == sum(mine['aging'].values())
     row = _mine(_get_receivable_aging({'as_of_date': TODAY.isoformat()})['rows'], buyer, 'org_id')
     assert (row['org_name'], row['credits'], row['total'], row['count']) == ('Credit Holder', -20.0, 30.0, 2)
+
+
+def test_the_dashboards_accounts_payable_is_what_we_owe_not_what_we_ordered():
+    """L8b-031: it totalled open purchase orders and aged them by the day they were made."""
+    from apps.accounts.services.aging import GROUPS as AGED
+    from apps.core.services.dashboard.dashboard_commerce import get_accounting_dashboard
+    from apps.transactions.models import Purchase
+    before = get_accounting_dashboard({'days': 30})['ap']
+    seller = OrgBase.objects.create(company='Dashboard Seller', org_type='vendor', is_active=True)
+    Purchase.objects.create(vendor_id=seller.pk, status='released', totals={'total': 500.0})
+    assert get_accounting_dashboard({'days': 30})['ap'] == before, 'an order placed is not owed'
+    _row(seller, 45, '70.00', source='AP', model_name='receipt')
+    after = get_accounting_dashboard({'days': 30})['ap']
+    assert after['open_total'] - before['open_total'] == 70.0 and after['open_count'] - before['open_count'] == 1
+    report = aged_payables_report()['grand_totals']
+    assert {g: after[g] for g in AGED} == {g: report[g] for g in AGED}
