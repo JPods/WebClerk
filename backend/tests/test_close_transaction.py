@@ -218,3 +218,22 @@ def test_an_allocation_that_waits_says_so(monkeypatch):
         assert 'waiting' in out['messages'][0]
         with pytest.raises(ValidationError):
             allocate(item.pk, 5, acted_by='sales1')      # 1 held and 6 waiting: 5 more is past the 10 there
+
+
+def test_a_close_names_the_item_the_door_moves(caplog):
+    """L4a-015: it read the envelope first, the door the foreign key; and it read the bucket after the
+    release, so every close of a sound commitment warned."""
+    from apps.products.models import Item
+    from apps.transactions.models import OrderLine
+    from apps.transactions.services.close_transaction import close_transaction
+    order, _line, item = _order_with_a_commitment(qty=5)
+    close_transaction('order', order.pk, reason='abandoned', acted_by='tester')
+    assert 'never held' not in caplog.text
+
+    order, line, item = _order_with_a_commitment(qty=5)
+    other = Item.objects.create(name='Other', quantity={'on_hand': 0, 'on_so': 0})
+    OrderLine.objects.filter(pk=line.pk).update(item_fk=item, item={'item_id': other.pk})
+    Item.objects.filter(pk=item.pk).update(quantity={**item.quantity, 'on_so': 1})
+    close_transaction('order', order.pk, reason='abandoned', acted_by='tester')
+    assert f'from item {item.pk} on_so' in caplog.text
+    assert f'from item {other.pk} ' not in caplog.text

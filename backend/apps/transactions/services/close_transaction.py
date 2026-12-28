@@ -24,6 +24,7 @@ from django.apps import apps as dj_apps
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 
+from apps.transactions.models.base_line_model import line_item_id
 
 logger = logging.getLogger(__name__)
 
@@ -43,18 +44,6 @@ COMMITMENT_TYPE: Dict[str, str] = {
 NO_COMMITMENT = ('invoice', 'receipt', 'cash')
 
 CLOSED_STATUSES = ('complete', 'canceled')
-
-
-def _item_id(line) -> Optional[int]:
-    item = line.item if isinstance(getattr(line, 'item', None), dict) else {}
-    for key in ('item_id', 'id_num', 'id'):
-        raw = item.get(key)
-        if raw:
-            try:
-                return int(raw)
-            except (TypeError, ValueError):
-                continue
-    return getattr(line, 'item_fk_id', None)
 
 
 def _warn_if_negative(item_id: int, bucket: str, delta: float, model_name: str, header) -> None:
@@ -115,24 +104,23 @@ def close_transaction(model_name: str, pk: int, *, reason: str, acted_by: str,
                 remaining = float(quantity.get('remaining') or 0)
                 if not remaining:
                     continue
-                item_id = _item_id(line)
+                item_id = line_item_id(line)      # the item the door moves
                 if not item_id:
                     logger.warning("[close] %s #%s line %s has no item — nothing to release",
                                    model_name, pk, line.pk)
                     continue
 
+                bucket = COMMITMENT_BUCKET.get(model_name)
+                if bucket:      # read before the line lets go: after it, the bucket is already released
+                    released[bucket] = round(released.get(bucket, 0) - remaining, 6)
+                    _warn_if_negative(item_id, bucket, -remaining, model_name, header)
+
                 # The line's own door releases what it held: setting is_complete makes
                 # remaining 0 through the one writer, and the save writes the Pending
                 # (Bill, 2026-09-22 — one door; writing one here too released it twice).
-                before = dict(quantity)
                 quantity['is_complete'] = True
                 line.quantity = quantity
                 line.save(update_fields=['quantity', 'dt_modified', 'version'])
-
-                bucket = COMMITMENT_BUCKET.get(model_name)
-                if bucket:
-                    released[bucket] = round(released.get(bucket, 0) - remaining, 6)
-                    _warn_if_negative(item_id, bucket, -remaining, model_name, header)
                 line_count += 1
 
         header.status = status
