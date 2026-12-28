@@ -140,10 +140,10 @@ def test_the_headline_is_right_for_a_customer_with_their_own_receivables_account
     assert after['posted'] and (after['headline'], after['headline_amount']) == ('customer_owes', 100.0)
 
 
-@pytest.mark.parametrize('amount, method, headline', [
-    (40, 'check', 'customer_paid'), (-40, 'check', 'paid_out'), (40, 'write-off', 'written_off')])
-def test_a_cash_headline_is_its_amount(admin_client, amount, method, headline):
+@pytest.mark.parametrize('way, method, headline', [
+    ('cash-in', 'check', 'customer_paid'), ('cash-out', 'check', 'paid_out'), ('cash-in', 'write-off', 'written_off')])
+def test_a_cash_headline_is_its_amount(admin_client, way, method, headline):
     buyer = OrgBase.objects.create(company='Cash Headline', org_type='customer', is_active=True)
-    cash = Cash.objects.create(amount=amount, available=amount, method=method, status='complete', customer_id=buyer.pk)
+    cash = Cash.objects.create(type=way, amount=40, available=40, method=method, status='complete', customer_id=buyer.pk)
     got = _result(_command(admin_client, 'cash', cash.pk, 'journal_preview'))
     assert (got['headline'], got['headline_amount']) == (headline, 40.0)

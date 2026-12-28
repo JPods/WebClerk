@@ -14,19 +14,19 @@ from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
 
-def _cash(amount):
-    return Cash.objects.create(customer=Customer.objects.create(company='Buyer'), amount=Decimal(amount),
+def _cash(amount, **fields):
+    return Cash.objects.create(**fields, customer=Customer.objects.create(company='Buyer'), amount=Decimal(amount),
                                method='check', status='complete')
 
 
-@pytest.mark.parametrize('first, then', [('100.00', '150.00'), ('100.00', '80.00'), ('-30.00', '-50.00'),
-                                         ('30.00', '-30.00')])
-def test_available_follows_the_amount(first, then):
-    cash = _cash(first)
+@pytest.mark.parametrize('first, then, way', [('100.00', '150.00', 'cash-in'), ('100.00', '80.00', 'cash-in'),
+                                              ('30.00', '50.00', 'cash-out')])
+def test_available_follows_the_amount(first, then, way):
+    cash = _cash(first, type=way)
     for _ in range(2):                                              # saved again, nothing more moves
         save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, 'amount': then})
         cash.refresh_from_db()
-        assert (cash.amount, cash.available) == (Decimal(then), Decimal(then))
+        assert (cash.amount, cash.available, cash.type) == (Decimal(then), Decimal(then), way)
     assert not check_cash_available(cash_id=cash.pk)
 
 

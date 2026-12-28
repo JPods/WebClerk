@@ -66,8 +66,8 @@ def headline_of(document) -> tuple:
     if kind == 'cash':
         amount = Decimal(str(document.amount or 0))
         if (document.method or '').lower() in ADJUSTMENT_ROLES:
-            return 'written_off', abs(amount)
-        return ('paid_out' if amount < 0 else 'customer_paid'), abs(amount)
+            return 'written_off', amount
+        return ('paid_out' if document.is_paid_out else 'customer_paid'), amount
     return '', Decimal('0')
 
 

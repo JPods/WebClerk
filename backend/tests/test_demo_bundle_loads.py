@@ -108,7 +108,7 @@ def _the_books_agree_with_the_documents():
         posted[key] = posted.get(key, 0) + (r.debit or 0) - (r.credit or 0)
     held = lambda account, model: {pk: round(v, 2) for (a, m, pk), v in posted.items() if a == account and m == model and round(v, 2)}
     owed = {i.pk: round(float(i.totals['total']), 2) for i in Invoice.objects.exclude(dt_journaled=0) if float(i.totals.get('total') or 0)}
-    paid = {c.pk: round(float(c.amount), 2) for c in Cash.objects.exclude(dt_journaled=0) if c.amount}
+    paid = {c.pk: round(float(c.signed_amount), 2) for c in Cash.objects.exclude(dt_journaled=0) if c.amount}
     money = {c.pk for c in Cash.objects.all() if c.method not in ADJUSTMENT_ROLES}      # a write-off settles without money
     receivable, cash = role_account('accounts_receivable'), role_account('undeposited_funds')
     assert owed and held(receivable, 'invoice') == owed

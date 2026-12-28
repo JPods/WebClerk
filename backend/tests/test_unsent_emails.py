@@ -246,8 +246,8 @@ def test_money_from_a_customer_goes_by_itself(ann, buyer, customer, chart_of_acc
     ('write-off', ['Adjustment to Your Account', ADJUSTED], 'write'),
     ('discount', ['Adjustment to Your Account', ADJUSTED], 'discount')])
 def test_other_cash_waits_for_the_person_and_tells_the_truth(kind, says, never, ann, buyer, customer, vendor, chart_of_accounts):
-    facts = {'refund': {'amount': -50, 'customer': customer, 'method': 'check'},
-             'vendor': {'amount': -50, 'vendor': vendor, 'method': 'check'}}.get(
+    facts = {'refund': {'type': 'cash-out', 'amount': 50, 'customer': customer, 'method': 'check'},
+             'vendor': {'type': 'cash-out', 'amount': 50, 'vendor': vendor, 'method': 'check'}}.get(
                  kind, {'amount': 50, 'customer': customer, 'method': kind})
     cash, answer = _complete(ann, contact_id=buyer.pk, **facts)
     assert mail.outbox == [] and 'kept_to_send' in _told(answer)

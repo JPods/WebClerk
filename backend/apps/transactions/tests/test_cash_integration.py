@@ -79,7 +79,7 @@ def test_cash_creation(invoice, contact):
 
 
 def test_cash_str_format(invoice, contact):
-    """Test that Cash __str__ uses signed format (+amount)."""
+    """Test that Cash __str__ says which way the money went."""
     cash = Cash.objects.create(
         invoice=invoice,
         contact_id=contact.pk,
@@ -87,8 +87,7 @@ def test_cash_str_format(invoice, contact):
         status='pending',
     )
     s = str(cash)
-    # __str__ uses :+.2f format, producing +75.50 for positive amounts
-    assert '+75.50' in s
+    assert 'cash-in 75.50' in s
     assert 'pending' in s
 
 
