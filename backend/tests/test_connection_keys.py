@@ -729,6 +729,7 @@ def test_a_save_past_the_door_takes_them_off_too():
 
 # ── nothing leaves in a bundle ──────────────────────────────────────────
 
+@pytest.mark.django_db(databases='__all__')      # the export reads the side databases too
 def test_no_package_carries_a_key_encrypted_or_not(settings, tmp_path, monkeypatch):
     from apps.core.management.commands import export_data
     from apps.core.services import demo_bundle
