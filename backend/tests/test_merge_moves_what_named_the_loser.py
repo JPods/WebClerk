@@ -38,23 +38,31 @@ def test_a_merged_customers_documents_and_people_are_the_winners(boss):
     pat = Contact.objects.create(email='pat@example.com', name_first='Pat', customer=loser)
     order = Order.objects.create(customer=loser, price_level='wholesale', addresses={'ship_to': {'city': 'Tulsa'}})
     line = OrderLine.objects.create(order=order, quantity={'active': 3, 'remaining': 3}, price={'unit': 7.0})
-    paid = Cash.objects.create(customer=loser, amount=25, available=25)
     action = Action.objects.create(action={'en': 'Call'}, refs={'links': {'customer': [{'id': loser.pk, 'company': 'Acme Inc'}]}})
 
     assert _merge(boss, 'customer', winner, loser)['merged'] == 1
 
     assert not OrgBase.objects.filter(pk=loser.pk).exists()
-    for row in (pat, order, line, paid, action):
+    for row in (pat, order, line, action):
         row.refresh_from_db()
-    assert (pat.customer_id, order.customer_id, line.customer_id, paid.customer_id) == (winner.pk,) * 4
-    assert float(paid.available) == 25
+    assert (pat.customer_id, order.customer_id, line.customer_id) == (winner.pk,) * 3
     # who, not how much or where: no price and no address moved
     assert float(line.price['unit']) == 7.0 and order.price_level == 'wholesale'
     assert order.addresses['ship_to']['city'] == 'Tulsa'
-    assert order.refs['links']['customer']['id'] == winner.pk
+    assert order.refs['links']['customer']['company'] == 'Acme'
     assert [e['id'] for e in action.refs['links']['customer']] == [winner.pk]
     winner.refresh_from_db()
     assert winner.attention == 'Pat' and winner.config['merged_records'][0]['id'] == loser.pk
+
+
+def test_a_customer_with_a_payment_has_a_ledger_row_and_is_not_merged_away(boss):
+    winner, loser = Customer.objects.create(company='Acme'), Customer.objects.create(company='Acme Inc')
+    paid = Cash.objects.create(customer=loser, amount=25, available=25)
+    with pytest.raises(Refused) as caught:
+        _merge(boss, 'customer', winner, loser)
+    assert caught.value.code == 'merge_refused' and 'ledger row' in caught.value.message
+    paid.refresh_from_db()
+    assert paid.customer_id == loser.pk
 
 
 def test_a_merged_vendors_purchases_and_items_are_the_winners(boss):

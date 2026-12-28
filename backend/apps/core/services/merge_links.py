@@ -159,8 +159,8 @@ def take_reached(reached: Dict[str, List[int]], winner) -> None:
 
 def _org_snapshot(row) -> None:
     """A document's own copy of who its customer or vendor is (refs.links) is the winner's now."""
-    from apps.transactions.models.base_transaction_model import BaseTransactionModel
-    if isinstance(row, BaseTransactionModel):
+    from apps.transactions.models.base_transaction_model import TransactionBaseModel
+    if isinstance(row, TransactionBaseModel):
         from apps.transactions.services.denormalize_org_links import denormalize_org_links
         denormalize_org_links(row, row._meta.model_name)
 
