@@ -27,7 +27,7 @@ def roles(db):
 
 @pytest.fixture
 def codes():
-    return list(GlAccount.objects.filter(is_active=True).order_by('pk').values_list('ida', flat=True)[:3])
+    return ['1000-cash', '6900-bank_fees', '4900-miscellaneous_income']
 
 
 def _entry(actor, lines, memo='zz accrual'):
@@ -110,3 +110,20 @@ def test_accounting_posts_one_and_no_other_role_does(django_user_model, codes):
         with pytest.raises(Refused):
             run_command(actor, 'reverse_entry', 'gl_journal', row.pk, {'reason': 'x'})
     assert GlJournal.objects.filter(source_model__startswith='manual').count() == 2
+
+
+@pytest.mark.parametrize('account, why', [
+    ('1100-accounts_receivable', "customers' ledgers"), ('2000-accounts_payable', "vendors' ledgers"),
+    ('2230-small_stings_payable', "vendors' ledgers"), ('1200-inventory', 'the stock held'), ('1210-work_in_process', 'the stock held'),
+    ('1110-other_receivables', "customers' ledgers")])
+@pytest.mark.parametrize('side, other', [('debit', 'credit'), ('credit', 'debit')])
+def test_an_account_whose_detail_is_kept_elsewhere_is_refused(admin, account, why, side, other):  # noqa: F811
+    """Receivables, payables and inventory, and the receivables account a customer has of their own."""
+    from apps.orgs.models import OrgBase
+    if account.startswith('1110'):
+        _entry(admin, [{'account': account, side: 5}, {'account': '1000-cash', other: 5}])        # no customer's: posted
+        OrgBase.objects.create(company='ZZ Own Account', org_type='customer', gl_accounts={'ar': account})
+    before = GlJournal.objects.count()
+    with pytest.raises(Refused, match=why) as refused:
+        _entry(admin, [{'account': '1000-cash', other: 5}, {'account': account, side: 5}])
+    assert refused.value.code == 'control_account' and account in refused.value.message and GlJournal.objects.count() == before

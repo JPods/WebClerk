@@ -145,9 +145,11 @@ def test_journal_entry_edges(admin):  # noqa: F811
     from apps.accounts.services.chart import role_account
     ar, ap, inv, bank = (role_account(r) for r in ('accounts_receivable', 'accounts_payable', 'inventory', 'undeposited_funds'))
     books()
-    for name, code in (('AR', ar), ('AP', ap), ('INVENTORY', inv)):
-        tryit(f'post to {name} {code}', lambda: je(admin, [{'account': code, 'debit': 10}, {'account': bank, 'credit': 10}]))
-        books()
+    for code in (ar, ap, inv):
+        with pytest.raises(Refused) as refused:
+            je(admin, [{'account': code, 'debit': 10}, {'account': bank, 'credit': 10}])
+        assert refused.value.code == 'control_account'
+    ap = role_account('other_income')          # the probes below only need a second account
     tryit('same account both sides', lambda: je(admin, [{'account': bank, 'debit': 10}, {'account': bank, 'credit': 10}]))
     tryit('300 rows of .01', lambda: je(admin, [{'account': bank, 'debit': '0.01'}] * 300 + [{'account': ap, 'credit': 3}])['created'])
     big = '90071992547409.93'

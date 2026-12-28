@@ -3,7 +3,8 @@
     POST /wcapi/gl_account/<id>/journal_entry/   {"memo": "…", "lines": [{"account": code, "debit": x} | {…, "credit": x}, …]}
     POST /wcapi/gl_journal/<id>/reverse_entry/   {"reason": "…"}      any row of the entry
 
-Debits equal credits or nothing is posted, every account is in the chart and active, and there is a memo. It is posted
+Debits equal credits or nothing is posted, every account is in the chart and active, none is receivables, payables or
+inventory (_refuse_control_accounts), and there is a memo. It is posted
 by journalize (journalize_manual) and never edited or deleted: the save door refuses that for every GL row
 (accounts/behaviours.py). It is corrected by its exact opposite, each row naming the row it takes back (reversal_of),
 written where every reversal is (ledger_balance.reverse_gl_rows). The entry is started from an account of the chart,
@@ -31,6 +32,36 @@ def _figure(value, name: str, n: int) -> Decimal:
     return figure
 
 
+def _control_accounts() -> dict:
+    """{account: (what its balance must equal, what to correct instead)} of the accounts whose detail is kept elsewhere."""
+    from apps.accounts.models import GlAccount
+    from apps.accounts.services.chart import role_account
+    from apps.accounts.services.journalize import PAYABLE_ROLES
+    from apps.orgs.models import OrgBase
+    receivable = {role_account('accounts_receivable', required=False),
+                  *OrgBase.objects.exclude(gl_accounts__ar=None).values_list('gl_accounts__ar', flat=True)}
+    payable = {role_account(role, required=False) for role in PAYABLE_ROLES}
+    stock = set(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))     # check_gl_inventory's
+    return {account: said for accounts, said in (
+        (receivable, ("what the customers' ledgers say", 'the invoice or the payment (a credit memo, an adjustment)')),
+        (payable, ("what the vendors' ledgers say", 'the receipt or the payment')),
+        (stock, ('the value of the stock held', 'the stock with a count, or the document that moved it')),
+    ) for account in accounts if account}
+
+
+def _refuse_control_accounts(postings) -> None:
+    """No typed entry on receivables, payables or inventory: it would set the account apart from its detail, and for the
+    first two nothing would notice (review of Q788, 2026-12-28; the owner is asked). To allow it, take away the one call."""
+    control = _control_accounts()
+    for n, posting in enumerate(postings, 1):
+        if posting['account'] in control:
+            equals, instead = control[posting['account']]
+            raise Refused(409, 'control_account',
+                          f"Line {n}: the balance of {posting['account']} must equal {equals}, and an entry typed here would "
+                          f'set them apart. Correct {instead} instead, and the account follows. Nothing was posted.',
+                          {'line': n, 'account': posting['account']})
+
+
 def _postings(lines) -> list:
     """The typed lines, each checked; every account that is not in the chart is named at once."""
     from django.core.exceptions import ValidationError
@@ -50,6 +81,7 @@ def _postings(lines) -> list:
         require_accounts((f'line {n}', p['account']) for n, p in enumerate(out, 1))
     except ValidationError as e:
         raise Refused(400, 'account_unknown', ' '.join(e.messages) + ' Nothing was posted.', 'account') from e
+    _refuse_control_accounts(out)
     return out
 
 
