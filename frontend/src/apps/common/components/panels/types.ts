@@ -5,72 +5,11 @@
  */
 
 // ---------------------------------------------------------------------------
-// User Roles
-// ---------------------------------------------------------------------------
-
-/** Available user roles in the system */
-export type UserRole =
-  | "admin"
-  | "superadmin"
-  | "super_admin"
-  | "administrator"
-  | "manager"
-  | "user"
-  | "viewer"
-  | "guest";
-
-/** Admin-level roles that have full access */
-export const ADMIN_ROLES: UserRole[] = [
-  "admin",
-  "superadmin",
-  "super_admin",
-  "administrator",
-];
-
-/** Manager-level roles (includes admin) */
-export const MANAGER_ROLES: UserRole[] = [...ADMIN_ROLES, "manager"];
-
-/** Standard user roles (includes manager) */
-export const USER_ROLES: UserRole[] = [...MANAGER_ROLES, "user"];
-
-/** All roles including viewers */
-export const ALL_ROLES: UserRole[] = [...USER_ROLES, "viewer", "guest"];
-
-// ---------------------------------------------------------------------------
 // Entity Types
 // ---------------------------------------------------------------------------
 
 /** The model a panel belongs to — any model can have panels. */
 export type EntityType = string;
-
-// ---------------------------------------------------------------------------
-// Permission Types
-// ---------------------------------------------------------------------------
-
-/** Panel permission configuration */
-export interface PanelPermissions {
-  /** Roles that can view this panel (empty = hidden from all) */
-  viewRoles: UserRole[];
-  /** Roles that can edit data in this panel (empty = read-only for all) */
-  editRoles: UserRole[];
-}
-
-/** Default permissions for each panel type */
-export const DEFAULT_PANEL_PERMISSIONS: Record<string, PanelPermissions> = {
-  comments: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  documents: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  qa: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  contactLinks: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  financials: { viewRoles: MANAGER_ROLES, editRoles: ADMIN_ROLES },
-  actions: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  shipping: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  communications: { viewRoles: ALL_ROLES, editRoles: USER_ROLES },
-  linkages: { viewRoles: ALL_ROLES, editRoles: ADMIN_ROLES },
-  metadata: { viewRoles: ADMIN_ROLES, editRoles: ADMIN_ROLES },
-  refs: { viewRoles: ADMIN_ROLES, editRoles: ADMIN_ROLES },
-  prefs: { viewRoles: USER_ROLES, editRoles: ADMIN_ROLES },
-  rawData: { viewRoles: ADMIN_ROLES, editRoles: ADMIN_ROLES },
-};
 
 // ---------------------------------------------------------------------------
 // Base Panel Props
@@ -92,12 +31,6 @@ export interface BasePanelProps<T = unknown> {
 
   /** Force read-only mode regardless of permissions */
   readOnly?: boolean;
-
-  /** Override default view roles */
-  viewRoles?: UserRole[];
-
-  /** Override default edit roles */
-  editRoles?: UserRole[];
 
   /** Additional CSS classes */
   className?: string;
@@ -142,38 +75,6 @@ export interface EntityMetadata {
   flags?: Record<string, boolean>;
   display?: Record<string, string>;
   custom?: Record<string, unknown>;
-  [key: string]: unknown;
-}
-
-/** Entity refs structure for relationships */
-export interface EntityRefs {
-  links?: {
-    contact?: RefLink[];
-    customer?: RefLink[];
-    vendor?: RefLink[];
-    manufacturer?: RefLink[];
-    employee?: RefLink[];
-    rep?: RefLink[];
-    order?: RefLink[];
-    invoice?: RefLink[];
-    purchase?: RefLink[];
-    quote?: RefLink[];
-    workorder?: RefLink[];
-    item?: RefLink[];
-    email?: RefLink[];
-    phone?: RefLink[];
-    address?: RefLink[];
-    domain?: RefLink[];
-    document?: RefLink[];
-    project?: RefLink[];
-    [key: string]: RefLink[] | undefined;
-  };
-  lineage?: {
-    parent_id?: number;
-    parent_model?: string;
-    source_id?: number;
-    source_type?: string;
-  };
   [key: string]: unknown;
 }
 

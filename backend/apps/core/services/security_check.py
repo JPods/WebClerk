@@ -76,7 +76,6 @@ KNOWN_PUBLIC = (
     'wcapi/sync/bundle/callback/',
     'wcapi/sync/form-library/',
     'wcapi/sync/receive/',
-    'wcapi/token/',
     'wcapi/token_refresh/',
     'wcapi/webserving/search/',
 )
@@ -201,6 +200,11 @@ def check_platform() -> list:
             or getattr(settings, 'X_FRAME_OPTIONS', '') not in ('DENY', 'SAMEORIGIN')):
         out.append(finding('frame_header', 'high', 'X-Frame-Options is not sent, so another site can frame WebClerk.',
                            'Restore XFrameOptionsMiddleware and X_FRAME_OPTIONS in settings.'))
+    if not (settings.DEBUG or settings.TESTING) and settings.CACHES['default']['BACKEND'].endswith('LocMemCache'):
+        out.append(finding('limits_per_worker', 'high',
+                           'CACHE_URL is not set, so each server process counts the rate limits by itself: with four, '
+                           'a limit of 10 is 40, and a restart starts every count again.',
+                           'Set CACHE_URL in .env to a Redis (CACHE_URL=redis://127.0.0.1:6379/2) and restart.'))
     if connection.vendor == 'postgresql':
         with connection.cursor() as cur:
             cur.execute('select current_user, rolsuper from pg_roles where rolname = current_user')
@@ -273,8 +277,8 @@ def check_doors(routes: Optional[list] = None, known: tuple = KNOWN_PUBLIC) -> l
 
 
 def check_door_list(rows: Optional[list] = None, door_list: Optional[tuple] = None) -> list:
-    """No other doors (Bill, 2026-12-02). Three findings, each high:
-    a route outside the named doors; a route a package opened; a plain view nobody looked at."""
+    """No other doors (Bill, 2026-12-02). Four findings, each high: a route outside the named
+    doors; a route a package opened; a plain view nobody looked at; a route nothing limits."""
     from apps.core.services import doors
     rows = doors.census() if rows is None else rows
     door_list = doors.doors() if door_list is None else door_list
@@ -299,6 +303,11 @@ def check_door_list(rows: Optional[list] = None, door_list: Optional[tuple] = No
         out.append(finding('unlisted_function_view', 'high',
                            f'{len(set(unseen))} plain view(s) are not on the looked-at list: {shown(unseen)}.',
                            'Read the view: who may call it and what it returns. Then name it in doors.FUNCTION_DOORS.'))
+    unlimited = [r['route'] for r in rows if r['own'] and not r['limited']]
+    if unlimited:
+        out.append(finding('route_without_a_limit', 'high',
+                           f'{len(set(unlimited))} route(s) answer any number of requests: {shown(unlimited)}.',
+                           'Give the DRF view its throttle, or wrap the plain view in common.rate_limit.rate_limited.'))
     return out
 
 

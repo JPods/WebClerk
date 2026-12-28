@@ -25,7 +25,7 @@ from common.middleware.rendering import EnsureRenderedMiddleware
 from common.middleware.security import WriteGateMiddleware
 from common.middleware.secret_guard import SecretGuardMiddleware
 from common.middleware.athena_validation import AthenaValidationMiddleware
-from common.middleware.security_checks import HttpsEnforcementMiddleware, SecurityAlertMiddleware
+from common.middleware.security_checks import SecurityAlertMiddleware
 from common.middleware.helpers import ENVELOPE_SKIPS  # noqa: F401 – used by tests
 
 __all__ = [
@@ -39,7 +39,6 @@ __all__ = [
     "WriteGateMiddleware",
     "SecretGuardMiddleware",
     "AthenaValidationMiddleware",
-    "HttpsEnforcementMiddleware",
     "SecurityAlertMiddleware",
     "ENVELOPE_SKIPS",
 ]

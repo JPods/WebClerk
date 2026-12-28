@@ -1,20 +1,18 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, cast
 from apps.core.permissions import IsOperations  # any login reached these (2026-11-29)
 from rest_framework.views import APIView
-from rest_framework import status, permissions
 from django.shortcuts import get_object_or_404
-from apps.products.models.bill_of_material import BillOfMaterial
 from apps.products.models.item import Item
 from apps.products.serializers.bom_serializers import BillOfMaterialSerializer
 from apps.products.services import bom_ops as bom_services
 from common.api_responses import api_response
-from rest_framework import serializers
 
 
-class BOMListCreateView(APIView):
+class BOMListView(APIView):
+    """An item's BOM lines, read. A line is made, changed and deleted as any record is:
+    /wcapi/bill_of_material/ (R-006)."""
     permission_classes = [IsOperations]
 
     def get(self, request, parent_id: int):
@@ -33,45 +31,6 @@ class BOMListCreateView(APIView):
             'total': len(serializer.data)
         }
         return api_response(data=payload)
-
-    def post(self, request, parent_id: int):
-        data = request.data.copy()
-        data['parent_id'] = parent_id
-        serializer = BillOfMaterialSerializer(data=data)
-        if serializer.is_valid():
-            # serializer.validated_data is already a dict-like object; cast directly for type checkers
-            validated: dict[str, Any] = cast(dict[str, Any], serializer.validated_data)
-            line = bom_services.create_bom_line(**validated)
-            out = BillOfMaterialSerializer(line).data
-            return api_response(data=out, status_code=status.HTTP_201_CREATED)
-        return api_response(success=False, status_code=400, message='Validation error', error={'fields': serializer.errors})
-
-
-class BOMDetailView(APIView):
-    permission_classes = [IsOperations]
-
-    def get_object(self, pk: int) -> BillOfMaterial:
-        return get_object_or_404(BillOfMaterial, pk=pk)
-
-    def get(self, request, pk: int):
-        line = self.get_object(pk)
-        data = BillOfMaterialSerializer(line).data
-        return api_response(data=data)
-
-    def patch(self, request, pk: int):
-        line = self.get_object(pk)
-        serializer = BillOfMaterialSerializer(line, data=request.data, partial=True)
-        if serializer.is_valid():
-            validated: dict[str, Any] = cast(dict[str, Any], serializer.validated_data)
-            updated = bom_services.update_bom_line(line, **validated)
-            data = BillOfMaterialSerializer(updated).data
-            return api_response(data=data)
-        return api_response(success=False, status_code=400, message='Validation error', error={'fields': serializer.errors})
-
-    def delete(self, request, pk: int):
-        line = self.get_object(pk)
-        bom_services.delete_bom_line(line)
-        return api_response(message='Deleted', data=None, status_code=200)
 
 
 class BOMExpandTreeView(APIView):

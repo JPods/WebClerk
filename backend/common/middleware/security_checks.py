@@ -1,18 +1,16 @@
-"""Security enforcement middleware — HTTPS, alert thresholds, empty-result monitoring.
+"""Security monitoring middleware — alert thresholds, empty-result monitoring.
 
 Implements controls documented in readmes/50-security-policy-webclerk.md:
-  - §4: HTTPS-only enforcement (localhost dev exempt)
   - §7: Alert thresholds for failed auth, empty results, unsigned requests
   - §12: Connection sunset, Athena HMAC absent tracking
+
+HTTPS is Django's own redirect (settings.SECURE_SSL_REDIRECT), in one place.
 
 Established: 2026-09-10
 """
 import logging
 import time
 from collections import defaultdict
-
-from django.conf import settings
-from django.http import JsonResponse
 
 logger = logging.getLogger('console')
 security_logger = logging.getLogger('security')
@@ -30,58 +28,6 @@ AUTH_FAIL_LIMIT = 10           # failures per IP
 AUTH_FAIL_WINDOW = 300         # seconds (5 minutes)
 EMPTY_RESULT_THRESHOLD = 5    # consecutive zero-result queries before alert
 UNSIGNED_SAVE_LOG_INTERVAL = 10  # alert every N unsigned saves per user
-
-
-class HttpsEnforcementMiddleware:
-    """Reject plain HTTP requests to wcapi and bundle endpoints.
-
-    Localhost (127.0.0.1, ::1) is exempt for development.
-    Django's SECURE_SSL_REDIRECT handles the general case; this is
-    belt-and-suspenders for the API layer specifically.
-    """
-
-    PROTECTED_PREFIXES = ('/wcapi/', '/api/sync/')
-
-    # Localhost addresses exempt from HTTPS requirement
-    LOCALHOST = {'127.0.0.1', '::1', '::ffff:127.0.0.1', 'localhost'}
-
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    def __call__(self, request):
-        # Never enforce in DEBUG mode — dev servers use HTTP
-        if getattr(settings, 'DEBUG', False):
-            return self.get_response(request)
-
-        # Only enforce on protected paths
-        path = request.path or '/'
-        if not any(path.startswith(p) for p in self.PROTECTED_PREFIXES):
-            return self.get_response(request)
-
-        # Check if request is HTTPS
-        # request.is_secure() respects SECURE_PROXY_SSL_HEADER
-        if request.is_secure():
-            return self.get_response(request)
-
-        # Exempt localhost development
-        remote = request.META.get('REMOTE_ADDR', '')
-        if remote in self.LOCALHOST:
-            return self.get_response(request)
-
-        # Exempt if SECURE_SSL_REDIRECT is already handling it
-        # (avoid double-rejecting in production)
-        if getattr(settings, 'SECURE_SSL_REDIRECT', False):
-            return self.get_response(request)
-
-        security_logger.warning(
-            "[SECURITY] Rejected plain HTTP request to %s from %s",
-            path, remote,
-        )
-        return JsonResponse({
-            'success': False,
-            'message': 'HTTPS required for all API requests',
-            'error': {'code': 'https_required'},
-        }, status=403)
 
 
 class SecurityAlertMiddleware:

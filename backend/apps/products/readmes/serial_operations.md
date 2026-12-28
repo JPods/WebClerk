@@ -45,7 +45,7 @@ config.actions[] (one entry per event, Serial.log_action)
                │
      ┌─────────┼─────────┐
      │         │         │
-serial~issue│  reference_existing()
+serial~issue│  save: referenced
      │         │         │
      ▼         │         ▼
 ┌─────────┐    │   ┌────────────┐
@@ -55,7 +55,7 @@ serial~issue│  reference_existing()
      ▼         │
   returned     │
                │
-        change_status()
+        save: status
                │
                ▼
      ┌─────────────────┐
@@ -80,7 +80,7 @@ warranty, issue and return under `/wcapi/products/` were removed on 2026-12-25: 
 | POST | `/wcapi/_manage/` action `create_serial_on_receive` | Receive a unit on a purchase → status=available |
 | GET | `/wcapi/products/items/{id}/serials/` | List serials for an item (optional `?status=available`) |
 | GET | `/wcapi/products/serials/{id}/history/` | The serial's config.actions, oldest first |
-| POST | `/wcapi/products/serials/{id}/status/` | Generic status change with reason |
+| PUT | `/wcapi/serial/{id}/` | Any other change of the record, its status included (scrapped, in-service) |
 
 ---
 
@@ -112,15 +112,6 @@ POST /wcapi/serial/<id>/return/  {reason?: 'Defective', warehouse_id?}
 # → status='returned' (Serial.return_from_customer): waiting for inspection before it is sold again
 #   (what makes it available again is Bill's to rule, 2026-11-29)
 # → config.actions: 'Returned from customer', with what it waits for
-```python
-serial = reference_existing(
-    item_id=250, serial_number='CUST-SN-999',
-    customer_id=55, document_type='workorder', document_id=300,
-    remaining_warranty_days=90
-)
-# → status='referenced', warranty starts with 90 days remaining
-# → config.actions: action='referenced', doc_type, doc_id, org_id=customer_id
-```
 
 ### Search
 ```python
@@ -182,8 +173,6 @@ Every date is UTC epoch ms (Bill, 2026-12-26). A save or a file that sends text,
 send. A day with no time is entered as 23:59 local time on that day.
 
 On return: active dates cleared, `days` preserved. On re-issue: dates recalculated fresh.
-
-For `reference_existing` (customer-owned units entering for service): warranty starts immediately with `remaining_warranty_days` as the window.
 
 ---
 

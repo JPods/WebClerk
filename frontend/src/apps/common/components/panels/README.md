@@ -236,7 +236,7 @@ custom table rendering. A speciality is a prop or a slot, not a new table.
 | `ContactPanel.tsx` | Specialized contact panel with purpose/role |
 | `getModelDetailPath.ts` | Model → detail route + window size mapping |
 | `types.ts` | Shared types |
-| `usePermissions.ts` | Role-based access hook |
+| `@/context/PermissionsContext` | What the login's role views and edits, as the server sends it (`_permissions/`); no panel keeps a role list |
 | `documentUpload.ts` | Upload utilities |
 
 ### Entity panels (specialized behavior beyond LinkedRecordsPanel)
@@ -258,7 +258,6 @@ These exist because they have domain-specific behavior that a generic linked-rec
 
 | File | Visible to |
 |------|-----------|
-| `RefsPanel.tsx` | admin — `.refs` JSON viewer |
 
 ---
 

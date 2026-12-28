@@ -19,7 +19,6 @@ OUT_OF_RULE = frozenset({
     'wcapi/login/',
     'wcapi/logout/',
     'wcapi/me/',
-    'wcapi/token/',
     'wcapi/token_refresh/',
     'wcapi/reset/',
     'wcapi/signup/',
@@ -78,7 +77,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/ai/report/',
     'wcapi/ai/review/',
     'wcapi/ai/search-feedback/',
-    'wcapi/cash/<int:cash_id>/status/',
     'wcapi/cash/gateway-config/',
     'wcapi/document/<int:document_id>/delete/',
     'wcapi/document/<int:document_id>/download/',  # step 1 made it; owed: after_get on document
@@ -87,7 +85,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/hooks/submit/',
     'wcapi/init-bundle/',
     'wcapi/instance/submit/',
-    'wcapi/products/bom/<int:pk>/',
     'wcapi/products/inventory/layers/',
     'wcapi/products/items/<int:item_id>/bom/where-used/',
     'wcapi/products/items/<int:item_id>/serials/',
@@ -95,7 +92,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/products/items/<int:parent_id>/bom/expand/',
     'wcapi/products/items/inventory/',
     'wcapi/products/serials/<int:serial_id>/history/',
-    'wcapi/products/serials/<int:serial_id>/status/',
     'wcapi/register-installation/',
     'wcapi/register-installation/subscribe/',
     'wcapi/report/run/',                         # step 1 made it; owed: POST /wcapi/report/<id>/run/

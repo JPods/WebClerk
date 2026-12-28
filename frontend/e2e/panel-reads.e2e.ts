@@ -40,9 +40,11 @@ const SKIP_TABS = new Set(['_link', 'link']);
 function mintRefreshToken(): string {
   const py = [
     'from django.contrib.auth import get_user_model',
-    'from apps.core.token_views import RoleTokenObtainPairSerializer',
+    'from rest_framework_simplejwt.tokens import RefreshToken',
     `u = get_user_model().objects.get(email=${JSON.stringify(SWEEP_USER)})`,
-    'print(RoleTokenObtainPairSerializer.get_token(u))',
+    't = RefreshToken.for_user(u)',
+    't["role"] = u.role',
+    'print(t)',
   ].join('\n');
   const out = execFileSync(path.join(BACKEND, 'venv/bin/python'), ['manage.py', 'shell', '-c', py],
     { cwd: BACKEND, encoding: 'utf8' });

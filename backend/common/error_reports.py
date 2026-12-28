@@ -111,9 +111,11 @@ class Scrubber(EventScrubber):
 
 def options() -> dict:
     return {
-        'traces_sample_rate': 1.0,
-        'send_default_pii': True,
-        'event_scrubber': Scrubber(send_default_pii=True),
+        # One request in twenty is timed. Nobody is named: no address, cookie or login goes with a report
+        # (S1-010; whether reports may go to Sentry at all is Bill's, Q581).
+        'traces_sample_rate': 0.05,
+        'send_default_pii': False,
+        'event_scrubber': Scrubber(send_default_pii=False),
         # In running code a key is held under any name (value, sent, held), so no name tells it.
         'include_local_variables': False,
         'before_send': last_look,                # after everything in it has become text

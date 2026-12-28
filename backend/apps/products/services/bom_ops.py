@@ -13,14 +13,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from typing import Iterable
-from django.db import transaction
 from django.db.models import Q
 from apps.products.models.bill_of_material import BillOfMaterial
 from apps.products.models.item import Item
 
 
 # ---------------------------------------------------------------------------
-# Existing CRUD operations
+# Reading
 # ---------------------------------------------------------------------------
 
 def list_bom_lines(parent_id: int, *, as_of: date | None = None, revision: str | None = None) -> Iterable[BillOfMaterial]:
@@ -34,28 +33,6 @@ def list_bom_lines(parent_id: int, *, as_of: date | None = None, revision: str |
             (Q(dt_effective_to__isnull=True) | Q(dt_effective_to__gte=as_of))
         )
     return qs.order_by('sequence', 'id')
-
-
-@transaction.atomic
-def create_bom_line(**data) -> BillOfMaterial:
-    line = BillOfMaterial(**data)
-    line.full_clean()
-    line.save()
-    return line
-
-
-@transaction.atomic
-def update_bom_line(line: BillOfMaterial, **data) -> BillOfMaterial:
-    for k, v in data.items():
-        setattr(line, k, v)
-    line.full_clean()
-    line.save()
-    return line
-
-
-@transaction.atomic
-def delete_bom_line(line: BillOfMaterial) -> None:
-    line.delete()
 
 
 def recalc_parent_cost(parent_id: int) -> None:
@@ -292,7 +269,7 @@ def _get_on_hand(item_id: int) -> Decimal:
 
 
 __all__ = [
-    'list_bom_lines', 'create_bom_line', 'update_bom_line', 'delete_bom_line',
+    'list_bom_lines',
     'recalc_parent_cost', 'expand_tree', 'build_cost', 'propagate_cost_up',
     'find_top_level_assemblies', 'calc_net_build_qty', 'BOMTreeRow',
 ]

@@ -5,7 +5,6 @@
 from django.urls import path
 
 from apps.core.views.cookie_token_refresh import CookieTokenRefreshView
-from apps.core.token_views import RoleTokenObtainPairView
 
 from apps.core.views.auth_views import AuthAcceptView, AuthResetView, AuthLoginView, AuthLogoutView, AuthMeView, AuthSignUpView
 from apps.core.views.wcapi import (
@@ -38,6 +37,7 @@ from apps.core.views.register_installation_view import RegisterInstallationView,
 from apps.core.views.instance_submit_view import InstanceSubmitView
 from apps.core.views.hook_clearance_view import HookClearanceView
 from apps.core.views.hook_submit_view import HookSubmitView
+from common.rate_limit import rate_limited
 
 urlpatterns = [
     # ── Auth (no prefix — user-facing) ─────────────────────────────
@@ -47,7 +47,6 @@ urlpatterns = [
     path("wcapi/reset/", AuthResetView.as_view(), name="api-auth-reset"),
     path("wcapi/logout/", AuthLogoutView.as_view(), name="api-auth-logout"),
     path("wcapi/me/", AuthMeView.as_view(), name="api-auth-me"),
-    path("wcapi/token/", RoleTokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("wcapi/token_refresh/", CookieTokenRefreshView.as_view(), name="token_refresh"),
 
     # ── Data CRUD (no prefix — business records) ───────────────────
@@ -96,14 +95,14 @@ urlpatterns = [
     # Image library
     path("wcapi/_image/<str:model_name>/<str:ida>/<str:size>", ImageView.as_view(), name="wcapi-image"),
     # WCHQ services — no auth required (system config only, no business data)
-    path("wcapi/init-bundle/", InitBundleView.as_view(), name="wcapi-init-bundle"),
+    path("wcapi/init-bundle/", rate_limited('public_bundle')(InitBundleView.as_view()), name="wcapi-init-bundle"),
     # Named recommended sets — an installation asks for the one it is missing
-    path("wcapi/get/bundle_<str:name>.json", NamedBundleView.as_view(), name="wcapi-named-bundle"),
+    path("wcapi/get/bundle_<str:name>.json", rate_limited('public_bundle')(NamedBundleView.as_view()), name="wcapi-named-bundle"),
     path("wcapi/register-installation/", RegisterInstallationView.as_view(), name="wcapi-register-installation"),
     path("wcapi/register-installation/subscribe/", SubscriptionView.as_view(), name="wcapi-subscribe"),
-    path("wcapi/instance/submit/", InstanceSubmitView.as_view(), name="wcapi-instance-submit"),
-    path("wcapi/hooks/review/", HookClearanceView.as_view(), name="wcapi-hook-review"),
-    path("wcapi/hooks/submit/", HookSubmitView.as_view(), name="wcapi-hook-submit"),
+    path("wcapi/instance/submit/", rate_limited('instance')(InstanceSubmitView.as_view()), name="wcapi-instance-submit"),
+    path("wcapi/hooks/review/", rate_limited('instance')(HookClearanceView.as_view()), name="wcapi-hook-review"),
+    path("wcapi/hooks/submit/", rate_limited('instance')(HookSubmitView.as_view()), name="wcapi-hook-submit"),
     # System dispatcher — catch-all for _pjpv_* and future system actions
     # MUST be last so specific _ routes above take priority
     path("wcapi/_<str:action>/", SystemDispatchView.as_view(), name="wcapi-system"),

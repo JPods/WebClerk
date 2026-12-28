@@ -10,11 +10,11 @@ FRONTEND = BACKEND.parent / 'frontend'
 
 GONE = {
     'apps/products/readmes/serial_operations.md': ('/serials/receive/', '/serials/reference/', '/serials/search/',
-                                                   '/serials/warranty/', '`/serials/{id}/issue/`', '`/serials/{id}/return/`'),
+                                                   '/serials/warranty/', '/status/`', '`/serials/{id}/issue/`', '`/serials/{id}/return/`'),
     'apps/products/readmes/pricing_operations.md': ('portal/js/views/customer/catalog.js',),
 }
 LIVE = ('/wcapi/serial/1/issue/', '/wcapi/serial/1/return/', '/wcapi/products/items/1/serials/',
-        '/wcapi/products/serials/1/history/', '/wcapi/products/serials/1/status/', '/wcapi/_report_fields/')
+        '/wcapi/products/serials/1/history/', '/wcapi/_report_fields/')
 
 
 @pytest.mark.parametrize('path,words', GONE.items())

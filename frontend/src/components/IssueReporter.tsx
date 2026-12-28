@@ -34,13 +34,12 @@ import { useConsoleCapture } from "../hooks/useConsoleCapture";
 import { createRecord, submitToWchq } from "@/api/wcapi";
 import { useSelector } from "react-redux";
 import type { RootState } from "../store";
-import useDataSetInfo from "../hooks/useDataSetInfo";
+import { fetchSignedInSystemInfo } from "../utils/dataSetInfo";
 
 declare const __APP_VERSION__: string;
 
 export function IssueReporter() {
   const user = useSelector((state: RootState) => state.auth.user);
-  const { backend: systemInfo } = useDataSetInfo();
 
   const [isOpen, setIsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -112,6 +111,7 @@ export function IssueReporter() {
       setError(null);
 
       try {
+        const systemInfo = await fetchSignedInSystemInfo();
         const consoleErrors =
           includeErrors && capturedErrors.length > 0
             ? capturedErrors.map((err) => `[${err.type}] ${err.message}${err.stack ? "\n" + err.stack : ""}`)
@@ -144,7 +144,7 @@ export function IssueReporter() {
               contact_id: user?.id ?? null,
             },
             context: {
-              instance_uuid: systemInfo?.instance_uuid ?? "",
+              instance_uuid: systemInfo.instance_uuid,
               page_url: window.location.href,
               screen_size: `${window.innerWidth}x${window.innerHeight}`,
               user_agent: navigator.userAgent,
@@ -167,13 +167,13 @@ export function IssueReporter() {
         const localUuid = localResult?.record?.uuid ?? null;
 
         // Forward to WC HQ through our server, which holds the Athena token.
-        if (systemInfo?.wchq?.url) {
+        if (systemInfo.wchq.url) {
           const hqPayload = {
             ...actionPayload,
             metadata: {
               ...(actionPayload.metadata as Record<string, unknown>),
               source_instance: {
-                instance_uuid: systemInfo?.instance_uuid ?? "",
+                instance_uuid: systemInfo.instance_uuid,
                 local_id: localId,
                 local_uuid: localUuid,
               },

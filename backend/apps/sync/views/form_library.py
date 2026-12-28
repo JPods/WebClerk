@@ -25,7 +25,7 @@ from rest_framework.views import APIView
 
 from apps.core.models import Report
 from apps.sync.models.connection import Connection
-from apps.sync.models.bundle import Bundle
+from apps.sync.services import bundle_record
 from apps.sync.services.connections import ConnectionUnavailable, outbound_key, refusal
 from common.api_responses import api_response
 
@@ -205,7 +205,8 @@ class FormLibraryCheckoutView(APIView):
                 # The checkout's own record of itself, kept once the door has taken the Report.
                 connection = Connection.objects.filter(name='Mac-Andi', is_active=True).first()
                 if connection:
-                    b = Bundle.objects.create(
+                    bundle_record.make(
+                        {'uuid': str(uuid_str)},
                         connection=connection,
                         direction='pull',
                         model_name='report',
@@ -217,7 +218,6 @@ class FormLibraryCheckoutView(APIView):
                         },
                         response={'action': action, 'local_id': report.id},
                     )
-                    b.save_payload_to_disk({'uuid': str(uuid_str)})
         except Refused as refused:
             return _refused(refused)
 
@@ -280,7 +280,8 @@ class FormLibrarySubmitView(APIView):
             'config': report.config,
         }
 
-        bundle = Bundle.objects.create(
+        bundle = bundle_record.make(
+            payload,
             connection=connection,
             direction='push',
             model_name='report',
@@ -292,7 +293,6 @@ class FormLibrarySubmitView(APIView):
                 'submitted_by': request.user.pk,
             },
         )
-        bundle.save_payload_to_disk(payload)
 
         return api_response(data={
             'bundle_id': bundle.id,
@@ -313,8 +313,10 @@ class FormLibraryRestoreView(APIView):
         # Reports are admin-edited; so is putting one back to its library copy (security audit
         # M4, 2026-11-29: any login could overwrite a Report's form).
         from apps.core.services import access
-        from apps.core.services.door import Actor
-        if not access.is_admin(Actor.from_request(request)):
+        from apps.core.services.door import Actor, Refused
+        from apps.core.services.save import save_record
+        actor = Actor.from_request(request)
+        if not access.is_admin(actor):
             return api_response(success=False, status_code=403, message='Restoring a form is for an admin.',
                                 error={'code': 'admin_required', 'details': 'Restoring a form is for an admin.'})
         report_id = request.data.get('report_id')
@@ -333,9 +335,11 @@ class FormLibraryRestoreView(APIView):
         if not original_form:
             return api_response(success=False, status_code=400, error={'code': 'no_library_original_found__thi', 'details': 'No library original found — this form was not checked out from the library'})
 
-        config['form'] = original_form
-        report.config = config
-        report.save(update_fields=['config', 'dt_modified', 'version'])
+        try:
+            save_record(actor, {'config.form': original_form},     # the leaf: put in place, not merged
+                        model_key='report', record_id=report.pk)
+        except Refused as refused:
+            return _refused(refused)
 
         return api_response(data={
             'report_id': report.id,

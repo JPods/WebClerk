@@ -6,6 +6,8 @@
  * Use this to prevent accidentally mixing DEV/STAGING/PRODUCTION data.
  */
 
+import apiClient from "../api/axios";
+
 export interface DataSetInfo {
   id: string;
   name: string;
@@ -13,20 +15,15 @@ export interface DataSetInfo {
   is_demo?: boolean;
 }
 
+/** What anyone is told. A signed-in person is told more: see fetchSignedInSystemInfo. */
 export interface SystemInfo {
-  instance_uuid?: string;
-  wchq?: { url: string };
   data_set: DataSetInfo;
-  database: {
-    host: string;
-    name: string;
-  };
-  server: {
-    debug: boolean;
-    django_version: number[];
-    python_version: string;
-  };
   message: string;
+}
+
+export interface SignedInSystemInfo extends SystemInfo {
+  instance_uuid: string;
+  wchq: { url: string };
 }
 
 /** The data set these screens were built for: what the server's DATA_SET_KIND said at the build. */
@@ -68,6 +65,12 @@ export async function fetchBackendSystemInfo(
   return null;
 }
 
+/** The same address asked with the login: the instance's id and its WC HQ link. Throws when it is not answered. */
+export async function fetchSignedInSystemInfo(): Promise<SignedInSystemInfo> {
+  const { data } = await apiClient.get("/wcapi/_system_info/");
+  return data?.data ?? data;
+}
+
 /**
  * Check if frontend and backend data sets match
  */
@@ -102,14 +105,6 @@ export function logDataSetInfo(
 
   if (backend?.data_set) {
     console.log("Backend:", backend.data_set.id, "-", backend.data_set.name);
-    console.log(
-      "Database:",
-      backend.database?.name ?? "N/A",
-      "@",
-      backend.database?.host ?? "N/A",
-    );
-    console.log("Server Debug:", backend.server?.debug ?? "N/A");
-
     const validation = validateDataSetMatch(frontend, backend.data_set);
     if (validation.isMatch) {
       console.log("%c" + validation.message, "color: green; font-weight: bold");

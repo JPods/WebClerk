@@ -1,13 +1,17 @@
-"""AthenaValidationMiddleware — verify frontend validation tokens on write requests.
+"""AthenaValidationMiddleware — notice a save whose payload changed after the page checked it.
 
 The frontend computes HMAC-SHA256(athena_key, canonical_payload) after envelope
 validation passes. The athena_key lives in the JWT claims (issued at login).
-This middleware verifies the HMAC — proving the request went through legitimate
-frontend validation.
+This middleware verifies the HMAC.
+
+It is not an access control. The key rides in the access token the caller already holds, so whoever
+can save can also sign, and a save with no signature is allowed. What it catches is an accident: a
+payload altered between the page's check and the send. Who may save what is the save door's
+(core/services/save.py).
 
 Three outcomes:
   1. Token present + valid   → request proceeds (normal)
-  2. Token present + invalid → 400 reject (payload tampered after validation)
+  2. Token present + invalid → 400 reject (payload changed after the page checked it)
   3. Token absent            → request proceeds but flagged in audit trail
                                (API clients, curl, devtools — legitimate but unvalidated)
 
@@ -43,7 +47,7 @@ def is_save(request) -> bool:
 
 
 class AthenaValidationMiddleware:
-    """Verify frontend HMAC validation tokens on save requests."""
+    """Refuse a save whose signature does not match its payload. Not an access control."""
 
     def __init__(self, get_response):
         self.get_response = get_response

@@ -13,7 +13,8 @@ A door is a route. It exists only if it is named here:
                         opened: the standing check fails until it is named or the tool removed.
   * ``FUNCTION_DOORS``  routes served by plain Django views. They carry no permission classes,
                         so nothing can read from the code whether they ask for a login; a
-                        person looked at each. A new one fails the check until it is named.
+                        person looked at each. A new one fails the check until it is named, and until it is
+                        wrapped in ``rate_limited`` (common/rate_limit.py).
 
 ``census()`` is the one walk of the URL tree; the standing security check and the tests read it.
 """
@@ -38,8 +39,6 @@ WIRED_VIEWS = (
 FUNCTION_DOORS = (
     'media/company/logos/<str:name>',
     'tools/journal_formatter.html',
-    'wcapi/_settings_bootstrap/',
-    'wcapi/_settings_fetch_hq/',
     'wcapi/_settings_health/',
     'wcapi/get/bundle_<str:name>.json',
     'wcapi/hooks/review/',
@@ -83,8 +82,9 @@ def is_own(module: str) -> bool:
 
 
 def census() -> list:
-    """Every route: {route, view, module, own, function}. ``function`` is True for a plain
-    Django view (no DRF permission classes to read)."""
+    """Every route: {route, view, module, own, function, limited}. ``function`` is True for a plain
+    Django view (no DRF permission classes to read); ``limited`` is True when something counts its
+    requests: a DRF view's throttles, or rate_limited on a plain one (common/rate_limit.py)."""
     from django.urls import URLPattern, URLResolver, get_resolver
     rows = []
 
@@ -99,7 +99,8 @@ def census() -> list:
                 name = cls.__name__ if cls else getattr(cb, '__name__', '') or ''
                 rows.append({'route': prefix + str(p.pattern), 'view': f'{module}.{name}', 'module': module,
                              'own': is_own(module),
-                             'function': getattr(cls, 'permission_classes', None) is None})
+                             'function': getattr(cls, 'permission_classes', None) is None,
+                             'limited': bool(getattr(cls, 'throttle_classes', None) or getattr(cb, 'rate_scope', None))})
     walk(get_resolver().url_patterns)
     return rows
 

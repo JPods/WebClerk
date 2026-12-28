@@ -39,8 +39,7 @@ def company_profile(db):
 def _user(email, *, staff=False, role=None):
     u = get_user_model().objects.create_user(email=email, password=None,
                                              name_first="T", name_last="U", username=email)
-    u.is_staff = staff
-    u.role = role or ""
+    u.role = role or ("accounting" if staff else "")
     u.save()
     return u
 
@@ -90,8 +89,18 @@ def test_a_buyer_is_published_what_a_customer_is(company_profile):
 
 @pytest.mark.django_db
 def test_unlisted_role_gets_nothing(company_profile):
-    p = _payload(_get(_user("sales@example.com", role="sales")))
+    p = _payload(_get(_user("guest@example.com", role="assignee")))
     assert set(p) == {"_version"}
+
+
+@pytest.mark.django_db
+def test_the_staff_tick_box_names_no_key(company_profile):
+    """What a person may do comes from their role alone (Q572, S2-012)."""
+    u = _user("ticked@example.com", role="customer")
+    u.is_staff = True
+    u.save()
+    p = _payload(_get(u))
+    assert "costing" not in p and p["company"]["pay_to"] == PAY_TO
 
 
 @pytest.mark.django_db

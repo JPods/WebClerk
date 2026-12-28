@@ -371,10 +371,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       if (!entries.length) return;
       try {
         const { manageAction } = await import('@/api/wcapi');
-        await manageAction('log_user_navigation', {
-          contact_id: Number(user!.id),
-          entries,
-        });
+        await manageAction('log_user_navigation', { entries });
       } catch { /* silent */ }
     }, 30000);
   }, [db.selectedModel, user?.id]);

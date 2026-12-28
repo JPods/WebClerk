@@ -21,9 +21,10 @@ import logging
 from django.core.management import call_command
 from django.http import StreamingHttpResponse, JsonResponse
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
 
+from apps.core.permissions import IsAdminRole, IsOperations
 from apps.core.services.door import Actor, Refused
 from common.api_responses import api_response
 from .models import Conversation, Message
@@ -237,17 +238,13 @@ class HealthView(APIView):
 
 class DiagnoseView(APIView):
     """
-    GET  /wcapi/ai/diagnose/  — Full Alice diagnostic for Andi device manager.
-    POST /wcapi/ai/diagnose/  — Run a specific remediation action.
+    GET /wcapi/ai/diagnose/  — Full Alice diagnostic for Andi device manager.
 
-    GET returns a structured report of every Alice subsystem with ok/fail
-    and a remediation hint for each failure. Andi reads this to decide
-    what to fix instead of blindly restarting everything.
-
-    POST body: {"action": "migrate" | "restart_celery" | "pull_model" | "reindex"}
-    Runs the specified remediation and returns the result.
+    A structured report of every Alice subsystem with ok/fail and a remediation hint for
+    each failure. It is a report only: migrating the database and restarting a service are
+    done by the person at the server, never by a web request (R-014).
     """
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAdminRole]
 
     def get(self, request):
         checks = {}
@@ -286,26 +283,6 @@ class DiagnoseView(APIView):
             'checks': checks,
             'recommended_actions': actions,
         })
-
-    def post(self, request):
-        action = request.data.get('action', '')
-
-        if action == 'migrate':
-            return self._do_migrate()
-        elif action == 'restart_celery':
-            return self._do_restart_celery()
-        elif action == 'reindex':
-            return self._do_reindex()
-        elif action == 'pull_model':
-            return api_response(
-                data={'message': 'Model pull must be done via ollama CLI'},
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-        else:
-            return api_response(
-                data={'message': f'Unknown action: {action}. Valid: migrate, restart_celery, reindex'},
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
 
     # ── Check methods ─────────────────────────────────────────────
 
@@ -421,47 +398,6 @@ class DiagnoseView(APIView):
         except Exception as e:
             return {'ok': False, 'error': str(e)}
 
-    # ── Remediation methods ───────────────────────────────────────
-
-    def _do_migrate(self):
-        try:
-            call_command('migrate', '--run-syncdb', verbosity=0)
-            return api_response(data={'action': 'migrate', 'result': 'ok'})
-        except Exception as e:
-            return api_response(
-                data={'action': 'migrate', 'result': 'failed', 'error': str(e)},
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-    def _do_restart_celery(self):
-        import subprocess
-        try:
-            result = subprocess.run(
-                ['sudo', 'systemctl', 'restart', 'webclerk3-celery'],
-                capture_output=True, text=True, timeout=30,
-            )
-            if result.returncode == 0:
-                return api_response(data={'action': 'restart_celery', 'result': 'ok'})
-            return api_response(
-                data={'action': 'restart_celery', 'result': 'failed', 'error': result.stderr},
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        except Exception as e:
-            return api_response(
-                data={'action': 'restart_celery', 'result': 'failed', 'error': str(e)},
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-    def _do_reindex(self):
-        try:
-            call_command('reindex_vectors', verbosity=0)
-            return api_response(data={'action': 'reindex', 'result': 'ok'})
-        except Exception as e:
-            return api_response(
-                data={'action': 'reindex', 'result': 'failed', 'error': str(e)},
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
 
 class DeviceStatusView(APIView):
     """
@@ -469,12 +405,13 @@ class DeviceStatusView(APIView):
     POST /wcapi/ai/device-status/  — Andi/Mac pushes device telemetry.
 
     Stored in Setting(purpose='device_status', parent_model='system').
-    Dashboard reads GET; Andi/Mac scripts POST every 5 minutes, signed in as andi.
+    Dashboard reads GET; Andi/Mac scripts POST every 5 minutes, signed in as this instance's
+    Andi (settings.ANDI_WC_EMAIL). Nobody else writes it.
 
     The stress_rating (1-5) is computed from the telemetry:
       1 = cool and quiet, 5 = critical.
     """
-    permission_classes = [IsAuthenticated]  # scripts post as the andi instance agent
+    permission_classes = [IsOperations]
 
     def get(self, request):
         from apps.core.models import Setting
@@ -486,31 +423,40 @@ class DeviceStatusView(APIView):
         return api_response(data=setting.config)
 
     def post(self, request):
+        from django.conf import settings
         from apps.core.models import Setting
-        data = request.data
-        if not data:
+        from apps.core.services.door import Actor
+        from apps.core.services.save import save_record
+
+        andi = (settings.ANDI_WC_EMAIL or '').strip().lower()
+        if not andi or (request.user.email or '').strip().lower() != andi:
             return api_response(
-                data={'error': 'No data provided'},
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_403_FORBIDDEN,
+                message="Device status is reported by this instance's Andi login only.",
+                error_code='andi_only',
             )
+        if not isinstance(request.data, dict) or not request.data:
+            return api_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                message='Send the readings as an object: {"cpu_temp_max_c": 61, ...}.',
+                error_code='no_readings',
+            )
+        data = {**request.data, 'stress_rating': self._compute_stress(request.data), 'dt_updated': _utc_now_iso()}
 
-        # Compute stress rating from telemetry
-        data['stress_rating'] = self._compute_stress(data)
-        data['dt_updated'] = _utc_now_iso()
-
-        setting, created = Setting.authorized_update_or_create(
-            purpose='device_status',
-            parent_model='system',
-            defaults={
-                'name': 'device_status:system',
-                'config': data,
-            },
-        )
+        # The server keeps this one Setting itself; Andi's role writes no Settings.
+        held = Setting.objects.filter(purpose='device_status').first()
+        gone = [k for k in (held.config or {}) if k not in data] if held else []      # a sensor no longer read
+        saved = save_record(Actor.system(source='device-status'), {
+            'config': data,
+            **{f'config.{k}': {'mode': 'delete'} for k in gone},
+            **({'id': held.pk} if held else {
+                'name': 'device_status:system', 'purpose': 'device_status', 'parent_model': 'system'}),
+        }, model_key='setting')
 
         return api_response(data={
             'stored': True,
             'stress_rating': data['stress_rating'],
-            'created': created,
+            'created': saved.created,
         })
 
     @staticmethod
@@ -758,9 +704,9 @@ class ReindexView(APIView):
     POST /wcapi/ai/reindex/
     Body: {"source": "all"}  # optional: readmes, models, services, views, etc.
 
-    Triggers re-indexing of the knowledge base. Staff only.
+    Triggers re-indexing of the knowledge base. Admin only.
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminRole]
 
     def post(self, request):
         source = request.data.get("source", "all")
