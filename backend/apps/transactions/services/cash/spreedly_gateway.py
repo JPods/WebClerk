@@ -9,6 +9,8 @@ TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768 and Q774: "Last four 
   NEVER: card number, CVV, the card's own token (pm_xxx), its type, expiry or fingerprint, or anything replayable.
   The gateway's client-side SDK (iframe) collects card data.
   Our HTML/JS never touches card data. Token in a token.
+  Nor is Spreedly asked to keep the card after a charge (Bill, 2026-12-27, Q776): no retain_on_success is sent,
+  and Spreedly keeps a card for later charges only when asked.
 """
 
 import logging
@@ -88,8 +90,7 @@ class SpreedlyService:
     # ── Transactions ─────────────────────────────────────────────────
 
     def purchase(self, payment_method_token: str, amount_cents: int,
-                 currency: str = "USD", order_id: str = "",
-                 retain: bool = True) -> dict:
+                 currency: str = "USD", order_id: str = "") -> dict:
         """Authorize + capture in one step."""
         body = {
             "transaction": {
@@ -97,14 +98,12 @@ class SpreedlyService:
                 "amount": amount_cents,
                 "currency_code": currency,
                 "order_id": order_id,
-                "retain_on_success": retain,
             }
         }
         return self._request("POST", f"/gateways/{self.gateway_token}/purchase.json", body)
 
     def authorize(self, payment_method_token: str, amount_cents: int,
-                  currency: str = "USD", order_id: str = "",
-                  retain: bool = True) -> dict:
+                  currency: str = "USD", order_id: str = "") -> dict:
         """Authorize only — capture later."""
         body = {
             "transaction": {
@@ -112,7 +111,6 @@ class SpreedlyService:
                 "amount": amount_cents,
                 "currency_code": currency,
                 "order_id": order_id,
-                "retain_on_success": retain,
             }
         }
         return self._request("POST", f"/gateways/{self.gateway_token}/authorize.json", body)
@@ -166,10 +164,6 @@ class SpreedlyService:
     def get_payment_method(self, pm_token: str) -> dict:
         """Retrieve Spreedly payment method details (never returns full card number)."""
         return self._request("GET", f"/payment_methods/{pm_token}.json")
-
-    def retain_payment_method(self, pm_token: str) -> dict:
-        """Retain (vault) a Spreedly payment method for future use."""
-        return self._request("PUT", f"/payment_methods/{pm_token}/retain.json")
 
     def redact_payment_method(self, pm_token: str) -> dict:
         """Permanently remove a Spreedly payment method from the vault."""

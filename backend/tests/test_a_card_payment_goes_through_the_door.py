@@ -13,6 +13,8 @@ Q770: it lists the other methods the program writes or offers too: small-balance
 
 Q774: of a card a Cash keeps the last four digits, with the gateway's references to the charge and its refunds.
 
+Q776: the gateway is not asked to retain the card it charges.
+
 Q775: a card payment has one name, card; credit-card is on no list and in no record.
 
 No test reaches Spreedly: the gateway is a fake, or the real client with its HTTP replaced; no key is entered.
@@ -63,12 +65,13 @@ CARD = {'last_four_digits': '4242', 'card_type': 'zz-visa', 'month': 12, 'year':
 def spreedly(monkeypatch):
     """The real client, its HTTP replaced: Spreedly answers with `status` and a message that quotes the card's
     token, and names the card whole. {'status', 'succeeds', 'errors' (how a refusal is worded), 'keys'}"""
-    says = {'status': 200, 'succeeds': True, 'errors': True, 'asked': [],
+    says = {'status': 200, 'succeeds': True, 'errors': True, 'asked': [], 'sent': [],
             'keys': (card_token(31), card_token(32))}
     secret, gateway_token = says['keys']
 
     def request(method, url, json=None, **kw):
         says['asked'].append(url)
+        says['sent'].append(json)
         asked = (json or {}).get('transaction') or {}
         token = asked.get('payment_method_token') or says.get('card')
         says['card'] = token
@@ -295,9 +298,35 @@ def test_a_refund_and_a_look_at_a_card_say_no_token_either(spreedly, caplog):
     assert token not in str(service.refund('txn-1', 100, full=False))
     spreedly.update(status=404)
     with pytest.raises(spreedly_gateway.SpreedlyError) as refused:
-        service.retain_payment_method(token)
+        service.redact_payment_method(token)
     assert token in spreedly['asked'][-1]
-    assert token not in str(refused.value) and 'retain' in caplog.text and token not in _logged(caplog)
+    assert token not in str(refused.value) and 'redact' in caplog.text and token not in _logged(caplog)
+
+
+# ── Q776: the gateway is not asked to keep the card ───────────────────
+
+@pytest.mark.django_db(transaction=True)
+def test_a_charge_does_not_ask_the_gateway_to_retain_the_card(client, django_user_model, invoice, spreedly):
+    """The one call of a pay is the purchase, and its body is these four things: Spreedly retains only when asked."""
+    _login(client, django_user_model, 'admin')
+    cash_id, token = _card_cash(client, invoice), card_token(8)
+    assert _send_pay(client, cash_id, token, '60.00').status_code == 200
+    assert Cash.objects.get(pk=cash_id).status == 'complete'
+    [url], [body] = spreedly['asked'], spreedly['sent']
+    assert url.endswith('/purchase.json')
+    assert body == {'transaction': {'payment_method_token': token, 'amount': 6000, 'currency_code': 'USD',
+                                    'order_id': f'wc3-{cash_id}'}}
+
+
+def test_an_authorize_does_not_either_and_nothing_else_asks(spreedly):
+    cash_commands._gateway().authorize(card_token(9), 100)
+    assert set(spreedly['sent'][-1]['transaction']) == {'payment_method_token', 'amount', 'currency_code', 'order_id'}
+    # The words a request to retain is made of, in the program's code (the docstring's own mention is not quoted).
+    asks = re.compile(r"""["']retain_on_success["']|/retain\.json|retain_payment_method""")
+    root = Path(spreedly_gateway.__file__).resolve().parents[4]
+    code = [p for top in ('apps', 'common') for p in (root / top).rglob('*.py')]
+    assert Path(spreedly_gateway.__file__).resolve() in code
+    assert [str(p) for p in code if asks.search(p.read_text())] == []
 
 
 # ── Q774: the last four and the references ────────────────────────────
