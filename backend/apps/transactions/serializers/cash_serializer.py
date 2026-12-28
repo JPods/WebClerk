@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from apps.transactions.models import Cash, Invoice
 from apps.core.models import Contact
+from apps.core.services.access import STAFF_ROLES, own_role
 
 
 class CashSerializer(serializers.ModelSerializer):
@@ -32,7 +33,7 @@ class CashSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         request = self.context.get('request')
-        if request and not getattr(request.user, 'is_staff', False):
+        if request and own_role(request.user) not in STAFF_ROLES:
             data.pop('gateway_response', None)
             data.pop('gateway_transaction_id', None)
             data.pop('gateway_payment_intent_id', None)

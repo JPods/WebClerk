@@ -18,11 +18,12 @@ Path forms:
     "currency.*"     every direct child of currency (all of currency)
 
 Role mapping (request.user is a core.Contact — AUTH_USER_MODEL):
-    1. is_staff or is_superuser        -> role key "staff"
-    2. otherwise the login's role — the one the door reads (access.own_role) —
-       names the key: customer and buyer → "user_customer", vendor →
-       "user_vendor", manufacturer → "user_manufacturer", rep → "user_rep"
-       (Bill, 2026-09-29: one role, not a second list in contact.refs.roles).
+    1. the login's role — the one the door reads (access.own_role) — names the key:
+       customer and buyer → "user_customer", vendor → "user_vendor", manufacturer →
+       "user_manufacturer", rep → "user_rep" (Bill, 2026-09-29: one role, not a second
+       list in contact.refs.roles).
+    2. every other staff role          -> role key "staff". The is_staff tick-box names no
+       key: what a person may do comes from their role alone (Bill, Q572, 2026-12-25).
     3. a key with no entry in bootstrap_exposure contributes nothing. A user
        whose key has no entry (or who has no role) gets an empty payload
        plus _version — fail closed, never a silent default. A missing or
@@ -49,7 +50,7 @@ from rest_framework import status
 STAFF_ROLE_KEY = 'staff'
 
 
-#: The exposure key for each role outside the staff flags.
+#: The exposure key for each role outside the company.
 ROLE_EXPOSURE_KEYS = {'customer': 'user_customer', 'buyer': 'user_customer',
                       'vendor': 'user_vendor', 'manufacturer': 'user_manufacturer',
                       'rep': 'user_rep'}
@@ -59,10 +60,9 @@ def bootstrap_role_keys(user) -> list:
     """Role keys used to look up config.bootstrap_exposure for this user."""
     if not user or not getattr(user, 'is_authenticated', False):
         return []
-    if getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
-        return [STAFF_ROLE_KEY]
-    from apps.core.services.access import own_role
-    key = ROLE_EXPOSURE_KEYS.get(own_role(user) or '')
+    from apps.core.services.access import STAFF_ROLES, own_role
+    role = own_role(user) or ''
+    key = ROLE_EXPOSURE_KEYS.get(role) or (STAFF_ROLE_KEY if role in STAFF_ROLES else None)
     return [key] if key else []
 
 

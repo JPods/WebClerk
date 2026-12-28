@@ -66,10 +66,7 @@ class RoleAwareModelSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         request = self.context.get('request')
         if request:
-            user = getattr(request, 'user', None)
-            is_staff = user and (
-                getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False)
-            )
-            if not is_staff:
+            from apps.core.services.access import STAFF_ROLES, own_role
+            if own_role(getattr(request, 'user', None)) not in STAFF_ROLES:
                 data.pop('commission', None)
         return data

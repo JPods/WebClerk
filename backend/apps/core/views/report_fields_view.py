@@ -1,11 +1,8 @@
 """
 Report field registry — returns available fields for a model, grouped by source.
 
-Used by the Report Designer to populate the field picker.
-
-qqqReview by 2026-09-10: access is restricted to admin only via
-REPORT_FIELD_REGISTRY_RESTRICTED. Set to False during development.
-Once the designer is stable, set True and enforce is_superuser.
+Used by the Report Designer and the token builder to populate the field picker. For company
+staff, by role (Bill, Q572).
 
 GET /wcapi/report-fields/?model=order
   → { direct: [...], related: {...}, json_paths: [...], lines: [...] }
@@ -16,17 +13,14 @@ import logging
 from typing import Any, Dict, List
 
 from django.db import models
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.constants.model_registry import get_model
+from apps.core.permissions import IsStaffRole
 from common.schemas.aspects import party_roles
 
 logger = logging.getLogger(__name__)
-
-# qqqReview by 2026-09-10: set True when report designer access control is finalized
-REPORT_FIELD_REGISTRY_RESTRICTED = False
 
 
 # ── Field type mapping ──────────────────────────────────────────────
@@ -234,17 +228,9 @@ class ReportFieldsView(APIView):
 
     Returns available fields for the report designer, grouped by source.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffRole]
 
     def get(self, request):
-        # qqqReview by 2026-09-10: enforce admin restriction
-        if REPORT_FIELD_REGISTRY_RESTRICTED:
-            if not (request.user.is_superuser or request.user.is_staff):
-                return Response(
-                    {"error": "Report field registry requires admin access"},
-                    status=403,
-                )
-
         model_name = request.query_params.get("model", "").strip().lower()
         if not model_name:
             return Response(
