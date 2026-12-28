@@ -418,7 +418,7 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
         return Decimal('0')
     other = sum(int(r.get('amount_cents') or 0) for r in refunds
                 if r is not entry) / Decimal(100)
-    unapplied = (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
+    unapplied = (_d(cash.signed_amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
                  - other)
     left = _d(entry['amount_cents']) / 100 - max(unapplied, Decimal('0'))
     reversed_total = Decimal('0')

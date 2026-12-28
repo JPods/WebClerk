@@ -254,7 +254,7 @@ const FLOW_ENVELOPE: Record<string, SchemaNode> = {
 // ─── Cash-specific ────────────────────────────────────────────────
 
 const CASH_FIELDS: Record<string, SchemaNode> = {
-  amount:     NUM('Positive=received, negative=disbursed'),
+  amount:     NUM('Always positive; type says received (cash-in) or paid out (cash-out)'),
   available:  NUM('Remaining to apply (starts = amount)'),
   tendered:   NUM('Amount physically tendered (cash)'),
   change:     NUM('Change returned (tendered - amount)'),

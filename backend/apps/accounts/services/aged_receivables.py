@@ -88,7 +88,7 @@ def unapplied_payments(customer_ids: Optional[list] = None) -> list:
         if customer_ids is not None and org_id not in customer_ids:
             continue
         rows.append({'org_id': org_id, 'model_name': 'cash', 'parent_id': cash.pk, 'dt_due': None,
-                     'value_original': -cash.amount, 'value_available': -cash.available})
+                     'value_original': -cash.signed_amount, 'value_available': -cash.signed_available})
     return rows
 
 

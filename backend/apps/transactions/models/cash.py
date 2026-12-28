@@ -34,24 +34,32 @@ def default_metadata() -> dict:
 
 
 
+def signed_sum(field: str = 'amount'):
+    """The aggregate of a cash field as money moved: what came in, less what went out."""
+    return models.Sum(models.Case(models.When(type='cash-out', then=-models.F(field)), default=models.F(field)))
+
+
 class Cash(HardDeleteOnly, BaseModel):
     """Cash — cash in (AR) and cash out (AP).
+
+    Its amounts are positive and its type is the direction (Bill, Q540 and Q548, 2026-12-24). Whoever
+    needs the direction in the number reads ``signed_amount``, ``signed_available`` or ``signed_sum``.
 
     cash-in: customer pays us → applied to Invoice via a Pending application record.
     cash-out: we pay vendor → applied to Receipt via the same pending path.
     """
 
     CASH_TYPE_CHOICES = [
-        ('cash-in', 'Cash In'),        # money in (+) — AR
-        ('cash-out', 'Cash Out'),      # money out (-) — AP
+        ('cash-in', 'Cash In'),        # money in — AR
+        ('cash-out', 'Cash Out'),      # money out — AP
     ]
 
     type = models.CharField(
         max_length=20,
         choices=CASH_TYPE_CHOICES,
-        default='cash-out',
+        default='cash-in',
         db_index=True,
-        help_text="Required. cash-in=money in (AR), cash-out=money out (AP). Category tells the rest."
+        help_text="Which way the money went: cash-in=received, cash-out=paid out. Category tells the rest."
     )
 
     # Where this cash was created — polymorphic parent
@@ -118,7 +126,7 @@ class Cash(HardDeleteOnly, BaseModel):
         db_column='vendor_id',
         help_text="Vendor org — cash paid out"
     )
-    amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Positive=cash in, negative=cash out. SUM(amount) = net cash position.")
+    amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="How much money moved, always positive. type says which way.")
     available = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Amount remaining to apply. Starts = amount, decremented as applied to invoices.")
     tendered = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Amount physically tendered (cash scenarios). May exceed amount.")
     change = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Change returned. tendered - amount when tendered > amount.")
@@ -215,6 +223,8 @@ class Cash(HardDeleteOnly, BaseModel):
                 condition=~models.Q(gateway_payment_intent_id=''),
                 name='uniq_cash_gateway_intent',
             ),
+            # Which way it went is its type's to say (Bill, Q540).
+            models.CheckConstraint(condition=models.Q(amount__gte=0), name='cash_amount_is_positive'),
         ]
 
     def __str__(self):
@@ -226,7 +236,7 @@ class Cash(HardDeleteOnly, BaseModel):
             parent = f"Purchase #{self.purchase_id}"
         else:
             parent = "unlinked"
-        return f"Cash #{self.id} - {self.amount:+.2f} ({self.status}) for {parent}"
+        return f"Cash #{self.id} - {self.type} {self.amount:.2f} ({self.status}) for {parent}"
 
     def mark_as_completed(self):
         """Mark cash as completed"""
@@ -355,12 +365,40 @@ class Cash(HardDeleteOnly, BaseModel):
     def is_prepayment(self) -> bool:
         return self.category == self.PREPAYMENT
 
+    @property
+    def is_paid_out(self) -> bool:
+        return self.type == 'cash-out'
+
+    @property
+    def signed_amount(self) -> Decimal:
+        """The amount as money moved: positive in, negative out."""
+        amount = Decimal(str(self.amount or 0))
+        return -amount if self.is_paid_out else amount
+
+    @property
+    def signed_available(self) -> Decimal:
+        """What is left to apply, as money moved: positive in, negative out."""
+        available = Decimal(str(self.available or 0))
+        return -available if self.is_paid_out else available
+
+    def _assert_amount_and_direction(self):
+        """An amount is positive and the type is one of the two directions (Bill, Q540)."""
+        from apps.core.services.door import Refused
+        directions = [value for value, _ in self.CASH_TYPE_CHOICES]
+        if self.type not in directions:
+            raise Refused(400, 'cash_type', f'A cash record is cash-in (money received) or cash-out (money paid '
+                          f'out), not {self.type!r}.', {'type': self.type, 'types': directions})
+        if Decimal(str(self.amount or 0)) < 0:
+            raise Refused(400, 'cash_amount_positive', f'The amount of a cash record is always positive, and '
+                          f'{self.amount} was given. For money paid out, set type to cash-out and enter '
+                          f'{abs(Decimal(str(self.amount)))}.', {'amount': str(self.amount)})
+
     def _assert_prepayment_is_paid_to_a_vendor(self):
-        if self.is_prepayment and self.amount and (self.amount > 0 or not self.vendor_id):
+        if self.is_prepayment and self.amount and not (self.is_paid_out and self.vendor_id):
             from apps.core.services.door import Refused
             raise Refused(400, 'prepayment_needs_vendor',
                           'A prepayment is money paid out to a vendor. '
-                          + ('Make the amount negative (money out).' if self.amount > 0 else 'Name the vendor.')
+                          + ('Name the vendor.' if self.is_paid_out else 'Set type to cash-out.')
                           + ' Or choose another category.', {'category': self.category})
 
     #: Statuses in which a card Cash has not (yet) received money.
@@ -384,15 +422,9 @@ class Cash(HardDeleteOnly, BaseModel):
         return stored is not None and stored != Decimal(str(self.amount or 0))
 
     def save(self, *args, **kwargs):
+        self._assert_amount_and_direction()
         self._assert_prepayment_is_paid_to_a_vendor()
         self._populate_company_snapshot()
-        # Checkbook convention: the sign is the truth. Money in is cash-in, money out
-        # cash-out (Bite 2 #10: receipts saved without a type were stored as cash-out).
-        if self.amount:
-            self.type = 'cash-in' if self.amount > 0 else 'cash-out'
-            update_fields = kwargs.get('update_fields')
-            if update_fields is not None and 'type' not in update_fields:
-                kwargs['update_fields'] = list(update_fields) + ['type']
         filling_new = getattr(self, '_filling_new', False) and self.holds_money
         if not self.pk or filling_new:
             # New cash — inserted, or saved empty by `new` and now filled with money (a
@@ -409,8 +441,8 @@ class Cash(HardDeleteOnly, BaseModel):
             if kwargs.get('update_fields') is not None:
                 kwargs['update_fields'] = list({*kwargs['update_fields'], 'available'})
         # Compute change whenever tendered exceeds amount
-        if self.tendered > abs(self.amount):
-            self.change = self.tendered - abs(self.amount)
+        if self.tendered > self.amount:
+            self.change = self.tendered - self.amount
         if self.gateway_response and self.gateway != 'manual':
             self.gateway_response = self.sanitize_gateway_response(self.gateway_response)
         with transaction.atomic():      # the cash and its ledger, or neither

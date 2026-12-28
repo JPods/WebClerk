@@ -84,7 +84,7 @@ def test_the_log_finds_the_transaction_shows_its_amount_and_lists_the_cash():
     setting.refresh_from_db()
     assert not access.validate_access('alice_observation', setting.config['access'])
 
-    cash = Cash.objects.create(amount=Decimal('-40.00'), method='check', status='complete')
+    cash = Cash.objects.create(type='cash-out', amount=Decimal('40.00'), method='check', status='complete')
     AliceObservation.objects.all().delete()
     observe('anomaly', 'cash', 'moved', record_id=cash.pk, dedup_key='expense-to-payable:1', amount=Decimal('40'),
             links={'cash': [cash.pk]})

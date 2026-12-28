@@ -11,6 +11,7 @@ from django.db import transaction
 from apps.core.models.pending import Pending
 from apps.transactions.models import Cash, Invoice, Receipt
 from apps.transactions.services.cash import cash_door
+from tests.helpers.cash import flow
 from apps.transactions.services.cash.cash_pending import (
     CASH_PURPOSE, apply_cash_to_invoice, refresh_cash_available, unapply_cash_application)
 from apps.transactions.services.cash.cash_pending_receipt import (
@@ -53,7 +54,7 @@ def _receipt(vendor_id, total='80.00'):
 
 def _cash(amount='100.00', customer_id=None, vendor_id=None):
     return Cash.objects.create(
-        amount=Decimal(amount), available=Decimal(amount), status='complete',
+        **flow(amount), status='complete',
         method='check', customer_id=customer_id, vendor_id=vendor_id)
 
 
@@ -312,4 +313,4 @@ def test_available_counts_both_sides_of_the_house(buyer, seller):
     cash.refresh_from_db()
 
     # -80.00 paid out, 30.00 of it spent on a payable: 50.00 left to give.
-    assert refresh_cash_available(cash) == Decimal('-50.00')
+    assert refresh_cash_available(cash) == Decimal('50.00')

@@ -163,10 +163,11 @@ export function useCashApplication() {
   }, []);
 
   /**
-   * Get cash available amount (helper)
+   * What is left of a cash, in the sign of the invoices it settles: cash paid out clears credit
+   * memos, which are negative. The record's own available is positive; its type is the direction.
    */
   const getCashAvailable = useCallback((cash: CashRecord): number => {
-    return cash.available;
+    return cash.type === 'cash-out' ? -cash.available : cash.available;
   }, []);
 
   return {

@@ -148,7 +148,7 @@ def detect_late_payment(cash, daily_rate: D = D('0.0005')) -> Optional['Erosion'
     if invoice is None:
         return None
 
-    cash_amount = _safe_decimal(getattr(cash, 'amount', 0))
+    cash_amount = cash.signed_amount
     if not cash_amount or cash_amount <= 0:
         return None
 

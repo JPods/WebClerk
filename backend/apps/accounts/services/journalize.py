@@ -284,7 +284,7 @@ def _exchange_difference(cash) -> Optional[dict]:
     """
     from apps.accounts.services.exchange_rates import get_rate
     from apps.core.models.pending import Pending
-    if cash.amount <= 0 or (cash.method or '').lower() in ADJUSTMENT_ROLES:
+    if cash.signed_amount <= 0 or (cash.method or '').lower() in ADJUSTMENT_ROLES:
         return None
     paid: dict = {}
     for p in Pending.objects.filter(purpose='cash-application', changes__state='applied', changes__cash_id=cash.pk):
@@ -341,7 +341,7 @@ def _paid_receipts(cash) -> dict:
     Receipt = dj_apps.get_model('transactions', 'Receipt')
     if getattr(cash, 'receipt_id', None):
         named = Receipt.objects.filter(pk=cash.receipt_id).first()
-        return {named: abs(Decimal(str(cash.amount or 0)))} if named else {}
+        return {named: Decimal(str(cash.amount or 0))} if named else {}
     # What is still applied: an application taken off again pays nothing.
     applied: dict = {}
     for p in Pending.objects.filter(purpose=RECEIPT_CASH_PURPOSE, changes__cash_id=cash.pk,
@@ -361,7 +361,7 @@ def _paid_receipt(cash):
     receipts = _paid_receipts(cash)
     roles = {_payable_role(receipt) for receipt in receipts}
     if (len(roles) > 1 and len({role_account(role, required=False) for role in roles}) > 1
-            and sum(receipts.values()) < abs(Decimal(str(cash.amount or 0)))):
+            and sum(receipts.values()) < Decimal(str(cash.amount or 0))):
         return None
     return next(iter(receipts), None)
 
@@ -709,7 +709,7 @@ def cash_out_accounts(cash) -> tuple:
     by a negative cash"). Cash that is none of these, or that a person gave an expense category, is a
     direct expense: its category's account.
 
-    A negative adjustment (a write-off of what a credit memo leaves) moves no money: its own account is
+    An adjustment the other way (a write-off of what a credit memo leaves) moves no money: its own account is
     credited, not cash."""
     Purchase = dj_apps.get_model('transactions', 'Purchase')
     side = 'payable' if cash.is_prepayment else cash_out_side(cash)
@@ -753,7 +753,7 @@ def expense_postings(cash_ids=None):
     from apps.accounts.services.chart import role_account
     GlAccount = dj_apps.get_model('accounts', 'GlAccount')
     owed = [role_account(role, required=False) for role in (*PAYABLE_ROLES, 'accounts_receivable')]
-    paid_out = Cash.objects.filter(amount__lt=0)
+    paid_out = Cash.objects.filter(type='cash-out')
     if cash_ids is not None:
         paid_out = paid_out.filter(pk__in=cash_ids)
     reversals = GlJournal.objects.filter(source_model='cash_reversal', reversal_of__isnull=False)
@@ -779,10 +779,10 @@ def _record_exchange_loss(cash, fx: Optional[dict]) -> None:
 
 
 def journalize_cash(cash_id: int) -> dict:
-    """Journalize a cash entry — checkbook convention (signed amounts).
+    """Journalize a cash entry. Its type is the direction.
 
-    Positive amount (received): Cash debit, AR credit — money in.
-    Negative amount (disbursed): Cash credit, and the debit cash_out_accounts names — money out.
+    cash-in (received): Cash debit, AR credit.
+    cash-out (disbursed): Cash credit, and the debit cash_out_accounts names.
 
     Args:
         cash_id: Cash PK
@@ -813,7 +813,7 @@ def journalize_cash(cash_id: int) -> dict:
 
     # H10: Zero-amount cash auto-complete without GL (WC2 GL_JrnlCash rule)
     # Adjusting entries, memo credits — mark as journalized immediately.
-    amount = Decimal(str(getattr(cash, 'amount', 0) or 0))
+    amount = cash.signed_amount
     if amount == 0:
         now = _now_ms()
         from django.utils import timezone
@@ -824,7 +824,7 @@ def journalize_cash(cash_id: int) -> dict:
                 'message': 'Zero-amount cash auto-completed without GL entry'}
 
     abs_amount = abs(amount)
-    is_received = amount > 0  # positive = money in, negative = money out
+    is_received = amount > 0
 
     # Determine accounts — check org overrides
     cash_account = _role('undeposited_funds')

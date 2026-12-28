@@ -6404,7 +6404,7 @@
                 "label": "Received",
                 "format": "currency",
                 "filters": {
-                  "amount__gt": 0
+                  "type": "cash-in"
                 },
                 "exclude": {
                   "method__in": [
@@ -6422,7 +6422,7 @@
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
-                  "amount__lt": 0
+                  "type": "cash-out"
                 },
                 "exclude": {
                   "method__in": [
@@ -17737,12 +17737,12 @@
             "label": "type",
             "options": [
               {
-                "label": "Received (AR)",
-                "value": "received"
+                "label": "Cash In",
+                "value": "cash-in"
               },
               {
-                "label": "Disbursed (AP)",
-                "value": "disbursed"
+                "label": "Cash Out",
+                "value": "cash-out"
               }
             ]
           },
@@ -18046,14 +18046,6 @@
         "enrichment": {},
         "selectlists": {
           "type": [
-            {
-              "label": "Received (AR)",
-              "value": "received"
-            },
-            {
-              "label": "Disbursed (AP)",
-              "value": "disbursed"
-            },
             {
               "label": "Cash In",
               "value": "cash-in"
@@ -364377,8 +364369,8 @@
         "contact_id": null,
         "customer_id": null,
         "vendor_id": 5530,
-        "amount": "-48.00",
-        "available": "-48.00",
+        "amount": "48.00",
+        "available": "48.00",
         "tendered": "48.00",
         "change": "0.00",
         "dt_cash": "2026-09-16T00:49:56.585659+00:00",

@@ -21,6 +21,7 @@ from apps.transactions.models import Cash, Invoice, InvoiceLine, Receipt, Receip
 from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice, unapply_cash_application
 from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
 from tests.helpers.auth import make_authenticated_client
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -71,7 +72,7 @@ def _invoice(customer, total=-50.0):
 
 
 def _refund(customer, amount='-50.00', **fields):
-    return Cash.objects.create(customer_id=customer and customer.pk, amount=Decimal(amount), method='check',
+    return Cash.objects.create(customer_id=customer and customer.pk, **flow(amount), method='check',
                                status='complete', **fields)
 
 
@@ -123,7 +124,7 @@ def test_the_credit_memo_and_the_cash_clear_each_other(customer, ar, bank, order
     assert GlJournal.objects.filter(source_model='cash').count() == 2              # nothing moved: it was there
 
     unapply_cash_application(Pending.objects.get(changes__cash_id=cash.pk).pk, 'wrong memo')
-    assert (_open(memo), _open(cash), _owed(customer)) == (-50.0, -50.0, 0)
+    assert (_open(memo), _open(cash), _owed(customer)) == (-50.0, 50.0, 0)
     assert ar not in _gl(cash, memo)
 
 
@@ -157,7 +158,7 @@ def test_more_than_the_memo_is_refused_and_an_invoice_takes_no_refund(customer):
             run_command(Actor.system(), 'apply_balance', 'invoice', memo.pk, {'cash_id': cash.pk, 'amount': amount})
     with pytest.raises(Refused):
         run_command(Actor.system(), 'apply_balance', 'invoice', _invoice(customer, 50.0).pk, {'cash_id': cash.pk, 'amount': -50})
-    assert _open(cash) == -80.0
+    assert _open(cash) == 80.0
 
 
 def test_an_expense_category_stays_an_expense_until_it_is_applied(customer, ar, bank):
@@ -282,7 +283,7 @@ def _migrated(category):
 
 @pytest.mark.parametrize('before', [None, [], {}])
 def test_0070_fills_an_empty_category_list(customer, ar, before):
-    Cash.objects.create(customer_id=customer.pk, amount=Decimal('-5.00'), category='Travel')
+    Cash.objects.create(type='cash-out', customer_id=customer.pk, amount=Decimal('5.00'), category='Travel')
     assert _migrated(before) == [*SIX, {'label': 'Travel', 'value': 'Travel'}]
     cash = _refund(customer, category='refund')
     journalize_cash(cash.pk)
@@ -301,7 +302,7 @@ def test_0070_turns_the_older_account_map_into_the_list(customer, ar, bank):
 
 def test_0070_marks_a_list_and_adds_a_word_its_cash_uses(customer):
     """A list that says already, or in plain words, is kept; what its cash uses and it lacks is added."""
-    Cash.objects.create(customer_id=customer.pk, amount=Decimal('-5.00'), category='deposit')
+    Cash.objects.create(type='cash-out', customer_id=customer.pk, amount=Decimal('5.00'), category='deposit')
     before = ['standard', {'label': 'Money back', 'value': 'refund'}, {'label': 'Travel', 'value': 'Travel'},
               {'label': 'Write-off', 'value': 'write-off', 'expense': True}, SIX[2]]
     after = [{'label': 'standard', 'value': 'standard', 'expense': False}, {'label': 'Money back', 'value': 'refund', 'expense': False},

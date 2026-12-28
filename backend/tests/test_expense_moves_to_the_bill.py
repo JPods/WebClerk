@@ -21,6 +21,7 @@ from apps.transactions.services.cash.cash_door import CashDoorError, reverse_app
 from apps.transactions.services.cash.cash_pending import unapply_cash_application
 from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt, apply_receipt_cash_pending
 from tests.helpers.auth import make_authenticated_client
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -31,7 +32,7 @@ def vendor():
 
 
 def _expense(vendor, amount='-200.00', category=''):
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal(amount), method='check', status='complete',
+    cash = Cash.objects.create(vendor_id=vendor.pk, **flow(amount), method='check', status='complete',
                                category=category)
     assert journalize_cash(cash.pk)['created'] == 2
     return cash
@@ -96,13 +97,13 @@ def test_the_amount_applied_moves_and_comes_back(vendor, ap, posted):
     pending = apply_cash_to_receipt(cash.pk, receipt.pk, 153.12)['pending_id']
     assert _gl(cash) == {**before, expense: 46.88, ap: 153.12}
     receipt.refresh_from_db(); cash.refresh_from_db()
-    assert receipt.totals['balance'] == 0 and cash.available == Decimal('-46.88')
+    assert receipt.totals['balance'] == 0 and cash.available == Decimal('46.88')
     assert not Ledger.objects.filter(model_name='cash', org_id=vendor.pk, value_available__lt=0).exists()     # the rest is an expense
 
     unapply_cash_application(pending, 'wrong bill')
     assert _gl(cash) == before
     receipt.refresh_from_db(); cash.refresh_from_db()
-    assert receipt.totals['balance'] == 153.12 and cash.available == Decimal('-200.00')
+    assert receipt.totals['balance'] == 153.12 and cash.available == Decimal('200.00')
     assert list(GlJournal.objects.filter(pk__in=[r['id'] for r in first]).order_by('pk').values()) == first
 
 
@@ -206,7 +207,7 @@ def test_unjournalizing_the_payment_takes_back_both_entries_and_it_posts_to_the_
 @pytest.mark.parametrize('applied', [153.12, 50.0])
 def test_a_payment_posted_to_payables_stays_the_vendors_credit_when_it_is_taken_off(vendor, ap, applied):
     """It lost its ledger row: nothing said it was a payment any more, and the GL kept the payable debit."""
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-153.12'), method='check', status='complete')
+    cash = Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('153.12'), method='check', status='complete')
     receipt = _receipt(vendor)
     journalize_receipt(receipt.pk)
     pending = apply_cash_to_receipt(cash.pk, receipt.pk, applied)['pending_id']
@@ -220,7 +221,7 @@ def test_a_payment_posted_to_payables_stays_the_vendors_credit_when_it_is_taken_
 
 
 def test_one_payment_of_several_receipts_posts(vendor, ap):
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-100.00'), method='check', status='complete')
+    cash = Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('100.00'), method='check', status='complete')
     receipts = [_receipt(vendor, 30.0), _receipt(vendor, 20.0)]
     for receipt, amount in zip(receipts, (30, 20)):
         journalize_receipt(receipt.pk)
@@ -235,7 +236,7 @@ def test_receipts_on_different_payable_accounts_each_get_their_amount(vendor, ap
     """The remainder is where the cash would post unapplied; what is taken off goes back to it."""
     small = role_account('small_stings_payable')
     assert small != ap
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal(paid), method='check', status='complete', category=category)
+    cash = Cash.objects.create(vendor_id=vendor.pk, **flow(paid), method='check', status='complete', category=category)
     bill, sting = _receipt(vendor, 30.0), _receipt(vendor, 20.0)
     Receipt.objects.filter(pk=sting.pk).update(source_type='small-sting')
     for receipt, amount in ((bill, 30), (sting, 20)):
@@ -255,7 +256,7 @@ def test_receipts_on_different_payable_accounts_each_get_their_amount(vendor, ap
 def test_a_prepayment_posted_first_then_applied_to_a_small_sting(vendor, ap):
     """Its own payable account is credited by the receipt, so the amount moves there from accounts payable."""
     small = role_account('small_stings_payable')
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-100.00'), method='check', status='complete',
+    cash = Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('100.00'), method='check', status='complete',
                                category='prepayment')
     journalize_cash(cash.pk)
     assert _gl(cash)[ap] == 100.0 and _owed(vendor) == -100.0
@@ -310,7 +311,7 @@ def test_no_payable_account_refuses_and_changes_nothing(vendor, monkeypatch):
 
 @pytest.mark.parametrize('category, post', [('', False), ('prepayment', False), ('prepayment', True)])
 def test_a_payment_that_is_no_expense_moves_nothing(vendor, category, post):
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-100.00'), method='check', status='complete',
+    cash = Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('100.00'), method='check', status='complete',
                                category=category)
     if post:
         journalize_cash(cash.pk)

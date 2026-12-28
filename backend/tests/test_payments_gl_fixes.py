@@ -33,7 +33,7 @@ def test_cash_takes_its_type_from_the_sign():
     """#10: a receipt saved without a type is cash-in."""
     c = Cash.objects.create(amount=Decimal("10.00"))
     assert c.type == 'cash-in'
-    d = Cash.objects.create(amount=Decimal("-5.00"))
+    d = Cash.objects.create(type='cash-out', amount=Decimal("5.00"))
     assert d.type == 'cash-out'
 
 
@@ -437,8 +437,8 @@ def test_ap_paid_is_derived_so_a_double_apply_cannot_double_count():
     received_receipt_line(receipt=receipt, quantity={'active': 1},
                                cost={'unit': 100.00, 'precision': 2})
     receipt.refresh_from_db()
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-60.00'),
-                               available=Decimal('-60.00'), status='complete')
+    cash = Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('60.00'),
+                               available=Decimal('60.00'), status='complete')
 
     out = apply_cash_to_receipt(cash.pk, receipt.pk, Decimal('60.00'))
 

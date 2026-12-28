@@ -706,7 +706,8 @@ def cash_account_of(cash, invoice=None) -> Optional[tuple]:
     from .journalize import cash_out_side
     if not cash.holds_money:
         return None
-    if cash.amount and cash.amount < 0:
+    paid_out = bool(cash.amount) and cash.is_paid_out
+    if paid_out:
         side = cash_out_side(cash)
         if side == 'expense':
             return None
@@ -714,7 +715,7 @@ def cash_account_of(cash, invoice=None) -> Optional[tuple]:
             contact_id = None if cash.vendor_id else cash.contact_id
             return ('AP', cash.vendor_id, contact_id) if cash.vendor_id or contact_id else None
     org_id = cash.customer_id or getattr(invoice, 'customer_id', None)
-    if cash.amount and cash.amount < 0:
+    if paid_out:
         return ('AR', org_id, None) if org_id else None
     return 'AR', org_id or cash.vendor_id, None
 
@@ -760,7 +761,7 @@ def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None
     
     Args:
         invoice: Invoice instance being paid
-        amount: Positive Decimal amount paid (stored as negative)
+        amount: what of it is not applied, as money moved (Cash.signed_available)
         dt_paid: Datetime of cash receipt
         cash: Optional Cash instance for audit linkage
         gl_account_id: Optional GL account for FX variance posting
@@ -787,17 +788,17 @@ def record_cash(invoice, amount: Decimal, dt_paid, cash=None, gl_account_id=None
             **({'contact': {'id': contact_id}} if contact_id else {}),
         }
     }
-    # A receivable is positive and the cash received against it, stored positive, is turned. A payable
-    # is positive too, and cash paid out is stored negative already: the credit it is.
+    # As money moved: a receivable is positive and the cash received against it, positive, is turned. A
+    # payable is positive too, and cash paid out is negative already: the credit it is.
     sign = 1 if source == 'AP' else -1
     
     # AUDIT: Ensure Decimal type for precision
     val = (amount if isinstance(amount, Decimal) else Decimal(str(amount)))
 
     # WC2: origValue = -amount (immutable), unAppliedValue = -available (tracks applications)
-    # `amount` passed here is cash.available (from on_cash_save).
-    # value_original uses the full cash.amount for the immutable record.
-    original_amount = Decimal(str(getattr(cash, 'amount', val))) if cash else val
+    # `amount` passed here is cash.signed_available (from on_cash_save).
+    # value_original uses the full amount for the immutable record.
+    original_amount = cash.signed_amount if cash else val
 
     obj = Ledger(
         dt_recorded=dt_paid,                       # When cash was recorded

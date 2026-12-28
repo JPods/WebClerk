@@ -12,6 +12,7 @@ Run:
 from decimal import Decimal
 
 import pytest
+from tests.helpers.cash import flow
 
 pytestmark = pytest.mark.django_db
 
@@ -42,7 +43,7 @@ def _invoice(customer, total, term=None):
 def _cash(customer, amount, method='check'):
     from apps.transactions.models import Cash
     return Cash.objects.create(
-        amount=Decimal(str(amount)), available=Decimal(str(amount)),
+        **flow(amount),
         status='complete', method=method, customer_id=customer.id,
     )
 

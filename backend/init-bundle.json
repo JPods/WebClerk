@@ -6512,7 +6512,7 @@
                 "label": "Received",
                 "format": "currency",
                 "filters": {
-                  "amount__gt": 0
+                  "type": "cash-in"
                 },
                 "exclude": {
                   "method__in": [
@@ -6530,7 +6530,7 @@
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
-                  "amount__lt": 0
+                  "type": "cash-out"
                 },
                 "exclude": {
                   "method__in": [
@@ -17779,12 +17779,12 @@
             "label": "type",
             "options": [
               {
-                "label": "Received (AR)",
-                "value": "received"
+                "label": "Cash In",
+                "value": "cash-in"
               },
               {
-                "label": "Disbursed (AP)",
-                "value": "disbursed"
+                "label": "Cash Out",
+                "value": "cash-out"
               }
             ]
           },
@@ -18080,14 +18080,6 @@
         "enrichment": {},
         "selectlists": {
           "type": [
-            {
-              "label": "Received (AR)",
-              "value": "received"
-            },
-            {
-              "label": "Disbursed (AP)",
-              "value": "disbursed"
-            },
             {
               "label": "Cash In",
               "value": "cash-in"

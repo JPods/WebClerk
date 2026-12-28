@@ -281,15 +281,16 @@ def check_cash_available(org_id=None, cash_id=None) -> list:
         qs = qs.filter(pk=cash_id)
     findings = []
     for cash in qs.order_by('pk'):
-        expect = ((_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-                   - refunded(cash)) if cash.holds_money else Decimal('0'))
+        left = _d(cash.signed_amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
+        expect = (((-left if cash.is_paid_out else left) - refunded(cash))
+                  if cash.holds_money else Decimal('0'))
         have = _d(cash.available)
         amount = _d(cash.amount)
-        if expect and amount and (expect > 0) != (amount > 0):
+        if expect < 0 and amount:
             findings.append(_finding(
                 'cash.overspent', 'cash', cash.pk,
-                f"cash {cash.pk} ({cash.ida}) of {abs(amount)} has {abs(amount - expect)} "
-                f"applied: {abs(expect)} more than it received",
+                f"cash {cash.pk} ({cash.ida}) of {amount} has {amount - expect} "
+                f"applied: {-expect} more than it {'paid out' if cash.is_paid_out else 'received'}",
                 ida=cash.ida, field='available', have=expect, expect=Decimal('0')))
         if abs(have - expect) > TOLERANCE:
             findings.append(_finding(

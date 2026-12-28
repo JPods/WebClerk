@@ -43,7 +43,7 @@ def posted_to(cash) -> tuple:
     """(account, side, amount): what cash paid out first debited (journalize.cash_out_side's words) and
     what of it is still there, after what its applications moved. (None, None, 0) when not posted."""
     from apps.accounts.services.journalize import account_side
-    if not cash.amount or cash.amount > 0:
+    if not cash.amount or not cash.is_paid_out:
         return None, None, Decimal('0')
     rows = _standing(cash.pk)
     first = next((r for r in rows if r.debit and not r.event_id), None)

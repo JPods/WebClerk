@@ -109,7 +109,7 @@ def check_unapplied_cash_entries() -> dict:
                 category='anomaly', model_name='cash', record_id=cash.id, priority=1,
                 dedup_key=f"unapplied_cash_{cash.id}",
                 message=f"Cash #{cash.id} ({cash.ida}) has ${cash.available:.2f} of ${cash.amount:.2f} "
-                        f"{'received' if cash.amount > 0 else 'paid out'} not applied",
+                        f"{'paid out' if cash.is_paid_out else 'received'} not applied",
                 detail=f"Status: {cash.status}. It may need to be applied, or be left on account.",
                 links={'cash': [cash.id]}, amount=cash.available))
     return {'cash_checked': checked, 'unapplied_found': len(found), 'expenses': expenses, 'no_money': no_money,
@@ -191,7 +191,7 @@ def check_expense_for_a_bill() -> dict:
     with_vendor, counted_twice = [], []
     for cash in expenses.filter(vendor__isnull=False):
         left = posted_expense(cash)[1]                  # what its bills have not taken from the expense
-        if left > -cash.available:
+        if left > cash.available:
             counted_twice.append(cash)
         elif left:
             with_vendor.append(cash)
@@ -199,7 +199,7 @@ def check_expense_for_a_bill() -> dict:
 
     questions = []
     for cash in with_vendor:
-        paid = -cash.available
+        paid = cash.available
         words = set((cash.reference_number or '').lower().replace('#', ' ').replace(',', ' ').split())
         ranked = [(bool(words & bill['names']), paid in (bill['open'], bill['total']),
                    -abs(bill['open'] - paid), bill) for bill in bills.get(cash.vendor_id, [])]
@@ -212,10 +212,10 @@ def check_expense_for_a_bill() -> dict:
     observations = observe_all([dict(
         category='anomaly', model_name='cash', record_id=cash.id, priority=2,
         dedup_key=f"expense_and_bill_{cash.id}",
-        message=f"Cash #{cash.id} ({cash.ida}) ${-cash.amount:.2f} is posted as an expense and applied to a "
+        message=f"Cash #{cash.id} ({cash.ida}) ${cash.amount:.2f} is posted as an expense and applied to a "
                 f"receipt of {cash.vendor.company}: the cost is counted twice",
         detail="Ask an admin to unjournalize the payment, then journalize it again: it then pays the bill.",
-        links={'cash': [cash.id]}, amount=-cash.amount)
+        links={'cash': [cash.id]}, amount=cash.amount)
         for cash in counted_twice], 'expense_and_bill', '{n} payments posted as an expense also pay a receipt')
 
     asked = []
@@ -226,7 +226,7 @@ def check_expense_for_a_bill() -> dict:
             category='anomaly',
             model_name='cash',
             record_id=cash.id,
-            message=f"Is this payment for this bill? Cash #{cash.id} ({cash.ida}) ${-cash.available:.2f}, posted as "
+            message=f"Is this payment for this bill? Cash #{cash.id} ({cash.ida}) ${cash.available:.2f}, posted as "
                     f"an expense, and {bill['model']} #{bill['id']} ({bill['ida']}) with ${bill['open']:.2f} open "
                     f"are both {cash.vendor.company}",
             detail=f"{'Likely: ' + ' and '.join(why) if why else 'The amounts differ'}. "
@@ -234,7 +234,7 @@ def check_expense_for_a_bill() -> dict:
                    f"If it is, apply it to the receipt (receive the purchase first): the cost then "
                    f"moves off the expense and is counted once. If not, nothing is wrong.",
             links={'cash': [cash.id], bill['model']: [bill['id']]},
-            amount=-cash.available,
+            amount=cash.available,
             dedup_key=f"expense_for_bill_{cash.id}_{bill['key']}",
             priority=1 if likely else 0,
         ))

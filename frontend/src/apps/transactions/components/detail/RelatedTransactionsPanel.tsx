@@ -37,8 +37,9 @@ const LABELS: Record<string, string> = {
 /** The documents a payment names directly (cash.<field> = id). */
 const CASH_LINK_FIELDS = new Set(['invoice', 'purchase', 'receipt']);
 
+/** A payment out shows as minus: the list mixes both directions. */
 const amountOf = (model: string, r: Rec) =>
-  model === 'cash' ? Number(r.amount ?? 0) : Number(r.totals?.total ?? 0);
+  model === 'cash' ? Number(r.amount ?? 0) * (r.type === 'cash-out' ? -1 : 1) : Number(r.totals?.total ?? 0);
 
 // dt_ fields are UTC epoch ms; cash.dt_cash is still a datetime (ISO string), so read both.
 const dateOf = (r: Rec) => {

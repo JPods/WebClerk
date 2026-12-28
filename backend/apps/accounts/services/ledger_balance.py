@@ -187,8 +187,8 @@ def compute_period_totals(docs, keys=('amount', 'margin')):
 def _cash_outside_its_own_range(cash):
     """``available`` must lie between zero and ``amount``, inclusive. Message, or None.
 
-    An **invariant**, deliberately not a recomputation. A -60.00 payment cannot have
-    -120.00 still available: that is more unspent than the payment ever held, and it is
+    An **invariant**, deliberately not a recomputation. A 60.00 payment cannot have
+    120.00 still available: that is more unspent than the payment ever held, and it is
     wrong whatever formula produced it.
 
     A checker that instead recomputed ``available`` the way the writer computes it would
@@ -204,7 +204,7 @@ def _cash_outside_its_own_range(cash):
     available = Decimal(str(cash.available or 0))
     if not amount or not available:
         return None
-    if (available > 0) != (amount > 0) or abs(available) > abs(amount):
+    if not 0 <= available <= amount:
         return (f"cash {cash.ida or cash.pk}: available {available} lies outside 0..{amount} "
                 f"— more unapplied than the payment ever held")
     return None
@@ -240,14 +240,8 @@ def compute_vendor_summary(org_id):
         out_of_range = _cash_outside_its_own_range(cash)
         if out_of_range:
             mismatches.append(out_of_range)
-        if cash.amount and cash.amount < 0 and settles_payable(cash):     # an expense is nobody's credit
-            # A seam: cash carries the direction of flow, so a payment out is negative and
-            # so is what remains of it. `payable` above is positive — what we owe — so the
-            # sign is flipped here to subtract like with like (Bill, 2026-09-20: "we flip
-            # the AP sign where it meets cash"). Marked because an unmarked seam is where
-            # this class of bug lives: refresh_cash_available subtracted where it should
-            # have added, and every AP payment inflated this figure and `net` with it.
-            available = abs(Decimal(str(cash.available or 0)))
+        if cash.amount and cash.is_paid_out and settles_payable(cash):     # an expense is nobody's credit
+            available = Decimal(str(cash.available or 0))
             unapplied += available
             echo = -Decimal(str(Ledger.objects.filter(model_name='cash', parent_id=cash.pk)
                                 .aggregate(s=models.Sum('value_available'))['s'] or 0))
@@ -286,16 +280,15 @@ def compute_org_summary(org_id):
 
     unapplied = Decimal('0')
     unapplied_ledger = Decimal('0')
-    # Payments received less payments made to them, not applied to anything: available carries the sign
-    # (Bill, 2026-12-20: "Payments can be negative, that we paid them money that is not in balance
-    # with their account"). Money out was left out.
+    # Payments received less payments made to them, not applied to anything (Bill, 2026-12-20: we paid
+    # them "money that is not in balance with their account").
     for cash in customers_cash(org_id):
         # The same invariant on the AR side. This one already compared available to a
         # ledger echo; the echo can be wrong in the same direction, the invariant cannot.
         out_of_range = _cash_outside_its_own_range(cash)
         if out_of_range:
             mismatches.append(out_of_range)
-        available = Decimal(str(cash.available or 0))
+        available = cash.signed_available
         echo = -Decimal(str(Ledger.objects.filter(model_name='cash', parent_id=cash.pk)
                             .aggregate(s=models.Sum('value_available'))['s'] or 0))
         unapplied += available
@@ -702,9 +695,9 @@ def _stage_cash_gl_accounts(cash) -> None:
     )
     if cash.dt_journaled:
         return                          # posted: the preview stays what the journal holds
-    amount = _as_decimal_amount(getattr(cash, 'amount', 0))
+    amount = cash.signed_amount
     abs_amount = abs(amount)
-    is_received = amount > 0  # positive = money in, negative = money out (refunds, disbursements)
+    is_received = amount > 0  # money in; refunds and disbursements are money out
 
     metadata = getattr(cash, 'metadata', None) or {}
     if not isinstance(metadata, dict):
@@ -947,11 +940,11 @@ def write_cash_ledger(cash) -> set:
         before = _ledger_orgs('cash', cash.id)
         Ledger.objects.filter(model_name='cash', parent_id=cash.id).delete()
 
-        # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
+        # AUDIT: Cash ledger value = −available (unapplied), original = −amount, as money moved.
         # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
         # Kept at 0 when fully applied — the invoice ledgers carry what was paid.
-        # Cash paid out to a customer is negative, so its row is positive: it raises what they owe.
-        record_cash(invoice=cash.invoice, amount=Decimal(str(cash.available or 0)),
+        # Cash paid out to a customer is money out, so its row is positive: it raises what they owe.
+        record_cash(invoice=cash.invoice, amount=cash.signed_available,
                     dt_paid=cash_date(cash), cash=cash)
     return before
 

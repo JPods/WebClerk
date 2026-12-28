@@ -360,7 +360,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onWorkflowRefresh={form.fetchData}
           // Money with some left: apply it across the customer's open invoices (one check, many), or
           // cash paid out to them across their credit memos
-          onApplyCash={modelName === 'cash' && (data?.type === 'cash-in' ? Number(data?.available) > 0 : data?.customer && Number(data?.available) < 0)
+          onApplyCash={modelName === 'cash' && Number(data?.available) > 0 && (data?.type === 'cash-in' || data?.customer)
             ? () => windowManager.ensureWindow(`/transactions/apply-cash?cash=${data.id}`, 'Apply Cash') : undefined}
         />
       )}

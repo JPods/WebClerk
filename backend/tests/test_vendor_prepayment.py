@@ -18,6 +18,7 @@ from apps.core.services.save import save_record
 from apps.core.services.verbs import run_command
 from apps.orgs.models import Customer, OrgBase, Vendor
 from apps.transactions.models import Cash, Receipt, ReceiptLine
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -28,7 +29,7 @@ def vendor():
 
 
 def _cash(vendor=None, amount='-100.00', category='prepayment', **fields):
-    return Cash.objects.create(vendor_id=vendor and vendor.pk, amount=Decimal(amount), method='check',
+    return Cash.objects.create(vendor_id=vendor and vendor.pk, **flow(amount), method='check',
                                status='complete', category=category, **fields)
 
 
@@ -185,7 +186,7 @@ def test_rebuilding_the_vendors_ledgers_gives_the_same_rows(vendor):
 
 
 def test_a_prepayment_names_a_vendor_and_is_money_out(vendor):
-    for bad, word in (({'vendor': None}, 'Name the vendor'), ({'vendor': vendor, 'amount': '100.00'}, 'negative')):
+    for bad, word in (({'vendor': None}, 'Name the vendor'), ({'vendor': vendor, 'amount': '100.00'}, 'cash-out')):
         with pytest.raises(Refused) as e:
             _cash(**bad)
         assert e.value.code == 'prepayment_needs_vendor' and word in str(e.value)
@@ -212,7 +213,7 @@ def test_a_receipt_names_the_payment_and_takes_no_more_than_it_owes(vendor):
 
 def test_a_refund_to_a_customer_is_still_the_customers():
     customer = Customer.objects.create(company='Refunded Co')
-    cash = Cash.objects.create(customer_id=customer.pk, amount=Decimal('-20.00'), method='check', status='complete')
+    cash = Cash.objects.create(type='cash-out', customer_id=customer.pk, amount=Decimal('20.00'), method='check', status='complete')
     assert _rows(cash) == [('AR', customer.pk, 20.0, 20.0)]
 
 

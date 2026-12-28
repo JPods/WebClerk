@@ -205,7 +205,7 @@ COACHING = {
     'purchase': {
         'tips': [
             {'id': 'po-01', 'title': 'Purchases go to vendors', 'body': 'A purchase order is sent to a vendor to buy goods. It tracks what you ordered vs what you received.', 'type': 'concept', 'level': 'beginner'},
-            {'id': 'po-02', 'title': 'PO → Receiving → Cash', 'body': 'Receive goods against the PO, then create a disbursement (cash type=disbursed) to pay the vendor.', 'type': 'workflow', 'level': 'beginner'},
+            {'id': 'po-02', 'title': 'PO → Receiving → Cash', 'body': 'Receive goods against the PO, then create a disbursement (cash type=cash-out) to pay the vendor.', 'type': 'workflow', 'level': 'beginner'},
             {'id': 'po-03', 'title': 'A new line starts at the company cost basis', 'body': 'Last, standard, average or landed — the company profile chooses (inventory.unit_cost_default). An item with nothing at that basis starts at its standard cost; labor and freight are always their standard rate.', 'type': 'concept', 'level': 'beginner'},
             {'id': 'po-04', 'title': 'The cost shows its price', 'body': 'Hover a cost in item search: it names the list price this cost feeds and the margin left at list. A cost that leaves no margin is the buyer\'s cue before it is the seller\'s problem.', 'type': 'concept', 'level': 'intermediate'},
         ],

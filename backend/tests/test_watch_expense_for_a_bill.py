@@ -12,6 +12,7 @@ from apps.ai_assistant.services.watch_accounting import check_expense_for_a_bill
 from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Purchase, PurchaseLine, Receipt, ReceiptLine
 from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -22,7 +23,7 @@ def vendor():
 
 
 def _expense(vendor, amount='-100.00', post=True, **fields):
-    cash = Cash.objects.create(vendor_id=vendor and vendor.pk, amount=Decimal(amount), method='check',
+    cash = Cash.objects.create(vendor_id=vendor and vendor.pk, **flow(amount), method='check',
                                status='complete', **fields)
     if post:
         assert journalize_cash(cash.pk)['created'] == 2

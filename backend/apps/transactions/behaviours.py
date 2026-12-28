@@ -210,7 +210,7 @@ class CashBehaviour(ModelBehaviour):
     #: What a save may not change once money has moved on this Cash (Fable review): a
     #: charged Cash reset to empty could be charged again; a re-pointed one names one
     #: document while its money sits on another.
-    SETTLED_FIELDS = frozenset({'purpose', 'status', 'gateway_transaction_id',
+    SETTLED_FIELDS = frozenset({'purpose', 'status', 'type', 'gateway_transaction_id',
                                 'gateway_payment_intent_id', 'amount', 'fee_amount',
                                 'invoice', 'receipt', 'purchase'})
     #: A journalized Cash is locked (Bill, 2026-11-05): the journal holds its money. Only what

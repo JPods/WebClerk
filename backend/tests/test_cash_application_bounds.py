@@ -12,7 +12,7 @@ any one application.
 *document's* sign:
 
     receipt total  = +100.00   what we owe the vendor
-    cash amount    =  -60.00   money leaving
+    cash           =   60.00   type cash-out: money leaving
     application    = +60.00    how much of that payment went to this bill
 
 ``paid`` and ``balance`` are derived from the applications, so an application stored with
@@ -29,7 +29,8 @@ from apps.transactions.services.cash.cash_pending import _check_application
 
 
 def _cash(pk=1, amount='100.00', customer_id=None, vendor_id=None):
-    return SimpleNamespace(pk=pk, amount=Decimal(amount), holds_money=True, metadata={},
+    signed = Decimal(amount)
+    return SimpleNamespace(pk=pk, amount=abs(signed), signed_amount=signed, is_paid_out=signed < 0, holds_money=True, metadata={},
                            customer_id=customer_id, vendor_id=vendor_id)
 
 
