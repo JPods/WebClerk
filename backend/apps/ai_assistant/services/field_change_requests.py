@@ -8,8 +8,8 @@ Flow:
      - AliceObservation (category='field-change-request')
      - Action record (project='Field Change Requests', status='open')
   3. Alice adds to her vector store for pattern detection
-  4. Administrator reviews the action record → approves or rejects
-  5. On approval, Alice (or admin) updates the field_access Setting
+  4. An admin or a superuser reviews the action record → approves or rejects (Bill, 2026-12-28, Q810c)
+  5. On approval the model's definition (its wc:model Setting) is saved through the door
   6. Field immediately changes behavior everywhere (DataBrowser, forms, etc.)
 
 The user CANNOT change the field directly. Only request.
@@ -169,109 +169,103 @@ def request_field_change(
     }
 
 
-def approve_field_change(action_id: int, contact_id: int) -> dict:
-    """Administrator approves a field change request.
+CHANGE_TYPES = ('select', 'lookup', 'readonly', 'datetime')
+VALUES_SOURCES = ('static', 'query', 'setting', 'distinct')
 
-    Reads the request from the action's metadata, updates the field_access
-    Setting for the model, and marks the action as complete.
 
-    Returns: {success, model, field, change_applied}
-    """
-    Action = dj_apps.get_model('core', 'Action')
-    Setting = dj_apps.get_model('core', 'Setting')
-
+def _known(model, field) -> bool:
+    """Whether the model has this field: a column, or a leaf beneath one."""
+    from apps.core.services.field_leaves import model_leaves
     try:
-        action = Action.objects.get(pk=action_id)
-    except Action.DoesNotExist:
-        return {'error': f'Action {action_id} not found'}
+        leaves = model_leaves(str(model or ''))['leaves']
+    except LookupError:
+        return False
+    return bool(field) and any(leaf == field or leaf.startswith(f'{field}.') for leaf in leaves)
 
-    meta = action.metadata or {}
-    request = meta.get('field_change_request')
-    if not request:
-        return {'error': 'No field change request in this action'}
 
-    if meta.get('approved'):
-        return {'error': 'Already approved'}
+def _behavior(request: dict, held: dict) -> dict:
+    """The field's behavior as the request asks for it. What the request says was typed by another person,
+    so what does not name a real type, field or list is refused, not written for every screen to read."""
+    from apps.core.services.door import Refused
 
-    model = request['model']
-    field = request['field']
-    change_type = request['change_type']
-
-    # Update the model definition Setting (wc:model, fallback to legacy wc:field_access)
-    setting = Setting.objects.filter(
-        parent_model=model,
-        purpose='wc:model',
-        is_active=True,
-    ).first()
-    if not setting:
-        setting = Setting.objects.filter(
-            parent_model=model,
-            purpose='wc:field_access',
-            is_active=True,
-        ).first()
-
-    if not setting:
-        return {'error': f'No model definition Setting found for {model}'}
-
-    data = setting.config or {}
-    behaviors = data.get('behaviors', data.get('field_behaviors', {}))
-    field_def = behaviors.get(field, {})
-
-    # Apply the change
-    field_def['type'] = change_type
-
+    def refuse(what):
+        raise Refused(400, 'field_change_invalid', f'Nothing was changed: {what} Cancel this request and ask for '
+                      'the change again.', {'model': request.get('model'), 'field': request.get('field')})
+    change_type, source = request.get('change_type'), request.get('values_source') or 'static'
+    if not _known(request.get('model'), request.get('field')):
+        refuse(f"{request.get('model')} has no field {request.get('field')}.")
+    if change_type not in CHANGE_TYPES:
+        refuse(f"a field can become one of {', '.join(CHANGE_TYPES)}, not {change_type}.")
+    if (change_type == 'lookup' or change_type == 'select' and source == 'query') \
+            and not _known(request.get('query_model'), request.get('query_field')):
+        refuse(f"{request.get('query_model') or 'no model'} has no field {request.get('query_field') or '(none named)'}.")
+    made = {**held, 'type': change_type}
     if change_type == 'select':
-        values_source = request.get('values_source', 'static')
-        field_def['options_source'] = values_source
-
-        if values_source == 'static':
-            field_def['options'] = request.get('options', [])
-        elif values_source == 'query':
-            field_def['options_source'] = 'query'
-            field_def['options_model'] = request.get('query_model', '')
-            field_def['options_field'] = request.get('query_field', '')
-            field_def['options_filter'] = request.get('query_filter', '')
-        elif values_source == 'setting':
-            field_def['options_source'] = 'setting'
-            field_def['options_setting'] = request.get('setting_name', '')
-        elif values_source == 'distinct':
-            field_def['options_source'] = 'distinct'
-
+        if source not in VALUES_SOURCES:
+            refuse(f"a list's values come from one of {', '.join(VALUES_SOURCES)}, not {source}.")
+        made['options_source'] = source
+        if source == 'static':
+            options = request.get('options')
+            if not isinstance(options, list) or not options or not all(isinstance(o, str) and o.strip() for o in options):
+                refuse('a list needs its values.')
+            made['options'] = options
+        elif source == 'query':
+            made.update(options_model=request['query_model'], options_field=request['query_field'],
+                        options_filter=request.get('query_filter', ''))
+        elif source == 'setting':
+            made['options_setting'] = request.get('setting_name', '')
     elif change_type == 'lookup':
-        field_def['lookup_model'] = request.get('query_model', '')
-        field_def['lookup_display'] = request.get('query_field', '')
-
+        made.update(lookup_model=request['query_model'], lookup_display=request['query_field'])
     elif change_type == 'readonly':
-        field_def['editable'] = False
-        field_def['system_driven'] = True
-
-    elif change_type == 'datetime':
-        field_def['type'] = 'datetime'
-        field_def['editable'] = True
-
-    behaviors[field] = field_def
-    # Write back to correct key based on record format
-    if 'behaviors' in data:
-        data['behaviors'] = behaviors
+        made.update(editable=False, system_driven=True)
     else:
-        data['field_behaviors'] = behaviors
-    Setting.objects.filter(pk=setting.pk).update(config=data, dt_modified=_now_ms())
+        made['editable'] = True
+    return made
 
-    # Mark action as approved and complete
-    meta['approved'] = True
-    meta['approved_by'] = contact_id
-    meta['dt_approved'] = _now_ms()
-    action.metadata = meta
-    action.status = 'complete'
-    action.kanban_column = 'Complete'
-    action.percent_complete = 100
-    action.save()
 
+def approve_field_change(actor: Actor, action_id: int) -> dict:
+    """An admin or a superuser approves a field change (Bill, 2026-12-28, Q810c with Q801: "admin. If we make
+    it superuser, users may assign superuser to everyone").
+
+    The model's definition is a superuser's to write, so the server saves it, through the door (checked,
+    versioned, merged into what is stored), once it has asked who approves; the Log names them. The request's
+    Action is completed as the approver's own save. Both are saved, or neither."""
+    from django.db import transaction
+    from apps.core.models import Action, Setting
+    from apps.core.models.log import Log
+    from apps.core.services import definition
+    from apps.core.services.access import is_admin
+    from apps.core.services.action_complete import completion
+    from apps.core.services.door import Refused
+    if not is_admin(actor):
+        raise Refused(403, 'role_required', 'Approving a field change is for an admin or a superuser.', {})
+    with transaction.atomic():
+        action = Action.objects.select_for_update().filter(pk=action_id).first()
+        meta = dict(action.metadata or {}) if action else {}
+        request = meta.get('field_change_request')
+        if not isinstance(request, dict):
+            raise Refused(404, 'no_field_change_request', f'Action {action_id} asks for no field change.', {'id': action_id})
+        if meta.get('approved'):
+            raise Refused(409, 'already_approved', f'Action {action.ida} was already approved.', {'id': action.pk})
+        model, field = request.get('model'), request.get('field')
+        setting = Setting.objects.select_for_update().filter(
+            parent_model=model, purpose='wc:model', is_active=True).order_by('id').first()
+        if setting is None:
+            raise Refused(404, 'no_definition', f'{model} has no definition (a wc:model Setting) to change.', {'model': model})
+        held = ((setting.config or {}).get('behaviors') or {}).get(field) or {}
+        made = _behavior(request, held)
+        save_record(Actor.system(source='field_change'),
+                    {'id': setting.pk, 'config': {'behaviors': {field: made}}}, model_key='setting')
+        Log.write('audit', 'field_change_approved', model_name='setting', record_id=setting.pk,
+                  name=f'{model}.behaviors.{field}', changes={field: {'old': held, 'new': made}}, user=actor.user)
+        meta.update(approved=True, approved_by=actor.user.pk, dt_approved=_now_ms())
+        save_record(actor, {'id': action.pk}, model_key='action', server_set={**completion(), 'metadata': meta})
+    definition.clear(model)
     return {
         'success': True,
         'model': model,
         'field': field,
-        'change_type': change_type,
+        'change_type': request['change_type'],
         'action_ida': action.ida,
-        'message': f'{model}.{field} changed to {change_type}. Effective immediately.',
+        'message': f"{model}.{field} changed to {request['change_type']}. Effective immediately.",
     }
