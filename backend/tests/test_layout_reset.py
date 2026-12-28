@@ -1,4 +1,4 @@
-"""Reset one part of a model's layout to the code default (Bill, 2026-10-29): a superuser only, the
+"""Reset one part of a model's layout to the code default (Bill, 2026-10-29; Q801): an admin or a superuser, the
 other parts and the rest of the definition untouched, the old part kept in the Log."""
 import pytest
 from django.utils.crypto import get_random_string
@@ -37,7 +37,7 @@ def _reset(user, setting, part):
 
 def _person(django_user_model, **is_a):
     return django_user_model.objects.create_user(
-        email=f'{get_random_string(8).lower()}@example.fake', password=get_random_string(20), role='admin', **is_a)
+        email=f'{get_random_string(8).lower()}@example.fake', password=get_random_string(20), **{'role': 'admin', **is_a})
 
 
 @pytest.fixture
@@ -69,8 +69,18 @@ def test_a_reset_is_a_new_version_so_a_form_opened_before_it_is_refused(action_d
 
 
 @pytest.mark.parametrize('staff', [True, False])
-def test_an_admin_who_is_not_a_superuser_does_not_reset(action_def, django_user_model, staff):
-    r = _reset(_person(django_user_model, is_staff=staff), action_def, 'list')
+def test_an_admin_resets_too(action_def, django_user_model, staff):
+    """Q801: "admin. If we make it superuser, users may assign superuser to everyone"."""
+    admin = _person(django_user_model, is_staff=staff)
+    r = _reset(admin, action_def, 'list')
+    assert r.status_code == 200, r.content
+    assert Setting.objects.get(pk=action_def.pk).config['layout']['list'] == layouts.build('action')['list']
+    assert Log.objects.filter(purpose='audit', action='layout_reset').latest('id').user_id == admin.pk
+
+
+@pytest.mark.parametrize('role', ['sales', 'accounting', 'rep'])
+def test_no_other_role_resets(action_def, django_user_model, role):
+    r = _reset(_person(django_user_model, is_staff=True, role=role), action_def, 'list')
     assert r.status_code == 403, r.content
     assert Setting.objects.get(pk=action_def.pk).config['layout']['list'] == BROKEN
 

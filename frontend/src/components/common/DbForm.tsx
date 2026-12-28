@@ -52,6 +52,7 @@ import { DetailToolbar } from '@/components/common/DetailToolbar';
 import CommunicationCard from '@/components/common/CommunicationCard';
 import PrimaryContactCard from '@/components/common/PrimaryContactCard';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
+import { isAdminLogin } from '@/utils/adminLogin';
 import { renderPanel } from './panelRegistry';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 
@@ -368,7 +369,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
       {designMode && activeLayout && (
         <div className="px-4 pt-3">
           <DesignMode layout={activeLayout} modelName={modelName}
-            isSuperuser={!!authUser?.is_superuser}
+            isSuperuser={!!authUser?.is_superuser} mayReset={isAdminLogin(authUser)}
             onLayoutChange={(l) => setDesignLayout(l)} onSaved={toggleDesign} />
         </div>
       )}

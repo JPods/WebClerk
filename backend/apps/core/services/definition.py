@@ -74,7 +74,7 @@ def write(row, *, config: Optional[dict] = None, prefs: Optional[dict] = None):
 
 def may_change(actor) -> bool:
     """A value is added to a definition's list, and a calculated field defined on it, by a login
-    flagged is_staff, or by the code (Bill, 2026-10-29). Its layout is a superuser's (core/layouts)."""
+    flagged is_staff, or by the code (Bill, 2026-10-29). Its layout is a superuser's, and an admin's to reset (core/layouts)."""
     from apps.core.services.door import as_actor
     actor = as_actor(actor)
     if not actor.is_guarded:
