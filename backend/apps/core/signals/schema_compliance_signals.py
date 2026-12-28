@@ -56,7 +56,7 @@ def check_schema_compliance_after_migrate(sender, **kwargs):
 
     try:
         from apps.core.services.schema_validate import audit_all_schema_settings
-        result = audit_all_schema_settings(fix=False)
+        result = audit_all_schema_settings()
         if result['violations']:
             logger.warning(
                 '[SCHEMA_COMPLIANCE] Post-migrate audit: %d violations in %d settings',

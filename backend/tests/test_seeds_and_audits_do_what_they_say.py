@@ -20,11 +20,27 @@ def test_a_mistyped_model_is_refused_and_nothing_is_seeded(options):
     assert list(Setting.objects.order_by('pk').values_list('pk', 'version')) == before
 
 
+def test_the_schema_audit_reports_and_writes_nothing():
+    wrong = Action.objects.create(action={'en': 'audited'})
+    Action.objects.filter(pk=wrong.pk).update(metadata=['a list'], refs={'unknown': 1})
+    before = Action.objects.filter(pk=wrong.pk).values().get()
+    out = StringIO()
+    call_command('audit_schema_compliance', records=True, model='action', stdout=out)
+    assert f'action#{wrong.pk}: metadata is list' in out.getvalue() and 'FIXED' not in out.getvalue()
+    assert Action.objects.filter(pk=wrong.pk).values().get() == before
+
+
 @pytest.mark.parametrize('name', ['selectlist_bundle', 'seed_databrowser', 'seed_alice_layouts', 'seed_dd_cards'])
 def test_a_command_that_wrote_a_second_copy_of_a_shipped_list_is_gone(name):
     """L8b-075 lost an account list's GL accounts on the way back in; L8b-048 and L8b-051 laid layouts
     beside the definition; L8b-083 kept the cards twice. The bundles and the definitions hold them."""
     assert name not in get_commands()
+
+
+@pytest.mark.parametrize('switch', ['--fix', '--enforce'])
+def test_the_schema_audit_has_no_switch_that_writes(switch):
+    with pytest.raises(CommandError):
+        call_command('audit_schema_compliance', switch)
 
 
 def test_a_missing_layouts_file_stops_the_seed(monkeypatch, tmp_path):
