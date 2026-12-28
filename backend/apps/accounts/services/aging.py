@@ -13,6 +13,14 @@ from typing import Optional
 GROUPS = ('future', 'current', 'period_1', 'period_2', 'period_3')
 
 
+def company_today() -> date:
+    """The company's calendar day now: a document is late by its day, not by the server's."""
+    from django.utils import timezone
+
+    from apps.transactions.services.time_sheet import company_day
+    return company_day(int(timezone.now().timestamp() * 1000))
+
+
 def days_late(dt_due, as_of: date) -> Optional[int]:
     """Days past due on as_of: negative before it is due, None when it has no due date."""
     if dt_due is None:

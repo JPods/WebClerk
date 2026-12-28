@@ -23,7 +23,7 @@ from django.db import models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
-from apps.accounts.services.aging import GROUPS, age_group, days_late
+from apps.accounts.services.aging import GROUPS, age_group, days_late, company_today
 from apps.accounts.services.finance_charges import charged_for, charges_by_row, receivables_config
 
 
@@ -201,7 +201,7 @@ def aged_receivables_report(
     Setting = dj_apps.get_model('core', 'Setting')
 
     if as_of_date is None:
-        as_of_date = date.today()
+        as_of_date = company_today()
 
     receivables_config = get_company_receivables_config()
 

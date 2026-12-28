@@ -49,7 +49,7 @@ from django.db import models, transaction
 from django.apps import apps as dj_apps
 from pydantic import ValidationError as PydanticValidationError
 
-from apps.accounts.services.aging import age_group, days_late
+from apps.accounts.services.aging import company_today, age_group, days_late
 from apps.accounts.services.gl_defaults import get_invoice_cash_staging_defaults
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
 from apps.core.services.door import Refused
@@ -78,7 +78,7 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     
     Args:
         org_id: The org's identifier (customer_id, vendor_id, etc.)
-        as_of_date: Date to calculate aging from (defaults to today)
+        as_of_date: Date to calculate aging from (defaults to the company's today)
     
     Returns:
         Dict with keys: future, current, period_1, period_2, period_3, total
@@ -87,7 +87,7 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     
     if as_of_date is None:
-        as_of_date = date.today()
+        as_of_date = company_today()
     
     # Initialize buckets with Decimal for financial precision
     # AUDIT: Using Decimal prevents floating-point rounding errors in financial calculations
@@ -99,13 +99,6 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
         'period_3': Decimal('0'),
     }
     
-    # ==========================================================================
-    # LEDGER QUERY STRATEGY
-    # ==========================================================================
-    # Primary: Query via org FK (indexed, fast)
-    # Fallback: Query via refs JSON path for legacy records
-    # ==========================================================================
-    
     # Query all non-zero ledger records for this org using the org FK
     ledgers = Ledger.objects.filter(
         value_available__isnull=False,
@@ -114,16 +107,6 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     ).exclude(
         value_available=0
     ).values('dt_due', 'value_available')
-    
-    # Fallback: try JSON path for legacy records without org FK
-    if not ledgers.exists():
-        ledgers = Ledger.objects.filter(
-            value_available__isnull=False,
-            refs__links__org__id=org_id,
-            **({'model_name': model_name} if model_name else {}),
-        ).exclude(
-            value_available=0
-        ).values('dt_due', 'value_available')
     
     for ledger in ledgers:
         dt_due = ledger['dt_due']
@@ -655,8 +638,6 @@ def _as_decimal_amount(value: object) -> Decimal:
 def _stage_invoice_gl_accounts(invoice) -> None:
     defaults = get_invoice_cash_staging_defaults()
     total_val = _as_decimal_amount(((getattr(invoice, 'totals', None) or {}).get('total')))
-    if total_val == 0:
-        total_val = _as_decimal_amount(getattr(invoice, 'total', 0))
 
     metadata = getattr(invoice, 'metadata', None) or {}
     if not isinstance(metadata, dict):
@@ -680,11 +661,8 @@ def _stage_invoice_gl_accounts(invoice) -> None:
         ],
     }
     invoice.metadata = metadata
-    try:
-        now_ms = int(timezone.now().timestamp() * 1000)
-        invoice.__class__.objects.filter(pk=invoice.pk).update(metadata=metadata, dt_modified=now_ms)
-    except Exception:
-        pass
+    now_ms = int(timezone.now().timestamp() * 1000)
+    invoice.__class__.objects.filter(pk=invoice.pk).update(metadata=metadata, dt_modified=now_ms)
 
 
 def _stage_cash_gl_accounts(cash) -> None:
@@ -726,11 +704,8 @@ def _stage_cash_gl_accounts(cash) -> None:
         metadata.pop('gl_accounts', None)               # no money, no entry
 
     cash.metadata = metadata
-    try:
-        now_ms = int(timezone.now().timestamp() * 1000)
-        cash.__class__.objects.filter(pk=cash.pk).update(metadata=metadata, dt_modified=now_ms)
-    except Exception:
-        pass
+    now_ms = int(timezone.now().timestamp() * 1000)
+    cash.__class__.objects.filter(pk=cash.pk).update(metadata=metadata, dt_modified=now_ms)
 
 
 def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,

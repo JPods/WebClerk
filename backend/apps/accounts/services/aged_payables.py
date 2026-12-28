@@ -24,7 +24,7 @@ from django.db import models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
-from apps.accounts.services.aging import age_group, days_late
+from apps.accounts.services.aging import age_group, days_late, company_today
 
 
 #: The line for payables that name no payee, or a payee whose record is gone.
@@ -71,7 +71,7 @@ def aged_payables_report(
     Purchase = dj_apps.get_model('transactions', 'Purchase')
 
     if as_of_date is None:
-        as_of_date = date.today()
+        as_of_date = company_today()
 
     # The open payables: every AP row with a balance.
     ledger_qs = Ledger.objects.filter(source='AP', value_available__isnull=False).exclude(value_available=0)
