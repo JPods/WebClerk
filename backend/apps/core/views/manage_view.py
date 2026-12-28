@@ -879,7 +879,6 @@ _ACTION_DISPATCH = {
                                                      {'items': p.get('items') or []}),
     # ── Credit Check ──
     "check_credit_limit": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['check_credit_limit']).check_credit_limit(p['customer_id'], p.get('new_amount', 0)),
-    "acknowledge_credit_override": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['acknowledge_credit_override']).acknowledge_credit_override(p['transaction_id'], p['model_name'], p['contact_id'], p.get('reason', '')),
     # ── Manufacturer Rebate (ORG-07) ──
     "accrue_manufacturer_rebate": lambda p: __import__('apps.orgs.services.rebate_accrual', fromlist=['accrue_manufacturer_rebate']).accrue_manufacturer_rebate(p['manufacturer_id'], p.get('period_start_ms'), p.get('period_end_ms')),
     "get_rebate_summary": lambda p: __import__('apps.orgs.services.rebate_accrual', fromlist=['get_rebate_summary']).get_rebate_summary(),
@@ -1100,12 +1099,6 @@ ACCOUNTS_READ_ACTIONS = frozenset({
     "get_commission_report", "get_rebate_summary", "check_credit_limit",
 })
 
-#: Company decisions any employee may make (Bill, 2026-11-29: a credit override "is an internal
-#: company issue"): employees, not rep, agent or portal.
-EMPLOYEE_DECISION_ACTIONS = frozenset({
-    "acknowledge_credit_override",
-})
-
 #: Reports over every customer, vendor or user, with no row scope (ruling 1): employees, no rep.
 #: A rep's door scope is their own customers; these return everyone's.
 ALL_RECORD_REPORT_ACTIONS = frozenset({
@@ -1203,7 +1196,6 @@ UNCALLED_ACTIONS = frozenset({
 _ACTION_GROUPS = (
     (ACCOUNTS_WRITE_ACTIONS, ACCOUNTING_ROLES, 'moves money or writes journals'),
     (ACCOUNTS_READ_ACTIONS, EMPLOYEE_ROLES, 'reads the accounts'),
-    (EMPLOYEE_DECISION_ACTIONS, EMPLOYEE_ROLES, 'is a company decision'),
     (frozenset({"get_connection_console"}), CONNECTION_CONSOLE_ROLES, 'is the Connection Console, for employees'),
     (ALL_RECORD_REPORT_ACTIONS, EMPLOYEE_ROLES, "reports on every customer's or vendor's records"),
     (CONTACT_EXPORT_ACTIONS, EMPLOYEE_ROLES, 'exports the address book'),
