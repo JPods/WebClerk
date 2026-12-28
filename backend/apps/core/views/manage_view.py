@@ -972,7 +972,6 @@ _ACTION_DISPATCH = {
     # ── Feature Lifecycle (Alice + Allie + Andi) ──
     "lifecycle_record": lambda p: __import__('apps.core.services.action_lifecycle', fromlist=['lifecycle_record']).lifecycle_record(p),
     # ── Dashboard Batch Counts ──
-    "get_dashboard_counts": lambda p: __import__('apps.core.services.dashboard.dashboard_counts', fromlist=['get_dashboard_counts']).get_dashboard_counts(p),
     # ── Report Parade (Alice onboarding) ──
     "start_parade": lambda p: __import__('apps.core.services.report_parade', fromlist=['build_parade_manifest']).build_parade_manifest(p.get('report_ids'), p.get('base_url', 'http://localhost:8000')),
     "save_parade_feedback": lambda p: __import__('apps.core.services.report_parade', fromlist=['save_parade_feedback']).save_parade_feedback(p['report_id'], p['feedback'], p.get('notes', ''), p.get('user_id')),
@@ -1202,7 +1201,7 @@ UNCALLED_ACTIONS = frozenset({
     "lookup_tax_jurisdiction", "get_tax_jurisdictions", "send_agent_message", "render_report",
     "get_available_reports", "get_conversion_history", "get_shipment_status", "get_shipping_rates",
     "track_shipment", "validate_ship_address", "merge_template", "preview_merge",
-    "get_available_templates", "request_field_change", "save_wcui_prefs", "get_dashboard_counts",
+    "get_available_templates", "request_field_change", "save_wcui_prefs",
     "get_architecture_node", "get_architecture_map", "get_architecture_svg",
     "list_architecture_flowcharts", "format_address", "validate_address", "get_inventory_log_check",
     "get_bootstrap_dt", "commitment_gaps", "housekeeping_weekly", "stale_commitments",
