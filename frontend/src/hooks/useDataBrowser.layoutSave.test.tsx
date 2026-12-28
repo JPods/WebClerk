@@ -29,7 +29,6 @@ vi.mock('@/api/wcapi', () => ({
   getRecord: async () => ({}),
   saveRecord: (...a: unknown[]) => saveRecord(...a),
   deleteRecord: async () => ({}),
-  getAllWorkbenchFieldsSettings: async () => [],
   manageAction: async () => ({}),
 }));
 vi.mock('@/api/everyRecord', () => ({ readEveryPage: async () => [] }));

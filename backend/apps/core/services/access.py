@@ -175,7 +175,7 @@ OPEN_READ_MODELS = frozenset({'setting'})
 
 #: The Settings a rep's forms, lists and prints fetch. Not the console, admin, security, GL or cash ones.
 REP_SETTINGS = ('wc:model', 'wc:company_profile', 'wc:ui', 'wc:dd_card', 'wc:system', 'wc:page_help',
-                'wc:db_defaults', 'wc:model_related', 'wc:workbench_fields')
+                'wc:db_defaults', 'wc:model_related')
 #: What names a Setting: read, and chosen by, whatever its purpose.
 SETTING_NAMES = ('id', 'uuid', 'ida', 'name', 'purpose', 'parent_model', 'scope', 'status', 'is_active',
                  'dt_created', 'dt_modified', 'version')

@@ -101,10 +101,14 @@ def test_every_shipped_file_carries_the_reps_block(name):
 
 
 def test_the_migration_adds_it_and_leaves_a_companys_own_block():
-    added = importlib.import_module('apps.core.migrations.0112_rep_reads_named_settings').with_the_block
-    assert added({'access': {'roles': {'admin': {}}}})['access']['roles']['rep'] == access.REP_SETTING_BLOCK
+    frozen = importlib.import_module('apps.core.migrations.0112_rep_reads_named_settings')
+    added, block = frozen.with_the_block, frozen.BLOCK
+    # The block that ships today is 0112's less the purpose 0125 retired (Q802).
+    named = [p for p in block['scope']['purpose__in'] if p != 'wc:workbench_fields']
+    assert {**block, 'scope': {'purpose__in': named}} == access.REP_SETTING_BLOCK
+    assert added({'access': {'roles': {'admin': {}}}})['access']['roles']['rep'] == block
     # An older shipped block named no scope, which grants no row at all.
-    assert added({'access': {'roles': {'rep': {'view': ['id'], 'edit': []}}}})['access']['roles']['rep'] == access.REP_SETTING_BLOCK
+    assert added({'access': {'roles': {'rep': {'view': ['id'], 'edit': []}}}})['access']['roles']['rep'] == block
     own = {'access': {'roles': {'rep': {'view': ['id'], 'scope': {'purpose': 'wc:model'}}}}}
     assert added(own) == own
     done = added({'access': {'roles': {}}})

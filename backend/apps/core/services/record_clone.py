@@ -14,7 +14,8 @@ link, totals (the save computes them), commission accrual, applied cash, the tag
 was loaded from (refs.demo_source), and the system's own metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
 model's is its first listed status. refs.cloned_from {model, id, ida} is
 written by the door. A sell document's lines are priced again by the customer (reprice.reprice_line);
-a line a person fixed keeps its price.
+a line a person fixed keeps its price. A copied invoice line of hours with time entries behind it starts at 0:
+those hours are the source's to bill, once (time_billing.refuse_hours_twice).
 """
 from __future__ import annotations
 
@@ -113,6 +114,36 @@ def _line_payload(line, fk: str) -> Dict[str, Any]:
     return values
 
 
+def _leave_hours(sources: list, lines: list) -> Dict[int, tuple]:
+    """Set each line of recorded hours to 0 in the copy: {its item: (name, the time entries)}."""
+    from apps.transactions.models.base_line_model import line_item_id
+    from apps.transactions.services.time_billing import copied_hours
+    left = {}
+    for source, line in zip(sources, lines):
+        entries = copied_hours(source)
+        if entries:
+            line['quantity'] = {**(line.get('quantity') or {}), 'active': 0, 'staged': 0}
+            name, others = left.get(line_item_id(source), ((source.item or {}).get('description')
+                                                           or f'Line {source.line_number}', []))
+            left[line_item_id(source)] = (name, [*others, *entries])
+    return left
+
+
+def _hold_hours(copy_of, hours: Dict[int, tuple]) -> list:
+    """Each entry knows the copy did not get it, so it is not typed there. What to say, by line."""
+    from apps.transactions.models.base_line_model import line_item_id
+    from apps.transactions.services.time_billing import remember
+    said = []
+    for line in copy_of.lines.order_by('-line_number', '-pk'):
+        if line_item_id(line) not in hours:
+            continue
+        name, entries = hours.pop(line_item_id(line))
+        remember(entries, line)
+        said.append(f'{name}: copied at 0 hours, because the hours on the source are recorded time, which is billed '
+                    'once. Bill new hours by To Invoice on their order, or by Add Time on this invoice.')
+    return said
+
+
 def _writable(value, path: str, allowed: set, dropped: list):
     """The part of `value` at `path` the role may write: a leaf is kept when it or a field above it
     is in `allowed`; what is left out is added to `dropped` (dotted paths)."""
@@ -184,12 +215,15 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
     if status:
         values['status'] = status
     lines: List[Dict[str, Any]] = []
+    hours: Dict[int, tuple] = {}
     if include_children and model_key in CHILDREN_MAP:
         from django.apps import apps as dj_apps
         line_name, fk = CHILDREN_MAP[model_key]
         line_cls = dj_apps.get_model('transactions', line_name)
-        lines = [{**_line_payload(line, fk), '_dirty': True}
-                 for line in line_cls.objects.filter(**{f'{fk}_id': source.pk}).order_by('line_number', 'pk')]
+        sources = list(line_cls.objects.filter(**{f'{fk}_id': source.pk}).order_by('line_number', 'pk'))
+        lines = [{**_line_payload(line, fk), '_dirty': True} for line in sources]
+        if model_key == 'invoice':
+            hours = _leave_hours(sources, lines)
     cloned_from = {'model': model_key, 'id': source.pk, 'ida': getattr(source, 'ida', '') or ''}
     refs = without_bundle_tag(values.pop('refs', None))
     refs['cloned_from'] = cloned_from
@@ -226,6 +260,8 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         # What the save itself repriced comes back as one structured message (reprice_lines):
         # those entries are the answer's ``repriced``, and its messages are sentences.
         said = list(getattr(result, 'messages', None) or [])
+        if hours:
+            said += _hold_hours(obj, hours)
         repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
         # Only a sell document's lines are priced again for the copy's customer (reprice.PRICED).
         from apps.transactions.services.reprice import PRICED, reprice_line
@@ -267,5 +303,6 @@ def register() -> None:
                                'lines_cloned', 'not_saved', 'messages'),
                          holds={'repriced': Holds(model_key, says=('resolved_by',),
                                                   shows=repriced_shows('lines.') if priced else {})},
-                         # the copy's number, its items' quantities, and the Actions its save opens
-                         posts=(*NEW_DOCUMENT_POSTS, 'action'))
+                         # the copy's number, its items' quantities, the Actions its save opens, and on
+                         # the source's recorded hours that the copy did not get them (_hold_hours)
+                         posts=(*NEW_DOCUMENT_POSTS, 'action', *(('time_entry',) if model_key == 'invoice' else ())))

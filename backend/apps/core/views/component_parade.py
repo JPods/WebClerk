@@ -207,26 +207,6 @@ class ComponentParadeView(APIView):
 
             items = extractor(layout)
 
-            # For panels, also check standalone workbench_fields
-            if layout_type == 'panel' and not items:
-                wb = Setting.objects.filter(
-                    parent_model=canonical_key,
-                    purpose='wc:workbench_fields',
-                    is_active=True,
-                ).first()
-                if wb:
-                    wb_cfg = wb.config if isinstance(wb.config, dict) else {}
-                    db = wb_cfg.get('db', wb_cfg)
-                    if isinstance(db, dict):
-                        panel = db.get('panel', [])
-                        if isinstance(panel, list) and len(panel) > 0:
-                            items.append({
-                                'name': 'workbench',
-                                'kind': 'panel',
-                                'columns': len(panel),
-                                'spec': panel,
-                            })
-
             if items:
                 models.append({
                     'model': model_key,

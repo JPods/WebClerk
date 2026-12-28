@@ -3199,14 +3199,6 @@
             "description": "JSON editor and bundle poster"
           },
           {
-            "icon": "🔧",
-            "name": "Model Workbench",
-            "route": "/model-workbench",
-            "source": "system",
-            "category": "Data",
-            "description": "All models — field counts, settings, health"
-          },
-          {
             "icon": "⚙",
             "name": "Settings",
             "route": "/databrowser?model=setting",
@@ -3616,14 +3608,7 @@
           "provider": "smtp",
           "reply_to": "",
           "from_name": "",
-          "smtp_host": "",
-          "smtp_port": 587,
-          "smtp_user": "",
           "from_email": ""
-        },
-        "leads": {
-          "recent_days": 730,
-          "lead_response_days": 20
         },
         "logos": {
           "icon": "",
@@ -3682,7 +3667,6 @@
         "pricing": {
           "minimum_margin": 0,
           "total_precision": 2,
-          "use_price_matrix": true,
           "unit_price_precision": 2
         },
         "version": {
@@ -3715,7 +3699,6 @@
             "field_access": 61,
             "column_widths": 1,
             "alice_coaching": 10,
-            "workbench_fields": 61,
             "ui_component_standards": 1
           },
           "components_version": "1.0.0"
@@ -3890,8 +3873,6 @@
             "Destination"
           ],
           "handling_fee": 0,
-          "ship_condition": "",
-          "default_carrier": "UPS",
           "no_weekend_ship": false,
           "auto_calc_freight": true,
           "default_ship_from": {
@@ -3959,9 +3940,7 @@
           "allow_negative": false,
           "costing_method": "average",
           "reorder_method": "min_qty",
-          "track_inventory": true,
           "unit_cost_default": "last",
-          "item_qty_precision": 0,
           "unit_cost_precision": 5,
           "count_frequency_days": 90,
           "default_warehouse_id": null,
@@ -4021,10 +4000,6 @@
         },
         "accounting": {
           "package": "",
-          "export_format": "csv",
-          "default_division": "",
-          "fiscal_year_end_day": 31,
-          "fiscal_year_end_month": 12,
           "period": {
             "length": "month",
             "week_ends": "sunday"
@@ -4289,11 +4264,7 @@
         "receivables": {
           "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
           "default_term": "N30",
-          "grace_period_1": 35,
-          "grace_period_2": 65,
-          "grace_period_3": 95,
           "finance_charge_pct": 0,
-          "late_followup_days": 10,
           "finance_charge_term": "DOR",
           "finance_charge_minimum": 1.0,
           "finance_charge_grace_days": 35
@@ -5904,14 +5875,6 @@
             },
             {
               "status": "ok",
-              "purpose": "workbench_fields",
-              "description": "DataBrowser layouts per model",
-              "actual_count": 82,
-              "required_min": 30,
-              "explained_count": 82
-            },
-            {
-              "status": "ok",
               "purpose": "schema_map",
               "description": "Pydantic schema definitions per model",
               "actual_count": 80,
@@ -6172,7 +6135,6 @@
           "sort_on_display": true,
           "last_cost_update": true,
           "order_line_track": true,
-          "lead_response_days": 20,
           "track_quote_qty": true,
           "manual_order_status": false,
           "edit_in_list": true
@@ -6189,7 +6151,6 @@
         "inventory": {
           "qty_available": true,
           "do_serial_nums": true,
-          "track_inventory": true,
           "serial_num_on_order": true
         },
         "commissions": {
@@ -6198,12 +6159,9 @@
           "commission_on_amount": false
         },
         "userdefined": {},
-        "price_levels": {
-          "use_price_matrix": true
-        },
+        "price_levels": {},
         "document_text": {
           "po_condition": "",
-          "ship_condition": "",
           "invoice_comment": "Thank you for your business.",
           "invoice_condition": ""
         }
@@ -8428,7 +8386,7 @@
                 },
                 {
                   "field": "description.en",
-                  "label": "description.en"
+                  "label": "description"
                 },
                 {
                   "field": "status",
@@ -41240,12 +41198,12 @@
                         {
                           "type": "readonly",
                           "field": "addresses.bill_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "type": "readonly",
                           "field": "phones.bill_to.number",
-                          "label": "phone"
+                          "label": "bill_to"
                         },
                         {
                           "type": "readonly",
@@ -41268,11 +41226,11 @@
                         },
                         {
                           "field": "addresses.ship_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "field": "phones.ship_to.number",
-                          "label": "phone"
+                          "label": "ship_to"
                         },
                         {
                           "field": "emails.ship_to.email",
@@ -41491,7 +41449,7 @@
                 },
                 {
                   "field": "company.name",
-                  "label": "company",
+                  "label": "company.name",
                   "width": 160,
                   "visible": true
                 },
@@ -41503,7 +41461,7 @@
                 },
                 {
                   "field": "phones.bill_to.number",
-                  "label": "phone",
+                  "label": "bill_to",
                   "width": 110,
                   "visible": true
                 },
@@ -41525,7 +41483,7 @@
                 },
                 {
                   "field": "addresses.bill_to.full_address",
-                  "label": "address_full",
+                  "label": "full_address",
                   "width": 180,
                   "visible": true
                 },
@@ -43411,7 +43369,7 @@
                 {
                   "align": "right",
                   "field": "totals.amount",
-                  "label": ".extended",
+                  "label": ".amount",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -54962,12 +54920,12 @@
                         {
                           "type": "readonly",
                           "field": "addresses.bill_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "type": "readonly",
                           "field": "phones.bill_to.number",
-                          "label": "phone"
+                          "label": "bill_to"
                         },
                         {
                           "type": "readonly",
@@ -54990,11 +54948,11 @@
                         },
                         {
                           "field": "addresses.ship_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "field": "phones.ship_to.number",
-                          "label": "phone"
+                          "label": "ship_to"
                         },
                         {
                           "field": "emails.ship_to.email",
@@ -55212,7 +55170,7 @@
                 },
                 {
                   "field": "company.name",
-                  "label": "company",
+                  "label": "company.name",
                   "width": 160,
                   "visible": true
                 },
@@ -55224,7 +55182,7 @@
                 },
                 {
                   "field": "phones.bill_to.number",
-                  "label": "phone",
+                  "label": "bill_to",
                   "width": 110,
                   "visible": true
                 },
@@ -55246,7 +55204,7 @@
                 },
                 {
                   "field": "addresses.bill_to.full_address",
-                  "label": "address_full",
+                  "label": "full_address",
                   "width": 180,
                   "visible": true
                 },
@@ -57075,7 +57033,7 @@
                 {
                   "align": "right",
                   "field": "totals.amount",
-                  "label": ".extended",
+                  "label": ".amount",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -64780,12 +64738,12 @@
                         {
                           "type": "readonly",
                           "field": "addresses.bill_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "type": "readonly",
                           "field": "phones.bill_to.number",
-                          "label": "phone"
+                          "label": "bill_to"
                         },
                         {
                           "type": "readonly",
@@ -64808,11 +64766,11 @@
                         },
                         {
                           "field": "addresses.ship_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "field": "phones.ship_to.number",
-                          "label": "phone"
+                          "label": "ship_to"
                         },
                         {
                           "field": "emails.ship_to.email",
@@ -65027,7 +64985,7 @@
                 },
                 {
                   "field": "company.name",
-                  "label": "company",
+                  "label": "company.name",
                   "width": 160,
                   "visible": true
                 },
@@ -65039,7 +64997,7 @@
                 },
                 {
                   "field": "phones.bill_to.number",
-                  "label": "phone",
+                  "label": "bill_to",
                   "width": 110,
                   "visible": true
                 },
@@ -65061,7 +65019,7 @@
                 },
                 {
                   "field": "addresses.bill_to.full_address",
-                  "label": "address_full",
+                  "label": "full_address",
                   "width": 180,
                   "visible": true
                 },
@@ -66888,7 +66846,7 @@
                 {
                   "align": "right",
                   "field": "totals.amount",
-                  "label": ".extended",
+                  "label": ".amount",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -68971,12 +68929,12 @@
                         {
                           "type": "readonly",
                           "field": "addresses.vendor.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "type": "readonly",
                           "field": "phones.vendor.number",
-                          "label": "phone"
+                          "label": "vendor"
                         },
                         {
                           "type": "readonly",
@@ -68999,11 +68957,11 @@
                         },
                         {
                           "field": "addresses.ship_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "field": "phones.ship_to.number",
-                          "label": "phone"
+                          "label": "ship_to"
                         },
                         {
                           "field": "emails.ship_to.email",
@@ -69208,7 +69166,7 @@
                 },
                 {
                   "field": "company.name",
-                  "label": "company",
+                  "label": "company.name",
                   "width": 160,
                   "visible": true
                 },
@@ -69220,7 +69178,7 @@
                 },
                 {
                   "field": "phones.vendor.number",
-                  "label": "phone",
+                  "label": "vendor",
                   "width": 110,
                   "visible": true
                 },
@@ -69242,7 +69200,7 @@
                 },
                 {
                   "field": "addresses.bill_to.full_address",
-                  "label": "address_full",
+                  "label": "full_address",
                   "width": 180,
                   "visible": true
                 },
@@ -71036,7 +70994,7 @@
                 {
                   "align": "right",
                   "field": "totals.cost",
-                  "label": ".extended",
+                  "label": ".cost",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -73611,7 +73569,7 @@
                 {
                   "type": "readonly",
                   "field": "allocations.method",
-                  "label": "allocation_method"
+                  "label": "method"
                 },
                 {
                   "field": "allocations.duty",
@@ -73717,12 +73675,12 @@
                       "fields": [
                         {
                           "field": "company.name",
-                          "label": "company",
+                          "label": "company.name",
                           "type": "readonly"
                         },
                         {
                           "field": "phones.vendor.number",
-                          "label": "phone",
+                          "label": "vendor",
                           "type": "readonly"
                         },
                         {
@@ -73732,7 +73690,7 @@
                         },
                         {
                           "field": "addresses.vendor.full_address",
-                          "label": "address",
+                          "label": "full_address",
                           "type": "readonly"
                         },
                         {
@@ -73802,7 +73760,7 @@
                         },
                         {
                           "field": "allocations.method",
-                          "label": "allocation_method",
+                          "label": "method",
                           "type": "readonly"
                         }
                       ],
@@ -73853,7 +73811,7 @@
                       "flex": 1,
                       "align": "right",
                       "field": "totals.cost",
-                      "label": ".extended",
+                      "label": ".cost",
                       "format": "currency"
                     },
                     {
@@ -75518,7 +75476,7 @@
                 {
                   "align": "right",
                   "field": "totals.cost",
-                  "label": ".extended",
+                  "label": ".cost",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -81146,7 +81104,7 @@
                 {
                   "align": "right",
                   "field": "totals.cost",
-                  "label": ".extended",
+                  "label": ".cost",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -83415,8 +83373,7 @@
                   "wc:system",
                   "wc:page_help",
                   "wc:db_defaults",
-                  "wc:model_related",
-                  "wc:workbench_fields"
+                  "wc:model_related"
                 ]
               },
               "edit_scope": {},
@@ -96374,12 +96331,12 @@
                         {
                           "type": "readonly",
                           "field": "addresses.bill_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "type": "readonly",
                           "field": "phones.bill_to.number",
-                          "label": "phone"
+                          "label": "bill_to"
                         },
                         {
                           "type": "readonly",
@@ -96402,11 +96359,11 @@
                         },
                         {
                           "field": "addresses.ship_to.full_address",
-                          "label": "address"
+                          "label": "full_address"
                         },
                         {
                           "field": "phones.ship_to.number",
-                          "label": "phone"
+                          "label": "ship_to"
                         },
                         {
                           "field": "emails.ship_to.email",
@@ -96604,7 +96561,7 @@
                 },
                 {
                   "field": "company.name",
-                  "label": "company",
+                  "label": "company.name",
                   "width": 160,
                   "visible": true
                 },
@@ -96616,7 +96573,7 @@
                 },
                 {
                   "field": "phones.bill_to.number",
-                  "label": "phone",
+                  "label": "bill_to",
                   "width": 110,
                   "visible": true
                 },
@@ -96638,7 +96595,7 @@
                 },
                 {
                   "field": "addresses.bill_to.full_address",
-                  "label": "address_full",
+                  "label": "full_address",
                   "width": 180,
                   "visible": true
                 },
@@ -98467,7 +98424,7 @@
                 {
                   "align": "right",
                   "field": "totals.cost",
-                  "label": ".extended",
+                  "label": ".cost",
                   "width": 90,
                   "format": "currency",
                   "visible": true
@@ -109764,7 +109721,7 @@
                 {
                   "type": "readonly",
                   "field": "insurance.claim.number",
-                  "label": "number"
+                  "label": "claim"
                 },
                 {
                   "type": "readonly",
@@ -110078,7 +110035,7 @@
                         {
                           "type": "readonly",
                           "field": "insurance.claim.number",
-                          "label": "number"
+                          "label": "claim"
                         },
                         {
                           "type": "readonly",

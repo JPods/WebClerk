@@ -25,7 +25,6 @@ import {
   getRecord,
   saveRecord,
   deleteRecord,
-  getAllWorkbenchFieldsSettings,
   refusedFrom,
 } from '@/api/wcapi';
 import { readEveryPage } from '@/api/everyRecord';
@@ -467,7 +466,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   // --- Fields ---
   const [allFields, setAllFields] = useState<string[]>([]);
   const [workbenchSetting, setWorkbenchSetting] = useState<WorkbenchFieldsSetting | null>(null);
-  const [, setWorkbenchSettingsMap] = useState<Record<string, WorkbenchFieldsSetting>>({});
   // Track the Setting record id so we don't re-query on every save
   const [workbenchSettingId, setWorkbenchSettingId] = useState<number | null>(null);
   const workbenchSettingIdMap = useRef<Record<string, number>>({});
@@ -539,7 +537,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
 
   // Route param (/:model) takes priority, then search param (?model=X), then pathname
   // Exclude known route paths that are NOT model names (e.g. /databrowser, /admin-wb, /db)
-  const ROUTE_PATHS = new Set(['browser', 'databrowser', 'admin-wb', 'db', 'dashboard', 'kanban', 'gantt', 'commerce', 'accounting', 'whitelist', 'json-viewer', 'json-tree', 'help', 'profile', 'training', 'docs', 'inventory-dashboard', 'inventory-adjust', 'cycle-count', 'administration', 'alice-dashboard', 'test-dashboard', 'model-workbench']);
+  const ROUTE_PATHS = new Set(['browser', 'databrowser', 'admin-wb', 'db', 'dashboard', 'kanban', 'gantt', 'commerce', 'accounting', 'whitelist', 'json-viewer', 'json-tree', 'help', 'profile', 'training', 'docs', 'inventory-dashboard', 'inventory-adjust', 'cycle-count', 'administration', 'alice-dashboard', 'test-dashboard']);
   const rawPathname = window.location.pathname.split('/').filter(Boolean)[0] || '';
   const pathnameModel = ROUTE_PATHS.has(rawPathname) ? '' : rawPathname;
   const modelParam = routeParams.model || searchParams.get('model') || pathnameModel || defaultModel || '';
@@ -683,10 +681,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         }
         (window as any).__WC_VIEW_CONFIGS = views;
         setModelNames(dbModelNames.sort((a, b) => a.localeCompare(b)));
-        const settings = await getAllWorkbenchFieldsSettings();
-        const map: Record<string, WorkbenchFieldsSetting> = {};
-        settings.forEach((s: any) => { map[s.parent_model || s.model_name] = s.config?.db || s.config; });
-        setWorkbenchSettingsMap(map);
       } catch (e) { setModelsError(errMsg(e, 'Failed to load models')); }
       finally { setLoadingModels(false); }
     })();
@@ -1108,7 +1102,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     const updated = base.some((f) => nameOf(f) === field) ? base.filter((f) => nameOf(f) !== field) : [...base, field];
     const next: WorkbenchFieldsSetting = { ...cur, [kind]: updated };
     setWorkbenchSetting(next);
-    setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, visibleListFields, allFields, persistSetting]);
 
@@ -1117,7 +1110,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     const cur = workbenchSetting ?? { list: [], detail: [] };
     const next: WorkbenchFieldsSetting = { ...cur, [kind]: mode === 'all' ? allFields : [] };
     setWorkbenchSetting(next);
-    setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, allFields, persistSetting]);
 
@@ -1144,7 +1136,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     if (fi < 0 || ti < 0) return;
     list.splice(fi, 1); list.splice(ti, 0, dragField);
     const next: WorkbenchFieldsSetting = { ...cur, list };
-    setWorkbenchSetting(next); setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
+    setWorkbenchSetting(next);
     persistSetting(selectedModel, next);
   }, [workbenchSetting, visibleListFields, selectedModel, persistSetting]);
 
@@ -1254,7 +1246,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     const view: NamedView = { name: name.trim(), list: listSpecs, detail: detailSpecs, listWidths: effectiveWidths };
     if (idx >= 0) views[idx] = view; else views.push(view);
     const next: WorkbenchFieldsSetting = { ...cur, list: listSpecs, detail: detailSpecs, views };
-    setWorkbenchSetting(next); setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
+    setWorkbenchSetting(next);
     setActiveViewName(name.trim());
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, colWidths, persistSetting, isSuperuser, schemaFormats, layoutSaveRefused]);
@@ -1264,7 +1256,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     const cur = workbenchSetting ?? { list: [], detail: [] };
     const next: WorkbenchFieldsSetting = { ...cur, list: v.list, detail: v.detail };
     setWorkbenchSetting(next);
-    setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     setColWidths(v.listWidths || {}); setActiveViewName(v.name);
     // Shown, not saved. Saving here wrote the view's columns over config.layout.list.default.columns,
     // the list every user of the model starts from, each time a superuser looked at a layout.
@@ -1280,7 +1271,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     if (initial) {
       const next: WorkbenchFieldsSetting = { ...cur, list: initial.list, detail: initial.detail };
       setWorkbenchSetting(next);
-      setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
       setColWidths(initial.listWidths || {});
       setActiveViewName(initial.name);
       await persistSetting(selectedModel, next);
@@ -1291,7 +1281,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     if (!selectedModel || layoutSaveRefused(selectedModel) || !confirm(`Delete layout "${name}"?`)) return;
     const cur = workbenchSetting ?? { list: [], detail: [] };
     const next: WorkbenchFieldsSetting = { ...cur, views: (cur.views || []).filter((v) => v.name !== name) };
-    setWorkbenchSetting(next); setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
+    setWorkbenchSetting(next);
     if (activeViewName === name) setActiveViewName(null);
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, activeViewName, persistSetting, layoutSaveRefused]);
@@ -1373,7 +1363,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     }));
     const next: WorkbenchFieldsSetting = { ...cur, list: specs };
     setWorkbenchSetting(next);
-    setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, colWidths, persistSetting, schemaFormats]);
 
@@ -1384,7 +1373,6 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     const specs = toFieldSpecs(fields, schemaFormats);
     const next: WorkbenchFieldsSetting = { ...cur, detail: specs };
     setWorkbenchSetting(next);
-    setWorkbenchSettingsMap((p) => ({ ...p, [selectedModel]: next }));
     setDetailRowSizes(sizes);
     await persistSetting(selectedModel, next);
   }, [selectedModel, workbenchSetting, colWidths, persistSetting, schemaFormats]);

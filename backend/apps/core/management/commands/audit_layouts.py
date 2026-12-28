@@ -6,7 +6,7 @@ config.layout populated, and reports coverage for five layout types:
 
   1. list   — config.layout.list.default.columns   (list view columns)
   2. detail — config.layout.detail                  (detail form layout)
-  3. panel  — config.db.panel / wc:workbench_fields (embedded panel columns)
+  3. panel  — config.layout.panel                   (embedded panel columns)
   4. card   — config.layout.card                    (card-based detail layout)
   5. form   — config.layout.form                    (form definitions)
 
@@ -149,22 +149,6 @@ def audit_all_layouts():
                         break
         else:
             entry['gaps'].append('no wc:model Setting')
-
-        # Also check for standalone workbench_fields panel
-        if not entry['has_panel_layout']:
-            wb = Setting.objects.filter(
-                parent_model=canonical_key,
-                purpose='wc:workbench_fields',
-                is_active=True,
-            ).first()
-            if wb:
-                wb_cfg = wb.config if isinstance(wb.config, dict) else {}
-                db = wb_cfg.get('db', wb_cfg)
-                if isinstance(db, dict):
-                    panel = db.get('panel', [])
-                    if isinstance(panel, list) and len(panel) > 0:
-                        entry['has_panel_layout'] = True
-                        entry['panel_column_count'] = len(panel)
 
         # Determine gaps
         if not entry['has_list_layout']:

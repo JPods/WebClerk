@@ -261,7 +261,8 @@ SERVER_KEPT_LEAVES = {
     # Which invoice line billed the hours, their approval, and a clock's own times: written by the
     # commands that bill, approve and keep the clock (transactions/services, core/services/action_clock.py),
     # so a stale form cannot restart a clock.
-    'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'dt_applied', 'source', 'dt_end', 'percent_active'),
+    'time_entry': ('invoice_line', 'invoice_line_id', 'dt_approved', 'dt_applied', 'source', 'dt_end', 'percent_active',
+                   'metadata.released'),     # which invoices let the hours go (time_billing.remember)
     # What a serial's claim, service and resolve found (serial_service._record_facts).
     'action': ('config.serial',),
     # What a set asked, which answers were picked, who answered and what was signed: checklists.py and

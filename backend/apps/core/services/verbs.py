@@ -88,6 +88,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'score': _command('score'),                 # question_answer~score: a guess marked against the answer
     'allocate': _command('allocate'),
     'unallocate': _command('unallocate'),
+    'value_found': _command('value_found'),     # item~value_found: the cost of found stock in at 0 (found_stock_cost.py)
     'apply_balance': _command('apply_balance'),
     'add_cash': _command('add_cash'),
     # Import on one route (plan §17.13): Alice's pre-import, the approvals, the import.

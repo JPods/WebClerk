@@ -2,7 +2,7 @@
 
 Fills only the parts a model's definition lacks, from layouts.json or, for a model it does not
 hold, a guess from the model's fields. A company's own layout is never overwritten; to put
-one part back, a superuser resets it (POST /wcapi/setting/<id>/layout_reset/).
+one part back, an admin resets it (POST /wcapi/setting/<id>/layout_reset/).
 
     python manage.py seed_layouts                 # report what is missing
     python manage.py seed_layouts --apply         # fill it

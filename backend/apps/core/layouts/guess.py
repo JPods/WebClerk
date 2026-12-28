@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from apps.core.services.field_leaves import leaf_label
+
 TRANSACTIONS = {'order', 'invoice', 'quote', 'purchase', 'receipt', 'requisition', 'workorder'}
 SELL = {'order', 'invoice', 'quote'}
 TABS = ['contacts', 'actions', 'touches', 'documents', 'files']
@@ -103,7 +105,8 @@ def cards(key: str) -> dict:
     for name in IDENTITY:
         if name in fields:
             field = fields[name]
-            identity.append({'field': f'{name}.en', 'label': name} if _json(field) else _spec(name, field))
+            path = f'{name}.en'
+            identity.append({'field': path, 'label': leaf_label(path)} if _json(field) else _spec(name, field))
     taken = {s['field'].split('.')[0] for s in identity}
     details = [_spec(n, f) for n, f in sorted(fields.items())
                if n not in taken and not n.startswith('dt_') and not _json(f)

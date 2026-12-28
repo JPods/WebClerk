@@ -89,9 +89,6 @@ const PURPOSE_EXPLANATIONS: Record<string, string> = {
   'wc:list_column_config':
     'Defines which columns appear in the list view for this model, their order, and widths. ' +
     'Users see this layout when browsing records in the DataBrowser.',
-  'wc:workbench_fields':
-    'Controls which fields appear in the list and detail views of the DataBrowser workbench. ' +
-    'Separate from column config — this determines field visibility, not just column order.',
   'wc:field_access':
     'Role-based field visibility and edit rules. Determines which fields each role can see ' +
     'and edit. A field hidden here will not appear in the form regardless of other settings.',

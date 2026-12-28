@@ -420,6 +420,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     2026-11-13: a receipt is made when the goods are here).
     """
     from apps.core.services.save import save_record
+    from apps.transactions.services import time_billing
 
     is_sell_side = PAIRS.get((source_type, target_type))
     if is_sell_side is None:
@@ -461,7 +462,6 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     lines = copy.deepcopy(built)
     time_notes, time_chosen, time_raised = [], {}, {}
     if (source_type, target_type) == ("order", "invoice"):
-        from apps.transactions.services import time_billing
         lines, time_notes, time_chosen, time_raised = time_billing.fill(lines)   # every approved, unbilled hour (Q505)
     lines = [l for l in (take or list)(lines) if float((l.get("quantity") or {}).get("active") or 0)]
     if not lines and time_notes:
@@ -480,7 +480,8 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     # role's field filter, so a role that may convert but may not type a line's fields still
     # gets its document whole (a USER's convert was refused on lines.item.id_num, 2026-11-08).
     header["lines"] = lines
-    result = save_record(actor, {}, model_key=target_type, server_set=header)
+    with time_billing.locking(time_billing.filled(time_chosen)):      # marked below, once the lines exist
+        result = save_record(actor, {}, model_key=target_type, server_set=header)
 
     forwarded = 0
     if (source_type, target_type) == ("order", "invoice"):

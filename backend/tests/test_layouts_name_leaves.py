@@ -76,11 +76,20 @@ def test_every_editable_form_field_is_one_the_door_accepts(model_key):
 BUNDLES = ('init-bundle.json', 'settings-bundle.json', 'demo-bundle.json', '../settings-bundle.json')
 
 
+def _says_its_name(name, label):
+    """A top-level field is labelled with its name. A nested one with its leaf's, or its branch's when the
+    leaf only holds the value (Q804); or, where the leaf alone would mislead, with more of its own path."""
+    if label == fl.leaf_label(name):
+        return True
+    more = label.lstrip('.')
+    return '.' in label and name.split('.')[-1] not in fl.VALUE_LEAVES and f'.{name}'.endswith(f'.{more}')
+
+
 def _synonyms(node, out):
-    """(field, label) of every top-level field labelled with other words than its name."""
+    """(field, label) of every field labelled with other words than its name."""
     if isinstance(node, dict):
         name, label = node.get('field'), node.get('label')
-        if isinstance(name, str) and '.' not in name and isinstance(label, str) and label != name:
+        if isinstance(name, str) and isinstance(label, str) and not _says_its_name(name, label):
             out.append((name, label))
         for v in node.values():
             _synonyms(v, out)
@@ -90,9 +99,17 @@ def _synonyms(node, out):
     return out
 
 
+def test_a_nested_field_is_called_by_the_part_that_says_something():
+    """Q804: "if possible .bill_to, the number label adds not value"."""
+    assert fl.leaf_label('phones.bill_to.number') == 'bill_to'
+    assert fl.leaf_label('totals.tax') == 'tax' and fl.leaf_label('number') == 'number'
+    assert not _says_its_name('phones.bill_to.number', 'phone')
+    assert not _says_its_name('phones.bill_to.number', 'bill_to.number')
+
+
 def test_a_shipped_layout_labels_a_field_with_its_own_name():
-    """L8b-010 (Bill, 2026-11-28): "internally labels need to map to model understanding". A nested
-    path whose leaf alone misleads (phones.bill_to.number) is not yet ruled on, and is not judged."""
+    """L8b-010 (Bill, 2026-11-28): "internally labels need to map to model understanding"; nested fields too
+    since Q804 (Bill, 2026-12-28)."""
     assert _synonyms(designed(), []) == []
 
 

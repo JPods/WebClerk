@@ -4,7 +4,7 @@ layouts.json holds every model's layout as designed — the code's default, capt
 layouts in use (seed_layouts --capture) and committed. A model it does not hold gets the best
 guess from its fields (guess.py). A company's own layout lives on its wc:model Setting
 (config.layout) and is never overwritten: fill() adds only the parts it lacks, and the command
-setting~layout_reset puts back one part a superuser asks for, keeping the old part in the Log.
+setting~layout_reset puts back one part an admin asks for, keeping the old part in the Log.
 
     layout.active                 which named layouts are in use
     layout.list.default.columns   db.list
@@ -110,7 +110,9 @@ def fill(key: str, layout: Optional[dict]) -> tuple[dict, list]:
 
 def layout_reset(ctx) -> dict:
     """POST /wcapi/setting/<definition id>/layout_reset/  {part}: config.layout.<part> of the model
-    becomes the code default. A Setting is a superuser's to write, so this is too."""
+    becomes the code default. An admin's or a superuser's to ask for (Bill, 2026-12-28, Q801: "admin. If we
+    make it superuser, users may assign superuser to everyone"); every other change to a layout stays a
+    superuser's, as any Setting is."""
     from apps.core.models.log import Log
     from apps.core.services import definition
     from apps.core.services.door import Refused
@@ -137,7 +139,7 @@ def layout_reset(ctx) -> dict:
 
 def register() -> None:
     from apps.core.services.verbs import register_command
-    register_command('setting', 'layout_reset', layout_reset, roles=('superuser',),
+    register_command('setting', 'layout_reset', layout_reset, roles=('admin', 'superuser'),
                      says=('model', 'part'), shows={'layout': 'config'})
 
 

@@ -222,12 +222,89 @@ def test_a_small_average_is_not_rounded_to_zero():
 
 
 @pytest.mark.parametrize('standard, unit, words', [(6, 6.0, 'its standard cost'), (0, 0.0, 'no cost to use')])
-def test_found_stock_of_an_item_with_no_average_says_what_was_used(standard, unit, words):
+def test_on_demo_data_found_stock_with_no_average_says_what_was_used(demo_data, standard, unit, words):
     from tests.test_workorder_build import _item
     _item('Other', stock='1', cost='1')                         # a warehouse to land in
     item = _item('Never bought', cost=str(standard))
     line, said = _saved_through_the_door(item, 'adjust', 2)
     assert _layer_unit(line) == unit and words in said[0], said
+    assert not _told(item)
+
+
+def _told(item):
+    from apps.core.services.verbs import open_admin_actions
+    return list(open_admin_actions(refs__found_without_cost__item_id=item.pk))
+
+
+def test_on_live_data_found_stock_with_no_average_comes_in_at_0_and_is_reported_once():
+    """Q797: "In real data, we should report these to users to clean up." """
+    from apps.core.models import Action
+    from tests.test_workorder_build import _item
+    _item('Other', stock='1', cost='1')                         # a warehouse to land in
+    item = _item('Never bought', cost='6')
+    first, said = _saved_through_the_door(item, 'adjust', 2)
+    assert _on_hand(item) == 2 and first.cost['unit'] == _layer_unit(first) == 0
+    assert 'in stock at 0' in said[0] and 'the admins are told' in said[0], said
+    [action] = _told(item)
+    second, _said = _saved_through_the_door(item, 'adjust', 3)
+    [action] = _told(item)
+    assert action.refs['found_without_cost']['lines'] == [first.pk, second.pk]
+    assert second.workorder.ida in action.description['en']
+    Action.objects.filter(pk=action.pk).update(status='complete', kanban_column='Complete')
+    _saved_through_the_door(item, 'adjust', 1)
+    [again] = _told(item)
+    assert again.pk != action.pk
+
+
+@pytest.mark.parametrize('first, cost', [(None, 5.0), (2.0, 5.0), (2.0, 0)])
+def test_a_new_cost_does_not_ride_in_with_more_found(first, cost):
+    """Review of fix/rulings2, R2: 3 found, then 4 at another cost in one save. The line said 5 and its
+    first layer the old cost."""
+    from apps.core.services.door import Refused
+    item = _never_bought()
+    line, _said = _saved_through_the_door(item, 'adjust', 3, first)
+    with pytest.raises(Refused) as refused:
+        _saved_through_the_door(item, 'adjust', 4, cost, line=line)
+    assert refused.value.code == 'found_cost_fixed' and 'Value Found Stock' in refused.value.message
+    line.refresh_from_db()
+    assert (line.quantity['active'], line.cost['unit'], _layer_unit(line)) == (3, first or 0, first or 0)
+
+
+@pytest.mark.parametrize('first', [None, 2.0])
+def test_more_found_comes_in_at_the_cost_the_line_has(first):
+    """The average has moved since: more found on a line whose stock is in at 0 stays at 0 with it."""
+    from apps.products.models.inventory_layer import InventoryLayer
+    item = _never_bought()
+    line, _said = _saved_through_the_door(item, 'adjust', 3, first)
+    _saved_through_the_door(item, 'adjust', 5, 10.0)
+    line, said = _saved_through_the_door(item, 'adjust', 4, line=line)
+    units = {layer.cost['landed'] for layer in InventoryLayer.objects.filter(parent_model='workorderline', parent_id=line.pk)}
+    line.refresh_from_db()
+    assert units == {line.cost['unit']} == {first or 0}
+    assert bool(said) == (first is None)
+
+
+def _never_bought():
+    from tests.test_workorder_build import _item
+    _item('Other', stock='1', cost='1')                         # a warehouse to land in
+    return _item('Never bought', cost='6')
+
+
+@pytest.mark.parametrize('cost', [0, 5.0])
+def test_the_cost_of_found_stock_already_in_does_not_change_on_the_line(cost):
+    """Review of fix/s1-stock, A4: the line read 0 while its layer held 2.00."""
+    from apps.core.services.door import Refused
+    item, _ = _stocked()
+    line, _said = _saved_through_the_door(item, 'adjust', 3, 2.0)
+    with pytest.raises(Refused) as refused:
+        _saved_through_the_door(item, 'adjust', 3, cost, line=line)
+    assert refused.value.code == 'found_cost_fixed' and 'adjust the stock out' in refused.value.message
+    line.refresh_from_db()
+    assert line.cost['unit'] == _layer_unit(line) == 2.0
+    _saved_through_the_door(item, 'adjust', 0, line=line)       # out, then in again at the right cost
+    line, _said = _saved_through_the_door(item, 'adjust', 3, 5.0, line=line)
+    line.inventory_layer.refresh_from_db()
+    assert line.cost['unit'] == line.inventory_layer.cost['landed'] == 5.0
 
 
 def test_a_recount_that_finds_stock_later_is_costed_too():

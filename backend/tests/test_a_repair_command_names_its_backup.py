@@ -111,9 +111,9 @@ def test_apply_without_a_backup_is_refused_before_anything_is_read(command, caps
 #: Commands that change settings, layouts, access lists or Connections: each logs what it changed (Q796).
 LOGGED = (
     'consolidate_layouts', 'expire_connections', 'fix_company_leaf_in_access', 'grow_access_leaves', 'mark_data_set',
-    'migrate_db_layouts', 'migrate_named_layouts', 'narrow_portal_access', 'prune_access_leaves',
+    'migrate_named_layouts', 'narrow_portal_access', 'prune_access_leaves',
     'prune_definition_leaves', 'raise_installed_levels', 'restore_definition_access', 'rewrite_hook_points',
-    'seed_alice_guess2', 'seed_layouts', 'seed_portal_access', 'seed_rep_access',
+    'seed_layouts', 'seed_portal_access', 'seed_rep_access',
 )
 
 

@@ -100,10 +100,6 @@ COMPANY_PROFILE_CONFIG = {
     # Defaults live in each model's own wc:model Setting (readme 106 A; core/services/defaults.py).
     "accounting": {
         "package": "",               # quickbooks, sage, xero, manual
-        "export_format": "csv",      # csv, json, quickbooks_iif, tab
-        "default_division": "",
-        "fiscal_year_end_month": 12,
-        "fiscal_year_end_day": 31,
     },
     # The public catalogue search (apps/webserving): answers visitors with no login when true.
     "webserving": {"public_search": False},

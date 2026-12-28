@@ -13,6 +13,7 @@ import FieldRow, { labelColumnStyle } from '@/apps/transactions/components/detai
 import { getCardComponent, getFooterComponent } from './cardRegistry';
 import type { CardSpec } from './cardRegistry';
 import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
+import { leafLabel } from '@/utils/leafLabel';
 
 interface CardRendererProps {
   spec: CardSpec;
@@ -47,7 +48,7 @@ const CardRenderer: React.FC<CardRendererProps> = ({ spec, data, isEditing, onCh
       <FieldRow
         key={f.field}
         field={f.field}
-        label={f.label || beh.label || f.field.split('.').pop() || f.field}
+        label={f.label || beh.label || leafLabel(f.field)}
         data={data}
         isEditing={isEditing}
         options={selectOptionsOf(beh)}
@@ -67,7 +68,7 @@ const CardRenderer: React.FC<CardRendererProps> = ({ spec, data, isEditing, onCh
       border: '1px solid var(--db-border)',
       padding: 12,
       color: 'var(--db-text)',
-      ...labelColumnStyle(spec.fields.map((f) => f.label || (behaviors[f.field] || {}).label || f.field.split('.').pop() || f.field)),
+      ...labelColumnStyle(spec.fields.map((f) => f.label || (behaviors[f.field] || {}).label || leafLabel(f.field))),
     }}>
       {titleBar}
       {CardComponent ? (

@@ -1,5 +1,5 @@
 /**
- * CycleCountPanel — cycle count workflow on the Item dashboard.
+ * CycleCountPanel — cycle count workflow on the Item dashboard and the phone count (/cycle-count).
  * Shows current layer quantities, lets user enter actual counts,
  * calculates variance, and creates adjustments for differences. After a count is saved the
  * layers are read again: the server's quantities, not a local guess (TFTS 2026-10-26).
@@ -15,7 +15,6 @@ interface LayerCount {
   warehouse_name: string;
   lot: string;
   system_qty: number;
-  unit_cost: number;
   counted_qty: number | null;
   variance: number;
 }
@@ -41,7 +40,6 @@ export default function CycleCountPanel({ itemId }: Props) {
           warehouse_name: l.warehouse_name || l.warehouse_code || "Default",
           lot: l.lot || "-",
           system_qty: l.remaining,
-          unit_cost: Number(l.landed) || 0,
           counted_qty: null,
           variance: 0,
         }))
@@ -75,14 +73,13 @@ export default function CycleCountPanel({ itemId }: Props) {
     try {
       // A layer's count is an adjustment of that layer (stock plan §16b): the variance, the layer it
       // belongs to, and what was seen, on one count workorder. More than the layer held lands in a
-      // layer of its own at this layer's cost.
+      // layer of its own; nobody typed a cost, so none is sent and the server values it (Q560).
       const saved: any = await saveCorrection(
         diffs.map((d) => ({
           item_id: itemId,
           line_type: "adjust" as const,
           quantity: d.variance,
           layer_id: d.layer_id,
-          unit_cost: d.variance > 0 ? d.unit_cost : undefined,
           reason: `Cycle count, layer ${d.layer_id} (${d.lot}): system ${d.system_qty}, counted ${d.counted_qty}`,
         }))
       );
@@ -122,7 +119,7 @@ export default function CycleCountPanel({ itemId }: Props) {
   const frameStatus = useMemo(() => ({
     ...status,
     empty: status.empty || (layers.length > 0 && !layers.some((l) => l.remaining > 0)),
-    emptyText: "No active inventory layers for cycle count.",
+    emptyText: "No layer of this item holds stock, so there is nothing to count. Put stock you found in on Adjust Inventory.",
   }), [status, layers]);
   usePanelFrame({ badge: rows.length, headerActions, status: frameStatus });
   if (rows.length === 0) return null;

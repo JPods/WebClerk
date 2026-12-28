@@ -20,12 +20,15 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { getViewLeaves, resetLayout, saveRecord } from '@/api/wcapi';
 import { myFormColumns, saveMyFormColumns, type DetailLayout } from '@/hooks/useDetailLayout';
+import { leafLabel } from '@/utils/leafLabel';
 
 export interface DesignModeProps {
   layout: DetailLayout;
   modelName: string;
-  /** A superuser changes the form for everyone and resets it to the code's default (the server refuses others). */
+  /** A superuser changes the form for everyone (the server refuses others). */
   isSuperuser?: boolean;
+  /** An admin or a superuser resets it to the code's default (Bill, 2026-12-28, Q801; the server refuses others). */
+  mayReset?: boolean;
   onLayoutChange: (layout: DetailLayout) => void;
   /** The saved form changed (mine or everyone's): the form reads it again. */
   onSaved?: () => void;
@@ -60,7 +63,7 @@ export function shiftWeight(columns: any[], left: number, share: number): any[] 
   return next;
 }
 
-const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser, onLayoutChange, onSaved }) => {
+const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser, mayReset, onLayoutChange, onSaved }) => {
   const dispatch = useDispatch();
   const [activeColumn, setActiveColumn] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -102,7 +105,7 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser,
 
   const addField = (colIdx: number, leaf: string) => {
     const next = JSON.parse(JSON.stringify(columns));
-    next[colIdx].fields = [...(next[colIdx].fields || []), { field: leaf, label: leaf.split('.').pop() || leaf }];
+    next[colIdx].fields = [...(next[colIdx].fields || []), { field: leaf, label: leafLabel(leaf) }];
     setColumns(next);
   };
   const removeField = (colIdx: number, idx: number) => {
@@ -199,7 +202,7 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser,
         </span>
         <span className="flex-1" />
         {hasMine && <button data-wc="design-company" onClick={dropMine} disabled={saving} className={outline}>Company form</button>}
-        {isSuperuser && <button data-wc="design-reset" onClick={resetForm} disabled={saving} className={outline}>Reset to default</button>}
+        {mayReset && <button data-wc="design-reset" onClick={resetForm} disabled={saving} className={outline}>Reset to default</button>}
         {isSuperuser && (
           <button data-wc="design-save-all" onClick={saveForEveryone} disabled={saving} className={outline}>
             {saving ? 'Saving...' : 'Save for everyone'}

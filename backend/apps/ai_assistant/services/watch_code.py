@@ -12,7 +12,7 @@ Standards enforced:
   4. All pages support dark mode — dark: prefixes on all colors
   5. All list pages redirect to DataBrowser unless they have model-specific features
   6. Protected layouts (alice_guess, alphabetical) cannot be overwritten
-  7. No hardcoded field lists — use workbench_fields Settings
+  7. No hardcoded field lists — use config.layout of the model's definition
   8. All CRUD goes through wcapi — no direct model access
 
 Run modes:
@@ -88,8 +88,8 @@ ANTI_PATTERNS = [
         'id': 'hardcoded-fields',
         'pattern': r"columns\s*=\s*\[.*['\"]ida['\"].*['\"]name['\"]",
         'severity': 'info',
-        'message': 'Hardcoded field list — use workbench_fields Setting for field configuration.',
-        'fix': 'Load field list from workbench_fields Setting via getAllWorkbenchFieldsSettings().',
+        'message': 'Hardcoded field list — use the layout in the model\'s definition (wc:model).',
+        'fix': 'Read config.layout of the wc:model Setting.',
     },
     {
         'id': 'buttons-at-bottom',

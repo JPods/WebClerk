@@ -236,12 +236,12 @@ def test_a_line_that_let_its_hours_go_takes_no_typed_quantity(steve, hours_order
         return save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
             {'_dirty': True, 'id': billed.pk, 'quantity': {'active': active}}]})
     put(0)
-    _refused('hours_let_go', put, 4)
+    _refused('hours_recorded', put, 4)
     billed.refresh_from_db()
     assert billed.quantity['active'] == 0
     second, _messages = _invoice(steve, hours_order)              # billed once, on the next invoice
     assert second.lines.get().quantity['active'] == 4
-    _refused('hours_let_go', put, 4)                              # and still not twice
+    _refused('hours_recorded', put, 4)                              # and still not twice
 
 
 def test_hours_applied_again_by_hand_let_the_line_take_its_quantity(steve, hours_order):
@@ -257,6 +257,182 @@ def test_hours_applied_again_by_hand_let_the_line_take_its_quantity(steve, hours
         {'_dirty': True, 'id': billed.pk, 'quantity': {'active': 4}}]})
     billed.refresh_from_db()
     assert billed.quantity['active'] == 4 and TimeEntry.objects.get().invoice_line_id == billed.pk
+
+
+def _seven_let_go(steve, hours_order):
+    """7 hours worked (4 and 3), invoiced, and the line set to 0: (set quantity, put back, the entries by hours)."""
+    _approve(steve, _week_on(steve, hours_order.lines.get(), [4, 3]))
+    invoice, _messages = _invoice(steve, hours_order)
+    billed = invoice.lines.get()
+
+    def put(active):
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
+            {'_dirty': True, 'id': billed.pk, 'quantity': {'active': active}}]})
+        billed.refresh_from_db()
+        return billed.quantity['active']
+
+    def back(*hours):
+        run_command(Actor(user=steve), 'apply_time', 'invoice', invoice.pk,
+                    {'entries': [entry[h].pk for h in hours], 'line': billed.pk})
+    entry = {int(e.hours): e for e in TimeEntry.objects.all()}
+    assert put(0) == 0
+    return put, back, entry
+
+
+def _hours_billed():
+    from apps.transactions.models import InvoiceLine
+    return sum(line.quantity['active'] for line in InvoiceLine.objects.all())
+
+
+def test_a_part_put_back_lets_only_that_part_be_typed(steve, hours_order):
+    """Review of fix/s2-locks, B1: 3 of 7 hours put back turned the refusal off, and 11 were billed for 7."""
+    put, back, _entry_of = _seven_let_go(steve, hours_order)
+    back(3)
+    _refused('hours_recorded', put, 7)
+    assert put(3) == 3
+    _invoice(steve, hours_order)                                  # the other 4, once
+    _refused('hours_recorded', put, 7)
+    assert _hours_billed() == 7
+
+
+def test_a_second_zero_after_a_part_came_back_forgets_no_hours(steve, hours_order):
+    put, back, _entry_of = _seven_let_go(steve, hours_order)
+    back(3)
+    put(3), put(0), back(3)
+    _refused('hours_recorded', put, 7)
+    back(4)
+    assert put(7) == 7
+
+
+def test_hours_let_go_and_marked_not_billable_still_hold_the_line(steve, hours_order):
+    """Marked billable again after the quantity was typed, they would be billed again."""
+    put, _back, entry = _seven_let_go(steve, hours_order)
+    TimeEntry.objects.filter(pk=entry[4].pk).update(is_billable=False)
+    TimeEntry.objects.filter(pk=entry[3].pk).update(is_dismissed=True)
+    _refused('hours_recorded', put, 7)
+
+
+# An hour is billed once, whatever line or invoice asks for it (review R3 of fix/rulings2: these ran 14 for 7).
+
+def _type(steve, invoice_id, line, active, **more):
+    """A line of the same work typed as a new line, with no document it came from."""
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice_id, 'lines': [
+        {'_dirty': True, 'item_fk_id': line.item_fk_id, 'item': dict(line.item), 'quantity': {'active': active},
+         'price': {'unit': 150}, **more}]})
+
+
+def _new_invoice(steve, customer_id):
+    return save_record(Actor(user=steve), {'model_name': 'invoice', 'customer_id': customer_id, 'terms': 'N30',
+                                           'attention': 'Pat'}).obj_id
+
+
+@pytest.mark.parametrize('first', ['typed', 'deleted', 'billed'])
+def test_hours_let_go_are_not_typed_on_a_new_line_of_the_invoice(steve, hours_order, first):
+    from apps.transactions.models import InvoiceLine
+    _seven_let_go(steve, hours_order)
+    line = InvoiceLine.objects.get()
+    if first == 'deleted':
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': line.invoice_id,
+                                        'lines': [{'id': line.pk, '_delete': True}]})
+    if first != 'typed':
+        _invoice(steve, hours_order)                              # billed on the next invoice: no longer waiting
+    refused = _refused('hours_recorded', _type, steve, line.invoice_id, line, 7)
+    assert '7 hours of this work are recorded' in refused.message
+    if first == 'typed':
+        _invoice(steve, hours_order)
+    assert _hours_billed() == 7
+
+
+def test_a_line_deleted_with_its_hours_on_it_is_not_typed_again(steve, hours_order):
+    _approve(steve, _week_on(steve, hours_order.lines.get(), [4, 3]))
+    invoice, _messages = _invoice(steve, hours_order)
+    line = invoice.lines.get()
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [{'id': line.pk, '_delete': True}]})
+    _invoice(steve, hours_order)
+    _refused('hours_recorded', _type, steve, invoice.pk, line, 7)
+    assert _hours_billed() == 7
+
+
+@pytest.mark.parametrize('approved', [True, False])
+def test_waiting_hours_are_not_typed_on_any_invoice_of_the_customer(steve, hours_order, approved):
+    line = hours_order.lines.get()
+    sheet = _week_on(steve, line, [4, 3])
+    if approved:
+        _approve(steve, sheet)
+    other = _new_invoice(steve, hours_order.customer_id)
+    _refused('hours_recorded', _type, steve, other, line, 7)
+    _refused('hours_recorded', _type, steve, other, line, 7, refs={'source': {'quote_line_id': 1, 'order_line_id': 999}})
+    if approved:
+        _invoice(steve, hours_order)
+        assert _hours_billed() == 7
+
+
+def test_hours_nobody_recorded_and_other_customers_hours_do_not_hold_a_typed_line(steve, hours_order):
+    from apps.orgs.models import OrgBase
+    line = hours_order.lines.get()
+    invoice = _new_invoice(steve, hours_order.customer_id)
+    _type(steve, invoice, line, 2)
+    _approve(steve, _week_on(steve, line, [4, 3]))
+    stranger = OrgBase.objects.create(company='Stranger', org_type='customer', is_active=True)
+    _type(steve, _new_invoice(steve, stranger.pk), line, 5)
+    typed = Invoice.objects.get(pk=invoice).lines.get()
+
+    def put(active, **more):
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice, 'lines': [
+            {'_dirty': True, 'id': typed.pk, 'quantity': {'active': active}, **more}]})
+    put(2, price={'unit': 140})                                   # recorded later: the line still saves, and may fall
+    _refused('hours_recorded', put, 3)
+    put(1), put(-1)
+
+
+def test_a_line_that_charges_fewer_hours_than_it_holds_keeps_the_rest(steve, hours_order):
+    """3 of 7 taken off the line and typed on another: the first could be raised to its 7 again."""
+    _approve(steve, _week_on(steve, hours_order.lines.get(), [4, 3]))
+    invoice, _messages = _invoice(steve, hours_order)
+    line = invoice.lines.get()
+
+    def put(active):
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
+            {'_dirty': True, 'id': line.pk, 'quantity': {'active': active}}]})
+    put(4)
+    _refused('hours_recorded', _type, steve, invoice.pk, line, 3)
+    put(7)
+    assert _hours_billed() == 7
+
+
+@pytest.mark.parametrize('state', ['billed', 'let_go'])
+def test_a_copy_of_an_invoice_bills_no_recorded_hours(steve, hours_order, state):
+    from apps.transactions.models import InvoiceLine
+    _seven_let_go(steve, hours_order)
+    source = Invoice.objects.get()
+    if state == 'billed':
+        source, _messages = _invoice(steve, hours_order)
+    made = run_command(Actor(user=steve), 'clone', 'invoice', source.pk, {})
+    copy_line = InvoiceLine.objects.get(invoice_id=made['clone_id'])
+    assert copy_line.quantity['active'] == 0
+    assert any('copied at 0 hours' in m for m in made['messages']), made['messages']
+    if state == 'let_go':
+        _invoice(steve, hours_order)
+    _refused('hours_recorded', _type, steve, made['clone_id'], copy_line, 7)
+    with pytest.raises(Refused):
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': made['clone_id'], 'lines': [
+            {'_dirty': True, 'id': copy_line.pk, 'quantity': {'active': 7}}]})
+    assert _hours_billed() == 7
+
+
+def test_a_copy_keeps_hours_nobody_recorded(steve, hours_order):
+    invoice, _messages = _invoice(steve, hours_order)             # 40, no time behind them
+    made = run_command(Actor(user=steve), 'clone', 'invoice', invoice.pk, {})
+    assert Invoice.objects.get(pk=made['clone_id']).lines.get().quantity['active'] == 40
+
+
+def test_which_invoice_let_the_hours_go_is_not_a_payloads_to_change(steve, hours_order):
+    _seven_let_go(steve, hours_order)
+    entry = TimeEntry.objects.first()
+    held = entry.metadata['released']
+    save_record(Actor(user=steve), {'model_name': 'time_entry', 'id': entry.pk, 'metadata': {'released': []}})
+    entry.refresh_from_db()
+    assert held and entry.metadata['released'] == held
 
 
 def test_an_invoice_of_hours_posts_its_revenue_and_its_labor_cost(steve, hours_order, chart_of_accounts):
