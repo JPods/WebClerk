@@ -73,6 +73,21 @@ def test_a_contact_the_actor_cannot_see_is_refused():
     assert r.status_code == 404 and r.json()['error']['code'] == 'from_contact_not_found'
 
 
+def test_a_contact_linked_to_a_customer_is_not_moved_by_making_another():
+    """L1-003: the link moved to the new customer without a word."""
+    client, susy = _staff_client(), _susy()
+    first = _new(client, 'customer', {'_from_contact': susy.id})
+    refused = client.post('/wcapi/customer/', {'_from_contact': susy.id, '_company': 'Second'}, format='json',
+                          HTTP_HOST='localhost')
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'delink_first', refused.content
+    assert Contact.objects.get(pk=susy.pk).customer_id == first.id
+    assert not OrgBase.objects.filter(company='Second').exists()
+    # Another role is another link: the same contact may also be a vendor's.
+    vendor = _new(client, 'vendor', {'_from_contact': susy.id})
+    susy = Contact.objects.get(pk=susy.pk)
+    assert (susy.customer_id, susy.vendor_id) == (first.id, vendor.id)
+
+
 def test_a_reference_saves_back_in_the_shape_it_was_served():
     """The contact page holds a picked customer as {id, ida, name}, as the GET serves it,
     so the field shows locked; the save links it by its id (Bill, 2026-10-17)."""
