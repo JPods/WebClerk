@@ -71,7 +71,7 @@ def test_one_document_that_fails_is_recorded_and_the_rest_go_on(world, tmp_path,
         'inline_content_b64': content, 'quarantine': {'status': 'sanitized', 'sanitized': True}})
     after = _held(tmp_path, 'after.png', PNG, 'image/png')
     out = athena_pass.run()
-    assert [r['id'] for r in out['failed']] == [stuck.pk] and 'JsonTooLarge' in out['failed'][0]['error']
+    assert [r['id'] for r in out['failed']] == [stuck.pk] and 'its limit is' in out['failed'][0]['error']
     assert [r['id'] for r in out['cleared']] == [good.pk, after.pk]
     assert [r['id'] for r in out['rejected']] == [bad.pk]
     stuck.refresh_from_db()

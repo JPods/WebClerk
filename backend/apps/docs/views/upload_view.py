@@ -284,9 +284,13 @@ class DocumentUploadView(APIView):
         )
 
         url = f"/wcapi/document/{doc.id}/"
-        doc.path["url"] = url
         upload_policy.stamp_upload(doc, actor)
-        doc.save(update_fields=["path", "config", "refs", "confidential", "security_level"])
+        from apps.docs.services import quarantine_state
+        links = (doc.refs or {}).get("links") or {}
+        quarantine_state.keep(doc, config_data["quarantine"], confidential=doc.confidential,
+                              security_level=doc.security_level, path={**doc.path, "url": url},
+                              **{"config.upload": doc.config["upload"]},
+                              **({"refs.links": links} if links else {}))
 
         quarantine = sanitize_document(doc, file_path=file_path)
         storage = {"key": doc.path["key"], "storage": doc.path["storage"]}

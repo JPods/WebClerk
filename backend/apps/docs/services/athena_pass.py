@@ -18,6 +18,9 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
+#: Refusals of document~clear that only say "not yet": the document waits, and nothing failed.
+HELD_FOR_NOW = frozenset({'not_sanitized', 'check_not_run', 'not_in_quarantine', 'athena_only'})
+
 
 def athena_login():
     """The installation's Athena login (settings.ATHENA_WC_EMAIL), or None."""
@@ -61,11 +64,8 @@ def admit_legacy(doc) -> str:
         q.update(status='pending', reason='waiting for a virus scan: no check for this type of file could run')
     else:
         q.update(status='sanitized', sanitized=True)
-    config = dict(doc.config or {})
-    config['quarantine'] = q
-    type(doc).objects.filter(pk=doc.pk).update(config=config)
-    doc.config = config
-    return q['status']
+    from apps.docs.services import quarantine_state
+    return quarantine_state.keep(doc, q)['status']
 
 
 def _failed(out: Dict[str, Any], doc, error: Exception) -> None:
@@ -119,8 +119,10 @@ def run(apply: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:
                 reason = '; '.join(reasons or [refused.message])
                 run_command(actor, 'reject', 'document', doc.pk, {'reason': reason})
                 out['rejected'].append({'id': doc.pk, 'name': doc.name, 'reasons': reasons or [refused.message]})
-            else:
+            elif refused.code in HELD_FOR_NOW:
                 out['left'].append({'id': doc.pk, 'name': doc.name, 'why': refused.message})
+            else:                       # the door would not store her answer (a record over its size limit)
+                _failed(out, doc, refused)
         except Exception as error:  # one bad document never stops the rest
             _failed(out, doc, error)
     if apply and (out['cleared'] or out['rejected']):
