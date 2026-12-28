@@ -39,6 +39,7 @@ import { getLabelStyle, labelStyleForBehavior } from '@/apps/transactions/compon
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
 import { renderPanel, type PanelContext } from './panelRegistry';
 import { ActionTimeHeader } from '@/components/clock/ActionTime';
+import { leafLabel } from '@/utils/leafLabel';
 
 // ── Field type registry ─────────────────────────────────────────────
 
@@ -349,7 +350,7 @@ function DynamicDetail({
                   : { type: 'text' };
                 cfg.label = f.label
                   || behaviors[baseName]?.label
-                  || (fieldName.split('.').pop() || fieldName).replace(/\[\d+\]$/, '');
+                  || leafLabel(fieldName);
 
                 // Map Setting field type to FieldConfig type
                 const listed = selectOptionsOf(behaviors[baseName]);   // the definition's list, the one source
@@ -469,7 +470,7 @@ function DynamicDetail({
             const leafN = fieldName.split('.').pop() || fieldName;
             merged[fieldName] = {
               type: leafN.startsWith('dt_') ? 'date' : inferFieldType(val),
-              label: (fieldName.split(".").pop() || fieldName).replace(/\[\d+\]$/, ''),
+              label: leafLabel(fieldName),
             };
           }
         }

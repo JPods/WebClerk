@@ -20,6 +20,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import { getViewLeaves, resetLayout, saveRecord } from '@/api/wcapi';
 import { myFormColumns, saveMyFormColumns, type DetailLayout } from '@/hooks/useDetailLayout';
+import { leafLabel } from '@/utils/leafLabel';
 
 export interface DesignModeProps {
   layout: DetailLayout;
@@ -104,7 +105,7 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser,
 
   const addField = (colIdx: number, leaf: string) => {
     const next = JSON.parse(JSON.stringify(columns));
-    next[colIdx].fields = [...(next[colIdx].fields || []), { field: leaf, label: leaf.split('.').pop() || leaf }];
+    next[colIdx].fields = [...(next[colIdx].fields || []), { field: leaf, label: leafLabel(leaf) }];
     setColumns(next);
   };
   const removeField = (colIdx: number, idx: number) => {

@@ -12,6 +12,7 @@ import type React from 'react';
 import { formatDt, formatEmail, formatPhone, formatZip, formatAddress } from '@/utils/fieldFormatters';
 import type { AddressComponents } from '@/utils/fieldFormatters';
 import { NEXT_ACTION_PATH, firstEntry, nextActionText } from '@/utils/nextAction';
+import { branchLabel } from '@/utils/leafLabel';
 
 export interface CellType {
   /** The field's behavior type (currency, number, date, select, …) */
@@ -205,8 +206,11 @@ export function headerStyle(type?: string): React.CSSProperties | undefined {
   return { color, fontStyle: italic ? 'italic' : undefined };
 }
 
-/** A column's label from its field: the last part of a dot path, underscores as spaces. */
+/** A column's label from its field: the last two parts of a dot path, or the branch when the leaf is a bare
+ *  value (utils/leafLabel). */
 export function fieldLabel(field: string): string {
+  const branch = branchLabel(field);
+  if (branch !== null) return branch;
   const leaf = field.includes('.') ? field.split('.').slice(-2).join('.') : field;
   return leaf.replace(/\[\d+\]$/, '');
 }

@@ -15,6 +15,7 @@
  */
 import React, { useState, useCallback } from 'react';
 import './JsonLeafSelector.css';
+import { leafLabel } from '@/utils/leafLabel';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -160,7 +161,7 @@ interface DisplayProps {
 export function JsonLeafDisplay({ record, path, fieldBehaviors }: DisplayProps) {
   const value = resolveLeaf(record, path);
   const beh = fieldBehaviors?.[path];
-  const label = beh?.label || path.split('.').pop() || path;
+  const label = beh?.label || leafLabel(path);
 
   return (
     <span className="jls-display">

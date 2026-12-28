@@ -12,6 +12,7 @@ import { WIDGETS } from '@/components/widgets';
 import ShipToSearch, { type ShipToSource } from './ShipToSearch';
 import PartyContacts, { type PartyRole } from './PartyContacts';
 import ItemImage from '@/components/common/ItemImage';
+import { leafLabel } from '@/utils/leafLabel';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -270,7 +271,7 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
         >
           {row.fields.map((field: string, fieldIdx: number) => {
             const val = field.includes('.') ? getNestedValue(data, field) : data?.[field];
-            const label = row.label?.[fieldIdx] || field.split('.').pop() || field;
+            const label = row.label?.[fieldIdx] || leafLabel(field);
             const displayVal = val == null ? '—'
               : typeof val === 'object' ? (val as any)?.name || (val as any)?.display_name || JSON.stringify(val)
               : String(val);

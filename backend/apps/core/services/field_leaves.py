@@ -386,6 +386,19 @@ def collections(model_key: str) -> dict[str, tuple[str, int]]:
 RESERVED_COLLECTION_KEYS = frozenset({'data', 'record', 'options'})
 
 
+#: Leaves that only hold their branch's value: phones.bill_to.number, scope.en. The branch says whose it is
+#: and the value's own shape says what it is, so the leaf's name says nothing.
+VALUE_LEAVES = ('number', 'value', 'text', 'en')
+
+
+def leaf_label(path: str) -> str:
+    """What staff screens call a field: its leaf's own name (Bill, 2026-11-28), or its branch's when the leaf
+    only holds the value (Bill, 2026-12-28, Q804: "if possible .bill_to, the number label adds not value. The
+    shape of the data communicates it is a phone number"). frontend/src/utils/leafLabel.ts says the same."""
+    parts = path.split('.')
+    return parts[-2] if len(parts) > 1 and parts[-1] in VALUE_LEAVES else parts[-1]
+
+
 def is_leaf(model_key: str, path: str) -> bool:
     return path in model_leaves(model_key)['leaves']
 
