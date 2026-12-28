@@ -130,11 +130,6 @@ PURPOSE_EXPLANATIONS = {
         'WebClerk ecosystem — item libraries, pricing updates, and '
         'cross-company commerce.'
     ),
-    'wc:cash_gateway': (
-        'Cash gateway configuration — processor credentials, supported '
-        'methods, and transaction settings. Controls how online cash '
-        'are processed and reconciled.'
-    ),
     'wc:qa_questions': (
         'Quality assurance question templates for {model} records. '
         'Used by the QA module to prompt users for structured feedback '

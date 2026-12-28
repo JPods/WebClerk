@@ -7,7 +7,7 @@ Each connection class represents a category of external integration:
   - Tax: Avalara, TaxJar, Vertex
   - Communication: Gmail, Outlook (email)
   - Calendar: Google Calendar, Outlook Calendar
-  - Cash: Spreedly (the one that charges cards), Stripe, Square, PayPal
+  - Cash: Spreedly (cards, by whichever gateway the company added there: Stripe, Square, PayPal, its bank)
   - Accounting: QuickBooks, Xero (WC3 produces GL journal entries)
   - Banking: bank feed import (Statement Sorter)
   - Identity: MyCarryOn (portable sovereign identity)
@@ -19,6 +19,16 @@ Usage:
 from django.core.management.base import BaseCommand
 from apps.sync.models.connection import Connection
 
+
+#: What a Cash keeps of a card payment (Bill, 2026-12-27, Q774 and Q778). A statement: no code reads it.
+TOKEN_RULE = {
+    'store': ['last4', 'gateway_transaction_id', 'gateway_payment_intent_id', 'refunds.event_id', 'auth_code'],
+    'never_store': ['card_number', 'cvv', 'full_token', 'pm_token', 'brand', 'exp_month', 'exp_year', 'fingerprint',
+                    'replayable_credentials'],
+    'note': "WC3 keeps a card payment's last four digits, the gateway's references to the transaction and its "
+            "authorization code. The card's own token, type, expiry and fingerprint stay with the gateway. Card data "
+            "never enters WC3.",
+}
 
 CONNECTIONS = [
     {
@@ -554,7 +564,8 @@ CONNECTIONS = [
         'comment': (
             'Card payments, through your own Spreedly account. Get your keys at spreedly.com and enter them '
             'with Workflow > Keys: Client ID is the Spreedly environment key, Client secret is the Spreedly '
-            'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank). '
+            'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank), '
+            'Signing key is the environment signing secret, without which the events Spreedly sends are refused. '
             'Then set status to active. Leave settings.test_mode on while the gateway token is a test gateway. '
             'WebClerk never holds a card number: Spreedly takes the card and gives back a reference.'
         ),
@@ -564,6 +575,13 @@ CONNECTIONS = [
             'settings': {
                 'test_mode': True,
             },
+            # The accounts money is taken into by hand, for the company to name as its own.
+            'gateway': [
+                {'name': 'account_1', 'type': 'manual', 'account': 'Demo account 1', 'gl_account': '', 'is_default': True},
+                {'name': 'account_2', 'type': 'manual', 'account': 'Demo account 2', 'gl_account': '', 'is_default': False},
+            ],
+            'currency': 'USD',
+            'token_rule': TOKEN_RULE,
         },
         'rules': {
             'pci': {
@@ -572,117 +590,6 @@ CONNECTIONS = [
             },
         },
         'metadata': {'established': '2026-12-27', 'class': 'cash'},
-    },
-    {
-        'ida': 'conn-pay-stripe',
-        'name': 'Stripe',
-        'type': 'api',
-        'purpose': 'sync',
-        'status': 'draft',
-        'comment': (
-            'Stripe payment processing. WC3 creates payment intents, Stripe '
-            'processes cards. Webhooks update Cash records. WC3 produces GL '
-            'journal entries from completed cash — never holds card data.'
-        ),
-        'config': {
-            'provider': 'stripe',
-            'settings': {
-                'test_mode': True,
-                'currency': 'usd',
-                'cash_methods': ['card'],
-                'webhook_events': [
-                    'payment_intent.succeeded',
-                    'payment_intent.payment_failed',
-                    'charge.refunded',
-                    'charge.dispute.created',
-                ],
-                'auto_journal': True,
-            },
-        },
-        'rules': {
-            'pci': {
-                'no_card_storage': True,
-                'tokenize_only': True,
-                'stripe_holds_pci_scope': True,
-            },
-            'accounting': {
-                'wc3_produces_gl_entries': True,
-                'debit_cash_credit_ar': True,
-                'refund_reverses_entry': True,
-            },
-        },
-        'metadata': {
-            'established': '2026-08-09',
-            'class': 'cash',
-            'doc': 'readmes/connections/cash.md',
-        },
-    },
-    {
-        'ida': 'conn-pay-square',
-        'name': 'Square',
-        'type': 'api',
-        'purpose': 'sync',
-        'status': 'draft',
-        'comment': (
-            'Square payment processing. Same pattern as Stripe — WC3 sends '
-            'cash requests, Square processes, webhooks update Cash records, '
-            'WC3 produces GL journal entries.'
-        ),
-        'config': {
-            'provider': 'square',
-            'settings': {
-                'test_mode': True,
-                'currency': 'usd',
-                'auto_journal': True,
-            },
-        },
-        'rules': {
-            'pci': {
-                'no_card_storage': True,
-                'tokenize_only': True,
-            },
-            'accounting': {
-                'wc3_produces_gl_entries': True,
-            },
-        },
-        'metadata': {
-            'established': '2026-08-09',
-            'class': 'cash',
-            'doc': 'readmes/connections/cash.md',
-        },
-    },
-    {
-        'ida': 'conn-pay-paypal',
-        'name': 'PayPal',
-        'type': 'api',
-        'purpose': 'sync',
-        'status': 'draft',
-        'comment': (
-            'PayPal payment processing. Redirect flow — customer pays on PayPal, '
-            'IPN/webhook updates WC3 Cash record. WC3 produces GL journal entries.'
-        ),
-        'config': {
-            'provider': 'paypal',
-            'settings': {
-                'test_mode': True,
-                'currency': 'usd',
-                'auto_journal': True,
-            },
-        },
-        'rules': {
-            'pci': {
-                'no_card_storage': True,
-                'paypal_holds_pci_scope': True,
-            },
-            'accounting': {
-                'wc3_produces_gl_entries': True,
-            },
-        },
-        'metadata': {
-            'established': '2026-08-09',
-            'class': 'cash',
-            'doc': 'readmes/connections/cash.md',
-        },
     },
     # -- Accounting connections ------------------------------------------------
     {

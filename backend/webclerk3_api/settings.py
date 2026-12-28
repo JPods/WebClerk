@@ -705,17 +705,6 @@ try:
 except Exception:
     pass
 
-# Cash Gateway Settings
-STRIPE_PUBLISHABLE_KEY = config('STRIPE_PUBLISHABLE_KEY', default='')
-STRIPE_SECRET_KEY = config('STRIPE_SECRET_KEY', default='')
-STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', default='')
-SPREEDLY_WEBHOOK_SECRET = config('SPREEDLY_WEBHOOK_SECRET', default='')
-
-PAYPAL_CLIENT_ID = config('PAYPAL_CLIENT_ID', default='')
-PAYPAL_CLIENT_SECRET = config('PAYPAL_CLIENT_SECRET', default='')
-PAYPAL_ENVIRONMENT = config('PAYPAL_ENVIRONMENT', default='sandbox')  # 'sandbox' or 'live'
-PAYPAL_WEBHOOK_ID = config('PAYPAL_WEBHOOK_ID', default='')
-
 # Cash Processing Settings
 CASH_CURRENCY = config('CASH_CURRENCY', default='USD')
 CASH_SUCCESS_URL = config('CASH_SUCCESS_URL', default='http://localhost:5173/cash/success')

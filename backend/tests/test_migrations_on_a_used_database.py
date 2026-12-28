@@ -470,3 +470,201 @@ def test_0081_finds_nothing_where_nothing_holds_it(config):
     _migrate('transactions', '0081_a_card_payment_is_card')
     assert _config(board.pk) == config and Cash.objects.get(pk=cash.pk).method == 'check'
     assert Setting.objects.get(purpose='wc:model', parent_model='cash').config == config
+
+
+# ── transactions 0082 ────────────────────────────────────────────────────────
+
+NO_CARD = '0082_a_cash_keeps_no_card_details'
+OLD_TOKEN = secrets.token_hex(8)
+OLD_CARD = {'pm_token': OLD_TOKEN, 'last4': '4242', 'brand': 'zz-visa', 'exp_month': 12, 'exp_year': 2031,
+            'fingerprint': 'zz-print'}
+
+
+def _cash_row(**fields):
+    cash = Cash.objects.create(amount=5, method='card')
+    Cash.objects.filter(pk=cash.pk).update(**fields)
+    return cash.pk
+
+
+def _row(pk):
+    return Cash.objects.filter(pk=pk).values().get()
+
+
+def _entry(action, **details):
+    return {'timestamp': 'zz', 'action': action, 'details': details}
+
+
+def test_0082_leaves_the_last_four_the_references_and_the_code(capsys):
+    old = _cash_row(
+        gateway='spreedly', gateway_transaction_id='txn-1', gateway_payment_intent_id='gw-1',
+        refs={'card': {**OLD_CARD, 'auth_code': 'ZQ7K2X'}, 'invoice_ids': [7]}, config={'card': OLD_CARD, 'kept': 1},
+        gateway_response={'spreedly_token': 'txn-1', 'last4': '4242', 'brand': 'zz-visa', 'status': 'ok'},
+        comments={'process': [{'text': f'the card {OLD_TOKEN} was declined'}]},
+        metadata={'refunds': [{'event_id': 'ref-1', 'amount_cents': 100, 'reversed': True}],
+                  'gateway_metadata': {'fingerprint': 'zz-print', 'note': 'kept'},
+                  'userdefined': {'brand': 'our own word', 'pm_token': OLD_TOKEN},
+                  'audit_trail': [_entry('gateway_completed', token='txn-1', amount_cents=500),
+                                  _entry('gateway_cash_completed', transaction_token='txn-1', gateway='spreedly'),
+                                  _entry('gateway_refund', token='ref-1', amount_cents=100),
+                                  _entry('gateway_refund', refund_token='ref-0', amount_cents=50),
+                                  _entry('gateway_unanswered', message=f'The card {OLD_TOKEN} said so')]})
+    before = _row(old)
+    _migrate('transactions', NO_CARD)
+    said = capsys.readouterr().out
+    after = _row(old)
+    assert after['refs'] == {'card': {'last4': '4242', 'auth_code': 'ZQ7K2X'}, 'invoice_ids': [7]}
+    assert after['config'] == {'card': {'last4': '4242'}, 'kept': 1}
+    assert after['gateway_response'] == {'last4': '4242', 'status': 'ok'}
+    assert after['comments'] == {'process': [{'text': 'the card [key removed] was declined'}]}
+    assert after['metadata'] == {
+        'refunds': before['metadata']['refunds'], 'gateway_metadata': {'note': 'kept'},
+        'userdefined': {'brand': 'our own word'},
+        'audit_trail': [_entry('gateway_completed', amount_cents=500), _entry('gateway_cash_completed', gateway='spreedly'),
+                        _entry('gateway_refund', amount_cents=100),
+                        _entry('gateway_refund', amount_cents=50, event_id='ref-0'),      # the only place that names it
+                        _entry('gateway_unanswered', message='The card [key removed] said so')]}
+    changed = {'refs', 'config', 'gateway_response', 'comments', 'metadata'}
+    assert {k: v for k, v in after.items() if k not in changed} == {k: v for k, v in before.items() if k not in changed}
+    assert '1 of 1 cash rows' in said and 'pm_token 3' in said and OLD_TOKEN not in said
+
+    _migrate('transactions', NO_CARD)
+    assert _row(old) == after and '0 of 1 cash rows' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('held', [
+    {'refs': None, 'metadata': None}, {'refs': [], 'metadata': {'audit_trail': None, 'refunds': 'x'}},
+    {'refs': {'card': {'last4': '4242', 'auth_code': 'A1'}}, 'metadata': {'audit_trail': [None, {'details': 'x'}]}},
+    {'gateway_response': None, 'metadata': {'refunds': [None, {'event_id': 'r'}], 'type': 'credit-transfer'}}])
+def test_0082_finds_nothing_on_a_cash_that_keeps_no_more(held):
+    pk = _cash_row(**held)
+    before = _row(pk)
+    _migrate('transactions', NO_CARD)
+    assert _row(pk) == before
+
+
+def test_0082_says_nothing_where_there_is_no_cash(capsys):
+    _migrate('transactions', NO_CARD)
+    assert capsys.readouterr().out == ''
+
+
+# ── transactions 0083 ────────────────────────────────────────────────────────
+
+RULE = '0083_the_token_rule_says_what_is_kept'
+
+
+def _gateway_setting(**config):
+    Setting.objects.filter(purpose='wc:cash_gateway').delete()
+    setting = Setting.authorized_create(purpose='wc:cash_gateway', parent_model='setting', ida='cash-gateway', config={})
+    Setting.objects.filter(pk=setting.pk).update(config=copy.deepcopy(config))
+    return setting.pk
+
+
+@pytest.mark.parametrize('which', [0, 1])
+def test_0083_carries_the_new_text_over_each_one_shipped_before(which, capsys):
+    rules = _module('transactions', RULE)
+    pk = _gateway_setting(token_rule=rules.SHIPPED_BEFORE[which], currency='CAD')
+    for _ in range(2):
+        _migrate('transactions', RULE)
+        assert _config(pk) == {'token_rule': rules.NEW, 'currency': 'CAD'}
+    assert capsys.readouterr().out == ''
+
+
+@pytest.mark.parametrize('theirs', ['a word', 'a leaf', 'none'])
+def test_0083_leaves_what_the_company_wrote(theirs, capsys):
+    shipped = _module('transactions', RULE).SHIPPED_BEFORE[0]
+    config = {'a word': {'token_rule': {**shipped, 'note': shipped['note'] + ' Ours.'}},
+              'a leaf': {'token_rule': {**shipped, 'who': 'zz'}}, 'none': {'currency': 'USD'}}[theirs]
+    pk = _gateway_setting(**config)
+    _migrate('transactions', RULE)
+    assert _config(pk) == config
+    assert ('is left' in capsys.readouterr().out) == (theirs != 'none')
+
+
+# ── sync 0018 ────────────────────────────────────────────────────────────────
+
+LIST = '0018_the_gateway_list_is_on_the_connection'
+ACCOUNTS = [{'name': 'our_bank', 'type': 'manual', 'account': 'Our bank', 'gl_account': '1010', 'is_default': True}]
+
+
+def _spreedly(**fields):
+    conn = Connection.objects.create(name='Spreedly', type='api', config={'provider': 'spreedly', 'settings': {'test_mode': False}})
+    Connection.objects.filter(pk=conn.pk).update(**fields)
+    return conn.pk
+
+
+def _gateway_settings():
+    return Setting.objects.filter(purpose='wc:cash_gateway').count()
+
+
+def test_0018_moves_what_the_company_entered_to_the_connection_and_deletes_the_setting(capsys):
+    rule = {'store': ['last4'], 'never_store': [], 'note': 'ours'}
+    _gateway_setting(gateway=[{**ACCOUNTS[0], 'connection_id': None}, {'name': 'zz', 'type': 'spreedly', 'connection_id': 77}],
+                     currency='CAD', test_mode=True, token_rule=rule)
+    definition_pk = _store('setting', selectlists={'purpose': [
+        {'value': 'wc:ui', 'label': 'UI'}, {'value': 'wc:cash_gateway', 'label': 'x'}], 'scope': ['system']}, kept=1)
+    pk = _spreedly(status='active', encryption={'credentials': {}})
+    before = Connection.objects.filter(pk=pk).values().get()
+    _migrate('sync', LIST)
+    after = Connection.objects.filter(pk=pk).values().get()
+    assert after.pop('config') == {**before.pop('config'), 'gateway': [*ACCOUNTS, {'name': 'zz', 'type': 'spreedly'}],
+                                   'currency': 'CAD', 'token_rule': rule}
+    assert after == before and _gateway_settings() == 0 and Connection.objects.filter(config__provider='spreedly').count() == 1
+    assert _config(definition_pk) == {'selectlists': {'purpose': [{'value': 'wc:ui', 'label': 'UI'}], 'scope': ['system']}, 'kept': 1}
+    assert 'named Connection 77' in capsys.readouterr().out
+    settled = Connection.objects.filter(pk=pk).values().get()
+    _migrate('sync', LIST)
+    assert Connection.objects.filter(pk=pk).values().get() == settled and capsys.readouterr().out == ''
+
+
+def test_0018_makes_the_draft_where_there_is_no_spreedly_connection_and_a_seed_leaves_it():
+    from django.core.management import call_command
+    from apps.core.management.commands.seed_connections import CONNECTIONS
+    Connection.objects.filter(config__provider='spreedly').delete()
+    _gateway_setting(gateway=ACCOUNTS, currency='CAD')
+    _migrate('sync', LIST)
+    [conn] = Connection.objects.filter(config__provider='spreedly')
+    assert (conn.ida, conn.status, conn.owned_by) == ('conn-pay-spreedly', 'draft', '')
+    assert conn.uuid and conn.dt_created > 1_700_000_000_000 and _gateway_settings() == 0
+    [spec] = [s for s in CONNECTIONS if s['ida'] == conn.ida]
+    assert conn.config == {**{k: v for k, v in spec['config'].items() if k != 'token_rule'}, 'gateway': ACCOUNTS, 'currency': 'CAD'}
+    assert (conn.name, conn.type, conn.purpose, conn.rules, conn.metadata['class'], conn.comments['public'][0]['text']) == (
+        spec['name'], spec['type'], spec['purpose'], spec['rules'], 'cash', spec['comment'])
+    call_command('seed_connections', only=conn.ida, verbosity=0)
+    assert Connection.objects.get(ida=conn.ida).config['gateway'] == ACCOUNTS
+
+
+def test_0018_makes_nothing_on_a_new_database(capsys):
+    Setting.objects.filter(purpose='wc:cash_gateway').delete()
+    before = Connection.objects.count()
+    _migrate('sync', LIST)
+    assert Connection.objects.count() == before and capsys.readouterr().out == ''
+
+
+def test_0018_takes_the_one_in_use_of_several():
+    _spreedly(status='paused')
+    pk = _spreedly(status='active')
+    _gateway_setting(gateway=ACCOUNTS)
+    _migrate('sync', LIST)
+    assert [c.pk for c in Connection.objects.filter(config__gateway=ACCOUNTS)] == [pk]
+
+
+@pytest.mark.parametrize('case, says', [
+    ('several', 'several Spreedly Connections'), ('a leaf', 'does not know: zz_secret'), ('two settings', 'they differ'),
+    ('held', 'already holds another currency'), ('another provider', 'is not spreedly')])
+def test_0018_stops_where_it_would_guess_or_lose_something(case, says):
+    config = {'gateway': ACCOUNTS, 'currency': 'CAD', **({'zz_secret': 'not shown'} if case == 'a leaf' else {})}
+    _gateway_setting(**config)
+    if case == 'another provider':
+        Connection.objects.create(name='zz', type='api', ida='conn-pay-spreedly', config={})
+    else:
+        _spreedly(**({'config': {'provider': 'spreedly', 'currency': 'USD'}} if case == 'held' else {}))
+    if case == 'several':
+        _spreedly()
+    if case == 'two settings':
+        Setting.authorized_create(purpose='wc:cash_gateway', ida='zz', config={'currency': 'USD'})
+    before = list(Connection.objects.order_by('pk').values())
+    held = _gateway_settings()
+    with pytest.raises(RuntimeError, match=says) as stopped:
+        _migrate('sync', LIST)
+    assert 'not shown' not in str(stopped.value)
+    assert list(Connection.objects.order_by('pk').values()) == before and _gateway_settings() == held

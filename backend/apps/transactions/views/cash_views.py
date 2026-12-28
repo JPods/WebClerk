@@ -68,30 +68,27 @@ def gateway_config(request):
     Only exposes the environment_key (public, safe for iframes)
     and test_mode flag. NEVER exposes access_secret.
     """
-    from apps.core.models import Setting
     from apps.transactions.services.cash.spreedly_gateway import NotSetUp
     from apps.sync.services.connections import ConnectionUnavailable, refusal
     from common.api_responses import api_response
-    # The environment key (credentials.client_id) and test mode are on the Spreedly Connection in use;
-    # the currency is the installation's, in Setting wc:cash_gateway with the manual accounts.
+    # The environment key (credentials.client_id), test mode and the currency are on the Spreedly Connection in use.
     try:
         service = SpreedlyService.from_connection()
-        environment_key, test_mode, message = service.env_key, service.test_mode, ''
+        environment_key, test_mode, currency, message = service.env_key, service.test_mode, service.currency, ''
     except NotSetUp as e:
         # The card form shows these words in place of the card fields: the same ones a pay is refused with.
         from apps.transactions.services.cash.cash_commands import why_not
-        environment_key, test_mode, message = '', True, why_not(e)
+        environment_key, test_mode, currency, message = '', True, '', why_not(e)
     except ConnectionUnavailable as e:
         logger.error('Card payments are off: %s', e)
         why = refusal(e)
         return api_response(success=False, status_code=why.status, message='Card payments are not available.',
                             error={'code': why.code, 'details': 'Card payments are not available.'})
-    setting = Setting.objects.filter(purpose='wc:cash_gateway', is_active=True).first()
     gateway_response = {
         'environment_key': environment_key,
         'test_mode': test_mode,
         'why_not': message,
-        'currency': ((setting.config if setting else None) or {}).get('currency', 'USD'),
+        'currency': currency,
     }
 
     # Include dual pricing config (public fields only — no GL accounts)

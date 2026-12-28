@@ -1,23 +1,22 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 23,
- "commit": "6f716ffda8f2bb6f109745fa56addf534513a103",
- "dt_packed": "2026-12-28T03:39:35Z",
+ "version": 24,
+ "commit": "65b99989590e0bf78742a1e0282c66cb5ad67e2b",
+ "dt_packed": "2026-12-28T14:12:17Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "b48b8163e211456ab2c300e51864109d0068eadffe65d85ac943a26494a0f973",
-   "bytes": 3720010
+   "sha256": "536fe4bd78c2834c9b07fd48eecce2334128fc43aa0b98e420d9b96f1f69196f",
+   "bytes": 3716322
   }
  },
  "counts": {
   "accounts.Currency": 10,
   "core.Report": 120,
-  "core.Setting": 100
+  "core.Setting": 99
  },
  "settings": {
   "wc:admin": 2,
-  "wc:cash_gateway": 1,
   "wc:company_profile": 1,
   "wc:console": 16,
   "wc:dd_card": 1,
@@ -34,7 +33,6 @@
    "admin-tools",
    "bom",
    "cash",
-   "cash-gateway",
    "cash-lifecycle",
    "commissions",
    "company-profile",
