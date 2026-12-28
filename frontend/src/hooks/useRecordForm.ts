@@ -219,6 +219,7 @@ export function useRecordForm(opts: RecordFormOptions) {
   // ── Record state ─────────────────────────────────────────────────
   const [data, setData] = useState<any>(null);
   const [mayEdit, setMayEdit] = useState(false);      // the server's answer, read with the record
+  const [locked, setLocked] = useState<string[]>([]);      // the fields the record's own state locks: the server's list
   const [mayChecklist, setMayChecklist] = useState(false);      // and its answer for a checklist on it
   const [editData, setEditData] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -258,6 +259,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       }
       setMayEdit((response as any)?.may_edit === true);
       setMayChecklist((response as any)?.may_checklist === true);
+      setLocked((response as any)?.locked ?? []);
       setData(record);
       setEditData({ ...record });
     } catch (err) {
@@ -506,7 +508,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
-    editTier, canEdit, mayEdit, mayChecklist, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
+    editTier, canEdit, mayEdit, mayChecklist, locked, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
     withLines, preview, previewError,
     fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),

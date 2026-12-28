@@ -1229,9 +1229,11 @@ class WCAPIGetView(APIView):
                 # What the browser's totals engine reads from outside the document (readme 107):
                 # tax policy, shipping services, the customer's exemption. Served, never stored.
                 payload["calc_context"] = calc_context(obj)
-            # Beside the record, not on it: may this person edit it (save.may_edit)?
+            # Beside the record, not on it: may this person edit it (save.may_edit),
+            # and what its own state locks (journal_lock.py), which the form shows as not enterable.
             from apps.core.services.save import may_checklist, may_edit
-            return api_response(data={"model_name": model_key, "record": payload,
+            from apps.core.views.field_rules_view import locked_fields_for
+            return api_response(data={"model_name": model_key, "record": payload, "locked": locked_fields_for(obj),
                                       "may_edit": may_edit(Actor.from_request(request), obj, self._normalize_model_key(model_key)),
                                       "may_checklist": may_checklist(Actor.from_request(request), obj, self._normalize_model_key(model_key))},
                                 status_code=status.HTTP_200_OK)

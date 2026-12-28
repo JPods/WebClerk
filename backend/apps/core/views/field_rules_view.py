@@ -12,7 +12,7 @@ model's own order: what a form's json panel lists (Bill, 2026-11-12: list all ob
 panel rather than fold them into metadata, prefs or refs). A layout orders or hides them; a new
 object shows on every form without a layout change.
 
-A journalized document locks its total and the values that make it up. Cash,
+What a journalized document locks is transactions/models/journal_lock.py's to say. Cash,
 comments and operational fields stay editable (Bill, 2026-09-17). The UI shows a
 field that is viewable but not editable with an italic label.
 """
@@ -24,15 +24,24 @@ from rest_framework.views import APIView
 
 from common.api_responses import api_response
 
-# Envelopes whose numbers feed a journalized document's totals.
-JOURNALIZED_LOCKED = ('totals', 'quantity', 'price', 'cost', 'tax', 'commission')
 
 
 def locked_fields_for(record) -> list:
-    """The fields this record's own state locks. Empty when nothing is locked."""
-    if record is None or not getattr(record, 'dt_journaled', 0):
+    """The fields this record's own state locks. Empty when nothing is locked. A journalized Cash
+    locks all but a few of its fields, which its own rule says (CashBehaviour.AFTER_JOURNAL)."""
+    from apps.transactions.behaviours import CashBehaviour
+    from apps.transactions.models import Cash, journal_lock
+    from apps.transactions.models.base_line_model import BaseLineCore
+    if record is None:
         return []
-    return [name for name in JOURNALIZED_LOCKED if hasattr(record, name)]
+    if isinstance(record, BaseLineCore):
+        header = record.parent
+        return journal_lock.locked_on(type(record), journal_lock.LINE) if getattr(header, 'dt_journaled', 0) else []
+    if not getattr(record, 'dt_journaled', 0):
+        return []
+    if isinstance(record, Cash):
+        return [f.name for f in Cash._meta.concrete_fields if f.name not in CashBehaviour.AFTER_JOURNAL]
+    return journal_lock.locked_on(type(record), journal_lock.DOCUMENT)
 
 
 #: The envelopes every record has. On a form they come after the model's own JSON objects

@@ -4,7 +4,7 @@ import { useAddOrg } from '@/hooks/useAddOrg';
 import { communicationField } from '@/utils/communicationFields';
 import { selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import ActionSummaryFooter from '@/components/cards/ActionSummaryFooter';
-import FieldRow, { lockedFieldsForRecord, labelColumnStyle } from './FieldRow';
+import FieldRow, { labelColumnStyle } from './FieldRow';
 import { getNestedValue } from './FieldRow';
 import CardRenderer from '@/components/cards/CardRenderer';
 import type { CardSpec } from '@/components/cards';
@@ -53,6 +53,8 @@ export interface HeaderRendererProps {
   onCreateOrg?: (field: string, typed: string) => void | Promise<void>;
   /** System stamps this login may unlock on this record (utils/documentDate). */
   unlockFields?: string[];
+  /** What the record's own state locks: the server's list (useRecordForm.locked). */
+  lockedFields?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -72,7 +74,7 @@ const partyId = (data: any, party: string): number | null => {
   return Number(id) > 0 ? Number(id) : null;
 };
 
-const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditing, modelName, onChange, custSearch, onPickPartyFrom, cardSpecs, behaviors = {}, onOpenField, opensField, onCreateOrg, unlockFields = [] }) => {
+const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditing, modelName, onChange, custSearch, onPickPartyFrom, cardSpecs, behaviors = {}, onOpenField, opensField, onCreateOrg, unlockFields = [], lockedFields }) => {
   const addOrg = useAddOrg();
   const [addRefused, setAddRefused] = useState('');
   const opens = opensField ?? ((field: string) => !!communicationField(modelName, field));
@@ -240,7 +242,7 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
                   options={options}
                   fieldType={fieldType}
                   lookup={beh.type === 'lookup' && beh.model ? { model: beh.model, valueField: beh.value, display: beh.display, pick: beh.pick } : undefined}
-                  lockedFields={lockedFieldsForRecord(data)}
+                  lockedFields={lockedFields}
                   help={f.help}
                   onChange={onChange}
                   onOpen={onOpenField && opens(f.field) ? (el: HTMLElement) => onOpenField(f.field, el) : undefined}

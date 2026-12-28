@@ -3,6 +3,8 @@ from django.db import models, transaction
 from django.utils import timezone
 from typing import Callable, Dict, Any
 from common.models import BaseModel
+from apps.core.services.door import Refused
+from apps.transactions.models import journal_lock
 from apps.transactions.models.document_level import LinesFollowLevel
 from apps.transactions.models.hard_delete import HardDeleteOnly
 from apps.transactions.choices import (
@@ -261,35 +263,23 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
     # the foreign-key constraint; negative values are never valid.
     _FK_COLUMNS = ("customer_id", "vendor_id", "manufacturer_id", "contact_id")
 
-    # ── journalized lock ────────────────────────────────────────────────────
-    # A journalized document's total and the values that make it up are locked.
-    # Cash and operational work are not: applying a payment, adding a comment or
-    # moving an operational field stays open (Bill, 2026-09-17).
-    # 'paid' and 'adjusted' belong here too: a payable's paid and an invoice's
-    # write-off are cash, not content. Without them a write-off on a journalized
-    # invoice raised JournalizedLockError, which the applier swallowed into the
-    # queue — money that looked applied and never was (Fable, 2026-09-22).
-    CASH_TOTALS_KEYS = ('received', 'balance', 'cash_state', 'paid', 'adjusted')
-
-    def _assert_not_journalized(self) -> None:
+    def _assert_not_journalized(self, update_fields=None) -> None:
+        """Refuse a save that changes what journalizing locked (journal_lock.py says what that is)."""
         # The lock is the STORED dt_journaled, never the incoming value: a request that
         # sets the mark to 0 must not unlock the save that carries it (C2-01).
         if self._state.adding or self.pk is None:
             return
-        stored = type(self).objects.filter(pk=self.pk).values('totals', 'dt_journaled').first()
-        if not stored or not stored.get('dt_journaled'):
-            return
-        was = stored.get('totals') or {}
-        now = self.totals if isinstance(self.totals, dict) else {}
-        changed = sorted(
-            key for key in set(was) | set(now)
-            if key not in self.CASH_TOTALS_KEYS and _round(was.get(key)) != _round(now.get(key))
-        )
+        fields = journal_lock.locked_on(type(self), journal_lock.DOCUMENT)
+        if update_fields is not None:
+            fields = [f for f in fields if f in update_fields or f'{f}_id' in update_fields]
+        columns = journal_lock.columns(type(self), fields)
+        stored = columns and type(self).objects.filter(pk=self.pk, dt_journaled__gt=0).values(*columns).first()
+        changed = journal_lock.changed(stored, self, columns) if stored else []
         if changed:
-            raise JournalizedLockError(getattr(self, 'ida', self.pk), changed)
+            raise JournalizedLockError(getattr(self, 'ida', None) or self.pk, changed)
 
     def save(self, *args, **kwargs):
-        self._assert_not_journalized()
+        self._assert_not_journalized(kwargs.get('update_fields'))
         self._stamp_completed(kwargs)
 
         # Normalise bad FK values: 0 / negative → None (NULL).
@@ -409,20 +399,13 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
         abstract = True
 
 
-class JournalizedLockError(ValueError):
-    """An attempt to change the totals of a journalized document."""
+class JournalizedLockError(Refused, ValueError):
+    """An attempt to change what a journalized document locks: a refusal, by whatever path it came."""
 
     def __init__(self, label, keys):
         self.keys = list(keys)
-        super().__init__(
-            f"{label} is journalized: totals.{', totals.'.join(self.keys)} cannot change. "
-            f"Correct it with an amending document (a return line or credit, an adjustment "
-            f"invoice, a count workorder); unjournalizing is a counted command with a reason. "
-            f"Cash, comments and operational fields are not locked.")
-
-
-def _round(value):
-    try:
-        return round(float(value or 0), 6)
-    except (TypeError, ValueError):
-        return value
+        super().__init__(409, 'journalized',
+                         f"{label} is journalized: {', '.join(self.keys)} cannot change. "
+                         f"Correct it with an amending document (a return line or credit, an adjustment "
+                         f"invoice, a count workorder); unjournalizing is a counted command with a reason. "
+                         f"Cash, comments and operational fields are not locked.", {'fields': self.keys})

@@ -13,6 +13,8 @@ from decimal import Decimal
 from typing import Any, Callable, Dict
 from django.db import models
 from common.models import BaseModel, default_prefs, default_metadata, default_refs
+from apps.core.services.door import Refused
+from apps.transactions.models import journal_lock
 from apps.transactions.models.document_level import stricter
 from apps.transactions.models.hard_delete import HardDeleteOnly
 from apps.transactions.models.base_transaction_model import default_tax
@@ -775,9 +777,8 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         return result
 
     def _assert_parent_not_journalized(self) -> None:
-        """A journalized document's contributing values are locked: its lines' quantity,
-        price and cost cannot change. Comments and operational fields stay open
-        (Bill, 2026-09-17)."""
+        """A journalized document's contributing values are locked on its lines too
+        (journal_lock.LINE). Comments and operational fields stay open (Bill, 2026-09-17)."""
         if self._state.adding or self.pk is None:
             return
         try:
@@ -788,13 +789,9 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         if header is None or header.pk is None or not type(header).objects.filter(
                 pk=header.pk, dt_journaled__gt=0).exists():
             return
-        fields = ('quantity', 'price', 'cost')
-        stored = type(self).objects.filter(pk=self.pk).values(
-            *[f for f in fields if hasattr(self, f)]).first()
-        if not stored:
-            return
-        changed = sorted(f for f, was in stored.items()
-                         if _envelope_changed(was or {}, getattr(self, f, None) or {}))
+        fields = journal_lock.locked_on(type(self), journal_lock.LINE)
+        stored = type(self).objects.filter(pk=self.pk).values(*fields).first()
+        changed = journal_lock.changed(stored, self, fields) if stored else []
         if changed:
             raise JournalizedLineError(self.pk, changed)
 
@@ -829,33 +826,17 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
                 raise FixedLineError(self.pk, envelope, changed)
 
 
-class JournalizedLineError(ValueError):
-    """An attempt to change a value that feeds a journalized document's totals."""
+class JournalizedLineError(Refused, ValueError):
+    """An attempt to change a value that feeds a journalized document's totals: a refusal, by
+    whatever path it came."""
 
-    def __init__(self, line_id, envelopes):
-        self.envelopes = list(envelopes)
-        super().__init__(
-            f"line {line_id} belongs to a journalized document: {', '.join(self.envelopes)} "
-            f"cannot change. Correct it with an amending document (a return line or credit, an "
-            f"adjustment invoice, a count workorder); unjournalizing is a counted command with a "
-            f"reason. Comments, cash and operational fields are not locked.")
-
-
-def _envelope_changed(was: dict, now: dict) -> bool:
-    keys = set(was) | set(now)
-    return any(_num(was.get(k)) != _num(now.get(k)) for k in keys
-               if isinstance(was.get(k, 0), (int, float, type(None)))
-               and isinstance(now.get(k, 0), (int, float, type(None))))
-
-
-class FixedLineError(ValueError):
-    """An attempt to change the price or cost of a fixed line."""
-
-    def __init__(self, line_id, envelope: str, keys):
-        self.line_id, self.envelope, self.keys = line_id, envelope, list(keys)
-        super().__init__(
-            f"line {line_id} is fixed: {envelope}.{', '.join(self.keys)} cannot be changed. "
-            f"Clear quantity.is_fixed first, or change the quantity instead.")
+    def __init__(self, line_id, paths):
+        self.paths = list(paths)
+        super().__init__(409, 'journalized',
+                         f"line {line_id} belongs to a journalized document: {', '.join(self.paths)} "
+                         f"cannot change. Correct it with an amending document (a return line or credit, an "
+                         f"adjustment invoice, a count workorder); unjournalizing is a counted command with a "
+                         f"reason. Comments, cash and operational fields are not locked.", {'fields': self.paths})
 
 
 def _num(value) -> float:

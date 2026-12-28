@@ -176,16 +176,6 @@ export const useLabelStyle = (fieldType?: string) => {
 // FieldRow component
 // ---------------------------------------------------------------------------
 
-/** Envelopes a journalized document locks: its total and the values that make it up.
- *  Mirrors apps/core/views/field_rules_view.JOURNALIZED_LOCKED; the endpoint
- *  wcapi/<model_name>/fields/?id=<pk> is authoritative. */
-export const JOURNALIZED_LOCKED = ['totals', 'quantity', 'price', 'cost', 'tax', 'commission'];
-
-/** What this record's own state locks. Cash, comments and operational fields stay open. */
-export function lockedFieldsForRecord(record: any): string[] {
-  return record?.dt_journaled ? JOURNALIZED_LOCKED : [];
-}
-
 /** A card's label column is as wide as its longest label, not a fixed 110px (Bill, 2026-11-14:
  *  wasted space). The card sets this on its box; each FieldRow inside reads --wc-label-ch. */
 export function labelColumnStyle(labels: string[]): React.CSSProperties {
@@ -202,8 +192,8 @@ export interface FieldRowProps {
   fieldType?: string;  // select | action | search | readonly | editable
   /** A lookup field: the model searched and which field of the found record is stored. */
   lookup?: { model: string; valueField?: 'id' | 'ida'; display?: string; pick?: 'list' | 'search' };
-  /** Envelopes this record's own state locks (a journalized document locks its totals
-   *  and the values that make them up). A viewable-but-not-editable field reads italic. */
+  /** What this record's own state locks, as the server lists it beside the record (`locked`).
+   *  A viewable-but-not-editable field reads italic. */
   lockedFields?: string[];
   help?: string;       // Shift+hover shows Alice's field help
   onChange: (field: string, value: unknown) => void;
