@@ -66,3 +66,24 @@ def test_unjournalize_reverses_and_the_events_post_again():
     assert _net(wo, '1200-inventory') == 0.0
     _run('journalize', wo)
     assert _net(wo, '1200-inventory') == 12.0
+
+
+def test_a_restated_opening_posts_its_value_again_after_unjournalize():
+    """restate_gl_by_layer's opening workorder has no lines: its movements name the workorder itself.
+    Unjournalize left them marked posted, so journalizing again posted nothing and the opening's
+    inventory was gone from the GL (L2c-021)."""
+    from apps.accounts.management.commands.restate_gl_by_layer import Command
+    from apps.products.models.inventory_layer import InventoryLayer, InventoryMovement
+    from apps.transactions.models import WorkOrder
+    item, _ = _stocked()
+    InventoryLayer.objects.filter(item_id=item.pk).update(parent_model='', parent_id=None)
+    InventoryMovement.objects.filter(item_id=item.pk).update(parent_model='', parent_id=None, dt_journaled=0)
+    Command()._openings(True)
+    wo = WorkOrder.objects.get(config__opening=True)
+    value = _net(wo, '1200-inventory')
+    assert value > 0 and _net(wo, '3050-opening_balance_equity') == -value
+    _run('unjournalize', wo, reason='wrong account')
+    assert _net(wo, '1200-inventory') == 0.0
+    out = _run('journalize', wo)
+    assert out['created'] > 0, out
+    assert _net(wo, '1200-inventory') == value and _net(wo, '3050-opening_balance_equity') == -value

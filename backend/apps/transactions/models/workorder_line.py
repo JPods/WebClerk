@@ -78,7 +78,63 @@ class WorkOrderLine(BaseExecLineModel):
                                   f"Line {self.pk}'s book ({loaded['staged']}) was taken when it was "
                                   "counted; it does not change. Change the count (active) instead.",
                                   {'line_id': self.pk})
+        if is_correction(self) and self._cost_correction() and kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list({*kwargs['update_fields'], 'cost'})
         return super().save(*args, **kwargs)
+
+    #: What the last save has to tell the person about the cost it gave found stock.
+    cost_notes: tuple = ()
+
+    @staticmethod
+    def _found(line_type, active, staged) -> float:
+        held = float(active or 0) - (float(staged or 0) if line_type == 'count' else 0.0)
+        return round(max(held, 0.0), 6)
+
+    @property
+    def found_qty(self) -> float:
+        """The stock this count or adjust line added: what it counted above the book, or its plus."""
+        from apps.transactions.services.line_door import is_correction
+        if not is_correction(self):
+            return 0.0
+        quantity = self.quantity if isinstance(self.quantity, dict) else {}
+        return self._found(self.line_type, quantity.get('active'), quantity.get('staged'))
+
+    def found_cost(self):
+        """What found stock is worth when nobody gave a cost: the item's average, or, for an item with
+        no average (none on the shelf), its standard, then any cost it has (resolve_cost)."""
+        from apps.products.services.price_resolver import resolve_cost
+        from apps.transactions.models.base_line_model import line_item_id
+        return resolve_cost(line_item_id(self), basis='avg')
+
+    def _cost_correction(self) -> bool:
+        """Found stock with no unit cost, or a unit cost of 0, is valued at the item's average and the
+        person is told (Bill, 2026-12-24, Q560: "The user should be warned that we they entered zero
+        and that we are changing it to average"). The cost is put on the line, so the line, its layer
+        and the GL agree. Missing stock takes its cost from the layers, so its line is given none. The
+        words give no figure: a counter may not be shown cost. True when it changed."""
+        from apps.transactions.models.base_line_model import line_item_id
+        self.cost_notes = ()
+        cost = self.cost if isinstance(self.cost, dict) else {}
+        if float(cost.get('unit') or 0) or not line_item_id(self):
+            return False
+        was = None if self._state.adding else getattr(self, '_loaded', None)
+        more = round(self.found_qty - (self._found(self.line_type, was['active'], was['staged']) if was else 0.0), 6)
+        if more <= 0:
+            return False
+        worth = self.found_cost()
+        # Four places, as the average is kept: at two, an average of 0.004 came in at 0 again.
+        self.cost = {**cost, 'unit': float(worth.unit), 'precision': max(int(cost.get('precision') or 0), 4)}
+        item = self.item if isinstance(self.item, dict) else {}
+        name = item.get('ida_item') or item.get('description') or f'Item {line_item_id(self)}'
+        redo = 'adjust them out, then in again with the right cost.'
+        if worth.basis == 'none':
+            said = f'The item has no cost to use, so they are in stock at 0. To value them, {redo}'
+        elif worth.basis == 'avg':
+            said = f"We changed it to the item's average cost. If that is wrong, {redo}"
+        else:
+            said = f"The item has no average cost, so we changed it to its {worth.basis} cost. If that is wrong, {redo}"
+        self.cost_notes = (f'{name}: the unit cost was zero or not given for the {more:g} found. {said}',)
+        return True
 
     #: A production line's quantity carries its direction (Bill, 2026-09-26): build in, consume and
     #: scrap out. The line type decides the sign, so 5 typed on a consume line is −5 — on the

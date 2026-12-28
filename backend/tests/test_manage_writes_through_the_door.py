@@ -58,7 +58,9 @@ def test_a_role_that_may_not_create_a_work_order_does_not_spawn_one():
     from apps.transactions.models import WorkOrder
     _grant('order', 'production', {'view': ['@all'], 'edit': ['@all'], 'scope': {}})
     _grant('workorder', 'production', {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': False})
+    from apps.products.models import Item
     order = _order()
+    order.lines.create(line_number=10, item={'item_id': Item.objects.create(name='Made').pk}, quantity={'active': 1})
     refused = _manage(_client('production'), 'spawn_workorder', order_id=order.pk)
     assert refused.status_code == 403 and 'create_not_permitted' in str(refused.content), refused.content
     assert not WorkOrder.objects.filter(parent_model='order', parent_id=order.pk).exists()

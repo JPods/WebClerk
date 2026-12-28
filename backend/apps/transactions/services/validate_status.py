@@ -240,7 +240,7 @@ def incomplete(instance, model_type: str, payload_lines=None, needs=None) -> lis
         if need == 'lines':
             arriving = [l for l in (payload_lines or []) if isinstance(l, dict)
                         and not l.get('_removed') and not l.get('_delete')]
-            if not arriving and _get_line_count(instance, model_type) == 0:
+            if not arriving and _get_line_count(instance, model_type) == 0 and not _holds_its_own_stock(instance, model_type):
                 missing.append('line')
         elif need == 'terms':
             if not (getattr(instance, 'terms', None) or '').strip():
@@ -248,6 +248,14 @@ def incomplete(instance, model_type: str, payload_lines=None, needs=None) -> lis
         elif not getattr(instance, f'{need}_id', None):
             missing.append(need)
     return missing
+
+
+def _holds_its_own_stock(instance, model_type: str) -> bool:
+    """An opening workorder (restate_gl_by_layer) has no lines: the opening layers' movements name the
+    workorder itself, and they are what it posts. Without this it could be unjournalized and never
+    journalized again."""
+    return model_type == 'workorder' and dj_apps.get_model('products', 'InventoryMovement').objects.filter(
+        parent_model='workorder', parent_id=instance.pk).exists()
 
 
 def may_post(instance, model_type: str) -> bool:

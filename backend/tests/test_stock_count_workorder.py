@@ -156,3 +156,84 @@ def test_a_correction_saved_through_the_door_needs_the_person_responsible():
         process_lines(wo, {'lines': [{'id': -1, 'line_type': 'count', 'quantity': {'active': 12},
                                       'item': {'item_id': item.pk}}]}, 'workorder', actor=None)
     assert refused.value.code == 'counter_required'
+
+
+# ── found stock and no cost (Q560) ───────────────────────────────────────────────────────────
+
+def _saved_through_the_door(item, line_type, quantity, cost=None, line=None):
+    """A count workorder's line as a screen saves it: (the line, the messages the person is shown)."""
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.transactions.models import WorkOrderLine
+    counter = Contact.objects.filter(email='counter@example.com').first() or \
+        Contact.objects.create(email='counter@example.com', is_superuser=True)
+    sent = {'_dirty': True, 'quantity': {'active': quantity}}
+    if line is None:
+        sent.update(line_type=line_type, item={'item_id': item.pk}, comments={'process': [{'mgs': 'found'}]})
+    else:
+        sent['id'] = line.pk
+    if cost is not None:
+        sent['cost'] = {'unit': cost}
+    wo = line.workorder if line is not None else _count_wo()
+    done = save_record(Actor(user=counter), {'lines': [sent]}, model_key='workorder', record_id=wo.pk)
+    return WorkOrderLine.objects.filter(workorder=wo).latest('pk'), [m for m in done.messages if 'cost' in m]
+
+
+def _layer_unit(line):
+    from apps.products.models.inventory_layer import InventoryLayer
+    return float(InventoryLayer.objects.get(parent_model='workorderline', parent_id=line.pk).cost['landed'])
+
+
+@pytest.mark.parametrize('line_type, quantity', [('count', 18), ('adjust', 3)])
+@pytest.mark.parametrize('cost', [None, 0])
+def test_found_stock_with_no_cost_or_a_zero_takes_the_average_and_the_person_is_told(line_type, quantity, cost):
+    item, _ = _stocked()
+    item.refresh_from_db()
+    average = item.cost['avg']
+    type(item).objects.filter(pk=item.pk).update(cost={**item.cost, 'standard': average + 9, 'last': average + 5})
+    line, said = _saved_through_the_door(item, line_type, quantity, cost)
+    assert _on_hand(item) == 18
+    assert _layer_unit(line) == line.cost['unit'] == pytest.approx(average)
+    item.refresh_from_db()
+    assert item.cost['avg'] == pytest.approx(average), 'the average did not move'
+    assert len(said) == 1 and 'zero or not given for the 3 found' in said[0] and 'average cost' in said[0], said
+    assert str(average) not in said[0], 'a counter may not be shown cost'
+
+
+def test_a_cost_given_for_found_stock_stands_and_nothing_is_said():
+    item, _ = _stocked()
+    line, said = _saved_through_the_door(item, 'count', 18, 7.5)
+    assert _layer_unit(line) == 7.5 and said == []
+
+
+def test_missing_stock_says_nothing_of_cost():
+    item, _ = _stocked()
+    _line, said = _saved_through_the_door(item, 'count', 12, 0)
+    assert _on_hand(item) == 12 and said == []
+
+
+def test_a_small_average_is_not_rounded_to_zero():
+    from decimal import Decimal
+    from tests.test_workorder_build import _item
+    item = _item('Washer', stock='100', cost='0.004')
+    line, _said = _saved_through_the_door(item, 'adjust', 10)
+    assert Decimal(str(_layer_unit(line))) == Decimal('0.004')
+
+
+@pytest.mark.parametrize('standard, unit, words', [(6, 6.0, 'its standard cost'), (0, 0.0, 'no cost to use')])
+def test_found_stock_of_an_item_with_no_average_says_what_was_used(standard, unit, words):
+    from tests.test_workorder_build import _item
+    _item('Other', stock='1', cost='1')                         # a warehouse to land in
+    item = _item('Never bought', cost=str(standard))
+    line, said = _saved_through_the_door(item, 'adjust', 2)
+    assert _layer_unit(line) == unit and words in said[0], said
+
+
+def test_a_recount_that_finds_stock_later_is_costed_too():
+    item, _ = _stocked()
+    line, _said = _saved_through_the_door(item, 'count', 12)
+    line, said = _saved_through_the_door(item, 'count', 17, line=line)
+    item.refresh_from_db()
+    assert _on_hand(item) == 17 and 'for the 2 found' in said[0]
+    assert _layer_unit(line) > 0

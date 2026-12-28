@@ -54,13 +54,16 @@ def unjournalize(ctx) -> Dict[str, Any]:
 def _clear_movement_marks(obj) -> None:
     """The inventory movements a document posted are unposted with it (their GL rows were just
     reversed), so journalizing it again posts them again."""
+    from django.db.models import Q
+    from apps.products.models.inventory_layer import InventoryMovement
     lines = getattr(obj, 'lines', None)
     if lines is None:
         return
-    from apps.products.models.inventory_layer import InventoryMovement
-    line_model = lines.model._meta.model_name
-    InventoryMovement.objects.filter(parent_model=line_model,
-                                     parent_id__in=lines.values('pk')).update(dt_journaled=0)
+    # A movement names the line that caused it; an opening's name the workorder itself
+    # (restate_gl_by_layer), and journalize_workorder posts both.
+    InventoryMovement.objects.filter(
+        Q(parent_model=lines.model._meta.model_name, parent_id__in=lines.values('pk'))
+        | Q(parent_model=obj._meta.model_name, parent_id=obj.pk)).update(dt_journaled=0)
 
 
 def journalize(ctx) -> Dict[str, Any]:

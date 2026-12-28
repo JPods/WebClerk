@@ -295,8 +295,6 @@ def add_time_to_order(ctx) -> Dict[str, Any]:
         raise Refused(400, 'time_entries_needed', 'Name the hours by their ids: entries.', {})
     if not ids:
         raise Refused(400, 'time_entries_needed', 'Choose the hours to put on this order.', {})
-    if ctx.obj.dt_journaled:
-        raise Refused(409, 'order_journalized', 'This order is journalized and takes no more hours.', {})
     from apps.core.services.verbs import changeable
     entries = list(_for_order(ctx.obj).filter(pk__in=ids)
                    .filter(pk__in=changeable(ctx.actor, 'time_entry').values('pk'))
@@ -511,10 +509,14 @@ def time_line(ctx) -> Dict[str, Any]:
 def apply_to_order(entries, order, item=None) -> Dict[str, Any]:
     """Approved hours onto an order (Bill, 2026-12-23: "We apply to the order"): each entry to the order's
     line of its item, stamped dt_applied, so it is locked on My Week and To Invoice may bill it; the lines
-    then hold the hours (cover_order_line). Through the entry's door, as the server."""
+    then hold the hours (cover_order_line). Through the entry's door, as the server. A journalized order
+    takes none: its lines no longer change and it makes no invoice, so hours locked to it are never billed."""
     from django.utils import timezone
     from apps.core.services.door import Actor, Refused
     from apps.core.services.save import save_record
+    if order.dt_journaled:
+        raise Refused(409, 'order_journalized', f'{order.ida} is journalized and takes no more hours. '
+                      'On My Week, send the hours to another order, an invoice or the customer.', {})
     now = int(timezone.now().timestamp() * 1000)
     lines = {}
     for entry in entries:

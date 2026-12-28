@@ -230,6 +230,27 @@ def normalize_quantity_map(
     return out
 
 
+def left_to_convert(q: Dict[str, Any] | None, *, even_if_none: bool = False) -> Dict[str, Any] | None:
+    """The quantity a document made from this line takes: its remaining, never its active (Bill,
+    2026-12-07: "Let's standardize of .remaining in our line base"). An invoice, a purchase, a receipt
+    and a work order all read it. None when nothing is left: remaining zero, or of the other sign from
+    active (taken past its quantity). A credit line (negative) converts as it is (Bill, 2026-11-13).
+    ``even_if_none``: 0 instead of None, for a line kept though nothing is left (an order's line of
+    approved hours, Q529). The new line starts fresh: staged is what it was made with."""
+    src = q if isinstance(q, dict) else {}
+    remaining = float(src.get("remaining", 0) or 0)
+    active = float(src.get("active", 0) or 0)
+    if even_if_none:
+        remaining = max(remaining, 0.0)
+    elif remaining == 0 or (remaining > 0) != (active > 0):
+        return None
+    out = {"active": remaining, "staged": remaining, "remaining": remaining}
+    for key in ("precision", "is_fixed"):
+        if key in src:
+            out[key] = src[key]
+    return out
+
+
 def default_cost() -> Dict[str, Any]:
     """Firm cost schema for all line models (exec + sell).
     Keys mirror what Purchase totals expect to aggregate.

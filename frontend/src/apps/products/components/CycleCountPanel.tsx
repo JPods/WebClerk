@@ -5,7 +5,7 @@
  * layers are read again: the server's quantities, not a local guess (TFTS 2026-10-26).
  */
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { saveCorrection, getInventoryLayers } from "@/api/workorderApi";
+import { saveCorrection, savedNotes, getInventoryLayers } from "@/api/workorderApi";
 import { usePanelRecords } from "@/hooks/usePanelRecords";
 import { usePanelFrame } from "@/apps/common/components/CollapsiblePanel";
 import { DbColumns, type DbColumnDef } from "@/apps/common/components/panels/DbColumns";
@@ -87,7 +87,7 @@ export default function CycleCountPanel({ itemId }: Props) {
         }))
       );
       const woIda = saved?.record?.ida ?? saved?.ida ?? "";
-      setMessage(`Cycle count saved as workorder ${woIda}: ${diffs.length} layer(s) corrected.`);
+      setMessage(`Cycle count saved as workorder ${woIda}: ${diffs.length} layer(s) corrected.${savedNotes(saved)}`);
       refresh();
     } catch (err: any) {
       setMessage(`Error: ${err?.response?.data?.message || err.message}`);

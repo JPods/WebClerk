@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import apiClient from "@/api/axios";
 import "@/pages/admin/DataBrowser.css";
-import { saveCorrection } from "@/api/workorderApi";
+import { saveCorrection, savedNotes } from "@/api/workorderApi";
 
 interface CountEntry {
   item_id: number;
@@ -196,7 +196,7 @@ export default function CycleCountMobile() {
         diffs.map((d) => ({ item_id: d.item_id, line_type: "count" as const, quantity: d.actual as number }))
       );
       const woIda = saved?.record?.ida ?? saved?.ida ?? "";
-      setMessage(`Saved count workorder ${woIda}: ${diffs.length} item(s).`);
+      setMessage(`Saved count workorder ${woIda}: ${diffs.length} item(s).${savedNotes(saved)}`);
       setEntries((prev) =>
         prev.map((e) => ({
           ...e,

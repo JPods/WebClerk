@@ -73,13 +73,6 @@ def written():
     return found
 
 
-#: Known and ruled, waiting on a file the lead holds: (model, field, value) -> why.
-HELD = {
-    ('workorderline', 'status', 'planned'): 'production_fulfill.spawn_workorder writes it; ruled: the '
-    'writer drops it. production_fulfill.py is held by the lead (2026-11-29, order~complete with Bill).',
-}
-
-
 def off_the_lists():
     from apps.core.services import select_lists
     misses = []
@@ -87,8 +80,6 @@ def off_the_lists():
         try:
             listed = select_lists.lists(model)
         except Exception:
-            continue
-        if (model, field, value) in HELD:
             continue
         if field in listed and value not in listed[field]:
             misses.append(f'{model}.{field} = {value!r}  ({where})')

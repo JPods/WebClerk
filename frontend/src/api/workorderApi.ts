@@ -82,6 +82,12 @@ export async function saveCorrection(lines: CorrectionLine[]) {
   return newWorkorder('count', lines.map(lineBody));
 }
 
+/** What the server has to say of a save (found stock whose cost it changed), to follow the page's own words. */
+export function savedNotes(saved: any): string {
+  const notes = (Array.isArray(saved?.messages) ? saved.messages : []).filter((m: unknown) => typeof m === 'string' && m);
+  return notes.length ? ` ${notes.join(' ')}` : '';
+}
+
 /** POST /wcapi/workorder/<id>/expand/ — a build line's BOM, one level (1) or all of it (0). */
 export async function expandWorkorder(workorderId: number, lineId: number, depth: 0 | 1) {
   const res = await apiClient.post(`/wcapi/workorder/${workorderId}/expand/`, { line_id: lineId, depth });

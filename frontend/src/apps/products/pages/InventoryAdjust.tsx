@@ -4,7 +4,7 @@
  * Every adjustment flows through PendingInventoryAdjustment — one path, one audit trail.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { saveCorrection } from "@/api/workorderApi";
+import { saveCorrection, savedNotes } from "@/api/workorderApi";
 import { getRecords, searchItems } from "@/api/wcapi";
 import "@/pages/admin/DataBrowser.css";
 import { DbColumns, type DbColumnDef } from "@/apps/common/components/panels/DbColumns";
@@ -154,7 +154,7 @@ export default function InventoryAdjust() {
         }))
       );
       const woIda = saved?.record?.ida ?? saved?.ida ?? "";
-      setMessage(`Saved as count workorder ${woIda}: ${toApply.length} adjustment(s).`);
+      setMessage(`Saved as count workorder ${woIda}: ${toApply.length} adjustment(s).${savedNotes(saved)}`);
       setLines((prev) =>
         prev.map((l) => {
           const done = toApply.find((a) => a.item_id === l.item_id);

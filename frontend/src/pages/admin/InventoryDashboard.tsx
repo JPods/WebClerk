@@ -24,7 +24,7 @@ import { useAuth } from "../../hooks/useAuth";
 import React, { useCallback, useEffect, useState } from "react";
 import apiClient from "../../api/axios";
 import { getRecord, getRecords, manageAction, refusedFrom } from "../../api/wcapi";
-import { saveCorrection } from "../../api/workorderApi";
+import { saveCorrection, savedNotes } from "../../api/workorderApi";
 import AliceHintBar from "../../components/common/AliceHintBar";
 import { formatDt } from '@/utils/fieldFormatters';
 import {
@@ -617,7 +617,7 @@ function AdjustTab() {
       ]);
       const woIda = saved?.record?.ida ?? saved?.ida ?? "";
       setResult(
-        `Saved as count workorder ${woIda}: on hand ${adjDelta > 0 ? "+" : ""}${adjDelta} (${adjReason})`
+        `Saved as count workorder ${woIda}: on hand ${adjDelta > 0 ? "+" : ""}${adjDelta} (${adjReason}).${savedNotes(saved)}`
       );
 
       // Refresh item data
@@ -1209,7 +1209,7 @@ function ReconcileTab() {
       const woIda = saved?.record?.ida ?? saved?.ida ?? "";
       const net = counted.reduce((sum, r) => sum + ((r.physical_count as number) - r.system_on_hand), 0);
       const lines = [
-        `Count workorder ${woIda}: ${counted.length} item(s), variance ${net > 0 ? "+" : ""}${net}`,
+        `Count workorder ${woIda}: ${counted.length} item(s), variance ${net > 0 ? "+" : ""}${net}.${savedNotes(saved)}`,
         ...counted
           .filter((r) => r.variance)
           .map((r) => `  ${r.item_ida}: system ${r.system_on_hand}, counted ${r.physical_count}`),

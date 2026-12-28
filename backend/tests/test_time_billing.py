@@ -460,6 +460,26 @@ def test_approved_hours_not_applied_are_not_invoiced_and_are_named(steve, hours_
     assert '3 approved hours are not applied yet' in refused.message
 
 
+@pytest.mark.parametrize('by', ['my_week', 'add_time'])
+def test_a_journalized_order_takes_no_hours_and_locks_none(steve, hours_order, by):
+    """My Week's Apply stamped the hours applied to a journalized order, which makes no invoice: locked,
+    and never billed. Add Time refused; now both do, in apply_to_order (L5-005)."""
+    line = hours_order.lines.get()
+    sheet = _week_on(steve, line, [3])
+    _approve(steve, sheet)
+    Order.objects.filter(pk=hours_order.pk).update(dt_journaled=1790000000000)
+    if by == 'my_week':
+        asked = ('apply', 'time_sheet', sheet.pk, {'line': sheet.config['lines'][0]['key']})
+    else:
+        asked = ('add_time', 'order', hours_order.pk, {'entries': list(sheet.entries.values_list('pk', flat=True))})
+    refused = _refused('order_journalized', run_command, Actor(user=steve), *asked)
+    assert refused.status == 409 and hours_order.ida in refused.message
+    entry = TimeEntry.objects.get(time_sheet_id=sheet.pk)
+    assert not entry.dt_applied and entry.dt_approved
+    line.refresh_from_db()
+    assert float(line.quantity['active']) == 40
+
+
 def test_apply_takes_no_customer_line(steve, hours_order):
     sheet = _sheet(steve, [{'customer_id': hours_order.customer_id, 'item_id': hours_order.lines.get().item_fk_id}])
     _refused('apply_needs_document', run_command, Actor(user=steve), 'apply', 'time_sheet', sheet.pk,
@@ -580,6 +600,18 @@ def test_to_invoice_takes_no_named_quantity_for_hours(steve, hours_order):
     invoice, _said = _invoice(steve, hours_order, lines=[{'line_id': line.pk}])       # named without one: all its hours
     assert invoice.lines.get().quantity['active'] == 8
     assert set(TimeEntry.objects.values_list('status', 'invoice_line__invoice_id')) == {('billed', invoice.pk)}
+
+
+def test_to_invoice_says_the_hours_notes_when_the_lines_are_named(steve, hours_order):
+    """The notes were said only when no lines were named, so hours still waiting went unsaid (L5-028)."""
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [3]))
+    _apply(hours_order)
+    _week_on(steve, line, [2], week=1)                                       # typed, not approved
+    invoice, said = _invoice(steve, hours_order, apply=False, lines=[{'line_id': line.pk}])
+    note = next((m for m in said if '3 approved hours invoiced' in m), '')
+    assert '2 hours are not approved yet' in note, said
+    assert any(note in e['mgs'] for e in invoice.comments['process']), 'kept on the invoice too'
 
 
 def test_a_named_quantity_of_hours_elsewhere_marks_no_time_billed(steve, hours_order):
