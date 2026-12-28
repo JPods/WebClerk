@@ -1,5 +1,5 @@
 /**
- * The dialogs of the Workflow's ledger commands: unapply (cash, invoice), settle refund (cash), reverse entry
+ * The dialogs of the Workflow's ledger commands: unapply (cash, invoice), settle refund and charge (cash), reverse entry
  * (gl_journal) and journal entry (gl_account). Each gathers a command's body and stays open with what was typed when
  * the server refuses, showing its sentence. The server checks and calculates everything (Bill, 2026-12-28, Q787-Q789).
  *
@@ -60,6 +60,18 @@ export const SettleRefundDialog: React.FC<DialogProps> = ({ onSend, onClose }) =
         { value: 'refunded', label: 'it was refunded: take it off the invoice' },
         { value: 'not-refunded', label: 'it was not refunded: another refund may be tried' }] },
       { name: 'reference', label: 'reference', kind: 'text', placeholder: "The processor's number for the refund" }]}
+    onSave={(v) => onSend({ outcome: v.outcome, reference: v.reference ?? '' })} />
+);
+
+export const SettleChargeDialog: React.FC<DialogProps> = ({ onSend, onClose }) => (
+  <AddRelatedDialog isOpen title="Settle charge" saveLabel="Record" onClose={onClose}
+    subtitle="The card processor gave no clear answer. Look the charge up there, then record what it shows."
+    fields={[
+      { name: 'outcome', label: 'outcome', kind: 'select', required: true, options: [
+        { value: '', label: '' },
+        { value: 'charged', label: 'it was charged: record the payment' },
+        { value: 'not-charged', label: 'it was not charged: the invoice may be paid by card again' }] },
+      { name: 'reference', label: 'reference', kind: 'text', placeholder: "The processor's transaction token; needed if it was charged" }]}
     onSave={(v) => onSend({ outcome: v.outcome, reference: v.reference ?? '' })} />
 );
 

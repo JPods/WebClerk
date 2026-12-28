@@ -18185,6 +18185,10 @@
             {
               "label": "refund-unknown",
               "value": "refund-unknown"
+            },
+            {
+              "label": "charge-unknown",
+              "value": "charge-unknown"
             }
           ],
           "gateway": [
@@ -409419,6 +409423,10 @@
                 {
                   "label": "Refund Unknown",
                   "value": "refund-unknown"
+                },
+                {
+                  "label": "Charge Unknown",
+                  "value": "charge-unknown"
                 }
               ]
             },

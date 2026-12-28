@@ -19,7 +19,7 @@ import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
 import ConnectionKeysDialog from './ConnectionKeysDialog';
-import { JournalEntryDialog, ReverseEntryDialog, SettleRefundDialog, UnapplyDialog } from './LedgerDialogs';
+import { JournalEntryDialog, ReverseEntryDialog, SettleChargeDialog, SettleRefundDialog, UnapplyDialog } from './LedgerDialogs';
 
 interface ActionDef {
   key: string;
@@ -43,7 +43,7 @@ interface ActionDef {
    *  rep's order that has an invoice is with operations (Q743). */
   edits?: boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys' | 'unapply' | 'settle_refund' | 'journal_entry' | 'reverse_entry';
+  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys' | 'unapply' | 'settle_refund' | 'settle_charge' | 'journal_entry' | 'reverse_entry';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
   /** Opens a screen for this record instead of running anything. */
@@ -187,7 +187,11 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       done: () => 'Unapplied' },
     // A refund the card processor gave no clear answer to: no other is sent until a person says (Q789).
     { key: 'settle_refund', label: 'Settle refund', command: 'settle_refund', dialog: 'settle_refund', saveFirst: true, reload: true,
-      when: (r, user) => isAccountingLogin(user) && (r?.status === 'refund-unknown' || !!r?.metadata?.refund_asked),
+      when: (r, user) => isAccountingLogin(user) && r?.status === 'refund-unknown',
+      done: (result) => result?.message || 'Settled' },
+    // A card charge the same, and one a crash left at processing: the invoice takes no other card payment until then.
+    { key: 'settle_charge', label: 'Settle charge', command: 'settle_charge', dialog: 'settle_charge', reload: true,
+      when: (r, user) => isAccountingLogin(user) && ['charge-unknown', 'processing'].includes(r?.status),
       done: (result) => result?.message || 'Settled' },
   ],
   // A balanced manual entry, started from an account of the chart, and its exact opposite (Q788).
@@ -445,6 +449,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       <UnapplyDialog model={modelName} load={() => callCommand(modelName, Number(record?.id), 'applied', {})}
         onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />
     )}
+    {dialogFor?.dialog === 'settle_charge' && <SettleChargeDialog onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />}
     {dialogFor?.dialog === 'settle_refund' && <SettleRefundDialog onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />}
     {dialogFor?.dialog === 'reverse_entry' && (
       <ReverseEntryDialog entry={String(record?.ida ?? '')} onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />

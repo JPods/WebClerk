@@ -364,7 +364,7 @@ class Cash(HardDeleteOnly, BaseModel):
                           + ' Or choose another category.', {'category': self.category})
 
     #: Statuses in which a card Cash has not (yet) received money.
-    UNSETTLED_GATEWAY_STATUSES = (None, '', 'pending', 'processing')
+    UNSETTLED_GATEWAY_STATUSES = (None, '', 'pending', 'processing', 'charge-unknown')
 
     @property
     def holds_money(self) -> bool:

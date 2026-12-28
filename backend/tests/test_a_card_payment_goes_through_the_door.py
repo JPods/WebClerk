@@ -269,7 +269,7 @@ def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize('errors', [True, False], ids=['worded', 'unworded'])
-@pytest.mark.parametrize('status, cash_status', [(500, 'processing'), (422, 'failed'), (200, 'failed')])
+@pytest.mark.parametrize('status, cash_status', [(500, 'charge-unknown'), (422, 'failed'), (200, 'failed')])
 def test_a_refusal_that_quotes_the_token_is_passed_on_without_it(
         client, django_user_model, invoice, spreedly, caplog, status, cash_status, errors):
     """The gateway failing, refusing and declining, each in words that hold the card's token and the company's."""
@@ -284,8 +284,9 @@ def test_a_refusal_that_quotes_the_token_is_passed_on_without_it(
 
     said = 'The card [key removed] on [key removed] said so'
     noted = [e['details'].get('message', '') for e in cash.metadata['audit_trail']]
-    if status == 500:                            # it may have charged: kept for a person, and the payer told nothing
-        assert said in noted[-1] and answer.json()['data']['result']['message'] == ''
+    if status == 500:                            # it may have charged: kept for a person, and the payer told not to pay again
+        told = answer.json()['data']['result']['message']
+        assert said in noted[-1] and 'Do not pay again' in told and said not in told
     else:
         assert said in answer.json()['data']['result']['message']
     assert (said in caplog.text) == (status != 200)
@@ -612,7 +613,7 @@ def _card_path_writes():
 def test_the_card_path_writes_what_this_test_says_it_does():
     assert _card_path_writes() == {
         'purpose': {'connection-payservice', 'payment'}, 'method': {'card'}, 'gateway': {'spreedly'},
-        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded', 'refund-unknown'}}
+        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded', 'refund-unknown', 'charge-unknown'}}
 
 
 def test_an_installation_lists_every_value_the_card_path_writes(installed):
@@ -725,7 +726,7 @@ BEFORE = {
 }
 ADDED = {'purpose': ['connection-payservice', 'payment'],
          'method': ['small-balance', 'manual', 'fx-gain', 'fx-loss'],
-         'status': ['processing', 'failed', 'refunded', 'partially-refunded', 'refund-unknown']}
+         'status': ['processing', 'failed', 'refunded', 'partially-refunded', 'refund-unknown', 'charge-unknown']}
 
 
 CARD_OPTION = {'label': 'card', 'value': 'card'}

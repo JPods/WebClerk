@@ -230,7 +230,7 @@ class CashBehaviour(ModelBehaviour):
         stored = type(obj).objects.filter(pk=obj.pk).values(
             'gateway_transaction_id', 'status', 'purpose').first() or {}
         return (bool(stored.get('gateway_transaction_id'))
-                or stored.get('status') == 'processing'
+                or stored.get('status') in ('processing', 'charge-unknown')
                 or stored.get('purpose') == 'payment'
                 or bool(cash_door._applications(cash_id=obj.pk)))
 

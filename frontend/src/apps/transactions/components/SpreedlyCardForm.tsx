@@ -172,9 +172,8 @@ export default function SpreedlyCardForm({
       } else if (result.status === 'failed') {
         setError(result.message || 'Payment was declined.');
       } else {
-        // pending — webhook will confirm
-        dispatch(showToast({ message: 'Payment submitted — awaiting confirmation', type: 'info' }));
-        onSuccess?.(result.cash_id);
+        // Its outcome is not known. The form stays, with the server's words: the card is not to be tried again.
+        setError(result.message || 'The outcome of this payment is not known. Do not pay again: ask us to look it up.');
       }
     } catch (e) {
       setDue(null);

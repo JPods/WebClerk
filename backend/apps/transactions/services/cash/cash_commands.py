@@ -161,6 +161,27 @@ def card_type(gateway, token: str) -> str:
     return said or 'unknown'
 
 
+#: The status of a Cash whose charge the processor gave no clear answer to: it holds no money until a person says.
+CHARGE_UNKNOWN = 'charge-unknown'
+#: A charge that was asked for and whose outcome is not recorded. 'processing' is also what a crash leaves.
+CHARGE_OUT = ('processing', CHARGE_UNKNOWN)
+
+
+def _refuse_a_second_charge(cash, invoice) -> None:
+    """No card payment of an invoice while another one's outcome is not recorded, from any Cash: the card may have been
+    charged already (audit M3; Bill's ruling for refunds, Q789, applied to charges). pay holds the invoice's row."""
+    out = type(cash).objects.filter(invoice_id=invoice.pk, purpose=PAYSERVICE, status__in=CHARGE_OUT) \
+        .exclude(pk=cash.pk).order_by('pk').first()
+    if out is None:
+        return
+    amount = _d(_held(out).get('charge') or out.amount)
+    raise Refused(409, 'charge_unsettled',
+                  f'A card payment of {amount:.2f} on invoice {invoice.ida or invoice.pk} was already sent and its outcome '
+                  f'is not known: the card may have been charged. Nothing was charged now. Another card payment is taken '
+                  f'when accounting or an admin has looked it up with the card processor and recorded what it shows '
+                  f'(cash {out.pk}, Workflow > Settle charge).', {'id': out.pk, 'status': out.status})
+
+
 def _charge_for(ctx) -> Dict[str, Any]:
     """What this Cash would charge, to which invoice, and the surcharge in it: the one computation, for the preview the
     payer sees and for the pay (Bill, 2026-12-28, Q793). It refuses what a pay refuses and writes nothing. The card's
@@ -204,6 +225,7 @@ def _charge_for(ctx) -> Dict[str, Any]:
             raise Refused(400, 'amount_exceeds_balance',
                           f'Invoice {found.pk} has {balance} to pay; {amount} was asked. Nothing '
                           f'was charged.', {'balance': float(balance), 'amount': float(amount)})
+        _refuse_a_second_charge(cash, found)
         return found
 
     read(Invoice.objects)                # what would be refused is refused before the gateway is asked anything
@@ -302,7 +324,7 @@ def pay(ctx) -> Dict[str, Any]:
 
 def charge_card(cash_id: int, token: str) -> str:
     """After the commit: ask the gateway to charge; stamp its answer; then settle. Returns what
-    the processor said of the charge ('' when it did not answer)."""
+    the processor said of the charge, or that its outcome is unknown."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash.spreedly_gateway import SpreedlyError, outcome
     cash = Cash.objects.get(pk=cash_id)
@@ -318,24 +340,44 @@ def charge_card(cash_id: int, token: str) -> str:
             logger.warning('Cash %s: the gateway declined the charge: %s', cash_id, e)
             record_outcome(cash_id, state='failed', txn={'message': str(e)})
             return str(e)[:300]
-        _note(cash_id, 'gateway_unanswered', {'message': str(e)})    # it may have charged: the webhook says
-        return ''
+        return _charge_unknown(cash_id, str(e))          # it may have charged
     except Exception as e:  # noqa: BLE001 — a timeout: the charge may have gone through
-        _note(cash_id, 'gateway_unanswered', {'message': f'{type(e).__name__}: {e}'})
-        return ''
+        return _charge_unknown(cash_id, f'{type(e).__name__}: {e}')
 
     txn = result.get('transaction', {})
     _stamp(cash_id, txn)
     said = outcome(txn)
-    if said == 'unknown':                                # neither done nor declined: it stays processing
-        _note(cash_id, 'gateway_unanswered', {'state': str(txn.get('state') or '')})
-        return ''
+    if said == 'unknown':                                # neither done nor declined
+        return _charge_unknown(cash_id, f"state {txn.get('state') or 'none'}: {txn.get('message', '')}")
     try:
         record_outcome(cash_id, state=said, txn=txn)
     except Exception as e:  # noqa: BLE001 — stamped; the webhook settles it
         logger.exception('Cash %s: charged, not yet settled', cash_id)
         _note(cash_id, 'settle_failed', {'message': f'{type(e).__name__}: {e}'})
     return str(txn.get('message') or '')[:300]
+
+
+@transaction.atomic
+def _charge_unknown(cash_id: int, why: str) -> str:
+    """The processor may or may not have charged the card: the Cash says so in its status and its comments, for the person
+    who settles it, and holds no money. Returns what the payer is told."""
+    from apps.core.services.comment_stamp import append_comment
+    from apps.transactions.models import Cash
+    cash = Cash.objects.select_for_update().get(pk=cash_id)
+    if cash.status != 'processing':
+        return ''                                        # its event settled it meanwhile
+    held = _held(cash)
+    amount = f"{_d(held.get('charge') or cash.amount):.2f}"
+    cash.status = 'charge-unknown'
+    cash.add_audit_entry('gateway_unanswered', {'message': why})
+    append_comment(cash, 'process',
+                   f'The outcome of the card charge of {amount} is unknown: the card processor gave no clear answer, so the '
+                   f'card may have been charged. Look up order wc3-{cash.pk} with the processor and record what it shows '
+                   f'with Workflow > Settle charge; until then no other card payment of its invoice is taken.',
+                   user=held.get('by'), source='cash~pay')
+    cash.save(update_fields=['status', 'metadata', 'comments', 'version', 'dt_modified'])
+    return (f'The card processor gave no clear answer to this payment of {amount}, so the card may have been charged. '
+            f'Do not pay again: we will look it up with the processor, and the invoice will show it.')
 
 
 @transaction.atomic
@@ -432,11 +474,28 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     cash.add_audit_entry('gateway_completed', {'amount_cents': _cents(cash.amount)})
     cash.save()
 
-    applied = _d(cash.amount) - _d(cash.fee_amount)   # the surcharge is not the invoice's
+    paid = _d(cash.amount) - _d(cash.fee_amount)      # the surcharge is not the invoice's
+    applied = min(paid, _still_open(cash.invoice_id)) if cash.invoice_id else paid
+    if applied < paid:
+        # The charge was made whatever the invoice became since (paid by check meanwhile): the money is recorded, and
+        # what the invoice cannot take stays the customer's, on this Cash.
+        from apps.core.services.comment_stamp import append_comment
+        append_comment(cash, 'process', f'Invoice {cash.invoice_id} had {applied:.2f} open when this card payment of '
+                       f'{paid:.2f} was recorded: {paid - applied:.2f} is not applied. Apply it elsewhere or refund it.',
+                       source='cash~pay')
+        cash.save(update_fields=['comments', 'version', 'dt_modified'])
     if cash.invoice_id and applied > 0:
         apply_cash_to_invoice(cash.pk, cash.invoice_id, applied, reason='card payment',
                               contact_id=cash.contact_id, gateway_event_id=event_id)
     return 'complete'
+
+
+def _still_open(invoice_id: int) -> Decimal:
+    """What an invoice can still take: its total less what is applied and queued (cash_pending._check_application)."""
+    from apps.transactions.models import Invoice
+    from apps.transactions.services.cash.cash_pending import _committed
+    totals = Invoice.objects.filter(pk=invoice_id).values_list('totals', flat=True).first() or {}
+    return max(_d(totals.get('total')).quantize(Decimal('0.01')) - _committed(invoice_id=invoice_id), Decimal('0'))
 
 
 # ── refund ────────────────────────────────────────────────────────────
@@ -473,15 +532,18 @@ def refund(ctx) -> Dict[str, Any]:
     cash.add_audit_entry('refund_requested', {'amount_cents': cents, 'by': ctx.user_id})
     # Written before the gateway is asked and taken off by its answer, so a second click, a time-out or a
     # crash in between leaves the Cash saying that a refund is out (Bill, 2026-12-28, Q789).
+    # Its status says it too, for that is what accounting reads on its list: until there is an answer, it is unknown.
     cash.metadata['refund_asked'] = {'amount_cents': cents, 'by': ctx.user_id, 'dt': timezone.now().isoformat()}
-    cash.save(update_fields=['metadata', 'version', 'dt_modified'])
+    cash.status = 'refund-unknown'
+    cash.save(update_fields=['status', 'metadata', 'version', 'dt_modified'])
     cash_id, user_id = cash.pk, ctx.user_id
     answer = {'id': cash_id, 'refund_cents': cents, 'message': ''}
     transaction.on_commit(lambda: answer.update(message=refund_card(cash_id, cents, user_id)))
     return answer
 
 
-#: The status of a Cash with a refund whose outcome nobody knows: its money stands as it was until a person says.
+#: The status of a Cash with a refund that was asked and whose outcome is not recorded, from the asking until the
+#: processor or a person says: its money stands as it was.
 REFUND_UNKNOWN = 'refund-unknown'
 
 
@@ -491,14 +553,20 @@ def _refund_asked(cash) -> Optional[Dict[str, Any]]:
     return meta.get('refund_asked') or None
 
 
+def _no_refund_out(cash) -> None:
+    """Nothing was refunded: the Cash is as it was before that refund was asked. The caller saves."""
+    cash.metadata = {k: v for k, v in (cash.metadata or {}).items() if k != 'refund_asked'}
+    cash.status = 'partially-refunded' if _refunds(cash) else 'complete'
+
+
 @transaction.atomic
 def _refund_failed(cash_id: int, cents: int, message: str) -> None:
     """The gateway said no, or was never asked: nothing was refunded, and another refund may be tried."""
     from apps.transactions.models import Cash
     cash = Cash.objects.select_for_update().get(pk=cash_id)
-    cash.metadata = {k: v for k, v in (cash.metadata or {}).items() if k != 'refund_asked'}
+    _no_refund_out(cash)
     cash.add_audit_entry('refund_failed', {'amount_cents': cents, 'message': message})
-    cash.save(update_fields=['metadata', 'version', 'dt_modified'])
+    cash.save(update_fields=['status', 'metadata', 'version', 'dt_modified'])
 
 
 @transaction.atomic
@@ -512,10 +580,10 @@ def _refund_unknown(cash_id: int, cents: int, why: str, acted_by: Optional[int])
                f'answer, so the money may already have gone back to the customer. Look up the charge '
                f'{cash.gateway_transaction_id} with the processor and record what it shows with Workflow > Settle '
                f'refund; until then no other refund of this Cash is sent. Its money and its invoice were not changed.')
-    cash.status = 'refund-unknown'
+    cash.metadata['refund_asked'] = {**(_refund_asked(cash) or {}), 'answered': True}      # it answered, and not clearly
     cash.add_audit_entry('refund_unknown', {'amount_cents': cents, 'message': why, 'by': acted_by})
     append_comment(cash, 'process', message, user=acted_by, source='cash~refund')
-    cash.save(update_fields=['status', 'metadata', 'comments', 'version', 'dt_modified'])
+    cash.save(update_fields=['metadata', 'comments', 'version', 'dt_modified'])
     return message
 
 
@@ -632,10 +700,14 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
     return reversed_total
 
 
-# ── settle_refund: what a person found out ────────────────────────────
+# ── settle_refund, settle_charge: what a person found out ─────────────
 
 #: How long the gateway may still be answering (30 seconds for a void, then 30 for a credit, and to spare).
 STILL_ASKING_SECONDS = 180
+
+
+def _still_asking(since) -> bool:
+    return bool(since) and (timezone.now() - datetime.fromisoformat(since)).total_seconds() < STILL_ASKING_SECONDS
 
 
 def _reference(ctx) -> str:
@@ -671,8 +743,7 @@ def settle_refund(ctx) -> Dict[str, Any]:
         raise Refused(400, 'outcome_required',
                       'Say what the card processor shows for this refund: {"outcome": "refunded"} or '
                       '{"outcome": "not-refunded"}.', {'outcomes': ['refunded', 'not-refunded']})
-    age = (timezone.now() - datetime.fromisoformat(asked['dt'])).total_seconds()
-    if cash.status != REFUND_UNKNOWN and age < STILL_ASKING_SECONDS:
+    if not asked.get('answered') and _still_asking(asked['dt']):
         raise Refused(409, 'refund_in_progress',
                       f'The card processor is still being asked for this refund. Look at cash {cash.pk} again in a few '
                       f'minutes, and settle it then if its outcome is still unknown.', cash.pk)
@@ -688,13 +759,60 @@ def settle_refund(ctx) -> Dict[str, Any]:
         note = (f'Refund of {cents / 100:.2f} settled: the card processor shows it was refunded.{shown} '
                 f'{taken_off:.2f} was taken off its documents.')
     else:
-        cash.status = 'partially-refunded' if _refunds(cash) else 'complete'
-        cash.metadata = {k: v for k, v in cash.metadata.items() if k != 'refund_asked'}
+        _no_refund_out(cash)
         cash.save(update_fields=['status', 'metadata', 'version', 'dt_modified'])
         note = (f'Refund of {cents / 100:.2f} settled: the card processor shows it was not refunded.{shown} '
                 f'Nothing changed, and it may be refunded again.')
     cash.refresh_from_db()
     cash.add_audit_entry('refund_settled', {'amount_cents': cents, 'outcome': said, 'reference': reference,
+                                            'by': ctx.user_id})
+    cash.save(update_fields=['metadata', 'version', 'dt_modified'])
+    logger.info('Cash %s: %s By %s.', cash.pk, note, ctx.user_id)
+    return {'id': cash.pk, 'status': cash.status, 'message': note, 'process_note': note}
+
+
+def settle_charge(ctx) -> Dict[str, Any]:
+    """A person records what the processor shows of a charge whose outcome was unknown (audit M3):
+    {"outcome": "charged", "reference": "…"} | {"outcome": "not-charged"}. Charged: the Cash is paid and applied to its
+    invoice, as the gateway's own answer would. Not charged: the Cash is failed, and the invoice may be paid by card again."""
+    from apps.transactions.models import Cash
+    from apps.transactions.services.cash.cash_door import CashDoorError
+    cash, said, held = ctx.obj, ctx.data.get('outcome'), _held(ctx.obj)
+    if cash.purpose != PAYSERVICE or cash.status not in CHARGE_OUT:
+        raise Refused(409, 'no_charge_to_settle', f'Cash {cash.pk} has no card charge whose outcome is unknown.', cash.pk)
+    if said not in ('charged', 'not-charged'):
+        raise Refused(400, 'outcome_required',
+                      'Say what the card processor shows for this charge: {"outcome": "charged", "reference": "…"} or '
+                      '{"outcome": "not-charged"}.', {'outcomes': ['charged', 'not-charged']})
+    if cash.status != CHARGE_UNKNOWN and _still_asking(held.get('requested_at')):
+        raise Refused(409, 'charge_in_progress',
+                      f'The card processor is still being asked for this charge. Look at cash {cash.pk} again in a few '
+                      f'minutes, and settle it then if its outcome is still unknown.', cash.pk)
+    reference, amount = _reference(ctx), _d(held.get('charge') or cash.amount)
+    shown = f' Its reference there: {reference}.' if reference else ''
+    if said == 'charged':
+        if not reference:
+            raise Refused(400, 'reference_required',
+                          "Enter the card processor's reference for the charge (its transaction token): it shows the charge "
+                          'was made, and a refund is asked for by it. Nothing was recorded.', 'reference')
+        # The token the processor gave with an unclear answer is the charge's own; the person's stands where none came.
+        token = cash.gateway_transaction_id or reference
+        other = Cash.objects.filter(gateway_transaction_id=token).exclude(pk=cash.pk).values_list('pk', flat=True).first()
+        if other:
+            raise Refused(409, 'reference_in_use',
+                          f'That reference is already the charge of cash {other}. Look the charge up again: order '
+                          f'wc3-{cash.pk} at the processor. Nothing was recorded.', {'id': other})
+        try:
+            record_outcome(cash.pk, state='succeeded', txn={'token': token, 'message': 'Settled by a person.'})
+        except (ValueError, CashDoorError) as e:
+            raise Refused(409, 'charge_not_recorded', f'Nothing was recorded: {e}', cash.pk) from e
+        note = f'Card charge of {amount:.2f} settled: the card processor shows it was charged.{shown} It is recorded as paid.'
+    else:
+        record_outcome(cash.pk, state='not-charged', txn={'message': 'The card processor shows it was not charged.'})
+        note = (f'Card charge of {amount:.2f} settled: the card processor shows it was not charged.{shown} The invoice may '
+                f'be paid by card again, with a new payment.')
+    cash.refresh_from_db()
+    cash.add_audit_entry('charge_settled', {'amount_cents': _cents(amount), 'outcome': said, 'reference': reference,
                                             'by': ctx.user_id})
     cash.save(update_fields=['metadata', 'version', 'dt_modified'])
     logger.info('Cash %s: %s By %s.', cash.pk, note, ctx.user_id)
@@ -763,5 +881,7 @@ def register() -> None:
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))
     register_command('cash', 'settle_refund', settle_refund, roles=access.ACCOUNTING_ROLES, says=('message',),
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line', 'receipt', 'gl_journal', 'alice_observation', 'purchase'))
+    register_command('cash', 'settle_charge', settle_charge, roles=access.ACCOUNTING_ROLES, says=('message',),
+                     posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))
     register_command('cash', 'receive', receive, needs_record=False, public=True, says=('status',),
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))

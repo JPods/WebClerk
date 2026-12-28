@@ -238,10 +238,12 @@ def test_a_second_charge_while_the_first_is_unknown(invoice, monkeypatch, django
     first = _payservice_cash(invoice)
     _pay(first, django_capture_on_commit_callbacks)
     second = _payservice_cash(invoice)
-    tryit('second charge of the same invoice', lambda: _pay(second, django_capture_on_commit_callbacks))
+    with pytest.raises(Refused) as refused:
+        _pay(second, django_capture_on_commit_callbacks)
+    assert refused.value.code == 'charge_unsettled' and calls == ['purchase']
     first.refresh_from_db()
     say('calls', calls, first.status, 'comments', (first.comments or {}).get('process'))
-    tryit('settle the charge', lambda: run_command(SYS, 'settle_refund', 'cash', first.pk, {'outcome': 'refunded'}))
+    run_command(SYS, 'settle_charge', 'cash', first.pk, {'outcome': 'not-charged'})
 
 
 def test_card_number_typed_as_reference(client, django_user_model, invoice, gateway, monkeypatch, django_capture_on_commit_callbacks):  # noqa: F811
@@ -253,7 +255,7 @@ def test_card_number_typed_as_reference(client, django_user_model, invoice, gate
     sign_in(client, django_user_model.objects.create_user(email='zz-acc@wc.test', password='x', username='', role='accounting'))
     got = client.get(f'/wcapi/cash/{cash.pk}/')
     rec = got.json()['data']
-    say('accounting reads refund_asked', 'refund_asked' in str(rec))
+    assert rec['record']['status'] == 'refund-unknown'
     r = client.post(f'/wcapi/cash/{cash.pk}/settle_refund/', {'outcome': 'refunded', 'reference': '4111 1111 1111 1111'}, content_type=J)
     cash.refresh_from_db()
     say('PAN reference', r.status_code, r.content[:250], 'STORED' if '4111 1111' in str(cash.metadata) + str(cash.comments) else 'not stored')

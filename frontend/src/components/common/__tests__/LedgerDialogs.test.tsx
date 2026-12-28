@@ -30,6 +30,9 @@ describe('the ledger commands of the workflow list', () => {
     }
     expect(show('cash', { status: 'refund-unknown' })).toContain('settle_refund'); cleanup();
     expect(show('cash', { status: 'complete' })).not.toContain('settle_refund'); cleanup();
+    for (const status of ['charge-unknown', 'processing']) { expect(show('cash', { status })).toContain('settle_charge'); cleanup(); }
+    expect(show('cash', { status: 'complete' })).not.toContain('settle_charge'); cleanup();
+    expect(show('cash', { status: 'charge-unknown' }, 'sales')).not.toContain('settle_charge'); cleanup();
     expect(show('gl_journal', { source_model: 'manual' })).toContain('reverse_entry'); cleanup();
     expect(show('gl_journal', { source_model: 'invoice' })).toEqual([]); cleanup();
     expect(show('gl_account', {}, 'sales')).toEqual([]); cleanup();
@@ -74,5 +77,15 @@ describe('the ledger commands of the workflow list', () => {
     fireEvent.change(await screen.findByLabelText('outcome *'), { target: { value: 'not-refunded' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/cash/7/settle_refund/', { outcome: 'not-refunded', reference: '' }));
+  });
+
+  it('settling a charge sends the outcome and the processor reference', async () => {
+    post.mockResolvedValue(answers({ message: 'ok' }));
+    show('cash', { status: 'charge-unknown' });
+    choose('settle_charge');
+    fireEvent.change(await screen.findByLabelText('outcome *'), { target: { value: 'charged' } });
+    fireEvent.change(screen.getByLabelText('reference'), { target: { value: 'txn-9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/cash/7/settle_charge/', { outcome: 'charged', reference: 'txn-9' }));
   });
 });

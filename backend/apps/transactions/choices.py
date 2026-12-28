@@ -61,4 +61,5 @@ CASH_STATUS_CHOICES: Final[ChoiceList] = (
     ("refunded", "Refunded"),
     ("partially-refunded", "Partially Refunded"),
     ("refund-unknown", "Refund Unknown"),
+    ("charge-unknown", "Charge Unknown"),
 )

@@ -23,13 +23,13 @@ describe('SpreedlyCardForm', () => {
   });
 
   // The card is entered in Spreedly's own fields: the SDK hands back its token.
-  const enterCard = async (surcharges: boolean) => {
+  const enterCard = async (surcharges: boolean, answer = { cash_id: 5, status: 'complete', message: '' }) => {
     const on: Record<string, (v?: unknown) => void> = {};
     window.Spreedly = { init: vi.fn(), on: (name: string, does: never) => { on[name] = does; },
       tokenizeCreditCard: vi.fn(), removeHandlers: vi.fn() } as never;
     api.config = { environment_key: 'env', test_mode: true, why_not: '', currency: 'USD', dual_pricing: { enabled: surcharges } };
     api.start.mockResolvedValue(5);
-    api.pay.mockResolvedValue({ cash_id: 5, status: 'complete', message: '' });
+    api.pay.mockResolvedValue(answer);
     const paid = vi.fn();
     render(<SpreedlyCardForm invoiceId={1} amount={100} onSuccess={paid} />);
     await waitFor(() => expect(on.paymentMethod).toBeTruthy());
@@ -58,5 +58,11 @@ describe('SpreedlyCardForm', () => {
     const again = await enterCard(false);
     await waitFor(() => expect(again).toHaveBeenCalledWith(5));
     expect(api.preview).not.toHaveBeenCalled();
+  });
+
+  it('says that the outcome is not known, in the server\'s words, and does not call it paid', async () => {
+    const paid = await enterCard(false, { cash_id: 5, status: 'charge-unknown', message: 'Do not pay again: zz' });
+    expect(await screen.findByText('Do not pay again: zz')).toBeTruthy();
+    expect(paid).not.toHaveBeenCalled();
   });
 });

@@ -73,7 +73,7 @@ def test_a_charge_with_no_clear_answer_is_not_called_failed(invoice, monkeypatch
     cash = _payservice_cash(invoice)
     _pay(cash, django_capture_on_commit_callbacks)
     cash.refresh_from_db()
-    assert cash.status == 'processing' and cash.metadata['audit_trail'][-1]['action'] == 'gateway_unanswered'
+    assert cash.status == 'charge-unknown' and cash.metadata['audit_trail'][-1]['action'] == 'gateway_unanswered'
 
 
 @pytest.mark.parametrize('amount', [{}, {'amount_cents': 100}])

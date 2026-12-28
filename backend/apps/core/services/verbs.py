@@ -72,6 +72,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'charge_preview': _command('charge_preview'),   # cash~charge_preview: the surcharge and total, before the pay; writes nothing
     'refund': _command('refund'),
     'settle_refund': _command('settle_refund'),     # cash~settle_refund: what the processor shows of an unanswered refund (Q789)
+    'settle_charge': _command('settle_charge'),     # cash~settle_charge: the same of an unanswered card charge
     'applied': _command('applied'),                 # cash~applied, invoice~applied: what may be unapplied; writes nothing
     'unapply': _command('unapply'),                 # cash~unapply, invoice~unapply: one application taken back, with a reason (Q787)
     'journal_entry': _command('journal_entry'),     # gl_account~journal_entry: a balanced manual entry (accounts/services/manual_entry.py)
