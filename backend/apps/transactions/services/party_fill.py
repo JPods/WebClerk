@@ -112,6 +112,58 @@ def take_party_from(ctx) -> None:
     ctx.messages.append(f'{label} set from {model} {who}.')
 
 
+def take_exchange_rate(ctx) -> None:
+    """A document made in another currency takes the company's current rate; after that it changes only when
+    a person changes it (Bill, 2026-12-28, Q805: "Transaction records created in foreign currencies take the
+    current approved value. It is to change, users must change it.").
+
+    The currency is the one the document names (finance.exchange_currency), else its party's
+    (config.defaults.formatting.currency). ``dt_exchange`` marks a rate the server took: a typed one has none,
+    so a document converted or cloned from this one carries a typed rate and takes the day's in place of a taken one."""
+    from apps.accounts.services.exchange_rates import NoRate, stamp
+    obj = ctx.obj
+    names = {f.name for f in obj._meta.concrete_fields}
+    if 'finance' not in names or getattr(obj, 'dt_journaled', 0):
+        return
+    finance = obj.finance if isinstance(obj.finance, dict) else {}
+    was = (ctx.was.get('finance') or {}) if ctx.is_update else {}
+    rate, currency = finance.get('exchange_rate'), str(finance.get('exchange_currency') or '')
+    renamed = ctx.is_update and currency != str(was.get('exchange_currency') or '')
+    typed = rate and (rate != was.get('exchange_rate') if ctx.is_update else not finance.get('dt_exchange'))
+    if typed:
+        if finance.get('dt_exchange'):
+            obj.finance = {**finance, 'dt_exchange': None}       # a person's now
+        return
+    moved = [p for p in ('customer', 'vendor') if p in names and p in ctx.changed]
+    if ctx.is_update and not renamed and not moved:
+        return
+    party = next((org for org in (getattr(obj, p, None) for p in ('customer', 'vendor') if p in names) if org), None)
+    if not currency or (ctx.is_update and moved and not renamed):
+        currency = _party_currency(party)
+    none = {'exchange_rate': None, 'exchange_currency': '', 'dt_exchange': None}
+    if not currency:
+        if finance.get('exchange_rate') or finance.get('exchange_currency'):
+            obj.finance = {**finance, **none}
+        return
+    try:
+        taken = stamp(currency)
+    except NoRate as e:
+        obj.finance = {**finance, **none, 'exchange_currency': currency.upper()}
+        ctx.messages.append(f'{e} Then type it on this document: without a rate, no exchange gain or loss is recorded.')
+        return
+    if taken or finance.get('exchange_currency'):
+        obj.finance = {**finance, **(taken or none)}
+    if taken:
+        ctx.messages.append(f"Exchange rate {taken['exchange_rate']:g} {taken['exchange_currency']}, the company's rate "
+                            f"now, was taken. To use another, change it on the document.")
+
+
+def _party_currency(org) -> str:
+    """The currency a customer or vendor deals in, or '' for the company's own."""
+    defaults = ((getattr(org, 'config', None) or {}).get('defaults') or {}) if org else {}
+    return str((defaults.get('formatting') or {}).get('currency') or '')
+
+
 def take_company_blocks(ctx) -> None:
     """The blocks the table gives to the company (a purchase's bill-to and ship-to) take the company's own when blank: we are billed, and goods
     bought come to us unless someone says otherwise (the ship-to search, a drop shipment).

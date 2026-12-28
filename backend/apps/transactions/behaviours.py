@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
-from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from
+from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from, take_exchange_rate
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
 
@@ -144,6 +144,7 @@ class DocumentBehaviour(ModelBehaviour):
     def before_save(self, ctx: HookContext) -> None:
         take_party(ctx)
         take_party_from(ctx)
+        take_exchange_rate(ctx)
         take_company_blocks(ctx)          # the blocks the party table gives to the company
         lines = ctx.data.get('lines')
         parent_model = getattr(ctx.obj, 'parent_model', None)
