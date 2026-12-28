@@ -21,9 +21,10 @@ import logging
 from django.core.management import call_command
 from django.http import StreamingHttpResponse, JsonResponse
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
 
+from apps.core.permissions import IsAdminRole
 from common.api_responses import api_response
 from .models import Conversation, Message
 from .services.rag import RAGService
@@ -243,9 +244,9 @@ class DiagnoseView(APIView):
     what to fix instead of blindly restarting everything.
 
     POST body: {"action": "migrate" | "restart_celery" | "pull_model" | "reindex"}
-    Runs the specified remediation and returns the result.
+    Runs the specified remediation and returns the result. Admin role only.
     """
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAdminRole]
 
     def get(self, request):
         checks = {}
@@ -752,9 +753,9 @@ class ReindexView(APIView):
     POST /wcapi/ai/reindex/
     Body: {"source": "all"}  # optional: readmes, models, services, views, etc.
 
-    Triggers re-indexing of the knowledge base. Staff only.
+    Triggers re-indexing of the knowledge base. Admin role only.
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminRole]
 
     def post(self, request):
         source = request.data.get("source", "all")
