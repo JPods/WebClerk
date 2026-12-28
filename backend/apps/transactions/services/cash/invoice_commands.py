@@ -340,8 +340,8 @@ def register() -> None:
                          shows={**money, 'amount': 'totals.balance'}, writes=('cash',), roles=access.ACCOUNTING_ROLES,
                          posts=(*PARTY_POSTS, 'gl_journal', 'alice_observation', 'purchase', 'pending'))
     register_command('invoice', 'transfer_credit', transfer_credit, says=('cash_id', 'applications'),
-                     shows={**money, 'amount': 'totals.balance'}, writes=('cash',), makes=('cash',),
-                     roles=access.ACCOUNTING_ROLES, posts=(*PARTY_POSTS, 'pending'))
+                     shows={**money, 'amount': 'totals.balance'}, makes=('cash',),
+                     roles=access.ACCOUNTING_ROLES, posts=(*PARTY_POSTS, 'pending', 'setting'))
     for model_key in ADD_CASH_SIDES:
         register_command(model_key, 'add_cash', add_cash, says=('cash_id', 'messages'), writes=('cash',),
                          posts=(*PARTY_POSTS, 'setting', 'contact'), shows={

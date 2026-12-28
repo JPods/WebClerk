@@ -3,7 +3,6 @@ add_cash: no _manage action does the same (L2b-006), and each names the person (
 import pytest
 
 from apps.accounts.models import Term
-from apps.core.models import Contact
 from apps.core.models.pending import Pending
 from apps.core.services.door import Actor, Refused
 from apps.core.services.verbs import run_command
@@ -11,23 +10,24 @@ from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine, Receipt, ReceiptLine
 from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
 from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
+from tests.command_roles import login, shipped_access  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def books():
+def books(shipped_access):  # noqa: F811
     Term.objects.get_or_create(ida='N30', defaults={'name': 'N30', 'is_active': True})
-    return Actor(user=Contact.objects.create(email='books@seller.example', role='accounting'))
+    return Actor(user=login('accounting')[0])
 
 
 @pytest.fixture
 def buyer(books):
-    return Customer.objects.create(company='Ann')
+    return Customer.objects.create(security_level=1, company='Ann')
 
 
 def _invoice(buyer, total):
-    invoice = Invoice.objects.create(customer_id=buyer.pk, terms='N30', status='released', finance={'sales_tax_rate': 0})
+    invoice = Invoice.objects.create(security_level=1, customer_id=buyer.pk, terms='N30', status='released', finance={'sales_tax_rate': 0})
     InvoiceLine.objects.create(invoice=invoice, item={'description': 'Work'}, quantity={'active': 1 if total > 0 else -1},
                                price={'unit': abs(total)})
     invoice.refresh_from_db()
@@ -42,11 +42,11 @@ def _code(actor, *command):
 
 def test_unapply_names_the_person_and_only_undoes_this_documents_own(books, buyer):
     invoice, other = _invoice(buyer, 100.0), _invoice(buyer, 100.0)
-    cash = Cash.objects.create(amount='60', method='check', status='complete', customer_id=buyer.pk)
+    cash = Cash.objects.create(security_level=1, amount='60', method='check', status='complete', customer_id=buyer.pk)
     pending = apply_cash_to_invoice(cash.pk, invoice.pk, 60)['pending_id']
 
     assert _code(books, 'unapply', 'invoice', other.pk, {'pending_id': pending}) == (404, 'not_found')
-    sales = Actor(user=Contact.objects.create(email='sales@seller.example', role='sales'))
+    sales = Actor(user=login('sales')[0])
     assert _code(sales, 'unapply', 'invoice', invoice.pk, {'pending_id': pending})[0] == 403
 
     out = run_command(books, 'unapply', 'invoice', invoice.pk, {'pending_id': pending, 'reason': 'wrong invoice'})
@@ -58,10 +58,10 @@ def test_unapply_names_the_person_and_only_undoes_this_documents_own(books, buye
 
 
 def test_a_bills_payment_is_unapplied_on_the_bill(books):
-    mill = Vendor.objects.create(company='Mill')
-    bill = Receipt.objects.create(vendor_id=mill.pk, terms='N30')
+    mill = Vendor.objects.create(security_level=1, company='Mill')
+    bill = Receipt.objects.create(security_level=1, vendor_id=mill.pk, terms='N30')
     ReceiptLine.objects.create(receipt=bill, item={'description': 'Freight'}, quantity={'active': 1}, cost={'unit': 25})
-    cash = Cash.objects.create(type='cash-out', amount='25', method='check', status='complete', vendor_id=mill.pk)
+    cash = Cash.objects.create(security_level=1, type='cash-out', amount='25', method='check', status='complete', vendor_id=mill.pk)
     pending = apply_cash_to_receipt(cash.pk, bill.pk, 25)['pending_id']
     run_command(books, 'unapply', 'receipt', bill.pk, {'pending_id': pending})
     bill.refresh_from_db()
@@ -70,7 +70,7 @@ def test_a_bills_payment_is_unapplied_on_the_bill(books):
 
 def test_a_credit_moves_as_the_person_and_only_where_it_may(books, buyer):
     memo, invoice = _invoice(buyer, -50.0), _invoice(buyer, 100.0)
-    stranger = _invoice(Customer.objects.create(company='Bob'), 100.0)
+    stranger = _invoice(Customer.objects.create(security_level=1, company='Bob'), 100.0)
     ask = {'invoice_id': invoice.pk, 'amount': 40, 'reason': 'return credit'}
     assert _code(books, 'transfer_credit', 'invoice', memo.pk, {**ask, 'invoice_id': stranger.pk}) == (409, 'transfer_refused')
     assert _code(books, 'transfer_credit', 'invoice', memo.pk, {**ask, 'amount': 0}) == (400, 'amount_required')
