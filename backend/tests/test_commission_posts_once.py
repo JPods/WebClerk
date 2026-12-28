@@ -26,7 +26,7 @@ def buyer(chart_of_accounts):
 def _document(buyer, header, line, key, unit=100.0):
     doc = header.objects.create(customer_id=buyer.pk, terms='N30', status='released', finance={'sales_tax_rate': 0})
     line.objects.create(**{key: doc}, quantity={'active': 1}, cost={'unit': 0}, price={'unit': unit, 'precision': 2})
-    assert populate_transaction_commission(doc.pk, key)['header_total'] == unit / 10
+    assert populate_transaction_commission(Actor.system(), doc.pk, key)['header_total'] == unit / 10
     doc.refresh_from_db()
     return doc
 
@@ -71,13 +71,13 @@ def test_populate_is_refused_once_the_commission_is_posted(buyer):
     invoice = _invoice(buyer)
     _run('journalize', invoice)
     with pytest.raises(Refused) as refused:
-        populate_transaction_commission(invoice.pk, 'invoice')
+        populate_transaction_commission(Actor.system(), invoice.pk, 'invoice')
     assert refused.value.code == 'commission_posted' and 'Unjournalize' in refused.value.message
     invoice.refresh_from_db()
     assert invoice.commission['accrued'] is True
 
     _run('unjournalize', invoice, {'reason': 'wrong rep'})
-    populate_transaction_commission(invoice.pk, 'invoice')
+    populate_transaction_commission(Actor.system(), invoice.pk, 'invoice')
     _run('journalize', invoice)
     assert _expense(invoice) == 10.0
 
@@ -138,13 +138,13 @@ def test_a_commission_left_behind_by_an_older_unjournalize_has_a_way_out(buyer, 
         _run('unjournalize', invoice, {'reason': 'as it was then'})
     assert not invoice.dt_journaled and _expense(invoice) == 10.0
     with pytest.raises(Refused) as refused:
-        populate_transaction_commission(invoice.pk, 'invoice')
+        populate_transaction_commission(Actor.system(), invoice.pk, 'invoice')
     assert 'journalize it, then unjournalize it' in refused.value.message
     _run('journalize', invoice)
     assert _expense(invoice) == 10.0
     _run('unjournalize', invoice, {'reason': 'as coached'})
     assert _expense(invoice) == 0.0
-    populate_transaction_commission(invoice.pk, 'invoice')
+    populate_transaction_commission(Actor.system(), invoice.pk, 'invoice')
 
 
 def test_a_commission_that_names_no_rep_is_refused_and_never_posts(buyer):

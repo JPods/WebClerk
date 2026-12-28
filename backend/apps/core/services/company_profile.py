@@ -75,6 +75,12 @@ def keep_sign_off(obj, was: dict) -> None:
     obj.config = config if before is None else {**config, 'sign_off': before}
 
 
+def any_staff_sets_commission() -> bool:
+    """Any employee may set a document's commission from its customer's reps, not accounting and admins alone:
+    ``config.commission.any_staff_may_populate`` (Bill, Q566). It ships off."""
+    return _switched_on('commission', 'any_staff_may_populate')
+
+
 def public_catalogue_on() -> bool:
     """The public catalogue is switched on: ``config.webserving.public_search`` is true (Bill,
     2026-12-25, Q645: it ships off; missing, or anything but true, is off). One switch for

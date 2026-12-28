@@ -28,6 +28,10 @@ from django.apps import apps as dj_apps
 from django.db import transaction
 
 
+#: The documents a sale's commission is set on; it posts with the invoice.
+POPULATED = ('quote', 'order', 'invoice')
+
+
 def _now_ms():
     return int(time.time() * 1000)
 
@@ -331,136 +335,94 @@ def _refuse_if_posted(header, model_name: str) -> None:
 
 
 @transaction.atomic
-def populate_transaction_commission(transaction_id: int, model_name: str) -> dict:
-    """Auto-populate commission on a transaction from customer's rep assignments.
+def populate_transaction_commission(actor, transaction_id: int, model_name: str) -> dict:
+    """Set the commission of a quote, order or invoice, and of its lines, from its customer's reps.
 
-    Reads customer → reps → rep configs → calculates per line → aggregates to header.
-    Does NOT overwrite lines that already have override=True. Refused once the commission is posted.
-
-    Args:
-        transaction_id: PK of the transaction (order, quote, invoice, purchase)
-        model_name: 'order', 'quote', 'invoice', 'purchase'
+    Reads customer → reps → rep configs → calculates per line → aggregates to header, and saves it
+    through the door as ``actor``, so a locked document refuses it and the log names the person
+    (L2p-004). A line a person set by hand (override) stands. Refused once the commission is posted.
 
     Returns: {header_total, lines_updated, reps: [{rep_id, name, total}]}
     """
-    # Resolve models
-    model_map = {
-        'order': ('transactions', 'Order', 'transactions', 'OrderLine', 'order_id'),
-        'quote': ('transactions', 'Quote', 'transactions', 'QuoteLine', 'quote_id'),
-        'invoice': ('transactions', 'Invoice', 'transactions', 'InvoiceLine', 'invoice_id'),
-        'purchase': ('transactions', 'Purchase', 'transactions', 'PurchaseLine', 'purchase_id'),
-    }
-
-    if model_name not in model_map:
-        return {'error': f'Unknown model: {model_name}'}
-
-    h_app, h_model, l_app, l_model, l_fk = model_map[model_name]
-    HeaderModel = dj_apps.get_model(h_app, h_model)
-    LineModel = dj_apps.get_model(l_app, l_model)
-
-    try:
-        header = HeaderModel.objects.select_for_update().get(pk=transaction_id)
-    except HeaderModel.DoesNotExist:
-        return {'error': f'{model_name} {transaction_id} not found'}
+    from apps.core.services.door import Refused
+    from apps.core.services.save import save_record
+    if model_name not in POPULATED:
+        raise Refused(400, 'no_commission', f'A {model_name} has no sales commission.', {'model_name': model_name})
+    Header = dj_apps.get_model('transactions', model_name.capitalize())
+    header = Header.objects.select_for_update().filter(pk=transaction_id).first()
+    if header is None:
+        raise Refused(404, 'not_found', f'{model_name.capitalize()} {transaction_id} not found.')
     _refuse_if_posted(header, model_name)
+    if not header.customer_id:
+        raise Refused(400, 'customer_required',
+                      f'{model_name.capitalize()} {header.ida or header.pk} names no customer, so it has no reps.')
 
-    # Get reps for this customer
-    customer_id = header.customer_id
-    if not customer_id:
-        return {'error': 'No customer on transaction', 'header_total': 0}
-
-    rep_ids = get_customer_rep_ids(customer_id)
-    if not rep_ids:
-        return {'header_total': 0, 'lines_updated': 0, 'reps': [], 'message': 'No reps assigned to customer'}
-
-    # Load rep configs
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    rep_configs = []
-    for rep_id in rep_ids:
-        config = get_rep_commission_config(rep_id)
-        try:
-            rep = OrgBase.objects.get(pk=rep_id)
-            config['rep_id'] = rep_id
-            config['rep_ida'] = rep.ida
-            config['name'] = rep.company
-        except OrgBase.DoesNotExist:
-            continue
-        # If multiple reps, default split evenly
-        config['split_pct'] = round(100.0 / len(rep_ids), 2)
-        rep_configs.append(config)
-
+    rep_ids = list(dict.fromkeys(int(r) for r in get_customer_rep_ids(header.customer_id) if r))
+    rep_configs = [
+        # Several reps share evenly until someone says otherwise.
+        {**get_rep_commission_config(rep.pk), 'rep_id': rep.pk, 'rep_ida': rep.ida, 'name': rep.company,
+         'split_pct': round(100.0 / len(rep_ids), 2)}
+        for rep in sorted(OrgBase.objects.filter(pk__in=rep_ids), key=lambda rep: rep_ids.index(rep.pk))]
     if not rep_configs:
         return {'header_total': 0, 'lines_updated': 0, 'reps': []}
 
-    # Calculate per line
-    lines = LineModel.objects.filter(**{l_fk: transaction_id})
-    header_total = 0.0
-    lines_updated = 0
+    header_total, lines = 0.0, []
     rep_totals = {rc['rep_id']: 0.0 for rc in rep_configs}
+    for line in header.lines.order_by('pk'):
+        existing = line.commission or {}
+        if any(r.get('override') for r in existing.get('reps') or []):
+            header_total += existing.get('total', 0)
+            continue
+        totals = line.totals or {}
+        price_ext = float(totals.get('amount', 0) or 0)
+        if price_ext == 0:
+            continue
+        commission = calculate_line_commission(price_ext, float(totals.get('cost', 0) or 0),
+                                               header.price_level or 'retail', rep_configs)
+        lines.append({'id': line.pk, 'commission': commission})
+        header_total += commission['total']
+        for entry in commission['reps']:
+            if entry['rep_id'] in rep_totals:
+                rep_totals[entry['rep_id']] += entry['amount']
 
-    price_level = header.price_level or 'retail'
-
-    with transaction.atomic():
-        for line in lines:
-            existing = line.commission or {}
-            # Don't overwrite manual overrides
-            if existing.get('reps') and any(r.get('override') for r in existing.get('reps', [])):
-                header_total += existing.get('total', 0)
-                continue
-
-            price_data = line.price or {}
-            cost_data = line.cost or {}
-            line_totals = line.totals or {}
-            price_ext = float(line_totals.get('amount', 0) or 0)
-            cost_ext = float(line_totals.get('cost', 0) or 0)
-
-            if price_ext == 0:
-                continue
-
-            line_commission = calculate_line_commission(
-                price_ext, cost_ext, price_level, rep_configs
-            )
-
-            line.commission = line_commission
-            line.save(update_fields=['commission'])
-            lines_updated += 1
-            header_total += line_commission['total']
-
-            for rep_entry in line_commission['reps']:
-                rid = rep_entry['rep_id']
-                if rid in rep_totals:
-                    rep_totals[rid] += rep_entry['amount']
-
-        # Update header
-        header_commission = {
-            'reps': [
-                {
-                    'rep_id': rc['rep_id'],
-                    'rep_ida': rc['rep_ida'],
-                    'name': rc['name'],
-                    'rate_pct': rc['rate_pct'],
-                    'split_pct': rc['split_pct'],
-                    'basis': rc.get('basis', 'revenue'),
-                    'amount': round(rep_totals.get(rc['rep_id'], 0), 2),
-                }
-                for rc in rep_configs
-            ],
-            'total': round(header_total, 2),
-            'basis': rep_configs[0].get('basis', 'revenue'),
-            'accrued': False,
-            'dt_accrued': 0,
-        }
-        header.commission = header_commission
-        header.save(update_fields=['commission'])
-
+    # The server worked these out, so they pass the role's field list (as a converted document's do).
+    save_record(actor, {'id': header.pk}, model_key=model_name, server_set={'lines': lines, 'commission': {
+        'reps': [{**{k: rc[k] for k in ('rep_id', 'rep_ida', 'name', 'rate_pct', 'split_pct')},
+                  'basis': rc.get('basis', 'revenue'), 'amount': round(rep_totals[rc['rep_id']], 2)}
+                 for rc in rep_configs],
+        'total': round(header_total, 2), 'basis': rep_configs[0].get('basis', 'revenue'),
+        'accrued': False, 'dt_accrued': 0}})
     return {
         'header_total': round(header_total, 2),
-        'lines_updated': lines_updated,
-        'reps': [
-            {'rep_id': rc['rep_id'], 'name': rc['name'], 'total': round(rep_totals.get(rc['rep_id'], 0), 2)}
-            for rc in rep_configs
-        ],
+        'lines_updated': len(lines),
+        'reps': [{'rep_id': rc['rep_id'], 'name': rc['name'], 'total': round(rep_totals[rc['rep_id']], 2)}
+                 for rc in rep_configs],
     }
+
+
+def populate_commission(ctx) -> dict:
+    """POST /wcapi/<quote|order|invoice>/<id>/populate_commission/: accounting and admins, and any employee
+    where the company allows it (Bill, Q566: "Yes with a setting.company boolean to allow any staff")."""
+    from apps.core.services import access
+    from apps.core.services.company_profile import any_staff_sets_commission
+    from apps.core.services.door import Refused
+    actor = ctx.actor
+    if actor.is_guarded and actor.role not in access.ACCOUNTING_ROLES and not any_staff_sets_commission():
+        raise Refused(403, 'accounting_sets_commission',
+                      'Setting the commission is for accounting and admins. The company profile\'s '
+                      'commission.any_staff_may_populate opens it to every employee.')
+    out = populate_transaction_commission(actor, ctx.obj.pk, ctx.model_key)
+    ctx.obj.refresh_from_db()
+    return {**out, 'reps': ctx.obj.commission.get('reps') or []}
+
+
+def register() -> None:
+    from apps.core.services import access
+    from apps.core.services.verbs import register_command
+    for model_key in POPULATED:
+        register_command(model_key, 'populate_commission', populate_commission, says=('lines_updated',),
+                         roles=access.EMPLOYEE_ROLES, shows={'header_total': 'commission.total', 'reps': 'commission.reps'})
 
 
 def accrue_commission(invoice_id: int) -> dict:

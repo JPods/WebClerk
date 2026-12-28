@@ -4039,7 +4039,8 @@
           "default_rate_pct": 10,
           "calculation_basis": "revenue",
           "commission_on_amount": false,
-          "commission_on_margin": true
+          "commission_on_margin": true,
+          "any_staff_may_populate": false
         },
         "conditions": {
           "sales": [
