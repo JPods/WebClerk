@@ -835,6 +835,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
             if hasattr(self, 'price') else type(self).objects.filter(pk=self.pk).values('cost').first()
         if not stored:
             return
+        from apps.core.services.door import Refused
         for envelope in ('price', 'cost'):
             if envelope not in stored:
                 continue
@@ -844,7 +845,10 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
                        if k in was or k in now
                        if _num(was.get(k)) != _num(now.get(k))]
             if changed:
-                raise FixedLineError(self.pk, envelope, changed)
+                raise Refused(409, 'line_fixed',
+                              f"Line {self.line_number or self.pk} is fixed: {envelope}.{', '.join(changed)} cannot be "
+                              f"changed. Clear quantity.is_fixed first, or change the quantity instead.",
+                              {'line_id': self.pk, 'fields': [f'{envelope}.{k}' for k in changed]})
 
 
 class JournalizedLineError(ValueError):
@@ -864,16 +868,6 @@ def _envelope_changed(was: dict, now: dict) -> bool:
     return any(_num(was.get(k)) != _num(now.get(k)) for k in keys
                if isinstance(was.get(k, 0), (int, float, type(None)))
                and isinstance(now.get(k, 0), (int, float, type(None))))
-
-
-class FixedLineError(ValueError):
-    """An attempt to change the price or cost of a fixed line."""
-
-    def __init__(self, line_id, envelope: str, keys):
-        self.line_id, self.envelope, self.keys = line_id, envelope, list(keys)
-        super().__init__(
-            f"line {line_id} is fixed: {envelope}.{', '.join(self.keys)} cannot be changed. "
-            f"Clear quantity.is_fixed first, or change the quantity instead.")
 
 
 def _num(value) -> float:
