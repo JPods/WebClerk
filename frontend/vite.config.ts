@@ -1,11 +1,11 @@
 import { defineConfig } from "vite";
+import { SERVED_AT, servedAtTheRoot } from "./servedAtTheRoot";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import path from "path";
 import { fileURLToPath } from "url";
 import { loadEnv } from "vite";
 import fs from "fs";
-import { SERVED_AT, servedAtTheRoot } from "./servedAtTheRoot";
 
 // Read package.json version for runtime access
 function getAppVersion(): string {
