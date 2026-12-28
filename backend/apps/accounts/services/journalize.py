@@ -215,13 +215,10 @@ def force_to_balance(
 
 
 def _get_item_gls(item_id: int) -> dict:
-    """Look up GL accounts for an item. Returns {revenue, cogs, inventory, purchase}."""
-    try:
-        Item = dj_apps.get_model('products', 'Item')
-        item = Item.objects.get(pk=item_id)
-        return item.gls or {}
-    except Exception:
-        return {}
+    """The item's own GL accounts, {revenue, cogs, inventory, purchase}; {} when it names none or the
+    item is gone, and the company's accounts are used. A read that fails stops the posting."""
+    Item = dj_apps.get_model('products', 'Item')
+    return Item.objects.filter(pk=item_id).values_list('gls', flat=True).first() or {}
 
 
 def _jurisdiction_payable(jurisdiction_id) -> str:
@@ -240,14 +237,11 @@ def _item_ida(item_id) -> str:
 
 
 def _get_org_gl_override(org_id: int, key: str) -> Optional[str]:
-    """Check if org has a GL account override for a given key (ar, revenue, cash)."""
-    try:
-        OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-        org = OrgBase.objects.get(pk=org_id)
-        gl_accounts = org.gl_accounts or {}
-        return gl_accounts.get(key) if gl_accounts.get(key) else None
-    except Exception:
-        return None
+    """The org's own GL account for a key (ar, revenue, cash), or None when it names none and the
+    company's is used. A read that fails stops the posting."""
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    named = OrgBase.objects.filter(pk=org_id).values_list('gl_accounts', flat=True).first() or {}
+    return named.get(key) or None
 
 
 def _category_entry(category: str) -> dict:
