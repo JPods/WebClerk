@@ -5,6 +5,13 @@ sign is what the stored records mean: a negative one becomes positive with type 
 cash-in, whatever its type column says. No journal row, ledger row, balance or application changes: each was, and
 is, worked out from the direction.
 
+A record with no amount has no sign, and says cash-out only because that was the column's default. Filled after
+the release it would be booked as paid out, so its direction is read from what it holds (direction_said, the rule
+of Cash.implied_type): a card payment is cash-in, a vendor prepayment cash-out, one on an invoice, an order or a
+customer cash-in, one on a receipt or a purchase cash-out, and the other way when that invoice or receipt is a
+credit. Where nothing says, the type is left blank and the save asks for it when an amount is entered. Each such
+record is listed as it is changed. One that says cash-in was told so, and is left alone.
+
 A changed record's version moves on, so a form opened before is refused rather than saving the old direction back.
 A record whose amount was turned keeps it in metadata.amount_was. Once the table refuses a negative amount (0086)
 the records are converted, and a second run changes none: a cash-out typed since then is a payment out.
@@ -27,7 +34,42 @@ def converted(connection, table) -> bool:
         return CONSTRAINT in connection.introspection.get_constraints(cursor, table)
 
 
+def direction_said(cash):
+    """(type, what says so) of a record with no amount; ('', ...) when nothing it holds says."""
+    metadata = cash.metadata if isinstance(cash.metadata, dict) else {}
+    if cash.purpose == 'connection-payservice' or metadata.get('payservice'):
+        return 'cash-in', 'a card payment'
+    if cash.category == 'prepayment':
+        return 'cash-out', 'a prepayment to a vendor'
+    for name, way, other in (('Invoice', 'cash-in', 'cash-out'), ('Receipt', 'cash-out', 'cash-in')):
+        document_id = getattr(cash, f'{name.lower()}_id')
+        if document_id:
+            totals = cash._meta.apps.get_model('transactions', name).objects.filter(pk=document_id).values_list('totals', flat=True).first()
+            credit = float((totals or {}).get('total') or 0) < 0
+            return (other if credit else way), f"its {name.lower()}{', a credit' if credit else ''}"
+    if cash.purchase_id or cash.parent_model in ('purchase', 'receipt'):
+        return 'cash-out', f"its {'purchase' if cash.purchase_id else cash.parent_model}"
+    if cash.parent_model in ('order', 'invoice', 'customer'):
+        return 'cash-in', f'its {cash.parent_model}'
+    if cash.customer_id and not cash.vendor_id:
+        return 'cash-in', 'its customer'
+    return '', 'nothing on it says'
+
+
+def direct_empty(Cash):
+    """The records with no amount: [(id, type given, what says so)]."""
+    out = []
+    for cash in Cash.objects.filter(amount=0).exclude(type__in=('cash-in', '')).order_by('pk'):
+        way, why = direction_said(cash)
+        out.append((cash.pk, way, why))
+        if way != cash.type:
+            Cash.objects.filter(pk=cash.pk).update(type=way, version=F('version') + 1)
+    return out
+
+
 def turn_amounts(Cash):
+    """(payments out turned positive, received marked cash-in, the records with no amount)."""
+    empty = direct_empty(Cash)
     out = 0
     for row in Cash.objects.filter(amount__lt=0).values('pk', 'amount', 'available', 'tendered', 'metadata').iterator():
         metadata = row['metadata'] if isinstance(row['metadata'], dict) else {}
@@ -37,7 +79,7 @@ def turn_amounts(Cash):
             version=F('version') + 1)
         out += 1
     was_out = Cash.objects.filter(amount__gt=0, metadata__amount_was__isnull=True).exclude(type='cash-in')
-    return out, was_out.update(type='cash-in', version=F('version') + 1)
+    return out, was_out.update(type='cash-in', version=F('version') + 1), empty
 
 
 def _options(options):
@@ -109,10 +151,13 @@ def settings(Setting):
 def forward(apps, schema_editor):
     Cash = apps.get_model('transactions', 'Cash')
     out = positive = 0
+    empty = []
     if not converted(schema_editor.connection, Cash._meta.db_table):
-        out, positive = turn_amounts(Cash)
+        out, positive, empty = turn_amounts(Cash)
     print(f'\n  cash: {out} payments out stored positive, {positive} received marked cash-in; '
           f"{settings(apps.get_model('core', 'Setting'))} settings")
+    for pk, way, why in empty:
+        print(f"  cash {pk}, no amount: direction inferred as {way or 'not said (blank)'}, from: {why}")
 
 
 class Migration(migrations.Migration):

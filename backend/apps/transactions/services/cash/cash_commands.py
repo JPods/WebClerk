@@ -166,6 +166,7 @@ def pay(ctx) -> Dict[str, Any]:
     meta['payservice'] = {'amount': float(amount), 'fee': float(fee), 'charge': float(charge),
                           'requested_at': timezone.now().isoformat(), 'by': ctx.user_id}
     cash.metadata = meta
+    cash.type = 'cash-in'       # a card charge is money received
     cash.status = 'processing'
     cash.gateway = 'spreedly'
     cash.contact_id = cash.contact_id or ctx.user_id
@@ -302,6 +303,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     # A card Cash claimed before metadata.payservice existed carries its amount already (Fable:
     # one in flight across the deploy must not settle as 0).
     held = _held(cash) or {'charge': cash.amount, 'fee': cash.fee_amount}
+    cash.type = 'cash-in'       # one in flight across a release may have been saved before its type was
     cash.amount = _d(held.get('charge'))
     cash.fee_amount = _d(held.get('fee'))
     cash.purpose = PAYMENT

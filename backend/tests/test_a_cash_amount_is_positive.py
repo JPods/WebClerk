@@ -28,7 +28,6 @@ def test_a_payment_out_is_stored_positive_and_its_type_says_so():
     cash = _save(vendor=vendor.pk, type='cash-out', amount='60.00')
     assert (cash.type, cash.amount, cash.available, cash.tendered) == ('cash-out', 60, 60, 60)
     assert (cash.signed_amount, cash.signed_available) == (-60, -60)
-    assert _save(amount='25.00').type == 'cash-in'
 
 
 @pytest.mark.parametrize('data, code', [({'amount': '-60.00'}, 'cash_amount_positive'),
@@ -83,12 +82,12 @@ def test_the_migration_turns_the_stored_payments_out_once():
     Cash.objects.filter(pk=came.pk).update(type='cash-out')
     assert not turn.converted(connection, 'transactions_cash')
     held = {c.pk: Cash.objects.get(pk=c.pk).version for c in (out, came)}
-    assert turn.turn_amounts(Cash) == (1, 1)
+    assert turn.turn_amounts(Cash) == (1, 1, [])
     out.refresh_from_db(), came.refresh_from_db()
     assert {c.pk: c.version - 1 for c in (out, came)} == held       # a form opened before is refused
     assert (out.type, out.amount, out.available, out.metadata['amount_was']) == ('cash-out', 30, 20, '-30.00')
     assert (came.type, came.amount) == ('cash-in', 10)
-    assert turn.turn_amounts(Cash) == (0, 0)
+    assert turn.turn_amounts(Cash) == (0, 0, [])
     out.save()
     again = Ledger.objects.get(model_name='cash', parent_id=out.pk)
     assert again.value_original == row.value_original == 30

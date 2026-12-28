@@ -1,5 +1,9 @@
 """A cash says which way its money went: what it is for implies it, or the save asks (review of cashlines, M1)."""
+import importlib
+from decimal import Decimal
+
 import pytest
+from django.db import connection
 
 from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
@@ -7,6 +11,7 @@ from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine, Order, Purchase, Receipt, ReceiptLine
 
 pytestmark = pytest.mark.django_db
+turn = importlib.import_module('apps.transactions.migrations.0085_a_cash_amount_is_positive')
 
 
 def _save(**data):
@@ -71,3 +76,62 @@ def test_an_empty_draft_is_asked_when_it_is_filled():
         _save(id=draft.pk, vendor=vendor.pk, amount='60.00')
     assert refused.value.code == 'cash_type_required'
     assert _save(id=draft.pk, vendor=vendor.pk, amount='60.00', type='cash-out').signed_available == -60
+
+
+def _as_stored_before(**held):
+    """A Cash as the release before stored it with no amount: its column default was cash-out."""
+    cash = Cash.objects.create(amount=0, **held)
+    Cash.objects.filter(pk=cash.pk).update(type='cash-out')
+    return cash
+
+
+def _drop_the_constraint():
+    with connection.cursor() as cursor:
+        cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
+        cursor.execute('ALTER TABLE transactions_cash DROP CONSTRAINT cash_amount_is_positive')
+
+
+@pytest.mark.parametrize('kind', WAYS)
+def test_the_migration_reads_an_empty_ones_direction_by_the_same_rule_and_names_it(kind):
+    cash = _as_stored_before(**_what_it_is_for(kind))
+    _drop_the_constraint()
+    was = Cash.objects.get(pk=cash.pk).version
+    _out, _positive, empty = turn.turn_amounts(Cash)
+    assert [(pk, way) for pk, way, _why in empty] == [(cash.pk, WAYS[kind])] and empty[0][2]
+    cash.refresh_from_db()
+    assert cash.type == WAYS[kind] == cash.implied_type()
+    assert cash.version == was + (WAYS[kind] != 'cash-out')
+    if cash.type != 'cash-out':
+        assert turn.turn_amounts(Cash) == (0, 0, [])
+
+
+def test_the_migration_leaves_an_empty_one_that_was_told_cash_in():
+    cash = Cash.objects.create(amount=0, type='cash-in', vendor_id=Vendor.objects.create(company='Mill').pk)
+    _drop_the_constraint()
+    assert turn.turn_amounts(Cash) == (0, 0, [])
+    cash.refresh_from_db()
+    assert cash.type == 'cash-in'
+
+
+@pytest.mark.parametrize('converted', [True, False])
+def test_a_card_payment_in_flight_across_the_release_settles(converted):
+    from apps.transactions.services.cash.cash_commands import record_outcome
+    invoice = _invoice(60)
+    cash = _as_stored_before(invoice_id=invoice.pk, customer_id=invoice.customer_id, method='card', status='processing',
+                             purpose='connection-payservice',
+                             metadata={'payservice': {'amount': 60.0, 'fee': 0.0, 'charge': 60.0}})
+    if converted:
+        _drop_the_constraint()
+        turn.turn_amounts(Cash)
+    record_outcome(cash.pk, state='succeeded', txn={'token': 'tok1', 'succeeded': True})
+    cash.refresh_from_db(), invoice.refresh_from_db()
+    assert (cash.type, invoice.totals['balance']) == ('cash-in', 0)
+
+
+def test_an_empty_draft_filled_after_the_release_is_money_received():
+    cash = _as_stored_before(customer_id=Customer.objects.create(company='Ann').pk, status='pending')
+    _drop_the_constraint()
+    turn.turn_amounts(Cash)
+    save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, 'amount': '25.00', 'method': 'check'})
+    cash.refresh_from_db()
+    assert (cash.type, cash.signed_amount) == ('cash-in', Decimal('25'))
