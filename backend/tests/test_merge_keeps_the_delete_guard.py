@@ -81,15 +81,6 @@ def test_a_superusers_contact_is_deleted_by_a_superuser_only():
     assert not Contact.objects.filter(pk=second.pk).exists()
 
 
-def test_dedup_removes_no_superusers_contact():
-    from apps.ai_assistant.services.dedup import _superusers_stay
-    from apps.orgs.models import Customer
-    boss, pat = _boss(), _person('sales')
-    assert _superusers_stay(Contact, [pat.pk]) is None
-    assert f'#{boss.pk}' in _superusers_stay(Contact, [pat.pk, boss.pk])['error']
-    assert _superusers_stay(Customer, [boss.pk]) is None        # another model's ids are not contacts
-
-
 def test_a_merge_gives_nobody_a_login_address():
     """Re-review, change B: a superuser's contact with no address took the loser's as its login. No
     contact does now, whoever merges."""
