@@ -23,3 +23,11 @@ def test_the_flight_state_lists_the_lines_and_makes_no_entry_of_its_own(chart_of
     assert [(l['type'], l['quantity']['active']) for l in state['lines']] == [('invoice_line', 4), ('purchase_line', 3)]
     assert state['lines'][0]['parent_id'] == invoice.pk
     assert not [l for l in state['lines'] if 'gl_impact' in l] and 'commission_rate' not in state
+
+
+def test_the_flight_transactions_are_read():
+    """L4a-031 took the Pending model out of this function with the entries, and every read of it failed."""
+    from apps.products.models import Item
+    from apps.products.services.inventory.inventory_flight_sim import get_flight_transactions
+    item = Item.objects.create(ida='SIM2', name='Sim')
+    assert 'error' not in get_flight_transactions(item.pk)

@@ -141,6 +141,7 @@ def get_flight_transactions(item_id: int, since: Optional[int] = None) -> Dict[s
     STATE_COLUMNS = COLUMNS + ['allocated']
 
     Item = dj_apps.get_model('products', 'Item')
+    Pending = dj_apps.get_model('core', 'Pending')
 
     try:
         item = Item.objects.get(pk=item_id)
