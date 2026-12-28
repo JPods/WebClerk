@@ -82,8 +82,10 @@ def test_the_migration_turns_the_stored_payments_out_once():
     Cash.objects.filter(pk=out.pk).update(amount=-30, available=-20, type='cash-in')
     Cash.objects.filter(pk=came.pk).update(type='cash-out')
     assert not turn.converted(connection, 'transactions_cash')
+    held = {c.pk: Cash.objects.get(pk=c.pk).version for c in (out, came)}
     assert turn.turn_amounts(Cash) == (1, 1)
     out.refresh_from_db(), came.refresh_from_db()
+    assert {c.pk: c.version - 1 for c in (out, came)} == held       # a form opened before is refused
     assert (out.type, out.amount, out.available, out.metadata['amount_was']) == ('cash-out', 30, 20, '-30.00')
     assert (came.type, came.amount) == ('cash-in', 10)
     assert turn.turn_amounts(Cash) == (0, 0)

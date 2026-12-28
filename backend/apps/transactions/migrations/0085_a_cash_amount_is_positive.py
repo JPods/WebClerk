@@ -5,6 +5,7 @@ sign is what the stored records mean: a negative one becomes positive with type 
 cash-in, whatever its type column says. No journal row, ledger row, balance or application changes: each was, and
 is, worked out from the direction.
 
+A changed record's version moves on, so a form opened before is refused rather than saving the old direction back.
 A record whose amount was turned keeps it in metadata.amount_was. Once the table refuses a negative amount (0086)
 the records are converted, and a second run changes none: a cash-out typed since then is a payment out.
 
@@ -14,6 +15,7 @@ cash-in and cash-out. A dashboard card that told money out by amount__lt 0 asks 
 from decimal import Decimal
 
 from django.db import migrations
+from django.db.models import F
 
 CONSTRAINT = 'cash_amount_is_positive'
 TYPES = {'received': 'cash-in', 'disbursed': 'cash-out'}
@@ -31,10 +33,11 @@ def turn_amounts(Cash):
         metadata = row['metadata'] if isinstance(row['metadata'], dict) else {}
         Cash.objects.filter(pk=row['pk']).update(
             type='cash-out', amount=-row['amount'], available=-(row['available'] or Decimal('0')),
-            tendered=abs(row['tendered'] or Decimal('0')), metadata={**metadata, 'amount_was': str(row['amount'])})
+            tendered=abs(row['tendered'] or Decimal('0')), metadata={**metadata, 'amount_was': str(row['amount'])},
+            version=F('version') + 1)
         out += 1
     was_out = Cash.objects.filter(amount__gt=0, metadata__amount_was__isnull=True).exclude(type='cash-in')
-    return out, was_out.update(type='cash-in')
+    return out, was_out.update(type='cash-in', version=F('version') + 1)
 
 
 def _options(options):
