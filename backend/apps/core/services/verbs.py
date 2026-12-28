@@ -99,6 +99,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'journalize': _command('journalize'),
     'spread': _command('spread'),               # a receipt's charges onto its lines (landed_spread.py)
     'unjournalize': _command('unjournalize'),   # kept, and glaring (Bill, 2026-09-26; §16d)
+    'force_balance': _command('force_balance'), # an adjusting row balances its journal entry (journal_commands.py)
     'expand': _command('expand'),               # a build line's BOM into lines (workorder plan)
     'complete': _command('complete'),           # the document is finished: a build moves its stock, all or
                                                 # nothing; an order's open lines completed as the complete
@@ -447,7 +448,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 #: Commands that write nothing, or that write their own process comment.
 NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
-                             'journalize', 'unjournalize'})
+                             'journalize', 'unjournalize', 'force_balance'})
 
 
 def _process_note(ctx, result) -> None:

@@ -39,6 +39,7 @@ WHAT = {
     'refund': 'Refund a payment through the payment provider.',
     'spread': "Spread a receipt's charges (freight, duty, handling) onto its lines.",
     'unjournalize': 'Reverse a posted journal entry. Kept on the record, and conspicuous.',
+    'force_balance': 'Balance a posted journal entry with an adjusting row. The record keeps who and why.',
     'totals': "What a document's unsaved edits will total. Writes nothing.",
     'complete': 'The document is finished: a work order moves its stock, all or nothing; an order closes.',
 }
