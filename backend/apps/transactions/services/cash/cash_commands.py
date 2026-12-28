@@ -101,6 +101,11 @@ def pay(ctx) -> Dict[str, Any]:
     if not token:
         raise Refused(400, 'payment_method_token_required',
                       'A card payment needs the payment_method_token from the card form.')
+    if ctx.data.get('method') not in (None, '', 'card'):
+        raise Refused(400, 'pay_method_is_card',
+                      'A payment through the card form is a card payment: the pay sets the method itself. Send it '
+                      'without a method; a check, cash or a transfer is recorded with Add cash. Nothing was charged.',
+                      {'method': 'card'})
     if cash.purpose != PAYSERVICE or cash.status not in (None, '', 'new', 'pending') or cash.gateway_transaction_id:
         raise Refused(409, 'cash_not_payservice',
                       f'Cash {cash.pk} is already {cash.status or cash.purpose}; a new payment '
@@ -111,7 +116,7 @@ def pay(ctx) -> Dict[str, Any]:
     invoice_id = ctx.data.get('invoice_id') or cash.invoice_id
     if not invoice_id:
         raise Refused(400, 'invoice_required',
-                      f'Say which invoice this pays: {{"invoice_id": n, "amount": x, "method": "card", '
+                      f'Say which invoice this pays: {{"invoice_id": n, "amount": x, '
                       f'"payment_method_token": "…"}}.')
 
     from apps.transactions.models import Invoice
@@ -127,7 +132,7 @@ def pay(ctx) -> Dict[str, Any]:
         raise Refused(404, 'not_found', f'Invoice {invoice_id} not found', {'invoice_id': invoice_id})
     cash.invoice_id = invoice.pk
     cash.customer_id = cash.customer_id or invoice.customer_id
-    cash.method = ctx.data.get('method') or cash.method or 'card'
+    cash.method = 'card'        # the server's word, whatever the Cash was saved with: the surcharge follows it (Q771)
     amount = _d(ctx.data.get('amount')).quantize(Decimal('0.01'))
     balance = _d((invoice.totals or {}).get('balance'))
     if amount <= 0:

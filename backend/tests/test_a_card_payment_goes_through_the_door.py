@@ -7,6 +7,8 @@ What is then kept of the token is followed here, place by place.
 Q757: a database built as an installation builds it lists the values the card path writes, so the screen's
 two calls and the pay are not refused, for the accounting role as for an admin.
 
+Q771: the server decides that a payment through the pay route is by card, so none avoids the card surcharge.
+
 Q770: it lists the other methods the program writes or offers too: small-balance, manual, fx-gain, fx-loss.
 
 No test reaches Spreedly: the gateway is a fake, and no key is entered.
@@ -201,6 +203,50 @@ def test_the_token_is_kept_in_one_place_and_shown_in_none(client, django_user_mo
     assert kept == {paid_token: [(Cash._meta.db_table, ['refs.card.pm_token'])],
                     declined_token: [(Cash._meta.db_table, ['refs.card.pm_token'])],
                     refused_token: []}
+
+
+# ── Q771: the pay is by card, whatever anyone sends ───────────────────
+
+@pytest.fixture
+def dual_pricing(db):
+    """3.5% on a card, as the seed ships it, turned on."""
+    from apps.core.models import Setting
+    Setting.authorized_get_or_create(purpose='wc:dual_pricing', parent_model='setting', defaults={'ida': 'zz-dual'})
+    Setting.objects.filter(purpose='wc:dual_pricing').update(
+        is_active=True, config={'enabled': True, 'card_rate': 3.5, 'apply_before_tax': False})
+
+
+@pytest.mark.parametrize('method', ['check', 'cash', 'debit', 'credit-card', ['check'], {'value': 'check'}])
+def test_a_pay_that_names_another_method_is_refused_and_nothing_is_charged(
+        client, django_user_model, invoice, gateway, dual_pricing, django_capture_on_commit_callbacks, method):
+    _login(client, django_user_model, 'admin')
+    cash_id, token = _card_cash(client, invoice), card_token()
+    refused = _pay(client, django_capture_on_commit_callbacks, cash_id,
+                   {'amount': '100.00', 'payment_method_token': token, 'method': method})
+    assert refused.status_code == 400, refused.content
+    error = refused.json()['error']
+    assert error['code'] == 'pay_method_is_card' and 'the pay sets the method itself' in refused.content.decode()
+    assert not gateway.purchases
+    cash = Cash.objects.get(pk=cash_id)
+    assert cash.status in (None, '', 'new') and 'payservice' not in (cash.metadata or {})
+    assert Invoice.objects.get(pk=invoice.pk).totals['balance'] == 100.0
+
+
+@pytest.mark.parametrize('saved_as', ['card', 'check'])
+@pytest.mark.parametrize('sent', [{}, {'method': 'card'}, {'method': ''}])
+def test_with_dual_pricing_on_a_card_pay_carries_the_surcharge(
+        client, django_user_model, invoice, gateway, dual_pricing, django_capture_on_commit_callbacks, sent, saved_as):
+    """The Cash's own method, saved before the pay, does not exempt it either."""
+    _login(client, django_user_model, 'admin')
+    cash_id, token = _card_cash(client, invoice), card_token()
+    Cash.objects.filter(pk=cash_id).update(method=saved_as)
+    paid = _pay(client, django_capture_on_commit_callbacks, cash_id,
+                {'amount': '100.00', 'payment_method_token': token, **sent})
+    assert paid.status_code == 200, paid.content
+    assert gateway.purchases == [(token, 10350, f'wc3-{cash_id}')]
+    cash = Cash.objects.get(pk=cash_id)
+    assert (cash.status, cash.method, float(cash.amount), float(cash.fee_amount)) == ('complete', 'card', 103.5, 3.5)
+    assert Invoice.objects.get(pk=invoice.pk).totals['balance'] == 0.0
 
 
 # ── Q757: an installation lists what the card path writes ─────────────
