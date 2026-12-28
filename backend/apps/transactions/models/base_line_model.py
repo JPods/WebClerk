@@ -320,6 +320,21 @@ def assert_discount_percent(line) -> None:
                           f"To raise the {what}, change {unit}.")
 
 
+def assert_commission_names_a_rep(line) -> None:
+    """A commission typed on a line names the rep it is owed to (L2p-005). One already stored without a rep
+    does not stop another change to the line: the post refuses it (commission_compute.accrue_commission)."""
+    from apps.core.services.door import Refused
+    from apps.transactions.services.pricing.commission_compute import NO_REP, names_no_rep
+    held = getattr(line, 'commission', None)
+    bad = [r for r in (held.get('reps') or []) if names_no_rep(r)] if isinstance(held, dict) else []
+    if not bad:
+        return
+    stored = None if line._state.adding else type(line).objects.filter(pk=line.pk).values_list('commission', flat=True).first()
+    rates = [r.get('rate_pct') for r in (stored or {}).get('reps') or [] if names_no_rep(r)]
+    if [r.get('rate_pct') for r in bad] != rates:
+        raise Refused(400, 'commission_names_no_rep', f'{NO_REP}.')
+
+
 def normalize_cost_map(c: Dict[str, Any] | None) -> Dict[str, Any]:
     """Normalize line.cost to a strict, JSON-serializable shape."""
     base = default_cost()
@@ -730,6 +745,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
 
         self._children_sum = line_parent.children_active_sum(self)
         assert_discount_percent(self)
+        assert_commission_names_a_rep(self)
         self.ensure_json_defaults()
         status_changed = line_parent.apply_transferred_status(self)
 

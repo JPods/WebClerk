@@ -145,3 +145,24 @@ def test_a_commission_left_behind_by_an_older_unjournalize_has_a_way_out(buyer, 
     _run('unjournalize', invoice, {'reason': 'as coached'})
     assert _expense(invoice) == 0.0
     populate_transaction_commission(invoice.pk, 'invoice')
+
+
+def test_a_commission_that_names_no_rep_is_refused_and_never_posts(buyer):
+    """L2p-005: comm% typed on a line with no rep was summed under rep 0 and posted as 'Rep #?'."""
+    invoice = _invoice(buyer)
+    line = invoice.lines.get()
+    named = line.commission
+    line.commission = {**named, 'reps': [{'rate_pct': 5, 'amount': 5}]}
+    with pytest.raises(Refused) as refused:
+        line.save()
+    assert refused.value.code == 'commission_names_no_rep' and 'Populate Commission' in refused.value.message
+    # One stored before this release: the line can still change, and the post leaves it out and says so.
+    type(line).objects.filter(pk=line.pk).update(commission=line.commission)
+    line = invoice.lines.get()
+    line.item = {**(line.item or {}), 'description': 'Changed'}
+    line.save()
+    out = _run('journalize', invoice)
+    assert 'names none' in out['messages'][-1] and _expense(invoice) == 0
+    line.commission = {**named, 'reps': [{'rate_pct': 0, 'amount': 0}]}
+    from apps.transactions.models.base_line_model import assert_commission_names_a_rep
+    assert_commission_names_a_rep(line)               # 0 clears it

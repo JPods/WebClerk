@@ -98,6 +98,17 @@ def effective_rate(rate_pct, level_factor=1, split_pct=100) -> float:
     return float(rate.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP))
 
 
+#: The browser says the same words (lineFields comm_rate).
+NO_REP = ('A commission is owed to a rep and this one names none. Set the rep on the document and use '
+          'Populate Commission, or set comm% to 0')
+
+
+def names_no_rep(entry) -> bool:
+    """A commission entry with a rate or an amount, and no rep it is owed to (L2p-005)."""
+    return isinstance(entry, dict) and not entry.get('rep_id') and bool(
+        _dec(entry.get('rate_pct') or 0) or _dec(entry.get('amount') or 0))
+
+
 def settle_line_commission(commission, line_totals):
     """A line's commission with every amount computed here, from the rates the entry carries
     and the line's own totals. The save calls this with the totals (totals_compute.
@@ -476,6 +487,8 @@ def accrue_commission(invoice_id: int) -> dict:
     reps = comm.get('reps', [])
     if not reps:
         return {'created': 0, 'error': 'No commission to accrue'}
+    if any(names_no_rep(rep) for rep in reps):
+        return {'created': 0, 'error': NO_REP}
 
     # Resolve GL accounts: commission object → rep record → commission_config setting → gl_account_defaults setting → hardcoded
     comm_gl = comm.get('gl', {})
