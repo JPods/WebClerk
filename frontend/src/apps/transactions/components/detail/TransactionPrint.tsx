@@ -115,6 +115,13 @@ export function renderPrintHtml(
 
   // Build line rows — sell side shows price, exec side shows cost
   const priceLabel = isSellSide ? 'unit price' : 'unit cost';
+  // What one is sold for after the line's discount, the server's figure: a column when any line has one, so
+  // qty times it is the extended beside it.
+  const discountedOf = (l: any) => given(l.totals?.discounted_unit);
+  const anyDiscount = lines.some((l: any) => {
+    const unit = given((isSellSide ? l.price : l.cost)?.unit), after = discountedOf(l);
+    return unit !== undefined && after !== undefined && Math.abs(unit - after) > 0.000001;
+  });
   const lineRows = lines.map((l: any) => {
     const item = l.item || {};
     const price = l.price || {};
@@ -127,7 +134,8 @@ export function renderPrintHtml(
       <td style="text-align:right">${esc(qty.active)}</td>
       <td style="text-align:right;font-style:italic">${esc(qty.remaining)}</td>
       <td>${esc(item.description)}</td>
-      <td style="text-align:right">${unitVal === undefined ? '' : esc(number(unitVal, fmt, 2))}</td>
+      <td style="text-align:right">${unitVal === undefined ? '' : esc(number(unitVal, fmt, 2))}</td>${anyDiscount ? `
+      <td style="text-align:right">${discountedOf(l) === undefined ? '' : esc(number(discountedOf(l), fmt, 2))}</td>` : ''}
       <td style="text-align:right;font-style:italic">${extVal === undefined ? '' : esc(number(extVal, fmt))}</td>
     </tr>`;
   }).join('');
@@ -165,10 +173,10 @@ export function renderPrintHtml(
     <div class="co-addr">${esc([co?.phone, co?.email, co?.website].filter(Boolean).join(' · '))}</div></div>
     <div><div class="doc-type">${esc(modelName.toUpperCase())}</div><div class="doc-id">${esc(d.ida)}</div><div style="font-size:11px;color:#64748b">${esc(labelOfValue(selectOptionsOf(behaviors.status), d.status))}</div></div></div>
     <div class="hdr">${headerHtml}</div>
-    <table><thead><tr><th>item</th><th style="text-align:right">qty</th><th style="text-align:right;font-style:italic">remain</th><th>description</th><th style="text-align:right">${esc(priceLabel)}</th><th style="text-align:right;font-style:italic">extended</th></tr></thead>
+    <table><thead><tr><th>item</th><th style="text-align:right">qty</th><th style="text-align:right;font-style:italic">remain</th><th>description</th><th style="text-align:right">${esc(priceLabel)}</th>${anyDiscount ? '<th style="text-align:right">disc price</th>' : ''}<th style="text-align:right;font-style:italic">extended</th></tr></thead>
     <tbody>${lineRows}</tbody>
-    <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${esc(totalQty)}</td><td></td><td></td><td></td><td style="text-align:right">${totalExt === undefined ? '' : esc(number(totalExt, fmt))}</td></tr></tfoot></table>
-    <div class="footer">${extra('tax', totals.tax)}${extra('ship', totals.shipping)}<span>|</span><span class="total">total: ${esc(documentTotal)}</span></div>
+    <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${esc(totalQty)}</td><td></td><td></td><td></td>${anyDiscount ? '<td></td>' : ''}<td style="text-align:right">${totalExt === undefined ? '' : esc(number(totalExt, fmt))}</td></tr></tfoot></table>
+    <div class="footer">${extra('tax', totals.tax)}${extra('ship', totals.shipping)}${extra('other', totals.other)}${given(totals.finance_charge) ? extra('finance charge', totals.finance_charge) : ''}<span>|</span><span class="total">total: ${esc(documentTotal)}</span></div>
     ${d.comments?.public ? `<div class="terms"><strong>Notes:</strong> ${esc(d.comments.public)}</div>` : ''}
     ${d.conditions_description ? `<div class="terms"><strong>Conditions:</strong> <em>${esc(d.conditions_description)}</em><br>${esc(conditionsText)}</div>` : ''}
     ${d.terms || documentText?.invoice_comment ? `<div class="terms">${d.terms ? '<strong>Terms:</strong> ' + esc(d.terms) : ''}${documentText?.invoice_comment ? '<br>' + esc(documentText.invoice_comment) : ''}</div>` : ''}

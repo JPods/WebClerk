@@ -82,3 +82,12 @@ describe('an amount the server did not send is not printed as 0', () => {
     expect(foot(html)).toEqual(['1', '0.00']);
   });
 });
+
+it('prints figures that add up to the total: other, and the price after a discount (L2a-063)', () => {
+  const doc = { ...quote, totals: { amount: 90, tax: 5, shipping: 3, other: 2, total: 100 },
+    lines: [{ item: { ida_item: 'A' }, quantity: { active: 2 }, price: { unit: 50, discount_percent: 10 }, totals: { amount: 90, discounted_unit: 45 } }] };
+  const html = renderPrintHtml(doc, { name: 'Us' }, {}, 'quote', null, '');
+  for (const said of ['tax: $5.00', 'ship: $3.00', 'other: $2.00', 'total: $100.00', 'disc price', '45.00']) expect(html).toContain(said);
+  expect(html).not.toContain('finance charge');
+  expect(renderPrintHtml(quote, { name: 'Us' }, {}, 'quote', null, '')).not.toContain('disc price');
+});
