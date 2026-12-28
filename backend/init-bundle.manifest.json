@@ -1,13 +1,13 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 18,
- "commit": "f609eb2243164da7134dbcaef5c76f73eed3eb50",
- "dt_packed": "2026-12-27T23:45:21Z",
+ "version": 19,
+ "commit": "d08a4d3ac7663b371ef3fba02b2a6587bfde2846",
+ "dt_packed": "2026-12-28T00:23:29Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "4ffba9e65322315523b4ac87355911716dc816bad05c883d43d7aa93767868cb",
-   "bytes": 3719567
+   "sha256": "1264f46c345bb98a98c5555cb5ea74c428330c5beff305b6fb9de4f2cde1b6f9",
+   "bytes": 3719469
   }
  },
  "counts": {

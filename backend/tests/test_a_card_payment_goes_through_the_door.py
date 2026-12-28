@@ -9,6 +9,7 @@ two calls and the pay are not refused, for the accounting role as for an admin.
 
 No test reaches Spreedly: the gateway is a fake, and no key is entered.
 """
+import importlib
 import json
 import random
 import re
@@ -277,7 +278,7 @@ def test_on_an_installation_accounting_takes_a_card_payment(client, django_user_
 
 
 def test_an_installation_from_before_gets_the_values_when_its_admin_loads_the_init_file_again(installed):
-    """Nothing loads them at an upgrade (migrate carries no list). `manage.py unpack_init_bundle` does:
+    """An upgrade gets them from transactions 0080 (below). `manage.py unpack_init_bundle` brings them too:
     a list both carry becomes the union, so the owner's own values and labels stay."""
     from apps.core.models import Setting
     from apps.core.services import definition, select_lists
@@ -296,3 +297,79 @@ def test_an_installation_from_before_gets_the_values_when_its_admin_loads_the_in
     listed = select_lists.lists('cash')
     assert not any(values - listed[field] for field, values in writes.items())
     assert select_lists.labels('cash')['method']['zz-barter'] == 'Barter (ours)'
+
+
+#: The three lists as every package shipped them until 2026-12-27, `complete` twice among them, and the
+#: company's own values: one between two shipped ones, one relabelled, one at the end.
+BEFORE = {
+    'purpose': [{'label': 'Ours', 'value': 'user-defined'}, {'label': 'Raffle', 'value': 'zz-raffle'}],
+    'method': [{'label': label, 'value': value} for value, label in (
+        ('check', 'Check'), ('ach', 'ACH'), ('wire', 'Wire'), ('zz-barter', 'Barter (ours)'),
+        ('credit-card', 'Credit Card'), ('cash', 'Cash'), ('other', 'Other'), ('discount', 'discount'),
+        ('write-off', 'write-off'), ('credit-transfer', 'Credit transfer'))],
+    'status': [{'label': label, 'value': label.lower()} for label in (
+        'New', 'draft', 'open', 'approved', 'released', 'partial', 'complete', 'void', 'active', 'applied',
+        'Complete', 'pending', 'delete')],
+}
+SEVEN = {'purpose': ['connection-payservice', 'payment'], 'method': ['card'],
+         'status': ['processing', 'failed', 'refunded', 'partially-refunded']}
+
+
+@pytest.fixture
+def upgrade(db):
+    """(the cash definition's lists set to these, what they are after the migration's function)."""
+    from django.apps import apps
+    from apps.core.models import Setting
+    from apps.core.services import definition
+    forward = importlib.import_module(
+        'apps.transactions.migrations.0080_cash_lists_a_card_payment_writes').forward
+    cash = Setting.objects.filter(purpose='wc:model', parent_model='cash')
+
+    def run(lists=None):
+        if lists is not None:
+            cash.update(config={**cash.get().config, 'selectlists': lists})
+        forward(apps, None)
+        definition.clear('cash')
+        return getattr(cash.first(), 'config', None)
+    yield run
+    definition.clear()
+
+
+def test_an_upgrade_by_migrate_alone_lists_what_the_card_path_writes(upgrade):
+    from apps.core.services import select_lists
+    category = [{'label': 'Deposit', 'value': 'deposit', 'expense': False}]
+    config = upgrade({**BEFORE, 'category': category})
+    # The company's lists as they were, then the values they did not have; no other list changes.
+    assert config['selectlists'] == {'category': category, **{
+        field: [*BEFORE[field], *({'label': v, 'value': v} for v in values)] for field, values in SEVEN.items()}}
+    listed = select_lists.lists('cash')
+    assert not any(_card_path_writes()[field] - listed[field] for field in SEVEN)
+    assert upgrade() == config, 'a second run changes nothing'
+
+
+def test_the_upgrade_adds_only_what_is_missing(upgrade):
+    """A value the company added itself, when a save asked, stays where it is with its label."""
+    config = upgrade({**BEFORE, 'method': [{'label': 'Card (ours)', 'value': 'card'}, *BEFORE['method']]})
+    assert config['selectlists']['method'] == [{'label': 'Card (ours)', 'value': 'card'}, *BEFORE['method']]
+
+
+def test_the_upgrade_makes_no_list_and_no_definition(upgrade):
+    """What is not there comes from the init file, as on a new installation."""
+    from apps.core.models import Setting
+    assert upgrade({'status': [], 'category': []})['selectlists'] == {'status': [], 'category': []}
+    Setting.objects.filter(purpose='wc:model', parent_model='cash').delete()
+    assert upgrade() is None
+
+
+def test_the_upgrade_changes_nothing_where_the_package_brought_the_values(installed, upgrade):
+    from apps.core.models import Setting
+    shipped = Setting.objects.get(purpose='wc:model', parent_model='cash').config
+    assert upgrade() == shipped
+
+
+@pytest.mark.parametrize('name', ['init-bundle.json', 'settings-bundle.json', 'demo-bundle.json'])
+def test_the_shipped_cash_status_list_names_each_value_once(name):
+    shipped = json.loads((Path(__file__).resolve().parents[1] / name).read_text())['settings']
+    [cash] = [s for s in shipped if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'cash']
+    values = [o['value'] for o in cash['config']['selectlists']['status']]
+    assert 'complete' in values and len(values) == len(set(values)), values

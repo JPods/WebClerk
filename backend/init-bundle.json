@@ -18181,10 +18181,6 @@
               "value": "applied"
             },
             {
-              "label": "Complete",
-              "value": "complete"
-            },
-            {
               "label": "pending",
               "value": "pending"
             },
