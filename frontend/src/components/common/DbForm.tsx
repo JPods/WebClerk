@@ -400,7 +400,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
                   onPickPartyFrom={form.withLines ? form.pickPartyFrom : undefined}
                   custSearch={form.withLines ? {
                     party: custSearch.party, open: custSearch.open, query: custSearch.query,
-                    results: custSearch.results, searching: custSearch.searching, inputRef: custSearch.inputRef,
+                    results: custSearch.results, searching: custSearch.searching, error: custSearch.error, inputRef: custSearch.inputRef,
                     onToggle: custSearch.toggle, onSearch: custSearch.search, onSelect: custSearch.select,
                   } : undefined}
                 />

@@ -6,7 +6,7 @@
  * (transactions/services/party_fill.py take_party_from). Server is truth.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { getRecords } from '@/api/wcapi';
+import { getRecords, refusedFrom } from '@/api/wcapi';
 
 export type ShipToSource = 'contact' | 'customer';
 
@@ -23,10 +23,12 @@ const ShipToSearch: React.FC<ShipToSearchProps> = ({ onPick }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open, source]);
   useEffect(() => {
+    setError('');
     if (!open || query.length < 2) { setResults([]); return; }
     let stale = false;
     const timer = setTimeout(async () => {
@@ -34,7 +36,7 @@ const ShipToSearch: React.FC<ShipToSearchProps> = ({ onPick }) => {
       try {
         const res = await getRecords(source, { keyword: query, limit: 10 });
         if (!stale) setResults(res?.results || []);
-      } catch { if (!stale) setResults([]); }
+      } catch (err) { if (!stale) { setResults([]); setError(refusedFrom(err, `Search of ${source}s failed`).message); } }
       if (!stale) setSearching(false);
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
@@ -84,7 +86,7 @@ const ShipToSearch: React.FC<ShipToSearchProps> = ({ onPick }) => {
           ))}
           {results.length === 0 && (
             <div className="px-3 py-2 db-font-sm font-normal" style={{ color: 'var(--db-text-muted)' }}>
-              No {source}s found
+              {error ? `The search failed: ${error}` : `No ${source}s found`}
             </div>
           )}
         </div>

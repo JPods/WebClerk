@@ -24,6 +24,7 @@ export interface CustSearchProps {
   query: string;
   results: any[];
   searching: boolean;
+  error: string;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onToggle: (open: boolean) => void;
   onSearch: (query: string) => void;
@@ -194,12 +195,14 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
                   {custSearch.query.length >= 2 && !custSearch.searching && custSearch.results.length === 0 && (
                     <div className="absolute top-6 left-0 w-72 rounded shadow-lg z-50 px-3 py-2 db-font-sm"
                       style={{ background: 'var(--db-surface, #fff)', border: '1px solid var(--db-border, #dee2e6)', color: 'var(--db-text-muted)' }}>
-                      <div>No {custSearch.party}s found</div>
-                      <button type="button" className="db-section-header__action mt-1" data-wc="add-party"
+                      {custSearch.error
+                        ? <div data-wc="party-search-failed">The search failed: {custSearch.error}</div>
+                        : <div>No {custSearch.party}s found</div>}
+                      {!custSearch.error && <button type="button" className="db-section-header__action mt-1" data-wc="add-party"
                         onClick={async () => {
                           try { custSearch.onSelect(await addOrg(custSearch.party, custSearch.query)); setAddRefused(''); }
                           catch (err: any) { setAddRefused(err?.response?.data?.message || err?.message || String(err)); }
-                        }}>+ add {custSearch.party} "{custSearch.query}"</button>
+                        }}>+ add {custSearch.party} "{custSearch.query}"</button>}
                       {addRefused && <div data-wc="add-party-refused">Could not add: {addRefused}</div>}
                     </div>
                   )}

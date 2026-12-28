@@ -1,6 +1,6 @@
 /* LastChecked: 2026-08-02 | WhereUsed: DbForm | WhoCreated: Claude */
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { getRecords } from '@/api/wcapi';
+import { getRecords, refusedFrom } from '@/api/wcapi';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -19,6 +19,8 @@ export interface CustomerSearchState {
   query: string;
   results: any[];
   searching: boolean;
+  /** Why the last search failed; '' when it answered. A failed search is not "none found". */
+  error: string;
   inputRef: React.RefObject<HTMLInputElement | null>;
   toggle: (open: boolean) => void;
   search: (query: string) => void;
@@ -37,6 +39,7 @@ export function useCustomerSearch(
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -50,15 +53,19 @@ export function useCustomerSearch(
 
   const search = useCallback((q: string) => {
     setQuery(q);
+    setError('');
     if (timer.current) clearTimeout(timer.current);
-    if (!q || q.length < 2) { setResults([]); return; }
+    if (!q || q.length < 2) { setResults([]); setSearching(false); return; }
+    setSearching(true);                 // from the first key: nothing is "not found" before it answers
     timer.current = setTimeout(async () => {
-      setSearching(true);
       try {
         const res = await getRecords(party, { keyword: q, limit: 10 });
         const records = res?.results || [];
         setResults(records);
-      } catch { setResults([]); }
+      } catch (err) {
+        setResults([]);
+        setError(refusedFrom(err, `Search of ${party}s failed`).message);
+      }
       setSearching(false);
     }, 300);
   }, [party]);
@@ -76,5 +83,5 @@ export function useCustomerSearch(
     if (open && inputRef.current) inputRef.current.focus();
   }, [open]);
 
-  return { party, open, query, results, searching, inputRef, toggle, search, select };
+  return { party, open, query, results, searching, error, inputRef, toggle, search, select };
 }
