@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from django.conf import settings
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
@@ -183,8 +184,9 @@ class DocumentUploadView(APIView):
         mime_type = upload.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
         # Who may attach to which record, and how much (Bill, 2026-11-29; upload_policy.py).
-        from apps.core.services.door import Actor
+        from apps.core.services.door import Actor, Refused
         from apps.core.services.record_serialize import visible_queryset
+        from apps.core.services.save import save_record
         from apps.docs.services import upload_policy
         actor = Actor.from_request(request)
         refusal = (upload_policy.parent_refusal(actor, target_model, parent_id)
@@ -258,7 +260,6 @@ class DocumentUploadView(APIView):
             except Exception:
                 pass
 
-        url = f"/wcapi/document/placeholder/"  # updated after create
         config_data = {}
 
         # Quarantine: every new upload starts in quarantine
@@ -269,7 +270,9 @@ class DocumentUploadView(APIView):
         # per login (2026-11-29; metadata.history.created is 0 here, the upload is not a door save).
         config_data["quarantine"] = {**default_quarantine(), "uploaded_by": getattr(request.user, "pk", None)}
 
-        doc = Document.objects.create(
+        # Stamped before it is a row, then written through the door as the server: the policy above has
+        # judged the login, and what the server keeps (path, quarantine, upload) no role may send.
+        draft = Document(
             name=filename,
             description=description,
             mime_type=mime_type,
@@ -283,10 +286,19 @@ class DocumentUploadView(APIView):
             metadata=metadata,
         )
 
-        url = f"/wcapi/document/{doc.id}/"
-        doc.path["url"] = url
-        upload_policy.stamp_upload(doc, actor)
-        doc.save(update_fields=["path", "config", "refs", "confidential", "security_level"])
+        upload_policy.stamp_upload(draft, actor)
+        server = Actor.system(source='upload')
+        written = ('name', 'description', 'mime_type', 'size_bytes', 'path', 'checksum', 'purpose', 'target_model',
+                   'record_id', 'config', 'metadata', 'refs', 'confidential', 'security_level')
+        try:
+            with transaction.atomic():
+                doc = save_record(server, {f: getattr(draft, f) for f in written}, model_key='document').obj
+                url = f"/wcapi/document/{doc.id}/"
+                doc = save_record(server, {'path': {**doc.path, 'url': url}}, model_key='document', record_id=doc.pk).obj
+        except Refused as refused:          # a name too long, a purpose not listed: no row, so no file either
+            os.remove(file_path)
+            return Response({"detail": refused.message, "code": refused.code, "details": refused.details},
+                            status=refused.status)
 
         quarantine = sanitize_document(doc, file_path=file_path)
         storage = {"key": doc.path["key"], "storage": doc.path["storage"]}
