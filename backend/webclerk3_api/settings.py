@@ -84,12 +84,23 @@ if DEBUG and config('DATA_SET_KIND', default='live').strip().lower() not in DEBU
         'and training data only: set DEBUG=False, or DATA_SET_KIND to what this data really is.'
     )
 
+# How many proxies of ours stand between a visitor and gunicorn (S1-002). 1: the shipped nginx
+# file, which reports the address it saw in X-Forwarded-For. 0: gunicorn or runserver is reached
+# directly; the header is ignored. Every rate limit, ban and log line reads the visitor's address
+# by this (common/client_address.py). Required: there is no default that would trust a header
+# nobody of ours set, and the server does not start without it (common/trusted_proxy.py). A test
+# run is no server; it uses 1 unless the environment says otherwise.
+from common.trusted_proxy import hops_from as _hops_from  # noqa: E402
+TRUSTED_PROXY_HOPS = _hops_from(config('TRUSTED_PROXY_HOPS', default='1' if TESTING else ''))
+
 # The address people open this WebClerk at, said once (common/portal_address.py): the host answered here,
 # the origin a browser may write from, and where an invitation or a private link points. Outside DEBUG it is
-# required and https. No name is built in and there is no wildcard. SESSION_COOKIE_DOMAIN and
-# CSRF_COOKIE_DOMAIN stay unset: a cookie goes back to this host only.
+# required and https. Behind a proxy it is required under DEBUG too: people reach that server by a public
+# name, and one that took itself for localhost answered 400 to each of them (review of fix/install-outsider,
+# B1). No name is built in and there is no wildcard. SESSION_COOKIE_DOMAIN and CSRF_COOKIE_DOMAIN stay unset: a cookie goes back to this host only.
 PORTAL_URL = portal_address.origin_of(
-    config('PORTAL_URL', default='') or (portal_address.ON_THIS_COMPUTER if DEBUG or TESTING else ''),
+    config('PORTAL_URL', default='') or (
+        portal_address.ON_THIS_COMPUTER if TESTING or (DEBUG and TRUSTED_PROXY_HOPS == 0) else ''),
     https_only=not (DEBUG or TESTING))
 
 # This machine's own names stay: a health check, and Django admin through an SSH tunnel.
@@ -323,15 +334,6 @@ AUTH_PASSWORD_VALIDATORS = [
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
     },
 ]
-
-# How many proxies of ours stand between a visitor and gunicorn (S1-002). 1: the shipped nginx
-# file, which reports the address it saw in X-Forwarded-For. 0: gunicorn or runserver is reached
-# directly; the header is ignored. Every rate limit, ban and log line reads the visitor's address
-# by this (common/client_address.py). Required: there is no default that would trust a header
-# nobody of ours set, and the server does not start without it (common/trusted_proxy.py). A test
-# run is no server; it uses 1 unless the environment says otherwise.
-from common.trusted_proxy import hops_from as _hops_from  # noqa: E402
-TRUSTED_PROXY_HOPS = _hops_from(config('TRUSTED_PROXY_HOPS', default='1' if TESTING else ''))
 
 REST_FRAMEWORK = {
     "NUM_PROXIES": TRUSTED_PROXY_HOPS,
