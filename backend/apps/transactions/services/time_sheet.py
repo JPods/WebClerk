@@ -466,7 +466,7 @@ def apply(ctx) -> Dict[str, Any]:
     as Add Time adds them. Hours for a customer are taken on the customer's order or invoice, Workflow
     → Add Time (Q534: we do not guess). Anyone who edits time may apply; only approved hours go."""
     from apps.core.services.door import Actor
-    from apps.transactions.models import Invoice, TimeEntry
+    from apps.transactions.models import Invoice, OrderLine, TimeEntry
     from apps.transactions.services import time_billing
     sheet, data = ctx.obj, ctx.data or {}
     line = next((l for l in (sheet.config or {}).get('lines') or [] if l.get('key') == data.get('line')), None)
@@ -490,7 +490,8 @@ def apply(ctx) -> Dict[str, Any]:
                                                      actor=Actor.system(source='command')))
         where = invoice.ida
     else:
-        done = time_billing.apply_to_order(ready, TimeEntry.objects.get(pk=ready[0].pk).order_line.order)
+        # The line says where its hours go, not whichever of its days came first (L5-002).
+        done = time_billing.apply_to_order(ready, OrderLine.objects.get(pk=line['order_line']).order)
         where = done['order']
     hours = float(sum(e.hours for e in ready))
     said = f'{hours:g} hours applied to {where}. The line is locked: change these hours on {where}; ' \

@@ -55,6 +55,7 @@ class TimeEntryBehaviour(ModelBehaviour):
                           'New hours go on a new line (+).', {'order_line': obj.order_line_id})
         if not ctx.is_update and ctx.actor.kind != 'system':
             _line_not_applied(obj)
+        from_line = _from_sheet_line(ctx, changed)
         _belongs_to(ctx)
         obj.purpose = obj.purpose or ACTUAL
         if obj.purpose not in PURPOSES:
@@ -70,7 +71,7 @@ class TimeEntryBehaviour(ModelBehaviour):
         _take_from_line(obj)
         _take_from_action(obj)
         _take_from_item(obj)
-        if not ctx.is_update and 'is_billable' not in ctx.data:
+        if not ctx.is_update and 'is_billable' not in ctx.data and 'is_billable' not in from_line:
             obj.is_billable = _usually_billed(obj)       # a guess; what a person or a sheet says stands
         if not (obj.order_line_id or obj.project_id or obj.action_id or obj.item_id):
             raise Refused(400, 'time_needs_work', 'Say what the hours are for: an order line, a '
@@ -199,6 +200,33 @@ def billed_hours(entry) -> Decimal:
     if step <= 0:
         return hours
     return max(step, (hours / step).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * step).quantize(Decimal('0.01'))
+
+
+def _from_sheet_line(ctx: HookContext, changed: set) -> set:
+    """Hours typed on a My Week line are that line's: what the save does not say (the work, where they
+    go, whether they are billed) comes from the line, so a day that began as a note goes where the line
+    goes. A day that has no destination takes the line's when its hours are typed (L5-002). The fields taken."""
+    from apps.transactions.models import TimeSheet
+    from apps.transactions.services.time_sheet import ON_ENTRY
+    obj = ctx.obj
+    if not (obj.time_sheet_id and obj.line_key) or (ctx.is_update and (ctx.actor.kind == 'system' or 'hours' not in changed)):
+        return set()
+    config = TimeSheet.objects.filter(pk=obj.time_sheet_id).values_list('config', flat=True).first() or {}
+    line = next((l for l in config.get('lines') or [] if isinstance(l, dict) and l.get('key') == obj.line_key), None)
+    if line is None:
+        return set()
+    taken = set()
+    said = {k[:-3] if k.endswith('_id') else k for k in ctx.data}
+    goes = {'order_line', 'invoice', 'customer'}
+    placed = bool(said & goes) or any(getattr(obj, f) for f in DESTINATIONS)
+    for field in ON_ENTRY:
+        name = field[:-3] if field.endswith('_id') else field
+        value = line.get(field)
+        if value is None or name in said or (placed if name in goes else ctx.is_update):
+            continue
+        setattr(obj, 'order_line_id' if field == 'order_line' else field, value)
+        taken.add(field)
+    return taken
 
 
 def _one_destination(obj) -> None:

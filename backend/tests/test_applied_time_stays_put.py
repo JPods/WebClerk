@@ -98,3 +98,25 @@ def test_applying_by_hand_refuses_what_add_time_refuses(steve, task, direct):
     by_hand(nowhere)                                                 # hours that go nowhere yet: the person's to place
     nowhere.refresh_from_db()
     assert nowhere.invoice_line_id == line.pk
+
+
+# ── L5-002: a day goes where its line goes ────────────────────────────────────
+
+def test_a_day_that_began_as_a_note_goes_where_its_line_goes(steve, hours_order):
+    line = hours_order.lines.get()
+    sheet = _sheet(steve, [{'order_line': line.pk, 'is_billable': True}])
+    day = _typed(steve, sheet, 0, hours=0, notes='rained out')
+    assert (day.order_line_id, day.is_billable) == (line.pk, True)
+    TimeEntry.objects.filter(pk=day.pk).update(order_line_id=None, project_id=None, item_id=line.item_fk_id)   # as such days were stored
+    save_record(Actor(user=steve), {'model_name': 'time_entry', 'id': day.pk, 'hours': 4})
+    _approve(steve, sheet)
+    done = run_command(Actor(user=steve), 'apply', 'time_sheet', sheet.pk, {'line': sheet.config['lines'][0]['key']})
+    day.refresh_from_db()
+    assert (done['to'], done['hours'], day.order_line_id) == (hours_order.ida, 4, line.pk)
+
+
+def test_what_a_save_says_stands_over_the_line(steve, hours_order):
+    line = hours_order.lines.get()
+    sheet = _sheet(steve, [{'item_id': line.item_fk_id, 'order_line': line.pk}])
+    day = _typed(steve, sheet, 0, hours=1, customer_id=hours_order.customer_id, is_billable=False)
+    assert (day.order_line_id, day.customer_id, day.is_billable) == (None, hours_order.customer_id, False)
