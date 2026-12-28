@@ -5,7 +5,7 @@ it at the save door and at upload; this brings existing ones to it. The parent d
 (apps/docs/services/document_owner.py). Nothing else on a document changes.
 
     manage.py stamp_document_customers           # report: how many, which parents
-    manage.py stamp_document_customers --apply   # write refs.links.customer
+    manage.py stamp_document_customers --apply --backup <file>   # write refs.links.customer
 
 The wc:model document Setting also needs the portal block: manage.py narrow_portal_access.
 """
@@ -14,18 +14,20 @@ from collections import Counter
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.core.services import named_backup
+
 
 class Command(BaseCommand):
     help = "Stamp refs.links.customer on documents from their parent record (dry run unless --apply)."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write the links.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
         from apps.docs.models import Document
         from apps.docs.services import document_owner
 
-        apply = options['apply']
+        apply = named_backup.asked_to_apply(self, options)
         by_parent = Counter()
         published = 0
         changed = 0
@@ -46,5 +48,7 @@ class Command(BaseCommand):
                           f'published (public, level above 0) and become visible to that customer.')
         for model, n in by_parent.most_common():
             self.stdout.write(f'  {model}: {n}')
-        if not apply and changed:
-            self.stdout.write('Run with --apply to write. Then narrow_portal_access --apply for the block.')
+        if not apply:
+            named_backup.say_how(self)
+        if changed:
+            self.stdout.write('Then narrow_portal_access --apply for the block.')

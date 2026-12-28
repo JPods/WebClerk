@@ -44,7 +44,7 @@ def test_guest_is_not_a_role_a_login_can_hold():
     assert client.get('/wcapi/me/').status_code == 401         # and its token is refused
 
 
-def test_the_rows_it_left_are_found_and_removed(capsys):
+def test_the_rows_it_left_are_found_and_removed(capsys, backup_file):
     assert security_check.check_guest_logins() == []
     left = Contact.objects.create(email=f'{secrets.token_hex(4)}@example.com', role='guest')
     kept = Contact.objects.create(email=f'{secrets.token_hex(4)}@example.com', role='customer')
@@ -53,7 +53,7 @@ def test_the_rows_it_left_are_found_and_removed(capsys):
 
     call_command('remove_guest_logins')                         # lists, deletes nothing
     assert Contact.objects.filter(pk=left.pk).exists()
-    call_command('remove_guest_logins', '--apply')
+    call_command('remove_guest_logins', '--apply', '--backup', backup_file)
     assert not Contact.objects.filter(pk=left.pk).exists() and Contact.objects.filter(pk=kept.pk).exists()
     assert security_check.check_guest_logins() == []
 
@@ -69,7 +69,7 @@ def _run(*args, capsys):
     return capsys.readouterr().out
 
 
-def test_a_guest_with_a_password_a_customer_and_an_order_is_kept(capsys):
+def test_a_guest_with_a_password_a_customer_and_an_order_is_kept(capsys, backup_file):
     """Seen failing first: this contact was deleted and its order's contact became empty."""
     from apps.orgs.models import OrgBase, OrgType
     from apps.transactions.models import Order
@@ -78,7 +78,7 @@ def test_a_guest_with_a_password_a_customer_and_an_order_is_kept(capsys):
     person.set_password(secrets.token_urlsafe(16))
     person.save()
     order = Order.objects.create(security_level=1, customer_id=org.pk, contact_id=person.pk)
-    out = _run('--apply', capsys=capsys)
+    out = _run('--apply', '--backup', backup_file, capsys=capsys)
     assert Contact.objects.filter(pk=person.pk).exists()
     order.refresh_from_db()
     assert order.contact_id == person.pk
@@ -87,7 +87,7 @@ def test_a_guest_with_a_password_a_customer_and_an_order_is_kept(capsys):
 
 
 @pytest.mark.parametrize('what', ['password', 'name', 'org', 'staff', 'order', 'action'])
-def test_any_one_thing_attached_keeps_the_contact(capsys, what):
+def test_any_one_thing_attached_keeps_the_contact(capsys, what, backup_file):
     from apps.core.models import Action
     from apps.orgs.models import OrgBase, OrgType
     from apps.transactions.models import Order
@@ -106,7 +106,7 @@ def test_any_one_thing_attached_keeps_the_contact(capsys, what):
         Action.objects.create(action={'en': 'Call back'}, security_level=1, contact_id=person.pk)   # a plain id
     person.save()
     automatic = _guest()
-    out = _run('--apply', capsys=capsys)
+    out = _run('--apply', '--backup', backup_file, capsys=capsys)
     assert Contact.objects.filter(pk=person.pk).exists(), what
     assert not Contact.objects.filter(pk=automatic.pk).exists()     # the one with nothing attached goes
     assert '1 deleted, 1 kept for a person to decide.' in out

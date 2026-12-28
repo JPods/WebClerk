@@ -4,12 +4,14 @@ Dry run by default: reports, per org, the paths that would be removed (keys the
 schema does not declare) and the values that would change. --apply saves.
 
     python manage.py conform_org_financial            # report only
-    python manage.py conform_org_financial --apply
+    python manage.py conform_org_financial --apply --backup <file>
 """
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+
+from apps.core.services import named_backup
 
 
 def _leaves(value, prefix=''):
@@ -25,14 +27,14 @@ class Command(BaseCommand):
     help = "Recompute org.financial in the OrgFinancial layout (dry run unless --apply)"
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Save the recomputed blocks')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
         from apps.accounts.services.ledger_balance import update_org_balances
         from apps.orgs.models import OrgBase
         from common.schemas.org_aspects import OrgFinancial
 
-        apply = opts['apply']
+        apply = named_backup.asked_to_apply(self, opts)
         removed_total = changed_total = orgs_changed = 0
         with transaction.atomic():
             for org in OrgBase.objects.order_by('id'):
@@ -61,3 +63,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'{verb}: {orgs_changed} orgs, {removed_total} undeclared keys removed, '
             f'{changed_total} values recomputed'))
+        if not apply:
+            named_backup.say_how(self)

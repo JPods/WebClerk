@@ -117,14 +117,14 @@ def _by_login_command(value, monkeypatch):
     return conn, 'password'
 
 
-def _by_move_keys(value, monkeypatch):
+def _by_move_keys(value, monkeypatch, backup_file):
     cmd = 'apps.core.management.commands.move_keys_to_connections'
     monkeypatch.setattr(f'{cmd}.read_env', dict)
     monkeypatch.setattr(f'{cmd}.set_env', lambda updates: None)
     monkeypatch.setattr(f'{cmd}.remove_env', lambda keys: None)
     conn = connection()
     Connection.objects.filter(pk=conn.pk).update(config={'credentials': {'api_key': value}})
-    call_command('move_keys_to_connections', stdout=io.StringIO())
+    call_command('move_keys_to_connections', '--apply', '--backup', backup_file, stdout=io.StringIO())
     return conn, 'api_key'
 
 
@@ -133,9 +133,10 @@ WRITERS = [_by_service, _by_sync_key, _by_screen, _by_setup_page, _by_sync_setup
 
 
 @pytest.mark.parametrize('write', WRITERS, ids=lambda w: w.__name__[4:])
-def test_no_writer_leaves_a_readable_key_in_the_table(write, monkeypatch):
+def test_no_writer_leaves_a_readable_key_in_the_table(write, monkeypatch, backup_file):
     value = secrets.token_hex(32)
-    conn, name = write(value, monkeypatch) if write in (_by_login_command, _by_move_keys) else write(value)
+    needs = {_by_login_command: (monkeypatch,), _by_move_keys: (monkeypatch, backup_file)}
+    conn, name = write(value, *needs.get(write, ()))
     assert value not in table_text()
     assert opened(conn)[name] == value
 

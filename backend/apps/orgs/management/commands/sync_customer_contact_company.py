@@ -1,7 +1,13 @@
+"""Give each customer's contacts the customer's company name, by the contact's own customer link.
+
+    manage.py sync_customer_contact_company                            # counts, per customer
+    manage.py sync_customer_contact_company --apply --backup <file>    # writes Contact.company
+"""
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.core.models import Contact
+from apps.core.services import named_backup
 from apps.orgs.models import OrgBase
 from apps.orgs.services.contact_linking import contacts_of
 
@@ -11,11 +17,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--customer-id", type=int, help="Limit sync to one customer org id.")
-        parser.add_argument("--dry-run", action="store_true", help="Show what would change without saving.")
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
         customer_id = options.get("customer_id")
-        dry_run = bool(options.get("dry_run"))
+        apply = named_backup.asked_to_apply(self, options)
 
         orgs = OrgBase.objects.filter(org_type="customer")
         if customer_id:
@@ -36,7 +42,7 @@ class Command(BaseCommand):
             if not count:
                 continue
 
-            if dry_run:
+            if not apply:
                 self.stdout.write(
                     f"Would sync {count} contact(s) for customer {org.pk} to company={org.company!r}"
                 )
@@ -49,5 +55,6 @@ class Command(BaseCommand):
                 )
             total_updates += count
 
-        mode = "DRY RUN" if dry_run else "APPLIED"
-        self.stdout.write(f"{mode}: total contact updates={total_updates}")
+        self.stdout.write(f"{total_updates} contact(s) {'renamed' if apply else 'would change'}")
+        if not apply:
+            named_backup.say_how(self)

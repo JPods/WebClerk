@@ -12,13 +12,14 @@ outside the door and never got a new record's level. They are listed, and change
 security_level changes: no totals, stock, version or ledger.
 
     python manage.py lines_take_document_level                        # list
-    python manage.py lines_take_document_level --apply                # the lines
-    python manage.py lines_take_document_level --documents --apply    # and the documents at 0
+    python manage.py lines_take_document_level --apply --backup <file>                # the lines
+    python manage.py lines_take_document_level --documents --apply --backup <file>    # and the documents at 0
 """
 from django.apps import apps
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.core.services import named_backup
 from apps.core.services.access import new_record_level
 from apps.transactions.models.base_line_model import BaseLineCore
 from apps.transactions.services.line_level import document_field, give_document_level, lines_at_zero
@@ -28,12 +29,13 @@ class Command(BaseCommand):
     help = "Give each line at security_level 0 its document's level (lists by default)"
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write; without it, list only')
+        named_backup.add_arguments(parser)
         parser.add_argument('--documents', action='store_true',
                             help="Also give each document at 0 a new record's level, and its lines with it")
 
     @transaction.atomic
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         line_total = document_total = 0
         for model in apps.get_models():
             if not issubclass(model, BaseLineCore) or model._meta.proxy or not model._meta.managed:
@@ -54,7 +56,7 @@ class Command(BaseCommand):
                 self.stdout.write(f'{model._meta.db_table}: {changing}')
             line_total += changing
             document_total += len(held)
-            if options['apply']:
+            if apply:
                 if options['documents']:
                     documents.update(security_level=new_record_level(doc))
                 give_document_level(model.objects)
@@ -66,7 +68,8 @@ class Command(BaseCommand):
         else:
             what = lines
         left = f'; {docs} left' if document_total and not options['documents'] else ''
-        if options['apply']:
+        if apply:
             self.stdout.write(self.style.SUCCESS(f'{what} changed{left}.'))
         else:
-            self.stdout.write(f'Dry run: {what} would change{left}. Add --apply to write.')
+            self.stdout.write(f'Dry run: {what} would change{left}.')
+            named_backup.say_how(self)

@@ -7,16 +7,18 @@ made before that ruling are moved here, once, through the save door as our own c
 and history run, as for any save). A status a person set (approved, on-hold, ...) stays.
 
     manage.py release_received_receipts            # lists what it would move
-    manage.py release_received_receipts --apply    # moves them
+    manage.py release_received_receipts --apply --backup <file>    # moves them
 """
 from django.core.management.base import BaseCommand
+
+from apps.core.services import named_backup
 
 
 class Command(BaseCommand):
     help = "Release receipts that have received goods but still read planned or blank."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Move them; without it, only list.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
         from apps.core.services.door import Actor
@@ -24,12 +26,14 @@ class Command(BaseCommand):
         from apps.transactions.behaviours import awaits_release
         from apps.transactions.models import Receipt
 
+        apply = named_backup.asked_to_apply(self, opts)
         waiting = [r for r in Receipt.objects.order_by('pk') if awaits_release(r)]
         for receipt in waiting:
             self.stdout.write(f"receipt {receipt.ida or receipt.pk} (#{receipt.pk}): "
                               f"'{receipt.status}' -> 'released'")
-        if not opts['apply']:
-            self.stdout.write(f"{len(waiting)} to release. Run with --apply to move them.")
+        if not apply:
+            self.stdout.write(f"{len(waiting)} to release.")
+            named_backup.say_how(self)
             return
         actor = Actor.system(source='release_received_receipts')
         for receipt in waiting:

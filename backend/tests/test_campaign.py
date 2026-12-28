@@ -337,7 +337,7 @@ def test_closing_takes_a_campaign_off_the_list_and_records_keep_it():
     assert Contact.objects.filter(source_name='fable-assessor-test').count() == 1
 
 
-def test_the_command_reports_counts_and_writes_only_with_apply(capsys):
+def test_the_command_reports_counts_and_writes_only_with_apply(capsys, backup_file):
     from django.core.management.base import CommandError
     _campaign('web test'), _campaign('website test'), _campaign('junk test')
     Contact.objects.create(email='o@example.com', source_name='web test')
@@ -346,10 +346,10 @@ def test_the_command_reports_counts_and_writes_only_with_apply(capsys):
     call_command('merge_campaigns', 'web test=website test', '--close', 'junk test')
     out = capsys.readouterr().out
     assert "would merge 'web test' into 'website test': 2 records (contact 1, order 1)" in out
-    assert "would close 'junk test'" in out and 'Nothing written' in out
+    assert "would close 'junk test'" in out and 'Nothing was written' in out
     assert Campaign.objects.filter(name='web test').exists() and Campaign.objects.get(name='junk test').status == 'active'
 
-    call_command('merge_campaigns', 'web test=website test', '--close', 'junk test', '--apply')
+    call_command('merge_campaigns', 'web test=website test', '--close', 'junk test', '--apply', '--backup', backup_file)
     out = capsys.readouterr().out
     assert "merged 'web test' into 'website test': 2 records" in out and "closed 'junk test'" in out
     assert not Campaign.objects.filter(name='web test').exists()

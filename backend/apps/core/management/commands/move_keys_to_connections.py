@@ -1,6 +1,7 @@
 """move_keys_to_connections — bring an existing instance to the keys rule (2026-09-18).
 
-Idempotent; --dry-run shows what would change. Never prints a key.
+Idempotent. A bare run shows what would change; --apply --backup <file> changes it. Never prints a
+key. The backup holds the database only: copy .env first as well, for steps 2 and 3 write it.
 
 1. Connection.config.credentials → encryption.credentials, encrypted (config is returned by the
    API; encryption never leaves the server). Drops config.wchq_base_url and
@@ -15,6 +16,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.core.services import named_backup
 from common.instance_env import read_env, remove_env, set_env
 
 WCHQ_IDAS = ('wchq-conn-upstream', 'wchq-conn-downstream')
@@ -25,13 +27,13 @@ class Command(BaseCommand):
     help = 'Move keys out of Connection.config and .env SMTP into Connection.encryption; WC_HQ key into .env'
 
     def add_arguments(self, parser):
-        parser.add_argument('--dry-run', action='store_true')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
         from apps.sync.models import Connection
         from apps.sync.services import connection_keys
         from apps.sync.services.connections import set_credentials
-        dry = opts['dry_run']
+        dry = not named_backup.asked_to_apply(self, opts)
         env = read_env()
         env_writes, env_removes = {}, []
 
@@ -91,7 +93,10 @@ class Command(BaseCommand):
         if not dry:
             set_env(env_writes)
             remove_env(env_removes)
-        self.stdout.write('Dry run — nothing changed.' if dry else 'Done. Restart the server.')
+        if dry:
+            named_backup.say_how(self)
+        else:
+            self.stdout.write('Done. Restart the server.')
 
     def _conform_access(self, dry):
         from apps.core.models import Setting

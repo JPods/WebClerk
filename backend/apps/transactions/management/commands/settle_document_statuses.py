@@ -11,11 +11,13 @@ the person may set any status. Here, through the save door as our own code:
     a release the gate would refuse (no terms...) -> left, and listed with what it lacks
 
     manage.py settle_document_statuses            # lists what it would change
-    manage.py settle_document_statuses --apply    # changes them
+    manage.py settle_document_statuses --apply --backup <file>    # changes them
 """
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
+
+from apps.core.services import named_backup
 
 LEFT_ALONE = ('canceled', 'void', 'voided')
 
@@ -43,7 +45,7 @@ class Command(BaseCommand):
     help = "Set invoice and receipt statuses from their facts (paid / released)."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Change them; without it, only list.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
         from apps.core.services.door import Actor, Refused
@@ -51,6 +53,7 @@ class Command(BaseCommand):
         from apps.transactions.models import Invoice, Receipt
         from apps.transactions.services import validate_status
 
+        apply = named_backup.asked_to_apply(self, opts)
         moves = []
         for model_key, Model in (('invoice', Invoice), ('receipt', Receipt)):
             for doc in Model.objects.filter(is_active=True).order_by('pk'):
@@ -66,8 +69,9 @@ class Command(BaseCommand):
                     continue
                 moves.append((model_key, doc, target))
                 self.stdout.write(f"{name}: '{doc.status or ''}' -> '{target}'  [figure {why}]{journalized}")
-        if not opts['apply']:
-            self.stdout.write(f"{len(moves)} to change. Run with --apply to change them.")
+        if not apply:
+            self.stdout.write(f"{len(moves)} to change.")
+            named_backup.say_how(self)
             return
         from apps.transactions.services.status_moves import system_status_move
         actor = Actor.system(source='settle_document_statuses')

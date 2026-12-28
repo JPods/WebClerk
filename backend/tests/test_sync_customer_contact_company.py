@@ -9,7 +9,7 @@ from apps.orgs.models import OrgBase, OrgType
 
 
 @pytest.mark.django_db
-def test_sync_customer_contact_company_follows_the_fk_only():
+def test_sync_customer_contact_company_follows_the_fk_only(backup_file):
     org = OrgBase.objects.create(org_type=OrgType.CUSTOMER, company="Acme New Name",
                                  status="active", refs={"links": {}}, contacts=[])
     via_fk = Contact.objects.create(email="via_fk@example.com", name_first="Via",
@@ -24,6 +24,9 @@ def test_sync_customer_contact_company_follows_the_fk_only():
     Contact.objects.filter(pk=via_fk.pk).update(company="Old Co")
 
     call_command("sync_customer_contact_company")
+    via_fk.refresh_from_db()
+    assert via_fk.company == "Old Co"                              # a bare run writes nothing
+    call_command("sync_customer_contact_company", "--apply", "--backup", backup_file)
 
     for c in (via_fk, via_contact_refs, via_org_refs):
         c.refresh_from_db()

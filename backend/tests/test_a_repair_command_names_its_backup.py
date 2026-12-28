@@ -40,6 +40,23 @@ def test_the_command_to_copy_dumps_this_database_and_shows_no_password(settings)
 #: Commands that write business records and stay: each reads on a bare run and is refused without a backup.
 REPAIRS = (
     'ai_intelligence',
+    'backfill_totals',
+    'conform_envelopes',
+    'conform_org_financial',
+    'conform_roster',
+    'lines_take_document_level',
+    'merge_campaigns',
+    'move_keys_to_connections',
+    'recompute_item_margin',
+    'release_journalized_invoices',
+    'release_received_receipts',
+    'remove_guest_logins',
+    'restate_gl_by_layer',
+    'settle_document_statuses',
+    'stamp_document_customers',
+    'stamp_gl_rows',
+    'sweep_defaults',
+    'sync_customer_contact_company',
 )
 
 
@@ -69,6 +86,36 @@ RETIRED = (
 @pytest.mark.parametrize('command', RETIRED)
 def test_a_retired_repair_is_gone(command):
     assert command not in get_commands()
+
+
+def _item(**more):
+    from apps.products.models import Item
+    item = Item.objects.create(sku='REPAIR-1', name='Repair', price={'base': 10.0}, cost={'average': 6.0},
+                               security_level=1, **more)
+    Item.objects.filter(pk=item.pk).update(margin_pct=None)
+    return item
+
+
+def test_the_margin_repair_reports_then_writes(backup_file, capsys):
+    from apps.products.models import Item
+    item = _item()
+    call_command('recompute_item_margin')
+    assert '1 of 1 item(s)' in capsys.readouterr().out
+    assert Item.objects.get(pk=item.pk).margin_pct is None
+    call_command('recompute_item_margin', '--apply', '--backup', backup_file)
+    assert Item.objects.get(pk=item.pk).margin_pct is not None
+
+
+def test_the_totals_repair_reports_then_writes(backup_file, capsys):
+    from apps.transactions.models import Order, OrderLine
+    order = Order.objects.create(status='open', security_level=1)
+    OrderLine.objects.create(order=order, quantity={'staged': 2, 'active': 2}, price={'unit': 5.0})
+    Order.objects.filter(pk=order.pk).update(totals={})
+    call_command('backfill_totals', '--model', 'order')
+    assert f'Order #{order.pk}: total None → 10' in capsys.readouterr().out
+    assert Order.objects.get(pk=order.pk).totals == {}
+    call_command('backfill_totals', '--model', 'order', '--apply', '--backup', backup_file)
+    assert Order.objects.get(pk=order.pk).totals['total'] == 10
 
 
 def test_ai_intelligence_writes_nothing_on_a_bare_run(backup_file, monkeypatch, capsys):
