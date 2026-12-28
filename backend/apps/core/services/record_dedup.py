@@ -351,6 +351,10 @@ def _refuse_other_access(model_name, winner, losers) -> None:
     signs in with it, or when the winner has none and would sign in with it; otherwise it is one more
     way to reach the same person, and moves as the Email record it is."""
     ours, differ = _access(winner), {}
+    if model_name == 'contact':
+        from apps.core.views.save_view import keeps_its_address
+        if keeps_its_address(winner):                 # another Email record of a login is not its sign-in (Q812)
+            ours['email'] = winner.email or None
     orgs = {winner.pk, *(loser.pk for loser in losers)} if model_name != 'contact' else set()
     for loser in losers:
         theirs = _access(loser)

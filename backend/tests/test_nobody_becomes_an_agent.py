@@ -234,6 +234,24 @@ def test_only_a_marked_agent_acts_as_another_role(agents):
         access.act_as_role(agents['andi'], as_sales)
 
 
+def test_a_marked_agent_reads_as_the_roles_below_admin_and_as_no_higher(agents):
+    """Bill, 2026-12-28, Q818: below admin only."""
+    from rest_framework.exceptions import PermissionDenied
+    from apps.core.services import access
+    secret = _person('admin', security_level=9)
+    for agent in agents.values():
+        for role in access.ROLES:
+            asked = {access.ACT_AS_HEADER: role, 'REQUEST_METHOD': 'GET'}
+            if role in ('admin', 'superuser'):
+                with pytest.raises(PermissionDenied, match='cannot act as'):
+                    access.act_as_role(agent, asked)
+            else:
+                assert access.act_as_role(agent, asked) == role
+    for role in ('admin', ' Admin ', 'superuser'):
+        answer = _token(agents['athena'], HTTP_X_WC_ACT_AS=role).get(f'/wcapi/contact/{secret.pk}/')
+        assert answer.status_code == 403, answer.content
+
+
 def test_an_agents_address_is_kept_for_it_before_it_is_made(settings):
     settings.ATHENA_WC_EMAIL = 'athena@gates-test.internal'
     clerk = _person('sales')
@@ -247,9 +265,9 @@ def test_the_address_of_any_login_is_not_taken(agents):
         assert _as(clerk).put(f'/wcapi/contact/{clerk.pk}/', {'email': address}, format='json').status_code == 409
 
 
-def test_staff_still_correct_a_colleagues_and_a_customers_address():
-    """Bill, 2026-12-25, Q659 and Q668: "staff. If we make it admin, users will assign everyone admin"."""
-    for target in (_person('production'), _person('customer')):
+def test_staff_still_correct_a_customers_and_a_vendors_address():
+    """One with no password yet (Q659). A login is an admin's: test_only_an_admin_changes_anothers_login.py (Q812)."""
+    for target in (_person('vendor'), _person('customer')):
         new = f'right-{uuid.uuid4().hex[:6]}@example.com'
         assert _as(_person('sales')).put(f'/wcapi/contact/{target.pk}/', {'email': new}, format='json').status_code == 200
         assert Contact.objects.get(pk=target.pk).email == new

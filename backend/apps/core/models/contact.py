@@ -270,11 +270,11 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         made = self._state.adding
         # Whoever signed in at the old address or with the old password is signed out, unless it is
         # the person who changed it (services/sessions.py).
-        from apps.core.services.sessions import changed_by_another, end_sessions
+        from apps.core.services.sessions import changed_by_another, login_was_changed
         moved = changed_by_another(self, kwargs.get('update_fields'))
         super().save(*args, **kwargs)
         if moved:
-            end_sessions(self.pk, f'{moved} changed by another')
+            login_was_changed(self, *moved)
         # After save, keep scalar comm fields and communication tables in sync. The records
         # this makes or claims must not save the contact again (communications.signals).
         from apps.communications.signals import contact_saving
@@ -367,7 +367,7 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         Called after the contact saves and after any communication record saves or is
         deleted (apps/communications/signals.py), so the cache follows whichever side
         changed (Bill, 2026-10-16). A pointer to a record the contact no longer owns moves
-        to its first record, or clears. The login column is not touched here: it moves only
+        to its first record, or clears; a login's email pointer only clears (Q812, save_view.keeps_its_address). The login column is not touched here: it moves only
         when its Email record is edited or deleted (communications.signals._refresh),
         never because a contact save made a new Email record. Writes with update(), never
         save(): no recursion, no version bump for a cache. A failure raises — a stale cache
@@ -378,6 +378,8 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         refs = self.refs if isinstance(self.refs, dict) else {}
         links = refs.get('links') if isinstance(refs.get('links'), dict) else {}
         updates = {}
+        from apps.core.views.save_view import keeps_its_address
+        kept = keeps_its_address(self)
         for kind, (model_cls, pointer, entry) in self._communication_kinds().items():
             rows = list(model_cls.objects.filter(contact_id=self.pk).order_by('id'))
             if rows:
@@ -386,7 +388,10 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
                 links.pop(kind, None)
             ids = [r.id for r in rows]
             current = getattr(self, pointer)
-            primary = current if current in ids else (ids[0] if ids else None)
+            if kind == 'email' and kept:
+                primary = current if current in ids and self.email else None
+            else:
+                primary = current if current in ids else (ids[0] if ids else None)
             if primary != current:
                 updates[pointer] = primary
         refs['links'] = links

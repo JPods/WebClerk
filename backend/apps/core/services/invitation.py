@@ -110,6 +110,15 @@ def has_login(contact) -> bool:
     return bool(contact.password) and contact.has_usable_password()
 
 
+def is_a_login(contact) -> bool:
+    """Guarded as a login (Q812): the contact has chosen a password, or is one of our own people and will.
+    Only an admin invites one of those (Q649), and the invitation goes to the address on the contact. Known by
+    is_employee, is_staff or the role: the role is all that a person made on the contact form has. A customer's
+    or vendor's person with no password is not one yet; staff correct that address (Q659)."""
+    return (has_login(contact) or bool(getattr(contact, 'is_employee', False) or getattr(contact, 'is_staff', False))
+            or (getattr(contact, 'role', '') or '').strip().lower() in OWN_PEOPLE_ROLES)
+
+
 def link_for(contact) -> str:
     from django.conf import settings
     from django.contrib.auth.tokens import default_token_generator
@@ -338,6 +347,28 @@ def request_reset(email: str) -> bool:
         return False
     logger.info('[RESET] link sent for contact %s', contact.pk)
     return True
+
+
+def tell_old_address(contact_id, address: str) -> bool:
+    """Tell the person, at the address they signed in with, that another changed it (Q812). True when sent;
+    never raises, as the change stands. The new address is not named: the old mailbox may not be theirs."""
+    from django.conf import settings
+    from common import outbound_mail
+    if not has_mail_connection():
+        logger.info('[LOGIN] contact %s not told that its address was changed: no mail Connection', contact_id)
+        return False
+    company = getattr(settings, 'COMPANY_NAME', '') or 'WebClerk'
+    try:
+        outcome = outbound_mail.send(subject=f'Your sign-in address at {company} was changed', to=[address], text=(
+            f'An administrator at {company} changed the address you sign in with. This address no longer signs '
+            'you in, and you were signed out everywhere.\n\n'
+            f'If you did not expect this, tell {company} now.\n'))
+    except Exception as exc:  # the change stands
+        logger.error('[LOGIN] could not tell contact %s that its address was changed: %s', contact_id, exc)
+        return False
+    if not outcome.sent:
+        logger.info('[LOGIN] contact %s not told that its address was changed: %s', contact_id, outcome.why)
+    return outcome.sent
 
 
 class MailNotSetUp(Exception):

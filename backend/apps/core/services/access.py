@@ -31,7 +31,7 @@ core.Contact), so there is one field: contact.role. 'user' is not a role: a
 contact whose role is 'user' has no access until given one. One of the installation's own
 agents (Alice, Andi, Athena; agent_logins) may act as another role for a read
 (header X-WC-Act-As) so agents can test what that role sees; it may
-never act as superuser, and every act-as is logged.
+never act as admin (Q818) or superuser, and every act-as is logged.
 """
 from __future__ import annotations
 
@@ -135,8 +135,8 @@ def act_as_role(user, meta: dict) -> Optional[str]:
     (agent_logins.agent_login). The role alone is not enough: a login with role agent and no mark
     read all an admin reads by naming the role in a header (review of fix/gates, must-fix 1).
 
-    Raises PermissionDenied when anyone else asks, or the role is unknown or
-    superuser — a refused act-as fails the request, it never falls back. The role is
+    Raises PermissionDenied when anyone else asks, or the role is unknown,
+    admin or superuser (Q818) — a refused act-as fails the request, it never falls back. The role is
     carried by the request's Actor (Actor.acting_as), never written onto the user
     object (Bill, 2026-09-23: the identity is per call, the login is a record).
     """
@@ -151,7 +151,9 @@ def act_as_role(user, meta: dict) -> Optional[str]:
     if not any(is_agent_login(user, key) for key in AGENTS):
         raise PermissionDenied("act-as is for this installation's own agents (Alice, Andi, Athena); this login "
                                'has the role agent and is none of them. Send the request without X-WC-Act-As.')
-    if wanted not in ROLES or wanted == 'superuser':
+    # Q818 (Bill, 2026-12-28): below admin only, for now; "They may want more if agents prove consistent".
+    # To lift it, take 'admin' out of this line.
+    if wanted not in ROLES or wanted in ('superuser', 'admin'):
         raise PermissionDenied(f'cannot act as {wanted!r}')
     # Reads only (security audit M7, Bill 2026-11-29): act-as shows an agent what a role sees.
     # It applied to writes, so an agent wrote as admin with only a console line to show for it.
