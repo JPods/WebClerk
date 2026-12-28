@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import logging
 from django.db import models
 from django.utils import timezone
 from django.contrib.postgres.indexes import GinIndex
 
-logger = logging.getLogger(__name__)
 
 from common.models import BaseModel
 from common.link_mixins import StandardLinksMixin
@@ -420,14 +418,6 @@ class OrgBase(StandardLinksMixin, RelationshipStatsMixin, StatsMixin, BaseModel)
 				self.config['defaults'] = checked_org_defaults(self.config['defaults'])
 			except ValueError as e:
 				raise ValidationError(str(e))
-
-		try:
-			# Try to validate aspects, but don't fail save if validation fails
-			if hasattr(self, 'validate_aspects'):
-				self.validate_aspects(partial=True)
-		except Exception as e:
-			# Log validation errors but continue with save for admin
-			logger.warning("Validation error during save (continuing): %s", e)
 
 		if not isinstance(self.gl_accounts, dict):
 			self.gl_accounts = {}
