@@ -545,3 +545,36 @@ def test_0082_finds_nothing_on_a_cash_that_keeps_no_more(held):
 def test_0082_says_nothing_where_there_is_no_cash(capsys):
     _migrate('transactions', NO_CARD)
     assert capsys.readouterr().out == ''
+
+
+# ── transactions 0083 ────────────────────────────────────────────────────────
+
+RULE = '0083_the_token_rule_says_what_is_kept'
+
+
+def _gateway_setting(**config):
+    Setting.objects.filter(purpose='wc:cash_gateway').delete()
+    setting = Setting.authorized_create(purpose='wc:cash_gateway', parent_model='setting', ida='cash-gateway', config={})
+    Setting.objects.filter(pk=setting.pk).update(config=copy.deepcopy(config))
+    return setting.pk
+
+
+@pytest.mark.parametrize('which', [0, 1])
+def test_0083_carries_the_new_text_over_each_one_shipped_before(which, capsys):
+    rules = _module('transactions', RULE)
+    pk = _gateway_setting(token_rule=rules.SHIPPED_BEFORE[which], currency='CAD')
+    for _ in range(2):
+        _migrate('transactions', RULE)
+        assert _config(pk) == {'token_rule': rules.NEW, 'currency': 'CAD'}
+    assert capsys.readouterr().out == ''
+
+
+@pytest.mark.parametrize('theirs', ['a word', 'a leaf', 'none'])
+def test_0083_leaves_what_the_company_wrote(theirs, capsys):
+    shipped = _module('transactions', RULE).SHIPPED_BEFORE[0]
+    config = {'a word': {'token_rule': {**shipped, 'note': shipped['note'] + ' Ours.'}},
+              'a leaf': {'token_rule': {**shipped, 'who': 'zz'}}, 'none': {'currency': 'USD'}}[theirs]
+    pk = _gateway_setting(**config)
+    _migrate('transactions', RULE)
+    assert _config(pk) == config
+    assert ('is left' in capsys.readouterr().out) == (theirs != 'none')
