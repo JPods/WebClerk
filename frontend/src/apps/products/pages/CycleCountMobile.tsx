@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import apiClient from "@/api/axios";
 import "@/pages/admin/DataBrowser.css";
+import { itemsWithCode } from "@/api/itemByCode";
 import { saveCorrection } from "@/api/workorderApi";
 
 interface CountEntry {
@@ -43,16 +44,12 @@ export default function CycleCountMobile() {
     setMessage("");
 
     try {
-      // Search by ida/sku
-      const resp = await apiClient.get(
-        `/wcapi/item/`,
-        { params: { keyword: code.trim(), limit: 1 } }
-      );
-      const result = resp.data;
-      const items = result.data || result.results || [];
-
-      if (!items.length) {
-        setMessage(`Not found: ${code}`);
+      // The item that carries this code, never the first of a keyword search: a count lands on it.
+      const items = await itemsWithCode(code);
+      if (items.length !== 1) {
+        setMessage(items.length
+          ? `${items.length} items carry ${code.trim()}: ${items.map((i) => i.ida || i.id).join(", ")}. Type the item number of the one you are counting.`
+          : `No item has the code ${code.trim()}. Type its whole item number.`);
         setScanning(false);
         return;
       }
