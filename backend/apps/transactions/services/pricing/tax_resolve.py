@@ -199,7 +199,7 @@ def _lookup_from_jurisdiction(
     Priority:
       1. Explicit jurisdiction_id
       2. Explicit jurisdiction_name
-      3. State name/abbreviation match
+      3. The state's own row, named US_XX
     """
     TaxJurisdiction = apps.get_model('accounts', 'TaxJurisdiction')
 
@@ -218,16 +218,12 @@ def _lookup_from_jurisdiction(
         ).first()
 
     if not tj and state:
-        state_clean = state.strip().upper()
+        # A state's own row is named US_XX (seed_tax_jurisdictions). A county or city whose name holds the
+        # two letters is another jurisdiction: OR is in Orange County (L2p-007).
         tj = TaxJurisdiction.objects.filter(
-            tax_jurisdiction__iexact=state_clean,
+            tax_jurisdiction__iexact=f'US_{state.strip()}',
             is_active=True,
         ).first()
-        if not tj:
-            tj = TaxJurisdiction.objects.filter(
-                tax_jurisdiction__icontains=state_clean,
-                is_active=True,
-            ).first()
 
     if not tj:
         return None
