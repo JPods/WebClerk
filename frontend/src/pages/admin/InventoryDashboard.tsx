@@ -575,7 +575,9 @@ function AdjustTab() {
         }
       );
       setResult(
-        `${verb === "allocate" ? "Allocated" : "Released"} ${allocQty} — allocated ${res.allocated}, available ${res.available}`
+        res.applied
+          ? `${verb === "allocate" ? "Allocated" : "Released"} ${allocQty} — allocated ${res.allocated}, available ${res.available}`
+          : (res.messages || []).join(" ")
       );
       // The item by its id: a list query does not filter on id, and its first row was another
       // item — the next adjustment went to it (found 2026-09-27 in the browser).

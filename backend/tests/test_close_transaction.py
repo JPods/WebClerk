@@ -203,3 +203,18 @@ def _locked_by_another_save(monkeypatch):
             raise OperationalError('could not obtain lock on row')
         return real(self, nowait=nowait, **k)
     monkeypatch.setattr(QuerySet, 'select_for_update', locked)
+
+
+def test_an_allocation_that_waits_says_so(monkeypatch):
+    """L4a-011: it answered as if done, with the item's old figures."""
+    from django.core.exceptions import ValidationError
+    from apps.products.services.inventory.inventory_allocate import allocate
+    item = _item(on_hand=10)
+    assert allocate(item.pk, 1, acted_by='sales1')['applied'] is True
+    with monkeypatch.context() as held:
+        _locked_by_another_save(held)
+        out = allocate(item.pk, 6, acted_by='sales1')
+        assert out['applied'] is False and out['allocated'] == 1.0
+        assert 'waiting' in out['messages'][0]
+        with pytest.raises(ValidationError):
+            allocate(item.pk, 5, acted_by='sales1')      # 1 held and 6 waiting: 5 more is past the 10 there

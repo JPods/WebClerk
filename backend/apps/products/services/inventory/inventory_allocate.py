@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 
 from django.apps import apps as dj_apps
 from django.core.exceptions import ValidationError
+from django.db import OperationalError, transaction
 
 from apps.core.models.pending import ALLOCATION_PURPOSE
 
@@ -30,32 +31,46 @@ def _move(item_id: int, delta: Decimal, *, acted_by: str, reason: str,
     Pending = dj_apps.get_model('core', 'Pending')
     if not acted_by:
         raise ValidationError({'acted_by': 'an allocation records who made it'})
-    item = Item.objects.filter(pk=item_id).only('quantity', 'name').first()
-    if item is None:
-        raise ValidationError({'item_id': f'item {item_id} not found'})
+    with transaction.atomic():
+        try:
+            with transaction.atomic():          # held to the end, so the ceiling is of what is there now
+                item = Item.objects.select_for_update(nowait=True).filter(pk=item_id).first()
+        except OperationalError:
+            item = Item.objects.filter(pk=item_id).first()      # another save holds it: this one waits its turn
+        if item is None:
+            raise ValidationError({'item_id': f'item {item_id} not found'})
 
-    quantity = item.quantity or {}
-    on_hand = Decimal(str(quantity.get('on_hand') or 0))
-    allocated = Decimal(str(quantity.get('allocated') or 0))
-    wanted = allocated + delta
-    if wanted < 0:
-        raise ValidationError({'qty': f'cannot release {abs(delta)} — only {allocated} is allocated'})
-    if wanted > on_hand:
-        raise ValidationError({'qty': f'cannot allocate {wanted} — only {on_hand} on hand'})
+        quantity = item.quantity or {}
+        on_hand = Decimal(str(quantity.get('on_hand') or 0))
+        # What is set aside is what the item holds and what still waits to apply to it.
+        allocated = Decimal(str(quantity.get('allocated') or 0)) + sum(
+            (Decimal(str((p.changes or {}).get('allocated') or 0)) for p in Pending.objects.filter(
+                model_name='item', record_id=str(item_id), purpose=ALLOCATION_PURPOSE, dt_processed=0)), Decimal('0'))
+        wanted = allocated + delta
+        if wanted < 0:
+            raise ValidationError({'qty': f'cannot release {abs(delta)} — only {allocated} is allocated'})
+        if wanted > on_hand:
+            raise ValidationError({'qty': f'cannot allocate {wanted} — only {on_hand} on hand'})
 
-    Pending.objects.create(
-        model_name='item',
-        record_id=str(item_id),
-        purpose=ALLOCATION_PURPOSE,
-        name=f"{verb} {abs(delta)} of item {item_id}",
-        changes={'allocated': float(delta)},
-        config={'item_id': item_id, 'source_type': 'allocation', 'source_id': order_id,
-                'by': acted_by, 'reason': reason, 'verb': verb},
-    )
-    item.refresh_from_db()
+        pending = Pending.objects.create(
+            model_name='item',
+            record_id=str(item_id),
+            purpose=ALLOCATION_PURPOSE,
+            name=f"{verb} {abs(delta)} of item {item_id}",
+            changes={'allocated': float(delta)},
+            config={'item_id': item_id, 'source_type': 'allocation', 'source_id': order_id,
+                    'by': acted_by, 'reason': reason, 'verb': verb},
+        )
+        pending.refresh_from_db()
+        item.refresh_from_db()
+    applied = pending.is_processed()
     quantity = item.quantity or {}
-    logger.info("[allocate] %s %s of item %s by %s (%s)", verb, abs(delta), item_id, acted_by, reason)
-    return {'item_id': item_id, 'verb': verb, 'qty': float(abs(delta)),
+    logger.info("[allocate] %s %s of item %s by %s (%s), %s", verb, abs(delta), item_id, acted_by, reason,
+                'applied' if applied else 'waiting')
+    waiting = [] if applied else [
+        f'Not applied yet: another save holds the item, so the {verb} of {float(abs(delta)):g} is waiting. It applies '
+        'by itself when the item is free; the quantities shown do not include it.']
+    return {'item_id': item_id, 'verb': verb, 'qty': float(abs(delta)), 'applied': applied, 'messages': waiting,
             'allocated': float(quantity.get('allocated') or 0),
             'available': float(quantity.get('available') or 0),
             'on_hand': float(quantity.get('on_hand') or 0)}
@@ -122,7 +137,7 @@ def register() -> None:
     """Allocation is a person's manual isolation of stock: available = on_hand − allocated
     (Bill, 2026-09-19 and 2026-09-24)."""
     from apps.core.services.verbs import register_command
-    moved = dict(says=('item_id', 'verb'), shows={'qty': 'quantity.allocated', 'allocated': 'quantity.allocated',
+    moved = dict(says=('item_id', 'verb', 'applied', 'messages'), shows={'qty': 'quantity.allocated', 'allocated': 'quantity.allocated',
                                                   'available': 'quantity.available', 'on_hand': 'quantity.on_hand'})
     register_command('item', 'allocate', _command('allocate'), **moved)
     register_command('item', 'unallocate', _command('unallocate'), **moved)
