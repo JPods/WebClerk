@@ -47,7 +47,9 @@ class TimeEntryBehaviour(ModelBehaviour):
                           'These hours are on an invoice and cannot be changed. Take them off the invoice '
                           'line, or enter the difference on another line.',
                           {'invoice_line': ctx.was.get('invoice_line_id') or obj.invoice_line_id})
-        if ctx.is_update and _was_applied(ctx) and changed and ctx.actor.kind != 'system':
+        # The server bills, releases and approves applied hours; it changes nothing else of them either: a
+        # clock command writes as the server for the person at the clock (L5-004).
+        if ctx.is_update and _was_applied(ctx) and changed and not (ctx.actor.kind == 'system' and changed <= SERVER_MARKS):
             raise Refused(409, 'time_applied',
                           'These hours are applied to their order and are changed there, on the order. '
                           'New hours go on a new line (+).', {'order_line': obj.order_line_id})
@@ -86,6 +88,12 @@ class TimeEntryBehaviour(ModelBehaviour):
         if ctx.obj.invoice_line_id:
             raise Refused(409, 'time_billed', 'These hours are on an invoice and cannot be deleted. Take them off '
                           'the invoice line first.', {'invoice_line': ctx.obj.invoice_line_id})
+
+    def after_delete(self, ctx: HookContext) -> None:
+        """Applied hours an admin deletes are counted out of the order line that held them."""
+        if ctx.obj.dt_applied and ctx.obj.order_line_id:
+            from apps.transactions.services.time_billing import cover_order_line
+            cover_order_line(ctx.obj.order_line_id)
 
 
 def _was_billed(ctx: HookContext) -> bool:
