@@ -24,6 +24,8 @@ import time
 from decimal import Decimal
 from typing import Iterable, Optional
 
+from apps.transactions.services.validate_status import GONE
+
 ACTIVE = 'active'
 #: The name a campaign made by `new` holds until someone names it.
 UNNAMED = 'new campaign '
@@ -34,8 +36,6 @@ FIELD = 'source_name'
 #: A model whose source_name is not where it came from: an item cross-reference's source_name is
 #: the supplier's name for the item (ItemXRef.description), so the campaigns are not its list.
 NOT_ATTRIBUTION = frozenset({'item_xref', 'itemxref'})
-#: A document in one of these statuses is not counted.
-NOT_COUNTED = ('canceled', 'void', 'delete')
 
 #: How long a process keeps the active names before it reads them again, as definition.py does
 #: for a definition: a change made in another process is seen within a second.
@@ -283,7 +283,7 @@ def _named(model_cls, model_key: str, campaign):
 
 
 def _documents(model_cls, model_key: str, campaign):
-    return _named(model_cls, model_key, campaign).exclude(status__in=NOT_COUNTED)
+    return _named(model_cls, model_key, campaign).exclude(status__in=GONE)
 
 
 def _sum(qs, leaf: str) -> float:

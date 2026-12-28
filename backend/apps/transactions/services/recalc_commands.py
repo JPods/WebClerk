@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from apps.transactions.services.validate_status import GONE
+
 #: Documents with lines and totals; their line models, by door key.
 DOCUMENTS = ('quote', 'order', 'invoice', 'purchase', 'workorder', 'receipt')
 LINES = ('quote_line', 'order_line', 'invoice_line', 'purchase_line', 'workorder_line', 'receipt_line')
@@ -87,7 +89,7 @@ def close(ctx) -> Dict[str, Any]:
         # then the order." So a live invoice refuses it, and the refusal says which and why.
         from apps.transactions.models import Invoice
         live = list(Invoice.objects.filter(parent_model='order', parent_id=ctx.obj.pk)
-                    .exclude(status__in=INVOICE_GONE).order_by('pk'))
+                    .exclude(status__in=GONE).order_by('pk'))
         if live:
             posted = [i for i in live if i.dt_journaled]
             # The sentence names only the invoices this caller could read; the count is the order's.
@@ -114,10 +116,6 @@ def close(ctx) -> Dict[str, Any]:
         return result
     except ValidationError as e:
         raise Refused(400, 'close_refused', '; '.join(e.messages), getattr(e, 'message_dict', None))
-
-
-#: An invoice in one of these no longer stands against its order.
-INVOICE_GONE = ('void', 'delete', 'canceled')
 
 
 #: The figures recalc answers with, each the document's leaf of that name: a caller is shown the

@@ -29,7 +29,11 @@ from apps.core.services.save import save_record
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Terminal statuses — no transitions out
-TERMINAL = {'complete', 'canceled', 'paid', 'voided'}
+TERMINAL = {'complete', 'canceled', 'paid', 'void'}
+
+#: A document in one of these no longer stands: it is not counted, and it holds up nothing. The one list,
+#: spelled as the shipped status lists spell it (L2a-002: "void" here was "voided" there).
+GONE = ('void', 'delete', 'canceled')
 
 #: 'new' is what a document is born with (core/services/defaults.SHIPPED_STATUS; Bill,
 #: 2026-12-10): it leaves for 'planned' or for anything 'planned' may.
@@ -104,7 +108,7 @@ TRANSITIONS = {
         'released':         ['complete', 'canceled'],
         'complete':         [],
         'canceled':         [],
-        'voided':           [],
+        'void':             [],
     },
 }
 

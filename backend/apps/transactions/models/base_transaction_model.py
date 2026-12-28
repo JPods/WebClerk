@@ -307,7 +307,7 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
 
     def _stamp_completed(self, kwargs) -> None:
         """dt_completed is when the document reached a terminal status (complete, canceled, paid,
-        voided): stamped once on the way in, cleared on the way out (Q528, Bill 2026-12-23). The
+        void): stamped once on the way in, cleared on the way out (Q528, Bill 2026-12-23). The
         server writes it; no payload does (save.py SERVER_KEPT_LEAVES). A save limited to certain
         fields that moves the status carries dt_completed with it."""
         from apps.transactions.services.validate_status import TERMINAL
