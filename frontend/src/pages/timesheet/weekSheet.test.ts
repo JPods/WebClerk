@@ -25,17 +25,18 @@ describe("the week sheet", () => {
     expect(addDays("2026-12-28", 7)).toBe("2027-01-04");
   });
 
-  it("names a week by noon on its Monday and finds its sheet within a day either side", () => {
-    const q = weekQuery(MONDAY);
+  it("names the same week to the server whatever zone the reader is in, for a company in any zone", () => {
     const hour = 3600000;
-    expect(q.to - q.from).toBe(40 * hour);
-    const newYork = Date.UTC(2026, 11, 14, 5, 1);
-    for (const offset of [-12, -7, 0, 5.5, 11]) {
-      const noonThere = Date.UTC(2026, 11, 14, 12) - offset * hour;
-      expect(newYork).toBeGreaterThanOrEqual(noonThere - 26 * hour);
-      expect(newYork).toBeLessThanOrEqual(noonThere + 14 * hour);
-      expect(newYork - 168 * hour).toBeLessThan(noonThere - 26 * hour);
-      expect(newYork + 168 * hour).toBeGreaterThan(noonThere + 14 * hour);
+    const q = weekQuery(MONDAY);
+    expect(q.moment).toBe(Date.UTC(2026, 11, 14, 12));     // not the reader's own noon (L5-006)
+    for (const company of [-12, -5, 0, 5.5, 13, 14]) {
+      const begins = Date.UTC(2026, 11, 14, 0, 1) - company * hour;      // 00:01 Monday there
+      expect(q.moment).toBeGreaterThanOrEqual(begins - 60000);          // midnight: already that Monday
+      expect(q.moment).toBeLessThan(begins + 168 * hour);
+      expect(begins).toBeGreaterThanOrEqual(q.from);
+      expect(begins).toBeLessThanOrEqual(q.to);
+      expect(begins - 168 * hour).toBeLessThan(q.from);
+      expect(begins + 168 * hour).toBeGreaterThan(q.to);
     }
   });
 

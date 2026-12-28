@@ -127,14 +127,16 @@ export const weekStart = (day: string): string => addDays(day, -((fromDay(day).g
 export const weekDays = (monday: string): string[] => Array.from({ length: DAYS }, (_, i) => addDays(monday, i));
 
 /**
- * How a week is named to the server and found again. The server keeps a sheet's `dt_begin` at
- * 00:01 Monday in the company's time; the reader may be in another zone. Noon on the reader's
- * Monday names the week, and a sheet for it lies within 26 hours before and 14 after: wide
- * enough for any pair of zones, far narrower than the week between one sheet and the next.
+ * How a week is named to the server and found again, whatever zone the reader is in. The server
+ * keeps a sheet's `dt_begin` at 00:01 Monday in the company's time. Noon UTC on the calendar Monday
+ * falls in that company week in every zone (UTC-12 to UTC+14), so it names the week; the reader's
+ * own noon did not, from 13 hours ahead of the company (L5-006). The sheet lies between 26 hours
+ * before it and 1 after.
  */
 export const weekQuery = (monday: string) => {
-  const moment = fromDay(monday).getTime();
-  return { moment, from: moment - 26 * HOUR, to: moment + 14 * HOUR };
+  const [y, m, d] = monday.split("-").map(Number);
+  const moment = Date.UTC(y, m - 1, d, 12);
+  return { moment, from: moment - 26 * HOUR, to: moment + HOUR };
 };
 
 const week = <T,>(values: T[] | undefined, fill: T): T[] =>
