@@ -234,6 +234,24 @@ def test_only_a_marked_agent_acts_as_another_role(agents):
         access.act_as_role(agents['andi'], as_sales)
 
 
+def test_a_marked_agent_reads_as_the_roles_below_admin_and_as_no_higher(agents):
+    """Bill, 2026-12-28, Q818: below admin only."""
+    from rest_framework.exceptions import PermissionDenied
+    from apps.core.services import access
+    secret = _person('admin', security_level=9)
+    for agent in agents.values():
+        for role in access.ROLES:
+            asked = {access.ACT_AS_HEADER: role, 'REQUEST_METHOD': 'GET'}
+            if role in ('admin', 'superuser'):
+                with pytest.raises(PermissionDenied, match='cannot act as'):
+                    access.act_as_role(agent, asked)
+            else:
+                assert access.act_as_role(agent, asked) == role
+    for role in ('admin', ' Admin ', 'superuser'):
+        answer = _token(agents['athena'], HTTP_X_WC_ACT_AS=role).get(f'/wcapi/contact/{secret.pk}/')
+        assert answer.status_code == 403, answer.content
+
+
 def test_an_agents_address_is_kept_for_it_before_it_is_made(settings):
     settings.ATHENA_WC_EMAIL = 'athena@gates-test.internal'
     clerk = _person('sales')
