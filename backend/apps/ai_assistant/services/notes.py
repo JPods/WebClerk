@@ -20,7 +20,7 @@ Usage from any backend code::
                 name="Missing keyword field: phone",
                 details={"field": "phone", "suggestion": "add to refs_setup"})
 
-    report = get_report(category="pending", days=30, parent_model="customer")
+    report = get_report(Actor.system(source="code"), category="pending", days=30, parent_model="customer")
 """
 
 from __future__ import annotations
@@ -184,19 +184,48 @@ def open_alice_actions(role: str | None = None, **details):
 
 # ── Resolve ─────────────────────────────────────────────────────────
 
-def resolve_pending(action_id: int) -> Action:
-    """Mark an Alice to-do done."""
-    action = Action.objects.get(pk=action_id, purpose="alice")
-    for name, value in completion().items():
-        setattr(action, name, value)
-    action.save(update_fields=["status", "kanban_column", "dt_completed", "dt_modified"])
+def resolve_pending(actor, action_id: int) -> Action:
+    """Mark an Alice to-do done, as the person closing it: one of the Actions their role may change,
+    whose status it may change, saved through the door, which logs who did."""
+    from apps.core.services.door import Refused
+    from apps.core.services.role_filter import get_allowed_fields
+    from apps.core.services.save import save_record
+    from apps.core.services.verbs import changeable
+    action = changeable(actor, "action").filter(pk=action_id, purpose="alice").first()
+    if action is None:
+        raise Refused(404, "not_found", f"There is no Alice to-do {action_id} you can close.", {"id": action_id})
+    if actor.is_guarded and "status" not in get_allowed_fields(actor, "action", "edit"):
+        raise Refused(403, "edit_not_permitted", "Your role may not close an Alice to-do. Ask someone whose role "
+                      "changes the status of an action.", {"id": action_id})
+    action = save_record(actor, {"id": action.pk, "version": action.version}, model_key="action",
+                         server_set=completion()).obj
     logger.info("Alice to-do resolved: action=%s", action.pk)
     return action
 
 
 # ── Report ──────────────────────────────────────────────────────────
 
+#: The leaves a report prints from each model. A role that reads them on the record's own list reads
+#: them here, on the same rows; any other is shown none of that category.
+_PRINTS = {
+    "pending": ("action", ("action.en", "status", "dt_created", "config.alice.role", "config.alice.model",
+                           "config.alice.details")),
+    "log": ("log", ("action", "model_name", "dt_created", "config.name", "config.details")),
+}
+
+
+def _rows_shown(actor, category: str):
+    """Alice's rows of this category that this reader's role shows them, or None when it shows none."""
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.role_filter import get_allowed_fields
+    model_key, prints = _PRINTS[category]
+    if actor.is_guarded and not set(prints) <= set(get_allowed_fields(actor, model_key)):
+        return None
+    return visible_queryset(model_key, actor=actor)[1].filter(purpose=CATEGORY_PURPOSE_MAP[category])
+
+
 def get_report(
+    actor,
     category: str | None = None,
     *,
     days: int = 30,
@@ -205,20 +234,25 @@ def get_report(
     include_resolved: bool = False,
     limit: int = 200,
 ) -> dict[str, Any]:
-    """Build a summary report of Alice's notes.
+    """Build a summary report of Alice's notes, of the rows and leaves this reader's role shows them.
 
     Returns a dict with ``summary`` (counts by role) and ``items``
     (the most recent records, newest first).
     """
     if category and category not in CATEGORY_PURPOSE_MAP:
         raise ValueError(f"Invalid category '{category}'.")
+    shown = {c: _rows_shown(actor, c) for c in _PRINTS if category in (None, c)}
+    if all(rows is None for rows in shown.values()):
+        from apps.core.services.door import Refused
+        raise Refused(403, "view_not_permitted", "Your role does not read Alice's notes. Ask an admin if your "
+                      "job needs them.", {"category": category})
     cutoff_ms = int((timezone.now() - timedelta(days=days)).timestamp() * 1000)
     summary: list[dict[str, Any]] = []
     items: list[dict[str, Any]] = []
     total = 0
 
-    if category in (None, "pending"):
-        qs = Action.objects.filter(purpose="alice", dt_created__gte=cutoff_ms)
+    if shown.get("pending") is not None:
+        qs = shown["pending"].filter(dt_created__gte=cutoff_ms)
         if parent_model:
             qs = qs.filter(config__alice__model=parent_model)
         if role:
@@ -240,8 +274,8 @@ def get_report(
                   for r in rows]
         total += qs.count()
 
-    if category in (None, "log"):
-        qs = Log.objects.filter(purpose="alice", dt_created__gte=cutoff_ms)
+    if shown.get("log") is not None:
+        qs = shown["log"].filter(dt_created__gte=cutoff_ms)
         if parent_model:
             qs = qs.filter(model_name=parent_model)
         if role:
@@ -263,6 +297,7 @@ def get_report(
         "items": items,
         "total": total,
         "days": days,
+        "not_shown": sorted(c for c, rows in shown.items() if rows is None),
         "filters": {
             "category": category,
             "parent_model": parent_model,
