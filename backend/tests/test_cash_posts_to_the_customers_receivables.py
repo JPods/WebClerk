@@ -44,7 +44,7 @@ def test_an_unapplied_write_off_settles_the_customers_own_account(customer, char
 
 
 def test_cash_of_no_customer_uses_the_companys_accounts(chart_of_accounts):
-    cash = Cash.objects.create(amount=7, method='check')
+    cash = Cash.objects.create(amount=7, type='cash-in', method='check')
     posting.journalize_cash(cash.pk)
     assert _sides(cash) == {'debit': chart_of_accounts['undeposited_funds'],
                             'credit': chart_of_accounts['accounts_receivable']}

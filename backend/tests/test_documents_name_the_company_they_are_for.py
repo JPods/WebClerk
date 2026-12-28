@@ -83,8 +83,8 @@ def test_it_is_refused_on_live_data(renamed):
     assert _names(renamed) == ['Old customer', 'Old vendor']
 
 
-def test_a_posted_documents_next_save_names_its_company_as_it_is_now(renamed):
-    """Why the repair is of the data: the program itself does not freeze the name."""
-    invoice = Invoice.objects.get(pk=renamed[0].pk)
-    invoice.save()
-    assert _names(renamed)[0] == 'New customer'
+def test_the_next_save_names_the_company_as_it_is_now_unless_the_document_is_posted(renamed):
+    """A posted document keeps the name it was posted with (Bill, Q798): only the command repairs the demo's."""
+    for doc in renamed:
+        type(doc).objects.get(pk=doc.pk).save()
+    assert _names(renamed) == ['Old customer', 'New vendor']

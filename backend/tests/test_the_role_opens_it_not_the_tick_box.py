@@ -27,7 +27,7 @@ def test_report_fields_are_for_staff_by_role():
 def test_a_cash_rows_own_notes_are_for_staff_by_role():
     from apps.transactions.serializers.cash_serializer import CashSerializer
     from apps.transactions.models import Cash
-    row = Cash.objects.create(amount=5, method='check')
+    row = Cash.objects.create(amount=5, type='cash-in', method='check')
     shown = lambda user: set(CashSerializer(row, context={'request': SimpleNamespace(user=user)}).data)  # noqa: E731
     ticked, staff = shown(_user('customer', is_staff=True)), shown(_user('accounting'))
     assert ticked < staff

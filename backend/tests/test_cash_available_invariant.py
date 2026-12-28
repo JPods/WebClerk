@@ -20,18 +20,18 @@ def _cash(amount, available, pk=41, ida=None):
 
 
 def test_the_bug_that_hid_behind_in_step():
-    """A -60.00 payment reporting -120.00 available: more unspent than it ever held."""
-    msg = _cash_outside_its_own_range(_cash('-60.00', '-120.00'))
+    """A 60.00 payment reporting 120.00 available: more unspent than it ever held."""
+    msg = _cash_outside_its_own_range(_cash('60.00', '120.00'))
     assert msg and 'more unapplied than the payment ever held' in msg
 
 
 def test_opus_case_a_hundred_paid_reporting_two_hundred_left():
-    assert _cash_outside_its_own_range(_cash('-100.00', '-200.00'))
+    assert _cash_outside_its_own_range(_cash('100.00', '200.00'))
 
 
 def test_available_may_not_face_the_other_way():
-    """A payment out with money coming back is not a smaller number, it is a wrong one."""
-    assert _cash_outside_its_own_range(_cash('-20.00', '10.00'))
+    """An amount is positive, paid in or out (its type says which): less than nothing left is a wrong number."""
+    assert _cash_outside_its_own_range(_cash('20.00', '-10.00'))
     assert _cash_outside_its_own_range(_cash('100.00', '-10.00'))
 
 
@@ -42,17 +42,15 @@ def test_an_overapplied_payment_is_caught():
 # ── what is fine ─────────────────────────────────────────────────────────────────
 
 def test_fully_applied_is_fine():
-    assert _cash_outside_its_own_range(_cash('-60.00', '0.00')) is None
     assert _cash_outside_its_own_range(_cash('100.00', '0.00')) is None
 
 
 def test_partly_applied_is_fine():
-    assert _cash_outside_its_own_range(_cash('-500.00', '-379.00')) is None
     assert _cash_outside_its_own_range(_cash('500.00', '379.00')) is None
 
 
 def test_untouched_is_fine():
-    assert _cash_outside_its_own_range(_cash('-60.00', '-60.00')) is None
+    assert _cash_outside_its_own_range(_cash('60.00', '60.00')) is None
 
 
 def test_a_zero_payment_says_nothing():
