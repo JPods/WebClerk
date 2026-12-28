@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import inspect
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Type, cast
@@ -170,12 +171,22 @@ def acting_actor() -> Optional['Actor']:
 
 def acts(fn):
     """A door entry ``fn(actor, …)``: the actor is the acting one while it runs, so a Log
-    written anywhere inside records who triggered it (Bill, 2026-10-28)."""
+    written anywhere inside records who triggered it (Bill, 2026-10-28). The outermost entry
+    logs a refused edit of a locked record (refused_edits): by then the refused work has rolled
+    back, and a refusal further in would lose its row with it."""
+    names = inspect.signature(fn)
+
     @functools.wraps(fn)
     def run(actor, *args, **kwargs):
+        outermost = _ACTING.get() is None
         token = _ACTING.set(actor)
         try:
             return fn(actor, *args, **kwargs)
+        except Refused as refused:
+            if outermost:
+                from apps.core.services.refused_edits import note
+                note(refused, fn.__name__, names.bind(actor, *args, **kwargs).arguments)
+            raise
         finally:
             _ACTING.reset(token)
     return run
