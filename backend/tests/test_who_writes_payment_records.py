@@ -15,7 +15,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import may_edit, save_record
 from apps.core.services.verbs import COMMANDS, run_command
 from apps.transactions.models import Cash, Order
-from tests.test_cash_commands import _payservice_cash, gateway, invoice  # noqa: F401
+from tests.test_cash_commands import invoice  # noqa: F401
 from tests.test_migrations_on_a_used_database import _migrate
 from tests.utils import sign_in
 
@@ -174,12 +174,3 @@ def test_a_writer_records_a_payment_and_a_deposit(ruled, invoice, role):  # noqa
     run_command(actor, 'add_cash', 'invoice', invoice.pk, {'amount': '40', 'method': 'check', 'write_off_rest': True})
     run_command(actor, 'add_cash', 'order', on['order'].pk, {'amount': '5', 'method': 'check'})
     assert Cash.objects.count() == 4
-
-
-def test_support_writes_payment_records_and_neither_charges_nor_refunds_a_card(ruled, invoice, gateway):  # noqa: F811
-    support, cash = _actor('support'), _seen(_payservice_cash(invoice))
-    for command in ('charge_preview', 'pay', 'refund_preview', 'refund', 'settle_refund', 'settle_charge'):
-        with pytest.raises(Refused) as refused:
-            run_command(support, command, 'cash', cash.pk, {})
-        assert refused.value.code == 'command_not_permitted'
-    assert gateway.refunds == []

@@ -1,5 +1,5 @@
-"""Q813 (Bill, 2026-12-28: "accounting and admin both; sales may charge but not refund"): the card commands name their
-roles, whatever a role's access to Cash lets it edit."""
+"""Q813 (Bill, 2026-12-28: "accounting and admin both; sales may charge but not refund", then "support cards also"):
+the card commands name their roles, whatever a role's access to Cash lets it edit."""
 import importlib
 from decimal import Decimal
 
@@ -15,7 +15,7 @@ from tests.test_cash_commands import _balance, _payservice_cash, gateway, invoic
 pytestmark = pytest.mark.django_db
 CHARGE, REFUND = ('charge_preview', 'pay'), ('refund_preview', 'refund', 'settle_refund', 'settle_charge')
 MAY = {**{role: {*CHARGE, *REFUND} for role in ('superuser', 'admin', 'accounting')},
-       'sales': {*CHARGE}, 'customer': {*CHARGE}, 'buyer': {*CHARGE}}
+       'sales': {*CHARGE}, 'support': {*CHARGE}, 'customer': {*CHARGE}, 'buyer': {*CHARGE}}
 
 
 @pytest.fixture(autouse=True)
@@ -49,14 +49,15 @@ def test_the_commands_are_open_to_their_roles_only(role, invoice):  # noqa: F811
     assert admitted == MAY.get(role, set())
 
 
-def test_sales_charges_a_card_and_accounting_refunds_it(invoice, gateway, django_capture_on_commit_callbacks):  # noqa: F811
-    sales, accounting, cash = _actor('sales'), _actor('accounting'), _seen(_payservice_cash(invoice))
+@pytest.mark.parametrize('role', ['sales', 'support'])
+def test_sales_or_support_charges_a_card_and_accounting_refunds_it(role, invoice, gateway, django_capture_on_commit_callbacks):  # noqa: F811
+    charger, accounting, cash = _actor(role), _actor('accounting'), _seen(_payservice_cash(invoice))
     _seen(invoice)
     with django_capture_on_commit_callbacks(execute=True):
-        run_command(sales, 'pay', 'cash', cash.pk, {'payment_method_token': 'pm-1', 'amount': '100.00'})
+        run_command(charger, 'pay', 'cash', cash.pk, {'payment_method_token': 'pm-1', 'amount': '100.00'})
     assert _balance(invoice) == Decimal('0')
     with pytest.raises(Refused, match='done by these roles: admin, accounting') as refused:
-        run_command(sales, 'refund', 'cash', cash.pk, {})
+        run_command(charger, 'refund', 'cash', cash.pk, {})
     assert refused.value.status == 403 and gateway.refunds == []
     with django_capture_on_commit_callbacks(execute=True):
         run_command(accounting, 'refund', 'cash', cash.pk, {})

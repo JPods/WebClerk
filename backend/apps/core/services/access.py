@@ -55,9 +55,10 @@ STAFF_ROLES = ('superuser', 'admin', 'accounting', 'sales', 'production',
 #: The staff who send the books out: the GL for a period, as a file for the accountant (the lead,
 #: 2026-11-27). Every staff role reached GET /wcapi/reports/gl-export/ before.
 ACCOUNTING_ROLES = ('superuser', 'admin', 'accounting')
-#: The staff who charge a card (Bill, 2026-12-28, Q813: "accounting and admin both; sales may charge but not refund").
+#: The staff who charge a card (Bill, 2026-12-28, Q813: "accounting and admin both; sales may charge but not refund";
+#: then "support cards also": support charges as sales does).
 #: A refund, and what a person records of a charge or refund with no clear answer, are ACCOUNTING_ROLES'.
-CARD_CHARGE_ROLES = (*ACCOUNTING_ROLES, 'sales')
+CARD_CHARGE_ROLES = (*ACCOUNTING_ROLES, 'sales', 'support')
 #: The company's own people (Bill, 2026-11-29: "accounts read everyone, edit only accounting,
 #: admin+" — "everyone" is the employees). Not rep or agent: a rep sells for us from outside, and
 #: an agent works through the roles it is given.
