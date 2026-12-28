@@ -1,11 +1,12 @@
 """
-System Info View - Returns data set identification and system metadata.
+System Info View - which data set this server is on.
 
-This endpoint helps identify which environment/database the frontend
-and backend are communicating with.
+Anyone may ask that much: the sign-in page shows it, before there is a login. What software answers
+here, whether DEBUG is on and how long the queue is are for the company's own staff (Bill, 2026-12-02:
+say nothing about what software answered; S1-011).
 
-Includes pending queue health: flags when unprocessed pending records
-are older than 3 minutes (sign of stuck/deadlocked processes).
+For staff the pending queue is flagged when unprocessed pending records are older than 3 minutes
+(sign of stuck/deadlocked processes).
 """
 from django.conf import settings
 from django.utils import timezone
@@ -16,6 +17,7 @@ from decouple import config
 import platform
 import django
 
+from apps.core.permissions import IsStaffRole
 from apps.core.services import data_set
 from common.models import json_limits
 
@@ -25,63 +27,40 @@ PENDING_STALE_MS = 3 * 60 * 1000
 
 class SystemInfoView(APIView):
     """
-    Public endpoint that returns system identification info.
+    GET /wcapi/_system_info/
 
-    Used to verify frontend and backend are pointing to the same data set.
+    anyone:     data_set {id, name, is_demo}
+    signed in:  and what the app needs to work: instance_uuid, wchq, json_limits
+    staff:      and server versions, DEBUG, the pending queue
     """
     permission_classes = [AllowAny]
 
     def get(self, request):
-        # Get data set identification from environment
         # What the server and the database agree on (core/services/data_set.py)
-        data_set_kind = data_set.data_set_kind()
-        data_set_name = config('DATA_SET_NAME', default='Unknown Environment')
-        instance_uuid = config('WC_INSTANCE_UUID', default='')
-
-        # Get database info (sanitized - no credentials)
-        db_host = config('DATABASE_HOST', default='unknown')
-        db_name = config('DATABASE_NAME', default='unknown')
-
-        # Mask the host for security (show only last segment)
-        if db_host and db_host not in ['localhost', '127.0.0.1', 'unknown']:
-            # Show partial IP for identification without full exposure
-            parts = db_host.split('.')
-            if len(parts) == 4:
-                db_host_masked = f"***.***.***.{parts[-1]}"
-            else:
-                db_host_masked = db_host[:3] + '***'
-        else:
-            db_host_masked = db_host
-
-        # WC HQ connection info (for issue forwarding + Alice escalation)
-        # The Athena token never leaves the server — the browser posts through /wcapi/_wchq_submit/.
-        from apps.sync.services.connections import wchq_link
-        wchq = {'url': wchq_link()[0]}
-
-        # Pending queue health check
-        pending_health = self._check_pending_health()
-
-        return Response({
-            'instance_uuid': instance_uuid,
-            'wchq': wchq,
-            'data_set': {
-                'id': data_set_kind,
-                'name': data_set_name,
-                'is_demo': data_set_kind == data_set.DEMO,
-            },
-            'database': {
-                'host': db_host_masked,
-                'name': db_name,
-            },
-            'server': {
-                'debug': settings.DEBUG,
-                'django_version': django.VERSION[:3],
-                'python_version': platform.python_version(),
-            },
-            'pending': pending_health,
-            'json_limits': json_limits(),
-            'message': f"Connected to {data_set_name} ({data_set_kind})"
-        })
+        kind = data_set.data_set_kind()
+        name = config('DATA_SET_NAME', default='Unknown Environment')
+        told = {
+            'data_set': {'id': kind, 'name': name, 'is_demo': kind == data_set.DEMO},
+            'message': f'Connected to {name} ({kind})',
+        }
+        if request.user.is_authenticated:
+            # The Athena token never leaves the server — the browser posts through /wcapi/_wchq_submit/.
+            from apps.sync.services.connections import wchq_link
+            told |= {
+                'instance_uuid': config('WC_INSTANCE_UUID', default=''),
+                'wchq': {'url': wchq_link()[0]},
+                'json_limits': json_limits(),
+            }
+        if IsStaffRole().has_permission(request, self):
+            told |= {
+                'server': {
+                    'debug': settings.DEBUG,
+                    'django_version': django.VERSION[:3],
+                    'python_version': platform.python_version(),
+                },
+                'pending': self._check_pending_health(),
+            }
+        return Response(told)
 
     @staticmethod
     def _check_pending_health():

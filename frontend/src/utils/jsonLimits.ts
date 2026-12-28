@@ -39,6 +39,7 @@ export function loadJsonLimits(): Promise<JsonLimits | null> {
       .then(res => {
         const body: any = res.data;
         limits = (body?.data ?? body)?.json_limits ?? null;
+        if (!limits) loading = null;        // told to a signed-in person only: asked again after sign-in
         return limits;
       })
       .catch(() => { loading = null; return null; });
