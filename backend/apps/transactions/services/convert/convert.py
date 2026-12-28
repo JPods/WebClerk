@@ -498,8 +498,7 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
         time_billing.note_raises(result.obj, time_raised)
 
     messages = list(result.messages or [])
-    if take is None:
-        messages.extend(time_notes)
+    messages.extend(time_notes)          # the lines named or not: hours waiting are said either way
     if short:
         messages.append("Not everything shipped. " + "; ".join(
             f"{label}: {shipped:g} of {asked:g} invoiced, {asked - shipped:g} stays on the order"

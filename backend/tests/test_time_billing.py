@@ -602,6 +602,18 @@ def test_to_invoice_takes_no_named_quantity_for_hours(steve, hours_order):
     assert set(TimeEntry.objects.values_list('status', 'invoice_line__invoice_id')) == {('billed', invoice.pk)}
 
 
+def test_to_invoice_says_the_hours_notes_when_the_lines_are_named(steve, hours_order):
+    """The notes were said only when no lines were named, so hours still waiting went unsaid (L5-028)."""
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [3]))
+    _apply(hours_order)
+    _week_on(steve, line, [2], week=1)                                       # typed, not approved
+    invoice, said = _invoice(steve, hours_order, apply=False, lines=[{'line_id': line.pk}])
+    note = next((m for m in said if '3 approved hours invoiced' in m), '')
+    assert '2 hours are not approved yet' in note, said
+    assert any(note in e['mgs'] for e in invoice.comments['process']), 'kept on the invoice too'
+
+
 def test_a_named_quantity_of_hours_elsewhere_marks_no_time_billed(steve, hours_order):
     """A quote agrees hours and a purchase buys them: no time entry is on either, so the quantity stands."""
     from apps.orgs.models import OrgBase
