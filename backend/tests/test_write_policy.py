@@ -165,7 +165,7 @@ class TestWcapiSave:
             security_level=1)   # as the save door stamps a new contact; 0 is staff-only
         resp = wcapi_save(_auth_client(employee), {
             "model_name": "contact", "id": target.pk,
-            "email": "updated@example.com", "is_superuser": True,
+            "name_first": "Updated", "is_superuser": True,
         }, format="json")
 
         assert resp.status_code == 403, resp.data
@@ -173,7 +173,7 @@ class TestWcapiSave:
         assert resp.data["error"]["details"] == "is_superuser"
         target.refresh_from_db()
         assert target.is_superuser is False
-        assert target.email == "target@example.com"
+        assert target.name_first != "Updated"
 
     def test_admin_save_can_set_any_field(self, django_user_model):
         admin = django_user_model.objects.create_superuser(
