@@ -569,6 +569,13 @@ def unapply_cash_application(pending_id: int, reason: str = '', acted_by=None) -
                .get(pk=pending_id, purpose__in=cash_door.CASH_PURPOSES))
     changes = pending.changes if isinstance(pending.changes, dict) else {}
 
+    if changes.get('reverses'):
+        # Reversed again, it would put the money back by a record that no guard counts
+        # (cash_door._applications and live read an application and its reversals, not theirs).
+        raise ValueError(
+            f"{pending_id} is the reversal of application {changes['reverses']}, not an application, so it is not "
+            f"unapplied. To put the money back on the document, apply the cash to it again.")
+
     if (changes.get('kind') or '') in ADJUSTMENT_METHODS:
         raise ValueError(
             f"application {pending_id} is a {changes['kind']} adjustment, not money received. "
