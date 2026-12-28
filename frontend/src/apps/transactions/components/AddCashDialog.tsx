@@ -11,7 +11,7 @@
  * customer's cash paid out is listed, and every amount is negative (Bill, 2026-12-20).
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
- * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
+ * startCardCash makes a connection-payservice Cash, then payCardCash pays it through the gateway.
  */
 import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useState } from 'react';

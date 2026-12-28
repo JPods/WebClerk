@@ -487,7 +487,7 @@ STAFF_MESSAGE_ACCESS = {
 
 #: Commands a portal person may run; every other command is staff's.
 #: Each one checks for itself whose record it is.
-PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign'), ('serial', 'claim'),
+PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('cash', 'charge_preview'), ('serial', 'assign'), ('serial', 'claim'),
                              ('action', 'comment')})
 #: Open support actions one portal contact may hold at a time (Bill, 2026-09-28).
 PORTAL_OPEN_ACTIONS = 3

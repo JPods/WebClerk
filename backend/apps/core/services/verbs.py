@@ -69,6 +69,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'save': _save,
     'delete': _delete,
     'pay': _command('pay'),
+    'charge_preview': _command('charge_preview'),   # cash~charge_preview: the surcharge and total, before the pay; writes nothing
     'refund': _command('refund'),
     'settle_refund': _command('settle_refund'),     # cash~settle_refund: what the processor shows of an unanswered refund (Q789)
     'applied': _command('applied'),                 # cash~applied, invoice~applied: what may be unapplied; writes nothing
@@ -452,7 +453,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize', 'reverse_entry'})
 
 

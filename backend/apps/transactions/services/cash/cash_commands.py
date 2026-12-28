@@ -2,7 +2,8 @@
 
     POST /wcapi/cash/                        {purpose: "connection-payservice", invoice_id, method, …}
                                              — everything but the money, for its id
-    POST /wcapi/cash/<id>/pay/               charge it: {payment_method_token}
+    POST /wcapi/cash/<id>/charge_preview/    what a pay with this card would charge; writes nothing
+    POST /wcapi/cash/<id>/pay/               charge it: {payment_method_token, charged: the total shown}
     POST /wcapi/cash/<id>/refund/            refund it: {amount_cents?}
     POST /wcapi/cash/<id>/settle_refund/     what the processor shows of a refund with no clear answer
     POST /wcapi/cash/_receive/<provider>/    the gateway tells us how a charge ended
@@ -97,8 +98,7 @@ def _seen(event_id: Optional[str]) -> bool:
 
 # ── pay ───────────────────────────────────────────────────────────────
 
-def pay(ctx) -> Dict[str, Any]:
-    cash = ctx.obj
+def _card_token(ctx) -> str:
     token = ctx.data.get('payment_method_token')
     if token in (None, ''):
         raise Refused(400, 'payment_method_token_required',
@@ -107,6 +107,67 @@ def pay(ctx) -> Dict[str, Any]:
         raise Refused(400, 'payment_method_token_invalid',
                       'payment_method_token is the text the card form gives back for the card: send that text as it is, '
                       'not a number, a list or an object. Enter the card again to get a new one. Nothing was charged.')
+    return token
+
+
+def _refuse_another_currency(invoice, gateway) -> None:
+    """A card is charged in the currency set on the payment Connection, and only for a document in that currency
+    (Bill, 2026-12-28, Q791). A document that names none is in the company's base currency. WebClerk holds every
+    amount in the base currency, so a Connection in another one has no figure here to charge: refused too."""
+    from apps.accounts.services.exchange_rates import NoRate, base_currency
+    charged_in = (gateway.currency or '').strip().upper()
+    if not charged_in:
+        raise Refused(409, 'currency_not_set',
+                      'The payment Connection names no currency to charge in. Enter it (config.currency, such as USD) '
+                      'on the Spreedly Connection. Nothing was charged.')
+    try:
+        base = base_currency()
+    except NoRate as e:
+        raise Refused(409, 'currency_not_set', f'{e} Enter it, then take the payment. Nothing was charged.') from e
+    held = invoice.finance if isinstance(invoice.finance, dict) else {}
+    document = str(held.get('exchange_currency') or base).strip().upper()
+    if document != charged_in:
+        raise Refused(409, 'currency_differs',
+                      f'Invoice {invoice.ida or invoice.pk} is in {document} and cards are charged in {charged_in}, the '
+                      f'currency of the payment Connection. Take this payment another way, or in {document} through a '
+                      f'Connection set to it. Nothing was charged.', {'document': document, 'connection': charged_in})
+    if base != charged_in:
+        raise Refused(409, 'currency_differs',
+                      f'Cards are charged in {charged_in} and WebClerk keeps the amounts of invoice '
+                      f'{invoice.ida or invoice.pk} in {base}: the figure to charge would be the wrong one. Take this '
+                      f'payment another way. Nothing was charged.', {'document': base, 'connection': charged_in})
+
+
+#: What the processor calls a card a surcharge may be added to. A charge card is paid off, not drawn from an account.
+SURCHARGED_CARDS = ('credit', 'charge card')
+
+
+def card_type(gateway, token: str) -> str:
+    """'credit', 'debit', … as the processor says it of this payment method before it is charged, or 'unknown'.
+
+    Spreedly gives it as bin_metadata.card_type on the payment method, to an organization with its Advanced Vault,
+    and null where it does not know (https://developer.spreedly.com/docs/bin-metadata). It is shown and used for this
+    charge, and kept nowhere (the token rule, spreedly_gateway). No answer is 'unknown', which carries no surcharge."""
+    from apps.transactions.services.cash.spreedly_gateway import GatewayUnanswered, SpreedlyError
+    try:
+        method = gateway.get_payment_method(token).get('payment_method') or {}
+    except (SpreedlyError, GatewayUnanswered) as e:
+        logger.warning('The processor did not say what type of card this is, so it carries no surcharge: %s', e)
+        return 'unknown'
+    said = str((method.get('bin_metadata') or {}).get('card_type') or '').strip().lower()
+    if not said:
+        logger.warning('The processor names no card type (bin_metadata) for this card, so it carries no surcharge. '
+                       'Spreedly gives it to an organization with its Advanced Vault.')
+    return said or 'unknown'
+
+
+def _charge_for(ctx) -> Dict[str, Any]:
+    """What this Cash would charge, to which invoice, and the surcharge in it: the one computation, for the preview the
+    payer sees and for the pay (Bill, 2026-12-28, Q793). It refuses what a pay refuses and writes nothing. The card's
+    type is asked before the invoice is locked, and only when the company surcharges cards."""
+    from apps.transactions.models import Invoice
+    from apps.transactions.services.pricing.dual_pricing import compute_cash_amount, get_dual_pricing_config
+    cash, token = ctx.obj, _card_token(ctx)
     if ctx.data.get('method') not in (None, '', 'card'):
         raise Refused(400, 'pay_method_is_card',
                       'A payment through the card form is a card payment: the pay sets the method itself. Send it '
@@ -118,54 +179,99 @@ def pay(ctx) -> Dict[str, Any]:
                       f'starts with a new naked Cash (POST /wcapi/cash/ '
                       f'{{"purpose": "{PAYSERVICE}"}}).',
                       {'id': cash.pk, 'status': cash.status, 'purpose': cash.purpose})
-    # The naked Cash is filled here, under its lock: what it pays comes with the pay (Bill 09-26).
+    # The naked Cash is filled at its pay, under its lock: what it pays comes with the pay (Bill 09-26).
     invoice_id = ctx.data.get('invoice_id') or cash.invoice_id
     if not invoice_id:
         raise Refused(400, 'invoice_required',
                       f'Say which invoice this pays: {{"invoice_id": n, "amount": x, '
                       f'"payment_method_token": "…"}}.')
-
-    from apps.transactions.models import Invoice
-    from apps.transactions.services.pricing.dual_pricing import compute_cash_amount
     if ctx.actor.is_guarded:
         # The naked save named no invoice, so its write-scope check could not see one: the
         # person must be able to see the invoice they pay (a rep, another rep's customer).
         from apps.core.services.record_serialize import visible_queryset
         if not visible_queryset('invoice', actor=ctx.actor)[1].filter(pk=invoice_id).exists():
             raise Refused(404, 'not_found', f'Invoice {invoice_id} not found', {'invoice_id': invoice_id})
-    invoice = Invoice.objects.select_for_update().filter(pk=invoice_id).first()
-    if invoice is None:
-        raise Refused(404, 'not_found', f'Invoice {invoice_id} not found', {'invoice_id': invoice_id})
-    cash.invoice_id = invoice.pk
-    cash.customer_id = cash.customer_id or invoice.customer_id
-    cash.method = 'card'        # the server's word, whatever the Cash was saved with: the surcharge follows it (Q771)
     amount = _d(ctx.data.get('amount')).quantize(Decimal('0.01'))
-    balance = _d((invoice.totals or {}).get('balance'))
     if amount <= 0:
         raise Refused(400, 'amount_required', 'A payment needs an amount above zero.')
-    if amount > balance:
-        raise Refused(400, 'amount_exceeds_balance',
-                      f'Invoice {invoice.pk} has {balance} to pay; {amount} was asked. Nothing '
-                      f'was charged.', {'balance': float(balance), 'amount': float(amount)})
 
+    def read(rows):
+        found = rows.filter(pk=invoice_id).first()
+        if found is None:
+            raise Refused(404, 'not_found', f'Invoice {invoice_id} not found', {'invoice_id': invoice_id})
+        balance = _d((found.totals or {}).get('balance'))
+        if amount > balance:
+            raise Refused(400, 'amount_exceeds_balance',
+                          f'Invoice {found.pk} has {balance} to pay; {amount} was asked. Nothing '
+                          f'was charged.', {'balance': float(balance), 'amount': float(amount)})
+        return found
+
+    read(Invoice.objects)                # what would be refused is refused before the gateway is asked anything
     try:
-        _gateway()                       # before anything is marked processing
+        gateway = _gateway()             # before anything is marked processing
     except CannotCharge as e:
         raise Refused(503, 'card_payments_unavailable', str(e))
+    pricing_rule = get_dual_pricing_config()
+    kind = card_type(gateway, token) if pricing_rule.get('enabled') else ''
+    invoice = read(Invoice.objects.select_for_update())
+    _refuse_another_currency(invoice, gateway)
 
     # A card surcharge (dual pricing) is the same share of this payment as of the whole
     # invoice; the invoice is paid the amount, the surcharge is the fee.
-    pricing = compute_cash_amount(invoice.totals or {}, cash.method or '')
-    surcharge = _d(pricing['surcharge'])
-    cash_total = _d(pricing['amount']) - surcharge
-    fee = ((surcharge * amount / cash_total).quantize(Decimal('0.01'))
-           if surcharge > 0 and cash_total > 0 else Decimal('0'))
-    charge = amount + fee
+    pricing = compute_cash_amount(invoice.totals or {}, 'card')
+    fee = Decimal('0')
+    if kind in SURCHARGED_CARDS:
+        surcharge = _d(pricing['surcharge'])
+        cash_total = _d(pricing['amount']) - surcharge
+        if surcharge > 0 and cash_total > 0:
+            fee = (surcharge * amount / cash_total).quantize(Decimal('0.01'))
+    return {'token': token, 'invoice': invoice, 'amount': amount, 'fee': fee, 'charge': amount + fee,
+            'rate': pricing['card_rate'], 'is_cash_price': fee == 0, 'card_type': kind,
+            'disclosure': str(pricing_rule.get('disclosure_text') or '').replace(
+                '{rate}', f"{float(pricing['card_rate']):.1f}") if fee else ''}
+
+
+def charge_preview(ctx) -> Dict[str, Any]:
+    """What a pay with this card would charge, before it is charged: the amount, the surcharge and the total. Writes
+    nothing (Bill, 2026-12-28, Q793)."""
+    due = _charge_for(ctx)
+    return {'amount': float(due['amount']), 'surcharge': float(due['fee']), 'charged': float(due['charge']),
+            'card_type': due['card_type'], 'disclosure': due['disclosure']}
+
+
+def _refuse_an_unseen_surcharge(ctx, due) -> None:
+    """The pay sends the total the payer saw. With a surcharge it must be there, and it must be this charge's."""
+    seen = ctx.data.get('charged')
+    if seen in (None, ''):
+        if not due['fee']:
+            return
+        said = 'the payer has not been shown it'
+    else:
+        try:
+            if Decimal(str(seen)) == due['charge']:
+                return
+        except ArithmeticError:
+            pass
+        said = f'the payer was shown {seen}'
+    raise Refused(409, 'surcharge_not_shown',
+                  f"This card would be charged {due['charge']:.2f} ({due['amount']:.2f} and a surcharge of "
+                  f"{due['fee']:.2f}), and {said}. Show it (POST /wcapi/cash/{ctx.obj.pk}/charge_preview/), then pay "
+                  f"with that total as \"charged\". Nothing was charged.",
+                  {'surcharge': float(due['fee']), 'charged': float(due['charge'])})
+
+
+def pay(ctx) -> Dict[str, Any]:
+    cash, due = ctx.obj, _charge_for(ctx)
+    _refuse_an_unseen_surcharge(ctx, due)
+    token, invoice, amount, fee, charge = (due[k] for k in ('token', 'invoice', 'amount', 'fee', 'charge'))
+    cash.invoice_id = invoice.pk
+    cash.customer_id = cash.customer_id or invoice.customer_id
+    cash.method = 'card'        # the server's word, whatever the Cash was saved with: the surcharge follows it (Q771)
 
     meta = cash.metadata if isinstance(cash.metadata, dict) else {}
     if fee > 0:
         meta.setdefault('processing_fees', []).append({
-            'type': 'dual-pricing-surcharge', 'rate': pricing['card_rate'],
+            'type': 'dual-pricing-surcharge', 'rate': due['rate'],
             'amount': float(fee), 'base_total': float(amount)})
     # The payment values wait in metadata.payservice until the gateway says yes (Bill,
     # 2026-09-26): a crash or a decline leaves amount/fee empty, so nothing reads as money.
@@ -182,15 +288,15 @@ def pay(ctx) -> Dict[str, Any]:
     cash_id = cash.pk
     answer = {'id': cash_id, 'status': 'processing', 'amount': float(amount),
               'surcharge': float(fee), 'charged': float(charge),
-              'is_cash_price': pricing['is_cash_price']}
+              'is_cash_price': due['is_cash_price']}
 
-    def charge():
+    def charge_it():
         # What the processor said, as the pay's own word: the payer is told why a card was
         # declined though their role does not view the Cash's gateway_response (which does not
         # keep the sentence either).
         answer['message'] = charge_card(cash_id, token)
 
-    transaction.on_commit(charge)
+    transaction.on_commit(charge_it)
     return answer
 
 
@@ -626,6 +732,8 @@ def receive(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services import access
     from apps.core.services.verbs import PARTY_POSTS, register_command
+    register_command('cash', 'charge_preview', charge_preview, says=('card_type', 'disclosure'),
+                     shows={'surcharge': 'amount', 'charged': 'amount'})
     register_command('cash', 'pay', pay, says=('is_cash_price', 'message'),
                      shows={'surcharge': 'amount', 'charged': 'amount'}, posts=PARTY_POSTS)
     register_command('cash', 'refund', refund, says=('message',), shows={'refund_cents': 'amount'},

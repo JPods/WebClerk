@@ -37,7 +37,7 @@ class SpreedlyService:
         self.access_secret = access_secret
         self.gateway_token = gateway_token
         self.test_mode = test_mode          # as the Connection says: real only when it says so
-        self.currency = currency            # the Connection's, for the card form
+        self.currency = currency            # the Connection's: what a card is charged in
         self.signing_key = signing_key      # what Spreedly signs its webhook with; needed for nothing else
 
     @classmethod
@@ -104,27 +104,25 @@ class SpreedlyService:
 
     # ── Transactions ─────────────────────────────────────────────────
 
-    def purchase(self, payment_method_token: str, amount_cents: int,
-                 currency: str = "USD", order_id: str = "") -> dict:
-        """Authorize + capture in one step."""
+    def purchase(self, payment_method_token: str, amount_cents: int, order_id: str = "") -> dict:
+        """Authorize + capture in one step, in the Connection's currency (Bill, 2026-12-28, Q791)."""
         body = {
             "transaction": {
                 "payment_method_token": payment_method_token,
                 "amount": amount_cents,
-                "currency_code": currency,
+                "currency_code": self.currency,
                 "order_id": order_id,
             }
         }
         return self._request("POST", f"/gateways/{self.gateway_token}/purchase.json", body)
 
-    def authorize(self, payment_method_token: str, amount_cents: int,
-                  currency: str = "USD", order_id: str = "") -> dict:
-        """Authorize only — capture later."""
+    def authorize(self, payment_method_token: str, amount_cents: int, order_id: str = "") -> dict:
+        """Authorize only — capture later. In the Connection's currency."""
         body = {
             "transaction": {
                 "payment_method_token": payment_method_token,
                 "amount": amount_cents,
-                "currency_code": currency,
+                "currency_code": self.currency,
                 "order_id": order_id,
             }
         }

@@ -38,6 +38,11 @@ def _rates(profile) -> dict:
     return held
 
 
+def base_currency() -> str:
+    """The currency every stored amount is in."""
+    return _rates(_profile())['base_currency'].upper()
+
+
 def get_rate(currency_code: str) -> Optional[Decimal]:
     """Today's rate, base to foreign: 1 for the base currency, None when none is entered."""
     held, code = _rates(_profile()), currency_code.upper()

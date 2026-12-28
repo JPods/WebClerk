@@ -575,7 +575,7 @@ def test_with_dual_pricing_on_a_card_pay_carries_the_surcharge(
     cash_id, token = _card_cash(client, invoice), card_token()
     Cash.objects.filter(pk=cash_id).update(method=saved_as)
     paid = _pay(client, django_capture_on_commit_callbacks, cash_id,
-                {'amount': '100.00', 'payment_method_token': token, **sent})
+                {'amount': '100.00', 'payment_method_token': token, 'charged': 103.5, **sent})
     assert paid.status_code == 200, paid.content
     assert gateway.purchases == [(token, 10350, f'wc3-{cash_id}')]
     cash = Cash.objects.get(pk=cash_id)
