@@ -23,6 +23,7 @@ deleted, its work moves into the save and the document hooks):
 - a new line with no number takes the header's next ``line_increment``;
 - a line marked ``_dirty: false`` is left as it is; ``_delete: true`` deletes it;
 - ``totals`` are the engine's, never the caller's;
+- a value is read, refused and coached as the same value on a header is (_line_value, _judge_line; L9-022);
 - the header's ``refs.links.<model>_line`` list is the line signal's to keep, once per unit.
 """
 from __future__ import annotations
@@ -124,6 +125,7 @@ def _copy_line_fields(line_obj, line_data: dict, skip_fields: tuple, writable: d
         details = [_coach_unknown(key, type(line_obj), json_names) for key in unknown]
         raise Refused(400, 'unknown_field', f"Not fields of a {model_key} line: " + '; '.join(details),
                       {'line_id': line_data.get('id'), 'unknown': details})
+    refused = []
     for field_name, field_value in line_data.items():
         if field_name in skip_fields or field_name == 'version' or field_name.startswith('_'):
             continue
@@ -139,7 +141,69 @@ def _copy_line_fields(line_obj, line_data: dict, skip_fields: tuple, writable: d
             held = getattr(line_obj, attname, None)
             if isinstance(held, dict) and held:
                 field_value = {**held, **field_value}
-        setattr(line_obj, attname, field_value)
+        try:
+            setattr(line_obj, attname, _line_value(line_obj, attname, field_value))
+        except _LeaveAsItIs:
+            continue
+        except ValueError as e:
+            refused.append(f'{field_name}: {e}')
+    if refused:
+        raise Refused(400, 'invalid_field', 'Not saved: ' + '; '.join(refused), refused)
+
+
+class _LeaveAsItIs(Exception):
+    """An empty box sent for a number that must have a value: the line keeps the one it has."""
+
+
+def _line_value(line_obj, attname: str, value):
+    """The value as the line's column holds it, read as a header's is (save_field_assignment): its size,
+    no file in a text field, a number for a number. Raises ValueError in words for the person."""
+    from apps.core.services.save_field_assignment import NUMERIC_FIELD_NAMES, _check_binary_content, check_field_size, column_value
+    from common.models import save_field_cap
+    line_model = type(line_obj)
+    field = line_model._meta.get_field(attname)
+    if value == '' and (field.is_relation or type(field).__name__ in NUMERIC_FIELD_NAMES):
+        if not field.null:
+            raise _LeaveAsItIs
+        return None
+    if value is None:
+        return None
+    binary = _check_binary_content(value, attname, line_model._meta.model_name)
+    if binary:
+        raise ValueError(binary)
+    cap = save_field_cap(line_model, attname)
+    if cap is not None:
+        check_field_size(value, cap, attname)
+    if isinstance(field, models.JSONField):
+        if not isinstance(value, (dict, list)):
+            raise ValueError(f'holds an object or a list, not {str(value)[:40]!r}')
+        return value
+    if field.is_relation:
+        value = value.get('id') if isinstance(value, dict) else value      # {id, ida, name}, as it is served
+        if not str(value).strip().isdigit():
+            raise ValueError(f'{str(value)[:40]!r} is not the id of a record')
+        return int(value)
+    return column_value(value, line_model, attname)
+
+
+def _judge_line(line_obj, was: dict, line_data: dict, actor, line_key: str) -> None:
+    """What the header's fields are held to once they are set (save._write): terms and price level that
+    exist, listed values, text that fits its column, envelopes their schemas accept."""
+    from apps.core.services import save
+    from apps.core.services.save_envelope import refused_by_schema
+    try:
+        save._terms_are_named(line_obj, was)
+        save._price_level_is_named(line_obj, was)
+        if actor is not None:
+            save._values_are_listed(actor, line_obj, was, line_key)
+        save._values_fit(line_obj, was, line_key)
+        refused = refused_by_schema(line_obj, line_key, line_data, was)
+        if refused:
+            raise Refused(400, 'envelope_invalid', f'Envelope validation failed: {refused}', refused)
+    except Refused as e:
+        e.message = f"Line {line_obj.line_number or line_obj.pk or '(new)'}: {e.message}"
+        e.args = (e.message,)
+        raise
 
 
 def _keep_hidden_commission(line_obj, stored, actor, norm_model: str, notes: list) -> None:
@@ -381,6 +445,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
     if not isinstance(lines_data, list):
         raise Refused(400, 'lines_not_a_list', '"lines" must be a list of lines.', model_key)
 
+    from apps.core.services.save import _snapshot
     from apps.transactions.services.line_door import require_warehouse
     line_model_name, fk_field_name = LINE_MODEL_MAP[norm_model]
     line_key = f'{norm_model}_line'
@@ -460,9 +525,11 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
             if keep_uuid:
                 line_obj.uuid = keep_uuid
             line_obj._actor = actor
+            was = _snapshot(line_obj)
             setattr(line_obj, f'{fk_field_name}_id', obj.pk)
             _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=False,
                               model_key=model_key)
+            _judge_line(line_obj, was, line_data, actor, line_key)
             _keep_hidden_commission(line_obj, {}, actor, norm_model, notes)
             if not getattr(line_obj, 'line_number', 0):
                 line_obj.line_number = next_number
@@ -500,8 +567,10 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
         held_identity = _item_identity(line_obj)
         before_quantity = dict(line_obj.quantity or {})
         stored_commission = getattr(line_obj, 'commission', None)
+        was = _snapshot(line_obj)
         _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=True,
                           model_key=model_key)
+        _judge_line(line_obj, was, line_data, actor, line_key)
         _keep_hidden_commission(line_obj, stored_commission, actor, norm_model, notes)
         _derive_item_fk(line_obj, line_data)
         _refuse_identity_change(line_obj, held_identity, model_key)
