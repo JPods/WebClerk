@@ -259,13 +259,21 @@ RUNS = {('order', v) for v in ('clone', 'close', 'complete', 'hold', 'lock', 'pa
 #: What a rep is refused: it makes an invoice, packs and ships, or takes cash (Q742) ...
 NOT_A_REPS = {('order', 'to_invoice'), ('quote', 'to_invoice'), ('order', 'pack'), ('order', 'packing'), ('order', 'pick'),
               ('order', 'add_cash')} \
-    | {(m, v) for m in KINDS for v in ('acknowledge_credit', 'populate_commission')}      # an employee's: credit, and what reps are paid
+    | {(m, 'acknowledge_credit') for m in KINDS}                                          # an employee's word
 #: ... or it makes, changes or reads records of a kind a rep has no access to: purchases, hours.
 ANOTHER_KIND = {('order', 'to_purchase'), ('order', 'add_time'), ('order', 'time_waiting')}
+#: What reps are paid is accounting's, unless the company opens it to its employees (Q566): not sales' either.
+ACCOUNTINGS = {(m, 'populate_commission') for m in KINDS}
 
 
 def test_every_command_on_a_quote_or_order_is_classed():
-    assert {c for c in COMMANDS if c[0] in KINDS} == RUNS | NOT_A_REPS | ANOTHER_KIND
+    assert {c for c in COMMANDS if c[0] in KINDS} == RUNS | NOT_A_REPS | ANOTHER_KIND | ACCOUNTINGS
+
+
+@pytest.mark.parametrize('model, verb', sorted(ACCOUNTINGS))
+def test_accountings_commands_are_neither_a_reps_nor_sales(desk, model, verb):
+    doc, _line = _document(desk, model)
+    assert [run(desk[who], model, doc.pk, verb, {}).status_code for who in ('client', 'sales')] == [403, 403]
 
 
 @pytest.mark.parametrize('model, verb', sorted(RUNS))
