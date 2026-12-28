@@ -44,7 +44,8 @@ createdb commerce_expert
 cp .env.template .env
 python3 -I common/signing_key.py .env    # makes this installation's signing key; it does not start without one
 # Edit .env — set LOCAL_DATABASE_USER to your postgres user.
-# To try it on your own computer: DATA_SET_KIND=demo and DEBUG=True
+# To try it on your own computer: DATA_SET_KIND=demo, DEBUG=True and TRUSTED_PROXY_HOPS=0 (no nginx in front)
+# For a real company: PORTAL_URL, the https address people open it at
 
 # Initialize
 python manage.py init_instance_env

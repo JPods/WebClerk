@@ -57,12 +57,13 @@ grep "git+" requirements.txt | venv/bin/pip install --no-deps -r /dev/stdin -q
 echo "  $(venv/bin/pip list --format=freeze | wc -l | tr -d ' ') packages installed"
 
 # write_env <live|demo> <address people open it at>: the settings the server accepts for each.
-# live: DEBUG off, https only. demo: DEBUG on, which the server allows only where the data is not real.
+# live: DEBUG off, https only, behind the shipped nginx file. demo: DEBUG on, which the server allows only
+# where the data is not real, and reached directly.
 write_env() {
-  local kind="$1" portal="$2" debug
+  local kind="$1" portal="$2" debug hops
   case "$kind" in
-    live) debug=False ;;
-    demo) debug=True ;;
+    live) debug=False; hops=1 ;;
+    demo) debug=True; hops=0 ;;
     *) echo "ERROR: answer live or demo, not '$kind'." >&2; return 1 ;;
   esac
   portal="$("$BACKEND_DIR/venv/bin/python" -I "$BACKEND_DIR/common/portal_address.py" "$kind" "$portal")" || return 1
@@ -83,9 +84,10 @@ LOCAL_DATABASE_NAME=commerce_expert
 LOCAL_DATABASE_USER=$(whoami)
 LOCAL_DATABASE_PASS=
 
-# The visitor's address: runserver is reached directly here, no proxy of ours in front, so
-# X-Forwarded-For is not believed. Behind the shipped nginx file this is 1 (.env.template).
-TRUSTED_PROXY_HOPS=0
+# The visitor's address, for the sign-in limit, bans and logs. 1: the shipped nginx file is in front, which
+# a live installation needs (https only), and says whose request it passes on. 0: on your own computer
+# nothing is in front, and X-Forwarded-For is not believed. More: .env.template.
+TRUSTED_PROXY_HOPS=$hops
 
 # Optional services
 SENTRY_DSN=

@@ -48,13 +48,15 @@ def _starts(values):
                           capture_output=True, text=True, timeout=60)
 
 
-@pytest.mark.parametrize('kind,portal,debug', [('live', 'https://name.example.test', 'False'),
-                                               ('demo', 'http://localhost:5173', 'True')])
-def test_what_the_installer_writes_the_server_accepts(tmp_path, kind, portal, debug):
+@pytest.mark.parametrize('kind,portal,debug,hops', [('live', 'https://name.example.test', 'False', '1'),
+                                                    ('demo', 'http://localhost:5173', 'True', '0')])
+def test_what_the_installer_writes_the_server_accepts(tmp_path, kind, portal, debug, hops):
+    """A live one is behind nginx: with 0 there, every visitor was one address and shared one sign-in limit (I2)."""
     run = _write_env(tmp_path, kind, portal)
     assert run.returncode == 0, run.stderr
     values = _values(tmp_path / '.env')
     assert (values['DATA_SET_KIND'], values['DEBUG'], values['PORTAL_URL']) == (kind, debug, portal)
+    assert values['TRUSTED_PROXY_HOPS'] == hops
     assert stat.S_IMODE((tmp_path / '.env').stat().st_mode) == 0o600
     started = _starts(values)
     assert started.returncode == 0, started.stderr[-500:]
