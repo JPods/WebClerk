@@ -92,10 +92,11 @@ describe('Charge a card', () => {
     expect(await screen.findByText('card form for invoice 7: 25')).toBeTruthy();
   });
 
-  it('is not offered to a rep (Bill: reps do not take card payments)', () => {
-    role = 'rep';
+  it.each([['accounting', true], ['admin', true], ['sales', true], ['warehouse', false], ['production', false],
+    ['support', false], ['rep', false], ['agent', false]])('to %s it is offered: %s (Bill, 2026-12-28, Q813)', (who, offered) => {
+    role = who;
     render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={7} balance={40} />);
-    expect(screen.queryByText('Charge a card')).toBeNull();
+    expect(!!screen.queryByText('Charge a card')).toBe(offered);
   });
 
   it('is not offered on an order or a receipt', () => {

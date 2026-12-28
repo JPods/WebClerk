@@ -981,13 +981,15 @@ def receive(ctx) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services import access
     from apps.core.services.verbs import PARTY_POSTS, register_command
-    register_command('cash', 'charge_preview', charge_preview, says=('card_type', 'disclosure'),
+    # Bill, 2026-12-28, Q813. A customer pays their own invoice on the portal, as before.
+    charge_roles = (*access.CARD_CHARGE_ROLES, *access.PORTAL_ORDER_ROLES)
+    register_command('cash', 'charge_preview', charge_preview, roles=charge_roles, says=('card_type', 'disclosure'),
                      shows={'surcharge': 'amount', 'charged': 'amount'})
-    register_command('cash', 'pay', pay, says=('is_cash_price', 'message'),
+    register_command('cash', 'pay', pay, roles=charge_roles, says=('is_cash_price', 'message'),
                      shows={'surcharge': 'amount', 'charged': 'amount'}, posts=PARTY_POSTS)
-    register_command('cash', 'refund_preview', refund_preview, says=('choose',),
+    register_command('cash', 'refund_preview', refund_preview, roles=access.ACCOUNTING_ROLES, says=('choose',),
                      shows={'left': 'amount', 'refund': 'amount', 'money': 'amount', 'surcharge': 'amount'})
-    register_command('cash', 'refund', refund, says=('message',), shows={'refund_cents': 'amount'},
+    register_command('cash', 'refund', refund, roles=access.ACCOUNTING_ROLES, says=('message',), shows={'refund_cents': 'amount'},
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line', 'gl_journal'))
     register_command('cash', 'settle_refund', settle_refund, roles=access.ACCOUNTING_ROLES, says=('message',),
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line', 'receipt', 'gl_journal', 'alice_observation', 'purchase'))

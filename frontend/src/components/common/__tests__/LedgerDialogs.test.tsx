@@ -98,6 +98,10 @@ describe('the ledger commands of the workflow list', () => {
     for (const record of [{ status: 'complete' }, { ...card, status: 'refunded' }, { ...card, status: 'refund-unknown' }]) {
       expect(show('cash', record)).not.toContain('refund'); cleanup();
     }
+    for (const role of ['sales', 'warehouse', 'production', 'support', 'rep', 'agent']) {
+      expect(show('cash', card, role)).not.toContain('refund'); cleanup();
+    }
+    expect(show('cash', card, 'admin')).toContain('refund');
   });
 
   it('a part refund of a surcharged payment shows both parts as the server gives them, to be changed', async () => {
