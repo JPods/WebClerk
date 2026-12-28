@@ -26,6 +26,8 @@ from pathlib import Path
 from django.apps import apps
 from django.db.models import Count
 
+from apps.core.services.door import Refused, acts
+
 log = logging.getLogger(__name__)
 
 from django.conf import settings
@@ -287,6 +289,7 @@ def journal_delete(model_name, record_ids):
     return {"journaled": len(records)}
 
 
+@acts
 def merge_records(actor, model_name, winner_id, loser_ids, merge_strategy='fill_empty'):
     """Merge loser records into the winner, as ``actor``: all of it or none of it.
 
@@ -295,9 +298,9 @@ def merge_records(actor, model_name, winner_id, loser_ids, merge_strategy='fill_
     the last superuser stays (review of fix/w9, change 3). A refusal undoes the whole merge and
     is the caller's answer (``Refused``)."""
     from django.db import transaction
-    from apps.core.services.door import Refused
+    from apps.core.services.unit_of_work import unit_of_work
     try:
-        with transaction.atomic():
+        with transaction.atomic(), unit_of_work():
             return _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy)
     except Refused as refused:
         # The journal written on the way says the losers were merged; say they were not.
@@ -316,7 +319,6 @@ def _login_stays(actor, Model, winner) -> None:
     stored = Model.objects.filter(pk=winner.pk).values_list('email', flat=True).first()
     if (stored or '').strip().lower() == (winner.email or '').strip().lower():
         return
-    from apps.core.services.door import Refused
     from apps.core.views.save_view import login_address_denial
     why = login_address_denial(actor.user, winner) if actor.is_guarded else ''
     if why:
@@ -325,7 +327,8 @@ def _login_stays(actor, Model, winner) -> None:
 
 def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     """
-    Merge loser records into the winner and delete the losers.
+    Merge loser records into the winner and delete the losers. What named a loser names the
+    winner (merge_links.py), or the merge is refused.
 
     merge_strategy:
         'fill_empty' — only fill fields on winner that are empty/null
@@ -358,13 +361,17 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     if any(loser.pk == winner.pk for loser in losers):
         return {"error": "The winner cannot also be a loser"}
 
+    from apps.core.services import merge_links
+    from apps.core.services.delete import delete_record
+    for loser in losers:
+        merge_links.refuse(loser)
+
     # Journal: snapshot winner before update and all losers before delete
     _journal_record(model_name, winner, 'merge_winner_before', f'merging {len(losers)} losers into #{winner_id}')
     for loser in losers:
         _journal_record(model_name, loser, 'merge_loser_deleted', f'merged into winner #{winner_id}')
 
     fields_updated = []
-    merged_data = []
 
     # Skip these fields during merge
     skip_fields = {
@@ -376,12 +383,22 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     }
 
     for loser in losers:
+        reached = merge_links.follow(loser, winner)
+        # The loser is gone: there is no soft delete (Bill, 2026-09-22). Its content is in
+        # loser_snapshot below, and the winner's config carries the merge history. It goes
+        # through the delete door, as the caller: no merge deletes what a delete would refuse.
+        kept_pk = loser.pk
+        if not delete_record(actor, model_name, kept_pk, visible_only=False).deleted:
+            raise Refused(409, 'merge_loser_not_deleted',
+                          f'{model_name} #{kept_pk} could not be deleted, so nothing was merged.',
+                          {'model_name': model_name, 'id': kept_pk})
+        merge_links.take_reached(reached, winner)
+        winner.refresh_from_db()             # what moved saved the winner too (its primary contact, its addresses)
+        merge_links.take_links(loser, winner)
         loser_snapshot = {}
-        for field in Model._meta.get_fields():
-            fname = getattr(field, 'attname', getattr(field, 'name', None))
-            if not fname or fname in skip_fields:
-                continue
-            if not hasattr(loser, fname):
+        for field in Model._meta.concrete_fields:
+            fname = field.attname
+            if fname in skip_fields:
                 continue
 
             loser_val = getattr(loser, fname, None)
@@ -396,27 +413,24 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
                         fields_updated.append(fname)
 
         # Store loser data in winner's config.merged_records
-        merged_data.append({
+        _keep_merged(actor, Model, winner, {
             'id': loser.id,
             'ida': getattr(loser, 'ida', ''),
             'source_name': getattr(loser, 'source_name', ''),
             'data': loser_snapshot,
         })
 
-        # The loser is gone: there is no soft delete (Bill, 2026-09-22). Its content is in
-        # loser_snapshot above, and the winner's config carries the merge history. It goes
-        # through the delete door, as the caller: no merge deletes what a delete would refuse.
-        from apps.core.services.delete import delete_record
-        from apps.core.services.door import Refused
-        if not delete_record(actor, model_name, loser.pk, visible_only=False).deleted:
-            raise Refused(409, 'merge_loser_not_deleted',
-                          f'{model_name} #{loser.pk} could not be deleted, so nothing was merged.',
-                          {'model_name': model_name, 'id': loser.pk})
+    return {
+        'merged': len(losers),
+        'winner_id': winner_id,
+        'fields_updated': list(set(fields_updated)),
+    }
 
-    # Update winner's config with merge history
-    config = winner.config if isinstance(winner.config, dict) else {}
-    existing_merged = config.get('merged_records', [])
-    config['merged_records'] = existing_merged + merged_data
+
+def _keep_merged(actor, Model, winner, merged) -> None:
+    """The winner saved with what it took from one loser, and that loser's content in its config."""
+    config = dict(winner.config) if isinstance(winner.config, dict) else {}
+    config['merged_records'] = [*(config.get('merged_records') or []), merged]
     winner.config = config
     _login_stays(actor, Model, winner)
     # Not through the save door: the merge copies raw column values (foreign-key ids, whole
@@ -424,9 +438,3 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     # the role's edit list, deep-merge and re-validate per model. What the door guards on a
     # contact and a merge could change is asked here by name: the login address, and no role.
     winner.save()
-
-    return {
-        'merged': len(losers),
-        'winner_id': winner_id,
-        'fields_updated': list(set(fields_updated)),
-    }
