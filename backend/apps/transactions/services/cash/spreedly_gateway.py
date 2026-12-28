@@ -4,9 +4,9 @@ Spreedly is a universal payment aggregator. One integration, 100+ gateways.
 WC3 talks to Spreedly; Spreedly talks to the company's own gateway (Stripe, PayPal, Braintree, etc.).
 The Spreedly Connection is the one doorway: its keys, whether it is in use, and test mode are on it.
 
-TOKEN RULE (established 2026-08-05; the card's own token, pm_xxx, is not kept: Bill, 2026-12-27, Q768):
-  WC3 stores ONLY: the transaction's reference ID, last4, brand, exp, fingerprint.
-  NEVER: card number, CVV, full token, or anything replayable.
+TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768 and Q774: "Last four + references"):
+  WC3 stores ONLY: the card's last four digits, and the gateway's references to the charge and its refunds.
+  NEVER: card number, CVV, the card's own token (pm_xxx), its type, expiry or fingerprint, or anything replayable.
   The gateway's client-side SDK (iframe) collects card data.
   Our HTML/JS never touches card data. Token in a token.
 """

@@ -32,9 +32,11 @@ CASH_GATEWAY_CONFIG = {
         },
     ],
     "token_rule": {
-        "store": ["pm_token", "last4", "brand", "exp_month", "exp_year", "fingerprint"],
-        "never_store": ["card_number", "cvv", "full_token", "replayable_credentials"],
-        "note": "Token in a token. WC3 stores a reference to Spreedly's token. Card data never enters WC3.",
+        "store": ["last4", "gateway_transaction_id", "gateway_payment_intent_id", "refunds.event_id"],
+        "never_store": ["card_number", "cvv", "full_token", "pm_token", "brand", "exp_month", "exp_year", "fingerprint",
+                        "replayable_credentials"],
+        "note": "WC3 keeps a card payment's last four digits and the gateway's references to the transaction. "
+                "The card's own token, type, expiry and fingerprint stay with the gateway. Card data never enters WC3.",
     },
     "currency": "USD",
 }

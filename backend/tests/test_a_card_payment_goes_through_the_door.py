@@ -11,6 +11,8 @@ Q771: the server decides that a payment through the pay route is by card, so non
 
 Q770: it lists the other methods the program writes or offers too: small-balance, manual, fx-gain, fx-loss.
 
+Q774: of a card a Cash keeps the last four digits, with the gateway's references to the charge and its refunds.
+
 No test reaches Spreedly: the gateway is a fake, or the real client with its HTTP replaced; no key is entered.
 """
 import importlib
@@ -51,7 +53,7 @@ class Gateway(FakeGateway):
         return answer
 
 
-#: What Spreedly says of the card whole, beside its token.
+#: What Spreedly says of the card beside its last four digits: none of it is kept.
 CARD = {'last_four_digits': '4242', 'card_type': 'zz-visa', 'month': 12, 'year': 2031, 'fingerprint': 'fp' + 'a1' * 12}
 
 
@@ -110,6 +112,17 @@ def _card_cash(client, invoice):
 def _pay(client, capture, cash_id, body):
     with capture(execute=True):
         return client.post(f'/wcapi/cash/{cash_id}/pay/', body, content_type=J)
+
+
+BUNDLES = ('init-bundle.json', 'settings-bundle.json', 'demo-bundle.json')
+
+
+def _dicts(node):
+    """Every dict in a JSON document."""
+    if isinstance(node, dict):
+        yield node
+    for held in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+        yield from _dicts(held)
 
 
 def _rows_holding(text):
@@ -283,6 +296,61 @@ def test_a_refund_and_a_look_at_a_card_say_no_token_either(spreedly, caplog):
         service.retain_payment_method(token)
     assert token in spreedly['asked'][-1]
     assert token not in str(refused.value) and 'retain' in caplog.text and token not in _logged(caplog)
+
+
+# ── Q774: the last four and the references ────────────────────────────
+
+def _of_the_card(cash):
+    """Where the Cash's row holds each thing the gateway said: {what: [paths]}."""
+    [row] = [row for table, row in _rows_holding(cash.uuid) if table == Cash._meta.db_table and row['id'] == cash.pk]
+    return {name: _paths_holding(row, text) for name, text in {
+        'charge': cash.gateway_transaction_id, 'processor': cash.gateway_payment_intent_id,
+        'type': CARD['card_type'], 'fingerprint': CARD['fingerprint'], 'year': '2031'}.items()}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_cash_keeps_the_last_four_and_the_references_and_nothing_else_of_the_card(
+        client, django_user_model, invoice, spreedly):
+    _login(client, django_user_model, 'admin')
+    paid_id = _card_cash(client, invoice)
+    _send_pay(client, paid_id, card_token(6), '60.00')
+    spreedly['succeeds'] = False
+    declined_id = _card_cash(client, invoice)
+    _send_pay(client, declined_id, card_token(7))
+
+    expected = {'charge': ['gateway_transaction_id'], 'processor': ['gateway_payment_intent_id'],
+                'type': [], 'fingerprint': [], 'year': []}
+    for cash_id, status in ((paid_id, 'complete'), (declined_id, 'failed')):
+        cash = Cash.objects.get(pk=cash_id)
+        assert cash.status == status and cash.refs['card'] == {'last4': '4242'} and not cash.gateway_response
+        assert _of_the_card(cash) == expected
+
+    spreedly['succeeds'] = True
+    refunded = client.post(f'/wcapi/cash/{paid_id}/refund/', {'amount_cents': 2000}, content_type=J)
+    assert refunded.status_code == 200, refunded.content
+    cash = Cash.objects.get(pk=paid_id)
+    [refund] = cash.metadata['refunds']
+    assert cash.status == 'partially-refunded' and cash.refs['card'] == {'last4': '4242'} and not cash.gateway_response
+    assert _of_the_card(cash) == expected
+    [row] = [row for table, row in _rows_holding(refund['event_id']) if table == Cash._meta.db_table]
+    assert _paths_holding(row, refund['event_id']) == ['metadata.refunds[0].event_id']
+    assert not _rows_holding(CARD['fingerprint']) and not _rows_holding(CARD['card_type'])
+
+
+def test_a_gateway_answer_put_on_a_cash_keeps_nothing_of_the_card_but_its_last_four():
+    assert Cash.sanitize_gateway_response({'status': 'ok', 'card': {
+        'last4': '4242', 'brand': 'visa', 'exp_month': 12, 'exp_year': 2031, 'fingerprint': 'fp'}}) == {
+            'status': 'ok', 'card': {'last4': '4242'}}
+
+
+def test_the_shipped_token_rule_says_what_is_kept():
+    from apps.transactions.management.commands.seed_cash_gateway import CASH_GATEWAY_CONFIG
+    rule = CASH_GATEWAY_CONFIG['token_rule']
+    assert rule['store'] == ['last4', 'gateway_transaction_id', 'gateway_payment_intent_id', 'refunds.event_id']
+    backend = Path(__file__).resolve().parents[1]
+    for path in (*(backend / name for name in BUNDLES), backend.parent / 'settings-bundle.json'):
+        found = [held for held in _dicts(json.loads(path.read_text())) if 'token_rule' in held]
+        assert found and all(held['token_rule'] == rule for held in found), path
 
 
 # ── Q771: the pay is by card, whatever anyone sends ───────────────────

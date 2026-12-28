@@ -295,7 +295,7 @@ class Cash(HardDeleteOnly, BaseModel):
         'id', 'status', 'amount', 'currency', 'created', 'captured',
         'refunded', 'transaction_id', 'order_id', 'cash_id',
         'intent_id', 'capture_id', 'refund_id', 'fee', 'net',
-        'cash_method_type', 'brand', 'last4', 'exp_month', 'exp_year',
+        'cash_method_type', 'last4',
         'receipt_url', 'failure_code', 'failure_message', 'outcome',
     })
 
@@ -304,7 +304,7 @@ class Cash(HardDeleteOnly, BaseModel):
         """Strip PII and card data from gateway response before storage.
 
         Keeps only safe keys: transaction IDs, status, amounts, timestamps,
-        last4/brand (non-sensitive card identifiers), failure info.
+        the card's last4 (nothing else of the card: Bill, Q774), failure info.
         """
         if not raw or not isinstance(raw, dict):
             return raw or {}

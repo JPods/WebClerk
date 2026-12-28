@@ -15,7 +15,7 @@ and only through the cash door, once.
   never charged against a Cash that does not exist. A Cash already claimed is refused, so
   a double-click cannot charge twice (Bill: create the record for its id).
 - **The outcome** is recorded in two commits, so nothing the gateway did can be lost: its
-  answer (the token, the card) is stamped first; then ``record_outcome`` settles — the
+  answer (its reference, the last four) is stamped first; then ``record_outcome`` settles — the
   status moves from processing to completed under the row lock and the cash door applies
   the Cash to its invoice, once, the Pending carrying the gateway event id, which Pending
   holds unique (Bill: a completed charge applies itself). If settling fails, the stamped
@@ -238,10 +238,8 @@ def _stamp_fields(cash, txn: Dict[str, Any]) -> None:
     pm = txn.get('payment_method') or {}
     if pm:
         refs = cash.refs if isinstance(cash.refs, dict) else {}
-        # Not its token: that stays with the gateway, reached through the Connection (Bill, 2026-12-27, Q768).
-        refs['card'] = {'last4': pm.get('last_four_digits', ''),
-                        'brand': pm.get('card_type', ''), 'exp_month': pm.get('month', ''),
-                        'exp_year': pm.get('year', ''), 'fingerprint': pm.get('fingerprint', '')}
+        # Of the card, the last four digits and nothing else (Bill, 2026-12-27, Q768 and Q774).
+        refs['card'] = {'last4': pm.get('last_four_digits', '')}
         cash.refs = refs
 
 
@@ -252,8 +250,7 @@ def _stamp(cash_id: int, txn: Dict[str, Any]) -> None:
     from apps.transactions.models import Cash
     cash = Cash.objects.select_for_update().get(pk=cash_id)
     _stamp_fields(cash, txn)
-    cash.add_audit_entry('gateway_answered', {'token': txn.get('token', ''),
-                                              'succeeded': bool(txn.get('succeeded'))})
+    cash.add_audit_entry('gateway_answered', {'succeeded': bool(txn.get('succeeded'))})
     cash.save()
 
 
@@ -292,7 +289,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
         cash.status = 'failed'
         cash.gateway_response = {'succeeded': False, 'state': state,
                                  'message': txn.get('message', '')}
-        cash.add_audit_entry('gateway_failed', {'token': event_id, 'state': state})
+        cash.add_audit_entry('gateway_failed', {'state': state})
         cash.save()
         return 'failed'
 
@@ -311,8 +308,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     cash.gateway_response = {'succeeded': True, 'spreedly_token': event_id,
                              'gateway_transaction_id': txn.get('gateway_transaction_id', ''),
                              'message': txn.get('message', '')}
-    cash.add_audit_entry('gateway_completed', {'token': event_id,
-                                               'amount_cents': _cents(cash.amount)})
+    cash.add_audit_entry('gateway_completed', {'amount_cents': _cents(cash.amount)})
     cash.save()
 
     applied = _d(cash.amount) - _d(cash.fee_amount)   # the surcharge is not the invoice's
@@ -374,8 +370,7 @@ def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> None:
         reverse_refund(cash_id, event_id, acted_by=acted_by)
     except Exception as e:  # noqa: BLE001 — recorded; the next refund finishes it
         logger.exception('Cash %s: refund %s recorded, not yet reversed', cash_id, event_id)
-        _note(cash_id, 'refund_reversal_pending', {'event_id': event_id,
-                                                   'message': f'{type(e).__name__}: {e}'})
+        _note(cash_id, 'refund_reversal_pending', {'message': f'{type(e).__name__}: {e}'})
 
 
 @transaction.atomic
@@ -394,7 +389,7 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
     total = sum(int(r['amount_cents']) for r in refunds)
     cash.metadata = {**(cash.metadata or {}), 'refunds': refunds}
     cash.status = 'refunded' if total >= _cents(cash.amount) else 'partially-refunded'
-    cash.add_audit_entry('gateway_refund', {'token': event_id, 'amount_cents': cents})
+    cash.add_audit_entry('gateway_refund', {'amount_cents': cents})
     cash.save()
     refresh_cash_available(cash)
     return cash.status
