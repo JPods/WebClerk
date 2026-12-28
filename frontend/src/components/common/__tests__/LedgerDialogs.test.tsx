@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+// Unapply, Settle refund, Journal entry and Reverse entry in the workflow list: for accounting and admin, with what
+// the command needs typed first, and the server's sentence shown when it refuses (Bill, 2026-12-28, Q787-Q789).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
+import { MemoryRouter } from 'react-router-dom';
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('@/api/axios', () => ({ default: { post }, authClient: {} }));
+vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: () => false }) }));
+
+import WorkflowSelect from '../WorkflowSelect';
+
+const answers = (result: unknown) => ({ data: { data: { result } } });
+const show = (modelName: string, record: object, role = 'accounting') => {
+  render(<MemoryRouter><Provider store={configureStore({ reducer: { auth: () => ({ user: { role } }) } })}>
+    <WorkflowSelect modelName={modelName} record={{ id: 7, ...record }} /></Provider></MemoryRouter>);
+  return screen.queryAllByRole('option').map((o) => (o as HTMLOptionElement).value);
+};
+const choose = (value: string) => fireEvent.change(screen.getByTitle('Workflow: act on this record'), { target: { value } });
+afterEach(() => { cleanup(); post.mockReset(); });
+
+describe('the ledger commands of the workflow list', () => {
+  it('are offered to accounting and admin, where they apply', () => {
+    for (const role of ['accounting', 'admin']) {
+      expect(show('cash', { status: 'complete' }, role)).toContain('unapply'); cleanup();
+      expect(show('invoice', {}, role)).toContain('unapply'); cleanup();
+    }
+    expect(show('cash', { status: 'refund-unknown' })).toContain('settle_refund'); cleanup();
+    expect(show('cash', { status: 'complete' })).not.toContain('settle_refund'); cleanup();
+    expect(show('gl_journal', { source_model: 'manual' })).toContain('reverse_entry'); cleanup();
+    expect(show('gl_journal', { source_model: 'invoice' })).toEqual([]); cleanup();
+    expect(show('gl_account', {}, 'sales')).toEqual([]); cleanup();
+    expect(show('invoice', {}, 'sales')).not.toContain('unapply');
+  });
+
+  it('unapply asks which application and a reason, and shows a refusal without closing', async () => {
+    post.mockResolvedValueOnce(answers({ applications: [{ application: 3, cash_id: 7, invoice_id: 9, amount: 60 }] }));
+    show('cash', {});
+    choose('unapply');
+    const reason = await screen.findByLabelText('reason *');
+    const button = screen.getByRole('button', { name: 'Unapply' }) as HTMLButtonElement;
+    expect(screen.getByText('$60.00 · invoice 9')).toBeTruthy();
+    expect(button.disabled).toBe(true);
+    fireEvent.change(reason, { target: { value: 'wrong invoice' } });
+    post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'Nothing was unapplied: zz', error: { code: 'not_unapplied' } } } });
+    fireEvent.click(button);
+    expect(await screen.findByText(/Nothing was unapplied: zz/)).toBeTruthy();
+    post.mockResolvedValueOnce(answers({ state: 'reversed' }));
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(post).toHaveBeenLastCalledWith('/wcapi/cash/7/unapply/', { application: 3, reason: 'wrong invoice' });
+  });
+
+  it('a journal entry sends its memo and the lines that were typed', async () => {
+    post.mockResolvedValue(answers({ entry: 'MJ-4' }));
+    show('gl_account', { ida: '1000-bank' });
+    choose('journal_entry');
+    expect((await screen.findByRole('button', { name: 'Post' }) as HTMLButtonElement).disabled).toBe(true);
+    const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type('memo *', 'accrual'); type('debit 1', '5'); type('account 2', '2000'); type('credit 2', '5');
+    fireEvent.click(screen.getByText('Add line'));
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/gl_account/7/journal_entry/', {
+      memo: 'accrual', lines: [{ account: '1000-bank', debit: '5' }, { account: '2000', credit: '5' }] }));
+  });
+
+  it('settling a refund sends the outcome the person chose', async () => {
+    post.mockResolvedValue(answers({ message: 'ok' }));
+    show('cash', { status: 'refund-unknown' });
+    choose('settle_refund');
+    fireEvent.change(await screen.findByLabelText('outcome *'), { target: { value: 'not-refunded' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/cash/7/settle_refund/', { outcome: 'not-refunded', reference: '' }));
+  });
+});

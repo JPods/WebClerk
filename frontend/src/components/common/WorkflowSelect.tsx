@@ -13,12 +13,13 @@ import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/context/PermissionsContext';
 import { PageRoutes } from '@/routes/Routes';
 import { requestReset } from '@/api/auth';
-import { isAdminLogin, type Login } from '@/utils/adminLogin';
+import { isAccountingLogin, isAdminLogin, type Login } from '@/utils/adminLogin';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
 import ConnectionKeysDialog from './ConnectionKeysDialog';
+import { JournalEntryDialog, ReverseEntryDialog, SettleRefundDialog, UnapplyDialog } from './LedgerDialogs';
 
 interface ActionDef {
   key: string;
@@ -42,7 +43,7 @@ interface ActionDef {
    *  rep's order that has an invoice is with operations (Q743). */
   edits?: boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys';
+  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys' | 'unapply' | 'settle_refund' | 'journal_entry' | 'reverse_entry';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
   /** Opens a screen for this record instead of running anything. */
@@ -90,6 +91,9 @@ const invitation: ActionDef[] = [
     confirm: 'Withdraw the invitation? The link sent to this contact stops working.',
     params: () => ({}) },
 ];
+
+/** Commands of the accounting roles (Bill, 2026-12-28, Q787-Q789). */
+const ofAccounting = (_r: any, user?: Login | null): boolean => isAccountingLogin(user);
 
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   // alice_observation~confirm / ~refuse: the only way a proposed correction is decided, one row at a time.
@@ -140,6 +144,8 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       params: () => ({}) },
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
       when: (r) => !r?.dt_journaled },
+    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
+      done: () => 'Unapplied' },
     { key: 'assign_serial_on_ship', label: 'Assign Serial', needsDialog: true },
     // Its packages, on its order's packing screen: where a tracking number is corrected.
     { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
@@ -177,6 +183,22 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'journalize', label: 'Journalize', command: 'journalize',
       confirm: 'Post this cash to the GL? This locks the cash.',
       params: () => ({}) },
+    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
+      done: () => 'Unapplied' },
+    // A refund the card processor gave no clear answer to: no other is sent until a person says (Q789).
+    { key: 'settle_refund', label: 'Settle refund', command: 'settle_refund', dialog: 'settle_refund', saveFirst: true, reload: true,
+      when: (r, user) => isAccountingLogin(user) && (r?.status === 'refund-unknown' || !!r?.metadata?.refund_asked),
+      done: (result) => result?.message || 'Settled' },
+  ],
+  // A balanced manual entry, started from an account of the chart, and its exact opposite (Q788).
+  gl_account: [
+    { key: 'journal_entry', label: 'Journal entry', command: 'journal_entry', dialog: 'journal_entry', saveFirst: true, when: ofAccounting,
+      done: (result) => `Posted ${result?.entry}` },
+  ],
+  gl_journal: [
+    { key: 'reverse_entry', label: 'Reverse entry', command: 'reverse_entry', dialog: 'reverse_entry', reload: true,
+      when: (r, user) => isAccountingLogin(user) && r?.source_model === 'manual',
+      done: (result) => `Reversed ${result?.entry}` },
   ],
   workorder: [
     // The note is the order's (refs.links.order): a work order made from an order offers it.
@@ -256,6 +278,29 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     .filter((a) => (!a.on || a.on(record) !== null) && (!a.when || a.when(record, user))
       && (!a.needs || hasModelAccess(...a.needs)) && !(a.edits && mayEdit === false));
 
+  /** What follows a command that was taken: its words, and the record as it now is. */
+  const finished = useCallback((action: ActionDef, result: any): void => {
+    // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
+    const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
+    dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));
+    if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
+      setCompleteReport(result.report as CompleteReport);
+    }
+    onComplete?.({ ...result, _action: action.key });
+    if (action.reload) onRefresh?.();
+  }, [dispatch, onComplete, onRefresh]);
+
+  /** Sends a dialog's body; a refusal is thrown for the dialog to show, which stays open with what was typed. */
+  const send = (action: ActionDef) => async (body: Record<string, unknown>): Promise<void> => {
+    let result;
+    try {
+      result = await callCommand(modelName, record.id, action.command!, body);
+    } catch (err) {
+      throw new Error(refusedFrom(err, `${action.label} failed`).message);
+    }
+    finished(action, result);
+  };
+
   const run = useCallback(async (action: ActionDef, extra: Record<string, unknown> = {}): Promise<void> => {
     try {
       setLoading(true);
@@ -268,14 +313,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       // Nothing was emailed and the server handed this admin the one-time link instead (no mail
       // Connection): shown once, to copy and hand over. It is not kept anywhere.
       if (typeof result?.link === 'string') window.prompt(String(result.link_note || 'Copy this link:'), result.link);
-      // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
-      const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
-      dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));
-      if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
-        setCompleteReport(result.report as CompleteReport);
-      }
-      onComplete?.({ ...result, _action: action.key });
-      if (action.reload) onRefresh?.();
+      finished(action, result);
     } catch (err: any) {
       const refusal = refusedFrom(err, `${action.label} failed`);
       const error = err?.response?.data?.error;
@@ -312,7 +350,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     } finally {
       setLoading(false);
     }
-  }, [record, modelName, dispatch, onComplete, onRefresh]);
+  }, [record, modelName, dispatch, finished]);
 
   const choose = useCallback(async (key: string) => {
     const action = actions.find(a => a.key === key);
@@ -402,6 +440,17 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
         load={() => callCommand('connection', Number(record?.id), 'keys', {})}
         reveal={user?.is_superuser ? (key) => callCommand('connection', Number(record?.id), 'reveal_key', { key }) : undefined}
         onKeep={(keys) => { const action = dialogFor; setDialogFor(null); run(action, { keys }); }} />
+    )}
+    {dialogFor?.dialog === 'unapply' && (
+      <UnapplyDialog model={modelName} load={() => callCommand(modelName, Number(record?.id), 'applied', {})}
+        onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />
+    )}
+    {dialogFor?.dialog === 'settle_refund' && <SettleRefundDialog onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />}
+    {dialogFor?.dialog === 'reverse_entry' && (
+      <ReverseEntryDialog entry={String(record?.ida ?? '')} onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />
+    )}
+    {dialogFor?.dialog === 'journal_entry' && (
+      <JournalEntryDialog account={record?.ida} onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />
     )}
     {completeReport && <OrderCompleteReport report={completeReport} onClose={() => setCompleteReport(null)} />}
     {openLines && (
