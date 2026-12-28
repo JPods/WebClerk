@@ -1155,18 +1155,17 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # a conditional save; ours was unconditional, which is why a plain create came out
     # at version 2 (allie-36's WC2 audit, 2026-09-22).
     try:
-        update_keywords = getattr(obj, 'update_keywords', None)
-        if callable(update_keywords):
-            before = (json.dumps(obj.refs or {}, sort_keys=True, default=str),
-                      json.dumps(obj.metadata or {}, sort_keys=True, default=str))
-            update_keywords()
-            after = (json.dumps(obj.refs or {}, sort_keys=True, default=str),
-                     json.dumps(obj.metadata or {}, sort_keys=True, default=str))
-            if after != before:
-                obj.save(update_fields=['refs', 'metadata', 'version', 'dt_modified'])
-    except Exception as e:  # noqa: BLE001
+        if hasattr(obj, 'update_keywords'):
+            with transaction.atomic():
+                before = copy.deepcopy((obj.refs, obj.metadata))
+                obj.update_keywords()
+                if (obj.refs, obj.metadata) != before:
+                    obj.save(update_fields=['refs', 'metadata', 'version', 'dt_modified'])
+    except Exception as e:  # noqa: BLE001 — the save stands and says so; the record stays marked for the refresh task
         console_logger.error("[SAVE] Error updating keywords: %s", e)
 
+        ctx.messages.append('Saved. Its search words could not be refreshed, so a search finds it by the '
+                            'words it had; the scheduled refresh tries again.')
     return ctx
 
 
@@ -1355,12 +1354,9 @@ def _post_persist(obj, data: dict, model_key: str, actor: Optional[Actor] = None
     """The tail every record gets, whatever it is: its org links denormalized, its lines
     processed, and its erosion notes filed. WC2 ran this unconditionally after the case;
     so does this. Returns notes for the caller."""
-    try:
-        from apps.transactions.services.denormalize_org_links import denormalize_org_links
-        if denormalize_org_links(obj, model_key):
-            obj.save(update_fields=['refs', 'version', 'dt_modified'])
-    except Exception:  # noqa: BLE001 — non-transaction models simply return False
-        pass
+    from apps.transactions.services.denormalize_org_links import denormalize_org_links
+    if denormalize_org_links(obj, model_key):
+        obj.save(update_fields=['refs', 'version', 'dt_modified'])
 
     # A source line's own door writes its release; the line engine writes only lines.
     from apps.core.services.save_line_processing import process_lines

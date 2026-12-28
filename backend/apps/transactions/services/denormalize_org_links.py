@@ -104,13 +104,7 @@ def denormalize_org_links(obj: "Model", model_key: str) -> bool:
     from apps.orgs.models.base import OrgBase
 
     org_ids = list(set(fk_map.values()))
-    orgs_by_id: Dict[int, "Model"] = {}
-    try:
-        qs = OrgBase.objects.filter(pk__in=org_ids)
-        orgs_by_id = {o.pk: o for o in qs}
-    except Exception as exc:
-        logger.warning("denormalize_org_links: failed to fetch orgs %s — %s", org_ids, exc)
-        return False
+    orgs_by_id = {o.pk: o for o in OrgBase.objects.filter(pk__in=org_ids)}
 
     # Build link snapshots
     refs: Dict[str, Any] = obj.refs if isinstance(obj.refs, dict) else {}
