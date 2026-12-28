@@ -612,9 +612,9 @@ export async function saveTransactionWithLines(model_name: string, payload: any)
   }
 }
 
-/** POST /wcapi/<model>/<id>/<command>/ — a door command on one record (complete, expand, to_receipt).
+/** POST /wcapi/<model>/<id>/<command>/ — a door command on one record (complete, expand, journalize).
  *  Returns what the command answered. */
-export async function runCommand<T = any>(model_name: string, id: number, command: string,
+export async function runCommand<T = any>(model_name: string, id: number | string, command: string,
                                           body: Record<string, any> = {}): Promise<T> {
   const res = await apiClient.post<ApiEnvelope<{ result: T }>>(`${recordPath(resolveModelName(model_name), id)}${command}/`, body);
   return res.data.data.result;
@@ -972,12 +972,6 @@ export async function submitToWchq(model_name: string, record: Record<string, un
   } catch (err: any) {
     throw new Error(getBackendErrorMessage(err, "WC HQ submit failed"));
   }
-}
-
-/** A command on a record: POST /wcapi/<model>/<id>/<command>/. Answers with the command's own result. */
-export async function runCommand<T = any>(model: string, id: number | string, verb: string,
-                                          payload: Record<string, any> = {}): Promise<T> {
-  return (await wcapiPost<{ result: T }>(`${model}/${id}/${verb}/`, payload))?.result;
 }
 
 /** The formats a GL export file comes in (gl_export.REPORT_NAME_MAP). */
