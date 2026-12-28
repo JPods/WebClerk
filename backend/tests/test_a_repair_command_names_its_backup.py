@@ -39,6 +39,7 @@ def test_the_command_to_copy_dumps_this_database_and_shows_no_password(settings)
 #: Repairs of a moment that is past, or that guessed. Nothing asked for them, and each wrote on live data.
 RETIRED = (
     'fix_overpaid_invoices',        # L2b-002: put money on instead of taking it off
+    'convert_price_tiers',          # L4a-052: every item's prices from its base price
 )
 
 
