@@ -361,7 +361,12 @@ def test_a_cash_keeps_the_last_four_the_references_and_the_code_and_nothing_else
                 'type': [], 'fingerprint': [], 'year': []}
     for cash_id, status in ((paid_id, 'complete'), (declined_id, 'failed')):
         cash = Cash.objects.get(pk=cash_id)
-        assert cash.status == status and cash.refs['card'] == kept and not cash.gateway_response
+        assert cash.status == status and cash.refs['card'] == kept
+        # How it ended and why (L2b-048), and nothing of the card or its token (Q585 is open).
+        assert cash.gateway_response['succeeded'] is (status == 'complete') and cash.gateway_response['message']
+        assert set(cash.gateway_response) <= {'succeeded', 'state', 'message'}
+        [ended] = [e for e in cash.metadata['audit_trail'] if e['action'] in ('gateway_failed', 'gateway_completed')]
+        assert status == 'complete' or ended['details']['message'] == cash.gateway_response['message']
         assert _of_the_card(cash) == expected
 
     spreedly['succeeds'] = True
@@ -369,7 +374,7 @@ def test_a_cash_keeps_the_last_four_the_references_and_the_code_and_nothing_else
     assert refunded.status_code == 200, refunded.content
     cash = Cash.objects.get(pk=paid_id)
     [refund] = cash.metadata['refunds']
-    assert cash.status == 'partially-refunded' and cash.refs['card'] == kept and not cash.gateway_response
+    assert cash.status == 'partially-refunded' and cash.refs['card'] == kept
     assert _of_the_card(cash) == expected
     [row] = [row for table, row in _rows_holding(refund['event_id']) if table == Cash._meta.db_table]
     assert _paths_holding(row, refund['event_id']) == ['metadata.refunds[0].event_id']
@@ -420,7 +425,7 @@ def test_the_authorization_code_is_kept_in_one_leaf(client, django_user_model, i
     assert _pay(client, django_capture_on_commit_callbacks, cash_id,
                 {'amount': '60.00', 'payment_method_token': card_token(21)}).status_code == 200
     cash = Cash.objects.get(pk=cash_id)
-    assert cash.status == 'complete' and not cash.gateway_response
+    assert cash.status == 'complete' and 'last4' not in cash.gateway_response
     assert cash.refs['card'] == {'last4': '4242', 'auth_code': code}
     [row] = [row for table, row in _rows_holding(code) if table == Cash._meta.db_table]
     assert _paths_holding(row, code) == ['refs.card.auth_code']

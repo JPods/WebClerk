@@ -294,7 +294,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
         cash.status = 'failed'
         cash.gateway_response = {'succeeded': False, 'state': state,
                                  'message': txn.get('message', '')}
-        cash.add_audit_entry('gateway_failed', {'state': state})
+        cash.add_audit_entry('gateway_failed', {'state': state, 'message': txn.get('message', '')})
         cash.save()
         return 'failed'
 
@@ -310,9 +310,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     # The money arrived: nothing could apply while it was processing (holds_money was
     # false), so all of it is available. Left at 0, every card payment read as drift (Fable).
     cash.available = _d(cash.amount)
-    cash.gateway_response = {'succeeded': True, 'spreedly_token': event_id,
-                             'gateway_transaction_id': txn.get('gateway_transaction_id', ''),
-                             'message': txn.get('message', '')}
+    cash.gateway_response = {'succeeded': True, 'message': txn.get('message', '')}
     cash.add_audit_entry('gateway_completed', {'amount_cents': _cents(cash.amount)})
     cash.save()
 

@@ -307,6 +307,7 @@ class Cash(HardDeleteOnly, BaseModel):
         'intent_id', 'capture_id', 'refund_id', 'fee', 'net',
         'cash_method_type', 'last4',
         'receipt_url', 'failure_code', 'failure_message', 'outcome',
+        'succeeded', 'state', 'message',       # how the charge ended, and why (record_outcome)
     })
 
     @classmethod
