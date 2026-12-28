@@ -725,6 +725,6 @@ def release_billed_time_at_zero(sender, instance, **kwargs):
 
 @receiver(pre_save, sender=InvoiceLine, weak=False)
 def refuse_hours_let_go(sender, instance, **kwargs):
-    """A line whose hours were let go at 0 takes no typed quantity: those hours are billed elsewhere next."""
+    """A line whose hours were let go at 0 takes no quantity above the hours put back on it."""
     from apps.transactions.services.time_billing import refuse_released_quantity
     refuse_released_quantity(instance)

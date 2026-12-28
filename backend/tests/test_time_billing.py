@@ -259,6 +259,59 @@ def test_hours_applied_again_by_hand_let_the_line_take_its_quantity(steve, hours
     assert billed.quantity['active'] == 4 and TimeEntry.objects.get().invoice_line_id == billed.pk
 
 
+def _seven_let_go(steve, hours_order):
+    """7 hours worked (4 and 3), invoiced, and the line set to 0: (set quantity, put back, the entries by hours)."""
+    _approve(steve, _week_on(steve, hours_order.lines.get(), [4, 3]))
+    invoice, _messages = _invoice(steve, hours_order)
+    billed = invoice.lines.get()
+
+    def put(active):
+        save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
+            {'_dirty': True, 'id': billed.pk, 'quantity': {'active': active}}]})
+        billed.refresh_from_db()
+        return billed.quantity['active']
+
+    def back(*hours):
+        run_command(Actor(user=steve), 'apply_time', 'invoice', invoice.pk,
+                    {'entries': [entry[h].pk for h in hours], 'line': billed.pk})
+    entry = {int(e.hours): e for e in TimeEntry.objects.all()}
+    assert put(0) == 0
+    return put, back, entry
+
+
+def _hours_billed():
+    from apps.transactions.models import InvoiceLine
+    return sum(line.quantity['active'] for line in InvoiceLine.objects.all())
+
+
+def test_a_part_put_back_lets_only_that_part_be_typed(steve, hours_order):
+    """Review of fix/s2-locks, B1: 3 of 7 hours put back turned the refusal off, and 11 were billed for 7."""
+    put, back, _entry_of = _seven_let_go(steve, hours_order)
+    back(3)
+    _refused('hours_let_go', put, 7)
+    assert put(3) == 3
+    _invoice(steve, hours_order)                                  # the other 4, once
+    _refused('hours_let_go', put, 7)
+    assert _hours_billed() == 7
+
+
+def test_a_second_zero_after_a_part_came_back_forgets_no_hours(steve, hours_order):
+    put, back, _entry_of = _seven_let_go(steve, hours_order)
+    back(3)
+    put(3), put(0), back(3)
+    _refused('hours_let_go', put, 7)
+    back(4)
+    assert put(7) == 7
+
+
+def test_hours_let_go_and_marked_not_billable_still_hold_the_line(steve, hours_order):
+    """Marked billable again after the quantity was typed, they would be billed again."""
+    put, _back, entry = _seven_let_go(steve, hours_order)
+    TimeEntry.objects.filter(pk=entry[4].pk).update(is_billable=False)
+    TimeEntry.objects.filter(pk=entry[3].pk).update(is_dismissed=True)
+    _refused('hours_let_go', put, 7)
+
+
 def test_an_invoice_of_hours_posts_its_revenue_and_its_labor_cost(steve, hours_order, chart_of_accounts):
     from apps.accounts.models import GlJournal
     _approve(steve, _week_on(steve, hours_order.lines.get(), [6, 1.5]))

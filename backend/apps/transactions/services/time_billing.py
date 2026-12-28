@@ -29,9 +29,9 @@ is the person's to set. The week shows the difference.
 
 Release: when an invoice line is deleted, or its quantity set to 0 on an invoice not journalized,
 its entries are let go through the door (``release``) and are ready to bill again. A line set to 0
-keeps which hours it let go (``note_released``) and takes no typed quantity while they can be billed:
-typed back, the invoice would charge hours the next To Invoice bills again. Hours come back onto the
-line only by ``invoice~apply_time``, which locks them to it.
+keeps which hours it let go (``note_released``) and takes no typed quantity above the hours locked to
+it until all of them are back: typed back, the invoice would charge hours the next To Invoice bills
+again. Hours come back onto the line only by ``invoice~apply_time``, which locks them to it.
 """
 from __future__ import annotations
 
@@ -633,29 +633,40 @@ def release(invoice_line_id: int) -> int:
 
 def note_released(invoice_line) -> None:
     """Before ``release`` at 0: which hours this line lets go, on the line (metadata.hours_released). It names
-    the line too, so a copy of the line on another invoice is not held by it."""
+    the line too, so a copy of the line on another invoice is not held by it. Hours it let go before and
+    did not get back stay in the list: a second 0 after a part came back does not forget the rest."""
     from apps.transactions.models import InvoiceLine
-    ids = sorted(invoice_line.time_entries.values_list('pk', flat=True))
+    ids = sorted({*_let_go(invoice_line), *invoice_line.time_entries.values_list('pk', flat=True)})
     invoice_line.metadata = {**(invoice_line.metadata or {}), 'hours_released': {'line': invoice_line.pk, 'entries': ids}}
     InvoiceLine.objects.filter(pk=invoice_line.pk).update(metadata=invoice_line.metadata)
 
 
+def _let_go(invoice_line) -> list:
+    """The hours this line let go at 0, by id (no payload writes a line's metadata)."""
+    noted = (invoice_line.metadata or {}).get('hours_released')
+    return list(noted.get('entries') or []) if isinstance(noted, dict) and noted.get('line') == invoice_line.pk else []
+
+
 def refuse_released_quantity(invoice_line) -> None:
-    """Refuse a quantity on a line that let its hours go, while no hours are locked to it and those it let
-    go are still billable (waiting, or already on another invoice)."""
+    """Refuse a quantity above the hours now on a line that let hours go, while any of those are not back on
+    it: they are billed elsewhere, or can be. Putting back a part allows that part. Whether the rest is
+    billable today is not asked: that can be changed after the quantity is typed."""
     from apps.transactions.models import TimeEntry
-    let_go = (invoice_line.metadata or {}).get('hours_released')      # no payload writes a line's metadata
-    if (not isinstance(let_go, dict) or not invoice_line.pk or let_go.get('line') != invoice_line.pk
-            or not float((invoice_line.quantity or {}).get('active') or 0) or invoice_line.time_entries.exists()):
+    if not invoice_line.pk:
         return
-    billable = TimeEntry.objects.filter(pk__in=let_go.get('entries') or [], is_billable=True, is_dismissed=False)
-    if not billable.exclude(status='delete').exists():
+    active, let_go = Decimal(str((invoice_line.quantity or {}).get('active') or 0)), _let_go(invoice_line)
+    if not active or not let_go:
+        return
+    away = TimeEntry.objects.filter(pk__in=let_go).exclude(invoice_line_id=invoice_line.pk)
+    here = _hours(invoice_line.time_entries.all())
+    if 0 < active <= here or not away.exists():
         return
     from apps.core.services.door import Refused
+    leave = f'Type no more than the {float(here):g} hours now on the line' if here else 'Leave the line at 0 or delete it'
     raise Refused(409, 'hours_let_go', f'Line {invoice_line.line_number or invoice_line.pk} was set to 0, which let its '
-                  'hours go: they are ready to bill again, so a quantity typed here would bill them twice. Leave the '
-                  'line at 0 or delete it, and put the hours on again: To Invoice on their order, or Add Time on the '
-                  'invoice for hours with no order.', {'line_id': invoice_line.pk})
+                  f'hours go: they are ready to bill again, so a quantity typed here would bill them twice. {leave}, '
+                  'and bill the other hours by To Invoice on their order, or Add Time on the invoice for hours '
+                  'with no order.', {'line_id': invoice_line.pk})
 
 
 def labor_cost(lines) -> Dict[int, Decimal]:
