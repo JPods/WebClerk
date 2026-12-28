@@ -295,7 +295,8 @@ def gl_balance(period: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def period_summary(period: Dict[str, Any]) -> Dict[str, Any]:
-    """Totals of the documents made in the period (dt_created), journalized or not."""
+    """Totals of the documents made in the period (dt_created), journalized or not, and the commission
+    posted in it."""
 
     summary = {
         "total_sales": 0,
@@ -338,15 +339,19 @@ def period_summary(period: Dict[str, Any]) -> Dict[str, Any]:
 
     summary["refunds"] = _refunds(cash_entries)
 
-    # Commissions — sum from invoice commission JSON where accrued
-    total_comm = Decimal("0")
-    for comm in (invoices.filter(commission__isnull=False).exclude(commission={})
-                 .values_list("commission", flat=True)):
-        comm = comm or {}
-        total_comm += Decimal(str(comm.get("amount") or comm.get("total") or 0))
-    summary["total_commissions"] = float(total_comm)
+    summary["total_commissions"] = float(_posted_commission(period))
 
     return summary
+
+
+def _posted_commission(period: Dict[str, Any]) -> Decimal:
+    """The commission the period's GL holds: posted, less what was taken back. Each entry is one debit
+    and one credit of the same amount, so its debits are what it posted and a reversal's what it took."""
+    GlJournal = dj_apps.get_model("accounts", "GlJournal")
+    rows = GlJournal.objects.filter(source_model__contains="_commission", **_in_period(period, "dt_document"))
+    taken_back = Q(source_model__endswith="_reversal")
+    out = rows.aggregate(posted=Sum("debit", filter=~taken_back), back=Sum("debit", filter=taken_back))
+    return Decimal(str(out["posted"] or 0)) - Decimal(str(out["back"] or 0))
 
 
 #: The cash category of a refund that returns nothing (Bill, 2026-12-20, Q431).

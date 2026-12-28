@@ -461,3 +461,24 @@ def test_0024_reads_the_closes_kept_by_month(customer):
     assert invoice.metadata['period_close'] == {'end_date': '2026-10-31', 'dt_marked': 5} and 'eom' not in invoice.metadata
     assert Setting.objects.get(pk=company.pk).config['accounting'] == {**accounting, 'period': {'length': 'month', 'week_ends': 'sunday'}}
     assert len(get_period_status(_ago(1).isoformat())['closes']) == 3
+
+
+def test_the_commission_kept_is_what_the_periods_gl_holds():
+    """L2c-025: it summed the commission written on the period's invoices, posted or not."""
+    expense, payable, dt = role_account('commission_expense'), role_account('commission_payable'), day_span(_ago(10))[0]
+
+    def entry(amount, model='invoice_commission', debit=expense, credit=payable, dt=dt):
+        for side, account in (('debit', debit), ('credit', credit)):
+            GlJournal.objects.create(ida='CM-1', account=account, source_model=model, source_id=1, dt_document=dt,
+                                     **{side: amount})
+    Invoice.objects.filter(pk=_dated(_invoice(_customer_org(), 50.0), 10).pk).update(commission={'total': 99, 'reps': []})
+    entry(40)
+    entry(40, 'invoice_commission_reversal', payable, expense)
+    entry(30)
+    entry(7, dt=day_span(_ago(1))[0])                       # after the period
+    summary = period_close.period_summary(period_close._period(_ago(5).isoformat()))
+    assert summary['total_commissions'] == 30.0
+
+
+def _customer_org():
+    return OrgBase.objects.create(company='Buyer', org_type='customer', is_active=True)
