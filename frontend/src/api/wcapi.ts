@@ -974,6 +974,23 @@ export async function submitToWchq(model_name: string, record: Record<string, un
   }
 }
 
+/** A command on a record: POST /wcapi/<model>/<id>/<command>/. Answers with the command's own result. */
+export async function runCommand<T = any>(model: string, id: number | string, verb: string,
+                                          payload: Record<string, any> = {}): Promise<T> {
+  return (await wcapiPost<{ result: T }>(`${model}/${id}/${verb}/`, payload))?.result;
+}
+
+/** The formats a GL export file comes in (gl_export.REPORT_NAME_MAP). */
+export async function getGlExportFormats(): Promise<string[]> {
+  return (await wcapiGet<{ available: string[] }>('reports/gl-export/')).available;
+}
+
+/** One send's file of GL entries, and the server's Content-Disposition, which names it. */
+export async function getGlExportFile(report: string, send: number): Promise<{ file: Blob; disposition?: string }> {
+  const res = await apiClient.get('/wcapi/reports/gl-export/', { params: { report, send }, responseType: 'blob' });
+  return { file: res.data as Blob, disposition: res.headers?.['content-disposition'] };
+}
+
 export async function manageAction(
   action: string,
   params: Record<string, any> = {},

@@ -8,15 +8,15 @@
  * either way. POST /wcapi/<model>/<id>/journal_preview/ and …/journalize/.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import apiClient from '@/api/axios';
-import { getRecords } from '@/api/wcapi';
+import { getRecords, runCommand } from '@/api/wcapi';
 import { formatCurrency } from '@/utils/stringUtils';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
 export interface JournalDoc { model: 'invoice' | 'cash' | 'receipt' | 'workorder'; id: number; ida: string }
 
 export interface Entry { account: string; name: string; debit: number; credit: number; purpose: string }
-export interface Preview { posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
+/** may_post: the server's answer for this person, from the journalize command's own role list. */
+export interface Preview { may_post?: boolean; posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
 
 const EXPLAIN_KEY = 'flightsim.journal.explain';
 
@@ -74,8 +74,7 @@ function headline(doc: JournalDoc, p: Preview): string {
 }
 
 export async function command(doc: JournalDoc, verb: 'journal_preview' | 'journalize') {
-  const res = await apiClient.post(`/wcapi/${doc.model}/${doc.id}/${verb}/`, {});
-  return res.data?.data?.result;
+  return runCommand(doc.model, doc.id, verb);
 }
 
 /** The cash applied to an invoice — payments, discounts, write-offs — read through the cash
@@ -126,7 +125,7 @@ const DocEntry: React.FC<{ doc: JournalDoc; explain: boolean; onPosted: () => vo
             {preview.posted ? 'Posted' : 'Preview'}
           </span>
         )}
-        {preview && !preview.posted && preview.entries.length > 0 && (
+        {preview?.may_post && !preview.posted && preview.entries.length > 0 && (
           <button className="fs-btn" style={{ marginLeft: 'auto' }} onClick={post} disabled={posting}
                   title="Journalize this document: the entry below is written to the GL and the document locks">
             {posting ? 'Posting…' : 'Post'}

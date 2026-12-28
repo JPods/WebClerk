@@ -131,11 +131,13 @@ def executor(model_key: str):
     """The report registry's executor for this model's report."""
     def run(params: Dict[str, Any], actor) -> Dict[str, Any]:
         from apps.core.services.report_executors import _seen
+        from apps.core.services.verbs import open_to
         params = params or {}
         bound = lambda key: int(params[key]) if params.get(key) not in (None, '') else None  # noqa: E731
         _seen(actor, 'gl_journal', PREVIEW_READS)          # each ready row shows the entry it will post
         among = _seen(actor, model_key, ROW_READS)
-        return unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among)
+        out = unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among)
+        return {**out, 'may_post': open_to(actor, 'journalize', model_key)}      # whether the page offers Post
     return run
 
 

@@ -397,6 +397,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
                   opensField={opensField}
                   onCreateOrg={modelName === 'contact' ? createOrg : undefined}
                   unlockFields={unlockableFields(authUser, modelName, data)}
+                  lockedFields={form.locked}
                   onPickPartyFrom={form.withLines ? form.pickPartyFrom : undefined}
                   custSearch={form.withLines ? {
                     party: custSearch.party, open: custSearch.open, query: custSearch.query,

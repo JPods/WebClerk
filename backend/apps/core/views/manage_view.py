@@ -730,23 +730,6 @@ _ACTION_DISPATCH = {
     "reject_small_sting": _reject_small_sting,
     "get_orphan_counts": _get_orphan_counts,
     "get_orphan_detail": _get_orphan_detail,
-    "get_journal_exceptions": lambda params: __import__(
-        'apps.accounts.services.accounting_dashboard',
-        fromlist=['get_journal_exceptions']
-    ).get_journal_exceptions(
-        year=int(params['year']) if params.get('year') else None,
-        month=int(params['month']) if params.get('month') else None,
-    ),
-    "force_to_balance": lambda params: __import__(
-        'apps.accounts.services.journalize',
-        fromlist=['force_to_balance']
-    ).force_to_balance(
-        source_id=int(params['source_id']),
-        source_model=params['source_model'],
-        user_statement=params['user_statement'],
-        forced_by=int(params['forced_by']) if params.get('forced_by') else None,
-        adjustment_account=params.get('adjustment_account', ''),
-    ),
     "get_sales_pipeline": lambda params: __import__(
         'apps.transactions.services.pipeline_report',
         fromlist=['get_sales_pipeline']
@@ -1085,7 +1068,7 @@ ADMIN_ROLES = ('superuser', 'admin')
 ACCOUNTS_WRITE_ACTIONS = frozenset({
     "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
     "unapply_cash_application", "transfer_credit",
-    "journalize_selected", "force_to_balance",
+    "journalize_selected",
     "close_period", "reopen_period", "send_period", "reconcile_period",
     "approve_small_sting", "reject_small_sting",
     "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
@@ -1095,7 +1078,7 @@ ACCOUNTS_WRITE_ACTIONS = frozenset({
 ACCOUNTS_READ_ACTIONS = frozenset({
     "get_collections_dashboard", "get_customer_health", "get_receivable_aging",
     "get_aged_payables", "get_cash_conversion", "get_cash_forecast", "get_budget_vs_actual",
-    "get_accounting_dashboard", "get_journal_exceptions", "get_period_status",
+    "get_accounting_dashboard", "get_period_status",
     "get_commission_report", "get_rebate_summary", "check_credit_limit",
 })
 

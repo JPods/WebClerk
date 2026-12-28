@@ -16,7 +16,7 @@ The dry run does the work inside a transaction and takes it back.
 """
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.core.services import named_backup
@@ -33,6 +33,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         apply = named_backup.asked_to_apply(self, options)
         with transaction.atomic():
+            self._refuse_a_second_run()
             report = {'openings': self._openings(apply), 'purchases': self._purchases(apply),
                       'orphans': self._orphan_purchase_rows(apply),
                       'invoices': self._invoices(apply), 'adjustments': self._adjustments(apply),
@@ -46,6 +47,42 @@ class Command(BaseCommand):
                 self.stdout.write(f'  {line}')
         if not apply:
             named_backup.say_how(self)
+
+    def _refuse_a_second_run(self):
+        """The restatement is for books posted before the rules, once. A stock movement marked
+        journalized was posted from its layer, by this command or by journalize since: from then on
+        an invoice whose movements are posted looks like one from before layers, and a second run
+        would move its inventory to opening equity (L2c-038)."""
+        from django.db.models import Q
+        from apps.accounts.models import GlJournal
+        from apps.products.models.inventory_layer import InventoryMovement
+        moved = InventoryMovement.objects.filter(dt_journaled__gt=0).count()
+        restated = GlJournal.objects.filter(Q(event_id__in=('cogs-by-layer', 'opening-reclass'))
+                                            | Q(source_model='receipt', type='inventory')).count()
+        if moved or restated:
+            raise CommandError(
+                f'This GL is already posted by layer: {moved} stock movements are journalized and {restated} rows '
+                'were restated or posted from layers. The restatement runs once, on books from before the rule. '
+                'Nothing was changed. To check the GL against the layers, run check_balances.')
+
+    @staticmethod
+    def _balanced_reversal(invoice, accounts):
+        """Reverse the invoice's cost entry, on these accounts, and stop when what was reversed does not
+        balance: the accounts took a row that is not its cost, or left one of its cost rows standing."""
+        from django.db.models import Sum
+        from apps.accounts.models import GlJournal
+        from apps.accounts.services.ledger_balance import reverse_gl_entries
+        last = GlJournal.objects.order_by('-pk').values_list('pk', flat=True).first() or 0
+        count = reverse_gl_entries(invoice, reason=REASON, accounts=accounts)
+        out = GlJournal.objects.filter(pk__gt=last, source_model='invoice_reversal', source_id=invoice.pk) \
+            .aggregate(debit=Sum('debit'), credit=Sum('credit'))
+        debit, credit = (Decimal(str(out[k] or 0)).quantize(Decimal('0.01')) for k in ('debit', 'credit'))
+        if debit != credit:
+            raise CommandError(
+                f'Invoice {invoice.ida or invoice.pk}: the cost rows on {", ".join(sorted(accounts))} do not balance '
+                f'(debits {credit}, credits {debit}), so they are not one cost entry. Unjournalize that invoice and '
+                'journalize it again after this command, or correct its item accounts. Nothing was changed.')
+        return count
 
     # ── 1. Openings ────────────────────────────────────────────────────────────────────
     def _openings(self, apply):
@@ -204,11 +241,8 @@ class Command(BaseCommand):
         from apps.accounts.models import GlAccount, GlJournal
         from apps.accounts.services.journalize import (_get_item_gls, _invoice_cost_of_goods, _now_ms, _role,
                                                        journal_ida)
-        from apps.accounts.services.ledger_balance import reverse_gl_entries
         from apps.products.models.inventory_layer import InventoryMovement
         from apps.transactions.models import Invoice
-        cost_accounts = set(GlAccount.objects.filter(used_for__in=('cogs', 'inventory'))
-                            .values_list('ida', flat=True))
         inventory_accounts = set(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))
         opening = _role('opening_balance_equity', used_by='restate_gl_by_layer')
 
@@ -221,9 +255,14 @@ class Command(BaseCommand):
 
         done = []
         for invoice in Invoice.objects.filter(dt_journaled__gt=0).order_by('pk'):
-            movements, cost_by_item = _invoice_cost_of_goods(list(invoice.lines.all()))
+            lines = list(invoice.lines.all())
+            movements, cost_by_item = _invoice_cost_of_goods(lines)
             if movements or cost_by_item:
-                reversed_rows = reverse_gl_entries(invoice, reason=REASON, accounts=cost_accounts)
+                # The accounts its own items' cost posts to, not every account of the class (L2c-039).
+                gls = [_get_item_gls(l.item_fk_id) if l.item_fk_id else {} for l in lines]
+                cost_accounts = {g.get('cogs') or _role('cost_of_goods_sold') for g in gls} | {
+                    g.get('inventory') or _role('inventory') for g in gls}
+                reversed_rows = self._balanced_reversal(invoice, cost_accounts)
                 posted = Decimal('0')
                 for item_id, cost in cost_by_item.items():
                     if not cost:

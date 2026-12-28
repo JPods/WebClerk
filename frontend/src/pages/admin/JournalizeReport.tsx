@@ -37,6 +37,7 @@ export interface ReportRow {
   unallocated?: Record<string, number>;
 }
 interface Report {
+  may_post?: boolean;      // the server's answer for this person, from the journalize command's own role list
   model: string; rows: ReportRow[]; ready: number; waiting: number; total: number; limit: number;
   begin?: number | null; end?: number | null;
 }
@@ -112,6 +113,7 @@ const JournalizeReport: React.FC = () => {
   useEffect(() => { load(); }, [load]);
 
   const rows = report?.rows ?? [];
+  const mayPost = report?.may_post === true;
   const ids = useMemo(() => postable(rows, ticked), [rows, ticked]);
   const readyIds = useMemo(() => rows.filter((r) => !r.waiting).map((r) => r.id), [rows]);
   const answers = useMemo(() => {
@@ -155,12 +157,14 @@ const JournalizeReport: React.FC = () => {
         <label style={{ fontSize: 11 }} title="Created on or before this day (your local date)">to{' '}
           <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} data-wc="journalize-end" /></label>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+          {mayPost && <>
           <button className="fs-btn" onClick={() => setTicked(new Set(readyIds))} disabled={!readyIds.length}>Tick all ready</button>
           <button className="fs-btn" onClick={() => setTicked(new Set())} disabled={!ticked.size}>Clear</button>
           <button className="fs-btn" onClick={post} disabled={posting || !ids.length}
                   title="Each ticked row posts through its own journalize command; a refusal on one stops nothing else">
             {posting ? 'Posting…' : `Post ${ids.length || ''}`.trim()}
           </button>
+          </>}
           <button className="fs-btn" onClick={load} disabled={posting}>Reload</button>
           <button className="fs-btn" onClick={() => navigate('/period-close')} title="Close a period, then send it to accounting">Close the books, send to accounting</button>
         </span>
@@ -192,7 +196,7 @@ const JournalizeReport: React.FC = () => {
                 <tr>
                   <td style={td}>
                     {r.waiting ? <span title="Not ready: see why" style={{ opacity: 0.4 }}>—</span>
-                      : <input type="checkbox" checked={ticked.has(r.id)} onChange={() => toggle(r.id)} />}
+                      : mayPost && <input type="checkbox" checked={ticked.has(r.id)} onChange={() => toggle(r.id)} />}
                   </td>
                   <td style={td}><RecordLink model={model} id={r.id} label={r.ida || String(r.id)} /></td>
                   <td style={td}><ValueLabel model={model} field="status" value={r.status} /></td>
@@ -206,7 +210,7 @@ const JournalizeReport: React.FC = () => {
                       </button>
                     )}
                     {!r.waiting && r.note && <div style={{ fontSize: 11, opacity: 0.8 }} data-wc="journalize-note">{r.note}</div>}
-                    {!r.waiting && r.unallocated && (
+                    {mayPost && !r.waiting && r.unallocated && (
                       <label style={{ display: 'block', fontSize: 11 }} data-wc="journalize-unallocated"
                              title="Charges no line carries post to the unallocated-receipt account, not to inventory">
                         <input type="checkbox" checked={unallocTicked.has(r.id)} onChange={() => toggleUnalloc(r.id)} />{' '}

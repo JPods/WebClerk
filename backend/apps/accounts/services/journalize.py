@@ -106,122 +106,37 @@ def _check_balance(postings: dict, has_exchange_rate: bool = False) -> dict:
     return {'balanced': False, 'residual': residual, 'absorbed': False}
 
 
-def force_to_balance(
-    source_id: int,
-    source_model: str,
-    user_statement: str,
-    forced_by: int = None,
-    adjustment_account: str = '',
-) -> dict:
-    """Force an out-of-balance journal to balance by adding an adjusting line.
+def force_to_balance(obj, user_statement: str, adjustment_account: str = '') -> dict:
+    """The adjusting row that balances a record's standing entry, on ``adjustment_account`` or the
+    company's fx_gain_loss account, with the reason in its note. Called by the force_balance command
+    (transactions/services/journal_commands.py), which says who may, and logs who did.
 
-    Requires a user statement explaining why (e.g., "rounding error on very
-    low cost item"). The statement is stored in three places:
-      1. GlJournal.note on the adjusting line
-      2. GlJournal.metadata on the adjusting line (full audit record)
-      3. Source transaction metadata.gl_accounts.force_balance[]
-
-    Args:
-        source_id: PK of the source transaction
-        source_model: 'invoice', 'cash', or 'purchase'
-        user_statement: required explanation from user
-        forced_by: contact_id of the user approving the force
-        adjustment_account: GL account for the adjustment (defaults to the company fx_gain_loss account)
-
-    Returns:
-        {forced: bool, adjustment: {account, amount, side}, error: str}
-    """
-    if not user_statement or len(user_statement.strip()) < 10:
-        return {'forced': False, 'error': 'User statement required (minimum 10 characters)'}
-
+    Returns {account, amount, side, residual}; raises ValueError when there is nothing to force."""
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
-    adj_account = adjustment_account or _fx_absorption_account()
-
-    # Get existing journal lines for this source
-    existing = GlJournal.objects.filter(
-        source_id=source_id, source_model=source_model,
-    )
-    if not existing.exists():
-        return {'forced': False, 'error': 'No journal entries found for this source'}
-
-    total_debit = sum(Decimal(str(e.debit or 0)) for e in existing)
-    total_credit = sum(Decimal(str(e.credit or 0)) for e in existing)
-    residual = total_debit - total_credit
-
-    if residual == 0:
-        return {'forced': False, 'error': 'Journal is already balanced'}
-
-    side = 'credit' if residual > 0 else 'debit'
-    amount = abs(residual)
-
-    # Derive batch_id and ida from existing entries
-    first = existing.first()
-    batch_id = first.batch_id or ''
-    ida = first.ida or journal_ida('FTB', f'{source_model}-{source_id}')
-
-    audit_record = {
-        'event': 'force_to_balance',
-        'user_statement': user_statement.strip(),
-        'forced_by': forced_by,
-        'dt': _now_ms(),
-        'residual': float(residual),
-        'adjustment_account': adj_account,
-        'adjustment_amount': float(amount),
-        'adjustment_side': side,
-    }
-
-    with transaction.atomic():
-        GlJournal.objects.create(
-            ida=ida,
-            account=adj_account,
-            debit=float(amount) if side == 'debit' else None,
-            credit=float(amount) if side == 'credit' else None,
-            source='manual',
-            type=first.type or 'general',
-            source_id=source_id,
-            source_model=source_model,
-            batch_id=batch_id,
-            note=f'Force-to-balance: {user_statement.strip()[:200]}',
-            metadata=audit_record,
-        )
-
-        # Write audit trail to source transaction
-        model_map = {
-            'invoice': ('transactions', 'Invoice'),
-            'cash': ('transactions', 'Cash'),
-            'purchase': ('transactions', 'Purchase'),
-            'receipt': ('transactions', 'Receipt'),
-        }
-        app_model = model_map.get(source_model)
-        if app_model:
-            try:
-                Model = dj_apps.get_model(*app_model)
-                instance = Model.objects.get(pk=source_id)
-                meta = instance.metadata or {}
-                gl_info = meta.setdefault('gl_accounts', {})
-                force_log = gl_info.setdefault('force_balance', [])
-                force_log.append(audit_record)
-                Model.objects.filter(pk=source_id).update(
-                    metadata=meta, dt_modified=_now_ms(),
-                )
-            except Exception:
-                pass  # audit trail failure should not block the adjustment
-
-    return {
-        'forced': True,
-        'adjustment': {'account': adj_account, 'amount': float(amount), 'side': side},
-        'audit': audit_record,
-    }
+    source_model = obj._meta.model_name
+    rows = GlJournal.objects.filter(source_id=obj.pk, source_model=source_model)
+    reversed_ids = set(GlJournal.objects.filter(reversal_of__in=rows.values('id')).values_list('reversal_of', flat=True))
+    standing = [row for row in rows.order_by('pk') if row.pk not in reversed_ids]
+    if not standing:
+        raise ValueError('it has no standing journal entry')
+    residual = sum((Decimal(str(r.debit or 0)) - Decimal(str(r.credit or 0)) for r in standing),
+                   Decimal('0')).quantize(Decimal('0.01'))
+    if not residual:
+        raise ValueError('its journal entry is already balanced')
+    side, amount = 'credit' if residual > 0 else 'debit', abs(residual)
+    account = adjustment_account or _fx_absorption_account()
+    GlJournal.objects.create(
+        ida=standing[0].ida, account=account, source='manual', type=standing[0].type or 'general',
+        source_id=obj.pk, source_model=source_model, batch_id=standing[0].batch_id or '',
+        note=f'Force-to-balance: {user_statement[:200]}', **{'debit': None, 'credit': None, side: float(amount)})
+    return {'account': account, 'amount': float(amount), 'side': side, 'residual': float(residual)}
 
 
 def _get_item_gls(item_id: int) -> dict:
-    """Look up GL accounts for an item. Returns {revenue, cogs, inventory, purchase}."""
-    try:
-        Item = dj_apps.get_model('products', 'Item')
-        item = Item.objects.get(pk=item_id)
-        return item.gls or {}
-    except Exception:
-        return {}
+    """The item's own GL accounts, {revenue, cogs, inventory, purchase}; {} when it names none or the
+    item is gone, and the company's accounts are used. A read that fails stops the posting."""
+    Item = dj_apps.get_model('products', 'Item')
+    return Item.objects.filter(pk=item_id).values_list('gls', flat=True).first() or {}
 
 
 def _jurisdiction_payable(jurisdiction_id) -> str:
@@ -240,14 +155,11 @@ def _item_ida(item_id) -> str:
 
 
 def _get_org_gl_override(org_id: int, key: str) -> Optional[str]:
-    """Check if org has a GL account override for a given key (ar, revenue, cash)."""
-    try:
-        OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-        org = OrgBase.objects.get(pk=org_id)
-        gl_accounts = org.gl_accounts or {}
-        return gl_accounts.get(key) if gl_accounts.get(key) else None
-    except Exception:
-        return None
+    """The org's own GL account for a key (ar, revenue, cash), or None when it names none and the
+    company's is used. A read that fails stops the posting."""
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    named = OrgBase.objects.filter(pk=org_id).values_list('gl_accounts', flat=True).first() or {}
+    return named.get(key) or None
 
 
 def _category_entry(category: str) -> dict:
@@ -690,6 +602,23 @@ def _receivable_account(customer_id) -> str:
     return (customer_id and _get_org_gl_override(customer_id, 'ar')) or _role('accounts_receivable')
 
 
+def cash_in_accounts(cash) -> tuple:
+    """(debit account, its purpose, receivables account, cash account) of cash received: the one answer
+    for its journal entry and for its preview (metadata.gl_accounts).
+
+    It credits the account its customer's invoices debit: the customer is its invoice's, else the cash's
+    own, so money taken before it is applied sits on the same account as what it will pay. An
+    adjustment settles receivables without money: it debits its own account, never cash (Bite 2 #2)."""
+    payer = (cash.invoice.customer_id if cash.invoice_id else None) or cash.customer_id
+    cash_account = (payer and _get_org_gl_override(payer, 'cash')) or _role('undeposited_funds')
+    method = (cash.method or '').lower()
+    if method in ADJUSTMENT_ROLES:
+        debit = _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}'), method
+    else:
+        debit = cash_account, 'cash_receipt'
+    return (*debit, _receivable_account(payer), cash_account)
+
+
 def cash_out_accounts(cash) -> tuple:
     """(debit account, its purpose, cash account) of cash paid out: the one answer for its journal
     entry and for its preview (metadata.gl_accounts).
@@ -822,33 +751,9 @@ def journalize_cash(cash_id: int) -> dict:
     abs_amount = abs(amount)
     is_received = amount > 0  # positive = money in, negative = money out
 
-    # Determine accounts — check org overrides
-    cash_account = _role('undeposited_funds')
-
     if is_received:
-        # AR receipt: Cash debit, AR credit
-        offset_account = _role('accounts_receivable')
-        invoice_id = getattr(cash, 'invoice_id', None)
-        if invoice_id:
-            try:
-                Invoice = dj_apps.get_model('transactions', 'Invoice')
-                inv = Invoice.objects.get(pk=invoice_id)
-                if inv.customer_id:
-                    cash_override = _get_org_gl_override(inv.customer_id, 'cash')
-                    ar_override = _get_org_gl_override(inv.customer_id, 'ar')
-                    if cash_override:
-                        cash_account = cash_override
-                    if ar_override:
-                        offset_account = ar_override
-            except Exception:
-                pass
-        debit_account, debit_purpose = cash_account, 'cash_receipt'
-        credit_account, credit_purpose = offset_account, 'accounts_receivable'
-        # An adjustment settles AR without money: it debits its own account, never cash (Bite 2 #2).
-        method = (getattr(cash, 'method', '') or '').lower()
-        if method in ADJUSTMENT_ROLES:
-            debit_account = _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}')
-            debit_purpose = method
+        debit_account, debit_purpose, credit_account, cash_account = cash_in_accounts(cash)
+        credit_purpose = 'accounts_receivable'
     else:
         try:
             debit_account, debit_purpose, cash_account = cash_out_accounts(cash)
@@ -1002,6 +907,9 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
     receipt = Receipt.objects.filter(pk=receipt_id).first()
     if receipt is None:
         return {'created': 0, 'error': f'Receipt {receipt_id} not found'}
+    from apps.accounts.services.small_sting import sting_rejected
+    if sting_rejected(receipt):
+        return {'created': 0, 'error': sting_rejected(receipt)}
     if receipt.dt_journaled:
         return {'created': 0, 'error': 'Already journalized'}
 

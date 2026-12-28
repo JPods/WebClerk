@@ -44,71 +44,68 @@ def _process_comment(text: str) -> dict:
 
 # ─── Margin Erosion ──────────────────────────────────────────────────
 
+def _same_goods(lines, line_model) -> Optional[tuple]:
+    """What the ancestor's lines promised on the goods of these invoice lines, and what the invoice
+    made on them: ({amount, margin, discount} promised, the same made, [(invoice line, ancestor line)]).
+
+    Each invoice line is held against the line it was made from, at the invoice line's own quantity: a
+    line that ships 4 of 10 is held against four tenths of the ordered line. A line with no line behind it
+    was never promised, so it is on neither side. None when no line has one."""
+    behind = line_model.objects.in_bulk([source for _, source in lines if source])
+    promised, made = ({k: D('0') for k in ('amount', 'margin', 'discount')} for _ in range(2))
+    pairs = []
+    for line, source in lines:
+        ancestor = behind.get(source)
+        quantity = _safe_decimal((ancestor.quantity or {}).get('active')) if ancestor else None
+        if not quantity:
+            continue
+        share = (_safe_decimal((line.quantity or {}).get('active')) or D('0')) / quantity
+        for key in promised:
+            promised[key] += (_safe_decimal((ancestor.totals or {}).get(key)) or D('0')) * share
+            made[key] += _safe_decimal((line.totals or {}).get(key)) or D('0')
+        pairs.append((line, ancestor))
+    return (promised, made, pairs) if pairs else None
+
+
 def detect_margin_erosion(invoice) -> list:
     """
-    Compare invoice margin against its ancestor quote/order.
+    Compare an invoice's margin with what its order, and its order's quote, promised on the same
+    goods: line by line, at the quantity invoiced (_same_goods). An invoice for part of an order has
+    lost nothing by leaving the rest to the next one.
 
     Walks the parent chain: invoice → order → quote.
-    Creates an Erosion record for each stage where margin dropped.
+    Creates an Erosion record for each stage where margin dropped; an earlier save's record of a loss
+    that is no longer there is removed.
 
     Returns list of created Erosion records.
     """
     from apps.accounts.models import Erosion
-    from django.apps import apps
 
     results = []
-    inv_totals = getattr(invoice, 'totals', {}) or {}
-    inv_margin_pc = _safe_decimal(inv_totals.get('margin_pc'))
-    inv_margin = _safe_decimal(inv_totals.get('margin'))
-    inv_total = _safe_decimal(inv_totals.get('total'))
-
+    inv_total = _safe_decimal((getattr(invoice, 'totals', {}) or {}).get('total'))
     if inv_total is None or inv_total <= 0:
         return results
 
-    # Walk the parent chain
-    ancestors = _get_ancestor_chain(invoice)
-
-    for ancestor in ancestors:
-        anc_totals = getattr(ancestor, 'totals', {}) or {}
-        anc_margin_pc = _safe_decimal(anc_totals.get('margin_pc'))
-        anc_margin = _safe_decimal(anc_totals.get('margin'))
-        anc_total = _safe_decimal(anc_totals.get('total'))
-
-        if anc_margin is None or inv_margin is None:
-            continue
-        if anc_total is None or anc_total <= 0:
-            continue
-
-        # Erosion = ancestor margin - invoice margin (positive means we lost value)
-        margin_loss = anc_margin - inv_margin
-        if margin_loss <= 0:
-            continue  # No erosion or margin improved
-
-        # Percentage points lost
-        pct_loss = D('0')
-        if anc_margin_pc is not None and inv_margin_pc is not None:
-            pct_loss = anc_margin_pc - inv_margin_pc
-
+    lines = [(line, line.parent_line_id) for line in invoice.lines.all()]
+    for ancestor in _get_ancestor_chain(invoice):
         anc_model_name = ancestor._meta.model_name
+        Erosion.objects.filter(source_model='invoice', source_id=invoice.id, parent_model=anc_model_name,
+                               parent_id=ancestor.id, is_auto=True).delete()
+        compared = _same_goods(lines, ancestor.lines.model)
+        if compared is None:
+            break
+        promised, made, pairs = compared
+        lines = [(line, behind.parent_line_id) for line, behind in pairs]       # the next stage back
 
-        # Determine category
-        category = 'margin'
-        # Check if erosion is from discounting
-        inv_discount = _safe_decimal(inv_totals.get('discount', 0))
-        anc_discount = _safe_decimal(anc_totals.get('discount', 0))
-        if inv_discount and anc_discount and inv_discount > anc_discount:
-            category = 'discount'
-
-        # Delete any existing auto erosion for this source+parent pair
-        Erosion.objects.filter(
-            source_model='invoice',
-            source_id=invoice.id,
-            parent_model=anc_model_name,
-            parent_id=ancestor.id,
-            is_auto=True,
-        ).delete()
-
-        erosion = Erosion.objects.create(
+        # Positive means we lost value
+        margin_loss = (promised['margin'] - made['margin']).quantize(D('0.01'))
+        if margin_loss <= 0:
+            continue
+        pct_loss = D('0')
+        if promised['amount'] and made['amount']:
+            pct_loss = ((promised['margin'] / promised['amount'] - made['margin'] / made['amount']) * 100).quantize(D('0.01'))
+        category = 'discount' if made['discount'] > promised['discount'].quantize(D('0.01')) else 'margin'
+        results.append(Erosion.objects.create(
             category=category,
             amount=margin_loss,
             amount_pct=pct_loss / D('100') if pct_loss else None,
@@ -119,14 +116,12 @@ def detect_margin_erosion(invoice) -> list:
             parent_model=anc_model_name,
             parent_id=ancestor.id,
             dt_event=datetime.now(timezone.utc),
-            comments=_process_comment(f"Margin dropped ${margin_loss} ({pct_loss}pp) from {anc_model_name} #{ancestor.id}"),
+            comments=_process_comment(f"Margin dropped ${margin_loss} ({pct_loss}pp) from {anc_model_name} "
+                                      f"#{ancestor.id} on the goods invoiced"),
             is_auto=True,
-        )
-        results.append(erosion)
-        logger.info(
-            "Erosion detected: invoice %s vs %s %s — $%s margin loss",
-            invoice.id, anc_model_name, ancestor.id, margin_loss,
-        )
+        ))
+        logger.info("Erosion detected: invoice %s vs %s %s — $%s margin loss",
+                    invoice.id, anc_model_name, ancestor.id, margin_loss)
 
     return results
 

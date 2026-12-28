@@ -37,6 +37,10 @@ def unjournalize(ctx) -> Dict[str, Any]:
         raise Refused(400, 'reason_required',
                       'Say why this must be unjournalized; an amending document is the usual way '
                       '(a return line, an adjustment invoice, a count workorder).', ctx.model_key)
+    if ctx.model_key == 'receipt':
+        from apps.accounts.services.small_sting import sting_rejected
+        if sting_rejected(obj):
+            raise Refused(409, 'sting_rejected', sting_rejected(obj), obj.pk)
     if not is_journalized(obj):
         raise Refused(409, 'not_journalized', f'{ctx.model_key} {obj.pk} is not journalized.', obj.pk)
 
@@ -150,6 +154,31 @@ def _log_journalized(ctx, result: Dict[str, Any]) -> None:
     model.objects.filter(pk=obj.pk).update(comments=obj.comments)
 
 
+def force_balance(ctx) -> Dict[str, Any]:
+    """POST /wcapi/<model>/<id>/force_balance/ {"user_statement": "...", "adjustment_account": ""}: an
+    adjusting row that balances the record's journal entry. The record says who did it, from the login
+    and never from the request, why, and what was added, in comments.process beside its other journal acts."""
+    from apps.accounts.services.chart import UndefinedAccountError
+    from apps.accounts.services.journalize import force_to_balance
+    from apps.core.services.comment_stamp import append_comment
+    obj, data = ctx.obj, ctx.data or {}
+    statement = str(data.get('user_statement') or '').strip()
+    if len(statement) < 10:
+        raise Refused(400, 'reason_required', 'Say why the entry is forced to balance, in at least 10 characters: '
+                      '"user_statement" is kept on the entry and the record.', ctx.model_key)
+    try:
+        added = force_to_balance(obj, statement, str(data.get('adjustment_account') or ''))
+    except ValueError as e:
+        raise Refused(409, 'nothing_to_force', f'{ctx.model_key} {obj.ida or obj.pk}: {e}.', obj.pk)
+    except UndefinedAccountError as e:
+        raise Refused(400, 'account_unknown', '; '.join(e.messages), ctx.model_key)
+    obj.refresh_from_db(fields=['comments'])        # an entry dated in the next period noted it there
+    append_comment(obj, 'process', f"Forced to balance: {added['side']} {added['amount']:,.2f} on {added['account']}. "
+                   f"{statement}", user=getattr(ctx.actor, 'user', None), source='force_balance', data=added)
+    obj.save(update_fields=['comments', 'dt_modified', 'version'])
+    return added
+
+
 def register() -> None:
     from apps.core.services import access
     from apps.core.services.verbs import PARTY_POSTS, Holds, register_command
@@ -158,6 +187,8 @@ def register() -> None:
     for model_key in UNJOURNALIZE_MODELS:
         register_command(model_key, 'unjournalize', unjournalize, roles=access.ACCOUNTING_ROLES,
                          says=('reversed', 'reason'), posts=('gl_journal', 'products.inventorymovement', *PARTY_POSTS))
+        register_command(model_key, 'force_balance', force_balance, roles=access.ACCOUNTING_ROLES,
+                         says=('account', 'amount', 'side', 'residual'), posts=('gl_journal', *PARTY_POSTS))
     posted = Holds('gl_journal', needed=True, shows={'rep': 'account'})
     moved = Holds('invoice', by='invoice_id',
                   shows={'currency': 'finance.exchange_currency', 'captured_rate': 'finance.exchange_rate',

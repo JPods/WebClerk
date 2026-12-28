@@ -1215,8 +1215,10 @@ class WCAPIGetView(APIView):
                 from apps.transactions.services.parent_summary import parent_summary
                 payload["parent_summary"] = parent_summary(obj, Actor.from_request(request))
             from apps.transactions.services.browser_totals import TOTALS_MODELS, calc_context
-            # Beside the record, not on it: may this person edit it (save.may_edit)?
+            # Beside the record, not on it: may this person edit it (save.may_edit), and what its own state
+            # locks (journal_lock.py), which the form shows as not enterable.
             from apps.core.services.save import may_checklist, may_edit
+            from apps.core.views.field_rules_view import locked_fields_for
             editable = may_edit(Actor.from_request(request), obj, self._normalize_model_key(model_key))
             if editable and self._normalize_model_key(model_key) in TOTALS_MODELS:
                 # What the browser's totals engine reads from outside the document (readme 107): tax
@@ -1224,7 +1226,7 @@ class WCAPIGetView(APIView):
                 # screen works out the unsaved totals; a reader has the stored ones (S2-005). Served,
                 # never stored.
                 payload["calc_context"] = calc_context(obj)
-            return api_response(data={"model_name": model_key, "record": payload,
+            return api_response(data={"model_name": model_key, "record": payload, "locked": locked_fields_for(obj),
                                       "may_edit": editable,
                                       "may_checklist": may_checklist(Actor.from_request(request), obj, self._normalize_model_key(model_key))},
                                 status_code=status.HTTP_200_OK)
