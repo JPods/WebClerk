@@ -31,6 +31,7 @@ import { withDevIdentifier } from "@/components/common/DevIdentifier";
 import { DbColumns, type DbColumnDef } from "./DbColumns";
 import { formatDt } from '@/utils/fieldFormatters';
 import { formatCurrency } from '@/utils/stringUtils';
+import { signedCash } from '@/apps/transactions/utils/signedCash';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -107,9 +108,9 @@ const SUB_TABLES: Record<OrgType, SubTable[]> = {
   rep: REP_TABLES,
 };
 
-/** A document's total; cash carries amount, a ledger instalment its unpaid balance. */
-const recordTotal = (r: TransactionRecord) =>
-  (r.totals as { total?: number } | undefined)?.total ?? (r.amount as number | undefined) ?? (r.value_available as number | undefined);
+/** A document's total; cash carries amount, a refund as minus; a ledger instalment its unpaid balance. */
+const recordTotal = (model: string, r: TransactionRecord) =>
+  model === "cash" ? signedCash(r) : (r.totals as { total?: number } | undefined)?.total ?? (r.value_available as number | undefined);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -191,7 +192,7 @@ const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
         label: "total",
         width: '90px', className: 'text-right',
         cellStyle: { color: 'var(--db-text)' },
-        render: (r) => formatCurrency(recordTotal(r)),
+        render: (r) => formatCurrency(recordTotal(model, r)),
       },
       {
         key: "dt_created",

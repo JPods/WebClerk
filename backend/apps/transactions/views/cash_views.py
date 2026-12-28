@@ -40,6 +40,7 @@ def cash_status(request, cash_id):
         return Response({
             'cash_id': cash.id,
             'status': cash.status,
+            'type': cash.type,          # which way it went: the amount is always positive
             'amount': cash.amount,
             'gateway': cash.gateway,
             'gateway_transaction_id': cash.gateway_transaction_id,

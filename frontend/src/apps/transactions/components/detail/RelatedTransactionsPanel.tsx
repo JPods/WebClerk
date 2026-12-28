@@ -13,6 +13,7 @@ import { getRecord, getRecords } from '@/api/wcapi';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { usePermissions } from '@/context/PermissionsContext';
 import { formatCurrency } from '@/utils/stringUtils';
+import { signedCash } from '@/apps/transactions/utils/signedCash';
 import { PanelFrame } from '@/apps/common/components/CollapsiblePanel';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 import { usePanelOpen } from '@/hooks/usePanelAdd';
@@ -37,9 +38,8 @@ const LABELS: Record<string, string> = {
 /** The documents a payment names directly (cash.<field> = id). */
 const CASH_LINK_FIELDS = new Set(['invoice', 'purchase', 'receipt']);
 
-/** A payment out shows as minus: the list mixes both directions. */
 const amountOf = (model: string, r: Rec) =>
-  model === 'cash' ? Number(r.amount ?? 0) * (r.type === 'cash-out' ? -1 : 1) : Number(r.totals?.total ?? 0);
+  model === 'cash' ? signedCash(r) : Number(r.totals?.total ?? 0);
 
 // dt_ fields are UTC epoch ms; cash.dt_cash is still a datetime (ISO string), so read both.
 const dateOf = (r: Rec) => {

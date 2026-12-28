@@ -446,6 +446,7 @@ def _get_cash_rows(tx_lines: list) -> List[Dict[str, Any]]:
         applied = amount - available
         method = getattr(pay, 'method', '') or ''
         status = getattr(pay, 'status', '') or ''
+        out = '-' if pay.type == 'cash-out' else ''      # the list mixes both directions
 
         rows.append({
             'type': 'cash',
@@ -453,9 +454,9 @@ def _get_cash_rows(tx_lines: list) -> List[Dict[str, Any]]:
             'model': 'cash',
             'record_id': pay.pk,
             'values': {
-                'amount': f'${amount:.2f}',
-                'applied': f'${applied:.2f}' if applied else '',
-                'available': f'${available:.2f}',
+                'amount': f'{out}${amount:.2f}',
+                'applied': f'{out}${applied:.2f}' if applied else '',
+                'available': f'{out}${available:.2f}' if available else '$0.00',
                 'method': method,
                 'status': status,
             },

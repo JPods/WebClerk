@@ -123,6 +123,7 @@ def get_journal_exceptions(year: int = None, month: int = None) -> Dict[str, Any
     for pay in pay_qs:
         rec = _txn_dict(pay, 'cash')
         rec['amount'] = float(getattr(pay, 'amount', 0) or 0)
+        rec['type'] = pay.type              # which way it went: the amount is always positive
         status = (getattr(pay, 'status', '') or '').lower()
 
         if status == 'on-hold':

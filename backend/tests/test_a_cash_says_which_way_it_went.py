@@ -9,6 +9,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine, Order, Purchase, Receipt, ReceiptLine
+from tests.command_roles import login
 
 pytestmark = pytest.mark.django_db
 turn = importlib.import_module('apps.transactions.migrations.0085_a_cash_amount_is_positive')
@@ -135,3 +136,19 @@ def test_an_empty_draft_filled_after_the_release_is_money_received():
     save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, 'amount': '25.00', 'method': 'check'})
     cash.refresh_from_db()
     assert (cash.type, cash.signed_amount) == ('cash-in', Decimal('25'))
+
+
+def test_the_lists_that_mix_both_directions_say_which():
+    from apps.accounts.services.accounting_dashboard import get_journal_exceptions
+    from apps.products.services.inventory.inventory_flight_sim import _get_cash_rows
+    memo = _invoice(-60)
+    refund = Cash.objects.create(invoice_id=memo.pk, customer_id=memo.customer_id, amount=Decimal('40'), method='check',
+                                 status='complete')
+    row = _get_cash_rows([{'type': 'invoice_line', 'record_id': memo.pk}])[0]
+    assert (row['values']['amount'], row['values']['available']) == ('-$40.00', '-$40.00')
+    said = get_journal_exceptions()
+    (listed,) = [r for rows in said.values() if isinstance(rows, list) for r in rows
+                 if r.get('model') == 'cash' and r['id'] == refund.pk]
+    assert (listed['type'], listed['amount']) == ('cash-out', 40.0)
+    answer = login('accounting', is_staff=True)[1].get(f'/wcapi/cash/{refund.pk}/status/')
+    assert answer.status_code == 200 and answer.json()['type'] == 'cash-out'
