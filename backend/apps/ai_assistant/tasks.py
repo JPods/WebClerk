@@ -74,12 +74,12 @@ def alice_schema_watch_task() -> dict:
 # ─── 5E: Health Scoring ───────────────────────────────────────────────
 
 @shared_task
-def health_scoring_task(limit: int = 500, use_llm: bool = False) -> dict:
+def health_scoring_task(limit: int | None = None, use_llm: bool = False) -> dict:
     """Nightly task: score data health for all HealthMixin models.
 
-    Updates health_rating (0-100) on each record.
+    Updates health_rating (0-100) on every active record, or on the first ``limit`` of each model.
     """
-    logger.info("Starting health scoring task (limit=%d, use_llm=%s)", limit, use_llm)
+    logger.info("Starting health scoring task (limit=%s, use_llm=%s)", limit, use_llm)
     started = timezone.now()
 
     from apps.ai_assistant.services.health_scorer import HealthScorer
@@ -310,7 +310,7 @@ def full_intelligence_run(limit: int = 500, use_llm: bool = False) -> dict:
 
     results = {}
 
-    results["health"] = health_scoring_task(limit=limit, use_llm=use_llm)
+    results["health"] = health_scoring_task(use_llm=use_llm)
     results["schema_drift"] = schema_drift_task(use_llm=use_llm)
     results["data_cleanup"] = data_cleanup_task()
     results["json_optimization"] = json_optimize_task(limit=limit)
