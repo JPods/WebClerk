@@ -81,19 +81,24 @@ def on_discount_line_saved(line, created: bool) -> Optional[Dict[str, Any]]:
 
 
 def remove_discount_line(line) -> Optional[Dict[str, Any]]:
-    """Deleting the record line takes its discount off the document (recheck 2)."""
+    """Deleting the record line takes its own dollars off the document (recheck 2), and nothing else:
+    a percent discount was never the line's (a line only ever gives allocations.discount_amount),
+    so it stays."""
     applied = ((line.metadata or {}).get('document_discount') or {}).get('applied') if isinstance(line.metadata, dict) else None
     if not applied:
         return None
     header = line.parent
     if header is None or header._meta.model_name not in SELL_HEADERS:
         return None
-    remaining = _dec((header.allocations or {}).get('discount_amount')) - _dec(applied)
-    if remaining > 0:
-        return apply_document_discount(header, amount=remaining)
     alloc = dict(header.allocations or {})
-    alloc.pop('discount_amount', None)
-    alloc.pop('discount_percent', None)
+    held = _dec(alloc.get('discount_amount'))
+    if held <= 0:
+        return None                 # a later discount replaced the line's: nothing of it is left
+    remaining = held - _dec(applied)
+    if remaining > 0:
+        alloc['discount_amount'] = float(remaining)
+    else:
+        alloc.pop('discount_amount')
     header.allocations = alloc
     header.save(update_fields=['allocations'])
     header.refresh_from_db(fields=['totals'])
