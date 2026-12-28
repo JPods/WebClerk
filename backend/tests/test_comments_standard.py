@@ -33,7 +33,7 @@ def test_an_inquiry_followup_lands_on_the_partner_channel():
     from unittest import mock
     from apps.core.models import Action
     from apps.core.views.inquiry_view import InquiryView
-    action = Action.objects.create(action={'en': 'Inquiry'})
+    action = Action.objects.create(action={'en': 'Inquiry'}, config={'inquiry': {'name': 'Vi', 'email': 'v@example.com'}})
     view = InquiryView()
     with mock.patch('apps.core.views.inquiry_view._token_id', return_value='t1'):
         view._add_followup(mock.Mock(), action, {'email': 'v@example.com', 'name': 'Vi',
@@ -42,3 +42,19 @@ def test_an_inquiry_followup_lands_on_the_partner_channel():
     [entry] = action.comments['partner']
     assert 'second message' in entry['mgs'] and entry['source'] == 'web inquiry: v@example.com'
     assert 'general' not in action.comments
+
+
+@pytest.mark.django_db
+def test_an_inquiry_from_a_known_contact_fills_their_blanks_through_the_door():
+    """L1-007: a bulk update skipped the contact's own save, so attention and the version stood still."""
+    from apps.core.models import Contact
+    from apps.core.views.inquiry_view import _contact_for
+    from apps.core.services.door import Refused
+    known = Contact.objects.create(email='known@example.com')
+    typed = {'name': 'Vi Sitor', 'company': 'Their Co', 'phone': '918-555-1212'}
+    contact, created = _contact_for('KNOWN@example.com', typed)
+    contact.refresh_from_db()
+    assert (contact.pk, created, contact.attention, contact.company) == (known.pk, False, 'Vi Sitor', 'Their Co')
+    assert contact.version > known.version and contact.phone == '+19185551212'
+    with pytest.raises(Refused):
+        _contact_for('other@example.com', {**typed, 'phone': '12'})
