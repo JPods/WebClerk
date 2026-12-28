@@ -8,6 +8,9 @@ class ProductsConfig(AppConfig):
         # Allocate and release: commands on an item (services/inventory/inventory_allocate.py).
         from .services.inventory import inventory_allocate
         inventory_allocate.register()
+        # item~value_found: the cost of found stock that came in at 0 (found_stock_cost.py).
+        from .services.inventory import found_stock_cost
+        found_stock_cost.register()
         from .behaviours import register_products
         register_products()
         # serial~issue and serial~return (services/serial/serial_commands.py, 2026-11-29).

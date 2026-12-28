@@ -43,6 +43,8 @@ interface ActionDef {
   edits?: boolean;
   /** A dialog gathers the command's body first. */
   dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys';
+  /** One value the person types first, sent as params[field]; Cancel or nothing typed runs nothing. */
+  ask?: { field: string; words: string };
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
   /** Opens a screen for this record instead of running anything. */
@@ -213,6 +215,11 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // One name, one meaning: the commerce dashboard's get_inventory_summary is the company's; this is the item's.
     { key: 'get_item_inventory_summary', label: 'Inventory Summary',
       params: (r) => ({ item_id: r.id }) },
+    // Found stock with no cost comes in at 0 on live data and the admins are told (Bill, 2026-12-28, Q797).
+    { key: 'value_found', label: 'Value Found Stock', command: 'value_found', reload: true, saveFirst: true,
+      when: (_r, user) => !!user?.is_superuser || ['admin', 'accounting'].includes(user?.role ?? ''),
+      ask: { field: 'unit_cost', words: 'Unit cost of the found stock of this item that is in at 0. The stock and the '
+        + 'sales already made from it take this cost, and entries already posted are reversed and posted again.' } },
   ],
 };
 
@@ -331,9 +338,11 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     // A conversion asks no quantities (Bill, 2026-11-13): the server takes what each line has
     // left, an invoice up to what is in stock, and says what did not ship.
     if (action.confirm && !confirm(action.confirm)) return;
+    const typed = action.ask ? window.prompt(action.ask.words)?.trim() : '';
+    if (action.ask && !typed) return;
     if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
     if (action.opens) { navigate(action.opens(record)); return; }
-    await run(action);
+    await run(action, action.ask ? { [action.ask.field]: typed } : {});
   }, [actions, record, dispatch, run, onSaveFirst, navigate]);
 
   const handleChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
