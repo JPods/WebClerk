@@ -1209,30 +1209,23 @@ class WCAPIGetView(APIView):
                     from apps.core.services.select_lists import served
                     payload = served(Actor.from_request(request), filter_setting_layout(Actor.from_request(request), payload))
 
-            # Contact detail UI depends on full refs for related links/tags panels.
-            # Force canonical refs payload after field projection so React always
-            # receives the complete contact.refs structure.
-            if self._normalize_model_key(model_key) == "contact":
-                try:
-                    from common.refs.contact_refs import normalize_refs_for_response
-                    payload["refs"] = normalize_refs_for_response(getattr(obj, "refs", {}) or {})
-                except Exception:
-                    payload["refs"] = getattr(obj, "refs", {}) or {}
-            
             if hasattr(obj, "parent_model") and hasattr(obj, "parent_id"):
                 # A document's parent: its value and what is left on it, labelled as the
                 # parent's on the child's Financials (Bill, 2026-11-08). Served, never stored.
                 from apps.transactions.services.parent_summary import parent_summary
                 payload["parent_summary"] = parent_summary(obj, Actor.from_request(request))
             from apps.transactions.services.browser_totals import TOTALS_MODELS, calc_context
-            if self._normalize_model_key(model_key) in TOTALS_MODELS:
-                # What the browser's totals engine reads from outside the document (readme 107):
-                # tax policy, shipping services, the customer's exemption. Served, never stored.
-                payload["calc_context"] = calc_context(obj)
             # Beside the record, not on it: may this person edit it (save.may_edit)?
             from apps.core.services.save import may_checklist, may_edit
+            editable = may_edit(Actor.from_request(request), obj, self._normalize_model_key(model_key))
+            if editable and self._normalize_model_key(model_key) in TOTALS_MODELS:
+                # What the browser's totals engine reads from outside the document (readme 107): tax
+                # policy, shipping services, the customer's exemption. For whoever may edit it, whose
+                # screen works out the unsaved totals; a reader has the stored ones (S2-005). Served,
+                # never stored.
+                payload["calc_context"] = calc_context(obj)
             return api_response(data={"model_name": model_key, "record": payload,
-                                      "may_edit": may_edit(Actor.from_request(request), obj, self._normalize_model_key(model_key)),
+                                      "may_edit": editable,
                                       "may_checklist": may_checklist(Actor.from_request(request), obj, self._normalize_model_key(model_key))},
                                 status_code=status.HTTP_200_OK)
 
