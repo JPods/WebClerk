@@ -28,16 +28,18 @@ def test_ask_answer_score_and_search_on_a_database_built_from_the_shipped_bundle
     call_command('seed_freshstart', verbosity=0)
     call_command('unpack_init_bundle', verbosity=0)
     from apps.ai_assistant.services import support_qa
+    from apps.core.models import Contact
     from apps.core.services import select_lists
+    from apps.core.services.door import Actor
+    staff = Actor(user=Contact.objects.create(email='pat@example.test', role='support', name_first='Pat'), kind='user')
     seen = []
-    asked = support_qa.ask_qa({'question': 'How do I void an invoice after it is posted?'})
+    asked = support_qa.ask_qa(staff, {'question': 'How do I void an invoice after it is posted?'})
     seen.append(asked['status'])
-    seen.append(support_qa.answer_qa({'document_id': asked['id'], 'answer': 'Post a credit memo against it.',
-                                      'answered_by': 'alice'})['status'])
+    seen.append(support_qa.answer_qa(staff, {'document_id': asked['id'], 'answer': 'Post a credit memo against it.'})['status'])
     found = support_qa.search_qa({'query': 'void invoice'})
     assert [r['id'] for r in found['results']] == [asked['id']]
     for _ in range(3):
-        last = support_qa.score_qa({'document_id': asked['id'], 'score': 1})
+        last = support_qa.score_qa(staff, {'document_id': asked['id'], 'score': 1})
     seen.append(last['status'])
     assert seen == ['draft', 'published', 'needs-review']
     for status in seen:
