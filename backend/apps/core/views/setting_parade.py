@@ -18,6 +18,7 @@ from apps.core.models import Setting
 from apps.core.permissions import IsStaffRole
 from apps.core.services.door import Actor
 from apps.core.services.record_serialize import visible_queryset
+from apps.core.services.save import save_record
 
 logger = logging.getLogger(__name__)
 
@@ -308,15 +309,13 @@ class SettingParadeFeedbackView(APIView):
         except (Setting.DoesNotExist, ValueError, TypeError):
             return Response({'error': f'Setting {setting_id} not found'}, status=404)
 
-        # Store feedback in prefs.parade_feedback
-        prefs = s.prefs if isinstance(getattr(s, 'prefs', None), dict) else {}
-        prefs['parade_feedback'] = {
+        # A Setting is a superuser's to change; this one leaf is the reviewer's to leave, so the server
+        # writes it, through the door (R-005), and says whose it is from the login.
+        save_record(Actor.system(source='setting-parade'), {'id': s.pk, 'prefs': {'parade_feedback': {
             'choice': choice,
             'notes': notes,
             'reviewed_by': request.user.email or '',
             'reviewed_at': datetime.now(timezone.utc).isoformat(),
-        }
-        s.prefs = prefs
-        s.save(update_fields=['prefs', 'dt_modified', 'version'])
+        }}}, model_key='setting')
 
         return Response({'ok': True, 'setting_id': s.id, 'feedback': choice})
