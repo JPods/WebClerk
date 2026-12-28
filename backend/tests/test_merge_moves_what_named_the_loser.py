@@ -113,13 +113,9 @@ def test_a_contact_on_a_posted_document_is_not_merged_away(boss):
     assert Contact.objects.filter(pk=loser.pk).exists()
 
 
-def test_an_item_something_points_at_is_not_merged_away_and_a_bare_one_is(boss, journal):
-    winner, used, bare = [Item.objects.create(name='Nut', sku=f'MERGE-NUT-{n}') for n in range(3)]
-    line = OrderLine.objects.create(order=Order.objects.create(), item_fk=used, quantity={'active': 1})
-    with pytest.raises(Refused) as caught:
-        _merge(boss, 'item', winner, used)
-    assert caught.value.code == 'merge_refused'
-    line.refresh_from_db()
-    assert line.item_fk_id == used.pk
+def test_a_refused_merge_says_so_in_the_journal(boss, journal):
+    winner, loser = Customer.objects.create(company='Acme'), Customer.objects.create(company='Acme Inc')
+    Cash.objects.create(customer=loser, amount=25, available=25)
+    with pytest.raises(Refused):
+        _merge(boss, 'customer', winner, loser)
     assert [json.loads(x)['action'] for f in journal.iterdir() for x in f.read_text().splitlines()] == ['merge_refused']
-    assert _merge(boss, 'item', winner, bare)['merged'] == 1

@@ -1,5 +1,5 @@
 """
-core.services.dedup — Server-side duplicate detection and merge for any model.
+core.services.record_dedup — duplicate detection and merge of organizations and contacts.
 
 Usage via wcapi/manage/:
     POST /wcapi/manage/
@@ -11,10 +11,7 @@ Match field syntax:
     "name_first+name_last" — composite key (both must match)
     "phone:normalized"   — match with normalization (strips non-digits)
 
-Alice uses this for every model. The pattern is universal:
-    contacts: name, email, phone
-    items: sku, description, vendor+sku
-    actions: task title similarity
+The kinds it searches and merges are merge_links.MERGEABLE; any other is refused, by both.
 """
 import os
 import re
@@ -23,7 +20,6 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from django.apps import apps
 from django.db.models import JSONField
 
 from apps.core.services.door import Refused, acts, resolve_model
@@ -105,7 +101,7 @@ def find_duplicates(actor, model_name, match_fields, limit=500):
     compared, and shown, only when their role reads it (S2-106).
 
     Args:
-        model_name: Django model name (e.g., 'contact', 'item')
+        model_name: a kind that merges (merge_links.MERGEABLE)
         match_fields: List of field specs:
             "email" — single field exact match
             "name_first+name_last" — composite match
@@ -131,8 +127,9 @@ def find_duplicates(actor, model_name, match_fields, limit=500):
         }
     """
     from apps.core.services.record_serialize import visible_queryset
+    from apps.core.services.merge_links import mergeable
     from apps.core.services.role_filter import get_allowed_fields
-    Model, model_name, _norm = resolve_model(model_name or '')
+    Model, model_name = mergeable(model_name)
     qs = visible_queryset(model_name, actor=actor)[1]
     columns = {f.name for f in Model._meta.concrete_fields if not isinstance(f, JSONField)} - {'password'}
     shown = columns & (set(get_allowed_fields(actor, model_name, mode='view')) | {'id'})
@@ -313,33 +310,20 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     Returns:
         {"merged": N, "winner_id": winner_id, "fields_updated": [...]}
     """
-    try:
-        Model = apps.get_model('core', model_name)
-    except LookupError:
-        for app in ['products', 'transactions', 'orgs', 'accounts', 'communications']:
-            try:
-                Model = apps.get_model(app, model_name)
-                break
-            except LookupError:
-                continue
-        else:
-            return {"error": f"Model '{model_name}' not found"}
-
-    try:
-        winner = Model.objects.get(id=winner_id)
-    except Model.DoesNotExist:
+    from apps.core.services import links_sync, merge_links
+    from apps.core.services.delete import delete_record
+    Model, model_name = merge_links.mergeable(model_name)
+    held = {row.pk: row for row in Model.objects.select_for_update().filter(pk__in=[winner_id, *loser_ids]).order_by('pk')}
+    winner = held.pop(int(winner_id), None)
+    if winner is None:
         return {"error": f"Winner record {winner_id} not found"}
-
-    losers = list(Model.objects.filter(id__in=loser_ids))
+    if int(winner_id) in {int(pk) for pk in loser_ids}:
+        return {"error": "The winner cannot also be a loser"}
+    losers = list(held.values())
     if not losers:
         return {"error": "No loser records found"}
-    if any(loser.pk == winner.pk for loser in losers):
-        return {"error": "The winner cannot also be a loser"}
 
-    from apps.core.services import merge_links
-    from apps.core.services.delete import delete_record
-    for loser in losers:
-        merge_links.refuse(loser)
+    named_on = {loser.pk: merge_links.refuse(loser) for loser in losers}
 
     # Journal: snapshot winner before update and all losers before delete
     _journal_record(model_name, winner, 'merge_winner_before', f'merging {len(losers)} losers into #{winner_id}')
@@ -358,7 +342,7 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     }
 
     for loser in losers:
-        reached = merge_links.follow(loser, winner)
+        reached = merge_links.follow(named_on[loser.pk], loser, winner)
         # The loser is gone: there is no soft delete (Bill, 2026-09-22). Its content is in
         # loser_snapshot below, and the winner's config carries the merge history. It goes
         # through the delete door, as the caller: no merge deletes what a delete would refuse.
@@ -368,6 +352,7 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
                           f'{model_name} #{kept_pk} could not be deleted, so nothing was merged.',
                           {'model_name': model_name, 'id': kept_pk})
         merge_links.take_reached(reached, winner)
+        merge_links.settle_refresh(loser, winner)
         winner.refresh_from_db()             # what moved saved the winner too (its primary contact, its addresses)
         merge_links.take_links(loser, winner)
         loser_snapshot = {}
@@ -377,6 +362,8 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
                 continue
 
             loser_val = getattr(loser, fname, None)
+            if fname == 'rep_id' and loser_val in (loser.pk, winner.pk) and model_name != 'contact':
+                continue                  # an organization is not its own rep
             winner_val = getattr(winner, fname, None)
 
             if loser_val and str(loser_val).strip():
@@ -394,6 +381,9 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
             'source_name': getattr(loser, 'source_name', ''),
             'data': loser_snapshot,
         })
+    links_sync.enqueue(winner, fields_updated)       # a blank it took from a loser: the copies follow
+    for loser in losers:
+        merge_links.refuse_if_still_named(loser)
 
     return {
         'merged': len(losers),

@@ -3,7 +3,7 @@
  *
  * Server-side dedup via wcapi/manage { action: "find_duplicates" }.
  * Shows duplicate groups as cards. Pick the winner, merge losers into it.
- * Works for any model (contacts, items, etc.).
+ * For organizations and contacts: the server refuses any other kind and says why.
  *
  * Usage in DataBrowser:
  *   <DedupPanel model="contact" matchFields={["name_first+name_last"]}
@@ -54,13 +54,13 @@ const SKIP_FIELDS = new Set([
 
 const DEFAULT_MATCH_FIELDS: Record<string, string[]> = {
   contact: ['name_first+name_last'],
-  item: ['ida'],
 };
 
 export default function DedupPanel({ model, matchFields, onMergeComplete, onClose, fontSize: fontSizeProp, onDedupIds }: DedupPanelProps) {
   const [fontScale, setFontScale] = useState<number>(() => getUI<number>('dedup.font_size', fontSizeProp || 13));
   const [result, setResult] = useState<DedupResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState('');
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
   const [merging, setMerging] = useState(false);
   const [selectedWinner, setSelectedWinner] = useState<number | null>(null);
@@ -81,6 +81,7 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
 
   const fetchDupes = useCallback(async () => {
     setLoading(true);
+    setRefusal('');
     try {
       const { manageAction } = await import('@/api/wcapi');
       const res = await manageAction('find_duplicates', {
@@ -92,7 +93,8 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
       setCurrentGroupIdx(0);
       setSelectedWinner(null);
     } catch (e) {
-      console.error('Dedup failed:', e);
+      setResult(null);
+      setRefusal((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -268,6 +270,8 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
       {/* Group detail — records as cards */}
       <div className="dp-content">
         {loading && <div className="dp-loading">Scanning for duplicates...</div>}
+
+        {!loading && refusal && <div className="dp-empty" role="alert">{refusal}</div>}
 
         {!loading && result && result.groups.length === 0 && (
           <div className="dp-empty">No duplicates found. Clean data.</div>
