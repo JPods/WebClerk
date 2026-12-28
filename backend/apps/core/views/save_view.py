@@ -165,6 +165,11 @@ _CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
 #: two are judged by their own rule: is_active with the tick-boxes, on what the save stores
 #: (contact_tick_box_denial), and the login address by login_address_denial.
 _CONTACT_LOGIN_FIELDS = ('password', 'role')
+#: Every field that grants access or changes what a login may see: who signs in, with what authority, whose
+#: person they are, and the level a record is held at. The one list; a merge copies none of them
+#: (services/record_dedup.py). An organization has two of them, its level and its rep.
+ACCESS_FIELDS = tuple(dict.fromkeys((*_CONTACT_LOGIN_FIELDS, *_CONTACT_AUTHORITY_FIELDS, *_CONTACT_SCOPE_FIELDS,
+                                     'security_level', 'email')))
 
 
 def login_authority(contact) -> str:

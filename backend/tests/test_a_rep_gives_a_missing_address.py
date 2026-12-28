@@ -188,7 +188,8 @@ def test_an_older_address_nobody_is_recorded_for_does_not_wait(desk):
 
 @pytest.fixture
 def merged(desk, tmp_path, monkeypatch):
-    """The rep's marked address on a second contact, merged by an admin into the person, who has none."""
+    """The rep's marked address on a second contact, and the person, who has none, merged by an admin. A merge
+    gives nobody a login address, so the one with the address is the winner, as the refusal says."""
     from apps.core.services import record_dedup
     monkeypatch.setattr(record_dedup, 'DEDUP_JOURNAL_DIR', tmp_path)
     rep, person, _ = desk
@@ -196,12 +197,19 @@ def merged(desk, tmp_path, monkeypatch):
                                   security_level=1)
     address, saved = _give(rep, twin)
     assert saved.status_code == 200 and not login_address.is_confirmed(Contact.objects.get(pk=twin.pk)), saved.content
-    answer = _as(_person('admin')).post('/wcapi/_manage/', {
-        'action': 'merge_records',
-        'params': {'model': 'contact', 'winner_id': person.pk, 'loser_ids': [twin.pk]}}, format='json')
+    admin = _as(_person('admin'))
+
+    def merge(winner, loser):
+        return admin.post('/wcapi/_manage/', {
+            'action': 'merge_records',
+            'params': {'model': 'contact', 'winner_id': winner.pk, 'loser_ids': [loser.pk]}}, format='json')
+    refused = merge(person, twin)
+    assert refused.status_code == 409 and 'make the one with the address the winner' in str(refused.content), refused.content
+    assert _login(person) is None
+    answer = merge(twin, person)
     assert answer.status_code == 200, answer.content
-    assert _login(person) == address and not Contact.objects.filter(pk=twin.pk).exists()
-    return rep, person, address
+    assert _login(twin) == address and not Contact.objects.filter(pk=person.pk).exists()
+    return rep, twin, address
 
 
 def test_a_merge_confirms_no_address(merged):
@@ -210,7 +218,7 @@ def test_a_merge_confirms_no_address(merged):
     record, mark = _mark(person)
     assert (mark['contact_id'], mark['role'], mark['confirmed']) == (rep.pk, 'rep', False)
     said = [c['mgs'] for c in record.comments['process'] if c.get('source') == 'login_address']
-    assert len(said) == 2 and f'contact {person.pk}' in said[-1], said
+    assert len(said) == 1, said
     _sign_up(address)
     assert not mail.outbox
 

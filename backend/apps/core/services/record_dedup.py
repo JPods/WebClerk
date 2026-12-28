@@ -281,20 +281,86 @@ def merge_records(actor, model_name, winner_id, loser_ids, merge_strategy='fill_
         raise
 
 
-def _login_stays(actor, Model, winner) -> None:
-    """A merge that would give the winning contact another login address asks the rule the
-    contact's own email asks (save_view.login_address_denial): the contact is mid-save when its
-    Email record is made, so the Email signals do not judge it (re-review of fix/w9, change B)."""
-    from django.contrib.auth import get_user_model
-    if Model is not get_user_model():
-        return
-    stored = Model.objects.filter(pk=winner.pk).values_list('email', flat=True).first()
-    if (stored or '').strip().lower() == (winner.email or '').strip().lower():
-        return
-    from apps.core.views.save_view import login_address_denial
-    why = login_address_denial(actor.user, winner) if actor.is_guarded else ''
-    if why:
-        raise Refused(403, 'login_address_guard', why, {'field': 'email', 'contact_id': winner.pk})
+#: What a record is, and its own history: never the other's, and nothing the answer reports.
+_ITS_OWN = frozenset(('id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'dt_joined', 'last_login', 'version', 'is_archived',
+                      'created_by', 'updated_by', 'metadata', 'refs'))
+#: The person's own notes and choices: kept in the journal file, not on the winner.
+_NOT_JOINED = frozenset(('prefs', 'actions', 'comments', 'config'))
+
+
+def _access(record) -> dict:
+    """What this record says in each field that grants access (save_view.ACCESS_FIELDS), None where it
+    says nothing. The password is not compared: two are never alike. is_active is not either: a
+    duplicate made inactive is still one, and the winner keeps its own."""
+    from apps.core.services.invitation import has_login
+    from apps.core.views.save_view import ACCESS_FIELDS
+    columns = {f.attname for f in record._meta.concrete_fields}
+    said = {f: getattr(record, f) for f in ACCESS_FIELDS
+            if f in columns and f not in ('password', 'is_active', 'metadata', 'refs')}
+    if record._meta.model_name != 'contact':
+        said.pop('email', None)                       # an organization does not sign in
+        return {f: None if v == '' else v for f, v in said.items()}
+    said['role'] = (said['role'] or '').strip().lower()
+    if said['role'] == 'user':                        # not a role (services/access.py)
+        said['role'] = None
+    said['email'] = said['email'] or record.emails.values_list('email', flat=True).first()
+    said['groups'] = sorted(record.groups.values_list('name', flat=True))
+    said['user_permissions'] = sorted(record.user_permissions.values_list('codename', flat=True))
+    said['_signs_in'] = has_login(record)
+    return {f: None if v in ('', []) else v for f, v in said.items()}
+
+
+def _refuse_other_access(model_name, winner, losers) -> None:
+    """Refused when a loser's access is not the winner's: a person says which is right, never a merge.
+
+    A field the loser leaves empty says nothing. A different address is a disagreement when the loser
+    signs in with it, or when the winner has none and would sign in with it; otherwise it is one more
+    way to reach the same person, and moves as the Email record it is."""
+    ours, differ = _access(winner), {}
+    orgs = {winner.pk, *(loser.pk for loser in losers)} if model_name != 'contact' else set()
+    for loser in losers:
+        theirs = _access(loser)
+        signs_in = theirs.pop('_signs_in', None)
+        for field, value in theirs.items():
+            if value is None or value == ours.get(field) or (field == 'rep_id' and value in orgs):
+                continue                              # an organization is not its own rep
+            if field != 'email':
+                differ.setdefault(field, f'{field} (#{winner.pk}: {_shown(ours.get(field))}, #{loser.pk}: {_shown(value)})')
+            elif signs_in:
+                differ.setdefault(field, f'email (#{loser.pk} signs in with its own address)')
+            elif not ours.get(field):
+                differ.setdefault(field, f'email (#{winner.pk} has none and would take the address of #{loser.pk})')
+    if differ:
+        how = (' For email, make the one with the address the winner, or delete the email record of the one that goes.'
+               if 'email' in differ else '')
+        raise Refused(409, 'merge_access_differs',
+                      f'These records differ in who may sign in or what they may see: {"; ".join(differ.values())}. '
+                      f'A merge does not choose between them. Nothing was merged. Open the records, make these fields the '
+                      f'same, then merge again.{how}',
+                      {'model_name': model_name, 'id': winner.pk, 'fields': sorted(differ)})
+
+
+def _shown(value) -> str:
+    return 'none' if value is None else ', '.join(value) if isinstance(value, list) else str(value)
+
+
+def _not_carried(loser, winner) -> list:
+    """The names of what the loser had and the winner has not: its sign-in, and each field in which the
+    winner keeps its own."""
+    from apps.core.services.invitation import has_login
+    out = []
+    for field in loser._meta.concrete_fields:
+        name, value = field.attname, getattr(loser, field.attname, None)
+        if name in _ITS_OWN or value in (None, '') or (name.endswith('_id') and name[:-3] in ('email', 'phone', 'address', 'domain')):
+            continue                                  # the last are pointers to records that moved
+        if name == 'password':
+            if has_login(loser):
+                out.append(name)
+        elif value != getattr(winner, name, None) and value != field.get_default():
+            out.append(name)
+        elif name == 'is_active' and value != winner.is_active:
+            out.append(name)
+    return sorted(out)
 
 
 def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
@@ -308,7 +374,8 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
         'collect' — collect all unique values into config.merged_values
 
     Returns:
-        {"merged": N, "winner_id": winner_id, "fields_updated": [...]}
+        {"merged": N, "winner_id": winner_id, "fields_updated": [...],
+         "not_carried": [{"id": loser id, "fields": [...]}]}     what each loser had and the winner has not
     """
     from apps.core.services import links_sync, merge_links
     from apps.core.services.delete import delete_record
@@ -323,6 +390,7 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
     if not losers:
         return {"error": "No loser records found"}
 
+    _refuse_other_access(model_name, winner, losers)
     named_on = {loser.pk: merge_links.refuse(loser) for loser in losers}
 
     # Journal: snapshot winner before update and all losers before delete
@@ -332,14 +400,11 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
 
     fields_updated = []
 
-    # Skip these fields during merge
-    skip_fields = {
-        'id', 'uuid', 'ida', 'dt_created', 'dt_modified', 'dt_joined',
-        'version', 'is_active', 'is_archived',
-        'password', 'is_superuser', 'is_staff', 'last_login',
-        'role',     # authority is given through the save door, never taken from a loser
-        'metadata', 'refs', 'prefs', 'actions', 'comments', 'config',
-    }
+    from apps.core.views.save_view import ACCESS_FIELDS
+    # An organization's email is where it is written to; a contact's is its login.
+    access = set(ACCESS_FIELDS) - ({'email'} if model_name != 'contact' else set())
+    skip_fields = _ITS_OWN | _NOT_JOINED | access
+    not_carried = []
 
     for loser in losers:
         reached = merge_links.follow(named_on[loser.pk], loser, winner)
@@ -362,8 +427,6 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
                 continue
 
             loser_val = getattr(loser, fname, None)
-            if fname == 'rep_id' and loser_val in (loser.pk, winner.pk) and model_name != 'contact':
-                continue                  # an organization is not its own rep
             winner_val = getattr(winner, fname, None)
 
             if loser_val and str(loser_val).strip():
@@ -375,12 +438,13 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
                         fields_updated.append(fname)
 
         # Store loser data in winner's config.merged_records
-        _keep_merged(actor, Model, winner, {
+        _keep_merged(winner, {
             'id': loser.id,
             'ida': getattr(loser, 'ida', ''),
             'source_name': getattr(loser, 'source_name', ''),
             'data': loser_snapshot,
         })
+        not_carried.append({'id': kept_pk, 'fields': _not_carried(loser, winner)})
     links_sync.enqueue(winner, fields_updated)       # a blank it took from a loser: the copies follow
     for loser in losers:
         merge_links.refuse_if_still_named(loser)
@@ -389,17 +453,17 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
         'merged': len(losers),
         'winner_id': winner_id,
         'fields_updated': list(set(fields_updated)),
+        'not_carried': not_carried,
     }
 
 
-def _keep_merged(actor, Model, winner, merged) -> None:
+def _keep_merged(winner, merged) -> None:
     """The winner saved with what it took from one loser, and that loser's content in its config."""
     config = dict(winner.config) if isinstance(winner.config, dict) else {}
     config['merged_records'] = [*(config.get('merged_records') or []), merged]
     winner.config = config
-    _login_stays(actor, Model, winner)
     # Not through the save door: the merge copies raw column values (foreign-key ids, whole
     # JSON columns) and config.merged_records, which the door's payload reader would filter by
     # the role's edit list, deep-merge and re-validate per model. What the door guards on a
-    # contact and a merge could change is asked here by name: the login address, and no role.
+    # contact, a merge never changes: the fields of save_view.ACCESS_FIELDS are not copied.
     winner.save()

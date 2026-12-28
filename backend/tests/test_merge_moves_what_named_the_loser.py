@@ -88,7 +88,7 @@ def test_the_open_order_of_one_loser_moves_and_a_posted_invoice_of_the_next_undo
 def test_a_merged_persons_addresses_and_their_place_as_primary_are_the_winners(boss):
     org = Customer.objects.create(company='Their Co')
     loser = Contact.objects.create(email='p.smith@example.com', name_first='P', name_last='Smith', customer=org)
-    winner = Contact.objects.create(name_first='P', name_last='Smith')
+    winner = Contact.objects.create(email='pat.smith@example.com', name_first='P', name_last='Smith', customer=org)
     phone = Phone.objects.create(contact=loser, number='4055551234')
     address = Address.objects.create(contact=loser, address1='1 Main', city='Tulsa')
     OrgBase.objects.filter(pk=org.pk).update(contact_id=loser.pk)
@@ -100,7 +100,7 @@ def test_a_merged_persons_addresses_and_their_place_as_primary_are_the_winners(b
         row.refresh_from_db()
     assert (phone.contact_id, address.contact_id, org.contact_id, order.contact_id, action.contact_id) == (winner.pk,) * 5
     assert list(Email.objects.filter(email='p.smith@example.com').values_list('contact_id', flat=True)) == [winner.pk]
-    assert winner.email == 'p.smith@example.com' and winner.customer_id == org.pk
+    assert winner.email == 'pat.smith@example.com'                    # its login is still its own
 
 
 def test_a_contact_on_a_posted_document_is_not_merged_away(boss):

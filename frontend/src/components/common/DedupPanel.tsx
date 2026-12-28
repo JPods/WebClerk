@@ -61,6 +61,7 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
   const [result, setResult] = useState<DedupResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [refusal, setRefusal] = useState('');
+  const [notCarried, setNotCarried] = useState('');
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
   const [merging, setMerging] = useState(false);
   const [selectedWinner, setSelectedWinner] = useState<number | null>(null);
@@ -128,11 +129,13 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
     setMerging(true);
     try {
       const { manageAction } = await import('@/api/wcapi');
-      await manageAction('merge_records', {
+      const merged = await manageAction('merge_records', {
         model,
         winner_id: selectedWinner,
         loser_ids: loserIds,
       });
+      setNotCarried((merged?.not_carried || []).filter((l: { fields: string[] }) => l.fields.length)
+        .map((l: { id: number; fields: string[] }) => `#${l.id}: ${l.fields.join(', ')}`).join('; '));
       // Remove this group and advance
       if (result) {
         const newGroups = result.groups.filter((_g, i) => i !== currentGroupIdx);
@@ -434,8 +437,9 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
       {/* Footer stats */}
       {result && (
         <div className="dp-footer">
-          Click a card to select the winner. Merge absorbs data from losers and soft-deletes them.
-          All original data preserved in config.merged_records.
+          Click a card to select the winner. A merge fills its empty fields from the others, moves what named
+          them to it, and deletes them. It copies no login, role or other access.
+          {notCarried && <div role="status">Merged. Not carried over from {notCarried}.</div>}
         </div>
       )}
     </div>
