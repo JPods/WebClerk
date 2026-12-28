@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import List, Dict, Optional
 from django.db import transaction
 from apps.transactions.models import Order, OrderLine, Invoice, InvoiceLine, WorkOrder, WorkOrderLine
+from apps.transactions.models.base_line_model import left_to_convert, line_item_id
 from apps.core.models import Pending
 import time
 from apps.core.services.access import new_record_level
@@ -30,16 +31,51 @@ def _now_ms():
     return int(time.time() * 1000)
 
 
+def _is_made(order_line) -> bool:
+    """An item a work order can make: it has a bill of materials or it is tracked (Bill, 2026-12-24,
+    Q568). A charge, labor or freight is neither."""
+    from apps.transactions.services.line_door import _is_tracked
+    from apps.transactions.services.workorder_bom import _bom_children
+    item_id = line_item_id(order_line)
+    return bool(item_id) and (_is_tracked(int(item_id)) or bool(_bom_children(int(item_id))))
+
+
+def _to_make(order) -> tuple:
+    """([(order line, quantity)] a work order builds, [what is said of each line left off]). What an
+    order line has left (left_to_convert, the same as an invoice), of an item that is made. A credit
+    line returns goods and builds none."""
+    make, left_off = [], []
+    for line in OrderLine.objects.filter(order_id=order.pk).order_by('line_number', 'pk'):
+        envelope = line.item if isinstance(line.item, dict) else {}
+        name = envelope.get('ida_item') or envelope.get('description') or f'line {line.line_number}'
+        quantity = left_to_convert(line.quantity)
+        if not _is_made(line):
+            left_off.append(f'{name} (not a made or stocked item)')
+        elif quantity is None:
+            left_off.append(f'{name} (nothing left on the order)')
+        elif quantity['active'] < 0:
+            left_off.append(f'{name} (a return)')
+        else:
+            make.append((line, quantity))
+    return make, left_off
+
+
 def spawn_workorder(order_id: int) -> Dict:
     """Create a Work Order from an Order's lines.
 
-    Each order line becomes a WO line. The WO inherits customer,
-    vendor, contact, and terms from the order.
+    Each order line with something left, of an item that is made, becomes a build line of what
+    is left (_to_make); the answer names the lines left off. An order with nothing to make is
+    refused. The line's status is its own list's: a document's is not written on it. The WO
+    inherits customer, vendor, contact, and terms from the order.
 
-    Returns: {workorder_id, line_count, status}
+    Returns: {workorder_id, line_count, status, messages}
     """
+    from apps.core.services.door import Refused
     order = Order.objects.get(pk=order_id)
-    order_lines = OrderLine.objects.filter(order_id=order.pk)
+    make, left_off = _to_make(order)
+    if not make:
+        raise Refused(409, 'nothing_to_make', f'{order.ida or "This order"} has nothing for a work order to make: '
+                      + ('; '.join(left_off) if left_off else 'it has no lines') + '.', {})
 
     now = _now_ms()
 
@@ -60,7 +96,7 @@ def spawn_workorder(order_id: int) -> Dict:
         )
 
         line_count = 0
-        for ol in order_lines:
+        for ol, quantity in make:
             WorkOrderLine.objects.create(
                 workorder=wo,
                 line_type='build',          # an ordered item to make; complete builds it (workorder plan)
@@ -70,9 +106,8 @@ def spawn_workorder(order_id: int) -> Dict:
                 # and the commitment check reads it (found 2026-11-30: without it on_wo was moved
                 # for the item and the books read out of balance).
                 item=dict(ol.item) if isinstance(ol.item, dict) else {},
-                quantity=ol.quantity or {},
+                quantity=quantity,
                 cost=ol.cost or {},
-                status='planned',
                 metadata={'source': {'order_id': order.pk, 'order_line_id': ol.pk}},
                 dt_created=now,
                 dt_modified=now,
@@ -87,7 +122,8 @@ def spawn_workorder(order_id: int) -> Dict:
         order.flow = flow
         order.save(update_fields=['flow', 'dt_modified'])
 
-    return {'workorder_id': wo.pk, 'line_count': line_count, 'status': 'planned'}
+    return {'workorder_id': wo.pk, 'line_count': line_count, 'status': 'planned',
+            'messages': [f"Not on the work order: {'; '.join(left_off)}."] if left_off else []}
 
 
 def record_production_action(actor, order_id: int, action_text: str, assigned_to: int = None) -> Dict:

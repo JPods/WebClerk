@@ -41,6 +41,8 @@ from typing import Any, Callable, Dict, List, Optional
 from django.apps import apps as dj_apps
 from django.db import transaction
 
+from apps.transactions.models.base_line_model import left_to_convert
+
 logger = logging.getLogger(__name__)
 
 
@@ -248,23 +250,13 @@ def _target_lines(source_lines, source_type: str, target_type: str,
         f.attname for f in line_model._meta.concrete_fields}
     lines = []
     for src_line in source_lines:
-        src_qty = getattr(src_line, "quantity", None) or {}
-        remaining = float(src_qty.get("remaining", 0) or 0)
-        # What is left goes, a credit line (a negative quantity) included (Bill, 2026-11-13). A
-        # line received or invoiced past its quantity has a remaining of the other sign: that is
-        # not something left to convert.
-        ordered = float(src_qty.get("active", 0) or 0)
-        if src_line.pk in keep:
-            remaining = max(remaining, 0.0)
-        elif remaining == 0 or (remaining > 0) != (ordered > 0):
+        # What is left goes (left_to_convert: the line base's one rule for every conversion).
+        target_qty = left_to_convert(getattr(src_line, "quantity", None), even_if_none=src_line.pk in keep)
+        if target_qty is None:
             continue
         # A document discount line moved into allocations; it travels there, not as a line.
         if isinstance(getattr(src_line, "metadata", None), dict) and src_line.metadata.get("document_discount"):
             continue
-        target_qty = {"active": remaining, "staged": remaining, "remaining": remaining}
-        for key in ("precision", "is_fixed"):
-            if key in src_qty:
-                target_qty[key] = src_qty[key]
         cost = copy.deepcopy(getattr(src_line, "cost", None) or {})
         if target_type == "purchase":
             # A purchase is what we pay the vendor: the item's cost at the company default,
