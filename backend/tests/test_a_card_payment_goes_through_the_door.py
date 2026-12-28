@@ -7,6 +7,8 @@ What is then kept of the token is followed here, place by place.
 Q757: a database built as an installation builds it lists the values the card path writes, so the screen's
 two calls and the pay are not refused, for the accounting role as for an admin.
 
+Q770: it lists the other methods the program writes or offers too: small-balance, manual, fx-gain, fx-loss.
+
 No test reaches Spreedly: the gateway is a fake, and no key is entered.
 """
 import importlib
@@ -240,6 +242,36 @@ def test_an_installation_lists_every_value_the_card_path_writes(installed):
     assert not any(missing.values()), missing
 
 
+def _methods_of_the_program():
+    """The methods the rest of the program writes, offers or posts by, read from the code."""
+    from apps.accounts.services.journalize import ADJUSTMENT_ROLES
+    from apps.transactions.services.cash import invoice_commands
+    from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
+    default = re.findall(r"ctx\.data\.get\('method'\) or '([a-z-]+)'", Path(invoice_commands.__file__).read_text())
+    dialog = (Path(__file__).resolve().parents[2] /
+              'frontend/src/apps/transactions/components/AddCashDialog.tsx').read_text()
+    offered = re.findall(r"^  \{ value: '([a-z-]+)', label:", dialog, re.M)
+    assert default == ['manual'] and {'check', 'small-balance'} <= set(offered)
+    return {*ADJUSTMENT_METHODS, *ADJUSTMENT_ROLES, *default, *offered}
+
+
+def test_an_installation_lists_every_method_the_program_writes_or_offers(installed):
+    from apps.core.services import select_lists
+    methods = _methods_of_the_program()
+    assert {'small-balance', 'manual', 'fx-gain', 'fx-loss'} <= methods
+    assert not methods - select_lists.lists('cash')['method']
+
+
+@pytest.mark.parametrize('sent, kept', [({'method': 'small-balance'}, 'small-balance'), ({}, 'manual')])
+def test_on_an_installation_accounting_adds_cash_by_each_of_them(client, django_user_model, installed, invoice, sent, kept):
+    from apps.core.services import access
+    Invoice.objects.filter(pk=invoice.pk).update(security_level=access.NEW_RECORD_LEVEL)
+    _login(client, django_user_model, 'accounting')
+    added = client.post(f'/wcapi/invoice/{invoice.pk}/add_cash/', {'amount': '5.00', **sent}, content_type=J)
+    assert added.status_code == 200, added.content
+    assert Cash.objects.get(invoice_id=invoice.pk).method == kept
+
+
 def test_on_an_installation_accounting_takes_a_card_payment(client, django_user_model, installed, invoice, gateway,
                                                             django_capture_on_commit_callbacks):
     """Parts one and two together: the screen's two calls, then the pay, as the accounting role. Then a card
@@ -311,7 +343,8 @@ BEFORE = {
         'New', 'draft', 'open', 'approved', 'released', 'partial', 'complete', 'void', 'active', 'applied',
         'Complete', 'pending', 'delete')],
 }
-SEVEN = {'purpose': ['connection-payservice', 'payment'], 'method': ['card'],
+ADDED = {'purpose': ['connection-payservice', 'payment'],
+         'method': ['card', 'small-balance', 'manual', 'fx-gain', 'fx-loss'],
          'status': ['processing', 'failed', 'refunded', 'partially-refunded']}
 
 
@@ -322,7 +355,7 @@ def upgrade(db):
     from apps.core.models import Setting
     from apps.core.services import definition
     forward = importlib.import_module(
-        'apps.transactions.migrations.0080_cash_lists_a_card_payment_writes').forward
+        'apps.transactions.migrations.0080_cash_lists_what_the_program_writes').forward
     cash = Setting.objects.filter(purpose='wc:model', parent_model='cash')
 
     def run(lists=None):
@@ -335,22 +368,25 @@ def upgrade(db):
     definition.clear()
 
 
-def test_an_upgrade_by_migrate_alone_lists_what_the_card_path_writes(upgrade):
+def test_an_upgrade_by_migrate_alone_lists_what_the_program_writes(upgrade):
     from apps.core.services import select_lists
     category = [{'label': 'Deposit', 'value': 'deposit', 'expense': False}]
     config = upgrade({**BEFORE, 'category': category})
     # The company's lists as they were, then the values they did not have; no other list changes.
     assert config['selectlists'] == {'category': category, **{
-        field: [*BEFORE[field], *({'label': v, 'value': v} for v in values)] for field, values in SEVEN.items()}}
+        field: [*BEFORE[field], *({'label': v, 'value': v} for v in values)] for field, values in ADDED.items()}}
     listed = select_lists.lists('cash')
-    assert not any(_card_path_writes()[field] - listed[field] for field in SEVEN)
+    assert not any(_card_path_writes()[field] - listed[field] for field in ADDED)
+    assert not _methods_of_the_program() - listed['method']
     assert upgrade() == config, 'a second run changes nothing'
 
 
 def test_the_upgrade_adds_only_what_is_missing(upgrade):
     """A value the company added itself, when a save asked, stays where it is with its label."""
-    config = upgrade({**BEFORE, 'method': [{'label': 'Card (ours)', 'value': 'card'}, *BEFORE['method']]})
-    assert config['selectlists']['method'] == [{'label': 'Card (ours)', 'value': 'card'}, *BEFORE['method']]
+    ours = [{'label': 'Card (ours)', 'value': 'card'}, {'label': 'By hand', 'value': 'manual'}, *BEFORE['method']]
+    config = upgrade({**BEFORE, 'method': ours})
+    assert config['selectlists']['method'] == [
+        *ours, *({'label': v, 'value': v} for v in ('small-balance', 'fx-gain', 'fx-loss'))]
 
 
 def test_the_upgrade_makes_no_list_and_no_definition(upgrade):

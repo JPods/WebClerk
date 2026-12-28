@@ -1,5 +1,6 @@
-"""An installation already running lists the cash values a card payment writes (Bill, 2026-12-27, Q757): the
-shipped definition got them, and an upgrade does not load that definition again, so the card form's save was
+"""An installation already running lists the cash values the program itself writes or offers (Bill, 2026-12-27):
+those of a card payment (Q757), and the methods small-balance, manual, fx-gain and fx-loss (Q770). The
+shipped definition got them, and an upgrade does not load that definition again, so a save of one was
 refused there. No column changes.
 
 As 0069 does for the category: every cash definition (Setting wc:model, parent_model cash) gets the values
@@ -14,7 +15,7 @@ from django.db import migrations
 
 ADDED = {
     'purpose': ('connection-payservice', 'payment'),
-    'method': ('card',),
+    'method': ('card', 'small-balance', 'manual', 'fx-gain', 'fx-loss'),
     'status': ('processing', 'failed', 'refunded', 'partially-refunded'),
 }
 

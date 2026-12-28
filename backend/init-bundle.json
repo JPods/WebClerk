@@ -18137,6 +18137,22 @@
             {
               "label": "card",
               "value": "card"
+            },
+            {
+              "label": "small-balance",
+              "value": "small-balance"
+            },
+            {
+              "label": "manual",
+              "value": "manual"
+            },
+            {
+              "label": "fx-gain",
+              "value": "fx-gain"
+            },
+            {
+              "label": "fx-loss",
+              "value": "fx-loss"
             }
           ],
           "status": [
