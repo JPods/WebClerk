@@ -2,40 +2,16 @@
 JSON Field Operations — surgical updates to nested JSON fields.
 
 One function: apply_json_op(). Walks a dot-path into any JSON structure,
-handles both dicts and arrays, and only touches the leaf. Everything
-else stays untouched.
-
-Operations:
-  update  — set the value at path (creates intermediate dicts/arrays)
-  merge   — deep-merge a dict into the dict at path (dicts only)
-  upsert  — find-or-append in an array by key field, replace the match
-  append  — append value to array at path
-  remove  — remove from array by key match, or delete dict key
-  delete  — alias for remove
+handles both dicts and arrays, and sets only the leaf. Everything
+else stays untouched. (Clearing a leaf is common.json_path.delete_nested_value.)
 
 Path syntax:
-  "config.views"           — nested dict keys
-  "config.views[name=Bill]" — array element where name="Bill"
-  "refs.keywords"        — any JSON field, any depth
+  "config.views"            nested dict keys (made on the way when they are not there)
+  "config.views[name=Bill]" the array element whose name is "Bill"
 
 Examples:
-  # Set a nested value — only touches the leaf
-  apply_json_op(obj, "metadata.flags.reviewed", "update", True)
-
-  # Upsert a view into data.views by name
-  apply_json_op(obj, "config.views", "upsert", {"name": "Bill", "list": [...]}, key="name")
-
-  # Append a keyword without replacing the array
-  apply_json_op(obj, "refs.keywords", "append", "urgent")
-
-  # Remove a view by name
-  apply_json_op(obj, "config.views", "remove", "Bill", key="name")
-
-  # Deep-merge into metadata without touching other keys
-  apply_json_op(obj, "metadata.flags", "merge", {"reviewed": True, "priority": 1})
-
-  # Set a value inside an array element
-  apply_json_op(obj, "data.views[name=Bill].list", "update", [{"field": "ida"}, {"field": "email"}])
+  apply_json_op(obj, "metadata.flags.reviewed", True)
+  apply_json_op(obj, "config.views[name=Bill].list", [{"field": "ida"}, {"field": "email"}])
 """
 import copy
 import json
@@ -49,21 +25,12 @@ logger = logging.getLogger('console')
 MAX_PATH_DEPTH = 8                # max dot-path segments allowed
 
 
-def apply_json_op(target, path: str, mode: str, value=None, key: str = None) -> bool:
-    """Apply a surgical operation to a nested JSON field.
-
-    Args:
-        target: Django model instance or dict. If model, reads/writes via getattr/setattr.
-        path: Dot-path to the field. Array selectors: "views[name=Bill]".
-        mode: "update", "merge", "upsert", "append", "remove", "delete".
-        value: The value to set/merge/append/upsert.
-        key: For upsert/remove on arrays — the field name to match by.
-
-    Returns:
-        True if the operation changed something, False otherwise.
+def apply_json_op(target, path: str, value) -> None:
+    """Set one value inside a JSON field of ``target`` (a model instance, or a dict).
 
     Raises PathRefused (a ValueError) for a path parse_path does not understand, a path with
-    nothing after the field, and on a record a first part that is not one of its JSON fields.
+    nothing after the field, on a record a first part that is not one of its JSON fields, and a
+    path that leads nowhere the value can be put: nothing sent is dropped without a word.
     """
     parts = parse_path(path)
 
@@ -107,99 +74,33 @@ def apply_json_op(target, path: str, mode: str, value=None, key: str = None) -> 
             # Path doesn't exist — create intermediate structure
             node = _create_intermediate(root_val, json_path[:i + 1])
             if node is None:
-                return False
+                raise PathRefused(f'{path[:60]} leads to nothing that can hold a value')
 
-    # Apply the operation at the leaf
     leaf_part = json_path[-1]
 
     if leaf_part.get('selector'):
         # Path ends with array selector: e.g., "views[name=Bill]"
         arr = _get_child(node, leaf_part['key'])
-        if not isinstance(arr, list):
-            return False
         sel_key, sel_val = leaf_part['selector']
-        idx = next((i for i, el in enumerate(arr) if isinstance(el, dict) and str(el.get(sel_key)) == sel_val), None)
-        if mode in ('update', 'merge') and idx is not None:
-            if mode == 'merge' and isinstance(arr[idx], dict) and isinstance(value, dict):
-                deep_merge(arr[idx], value)
-            else:
-                arr[idx] = value
-        elif mode in ('remove', 'delete') and idx is not None:
-            arr.pop(idx)
-        elif mode == 'upsert':
-            if idx is not None:
-                arr[idx] = value
-            else:
-                arr.append(value)
-        else:
-            return False
+        idx = next((i for i, el in enumerate(arr) if isinstance(el, dict) and str(el.get(sel_key)) == sel_val),
+                   None) if isinstance(arr, list) else None
+        if idx is None:
+            raise PathRefused(f'{path[:60]} leads to nothing that can hold a value')
+        arr[idx] = value
     else:
-        # Regular key
         child_key = leaf_part['key']
         if isinstance(node, dict):
-            node[child_key] = _apply_at_node(node.get(child_key), mode, value, key)
-        elif isinstance(node, list) and child_key.isdigit():
-            idx = int(child_key)
-            if 0 <= idx < len(node):
-                node[idx] = _apply_at_node(node[idx], mode, value, key)
-            else:
-                return False
+            node[child_key] = value
+        elif isinstance(node, list) and child_key.isdigit() and int(child_key) < len(node):
+            node[int(child_key)] = value
         else:
-            return False
+            raise PathRefused(f'{path[:60]} leads to nothing that can hold a value')
 
     # Write back the root value
     if isinstance(target, dict):
         target[root_field] = root_val
     else:
         setattr(target, root_field, root_val)
-    return True
-
-
-def _apply_at_node(current, mode, value, key):
-    """Apply an operation at a single node."""
-    if mode == 'update':
-        return value
-
-    elif mode == 'merge':
-        if isinstance(current, dict) and isinstance(value, dict):
-            deep_merge(current, value)
-            return current
-        return value  # fallback to replace
-
-    elif mode == 'upsert':
-        if not isinstance(current, list):
-            current = []
-        if key and isinstance(value, dict):
-            match_val = value.get(key)
-            idx = next((i for i, el in enumerate(current)
-                       if isinstance(el, dict) and el.get(key) == match_val), None)
-            if idx is not None:
-                current[idx] = value
-            else:
-                current.append(value)
-        else:
-            current.append(value)
-        return current
-
-    elif mode == 'append':
-        if not isinstance(current, list):
-            current = []
-        if isinstance(value, list):
-            current.extend(value)
-        else:
-            current.append(value)
-        return current
-
-    elif mode in ('remove', 'delete'):
-        if isinstance(current, list) and key:
-            return [el for el in current
-                    if not (isinstance(el, dict) and el.get(key) == value)]
-        elif isinstance(current, dict) and isinstance(value, str):
-            current.pop(value, None)
-            return current
-        return current
-
-    return current
 
 
 class PathRefused(ValueError):

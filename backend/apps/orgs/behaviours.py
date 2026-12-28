@@ -108,6 +108,14 @@ def _source_contact(ctx: HookContext):
         raise Refused(404, 'from_contact_not_found',
                       f'Contact #{contact_id} is not one you can make an org from.',
                       {'_from_contact': contact_id})
+    role = ctx.model_key if ctx.model_key in CONTACT_ROLES else None
+    if role and getattr(contact, f'{role}_id'):
+        # The contact's own save refuses the same move (ContactBehaviour). For a portal login the
+        # link decides whose records they see.
+        raise Refused(409, 'delink_first',
+                      f'This contact is linked to a {role}, and a new {role} does not take it off or '
+                      f'move it. Use "Delink from {role}" on the contact first.',
+                      {'field': role, 'id': getattr(contact, f'{role}_id')})
     return contact
 
 

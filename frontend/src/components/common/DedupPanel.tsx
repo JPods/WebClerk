@@ -3,7 +3,7 @@
  *
  * Server-side dedup via wcapi/manage { action: "find_duplicates" }.
  * Shows duplicate groups as cards. Pick the winner, merge losers into it.
- * Works for any model (contacts, items, etc.).
+ * For organizations and contacts: the server refuses any other kind and says why.
  *
  * Usage in DataBrowser:
  *   <DedupPanel model="contact" matchFields={["name_first+name_last"]}
@@ -54,13 +54,14 @@ const SKIP_FIELDS = new Set([
 
 const DEFAULT_MATCH_FIELDS: Record<string, string[]> = {
   contact: ['name_first+name_last'],
-  item: ['ida'],
 };
 
 export default function DedupPanel({ model, matchFields, onMergeComplete, onClose, fontSize: fontSizeProp, onDedupIds }: DedupPanelProps) {
   const [fontScale, setFontScale] = useState<number>(() => getUI<number>('dedup.font_size', fontSizeProp || 13));
   const [result, setResult] = useState<DedupResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState('');
+  const [notCarried, setNotCarried] = useState('');
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
   const [merging, setMerging] = useState(false);
   const [selectedWinner, setSelectedWinner] = useState<number | null>(null);
@@ -81,6 +82,7 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
 
   const fetchDupes = useCallback(async () => {
     setLoading(true);
+    setRefusal('');
     try {
       const { manageAction } = await import('@/api/wcapi');
       const res = await manageAction('find_duplicates', {
@@ -92,7 +94,8 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
       setCurrentGroupIdx(0);
       setSelectedWinner(null);
     } catch (e) {
-      console.error('Dedup failed:', e);
+      setResult(null);
+      setRefusal((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -126,11 +129,21 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
     setMerging(true);
     try {
       const { manageAction } = await import('@/api/wcapi');
-      await manageAction('merge_records', {
+      let merged = await manageAction('merge_records', {
         model,
         winner_id: selectedWinner,
         loser_ids: loserIds,
       });
+      // In a large database celery does the merge: ask until it is done. A refusal is thrown as it is here.
+      if (merged?.queued) {
+        const taskId = merged.task_id;
+        do {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          merged = await manageAction('merge_result', { task_id: taskId });
+        } while (merged?.state !== 'done');
+      }
+      setNotCarried((merged?.not_carried || []).filter((l: { fields: string[] }) => l.fields.length)
+        .map((l: { id: number; fields: string[] }) => `#${l.id}: ${l.fields.join(', ')}`).join('; '));
       // Remove this group and advance
       if (result) {
         const newGroups = result.groups.filter((_g, i) => i !== currentGroupIdx);
@@ -268,6 +281,8 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
       {/* Group detail — records as cards */}
       <div className="dp-content">
         {loading && <div className="dp-loading">Scanning for duplicates...</div>}
+
+        {!loading && refusal && <div className="dp-empty" role="alert">{refusal}</div>}
 
         {!loading && result && result.groups.length === 0 && (
           <div className="dp-empty">No duplicates found. Clean data.</div>
@@ -430,8 +445,9 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
       {/* Footer stats */}
       {result && (
         <div className="dp-footer">
-          Click a card to select the winner. Merge absorbs data from losers and soft-deletes them.
-          All original data preserved in config.merged_records.
+          Click a card to select the winner. A merge fills its empty fields from the others, moves what named
+          them to it, and deletes them. It copies no login, role or other access.
+          {notCarried && <div role="status">Merged. Not carried over from {notCarried}.</div>}
         </div>
       )}
     </div>

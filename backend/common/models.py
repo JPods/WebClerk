@@ -914,43 +914,20 @@ class KeywordsMixin(models.Model):
             strings.append(str(value))
         return strings
 
-    def update_keywords(self):  # requires refs + metadata if present
-        try:
-            if not hasattr(self, "refs"):
-                logging.getLogger(__name__).warning('No refs field found for %s', self.__class__.__name__)
-                return
-            
-            # Clear previous keywords list to ensure fresh generation
-            self.refs.setdefault("keywords", [])
-            self.refs["keywords"] = []
-            
-            logging.getLogger(__name__).info('Starting keyword generation for %s id=%s', self.__class__.__name__, getattr(self, 'id', None))
-            
-            # Import the keyword service function
-            from apps.core.services.record_keywords import build_keywords_for_record
-            
-            # Get model name for the keyword service
-            model_name = self.__class__.__name__.lower()
-            
-            # Generate keywords using the configuration-based system
-            keywords_list = build_keywords_for_record(model_name, self.id)
-            
-            # Update refs with new keywords
-            self.refs["keywords"] = keywords_list
-            
-            logging.getLogger(__name__).info('Keyword generation completed for %s id=%s. Generated %d keywords: %s',
-                                           self.__class__.__name__, getattr(self, 'id', None),
-                                           len(keywords_list), keywords_list[:10])  # Log first 10 keywords
-            
-            if hasattr(self, "metadata"):
-                self.metadata.setdefault("flags", {})["keywords_pending"] = False  # type: ignore[attr-defined]
-                self.metadata.setdefault("versioning", {})["keywords_dt_refreshed"] = int(timezone.now().timestamp() * 1000)  # type: ignore[attr-defined]
-            
-            logging.getLogger(__name__).info('update_keywords completed successfully for %s id=%s',
-                                           self.__class__.__name__, getattr(self, 'id', None))
-        except Exception as e:
-            logging.getLogger(__name__).exception('Exception in update_keywords for %s id=%s: %s',
-                                                self.__class__.__name__, getattr(self, 'id', None), str(e))
+    def update_keywords(self):
+        """Work out the search words (refs.keywords) from the record as stored. Not saved here.
+        They are replaced only once the new ones are built: a build that fails raises, and the
+        record keeps the words it had."""
+        if not hasattr(self, "refs"):
+            return
+        from apps.core.services.record_keywords import build_keywords_for_record
+        keywords = build_keywords_for_record(self.__class__.__name__.lower(), self.pk) if self.pk else []
+        if self.pk and not keywords:      # every record has at least its uuid: the builder failed and logged why
+            raise ValueError("no keywords could be built")
+        self.refs = {**(self.refs or {}), "keywords": keywords}
+        if hasattr(self, "metadata"):
+            self.metadata.setdefault("flags", {})["keywords_pending"] = False  # type: ignore[attr-defined]
+            self.metadata.setdefault("versioning", {})["keywords_dt_refreshed"] = int(timezone.now().timestamp() * 1000)  # type: ignore[attr-defined]
 
 
 class AtomicJSONMixin(models.Model):

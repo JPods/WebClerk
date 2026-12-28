@@ -155,15 +155,13 @@ class Address(BaseModel):
             self.country = raw_country
 
         # Rebuild full from components using country-specific template
-        try:
-            from apps.core.services.format_address import format_address_full
-            self.full = format_address_full(
-                address1=self.address1, address2=self.address2,
-                city=self.city, state=self.state, zip_code=self.zip,
-                country=self.country or 'US',
-            )
-        except Exception:
-            pass  # never block save for formatting
+        # A failure raises: full is copied to an org's bill-to and ship-to, and a stale one prints (L1-017).
+        from apps.core.services.format_address import format_address_full
+        self.full = format_address_full(
+            address1=self.address1, address2=self.address2,
+            city=self.city, state=self.state, zip_code=self.zip,
+            country=self.country or 'US',
+        )
 
         # Persist computed display bits prior to saving
         self._refresh_display_metadata()

@@ -61,13 +61,13 @@ def test_a_key_that_is_neither_is_refused_by_the_parser(key):
 
 def test_a_path_still_writes_inside_json_and_nowhere_else():
     held = {'config': {'views': [{'name': 'Bill', 'list': []}]}}
-    assert apply_json_op(held, 'config.views[name=Bill].list', 'update', ['ida'])
+    apply_json_op(held, 'config.views[name=Bill].list', ['ida'])
     assert held['config']['views'][0]['list'] == ['ida']
     with pytest.raises(PathRefused):
-        apply_json_op(held, 'config', 'update', {})                  # a field alone is no path
+        apply_json_op(held, 'config', {})                  # a field alone is no path
     order = Order(status='open')
     with pytest.raises(PathRefused):
-        apply_json_op(order, 'status.x', 'update', 'y')              # not a JSON field
+        apply_json_op(order, 'status.x', 'y')              # not a JSON field
     assert order.status == 'open'
 
 

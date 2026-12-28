@@ -180,3 +180,26 @@ def test_no_response_carries_the_password_hash():
     saved = client.put(f'/wcapi/contact/{staff.id}/', {'title': 'Owner'}, format='json',
                        HTTP_HOST='localhost').json()['data']
     assert 'password' not in (saved.get('record') or {})
+
+
+def test_a_contact_with_no_domain_record_is_served_none():
+    """L1-014: it was served the domain of its email (Bill, 2026-12-12: nothing makes a domain from an email)."""
+    from apps.communications.models import Domain
+    c = _fresh(_contact())
+    assert c.email == 'susy@example.com' and c.domain == ''
+    Domain.objects.create(contact=c, path='their.example')
+    assert _fresh(c).domain == 'their.example'
+
+
+def test_an_address_whose_full_text_cannot_be_built_is_not_saved(monkeypatch):
+    """L1-017: the failure was swallowed and the old text stayed, to print on documents."""
+    from apps.core.services import format_address
+    addr = Address.objects.create(contact=_contact(), address1='1 Main St', city='Tulsa')
+
+    def broken(**kwargs):
+        raise RuntimeError('no template')
+    monkeypatch.setattr(format_address, 'format_address_full', broken)
+    addr.address1 = '2 Main St'
+    with pytest.raises(RuntimeError):
+        addr.save()
+    assert Address.objects.get(pk=addr.pk).full.startswith('1 Main St')

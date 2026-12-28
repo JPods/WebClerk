@@ -49,8 +49,9 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
                   visible_only: bool = True) -> DeleteResult:
     """Remove one record. The only path that does.
 
-    ``visible_only`` applies the caller's row visibility, so a user cannot delete a record
-    they could not see. A system actor sees everything and says so.
+    ``visible_only`` applies the caller's row visibility: a record they could not see answers 404,
+    as it does to a save. A system actor sees everything, and is told ``deleted: False`` when there
+    was nothing there.
     """
     if not model_key or record_id is None:
         raise Refused(400, 'invalid_payload', 'invalid payload',
@@ -71,7 +72,17 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
 
     obj = _find(actor, model_cls, model_key, record_id, visible_only)
     if obj is None:
+        if actor.is_guarded and visible_only:     # the save door's words: gone, or not one they may see
+            raise Refused(404, 'not_found', 'Record not found', 'Record not found')
         return DeleteResult(deleted=False, obj_id=record_id, model_key=model_key)
+
+    if actor.is_guarded:
+        # Wide visibility, narrow edit, for a delete as for a save (L9-017): a record outside the
+        # role's edit scope is not one it removes.
+        from apps.core.services.role_filter import edit_refusal
+        refusal = edit_refusal(actor, model_key, obj, 'delete')
+        if refusal:
+            raise Refused(403, *refusal, {'model_name': model_key, 'id': record_id})
 
     # The same structure as every verb: code before, user before, the base, then code
     # after and user after — the after hooks only once the record is really gone.

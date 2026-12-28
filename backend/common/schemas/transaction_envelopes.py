@@ -1348,85 +1348,6 @@ class BomOperationalData(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# OrgBase Aspect Schemas (unified from apps/orgs/pydantic_schemas.py)
-# ═══════════════════════════════════════════════════════════════════════
-
-class OrgAddress(BaseModel):
-    """One address in OrgBase.addresses[] or Contact.addresses[]."""
-    id: Optional[int] = Field(None, title="Address ID")
-    type: Optional[str] = Field(
-        None, title="Type",
-        description="billing, shipping, office, warehouse, other",
-        json_schema_extra={'widget': 'select'},
-    )
-    address1: Optional[str] = Field(None, title="Address 1", json_schema_extra={'widget': 'text'})
-    address2: Optional[str] = Field(None, title="Address 2", json_schema_extra={'widget': 'text'})
-    city: Optional[str] = Field(None, title="City", json_schema_extra={'widget': 'text'})
-    region: Optional[str] = Field(
-        None, title="State/Province",
-        description="State, Province, or Region",
-        json_schema_extra={'widget': 'text'},
-    )
-    postal: Optional[str] = Field(None, title="Postal Code", json_schema_extra={'widget': 'text'})
-    country: Optional[str] = Field(
-        None, title="Country",
-        description="ISO 2-letter country code",
-        json_schema_extra={'widget': 'text'},
-    )
-    geo: Optional[dict] = Field(
-        None, title="Geo",
-        description="{'lat': float, 'lng': float}",
-        json_schema_extra={'widget': 'json-tree'},
-    )
-    custom: dict = Field(default_factory=dict, title="Custom", description="User-defined extensions — Alice tracks and documents")
-
-    class Config:
-        extra = "forbid"
-
-
-class OrgPhone(BaseModel):
-    """One phone in OrgBase.phones[] or Contact.phones[]."""
-    id: Optional[int] = Field(None, title="Phone ID")
-    type: Optional[str] = Field(None, title="Type", json_schema_extra={'widget': 'text'})
-    number: str = Field("", title="Number", json_schema_extra={'widget': 'phone'})
-    ext: Optional[str] = Field(None, title="Extension", json_schema_extra={'widget': 'text'})
-    primary: bool = Field(False, title="Primary", json_schema_extra={'widget': 'boolean'})
-    custom: dict = Field(default_factory=dict, title="Custom", description="User-defined extensions — Alice tracks and documents")
-
-    class Config:
-        extra = "forbid"
-
-
-class OrgEmail(BaseModel):
-    """One email in OrgBase.emails[] or Contact.emails[]."""
-    id: Optional[int] = Field(None, title="Email ID")
-    type: Optional[str] = Field(None, title="Type", json_schema_extra={'widget': 'text'})
-    email: str = Field("", title="Email", json_schema_extra={'widget': 'email'})
-    primary: bool = Field(False, title="Primary", json_schema_extra={'widget': 'boolean'})
-    bounce_count: int = Field(0, ge=0, title="Bounce Count", json_schema_extra={'widget': 'number'})
-    custom: dict = Field(default_factory=dict, title="Custom", description="User-defined extensions — Alice tracks and documents")
-
-    class Config:
-        extra = "forbid"
-
-
-class OrgDomain(BaseModel):
-    """One domain in OrgBase.domains[]."""
-    domain: str = Field("", title="Domain", json_schema_extra={'widget': 'text'})
-    verified: bool = Field(False, title="Verified", json_schema_extra={'widget': 'boolean'})
-    dt_verified: Optional[int] = Field(
-        None, title="Verified Date",
-        description="Epoch ms when domain was verified",
-        json_schema_extra={'widget': 'timestamp'},
-    )
-    custom: dict = Field(default_factory=dict, title="Custom", description="User-defined extensions — Alice tracks and documents")
-
-    class Config:
-        extra = "forbid"
-
-
-# ═══════════════════════════════════════════════════════════════════════
-# ═══════════════════════════════════════════════════════════════════════
 # Transaction Shipping — logistics envelope (not the dollar amount; that's totals.shipping)
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -1491,6 +1412,7 @@ class TransactionShipping(BaseModel):
         extra = 'forbid'
 
 
+# ═══════════════════════════════════════════════════════════════════════
 # Schema → LEAF_BEHAVIORS bridge
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -1530,113 +1452,10 @@ ITEM_SCHEMA_MAP = {
     'item_catalog': ItemCatalog,
 }
 
-# ═══════════════════════════════════════════════════════════════════════
-# Financial Leaf Schemas (OrgBase.financial sub-objects)
-# ═══════════════════════════════════════════════════════════════════════
-
-class FinancialCredit(BaseModel):
-    """Credit tracking — customer or vendor."""
-    limit: float = Field(0.0, title="Credit Limit", json_schema_extra={'widget': 'currency', 'precision': 2})
-    high: float = Field(0.0, title="High Balance", json_schema_extra={'widget': 'currency', 'precision': 2})
-    available: float = Field(0.0, title="Available Credit", json_schema_extra={'widget': 'currency', 'precision': 2})
-    terms_days: int = Field(0, title="Terms Days", json_schema_extra={'widget': 'number'})
-
-    class Config:
-        extra = "forbid"
-
-
-class FinancialAging(BaseModel):
-    """AR/AP aging buckets."""
-    future: float = Field(0.0, title="Future", json_schema_extra={'widget': 'currency', 'precision': 2})
-    current: float = Field(0.0, title="Current", json_schema_extra={'widget': 'currency', 'precision': 2})
-    period_1: float = Field(0.0, title="1-30 Days", json_schema_extra={'widget': 'currency', 'precision': 2})
-    period_2: float = Field(0.0, title="31-60 Days", json_schema_extra={'widget': 'currency', 'precision': 2})
-    period_3: float = Field(0.0, title="61-90+ Days", json_schema_extra={'widget': 'currency', 'precision': 2})
-
-    class Config:
-        extra = "forbid"
-
-
-class FinancialSales(BaseModel):
-    """Sales period totals."""
-    mtd: float = Field(0.0, title="MTD", json_schema_extra={'widget': 'currency', 'precision': 2})
-    ytd: float = Field(0.0, title="YTD", json_schema_extra={'widget': 'currency', 'precision': 2})
-    lifetime: float = Field(0.0, title="Lifetime", json_schema_extra={'widget': 'currency', 'precision': 2})
-    dt_last_sale: Optional[str] = Field(None, title="Last Sale Date", json_schema_extra={'widget': 'date'})
-    last_sale_amount: float = Field(0.0, title="Last Sale Amount", json_schema_extra={'widget': 'currency', 'precision': 2})
-
-    class Config:
-        extra = "forbid"
-
-
-class FinancialCash(BaseModel):
-    """Cash history metrics."""
-    days_avg_paid: float = Field(0.0, title="Avg Days to Pay", json_schema_extra={'widget': 'number', 'precision': 1})
-    days_pay: float = Field(0.0, title="Days Pay", json_schema_extra={'widget': 'number'})
-    dt_last_cash: Optional[str] = Field(None, title="Last Cash Date", json_schema_extra={'widget': 'date'})
-    last_cash_amount: float = Field(0.0, title="Last Cash Amount", json_schema_extra={'widget': 'currency', 'precision': 2})
-
-    class Config:
-        extra = "forbid"
-
-
-class FinancialCosts(BaseModel):
-    """Cost period totals."""
-    mtd: float = Field(0.0, title="MTD", json_schema_extra={'widget': 'currency', 'precision': 2})
-    ytd: float = Field(0.0, title="YTD", json_schema_extra={'widget': 'currency', 'precision': 2})
-    alltime: float = Field(0.0, title="All Time", json_schema_extra={'widget': 'currency', 'precision': 2})
-
-    class Config:
-        extra = "forbid"
-
-
-class FinancialCollection(BaseModel):
-    """Collection/receivables health."""
-    cost_mtd: float = Field(0.0, title="Collection Cost MTD", json_schema_extra={'widget': 'currency', 'precision': 2})
-    cost_ytd: float = Field(0.0, title="Collection Cost YTD", json_schema_extra={'widget': 'currency', 'precision': 2})
-    cost_alltime: float = Field(0.0, title="Collection Cost All Time", json_schema_extra={'widget': 'currency', 'precision': 2})
-    dt_last_statement: Optional[str] = Field(None, title="Last Statement", json_schema_extra={'widget': 'date'})
-    dt_last_contact: Optional[str] = Field(None, title="Last Collection Contact", json_schema_extra={'widget': 'date'})
-    health_score: str = Field("green", title="Health Score", json_schema_extra={'widget': 'select'})
-    velocity_trend: str = Field("stable", title="Velocity Trend", json_schema_extra={'widget': 'select'})
-
-    class Config:
-        extra = "forbid"
-
-
-# ═══════════════════════════════════════════════════════════════════════
-# Comments Schema (replaces hardcoded comments in field_behaviors.py)
-# ═══════════════════════════════════════════════════════════════════════
-
-class CommentsChannel(BaseModel):
-    """One comment channel — list of timestamped entries."""
-    public: list = Field(default_factory=list, title="Public", description="Visible to external parties")
-    process: list = Field(default_factory=list, title="Process", description="Internal process notes")
-    partner: list = Field(default_factory=list, title="Partner", description="Partner/vendor communication")
-    notes: str = Field("", title="Notes", json_schema_extra={'widget': 'textarea'})
-
-    class Config:
-        extra = "forbid"
-
-
-# ═══════════════════════════════════════════════════════════════════════
-# Schema Maps — connect envelope names to Pydantic classes
-# ═══════════════════════════════════════════════════════════════════════
-
-# BOM + OrgBase aspect schemas + financial + comments
+# The bill of material's own operations. An organization's aspects are in org_aspects.py and aspects.py, and
+# comments in envelopes.py: one schema each, and this file held a second (L9-108).
 AUXILIARY_SCHEMA_MAP = {
     'bom_op_data': BomOperationalData,
-    'org_address': OrgAddress,
-    'org_phone': OrgPhone,
-    'org_email': OrgEmail,
-    'org_domain': OrgDomain,
-    'financial_credit': FinancialCredit,
-    'financial_aging': FinancialAging,
-    'financial_sales': FinancialSales,
-    'financial_cash': FinancialCash,
-    'financial_costs': FinancialCosts,
-    'financial_collection': FinancialCollection,
-    'comments': CommentsChannel,
 }
 
 

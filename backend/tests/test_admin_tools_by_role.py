@@ -92,6 +92,14 @@ def test_a_tool_that_writes_settings_is_a_superusers_whatever_role_its_report_na
     assert _run('admin', superuser=True, command=command).status_code == 200
 
 
+def test_no_request_packs_a_bundle_at_a_path_it_names(the_command_itself_is_not_run):
+    """L9c-036: whoever signs in, and whatever Report names it, the bundle is packed in a shell."""
+    _tool('superuser', config={'command': 'pack_demo_bundle'})
+    answer = _run('admin', superuser=True, command='pack_demo_bundle')
+    assert answer.status_code == 400 and 'not in the admin tool allowlist' in answer.content.decode()
+    assert the_command_itself_is_not_run == []
+
+
 # ── who changes what makes a Report a tool ────────────────────────────────
 
 def _login(role='admin', superuser=False):

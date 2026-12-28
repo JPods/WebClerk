@@ -36,8 +36,10 @@ UserDefinedValue = Union[str, int, float, bool, None]
 
 def validate_userdefined(v: Any) -> dict[str, UserDefinedValue]:
     """Validate userdefined dict: flat scalars only, bounded count and length."""
-    if not isinstance(v, dict):
+    if v is None:
         return {}
+    if not isinstance(v, dict):
+        raise ValueError(f"userdefined is a set of keys and values, not a {type(v).__name__}")
 
     if len(v) > USERDEFINED_MAX_KEYS:
         raise ValueError(
@@ -138,7 +140,7 @@ class AuditEntry(BaseModel):
                 raise ValueError(
                     f"audit detail exceeds {AUDIT_DETAIL_MAX_SIZE} bytes"
                 )
-        return v if isinstance(v, dict) else {}
+        return {} if v is None else v
 
     @field_validator('action', mode='before')
     @classmethod
@@ -283,7 +285,7 @@ class MetadataBase(BaseModel):
             raise ValueError(
                 f"audit_trail exceeds {AUDIT_TRAIL_MAX_ENTRIES} entries"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
     @field_validator('erosions', mode='before')
     @classmethod
@@ -292,7 +294,7 @@ class MetadataBase(BaseModel):
             raise ValueError(
                 f"erosions exceed {EROSION_MAX_COUNT} entries"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
     @field_validator('small_stings', mode='before')
     @classmethod
@@ -301,7 +303,7 @@ class MetadataBase(BaseModel):
             raise ValueError(
                 f"small_stings exceed {SMALL_STING_MAX_COUNT} entries"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
     @field_validator('temp', mode='before')
     @classmethod
@@ -310,7 +312,7 @@ class MetadataBase(BaseModel):
             raise ValueError(
                 f"temp exceeds {TEMP_MAX_COUNT} entries"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
     @field_validator('explanation', 'publish', 'priority', 'security', mode='before')
     @classmethod
@@ -323,7 +325,7 @@ class MetadataBase(BaseModel):
             raise ValueError(
                 "binary/base64 content not allowed — use Document.path"
             )
-        return v if isinstance(v, str) else ''
+        return '' if v is None else v
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -355,7 +357,7 @@ class SavedSearch(BaseModel):
             raise ValueError(
                 f"search_fields exceeds {SAVED_SEARCH_FIELDS_MAX} items"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
     @field_validator('filters', mode='before')
     @classmethod
@@ -364,7 +366,7 @@ class SavedSearch(BaseModel):
             raise ValueError(
                 f"search filters exceed {SAVED_SEARCH_FILTERS_MAX_KEYS} keys"
             )
-        return v if isinstance(v, dict) else {}
+        return {} if v is None else v
 
     @field_validator('name', 'model_name', mode='before')
     @classmethod
@@ -392,8 +394,10 @@ class RecordPrefsBase(BaseModel):
     @field_validator('tags', mode='before')
     @classmethod
     def _validate_tags(cls, v: Any) -> list:
-        if not isinstance(v, list):
+        if v is None:
             return []
+        if not isinstance(v, list):
+            raise ValueError(f"tags is a list, not a {type(v).__name__}")
         if len(v) > TAGS_MAX_COUNT:
             raise ValueError(f"tags exceed {TAGS_MAX_COUNT} entries")
         for i, tag in enumerate(v):
@@ -412,7 +416,7 @@ class RecordPrefsBase(BaseModel):
             raise ValueError(
                 f"saved searches exceed {SAVED_SEARCH_MAX_COUNT}"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -554,7 +558,7 @@ class RepPrefsMixin(BaseModel):
             raise ValueError(
                 f"notifications exceeds {NOTIFICATIONS_MAX_KEYS} keys"
             )
-        return v if isinstance(v, dict) else {}
+        return {} if v is None else v
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -578,7 +582,7 @@ class EmployeePrefsMixin(BaseModel):
             raise ValueError(
                 f"notifications exceeds {NOTIFICATIONS_MAX_KEYS} keys"
             )
-        return v if isinstance(v, dict) else {}
+        return {} if v is None else v
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -604,7 +608,7 @@ class CartPrefsMixin(BaseModel):
             raise ValueError(
                 f"saved_addresses exceeds {SAVED_ADDRESSES_MAX_COUNT}"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
     @field_validator('notifications', mode='before')
     @classmethod
@@ -613,7 +617,7 @@ class CartPrefsMixin(BaseModel):
             raise ValueError(
                 f"notifications exceeds {NOTIFICATIONS_MAX_KEYS} keys"
             )
-        return v if isinstance(v, dict) else {}
+        return {} if v is None else v
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -668,7 +672,7 @@ class CommentsBase(BaseModel):
             raise ValueError(
                 f"comment channel exceeds {COMMENT_CHANNEL_MAX_COUNT} entries"
             )
-        return v if isinstance(v, list) else []
+        return [] if v is None else v
 
 
 # ═══════════════════════════════════════════════════════════════════════

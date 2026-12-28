@@ -54,7 +54,7 @@ from pydantic import ValidationError as SchemaError
 from apps.core.models import Action, Contact, Report
 from apps.core.models.action_pydantic import InquiryForm
 from apps.core.services.access import new_record_level
-from apps.core.services.door import Actor
+from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from common import outbound_mail
 from common.client_address import client_address
@@ -116,22 +116,21 @@ def _link_email_html(site_key: str, values: dict) -> str:
 def _contact_for(email: str, fields: dict) -> tuple:
     """(contact, created). The email is proven by the link. An existing Contact keeps what it
     has; only blank name, company and phone are filled from the form."""
-    from apps.communications.models import Phone
+    as_the_site = Actor.system(source='inquiry')
     first, _, last = fields['name'].partition(' ')
+    who = {'name_first': first, 'name_last': last.strip(), 'company': fields['company']}
     contact = Contact.objects.filter(email__iexact=email).first()
     created = contact is None
     if created:
-        contact = Contact.objects.create_user(email=email, name_first=first, name_last=last.strip(),
-                                              company=fields['company'], source_name='web inquiry',
-                                              security_level=new_record_level('contact'))
+        contact = save_record(as_the_site, {**who, 'email': email, 'source_name': 'web inquiry',
+                                            'security_level': new_record_level('contact')}, model_key='contact').obj
     else:
-        blanks = {k: v for k, v in (('name_first', first), ('name_last', last.strip()),
-                                    ('company', fields['company'])) if v and not getattr(contact, k)}
+        blanks = {k: v for k, v in who.items() if v and not getattr(contact, k)}
         if blanks:
-            Contact.objects.filter(pk=contact.pk).update(**blanks)
+            contact = save_record(as_the_site, blanks, model_key='contact', record_id=contact.pk).obj
     if fields['phone'] and not contact.phone_id:
-        phone = Phone.objects.create(contact_id=contact.pk, number=fields['phone'])
-        Contact.objects.filter(pk=contact.pk).update(phone_id=phone.pk)
+        save_record(as_the_site, {'contact_id': contact.pk, 'number': fields['phone']}, model_key='phone')
+        contact.refresh_from_db()             # the phone's own save made it the contact's phone
     return contact, created
 
 
@@ -300,7 +299,12 @@ class InquiryView(_Public):
 
         topic = payload.get('topic') or 'Inquiry'
         with transaction.atomic():
-            contact, created = _contact_for(payload['email'], fields)
+            try:
+                contact, created = _contact_for(payload['email'], fields)
+            except Refused as e:            # what was typed cannot be saved: the visitor is told, and may correct it
+                transaction.set_rollback(True)
+                field = 'phone' if str(e).startswith('number') else 'message'
+                return Response({'ok': False, 'errors': {field: str(e)}}, status=400)
             config['inquiry'].update(contact_id=contact.pk, contact_created=created)
             # One open inquiry per Contact per site: a repeat is added to it, not a new Action.
             one_open = (form.get('limits') or {}).get('one_open_per_contact', True)
@@ -353,7 +357,7 @@ class InquiryView(_Public):
                        source=f"web inquiry: {inquiry['email']}")
         cfg = action.config or {}
         cfg.setdefault('inquiry', {}).setdefault('followup_token_ids', []).append(_token_id(token))
-        action.config = cfg
-        action.save(update_fields=['comments', 'config'])
+        save_record(Actor.system(source='inquiry'), {'comments': action.comments, 'config': cfg},
+                    model_key='action', record_id=action.pk)
         logger.info('[INQUIRY] follow-up added to %s from %s', action.ida, inquiry['email'])
         return Response({'ok': True, 'reference': action.ida, 'followup': True})

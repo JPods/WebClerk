@@ -105,7 +105,6 @@ def test_an_email_is_raised_only_when_asked_and_to_its_contacts_level(owner):
 
 
 def test_a_new_email_is_as_visible_as_its_contact_whoever_writes_it():
-    from apps.core.services.contact_maintenance import maintain_contact_communications
     person = Contact.objects.create(name_first='P', security_level=1)
     assert Email.objects.create(contact=person, email='p@example.com').security_level == 1
     assert Email.objects.create(contact_id=person.pk, email='q@example.com', security_level=3).security_level == 3
@@ -115,11 +114,6 @@ def test_a_new_email_is_as_visible_as_its_contact_whoever_writes_it():
     row.security_level = 0
     row.save()
     assert Email.objects.get(pk=row.pk).security_level == 0
-    # The maintenance job claims a record nobody owns.
-    Contact.objects.filter(pk=person.pk).update(email='nobody@example.com')
-    maintain_contact_communications(contact_id=person.pk)
-    claimed = Email.objects.get(email='nobody@example.com')
-    assert (claimed.contact_id, claimed.security_level) == (person.pk, 1)
 
 
 def test_a_contact_at_0_is_listed_with_its_customer_and_never_raised(owner):

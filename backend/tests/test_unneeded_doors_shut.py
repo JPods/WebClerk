@@ -157,6 +157,9 @@ def test_the_one_public_action_is_named():
     assert SystemDispatchView.PUBLIC_ACTIONS <= set(SystemDispatchView.ACTIONS)
     assert _client('admin').get('/wcapi/_pjpv_envelopes/').status_code == 404   # no caller: removed
     assert APIClient().get('/wcapi/_pjpv_fields/', {'envelope': 'totals'}).status_code == 200
+    # L9-108: an org's aspects and comments have one schema, elsewhere; the catalog served a second.
+    for second in ('org_address', 'org_domain', 'financial_credit', 'comments'):
+        assert APIClient().get('/wcapi/_pjpv_fields/', {'envelope': second}).status_code == 404, second
 
 
 # ── What was a door once and is not routed must not come back by its old view ──

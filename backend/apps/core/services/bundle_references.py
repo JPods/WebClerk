@@ -1,4 +1,4 @@
-"""The records a bundle's rows point at, read one way for the loader and the packer.
+"""The records a row points at, read one way for the bundle loader, the packer and a merge.
 
 A bundle keeps its ids, so an id in it that is not one of its own records would name whatever record
 has that number where it is loaded: a cash row could move a real customer's balance, and a contact
@@ -17,6 +17,10 @@ a number under a name this module does not know (UNLISTED), and a new one is add
 
 A Setting and a Report are definitions (DEFINITIONS): their numbers are widths, limits and the like under
 names anybody may choose, so there an unknown name is a figure, and only an id's name or a kind's is judged.
+
+A merge (merge_links.py) finds what names the record it removes here too, so a pointer is made known in
+this one place for all three. It rewrites only what is ``sure``: a count kept under a kind's name
+("customers": 3) is a reference to a loader being careful, and must never be changed to an id.
 
 Not seen: a number written as text under a name that says nothing of an id ("zip": "55401").
 """
@@ -42,7 +46,14 @@ _ALIASES = {
     'original_quote_line': 'transactions.QuoteLine', 'gl': 'accounts.GlJournal', 'reversal_of': 'accounts.GlJournal',
     'from_order': 'transactions.Order', 'from': _CONTACT, 'to': _CONTACT,       # Touch refs.parents
     'for': _CONTACT,                                                            # whom a signoff is signed for
+    **dict.fromkeys(('sender_contact', 'receiver_contact', 'put_to'), _CONTACT),
 }
+#: Names that hold a contact's id and do not end as an id's does: an Action's refs.contact_links, the next
+#: action of any record (actions.who), a quarantined document's reviewer, an old merge's two sides.
+_PEOPLE = ('id_contact', 'who', 'athena_reviewer', 'merged_from', 'merged_into')
+#: What an entry with an ``id`` is, by a name that is a kind's nowhere else.
+_ENTRIES_OF = {**dict.fromkeys(('who', 'named', 'system_admin'), _CONTACT),
+               **dict.fromkeys(('primary_org', 'partner'), _ORG)}
 #: A line of the row's own document, or of the row's own kind when it is a line.
 _OWN_LINE = ('line', 'parent_line', 'root_line', 'of_line')
 #: ``*_id`` leaves that number something other than a record of WebClerk.
@@ -50,12 +61,12 @@ NOT_RECORDS = frozenset(('event', 'type', 'batch', 'email_message', 'gateway_tra
                          'linkage', 'cash_method', 'tax_exempt', 'token', 'client', 'hypothesis', 'carrier_shipment',
                          'question', 'answer'))      # a checklist's own numbering (docs/services/checklists.py)
 #: The field beside an id that says what kind it names, in the order they are asked.
-_SAID_BY = {'parent': ('parent_model',), 'source': ('source_model', 'source_type'), 'original': ('converted_from',),
+_SAID_BY = {'parent': ('parent_model', 'model_name'), 'source': ('source_model', 'source_model_name', 'source_type'), 'original': ('converted_from',),
             'record': ('model_name', 'record_model', 'target_model', 'parent_model'), 'line': ('line_model',)}
 #: Lists of bare ids whose name does not end in _ids.
 _BARE_LISTS = ('parents', 'children')
 #: What an entry is kept under when that says no kind, so the entry does, by one of _ENTRY_SAYS.
-_ANY_KIND = ('parent', 'parents', 'child', 'children', 'source', 'original', 'record')
+_ANY_KIND = ('parent', 'parents', 'child', 'children', 'source', 'original', 'record', 'used')      # used: a report's uses
 _ENTRY_SAYS = ('model_name', 'model', 'type')
 #: JSON columns of figures: a number in one is an amount, unless its name is an id's or a kind's.
 FIGURES = frozenset(('totals', 'price', 'cost', 'quantity', 'metrics', 'finance', 'shipping', 'financial', 'commission',
@@ -101,6 +112,8 @@ class Reference:
     put: Callable[[Any], None]      # another id in its place
     leave_out: Callable[[], None]
     fault: str = ''                 # NOT_AN_ID or UNLISTED: no reference at all
+    sure: bool = True               # its name says it is an id, or it is in a list of a kind's records
+    among: Optional[list] = None    # the list it stands in: of bare ids, or of the entries it is the id of
 
 
 def _snake(name: str) -> str:
@@ -124,6 +137,11 @@ def kind(name) -> Optional[str]:
     for ending in ('_reversal', '_commission'):
         name = name.removesuffix(ending)
     return _ALIASES.get(name) or _models().get(name) or (_ORG if name.endswith('_orgbase') else None)
+
+
+def _said(value) -> Optional[str]:
+    """The kind a field beside an id says: a model's name, where the org model Other is 'other'."""
+    return _ORG if value == 'other' else kind(value)
 
 
 def _number(value) -> Optional[int]:
@@ -161,12 +179,12 @@ def _named(name: str, beside: dict, label: str) -> tuple[bool, Optional[str]]:
         return False, None
     for key in _SAID_BY.get(name, ()):
         if beside.get(key):
-            return True, kind(beside[key])
+            return True, _said(beside[key])
     if name in _OWN_LINE:
         return True, _own_line(label)
     if name in _SAID_BY:
         return True, None
-    return True, kind(name)
+    return True, _CONTACT if name.endswith('_by') else kind(name)      # count.counted_by_id
 
 
 def _entry_kind(container: str, entry: dict, path: str) -> tuple[bool, Optional[str]]:
@@ -183,8 +201,10 @@ def _entry_kind(container: str, entry: dict, path: str) -> tuple[bool, Optional[
         return True, 'core.Action'
     if container == 'company':
         return True, _ORG
+    if container in _ENTRIES_OF:
+        return True, _ENTRIES_OF[container]
     if container in _ANY_KIND:
-        return True, next((kind(entry[key]) for key in _ENTRY_SAYS if kind(entry.get(key))), None)
+        return True, next((_said(entry[key]) for key in _ENTRY_SAYS if _said(entry.get(key))), None)
     return True, _CONTACT if container.endswith('_by') else _one_of(container)
 
 
@@ -201,8 +221,10 @@ def _json_leaf(key: str, holder: dict, container: str, path: str, label: str, li
         return is_one, named, True
     if name == 'by' or name.endswith('_by'):
         return True, _CONTACT, True
-    if name == 'id_contact':                    # an Action's refs.contact_links
+    if name in _PEOPLE:
         return True, _CONTACT, True
+    if path.split('.')[0] == 'relations':           # an organization's, whatever the list is called
+        return True, _ORG, True
     if name.endswith('_id'):
         return (*_named(name[:-3], holder, label), True)
     if name.endswith('_ids'):
@@ -212,8 +234,8 @@ def _json_leaf(key: str, holder: dict, container: str, path: str, label: str, li
     if label in DEFINITIONS and name == 'order':
         return False, None, False               # the place of a tier or a section, not a document
     column = path.split('.')[0]
-    if column == 'relations' or (name in _BARE_LISTS and listed):
-        return True, _ORG if column == 'relations' else None, True
+    if name in _BARE_LISTS and listed:
+        return True, None, True
     named = _one_of(name) if listed else kind(name)
     if named and not (column in FIGURES and container in _BY_KIND):
         return True, named, column == 'refs' and name.removesuffix('s') not in _TEXTS
@@ -236,6 +258,7 @@ def _in_json(node, label: str, path: str, container: str, entry_of: Optional[lis
                     [value] if is_one and not isinstance(value, dict) else ()):
             if is_one and not (key in _FLAGS and isinstance(one, bool)) and (ref := _judged(one, named, says_so, here, label)):
                 _reach(ref, node, key, value, entry_of if key in ('id', 'pk') else None)
+                ref.sure = says_so or (listed and bool(named) and label not in DEFINITIONS)
                 yield ref
         yield from _in_json(value, label, here, str(key))
 
@@ -279,6 +302,7 @@ def _reach(ref: Reference, holder: dict, key: str, value, entry_of: Optional[lis
         else:
             holder.pop(key, None)
     ref.put, ref.leave_out = put, leave_out
+    ref.among = value if isinstance(value, list) else entry_of
 
 
 def references(label: str, row: dict) -> list[Reference]:

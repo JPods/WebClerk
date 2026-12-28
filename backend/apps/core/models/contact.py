@@ -238,13 +238,9 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
 
     @property
     def domain(self):
-        """The primary domain, from the cache (rebuilt from Domain records)."""
-        if self.domain_id:
-            return self._primary_value('domain', 'path')
-        # Fall back to extracting from email
-        if self.email and '@' in self.email:
-            return self.email.split('@')[1]
-        return ''
+        """The primary domain, from the cache (rebuilt from Domain records). A contact with no
+        Domain record has none: nothing makes a domain from an email (Bill, 2026-12-12)."""
+        return self._primary_value('domain', 'path')
 
     def save(self, *args, **kwargs):  # ensure role and attention sync
         # Attention fills from the names only when empty; a typed attention is the user's

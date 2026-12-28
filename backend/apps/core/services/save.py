@@ -239,6 +239,11 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
     return data
 
 
+def _asks_for_something(data: dict) -> bool:
+    """The payload, once the role's lists have trimmed it, still names a field, a line or a signal."""
+    return any(key not in PASSTHROUGH_KEYS or (key in ('lines', 'password') and value) for key, value in data.items())
+
+
 def _echoes_stored(obj, key: str, value) -> bool:
     """True when the payload only repeats what the record already holds for this field."""
     if '.' in key or not hasattr(obj, key):
@@ -711,8 +716,8 @@ def _plain_key(key: str, model_key: str) -> str:
 # ── phase 3: assign and validate ──────────────────────────────────────
 
 def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
-            is_update: bool) -> None:
-    """Set the fields, validate the envelopes."""
+            is_update: bool, snapshot: Dict[str, Any]) -> List[str]:
+    """Set the fields, validate the envelopes. Returns what to tell the caller."""
     json_field_names = {f.name for f in obj._meta.get_fields()
                         if hasattr(f, 'attname') and isinstance(f, models.JSONField)}
     # M2M fields cannot be set by setattr — assign_fields uses .set() after the save.
@@ -755,13 +760,11 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
         console_logger.error("[SAVE] Field coercion errors for %s: %s", model_key, details)
         raise Refused(400, 'invalid_field', 'Invalid field values', details)
 
-    from apps.core.services.save_envelope import fields_to_check, validate_and_reject
-    envelope_fields = fields_to_check(model_key, data)
-    if envelope_fields:
-        envelope_error = validate_and_reject(obj, model_key, envelope_fields)
-        if envelope_error:
-            raise Refused(400, 'envelope_invalid',
-                          f'Envelope validation failed: {envelope_error}', envelope_error)
+    from apps.core.services.save_envelope import refused_by_schema
+    envelope_error = refused_by_schema(obj, model_key, data, snapshot)
+    if envelope_error:
+        raise Refused(400, 'envelope_invalid',
+                      f'Envelope validation failed: {envelope_error}', envelope_error)
 
     universal = getattr(settings, 'UNIVERSAL_API_VALIDATE', False)
     if (universal or (norm_key == 'orgs' and getattr(settings, 'ORGS_VALIDATE_API', False))) \
@@ -776,6 +779,9 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
             raise Refused(400, 'validation_failed', 'Validation failed', errors)
 
     _normalize_contact_id(obj, data)
+    empty = assignment['not_cleared']
+    return [f'Not cleared: {", ".join(empty)}. An empty value (null) changes nothing; {{"mode": "delete"}} clears a '
+            f'field.'] if empty else []
 
 
 def _normalize_contact_id(obj, data: dict) -> None:
@@ -790,7 +796,7 @@ def _normalize_contact_id(obj, data: dict) -> None:
         setattr(obj, 'contact_id', int(s))
         return
     resolved = None
-    assigned = data.get('assigned_to') or data.get('assignedTo')
+    assigned = data.get('assigned_to')
     if isinstance(assigned, list) and assigned and isinstance(assigned[0], dict):
         first = assigned[0]
         aid, name = first.get('id'), first.get('name')
@@ -932,7 +938,7 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
     Raises ``Refused`` with the status and code the caller should answer with.
     """
     model_cls, model_key, norm_key = resolve_model(
-        model_key or data.get('model_name') or data.get('model') or '')
+        model_key or data.get('model_name') or '')
 
     if record_id is None:
         record_id = data.get('id')
@@ -1063,6 +1069,12 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     else:
         cost_dropped = drop_unseen_cost(actor, model_key, data)
     data = _authorize(actor, obj, model_cls, model_key, data, is_update)
+    not_saved = not_saved_message(actor, obj)
+    if is_update and not_saved and not server_set and not _asks_for_something(data):
+        # Nothing sent may be kept, so there is nothing to save: no hook runs, no version moves (L9-004).
+        ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data, is_update=True)
+        ctx.messages += [m for m in (not_saved, cost_dropped) if m]
+        return ctx
     if servers_cost is not None:
         lines = data.get('lines')
         if not isinstance(lines, list) or len(lines) != len(servers_cost):
@@ -1077,7 +1089,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     snapshot = _snapshot(obj)
     from apps.core.services import cost_log
     from apps.core.services.access import REP_SELLS
-    _assign(obj, data, model_cls, model_key, norm_key, is_update)
+    notes = _assign(obj, data, model_cls, model_key, norm_key, is_update, snapshot)
     commission_whole = True
     if model_key in REP_SELLS and 'commission' not in (server_set or {}):       # a conversion's is the server's copy
         from apps.core.services.field_projection import SHARED_COMMISSION, with_hidden_commission
@@ -1094,7 +1106,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
                       is_update=is_update, changed=_changed(obj, snapshot), was=snapshot,
                       costs_are_servers=lines_cost_is_servers)   # a clone's costs are a copy, not the caller's figures
-    not_saved = not_saved_message(actor, obj)
+    ctx.messages += notes
     if not_saved:
         ctx.messages.append(not_saved)
     if cost_dropped:
@@ -1155,17 +1167,16 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # a conditional save; ours was unconditional, which is why a plain create came out
     # at version 2 (allie-36's WC2 audit, 2026-09-22).
     try:
-        update_keywords = getattr(obj, 'update_keywords', None)
-        if callable(update_keywords):
-            before = (json.dumps(obj.refs or {}, sort_keys=True, default=str),
-                      json.dumps(obj.metadata or {}, sort_keys=True, default=str))
-            update_keywords()
-            after = (json.dumps(obj.refs or {}, sort_keys=True, default=str),
-                     json.dumps(obj.metadata or {}, sort_keys=True, default=str))
-            if after != before:
-                obj.save(update_fields=['refs', 'metadata', 'version', 'dt_modified'])
-    except Exception as e:  # noqa: BLE001
+        if hasattr(obj, 'update_keywords'):
+            with transaction.atomic():
+                before = copy.deepcopy((obj.refs, obj.metadata))
+                obj.update_keywords()
+                if (obj.refs, obj.metadata) != before:
+                    obj.save(update_fields=['refs', 'metadata', 'version', 'dt_modified'])
+    except Exception as e:  # noqa: BLE001 — the save stands and says so; the record stays marked for the refresh task
         console_logger.error("[SAVE] Error updating keywords: %s", e)
+        ctx.messages.append('Saved. Its search words could not be refreshed, so a search finds it by the '
+                            'words it had; the scheduled refresh tries again.')
 
     return ctx
 
@@ -1355,12 +1366,9 @@ def _post_persist(obj, data: dict, model_key: str, actor: Optional[Actor] = None
     """The tail every record gets, whatever it is: its org links denormalized, its lines
     processed, and its erosion notes filed. WC2 ran this unconditionally after the case;
     so does this. Returns notes for the caller."""
-    try:
-        from apps.transactions.services.denormalize_org_links import denormalize_org_links
-        if denormalize_org_links(obj, model_key):
-            obj.save(update_fields=['refs', 'version', 'dt_modified'])
-    except Exception:  # noqa: BLE001 — non-transaction models simply return False
-        pass
+    from apps.transactions.services.denormalize_org_links import denormalize_org_links
+    if denormalize_org_links(obj, model_key):
+        obj.save(update_fields=['refs', 'version', 'dt_modified'])
 
     # A source line's own door writes its release; the line engine writes only lines.
     from apps.core.services.save_line_processing import process_lines

@@ -142,7 +142,7 @@ def test_a_manage_merge_deletes_no_young_entry():
     client.force_authenticate(_login('admin'))
     response = client.post('/wcapi/_manage/', {'action': 'merge_records', 'params': {
         'model': 'log', 'winner_id': winner.pk, 'loser_ids': [loser.pk]}}, format='json')
-    assert response.status_code == 409 and response.json()['error']['code'] == 'log_kept', response.content
+    assert response.status_code == 409 and response.json()['error']['code'] == 'kind_not_merged', response.content
     assert Log.objects.filter(pk=loser.pk).exists()
 
 

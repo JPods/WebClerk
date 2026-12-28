@@ -1,7 +1,7 @@
 """Field assignment service for the universal save pipeline.
 
 Extracted from save_view.py — handles field coercion, JSON deep merge,
-FK normalization and mode dispatch (update/insert/delete). A field the model does not
+FK normalization and mode dispatch (update/delete). A field the model does not
 have is never stored: the one field authority ignores anything not enumerated (Bill,
 2026-09-20), so the old capture into prefs.userdefined was deleted (Bill, 2026-09-24:
 "Delete junk").
@@ -13,8 +13,6 @@ Part of the save_* service cluster:
 from __future__ import annotations
 
 import json
-import logging
-import re
 from typing import Any
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -23,8 +21,6 @@ from django.db import models
 from common.json_path import delete_nested_value
 from apps.core.services.json_ops import PathRefused, deep_merge, parse_path
 from common.models import json_depth_cap, save_field_cap
-
-console_logger = logging.getLogger('console')
 
 # The userdefined bounds live with the envelope that defines the bag.
 from common.schemas.envelopes import USERDEFINED_KEY_MAX_LEN, USERDEFINED_VALUE_MAX_LEN  # noqa: E402
@@ -72,10 +68,11 @@ def check_field_size(value, max_size: int, field_name: str):
 
 
 def _normalize_envelope(field_data) -> dict:
-    """Normalize field payload into operation envelope {mode, value}."""
-    if not isinstance(field_data, dict):
-        return {'mode': 'update', 'value': field_data}
-    if 'mode' in field_data or 'task' in field_data:
+    """A field's payload as an operation, {mode, value}. An object that holds a key named mode or task
+    beside keys of its own is a value; one that holds nothing else is the operation, and a mode it does
+    not have is refused (assign_fields), never dropped."""
+    if isinstance(field_data, dict) and ('mode' in field_data or 'task' in field_data) \
+            and set(field_data) <= {'mode', 'task', 'value'}:
         return field_data
     return {'mode': 'update', 'value': field_data}
 
@@ -177,20 +174,41 @@ def _epoch_ms(text: str):
 
 
 def _coerce_int_field(value, model_field):
-    """Coerce string values to int for integer model fields."""
-    if not isinstance(model_field, INT_FIELD_TYPES):
+    """A whole number for an integer column, typed as text or not. What is no whole number is a field
+    error, never a guess: '-5' was stored as 5, '1,200' as 1 and 'abc' as 0 (L9-025)."""
+    if not isinstance(model_field, INT_FIELD_TYPES) or value is None or isinstance(value, int):
         return value
-    if isinstance(value, str):
-        m = re.search(r"(\d+)", value)
-        if m:
-            try:
-                return int(m.group(1))
-            except Exception:
-                return 0
-        return 0
-    if value is None:
-        return 0
-    return value
+    from decimal import Decimal, InvalidOperation
+    try:
+        number = Decimal(value.strip() if isinstance(value, str) else str(value))
+        if number.is_finite() and number == number.to_integral_value():
+            return int(number)
+    except InvalidOperation:
+        pass
+    raise ValueError(f'{str(value)[:40]!r} is not a whole number')
+
+
+def column_value(value, model_cls, field: str):
+    """A value as its column holds it: the one reading, for a record's fields and a document's lines.
+    Raises ValueError, in words for the person, for one the column cannot hold."""
+    # A dt_ field holds UTC epoch ms. A string was coerced to its first
+    # digits: '2026-12-06' stored 2026 — January 1970 — with a 200.
+    if field.startswith('dt_') and isinstance(value, str) and value.strip() and _holds_epoch(model_cls, field):
+        return _epoch_ms(value.strip())
+    return _coerce_number_field(_coerce_int_field(value, model_cls._meta.get_field(field)), model_cls, field)
+
+
+def _holds_something(obj, field: str, model_cls) -> bool:
+    """A null was sent for a field of the record that is not empty."""
+    from django.core.exceptions import FieldDoesNotExist
+    try:
+        column = model_cls._meta.get_field(field.split('.', 1)[0])
+    except FieldDoesNotExist:
+        return False
+    if '.' not in field:
+        return bool(getattr(obj, getattr(column, 'attname', field), None))
+    from common.json_path import get_nested_value
+    return bool(get_nested_value(obj, field))
 
 
 def _check_binary_content(value, field: str, model_name: str) -> str | None:
@@ -222,10 +240,13 @@ def assign_fields(
         raw_password: str | None
         field_size_errors: list[str]
         field_value_errors: list[str]
+        unknown_fields: list[str]
+        not_cleared: list[str]     fields sent as null, which clears nothing, that hold a value
     """
     field_size_errors: list[str] = []
     field_value_errors: list[str] = []
     unknown_fields: list[str] = []
+    not_cleared: list[str] = []
     raw_password = None
     _model_name_lower = (model_name or '').lower()
 
@@ -254,14 +275,15 @@ def assign_fields(
         field_data = _normalize_envelope(field_data)
 
         mode = field_data.get('mode') or field_data.get('task') or 'update'
+        if mode not in ('update', 'delete'):
+            field_value_errors.append(f"{field[:60]}: {str(mode)[:20]!r} is not a mode. Send update with a value, "
+                                      f"or delete to clear it")
+            continue
         value = field_data.get('value')
 
         # Sanitize empty strings for numeric fields
         value = _sanitize_empty_numeric(value, model_cls, field)
         field_data['value'] = value
-
-        if mode not in ('update', 'insert', 'delete'):
-            continue
 
         if mode == 'delete':
             if is_path and field.split('.', 1)[0] not in json_field_names:
@@ -271,6 +293,8 @@ def assign_fields(
             continue
 
         if value is None:
+            if _holds_something(obj, field, model_cls):
+                not_cleared.append(field[:60])
             continue
 
         # Reject binary/base64 content outside Document.path
@@ -336,7 +360,7 @@ def assign_fields(
                     pass  # 'userdefined' not in path — normal dot-path, proceed
 
                 from apps.core.services.json_ops import apply_json_op
-                apply_json_op(obj, field, mode, value, key=field_data.get('key'))
+                apply_json_op(obj, field, value)
             else:
                 # Check if it's a real model field
                 try:
@@ -364,27 +388,12 @@ def assign_fields(
                             current = {}
                         setattr(obj, field, deep_merge(current, value,
                                                        max_depth=json_depth_cap(model_cls, field)))
-                    elif is_json_field and not isinstance(value, (dict, list)) and value is not None:
-                        console_logger.warning(
-                            f"[SAVE] Skipping corrupted JSON field '{field}': "
-                            f"got {type(value).__name__}, expected dict/list"
-                        )
-                        continue
+                    elif is_json_field and not isinstance(value, (dict, list)):
+                        raise ValueError(f'holds an object or a list, not {str(value)[:40]!r}')
                     else:
-                        # A dt_ field holds UTC epoch ms. A string was coerced to its first
-                        # digits: '2026-12-06' stored 2026 — January 1970 — with a 200.
-                        if (field.startswith('dt_') and isinstance(value, str) and value.strip()
-                                and _holds_epoch(model_cls, field)):
-                            value = _epoch_ms(value.strip())
-                        # FK and int coercion
-                        try:
-                            model_field = model_cls._meta.get_field(field)
-                            if _set_fk_field(obj, field, model_field, value):
-                                continue
-                            value = _coerce_int_field(value, model_field)
-                        except Exception:
-                            pass
-                        value = _coerce_number_field(value, model_cls, field)
+                        if _set_fk_field(obj, field, model_cls._meta.get_field(field), value):
+                            continue
+                        value = column_value(value, model_cls, field)
                         # If a property shadows the DB column, write to __dict__
                         # directly so obj.save() persists the value.
                         if isinstance(getattr(type(obj), field, None), property):
@@ -404,6 +413,7 @@ def assign_fields(
         'field_size_errors': field_size_errors,
         'field_value_errors': field_value_errors,
         'unknown_fields': unknown_fields,
+        'not_cleared': not_cleared,
     }
 
 

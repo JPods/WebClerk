@@ -165,6 +165,11 @@ _CONTACT_SUPERUSER_FIELDS = ('is_superuser', 'is_staff')
 #: two are judged by their own rule: is_active with the tick-boxes, on what the save stores
 #: (contact_tick_box_denial), and the login address by login_address_denial.
 _CONTACT_LOGIN_FIELDS = ('password', 'role')
+#: Every field that grants access or changes what a login may see: who signs in, with what authority, whose
+#: person they are, and the level a record is held at. The one list; a merge copies none of them
+#: (services/record_dedup.py). An organization has two of them, its level and its rep.
+ACCESS_FIELDS = tuple(dict.fromkeys((*_CONTACT_LOGIN_FIELDS, *_CONTACT_AUTHORITY_FIELDS, *_CONTACT_SCOPE_FIELDS,
+                                     'security_level', 'email')))
 
 
 def login_authority(contact) -> str:
@@ -489,31 +494,8 @@ class SaveWcapiView(APIView):
             elif value == 'off':
                 data[key] = False
 
-        # If client provided a project_slug but not a numeric project_id, try to resolve it here.
-        try:
-            if 'project_slug' in data and 'project_id' not in data:
-                slug_val = data.get('project_slug')
-                if isinstance(slug_val, str) and slug_val:
-                    proj_model = get_model('project') or get_model('projects')
-                    if proj_model is not None:
-                        try:
-                            proj = proj_model.objects.filter(slug=slug_val).first()
-                            if proj:
-                                data['project_id'] = proj.id
-                        except Exception:
-                            pass
-        except Exception:
-            pass
-
         # Query parameters are the HTTP layer's business: fold them into the payload
         # before the door sees it.
-        named = data.get('model_name') or data.get('model')
-        if named and str(named).lower() != model_name.lower():
-            return api_response(
-                success=False, status_code=400,
-                message=f'The path saves {model_name}; the payload names {named}.',
-                error={'code': 'model_mismatch',
-                       'details': {'path': model_name, 'payload': named}})
         data['model_name'] = model_name
         body_id = coerce_int(data.get('id'))
         if record_id is None and body_id is not None:
