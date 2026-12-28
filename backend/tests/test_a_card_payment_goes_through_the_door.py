@@ -13,6 +13,8 @@ Q770: it lists the other methods the program writes or offers too: small-balance
 
 Q774: of a card a Cash keeps the last four digits, with the gateway's references to the charge and its refunds.
 
+Q778: and the charge's authorization code, when the gateway gives one.
+
 Q776: the gateway is not asked to retain the card it charges.
 
 Q775: a card payment has one name, card; credit-card is on no list and in no record.
@@ -64,8 +66,9 @@ CARD = {'last_four_digits': '4242', 'card_type': 'zz-visa', 'month': 12, 'year':
 @pytest.fixture
 def spreedly(monkeypatch):
     """The real client, its HTTP replaced: Spreedly answers with `status` and a message that quotes the card's
-    token, and names the card whole. {'status', 'succeeds', 'errors' (how a refusal is worded), 'keys'}"""
-    says = {'status': 200, 'succeeds': True, 'errors': True, 'asked': [], 'sent': [],
+    token, and names the card whole. {'status', 'succeeds', 'errors' (how a refusal is worded), 'keys', 'specific'
+    (the end gateway's own fields)}"""
+    says = {'status': 200, 'succeeds': True, 'errors': True, 'specific': {}, 'asked': [], 'sent': [],
             'keys': (card_token(31), card_token(32))}
     secret, gateway_token = says['keys']
 
@@ -79,7 +82,8 @@ def spreedly(monkeypatch):
         body = {'transaction': {
             'token': f"txn-{len(says['asked'])}", 'gateway_transaction_id': f"gw-{len(says['asked'])}",
             'succeeded': says['succeeds'], 'state': 'succeeded' if says['succeeds'] else 'failed',
-            'message': message, 'payment_method': {'token': token, **CARD}}}
+            'message': message, 'payment_method': {'token': token, **CARD},
+            'gateway_specific_response_fields': says['specific']}}
         if says['status'] >= 400:
             body = {'errors': [{'message': message}]} if says['errors'] else {'said': message}
         answer = requests.Response()
@@ -336,13 +340,16 @@ def _of_the_card(cash):
     [row] = [row for table, row in _rows_holding(cash.uuid) if table == Cash._meta.db_table and row['id'] == cash.pk]
     return {name: _paths_holding(row, text) for name, text in {
         'charge': cash.gateway_transaction_id, 'processor': cash.gateway_payment_intent_id,
-        'type': CARD['card_type'], 'fingerprint': CARD['fingerprint'], 'year': '2031'}.items()}
+        'type': CARD['card_type'], 'fingerprint': CARD['fingerprint'], 'year': '2031',
+        'code': 'ZQ7K2X', 'funding': 'zz-credit'}.items()}
 
 
 @pytest.mark.django_db(transaction=True)
-def test_a_cash_keeps_the_last_four_and_the_references_and_nothing_else_of_the_card(
+def test_a_cash_keeps_the_last_four_the_references_and_the_code_and_nothing_else_of_the_card(
         client, django_user_model, invoice, spreedly):
     _login(client, django_user_model, 'admin')
+    spreedly['specific'] = {'stripe': {'authorization_code': 'ZQ7K2X', 'card_funding': 'zz-credit'}}
+    kept = {'last4': '4242', 'auth_code': 'ZQ7K2X'}
     paid_id = _card_cash(client, invoice)
     _send_pay(client, paid_id, card_token(6), '60.00')
     spreedly['succeeds'] = False
@@ -350,10 +357,11 @@ def test_a_cash_keeps_the_last_four_and_the_references_and_nothing_else_of_the_c
     _send_pay(client, declined_id, card_token(7))
 
     expected = {'charge': ['gateway_transaction_id'], 'processor': ['gateway_payment_intent_id'],
+                'code': ['refs.card.auth_code'], 'funding': [],
                 'type': [], 'fingerprint': [], 'year': []}
     for cash_id, status in ((paid_id, 'complete'), (declined_id, 'failed')):
         cash = Cash.objects.get(pk=cash_id)
-        assert cash.status == status and cash.refs['card'] == {'last4': '4242'} and not cash.gateway_response
+        assert cash.status == status and cash.refs['card'] == kept and not cash.gateway_response
         assert _of_the_card(cash) == expected
 
     spreedly['succeeds'] = True
@@ -361,11 +369,94 @@ def test_a_cash_keeps_the_last_four_and_the_references_and_nothing_else_of_the_c
     assert refunded.status_code == 200, refunded.content
     cash = Cash.objects.get(pk=paid_id)
     [refund] = cash.metadata['refunds']
-    assert cash.status == 'partially-refunded' and cash.refs['card'] == {'last4': '4242'} and not cash.gateway_response
+    assert cash.status == 'partially-refunded' and cash.refs['card'] == kept and not cash.gateway_response
     assert _of_the_card(cash) == expected
     [row] = [row for table, row in _rows_holding(refund['event_id']) if table == Cash._meta.db_table]
     assert _paths_holding(row, refund['event_id']) == ['metadata.refunds[0].event_id']
     assert not _rows_holding(CARD['fingerprint']) and not _rows_holding(CARD['card_type'])
+
+
+# ── Q778: the authorization code ──────────────────────────────────────
+
+#: Each place Spreedly's gateway guides document one, below gateway_specific_response_fields.
+AUTH_CODE_PLACES = """
+adyen.auth_code adyen_checkout.auth_code airwallex.authorization_code authorize_net.authorization_code
+bambora_na.auth_code barclaycard_smartpay.auth_code beanstream.auth_code braintree.processor_authorization_code
+bridge_pay.auth_code card_connect.auth_code commerce_hub.approval_code connex_pay.auth_code
+cyber_source.authorization_code cyber_source_rest.authorization_code decidir.card_authorization_code
+decidir_plus.card_authorization_code ebanx.transaction_status.authcode ecrypt.auth_code elavon.approval_code
+first_pay.auth_code forte.authorization_code global_collect.authorisation_code ipg.approval_code
+iveri.authorisation_code kushki.approval_code mercado_pago.authorization_code moneris.auth_code
+moneris_rest.auth_code niubiz.authorization_code nmi.authcode nomu_pay.result_details.AuthCode
+optimal_payments.auth_code orbital.auth_code pay_dot_com.underlying_network_details.visa.auth_code
+pay_trace.approval_code payment_express.auth_code paymentez.authorization_code payplus.approval_number
+paysafe.auth_code payu_latam.authorization_code realex.authcode redsys.ds_response_authorisation_code
+safe_charge.auth_code stripe.authorization_code stripe_payment_intents.authorization_code
+tns.authorization_code usa_epay.auth_code visanet_peru.cod_autoriza wompi.authorization_code
+""".split()
+
+
+def _at(place, code):
+    """{'a': {'b': code, ...}} for 'a.b', with a neighbour that is not the code beside it."""
+    for depth, name in enumerate(reversed(place.split('.'))):
+        code = {name: code} if depth else {'response_code': 'zz-00', name: code}
+    return code
+
+
+def test_every_documented_place_is_tested_and_no_other_is_read():
+    assert sorted(f'{gateway}.{path}' for gateway, path in spreedly_gateway._AUTH_CODE_AT.items()) == sorted(
+        AUTH_CODE_PLACES)
+
+
+@pytest.mark.parametrize('place', AUTH_CODE_PLACES)
+def test_the_authorization_code_is_kept_in_one_leaf(client, django_user_model, invoice, spreedly, caplog, place,
+                                                    django_capture_on_commit_callbacks):
+    """From where that gateway's guide puts it, to refs.card.auth_code and nowhere else; and in no log line."""
+    caplog.set_level('DEBUG')
+    _login(client, django_user_model, 'admin')
+    code = 'ZQ7K2X'
+    spreedly['specific'] = _at(place, code)
+    cash_id = _card_cash(client, invoice)
+    assert _pay(client, django_capture_on_commit_callbacks, cash_id,
+                {'amount': '60.00', 'payment_method_token': card_token(21)}).status_code == 200
+    cash = Cash.objects.get(pk=cash_id)
+    assert cash.status == 'complete' and not cash.gateway_response
+    assert cash.refs['card'] == {'last4': '4242', 'auth_code': code}
+    [row] = [row for table, row in _rows_holding(code) if table == Cash._meta.db_table]
+    assert _paths_holding(row, code) == ['refs.card.auth_code']
+    assert code not in _logged(caplog) and not _rows_holding('zz-00')
+
+
+@pytest.mark.parametrize('specific', [
+    {}, None, {'stripe': {}}, {'stripe': None}, {'stripe': {'authorization_code': None}},
+    {'stripe': {'authorization_code': ' '}}, {'stripe': {'authorization_code': {'code': 'ZQ7K2X'}}},
+    {'stripe': {'auth_code': 'ZQ7K2X'}}, {'sage_pay': {'vps_auth_code': 'ZQ7K2X', 'bank_auth_code': 'ZQ7K2Y'}},
+    {'zz_gateway': {'authorization_code': 'ZQ7K2X'}}, {'pay_dot_com': {'underlying_network_details': 'visa'}},
+], ids=str)
+def test_no_code_where_it_is_documented_leaves_no_leaf(client, django_user_model, invoice, spreedly, specific,
+                                                       django_capture_on_commit_callbacks):
+    """Not the transaction's token, nor a value at a place no guide names, stands in for it."""
+    _login(client, django_user_model, 'admin')
+    spreedly['specific'] = specific
+    cash_id = _card_cash(client, invoice)
+    _pay(client, django_capture_on_commit_callbacks, cash_id, {'amount': '60.00', 'payment_method_token': card_token(22)})
+    cash = Cash.objects.get(pk=cash_id)
+    assert cash.status == 'complete' and cash.refs['card'] == {'last4': '4242'}
+    assert not _rows_holding('ZQ7K2')
+
+
+@pytest.mark.parametrize('code', ['381111', 'IJK2DZ', 'PPS009', '12AB12AB', '0621514D', 'BaqFSnLKKLoZ7EfcEkj540VkxFr'])
+def test_a_kept_code_is_not_taken_for_a_secret(client, django_user_model, invoice, spreedly, code,
+                                               django_capture_on_commit_callbacks):
+    """The codes Spreedly's guides show. The nightly sweep scans a row as one text; a save scans it leaf by leaf."""
+    from apps.core.utils.secret_guard import scan, scan_obj
+    _login(client, django_user_model, 'admin')
+    spreedly['specific'] = {'stripe': {'authorization_code': code}}
+    cash_id = _card_cash(client, invoice)
+    _pay(client, django_capture_on_commit_callbacks, cash_id, {'amount': '60.00', 'payment_method_token': card_token(23)})
+    [row] = [row for table, row in _rows_holding(code) if table == Cash._meta.db_table]
+    assert row['refs']['card']['auth_code'] == code
+    assert scan(json.dumps(row)) == [] and scan_obj(row) == []
 
 
 def test_a_gateway_answer_put_on_a_cash_keeps_nothing_of_the_card_but_its_last_four():
@@ -377,7 +468,8 @@ def test_a_gateway_answer_put_on_a_cash_keeps_nothing_of_the_card_but_its_last_f
 def test_the_shipped_token_rule_says_what_is_kept():
     from apps.transactions.management.commands.seed_cash_gateway import CASH_GATEWAY_CONFIG
     rule = CASH_GATEWAY_CONFIG['token_rule']
-    assert rule['store'] == ['last4', 'gateway_transaction_id', 'gateway_payment_intent_id', 'refunds.event_id']
+    assert rule['store'] == ['last4', 'gateway_transaction_id', 'gateway_payment_intent_id', 'refunds.event_id',
+                             'auth_code']
     backend = Path(__file__).resolve().parents[1]
     for path in (*(backend / name for name in BUNDLES), backend.parent / 'settings-bundle.json'):
         found = [held for held in _dicts(json.loads(path.read_text())) if 'token_rule' in held]

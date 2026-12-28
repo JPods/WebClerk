@@ -32,10 +32,12 @@ CASH_GATEWAY_CONFIG = {
         },
     ],
     "token_rule": {
-        "store": ["last4", "gateway_transaction_id", "gateway_payment_intent_id", "refunds.event_id"],
+        "store": ["last4", "gateway_transaction_id", "gateway_payment_intent_id", "refunds.event_id",
+                  "auth_code"],
         "never_store": ["card_number", "cvv", "full_token", "pm_token", "brand", "exp_month", "exp_year", "fingerprint",
                         "replayable_credentials"],
-        "note": "WC3 keeps a card payment's last four digits and the gateway's references to the transaction. "
+        "note": "WC3 keeps a card payment's last four digits, the gateway's references to the transaction and its "
+                "authorization code. "
                 "The card's own token, type, expiry and fingerprint stay with the gateway. Card data never enters WC3.",
     },
     "currency": "USD",

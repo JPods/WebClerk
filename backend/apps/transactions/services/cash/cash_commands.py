@@ -15,8 +15,8 @@ and only through the cash door, once.
   never charged against a Cash that does not exist. A Cash already claimed is refused, so
   a double-click cannot charge twice (Bill: create the record for its id).
 - **The outcome** is recorded in two commits, so nothing the gateway did can be lost: its
-  answer (its reference, the last four) is stamped first; then ``record_outcome`` settles — the
-  status moves from processing to completed under the row lock and the cash door applies
+  answer (its reference, the last four, its authorization code) is stamped first; then
+  ``record_outcome`` settles — the status moves from processing to completed under the row lock and the cash door applies
   the Cash to its invoice, once, the Pending carrying the gateway event id, which Pending
   holds unique (Bill: a completed charge applies itself). If settling fails, the stamped
   Cash waits for the webhook, which settles it the same way; a charge whose answer never
@@ -231,6 +231,7 @@ def _note(cash_id: int, action: str, details: Dict[str, Any]) -> None:
 
 
 def _stamp_fields(cash, txn: Dict[str, Any]) -> None:
+    from apps.transactions.services.cash.spreedly_gateway import authorization_code
     if txn.get('token'):
         cash.gateway_transaction_id = txn['token']
     if txn.get('gateway_transaction_id'):
@@ -238,8 +239,12 @@ def _stamp_fields(cash, txn: Dict[str, Any]) -> None:
     pm = txn.get('payment_method') or {}
     if pm:
         refs = cash.refs if isinstance(cash.refs, dict) else {}
-        # Of the card, the last four digits and nothing else (Bill, 2026-12-27, Q768 and Q774).
+        # Of the card, the last four digits and nothing else (Bill, 2026-12-27, Q768 and Q774); beside them the
+        # charge's authorization code, when the gateway gave one (Q778).
         refs['card'] = {'last4': pm.get('last_four_digits', '')}
+        auth_code = authorization_code(txn)
+        if auth_code:
+            refs['card']['auth_code'] = auth_code
         cash.refs = refs
 
 

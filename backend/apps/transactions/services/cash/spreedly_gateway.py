@@ -4,8 +4,9 @@ Spreedly is a universal payment aggregator. One integration, 100+ gateways.
 WC3 talks to Spreedly; Spreedly talks to the company's own gateway (Stripe, PayPal, Braintree, etc.).
 The Spreedly Connection is the one doorway: its keys, whether it is in use, and test mode are on it.
 
-TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768 and Q774: "Last four + references"):
-  WC3 stores ONLY: the card's last four digits, and the gateway's references to the charge and its refunds.
+TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768, Q774: "Last four + references", and Q778):
+  WC3 stores ONLY: the card's last four digits, the gateway's references to the charge and its refunds, and the
+  charge's authorization code when the gateway gives one (authorization_code, below).
   NEVER: card number, CVV, the card's own token (pm_xxx), its type, expiry or fingerprint, or anything replayable.
   The gateway's client-side SDK (iframe) collects card data.
   Our HTML/JS never touches card data. Token in a token.
@@ -184,6 +185,49 @@ def _card_tokens(path: str, *bodies) -> set:
             look(held)
     look(list(bodies))
     return found
+
+
+#: Where Spreedly documents a gateway's authorization code: under the transaction's
+#: gateway_specific_response_fields.<gateway>, at this path. Read 2026-12-27 in each gateway's guide, listed at
+#: https://developer.spreedly.com/docs/supported-gateways (Stripe's: /docs/stripe-gateway-guide).
+_AUTH_CODE_AT = {gateway: path for path, gateways in {
+    'auth_code': 'adyen adyen_checkout bambora_na barclaycard_smartpay beanstream bridge_pay card_connect connex_pay '
+                 'ecrypt first_pay moneris moneris_rest optimal_payments orbital payment_express paysafe safe_charge '
+                 'usa_epay',
+    'authorization_code': 'airwallex authorize_net cyber_source cyber_source_rest forte mercado_pago niubiz paymentez '
+                          'payu_latam stripe stripe_payment_intents tns wompi',
+    'approval_code': 'commerce_hub elavon ipg kushki pay_trace',
+    'authorisation_code': 'global_collect iveri',
+    'card_authorization_code': 'decidir decidir_plus',
+    'authcode': 'nmi realex',
+    'processor_authorization_code': 'braintree',
+    'ds_response_authorisation_code': 'redsys',
+    'approval_number': 'payplus',
+    'cod_autoriza': 'visanet_peru',
+    'transaction_status.authcode': 'ebanx',
+    'result_details.AuthCode': 'nomu_pay',
+    'underlying_network_details.visa.auth_code': 'pay_dot_com',         # documented for Visa only
+}.items() for gateway in gateways.split()}
+
+
+def authorization_code(txn: dict) -> str:
+    """The authorization (approval) code of a transaction Spreedly answered with, or '' when it gave none.
+
+    Read only at the places Spreedly documents (_AUTH_CODE_AT); no other value stands in for it. A gateway that is
+    not listed there gives none. Left out because their guides do not settle it: sage_pay (two codes, neither
+    explained), snap_pay and nuvei (no example of where the field sits), and worldpay, vpos, plexo, cenpos, migs,
+    jetpay and jetpay_v2 (a value the guide does not call an authorization code).
+
+    Spreedly's normalized gateway_response.raw_payment_outcome_data.authorization_code is documented for its
+    /transactions endpoint only, not yet for the /gateways purchase used here:
+    https://developer.spreedly.com/docs/normalized-request-and-response-fields"""
+    for gateway, held in (txn.get('gateway_specific_response_fields') or {}).items():
+        if gateway in _AUTH_CODE_AT:
+            for name in _AUTH_CODE_AT[gateway].split('.'):
+                held = held.get(name) if isinstance(held, dict) else None
+            if isinstance(held, str) and held.strip():
+                return held.strip()
+    return ''
 
 
 #: config.provider of the Connection that is the doorway to Spreedly (seed_connections: conn-pay-spreedly).
