@@ -7,7 +7,7 @@
 WebClerk is built with the following open-source libraries. We are grateful
 to their authors and communities. Each library retains its own license.
 
-Last updated: 2026-09-03
+Last updated: 2026-12-28
 
 ---
 
@@ -35,7 +35,7 @@ Last updated: 2026-09-03
 | [Stripe](https://github.com/stripe/stripe-python) | 11.3.0 | MIT | Payment gateway |
 | [PayPal REST SDK](https://github.com/paypal/PayPal-Python-SDK) | 1.13.2 | Apache-2.0 | Payment gateway |
 | [Sentry SDK](https://github.com/getsentry/sentry-python) | 2.35.0 | MIT | Error tracking |
-| mimic (JPods/framework, private for now) | 0.1.0 (commit 63c1b1d) | Apache-2.0 | Ours: plain-Python nearest-neighbour search for the document index (Alice RAG) |
+| mimic (JPods/framework, private for now) | 0.1.0 (commit 63c1b1d) | Apache-2.0 | Ours, optional, not installed by install.sh (requirements-document-search.txt): plain-Python nearest-neighbour search for the document index (Alice RAG) |
 | [WeasyPrint](https://weasyprint.org) | 69.0+ | BSD-3-Clause | PDF generation |
 | [openpyxl](https://openpyxl.readthedocs.io) | 3.1.5+ | MIT | Excel export |
 | [python-docx](https://python-docx.readthedocs.io) | 1.2.0+ | MIT | Word document generation |

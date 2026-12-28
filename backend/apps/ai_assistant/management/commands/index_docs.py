@@ -14,8 +14,9 @@ import time
 from pathlib import Path
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
+from apps.ai_assistant.services.embeddings import EmbeddingUnavailable, knn
 from apps.ai_assistant.services.vector_store import VectorStoreManager
 
 # ── Where the sources are ───────────────────────────────────────────
@@ -164,6 +165,12 @@ class Command(BaseCommand):
                 f"Embedding model: {stats['embed_model']}"
             ))
             return
+
+        # Before anything is emptied: without it every file would fail, one by one.
+        try:
+            knn()
+        except EmbeddingUnavailable as e:
+            raise CommandError(str(e)) from e
 
         if options["reset"]:
             self.stdout.write(self.style.WARNING("Emptying the document index..."))

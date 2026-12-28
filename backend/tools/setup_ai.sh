@@ -165,9 +165,13 @@ setup_django() {
     python manage.py migrate ai_assistant
     success "Migrations applied"
 
-    info "Indexing documentation..."
-    python manage.py index_docs
-    success "Documentation indexed"
+    if python -c 'import importlib.util, sys; sys.exit(importlib.util.find_spec("mimic") is None)'; then
+        info "Indexing documentation..."
+        python manage.py index_docs
+        success "Documentation indexed"
+    else
+        warn "Documentation not indexed: that needs the optional package in requirements-document-search.txt."
+    fi
 
     info "Running health check..."
     python manage.py ai_health

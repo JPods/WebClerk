@@ -52,9 +52,8 @@ echo "Installing Python dependencies..."
 venv/bin/pip install --upgrade pip -q
 # Hash-checked install (security audit H7): a package whose bytes differ from the lock is refused.
 venv/bin/pip install --require-hashes -r requirements.lock -q
-# jpods-mimic comes from git at a fixed commit; pip refuses git packages in hash mode.
-grep "git+" requirements.txt | venv/bin/pip install --no-deps -r /dev/stdin -q
 echo "  $(venv/bin/pip list --format=freeze | wc -l | tr -d ' ') packages installed"
+echo "  Not among them: search of the documents by meaning, an optional extra (backend/requirements-document-search.txt)."
 
 # write_env <live|demo> <address people open it at>: the settings the server accepts for each.
 # live: DEBUG off, https only, behind the shipped nginx file. demo: DEBUG on, which the server allows only
