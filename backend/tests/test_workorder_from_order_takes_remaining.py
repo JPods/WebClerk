@@ -14,9 +14,10 @@ pytestmark = pytest.mark.django_db
 def _spawn(order):
     from apps.transactions.models import WorkOrderLine
     from apps.transactions.services.production_fulfill import spawn_workorder
-    made = spawn_workorder(order.pk)
+    from apps.core.services.door import Actor
+    made = spawn_workorder(Actor.system(source='test'), order.pk)
     lines = WorkOrderLine.objects.filter(workorder_id=made['workorder_id'])
-    return made, {line.metadata['source']['order_line_id']: line for line in lines}
+    return made, {line.refs['source']['order_line_id']: line for line in lines}
 
 
 def _add(order, number, item, qty):
@@ -96,3 +97,28 @@ def test_left_to_convert_is_remaining_and_nothing_when_none_is_left():
     assert left_to_convert({'active': 2, 'remaining': -1}) is None                    # taken past its quantity
     assert left_to_convert({'active': 2, 'remaining': -1}, even_if_none=True)['active'] == 0
     assert left_to_convert({'active': -2, 'remaining': -2}) == {'active': -2.0, 'staged': -2.0, 'remaining': -2.0}
+
+
+def test_a_work_order_is_made_through_the_door_as_the_person_acting(order, monkeypatch):
+    """L4a-003: the work order, its lines and the order's list of it were written beside the door."""
+    from apps.core.models import Contact
+    from apps.core.services.door import Actor
+    from apps.transactions.models import WorkOrder, WorkOrderLine
+    from apps.transactions.services import production_fulfill
+    widget = _item('Widget')
+    line = _add(order, 1, widget, 2)
+    saves, real = [], production_fulfill.save_record
+
+    def spy(actor, data, **kw):
+        saves.append((kw['model_key'], actor.user_id))
+        return real(actor, data, **kw)
+    monkeypatch.setattr(production_fulfill, 'save_record', spy)
+    person = Contact.objects.create(email='maker@example.com', role='admin')
+    made = production_fulfill.spawn_workorder(Actor(user=person), order.pk)
+    assert saves[0] == ('workorder', person.pk) and [m for m, _ in saves] == ['workorder', 'order']
+    wo = WorkOrder.objects.get(pk=made['workorder_id'])
+    assert (wo.status, wo.parent_model, wo.parent_id, wo.customer_id) == ('planned', 'order', order.pk, order.customer_id)
+    built = WorkOrderLine.objects.get(workorder=wo)
+    assert (built.line_type, built.item_fk_id, built.refs['source']['order_line_id']) == ('build', widget.pk, line.pk)
+    order.refresh_from_db()
+    assert order.flow['children'] == [{'type': 'workorder', 'id': wo.pk}]

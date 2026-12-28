@@ -226,7 +226,7 @@ def test_a_work_order_made_from_an_order_names_its_item_and_the_books_agree():
     client.force_authenticate(user=admin)
     r = client.post('/wcapi/_manage/', {'action': 'spawn_workorder', 'params': {'order_id': order.pk}}, format='json')
     assert r.status_code == 200, r.content
-    made = WorkOrderLine.objects.get(metadata__source__order_line_id=line.pk)
+    made = WorkOrderLine.objects.get(refs__source__order_line_id=line.pk)
     assert made.item.get('item_id') == item.pk
     assert not [g for g in commitment_gaps(item.pk) if g['bucket'] == 'on_wo']
 
