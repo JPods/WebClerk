@@ -41,6 +41,7 @@ RETIRED = (
     'fix_overpaid_invoices',        # L2b-002: put money on instead of taking it off
     'convert_price_tiers',          # L4a-052: every item's prices from its base price
     'fill_dt_fields',               # L9c-047: 'not yet' became 'now' on every date
+    'sync_terms',                   # L9c-049: a second list of terms; seed_terms is the one
 )
 
 
