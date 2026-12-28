@@ -142,3 +142,12 @@ def test_the_card_form_is_told_why_in_the_words_a_pay_is_refused_with(client, dj
     _keys(Connection(name='Another Spreedly', type='api', config={'provider': 'spreedly'}))
     assert _told(client)['why_not'] == cash_commands.SEVERAL_IN_USE == _refused()
     assert _told(client)['environment_key'] == ''
+
+
+def test_a_new_installation_has_one_doorway_for_cards(db):
+    """Stripe, Square and PayPal are gateways the company adds at Spreedly, not Connections beside it."""
+    from apps.core.management.commands.seed_connections import CONNECTIONS
+    call_command('seed_connections', verbosity=0)
+    of_cash = [c for c in Connection.objects.all() if (c.metadata or {}).get('class') == 'cash']
+    assert [(c.ida, c.status, c.config['provider']) for c in of_cash] == [(IDA, 'draft', 'spreedly')]
+    assert not [s['ida'] for s in CONNECTIONS if s['ida'].startswith('conn-pay-') and s['ida'] != IDA]
