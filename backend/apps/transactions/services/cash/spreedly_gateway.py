@@ -85,7 +85,9 @@ class SpreedlyService:
             msg = self._without_keys(errors[0].get('message', resp.text) if errors else resp.text, cards)
             msg = _without_a_token(msg, path)
             logger.error('Spreedly %s %s → %s: %s', method, self._without_keys(does, cards), resp.status_code, msg)
-            raise SpreedlyError(msg, status_code=resp.status_code)
+            txn = data.get('transaction')
+            raise SpreedlyError(msg, status_code=resp.status_code,
+                                state=str(txn.get('state') or '') if isinstance(txn, dict) else '')
         return _worded_without_a_token(self._without_keys(data, cards), path)
 
     def _without_keys(self, said, cards=()):
@@ -150,13 +152,13 @@ class SpreedlyService:
                full: bool = True) -> dict:
         """A full refund tries void first (before settlement) and falls back to credit. A
         partial refund is always a credit of that amount: a void cancels the whole charge.
-        Only a void the gateway refused (4xx) is followed by a credit: one that failed at the
-        gateway (5xx) may have been done (L2b-047)."""
+        Only a void the gateway refused is followed by a credit: one whose outcome it does not
+        say (408, 5xx, "result unknown") may have been done (L2b-047; Bill, 2026-12-28, Q789)."""
         if full:
             try:
                 return self.void(transaction_token)
             except SpreedlyError as e:
-                if not 400 <= e.status_code < 500:
+                if not e.refused:
                     raise
         return self.credit(transaction_token, amount_cents)
 
@@ -327,12 +329,32 @@ def card_connection():
     return rows[0]
 
 
-class SpreedlyError(Exception):
-    """The gateway answered, and refused."""
+#: The states in which Spreedly says a transaction was not done.
+NOT_DONE = ('failed', 'gateway_processing_failed')
+#: The HTTP answers that turn a request away: nothing was done. Not 408, which Spreedly gives when it could not
+#: learn what the end gateway did, and not a 5xx.
+TURNED_AWAY = (400, 401, 402, 403, 404, 422, 429)
 
-    def __init__(self, message: str, status_code: int = 0):
+
+def outcome(txn: dict) -> str:
+    """What a transaction says of itself: 'succeeded', 'failed', or 'unknown' for every other answer
+    (pending, gateway_processing_result_unknown, no state at all). Unknown is never read as failed."""
+    if txn.get('succeeded') is True:
+        return 'succeeded'
+    return 'failed' if txn.get('state') in NOT_DONE else 'unknown'
+
+
+class SpreedlyError(Exception):
+    """The gateway answered with an error. ``refused``: it says nothing was done; otherwise it may have been."""
+
+    def __init__(self, message: str, status_code: int = 0, state: str = ''):
         super().__init__(message)
         self.status_code = status_code
+        self.state = state                  # the transaction's own, when the answer carries one
+
+    @property
+    def refused(self) -> bool:
+        return self.status_code in TURNED_AWAY and self.state in ('', *NOT_DONE)
 
 
 class GatewayUnanswered(Exception):

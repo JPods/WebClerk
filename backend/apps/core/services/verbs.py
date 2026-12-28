@@ -70,6 +70,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'delete': _delete,
     'pay': _command('pay'),
     'refund': _command('refund'),
+    'settle_refund': _command('settle_refund'),     # cash~settle_refund: what the processor shows of an unanswered refund (Q789)
     'applied': _command('applied'),                 # cash~applied, invoice~applied: what may be unapplied; writes nothing
     'unapply': _command('unapply'),                 # cash~unapply, invoice~unapply: one application taken back, with a reason (Q787)
     'journal_entry': _command('journal_entry'),     # gl_account~journal_entry: a balanced manual entry (accounts/services/manual_entry.py)

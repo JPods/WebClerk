@@ -18139,6 +18139,10 @@
             {
               "label": "partially-refunded",
               "value": "partially-refunded"
+            },
+            {
+              "label": "refund-unknown",
+              "value": "refund-unknown"
             }
           ],
           "gateway": [

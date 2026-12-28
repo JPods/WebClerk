@@ -18181,6 +18181,10 @@
             {
               "label": "partially-refunded",
               "value": "partially-refunded"
+            },
+            {
+              "label": "refund-unknown",
+              "value": "refund-unknown"
             }
           ],
           "gateway": [
@@ -409411,6 +409415,10 @@
                 {
                   "label": "Partially Refunded",
                   "value": "partially-refunded"
+                },
+                {
+                  "label": "Refund Unknown",
+                  "value": "refund-unknown"
                 }
               ]
             },

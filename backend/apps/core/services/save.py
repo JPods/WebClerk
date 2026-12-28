@@ -299,8 +299,10 @@ SERVER_KEPT_LEAVES = {
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'config.signoff')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
     # What is left to apply is the amount less the applications (cash_pending.available_by_journal). The
-    # audit trail, the amount held for the gateway's answer and the card's reference are what pay wrote.
-    'cash': ('available', 'metadata.audit_trail', 'metadata.payservice', 'refs.card'),
+    # audit trail, the amount held for the gateway's answer and the card's reference are what pay wrote; the
+    # refund that is out and the refunds made, what refund and settle_refund wrote (Q789).
+    'cash': ('available', 'metadata.audit_trail', 'metadata.payservice', 'metadata.refund_asked', 'metadata.refunds',
+             'refs.card'),
     # A package is its commands' to write (order~pack, package~tracking, ~insure, ~void); a save changes
     # its comments, tags and links (fulfillment/packages.py, 2026-12-26).
     'package': ('kind', 'status', 'customer_id', 'order_id', 'invoice_id', 'connection_id', 'carrier', 'service', 'tracking',

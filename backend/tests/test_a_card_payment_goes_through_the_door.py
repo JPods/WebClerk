@@ -91,7 +91,7 @@ def spreedly(monkeypatch):
         return answer
     monkeypatch.setattr(spreedly_gateway.requests, 'request', request)
     monkeypatch.setattr(cash_commands, '_gateway',
-                        lambda: spreedly_gateway.SpreedlyService('env', secret, gateway_token))
+                        lambda: spreedly_gateway.SpreedlyService('env', secret, gateway_token, currency='USD'))
     return says
 
 
@@ -612,7 +612,7 @@ def _card_path_writes():
 def test_the_card_path_writes_what_this_test_says_it_does():
     assert _card_path_writes() == {
         'purpose': {'connection-payservice', 'payment'}, 'method': {'card'}, 'gateway': {'spreedly'},
-        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded'}}
+        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded', 'refund-unknown'}}
 
 
 def test_an_installation_lists_every_value_the_card_path_writes(installed):
@@ -725,7 +725,7 @@ BEFORE = {
 }
 ADDED = {'purpose': ['connection-payservice', 'payment'],
          'method': ['small-balance', 'manual', 'fx-gain', 'fx-loss'],
-         'status': ['processing', 'failed', 'refunded', 'partially-refunded']}
+         'status': ['processing', 'failed', 'refunded', 'partially-refunded', 'refund-unknown']}
 
 
 CARD_OPTION = {'label': 'card', 'value': 'card'}
@@ -737,14 +737,15 @@ def upgrade(db):
     from django.apps import apps
     from apps.core.models import Setting
     from apps.core.services import definition
-    forward = importlib.import_module(
-        'apps.transactions.migrations.0080_cash_lists_what_the_program_writes').forward
+    forwards = [importlib.import_module(f'apps.transactions.migrations.{name}').forward for name in (
+        '0080_cash_lists_what_the_program_writes', '0084_cash_lists_a_refund_nobody_answered')]
     cash = Setting.objects.filter(purpose='wc:model', parent_model='cash')
 
     def run(lists=None, **more):
         if lists is not None:
             cash.update(config={**cash.get().config, 'selectlists': lists, **more})
-        forward(apps, None)
+        for forward in forwards:
+            forward(apps, None)
         definition.clear('cash')
         return getattr(cash.first(), 'config', None)
     yield run
