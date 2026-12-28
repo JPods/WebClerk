@@ -5,7 +5,7 @@ It is the only place the address is said. From it settings.py takes the host nam
 and invitations and private links take their start. Cookies name no domain, so a browser returns them to
 this host alone. No name is built in, and no wildcard is taken: a name nobody meant to serve is refused.
 
-Outside DEBUG it is required and is https: such a server answers over https only. install.sh asks for it
+It is required outside DEBUG, where it is https, and wherever a proxy stands in front (TRUSTED_PROXY_HOPS above 0). install.sh asks for it
 and checks the answer here:  python3 -I common/portal_address.py <live|demo> <address>
 Standard library only, no Django: settings.py and the installer both use it before anything is set up.
 """
@@ -13,7 +13,8 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-#: Where start.sh serves the screens on a person's own computer. Used only under DEBUG, or in a test run.
+#: Where start.sh serves the screens on a person's own computer. Used only under DEBUG with no proxy in front, or
+#: in a test run.
 ON_THIS_COMPUTER = 'http://localhost:5173'
 
 _HOST = re.compile(r'(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*')

@@ -47,7 +47,7 @@ def _cleared_by_athena(doc):
     """Every document is cleared through Athena (Bill, 2026-11-29): her pass, as her login."""
     from apps.core.models import Contact
     from apps.docs.services import athena_pass
-    Contact.objects.get_or_create(email=ATHENA, defaults={"role": "agent"})
+    Contact.objects.get_or_create(email=ATHENA, defaults={"role": "agent", 'config': {'agent': {'key': 'athena'}}})
     athena_pass.run()
     doc.refresh_from_db()
     return doc

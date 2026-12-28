@@ -587,7 +587,14 @@ SEED_PURPOSES = {
     'cash': [USER_DEFINED_PURPOSE, *({'value': v, 'label': v} for v in ('connection-payservice', 'payment'))],
     'document': [{'value': v, 'label': v.title()} for v in
                  ('attachment', 'template', 'image', 'reference', 'certificate', 'checklist')]
-                + [{'value': 'standard-answers', 'label': 'Standard answers'}],
+                + [{'value': 'standard-answers', 'label': 'Standard answers'}]
+                # what the upload panel offers (FileUploadPanel PURPOSE_OPTIONS) and the code writes: an upload
+                # whose purpose is not listed is refused
+                + [{'value': v, 'label': label} for v, label in (
+                    ('photo', 'Photo'), ('video', 'Video'), ('spec', 'Spec'), ('drawing', 'Drawing'),
+                    ('receipt', 'Receipt'), ('qa', 'QA'), ('other', 'Other'), ('demo-seed', 'Demo document'),
+                    ('hook-review', 'Hook review'), ('serial-trends', 'Serial trends'), ('support-qa', 'support-qa'),
+                    ('session', 'session'), ('help-alice', 'help-alice'))],
     'question_answer': [USER_DEFINED_PURPOSE, *({'value': v, 'label': v.title()} for v in
                                                 ('checklist', 'question', 'signoff'))],
     'time_entry': [{'value': 'actual', 'label': 'Actual — hours worked'}],

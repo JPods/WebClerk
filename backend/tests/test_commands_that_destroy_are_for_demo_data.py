@@ -71,7 +71,9 @@ def _stored(records):
     ('seed_time_billing_items', ['--force']),
     ('customer_transaction_maintenance', []),
 ])
-def test_live_data_is_neither_deleted_nor_rewritten(monkeypatch, held, command, args):
+def test_live_data_is_neither_deleted_nor_rewritten(monkeypatch, held, command, args, backup_file):
+    if '--apply' in args:
+        args = [*args, '--backup', backup_file]
     monkeypatch.setattr(data_set, 'data_set_kind', lambda: 'live')
     before, items = _stored(held), type(held[2]).objects.count()
     with pytest.raises(CommandError, match='live data'):

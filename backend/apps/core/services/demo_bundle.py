@@ -218,6 +218,7 @@ def sanitize_contact(row: dict) -> dict:
     row["last_login"] = None
     row["config"], row["metadata"], row["prefs"] = strip_contact_history(
         row.get("config"), row.get("metadata"), row.get("prefs"))
+    row["config"].pop("agent", None)       # which login is Alice, Andi or Athena is each installation's own
     return row
 
 

@@ -28,6 +28,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from apps.core.models.setting import Setting
+from apps.core.services import command_log
 
 ORG_MODELS = {'customer', 'vendor', 'rep', 'employee', 'manufacturer', 'orgbase'}
 ORG_LINK_PREFIXES = tuple(f'refs.links.{m}.' for m in ORG_MODELS)
@@ -66,6 +67,7 @@ class Command(BaseCommand):
         parser.add_argument('--apply', action='store_true',
                             help='write the changes (default: show them only)')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         apply_changes = options['apply']
         settings_qs = Setting.objects.filter(purpose='wc:model')

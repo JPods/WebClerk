@@ -28020,6 +28020,34 @@
             {
               "label": "Standard answers",
               "value": "standard-answers"
+            },
+            {
+              "label": "Video",
+              "value": "video"
+            },
+            {
+              "label": "Spec",
+              "value": "spec"
+            },
+            {
+              "label": "Drawing",
+              "value": "drawing"
+            },
+            {
+              "label": "Receipt",
+              "value": "receipt"
+            },
+            {
+              "label": "QA",
+              "value": "qa"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            },
+            {
+              "label": "Demo document",
+              "value": "demo-seed"
             }
           ],
           "confidential": [

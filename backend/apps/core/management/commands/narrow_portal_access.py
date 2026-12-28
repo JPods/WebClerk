@@ -18,6 +18,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core.services import access
+from apps.core.services import command_log
 
 
 def narrowed_roles(key: str, acc: dict) -> dict:
@@ -48,6 +49,7 @@ class Command(BaseCommand):
         parser.add_argument('--apply', action='store_true', help='Write the changes.')
         parser.add_argument('--bundle', help='Rewrite this bundle file instead of the database.')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         if options.get('bundle'):
             return self._bundle(Path(options['bundle']), options['apply'])

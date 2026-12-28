@@ -133,7 +133,7 @@ def test_removing_a_link_takes_the_summary_off_and_keeps_the_rest():
 
 # ── the backfill ──
 
-def test_the_backfill_lists_by_default_and_writes_with_apply(capsys):
+def test_the_backfill_lists_by_default_and_writes_with_apply(capsys, backup_file):
     org = _org()
     call = Action.objects.create(action={'en': 'old link'}, assigned_to=[ANN])
     OrgBase.objects.filter(pk=org.pk).update(refs={'links': {'action': [{'id': call.id}]}})
@@ -142,7 +142,7 @@ def test_the_backfill_lists_by_default_and_writes_with_apply(capsys):
     assert '1 to fill' in capsys.readouterr().out
     assert _listed(org) == [{'id': call.id}]                             # a dry run writes nothing
 
-    call_command('fill_action_links', '--apply')
+    call_command('fill_action_links', '--apply', '--backup', backup_file)
     assert '1 of 1 filled' in capsys.readouterr().out
     assert _listed(org) == [{'id': call.id, 'action': 'old link', 'assigned_to': 'Ann Lee', 'dt_deadline': 0, 'status': ''}]
     call_command('fill_action_links')

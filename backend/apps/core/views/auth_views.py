@@ -115,18 +115,14 @@ def revoke_refresh_tokens(raw_token) -> int:
     how many were revoked; 0 for no token, an invalid one, or nothing left to revoke."""
     if not raw_token:
         return 0
-    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+    from apps.core.services.sessions import end_sessions
     from rest_framework_simplejwt.tokens import UntypedToken
     try:
         user_id = UntypedToken(raw_token, verify=False).payload.get('user_id')
         UntypedToken(raw_token)                       # signature and expiry must hold
     except Exception:
         return 0
-    revoked = 0
-    for outstanding in OutstandingToken.objects.filter(user_id=user_id).exclude(blacklistedtoken__isnull=False):
-        BlacklistedToken.objects.get_or_create(token=outstanding)
-        revoked += 1
-    return revoked
+    return end_sessions(user_id, 'signed out')
 
 
 class AuthLogoutView(APIView):

@@ -3,7 +3,7 @@ approved, 2026-11-29: of wc_demo's 1198 documents none sat on a customer's order
 support request).
 
     manage.py seed_demo_documents            # report: what it would add
-    manage.py seed_demo_documents --apply    # add them
+    manage.py seed_demo_documents --apply --backup FILE    # add them
     manage.py seed_demo_documents --remove   # take out what it added (report; --apply to do it)
 
 Demo and training data sets only (core/services/data_set.py); a live one is refused.
@@ -29,6 +29,7 @@ import io
 from typing import List, Tuple
 
 from django.core.management.base import BaseCommand, CommandError
+from apps.core.services import named_backup
 
 PURPOSE = 'demo-seed'
 KINDS = ('demo', 'training')
@@ -41,10 +42,11 @@ class Command(BaseCommand):
     help = "Add generated demo documents to demo customers' records (report unless --apply)."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write.')
+        named_backup.add_arguments(parser)
         parser.add_argument('--remove', action='store_true', help='Take out what this command added.')
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from apps.core.services import data_set
         kind = data_set.data_set_kind()
         if kind not in KINDS:
@@ -56,7 +58,6 @@ class Command(BaseCommand):
             raise CommandError('No active admin login: the documents are uploaded as the system administrator.')
         from apps.core.models import Contact
         admin = Contact.objects.get(pk=admin_entry['id'])
-        apply = options['apply']
         if options['remove']:
             return self._remove(admin, apply)
         plan = self._plan()
@@ -66,7 +67,7 @@ class Command(BaseCommand):
         if not plan:
             self.stdout.write('Nothing to add: every chosen record already has its demo document.')
         if not apply:
-            self.stdout.write(f'{len(plan)} document(s). Run with --apply to add them.')
+            self.stdout.write(f'{len(plan)} document(s). Run with --apply --backup <file> to add them.')
             return
         made = [self._upload(admin, model, parent, label, make) for model, parent, label, make in plan]
         self.stdout.write(f'Added {len([m for m in made if m])} document(s).')
@@ -158,7 +159,7 @@ class Command(BaseCommand):
         from apps.docs.models import Document
         docs = list(Document.objects.filter(purpose=PURPOSE).order_by('pk'))
         if not apply:
-            self.stdout.write(f'Would remove {len(docs)} demo document(s). Run with --remove --apply.')
+            self.stdout.write(f'Would remove {len(docs)} demo document(s). Run with --remove --apply --backup <file>.')
             return
         for doc in docs:
             try:

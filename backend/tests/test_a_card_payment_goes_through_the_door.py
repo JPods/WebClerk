@@ -325,6 +325,28 @@ def test_an_error_on_a_call_that_does_not_name_the_card_is_passed_on_without_its
     assert token not in _logged(caplog) and 'said so' in caplog.text and txn in caplog.text
 
 
+def test_a_token_of_letters_only_is_taken_out_too(spreedly, caplog):
+    """About one token in a hundred has no digit, and was logged, raised and stored (review of fix/card-finish, 2)."""
+    caplog.set_level('DEBUG')
+    token, txn = 'QwErTyUiOpAsDfGhJkLzXcVbNmQ', card_token(7, 27)
+    assert spreedly_gateway._without_a_token(f'card {token} refused', f'/transactions/{txn}/credit.json') == \
+        'card [key removed] refused'
+    spreedly.update(card=token, status=422)
+    with pytest.raises(spreedly_gateway.SpreedlyError) as refused:
+        cash_commands._gateway().refund(txn, 100, full=False)
+    assert token not in str(refused.value) and token not in _logged(caplog)
+
+
+def test_a_token_the_answer_names_is_known_by_its_value_whatever_its_form(spreedly):
+    """Where it came from says what it is: this one has no form of a token at all."""
+    from unittest import mock
+    said = {'errors': [{'message': 'card abc-def refused'}], 'transaction': {'payment_method': {'token': 'abc-def'}}}
+    with mock.patch.object(spreedly_gateway.requests, 'request',
+                           return_value=mock.Mock(status_code=422, json=lambda: said, text='')):
+        with pytest.raises(spreedly_gateway.SpreedlyError, match=r'card \[key removed\] refused'):
+            cash_commands._gateway().void('txn-1')
+
+
 def test_a_sentence_keeps_its_words_and_the_transaction_asked_about():
     txn = card_token(7, 27)
     said = f'Transaction {txn} of order wc3-1234 is not refundable: code 20260101000000000000, unauthorizedtransaction'

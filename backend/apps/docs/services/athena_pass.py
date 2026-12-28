@@ -23,13 +23,9 @@ HELD_FOR_NOW = frozenset({'not_sanitized', 'check_not_run', 'not_in_quarantine',
 
 
 def athena_login():
-    """The installation's Athena login (settings.ATHENA_WC_EMAIL), or None."""
-    from django.conf import settings
-    from apps.core.models import Contact
-    email = (getattr(settings, 'ATHENA_WC_EMAIL', '') or '').strip()
-    if not email:
-        return None
-    return Contact.objects.filter(email__iexact=email, is_active=True).first()
+    """The installation's Athena login (core/services/agent_logins.py), or None."""
+    from apps.core.services.agent_logins import agent_login
+    return agent_login('athena')
 
 
 def waiting():

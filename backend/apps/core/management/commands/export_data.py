@@ -130,7 +130,7 @@ class Command(BaseCommand):
         dump_path = os.path.join(target_dir, f"{db_name}.dump")
         cmd = pg_dump_args(dump_path)
         # The password goes by the environment, never on the command line.
-        env = {**os.environ, **({'PGPASSWORD': str(db['PASSWORD'])} if db.get('PASSWORD') else {})}
+        env = {**os.environ, 'TZ': 'UTC', **({'PGPASSWORD': str(db['PASSWORD'])} if db.get('PASSWORD') else {})}
 
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)

@@ -31,7 +31,8 @@ def agents(settings):
 
 
 def _client(client, django_user_model, email, **kw):
-    user = django_user_model.objects.create_user(email=email, password='x', username='', **kw)
+    from tests.helpers.agents import role_or_mark
+    user = django_user_model.objects.create_user(email=email, password='x', username='', config=role_or_mark(email), **kw)
     sign_in(client, user)
     return client
 

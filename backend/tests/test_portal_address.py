@@ -19,9 +19,9 @@ print('READ ' + json.dumps([s.PORTAL_URL, s.ALLOWED_HOSTS, s.CSRF_TRUSTED_ORIGIN
       getattr(s, 'SESSION_COOKIE_DOMAIN', None), getattr(s, 'CSRF_COOKIE_DOMAIN', None)]))'''
 
 
-def _server(portal, debug='False', kind='live', code=READ):
+def _server(portal, debug='False', kind='live', code=READ, hops='1'):
     env = {**os.environ, 'PORTAL_URL': portal, 'DEBUG': debug, 'DATA_SET_KIND': kind, 'SECRET_KEY': new_key(),
-           'TRUSTED_PROXY_HOPS': '1', 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings'}
+           'TRUSTED_PROXY_HOPS': hops, 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings'}
     env.pop('LOCAL_DATABASE_NAME', None)
     run = subprocess.run([sys.executable, '-c', code], cwd=BACKEND, env=env, capture_output=True, text=True, timeout=120)
     read = re.search(r'^READ (.*)$', run.stdout, re.M)
@@ -61,8 +61,17 @@ def test_a_live_server_does_not_start_without_a_usable_address_and_says_what_to_
 
 
 def test_the_development_ports_are_let_in_only_under_debug():
-    _, read = _server('', debug='True', kind='demo')
+    _, read = _server('', debug='True', kind='demo', hops='0')
     assert read[0] == 'http://localhost:5173' and 'http://localhost:5174' in read[2] and read[2] == read[3]
+
+
+def test_a_debug_server_behind_a_proxy_does_not_take_itself_for_localhost():
+    """It started without a word and refused its own public name to every visitor."""
+    run, read = _server('', debug='True', kind='demo', hops='1')
+    assert run.returncode != 0 and read is None
+    assert 'PORTAL_URL is' in run.stderr and 'is not set' in run.stderr
+    _, read = _server('https://demo.example.test', debug='True', kind='demo', hops='1')
+    assert read[0] == 'https://demo.example.test' and 'demo.example.test' in read[1]
 
 
 @pytest.mark.parametrize('text', ['*', 'https://*', 'https://*.example.test', 'https://.example.test', 'shop.example.test',

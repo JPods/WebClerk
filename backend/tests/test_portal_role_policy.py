@@ -21,6 +21,7 @@ from apps.core.services import access
 from apps.core.services.field_projection import filter_response_data
 from apps.core.services.role_filter import get_allowed_fields, user_price_level
 from apps.orgs.models import OrgBase
+from tests.helpers.agents import mark
 
 
 ITEM_RECORD = {
@@ -177,6 +178,8 @@ class TestPositiveList:
 
     def test_agent_acting_as_customer_sees_what_a_customer_sees(self, django_user_model, item_policy):
         agent = _login(django_user_model, 'agent@example.fake', 'agent', 'customer', 'wholesale')
+        agent.config = {**(agent.config or {}), **mark('alice')}
+        agent.save()
         role = access.act_as_role(agent, {access.ACT_AS_HEADER: 'customer'})
         actor = Actor(user=agent, acting_as=role)
         assert actor.role == 'customer'

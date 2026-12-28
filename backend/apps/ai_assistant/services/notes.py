@@ -163,13 +163,9 @@ def _alice_unless_someone_acts():
 
 
 def _alice_login():
-    """Alice's login on this instance (ALICE_WC_EMAIL), or None when it has none."""
-    from django.conf import settings
-    email = (getattr(settings, "ALICE_WC_EMAIL", "") or "").strip().lower()
-    if not email:
-        return None
-    from django.contrib.auth import get_user_model
-    return get_user_model().objects.filter(email__iexact=email).first()
+    """Alice's login on this instance (core/services/agent_logins.py), or None when it has none."""
+    from apps.core.services.agent_logins import agent_login
+    return agent_login("alice")
 
 
 def open_alice_actions(role: str | None = None, **details):

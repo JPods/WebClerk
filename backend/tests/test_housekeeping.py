@@ -97,7 +97,7 @@ def test_commitment_gaps_reports_a_bucket_that_disagrees_with_its_documents():
     assert gaps[0]['have'] == 0.0 and gaps[0]['expect'] == 6.0
 
 
-def test_rebuilding_buckets_never_touches_on_hand_or_allocated():
+def test_rebuilding_buckets_never_touches_on_hand_or_allocated(backup_file):
     from django.core.management import call_command
     from apps.products.models import Item
     from apps.transactions.models import Order, OrderLine
@@ -110,7 +110,7 @@ def test_rebuilding_buckets_never_touches_on_hand_or_allocated():
     Item.objects.filter(pk=item.pk).update(
         quantity={'on_hand': 50, 'on_so': 0, 'allocated': 9, 'available': 41})
 
-    call_command('rebuild_commitment_buckets', '--apply', '--item', str(item.pk))
+    call_command('rebuild_commitment_buckets', '--apply', '--backup', backup_file, '--item', str(item.pk))
 
     item.refresh_from_db()
     quantity = item.quantity or {}

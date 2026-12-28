@@ -48,7 +48,7 @@ def _document(tmp_path, name='tender.png'):
 def held(tmp_path, settings):
     settings.DATA_DIR = tmp_path
     settings.ATHENA_WC_EMAIL = ATHENA
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     return _document(tmp_path)
 
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core.services import access
+from apps.core.services import command_log
 
 BUNDLE = Path(__file__).resolve().parents[4] / 'settings-bundle.json'
 COMMENTS = ('comments.notes', 'comments.partner', 'comments.process', 'comments.public')
@@ -56,6 +57,7 @@ class Command(BaseCommand):
         parser.add_argument('--model', action='append', help='A model key; repeat for more (default: action, contact).')
         parser.add_argument('--apply', action='store_true', help='Write the changes.')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         from apps.core.models import Setting
         shipped = {s['parent_model']: s['config'] for s in json.loads(BUNDLE.read_text())['settings']

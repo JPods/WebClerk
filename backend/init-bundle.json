@@ -20832,6 +20832,7 @@
               "config.ship_from.zip_code",
               "config.to_agent",
               "config.use_tls",
+              "config.webhook_on",
               "conflicts",
               "dt_approved",
               "dt_created",
@@ -29386,6 +29387,34 @@
             {
               "label": "Standard answers",
               "value": "standard-answers"
+            },
+            {
+              "label": "Video",
+              "value": "video"
+            },
+            {
+              "label": "Spec",
+              "value": "spec"
+            },
+            {
+              "label": "Drawing",
+              "value": "drawing"
+            },
+            {
+              "label": "Receipt",
+              "value": "receipt"
+            },
+            {
+              "label": "QA",
+              "value": "qa"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            },
+            {
+              "label": "Demo document",
+              "value": "demo-seed"
             }
           ],
           "confidential": [

@@ -1,7 +1,7 @@
 """Supplier documents an earlier catalog import copied into the image library (Bill, 2026-11-29).
 
     manage.py catalog_document_copies            # report: every copy under images/item/<ida>/documents/
-    manage.py catalog_document_copies --apply    # remove them; each item keeps its supplier link
+    manage.py catalog_document_copies --apply --backup FILE    # remove them; each item keeps its supplier link
 
 The import no longer copies supplier files: the link stays on the item and nothing is served. A
 copy left from before is a file Athena never reviewed, and with DEBUG on MEDIA_ROOT is served
@@ -13,15 +13,17 @@ from __future__ import annotations
 import os
 
 from django.core.management.base import BaseCommand
+from apps.core.services import named_backup
 
 
 class Command(BaseCommand):
     help = 'List supplier document copies in the image library (report unless --apply removes them).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Remove the copies.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from apps.core.services.image_import import stored_copies
         copies = stored_copies()
         for c in copies:
@@ -30,8 +32,8 @@ class Command(BaseCommand):
             self.stdout.write('No supplier document copies in the image library.')
             return
         total = sum(c['size'] for c in copies)
-        if not options['apply']:
-            self.stdout.write(f'{len(copies)} copy(ies), {total} bytes. Run with --apply to remove them.')
+        if not apply:
+            self.stdout.write(f'{len(copies)} copy(ies), {total} bytes. Run with --apply --backup <file> to remove them.')
             return
         from apps.products.models import Item
         for c in copies:

@@ -8,6 +8,7 @@ import pytest
 from rest_framework.test import APIClient
 
 from apps.core.models import Contact
+from tests.helpers.agents import mark
 
 pytestmark = pytest.mark.django_db
 
@@ -16,7 +17,7 @@ def _agent():
     """A real access token: act-as is resolved by the JWT authentication class, which
     force_authenticate would skip."""
     from rest_framework_simplejwt.tokens import RefreshToken
-    agent = Contact.objects.create(email='agent-act@example.com', role='agent', is_staff=True)
+    agent = Contact.objects.create(email='agent-act@example.com', role='agent', is_staff=True, config=mark('alice'))
     token = RefreshToken.for_user(agent).access_token
     token['role'] = 'agent'
     client = APIClient()
@@ -27,7 +28,7 @@ def _agent():
 def test_the_rule_itself():
     from rest_framework.exceptions import PermissionDenied
     from apps.core.services import access
-    agent = Contact.objects.create(email='agent-rule@example.com', role='agent')
+    agent = Contact.objects.create(email='agent-rule@example.com', role='agent', config=mark('alice'))
     assert access.act_as_role(agent, {access.ACT_AS_HEADER: 'sales', 'REQUEST_METHOD': 'GET'}) == 'sales'
     for method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         with pytest.raises(PermissionDenied, match='act-as is for reading'):

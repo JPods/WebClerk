@@ -2,13 +2,14 @@
 ruling, 2026-11-29: one word per state).
 
     manage.py collapse_listed_values            # report: the rows that would move
-    manage.py collapse_listed_values --apply    # move them, each through the save door
+    manage.py collapse_listed_values --apply --backup FILE    # move them, each through the save door
 
 Every save is the system actor's (source collapse_listed_values), so each change is in the audit Log.
 """
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
+from apps.core.services import named_backup
 
 #: (model, field, the second word, the listed word)
 COLLAPSES = (
@@ -26,9 +27,10 @@ class Command(BaseCommand):
     help = 'Move second words for a listed state onto the listed word (report unless --apply).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Move them.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from apps.core.services.door import Actor, resolve_model
         from apps.core.services.save import save_record
         actor = Actor.system(source='collapse_listed_values')
@@ -40,12 +42,12 @@ class Command(BaseCommand):
                 continue
             total += len(rows)
             self.stdout.write(f"{model}.{field} {old!r} -> {new!r}: {len(rows)} row(s) {rows[:20]}")
-            if options['apply']:
+            if apply:
                 for pk in rows:
                     save_record(actor, {field: new}, model_key=model, record_id=pk)
         if not total:
             self.stdout.write('Nothing to move.')
-        elif not options['apply']:
-            self.stdout.write(f'{total} row(s). Run with --apply to move them.')
+        elif not apply:
+            self.stdout.write(f'{total} row(s). Run with --apply --backup <file> to move them.')
         else:
             self.stdout.write(self.style.SUCCESS(f'Moved {total} row(s).'))

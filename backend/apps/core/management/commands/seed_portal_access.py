@@ -14,6 +14,7 @@ raise their own documents, and touches no other role's block.
 from django.core.management.base import BaseCommand
 
 from apps.core.services import access
+from apps.core.services import command_log
 
 
 class Command(BaseCommand):
@@ -22,6 +23,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--apply', action='store_true')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         from apps.core.models.setting import Setting
         from apps.core.services import field_leaves as fl

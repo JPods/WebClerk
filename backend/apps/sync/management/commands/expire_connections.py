@@ -5,6 +5,7 @@
                                                    # expired ones and tell the system administrator
 """
 from django.core.management.base import BaseCommand
+from apps.core.services import command_log
 
 LABELS = {'expired': 'Expired', 'no_sunset': 'No end date (never switched off; set config.sunset)',
           'unreadable': 'End date cannot be read', 'current': 'Current'}
@@ -16,6 +17,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--apply', action='store_true', help='Switch off the expired Connections')
 
+    @command_log.logs_what_changed('sync.Connection')
     def handle(self, *args, **options):
         from apps.sync.services import connection_sunset
         for key, connections in connection_sunset.audit().items():

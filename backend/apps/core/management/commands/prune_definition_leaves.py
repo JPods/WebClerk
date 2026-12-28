@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 
 from django.core.management.base import BaseCommand, CommandError
+from apps.core.services import command_log
 
 
 def _prune(node, gone: set, path: str, found: list):
@@ -33,6 +34,7 @@ class Command(BaseCommand):
         parser.add_argument('leaves', nargs='+')
         parser.add_argument('--apply', action='store_true')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         from apps.core.models import Setting
         from apps.core.services.door import Actor

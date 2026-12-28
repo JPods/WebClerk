@@ -51,7 +51,7 @@ def test_with_no_athena_login_everything_stays_held(world):
 
 def test_the_pass_clears_what_passes_and_rejects_what_fails_as_athena(world):
     good, bad, pending = world
-    athena = Contact.objects.create(email=ATHENA, role='agent')
+    athena = Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     out = athena_pass.run()
     assert [r['id'] for r in out['cleared']] == [good.pk] and [r['id'] for r in out['rejected']] == [bad.pk]
     good.refresh_from_db(); bad.refresh_from_db(); pending.refresh_from_db()
@@ -64,7 +64,7 @@ def test_one_document_that_fails_is_recorded_and_the_rest_go_on(world, tmp_path,
     """A picture stored inside an old record, over the size limit for config, stopped every pass."""
     import base64
     good, bad, _ = world
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     stuck = Document.objects.create(name='old.png', mime_type='image/png', security_level=0)
     content = base64.b64encode(_real_png() + b'\0' * 100_000).decode()
     Document.objects.filter(pk=stuck.pk).update(path={'storage': 'inline'}, config={
@@ -81,7 +81,7 @@ def test_one_document_that_fails_is_recorded_and_the_rest_go_on(world, tmp_path,
 
 def test_an_old_document_whose_check_breaks_does_not_stop_the_rest(world, monkeypatch):
     good, _, _ = world
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     monkeypatch.setattr(athena_pass, 'waiting_legacy', lambda: [Document.objects.create(name='broken')])
     monkeypatch.setattr(athena_pass, 'admit_legacy', lambda doc: 1 / 0)
     out = athena_pass.run()
@@ -89,15 +89,15 @@ def test_an_old_document_whose_check_breaks_does_not_stop_the_rest(world, monkey
     assert [r['id'] for r in out['cleared']] == [good.pk]
 
 
-def test_the_command_reports_first_and_applies_on_word(world):
+def test_the_command_reports_first_and_applies_on_word(world, backup_file):
     good, bad, _ = world
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     out = StringIO()
     call_command('athena_pass', stdout=out)
     assert 'would be cleared' in out.getvalue() and 'would be rejected' in out.getvalue()
     good.refresh_from_db()
     assert not good.downloadable
-    call_command('athena_pass', '--apply', stdout=StringIO())
+    call_command('athena_pass', '--apply', '--backup', backup_file, stdout=StringIO())
     good.refresh_from_db()
     assert good.downloadable
 
@@ -116,7 +116,7 @@ def test_clearing_scans_the_file_again_whatever_the_record_says(world, monkeypat
     """Review of 01df9c58, U1: the mark that the checks passed was taken at its word."""
     from apps.docs.services import document_sanitizer
     good, _, _ = world
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     monkeypatch.setattr(document_sanitizer, 'clamav_scan', _infected)
     out = athena_pass.run()
     assert out['cleared'] == [] and good.pk in [r['id'] for r in out['rejected']]
@@ -126,7 +126,7 @@ def test_clearing_scans_the_file_again_whatever_the_record_says(world, monkeypat
 
 def test_a_file_no_check_can_run_on_stays_held_and_is_tried_again(tmp_path, world, monkeypatch):
     from apps.docs.services import document_sanitizer
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     text = _held(tmp_path, 'notes.txt', b'plain words', 'text/plain')
     monkeypatch.setattr(document_sanitizer, 'clamav_scan', lambda *a: ('not_run', ['virus scanner not reachable']))
     out = athena_pass.run()
@@ -153,7 +153,7 @@ def test_only_a_file_in_the_quarantine_folder_is_released(tmp_path, world, monke
                                           'quarantine': {'status': 'sanitized', 'sanitized': True}})
     with pytest.raises(Refused):
         document_sanitizer.release(doc)
-    Contact.objects.create(email=ATHENA, role='agent')
+    Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     monkeypatch.setattr(document_sanitizer, 'clamav_scan', lambda *a: ('clean', []))
     assert doc.pk not in [r['id'] for r in athena_pass.run()['cleared']]
     doc.refresh_from_db()

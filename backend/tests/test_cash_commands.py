@@ -19,7 +19,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.transactions.models import Cash, Invoice
 from apps.transactions.services.cash import cash_commands, cash_door
-from apps.transactions.services.cash.spreedly_gateway import SigningKeyMissing, SpreedlyService
+from apps.transactions.services.cash.spreedly_gateway import SigningKeyMissing, SpreedlyService, takes_events
 from tests.utils import sign_in, sign_out
 
 pytestmark = pytest.mark.django_db
@@ -34,6 +34,7 @@ def signed(token='txn-1', key=SIGNING_KEY, algorithm='sha1', fields='amount call
     words = {None: '', True: 'true', False: 'false'}
     said = '|'.join(words[v] if v is None or isinstance(v, bool) else str(v) for v in map(event.get, fields.split()))
     signature = hmac.new(key.encode(), said.encode(), getattr(hashlib, algorithm)).hexdigest()
+    event.pop('never_sent', None)                   # named in the signature and not in the body
     return {'transaction': {**event, 'signed': {'signature': signature, 'fields': fields, 'algorithm': algorithm}}}
 
 
@@ -42,6 +43,7 @@ class FakeGateway:
 
     signing_key = SIGNING_KEY
     is_signed = SpreedlyService.is_signed          # the real check
+    webhook_on = True                              # off as shipped: test_the_webhook_is_off_as_shipped
 
     def __init__(self, succeeds=True):
         self.succeeds = succeeds
@@ -72,6 +74,7 @@ class FakeGateway:
 def gateway(monkeypatch):
     fake = FakeGateway()
     monkeypatch.setattr(cash_commands, '_gateway', lambda: fake)
+    monkeypatch.setattr(cash_commands, '_takes_events', lambda: fake.webhook_on)
     return fake
 
 
@@ -127,7 +130,7 @@ def test_a_completed_charge_applies_itself_to_its_invoice_once(
     cash_commands.record_outcome(cash.pk, state='succeeded',
                                  txn={'token': 'txn-1', 'succeeded': True})
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': signed()})
+                      {'_provider': 'spreedly', '_read_event': signed})
     assert _applications(cash).count() == 1, 'one Pending per effect'
     assert _balance(invoice) == Decimal('0')
 
@@ -324,7 +327,7 @@ def test_the_public_reaches_receive_and_nothing_else(invoice, gateway):
     assert refused.value.status == 401
     with pytest.raises(Refused) as unknown:
         verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                          {'_provider': 'stripe', '_body': {}})
+                          {'_provider': 'stripe', '_read_event': dict})
     assert unknown.value.code == 'unknown_provider'
 
 
@@ -399,7 +402,7 @@ def test_a_webhook_before_the_charges_own_answer_settles_it_once(
     answer = gateway.purchase('pm-1', 10000, order_id=f'wc3-{cash.pk}')['transaction']
 
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': signed()})
+                      {'_provider': 'spreedly', '_read_event': signed})
     cash.refresh_from_db()
     assert cash.status == 'complete' and cash.gateway_transaction_id == 'txn-1'
     cash_commands.record_outcome(cash.pk, state='succeeded', txn=answer)
@@ -425,7 +428,7 @@ def test_a_charge_that_fails_to_settle_is_kept_and_the_webhook_settles_it(
     assert cash.status == 'processing' and not _applications(cash).exists()
 
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': signed()})
+                      {'_provider': 'spreedly', '_read_event': signed})
     cash.refresh_from_db()
     assert cash.status == 'complete' and _applications(cash).count() == 1
 
@@ -661,7 +664,12 @@ def _tampered():
     {'transaction': {**signed()['transaction'], 'signed': 'yes'}},
     {'transaction': {**signed()['transaction'], 'signed': {**signed()['transaction']['signed'], 'algorithm': 'new'}}},
     {'transaction': {**signed()['transaction'], 'signed': {**signed()['transaction']['signed'], 'signature': None}}},
-], ids=['unsigned', 'another key', 'changed after', 'token not signed', 'not a signature', 'no such digest', 'empty'])
+    signed(fields='token amount token'), signed(fields='token amount never_sent', never_sent=None),
+    signed(fields='token card', card={'a': 1}),
+    {'transaction': {**signed()['transaction'], 'note': '\ud800',
+                     'signed': {**signed()['transaction']['signed'], 'fields': 'token note'}}},
+], ids=['unsigned', 'another key', 'changed after', 'token not signed', 'not a signature', 'no such digest', 'empty',
+        'a name repeated', 'a name not sent', 'not a plain value', 'half a character'])
 def test_an_event_without_the_gateways_signature_is_refused_and_nothing_is_asked(
         client, invoice, gateway, django_capture_on_commit_callbacks, body):
     cash = _late(invoice, gateway, django_capture_on_commit_callbacks)
@@ -677,6 +685,130 @@ def test_a_signed_event_settles_the_charge(client, invoice, gateway, django_capt
     assert _receive(client, signed(algorithm=algorithm)).status_code == 200
     cash.refresh_from_db()
     assert cash.status == 'complete' and _balance(invoice) == Decimal('0')
+
+
+def test_the_senders_list_of_names_cannot_make_the_check_large():
+    """An unsigned 56 KB request made 140 MB: one 8,000-letter value, named 8,000 times (review, must-fix 1)."""
+    import tracemalloc
+    service = SpreedlyService('env', 'zz-secret', 'zz-gateway', signing_key=SIGNING_KEY)
+    many = {f'f{n}': 'x' * 100 for n in range(5000)}
+    for event in ({'token': 'x' * 8000, 'signed': {'algorithm': 'sha1', 'fields': 'token ' * 8000, 'signature': ''}},
+                  {'token': 'x' * 8000, 'signed': {'algorithm': 'sha1', 'fields': 'token ' * 300, 'signature': ''}},
+                  {'token': 't', **many, 'signed': {'algorithm': 'sha1', 'fields': 'token ' + ' '.join(many), 'signature': ''}}):
+        tracemalloc.start()
+        assert service.is_signed(event) is False
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 1_000_000, peak
+
+
+def test_the_webhook_is_off_as_shipped(client, invoice, gateway, django_capture_on_commit_callbacks):
+    """Bill, 2026-12-28, Q792: "off and say so. Turning it on is a support issue"."""
+    from django.core.management import call_command
+    from apps.sync.models import Connection
+    call_command('seed_connections', only='conn-pay-spreedly', verbosity=0)
+    stub = Connection.objects.get(ida='conn-pay-spreedly')
+    assert stub.config['webhook_on'] is False
+    said = stub.comments['public'][0]['text']
+    assert 'OFF in this release' in said and 'WebClerk support' in said
+    cash = _late(invoice, gateway, django_capture_on_commit_callbacks)
+    gateway.webhook_on = False
+    for body in (signed(), {}, {'transaction': 'x'}):
+        answer = _receive(client, body)
+        assert (answer.status_code, answer.json()['error']['code']) == (503, 'webhook_off'), answer.content
+    cash.refresh_from_db()
+    assert cash.status == 'processing' and gateway.asked == []
+
+
+def test_an_event_is_refused_unread_and_no_key_is_opened_while_the_webhook_is_off(client, db, monkeypatch):
+    """Review of fix/gates, G3: the body was parsed and the keys decrypted, and then it was refused."""
+    from apps.sync.models import Connection
+    from apps.sync.services import connections
+    opened = []
+    monkeypatch.setattr(connections, 'credentials', lambda conn: opened.append(conn.pk) or {})
+    conn = Connection.objects.create(name='zz', type='api', status='active', config={'provider': 'spreedly'})
+    for body in ('{"transaction": {"token": "txn-1"}}', 'not json', '[' * 5000):
+        answer = _receive(client, body)
+        assert (answer.status_code, answer.json()['error']['code']) == (503, 'webhook_off'), answer.content
+    assert opened == []
+    Connection.objects.filter(pk=conn.pk).update(config={'provider': 'spreedly', 'webhook_on': True})
+    assert _receive(client, 'not json').json()['error']['code'] == 'webhook_not_set_up' and opened == [conn.pk]
+
+
+def test_an_event_that_is_not_json_is_refused_when_the_webhook_is_on(client, gateway):
+    answer = _receive(client, 'not json')
+    assert (answer.status_code, answer.json()['error']['code']) == (400, 'invalid_json'), answer.content
+
+
+def test_an_installed_connection_is_switched_off_and_says_so_once(db, capsys):
+    from importlib import import_module
+    from django.apps import apps
+    from apps.sync.models import Connection
+    forward = import_module('apps.sync.migrations.0019_card_events_are_off').forward
+    old = Connection.objects.create(name='zz', type='api', config={'provider': 'spreedly', 'currency': 'USD'},
+                                    comments={'public': [{'text': 'mine'}]})
+    kept = Connection.objects.create(name='yy', type='api', config={'provider': 'spreedly', 'webhook_on': True})
+    forward(apps, None)
+    forward(apps, None)
+    old.refresh_from_db(), kept.refresh_from_db()
+    assert old.config == {'provider': 'spreedly', 'currency': 'USD', 'webhook_on': False}
+    assert [c['text'][:4] for c in old.comments['public']] == ['mine', 'Paym']
+    assert kept.config['webhook_on'] is True
+    assert '0 given webhook_on = false, 0 told' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('held, on', [({}, False), ({'webhook_on': False}, False), ({'webhook_on': True}, True)])
+def test_the_switch_is_the_connections_and_missing_is_off(db, held, on):
+    from apps.sync.models import Connection
+    from apps.sync.services.connections import set_credentials
+    conn = Connection(name='zz', type='api', status='active', config={'provider': 'spreedly', **held})
+    set_credentials(conn, {'client_id': 'zz-env', 'client_secret': 'zz-secret', 'token': 'zz-gateway'})
+    conn.save()
+    assert takes_events() is on
+
+
+@pytest.mark.parametrize('role, may', [('admin', True), ('accounting', False), ('sales', False), ('agent', False)])
+def test_the_owner_and_an_admin_turn_it_on_and_nobody_else(client, django_user_model, role, may):
+    import json
+    from pathlib import Path
+    from apps.core.models import Setting
+    from apps.core.services.access import clear_cache
+    from apps.sync.models import Connection
+    shipped = next(s for s in json.loads((Path(__file__).resolve().parents[1] / 'init-bundle.json').read_text())['settings']
+                   if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'connection')
+    Setting.objects.filter(purpose='wc:model', parent_model='connection').delete()
+    Setting.authorized_create(name='connection', purpose='wc:model', parent_model='connection', role='all', is_active=True,
+                           security_level=1, config=shipped['config'])
+    clear_cache()
+    conn = Connection.objects.create(name='zz', type='api', status='paused', config={'provider': 'spreedly'})
+    sign_in(client, django_user_model.objects.create_user(email='zz@wc.test', password='x', username='', role=role))
+    answer = client.put(f'/wcapi/connection/{conn.pk}/', {'config': {'webhook_on': True}}, content_type='application/json')
+    conn.refresh_from_db()
+    assert (answer.status_code == 200, conn.config.get('webhook_on', False)) == (may, may), answer.content
+
+
+def test_a_charge_with_no_answer_says_how_to_find_it_and_the_invoice_is_paid_by_hand(
+        client, django_user_model, invoice, gateway, django_capture_on_commit_callbacks):
+    """With the webhook off nothing settles it, and no command does: the Cash stays at processing and holds no
+    money. A person who found the charge at the processor records it as a Cash of its own."""
+    def silent(*a, **k):
+        raise TimeoutError('no answer')
+    gateway.purchase = silent
+    cash = _payservice_cash(invoice)
+    _pay(cash, django_capture_on_commit_callbacks)
+    cash.refresh_from_db()
+    assert cash.status == 'processing' and not cash.amount and _balance(invoice) == Decimal('100')
+    assert f'wc3-{cash.pk}' in str(cash.comments['process'])
+    sign_in(client, django_user_model.objects.create_user(email='zz@wc.test', password='x', username='', role='accounting'))
+    for body in ({'status': 'complete'}, {'status': 'failed'}, {'amount': '100.00'}):
+        client.put(f'/wcapi/cash/{cash.pk}/', body, content_type='application/json')
+        cash.refresh_from_db()
+        assert cash.status == 'processing' and not cash.amount, body
+    by_hand = save_record(Actor.system(), {'model_name': 'cash', 'customer_id': invoice.customer_id, 'amount': '100.00',
+                                           'method': 'card', 'gateway': 'manual'}).obj
+    from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
+    apply_cash_to_invoice(by_hand.pk, invoice.pk, Decimal('100.00'))
+    assert _balance(invoice) == Decimal('0')
 
 
 def test_with_no_signing_key_on_the_connection_every_event_is_refused_loudly(

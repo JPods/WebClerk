@@ -18,11 +18,12 @@ arrives as count workorders through the import door (§17.5); this command is th
 exception, named in the ratchet like fix #2's orphan delete.
 
     manage.py seed_demo_layers            # report what it would create
-    manage.py seed_demo_layers --apply    # create the layers
+    manage.py seed_demo_layers --apply --backup FILE    # create the layers
 """
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
+from apps.core.services import named_backup
 
 # Every third item splits in three, the next in two; the rest get one layer at the base cost.
 SPLITS = {0: (Decimal('0.80'), Decimal('1.00'), Decimal('1.25')),
@@ -56,9 +57,10 @@ class Command(BaseCommand):
     help = "Demo only: create cost layers for item stock that has none (some split at varying costs)"
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Create the layers (default: report only)')
+        named_backup.add_arguments(parser)
 
-    def handle(self, *args, apply=False, **options):
+    def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from apps.core.services import data_set
         if not data_set.is_demo():
             raise CommandError("seed_demo_layers runs on demo data only. A real install's opening stock "

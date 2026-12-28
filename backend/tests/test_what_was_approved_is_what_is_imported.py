@@ -117,7 +117,7 @@ def test_an_approval_is_not_given_once_a_record_has_moved(client, django_user_mo
     _the_record(b, mine, None)
     sign_out(client)
     sign_in(client, django_user_model.objects.create_user(email=bundle_import.settings.ALICE_WC_EMAIL, password='x',
-                                                          username='', role='agent'))
+                                                          username='', role='agent', config={'agent': {'key': 'alice'}}))
     status, _, body = _cmd(client, b, 'approve')
     assert status == 409 and body['error']['code'] == 'changed_since_preview', body
 

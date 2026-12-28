@@ -453,6 +453,11 @@ def _invoices_of_the_order():
 
 def edit_refusal(actor, model_name: str, obj, verb: str = 'save') -> Optional[tuple]:
     """(code, message): why this record is outside the rows this actor may change; None when it is not."""
+    if access.model_key(model_name) == 'contact':
+        from apps.core.services.agent_logins import edit_denial
+        why = edit_denial(actor, obj.pk)
+        if why:
+            return 'agent_login', why
     q = edit_scope_q(actor, model_name, verb)
     rows = type(obj).objects.filter(pk=obj.pk)
     if q is None or rows.filter(q).exists():

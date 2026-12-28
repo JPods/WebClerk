@@ -15,6 +15,7 @@ from apps.core import layouts
 from apps.core.models import Setting
 from apps.core.services import definition
 from apps.core.services.door import Refused
+from apps.core.services import command_log
 
 
 class Command(BaseCommand):
@@ -26,6 +27,7 @@ class Command(BaseCommand):
         parser.add_argument('--capture', action='store_true',
                             help='Write the layouts in use into apps/core/layouts/layouts.json')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         qs = Setting.objects.filter(purpose='wc:model').order_by('parent_model', 'id')
         if options['model']:

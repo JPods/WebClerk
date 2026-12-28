@@ -12,6 +12,7 @@ removing it changes no one's access. Bill, 2026-09-24: yes, prune them.
 from django.core.management.base import BaseCommand
 
 from apps.core.services import access
+from apps.core.services import command_log
 
 
 def _is_leaf_name(name, leaves) -> bool:
@@ -31,6 +32,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--apply', action='store_true', help='Write the pruned lists.')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         from apps.core.models.setting import Setting
         from apps.core.services import field_leaves as fl

@@ -24,7 +24,7 @@ def test_each_human_admin_is_asked_once_and_no_agent():
     assert Action.objects.filter(purpose=system_admin.ACTION_PURPOSE).count() == 2
 
 
-def test_confirmations_sent_to_agents_are_completed_report_first(capsys):
+def test_confirmations_sent_to_agents_are_completed_report_first(capsys, backup_file):
     from django.core.management import call_command
     agent = Contact.objects.create(email='allie@x.internal', role='agent', is_superuser=True)
     human = Contact.objects.create(email='bill@example.com', role='admin')
@@ -36,7 +36,7 @@ def test_confirmations_sent_to_agents_are_completed_report_first(capsys):
     assert f'Action {to_agent.pk}' in capsys.readouterr().out
     to_agent.refresh_from_db()
     assert to_agent.status == 'open'
-    call_command('close_agent_confirmations', '--apply')
+    call_command('close_agent_confirmations', '--apply', '--backup', backup_file)
     to_agent.refresh_from_db(); to_human.refresh_from_db()
     assert to_agent.status == 'complete' and 'agent login cannot confirm' in to_agent.description['en']
     assert to_human.status == 'open'

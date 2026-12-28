@@ -10,21 +10,33 @@
         if not apply:
             named_backup.say_how(self)
 
-The one check of its kind. A command whose whole work is sample or demo records asks
-data_set.require_disposable instead.
+The one check of its kind (Q796: every --apply command that changes business records). A command that changes
+settings, layouts or access lists logs what it changed instead (command_log).
+
+The file is read, never loaded: pg_restore lists what it holds, then reads it to its end. It must be a whole
+dump, of this database, with every table this database has, made in the last day.
 """
 from __future__ import annotations
 
+import os
+import re
 import shlex
+import subprocess
 import time
+from calendar import timegm
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import CommandError
 
 MAX_AGE_HOURS = 24
-#: How a pg_dump file begins: the custom format (-Fc), and plain SQL within its first lines.
-CUSTOM, PLAIN = b'PGDMP', b'PostgreSQL database dump'
+#: Two clocks may differ by this much before a file counts as dated in the future.
+CLOCKS_DIFFER = 300
+#: How a pg_dump file in the custom format (-Fc) begins. A plain SQL dump names no database and cannot be
+#: checked without loading it, so it is not taken.
+CUSTOM = b'PGDMP'
+#: Reading a whole dump takes as long as its size; one that hangs is no backup.
+READ_SECONDS = 3600
 
 
 def add_arguments(parser) -> None:
@@ -35,7 +47,8 @@ def add_arguments(parser) -> None:
 
 
 def pg_dump_args(path) -> list[str]:
-    """pg_dump of this server's own database to ``path``. The password is never in it."""
+    """pg_dump of this server's own database to ``path``. The password is never in it. Run it with TZ=UTC: a
+    dump keeps the time it was made without its zone, and why_not reads it as UTC."""
     from django.db import connection
     db = connection.settings_dict
     args = ['pg_dump', '-Fc', db['NAME'], '-f', str(path)]
@@ -52,7 +65,7 @@ def backup_command() -> str:
     stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     folder = Path(settings.DATA_DIR) / 'backups' / 'before-apply'
     path = folder / f"{connection.settings_dict['NAME']}-{stamp}.dump"
-    return f'(umask 077 && mkdir -p {shlex.quote(str(folder))} && {shlex.join(pg_dump_args(path))})'
+    return f'(umask 077 && mkdir -p {shlex.quote(str(folder))} && TZ=UTC {shlex.join(pg_dump_args(path))})'
 
 
 def why_not(path) -> str:
@@ -62,18 +75,78 @@ def why_not(path) -> str:
     file = Path(path)
     if not file.is_file():
         return f'There is no backup file at {path}.'
-    with file.open('rb') as f:
-        head = f.read(256)
-    if not (head.startswith(CUSTOM) or PLAIN in head):
-        return f'{path} is not a pg_dump file.'
-    if time.time() - file.stat().st_mtime > MAX_AGE_HOURS * 3600:
+    try:
+        with file.open('rb') as f:
+            head = f.read(len(CUSTOM))
+    except OSError as e:
+        return f'The backup {path} cannot be read: {e.strerror}.'
+    if head != CUSTOM:
+        return f'{path} is not a pg_dump file in the custom format (-Fc).'
+    why = _date_is_wrong(path, file.stat().st_mtime)            # the cheap question first
+    if why:
+        return why
+    listed, why = _pg_restore('--list', str(file))
+    if why:
+        return f'The backup {path} cannot be read: {why}'
+    return (_date_is_wrong(path, _made_at(listed)) or _not_this_database(path, listed)
+            or _not_whole(path, _pg_restore('--file', os.devnull, str(file))[1]))
+
+
+def _pg_restore(*args) -> tuple:
+    """(what it printed, what went wrong). It is given no database, so it can only read the file."""
+    try:
+        done = subprocess.run(['pg_restore', *args], capture_output=True, text=True, errors='replace',
+                              timeout=READ_SECONDS, env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'})
+    except FileNotFoundError:
+        return '', 'pg_restore is not installed here, and a backup is checked with it.'
+    except subprocess.TimeoutExpired:
+        return '', f'pg_restore did not finish in {READ_SECONDS} seconds.'
+    said = (done.stderr.strip().splitlines() or [f'pg_restore ended with {done.returncode}.'])[0]
+    return done.stdout, said if done.returncode else ''
+
+
+def _made_at(listed: str):
+    """When the dump says it was made; None when it does not say. The file's own date is not enough: a copy
+    of an old dump is a new file."""
+    said = re.search(r'^;\s*Archive created at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', listed, re.M)
+    return timegm(time.strptime(said.group(1), '%Y-%m-%d %H:%M:%S')) if said else None
+
+
+def _date_is_wrong(path, made) -> str:
+    if made is None:
+        return f'The backup {path} does not say when it was made.'
+    age = time.time() - made
+    if age < -CLOCKS_DIFFER:
+        return (f'The backup {path} is dated in the future. A dump made by hand carries the local time: make it '
+                f'with TZ=UTC, as the command above does.')
+    if age > MAX_AGE_HOURS * 3600:
         return f'The backup {path} is more than {MAX_AGE_HOURS} hours old.'
     return ''
 
 
+def _not_this_database(path, listed: str) -> str:
+    """The dump's own list: the name of the database it was made from, and the rows of every table here."""
+    from django.db import connection
+    here = connection.settings_dict['NAME']
+    said = re.search(r'^;\s*dbname: (.*)$', listed, re.M)
+    name = said.group(1).strip() if said else ''
+    if name != here:
+        return f'The backup {path} is of the database {name or "(not named)"}, and this one is {here}.'
+    held = set(re.findall(r'^\d+; \d+ \d+ TABLE DATA \S+ (\S+) ', listed, re.M))
+    lacks = sorted(set(connection.introspection.table_names()) - held)
+    if lacks:
+        return (f'The backup {path} does not hold the rows of {len(lacks)} table(s) of this database: '
+                f'{", ".join(lacks[:5])}.')
+    return ''
+
+
+def _not_whole(path, why: str) -> str:
+    return f'The backup {path} is not whole: {why}' if why else ''
+
+
 def asked_to_apply(command, options) -> bool:
     """False on a bare run. With --apply: prints the backup command, then refuses unless --backup names a
-    pg_dump file made in the last day. Asked before the command reads or writes anything."""
+    whole dump of this database made in the last day. Asked before the command reads or writes a record."""
     if not options['apply']:
         return False
     command.stdout.write('Back up first, with this command:')

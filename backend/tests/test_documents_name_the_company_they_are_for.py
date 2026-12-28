@@ -59,16 +59,19 @@ def _run(*args):
 
 
 @pytest.mark.usefixtures('demo_data')
-def test_the_command_says_first_and_writes_when_told_with_a_backup(renamed, tmp_path):
+def test_the_command_says_first_and_writes_when_told_with_a_backup(renamed, tmp_path, backup_file):
     before = [type(d).objects.filter(pk=d.pk).values('totals', 'status', 'dt_journaled').get() for d in renamed]
     said = _run()
     assert "'Old customer'" in said and "'New vendor'" in said and _names(renamed) == ['Old customer', 'Old vendor']
     with pytest.raises(CommandError, match='--backup'):
         _run('--apply')
     assert _names(renamed) == ['Old customer', 'Old vendor']
-    backup = tmp_path / 'before.sql'
-    backup.write_text('-- dump')
-    assert 'Applied: 2 ' in _run('--apply', '--backup', str(backup))
+    note = tmp_path / 'before.sql'
+    note.write_text('-- dump')
+    with pytest.raises(CommandError, match='not a pg_dump'):
+        _run('--apply', '--backup', str(note))
+    assert _names(renamed) == ['Old customer', 'Old vendor']
+    assert 'Applied: 2 ' in _run('--apply', '--backup', backup_file)
     assert _names(renamed) == ['New customer', 'New vendor']
     assert before == [type(d).objects.filter(pk=d.pk).values('totals', 'status', 'dt_journaled').get() for d in renamed]
     assert 'they are for: 0' in _run()

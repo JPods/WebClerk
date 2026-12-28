@@ -272,7 +272,13 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
         if self.is_superuser and not self.role:
             self.role = 'admin'
         made = self._state.adding
+        # Whoever signed in at the old address or with the old password is signed out, unless it is
+        # the person who changed it (services/sessions.py).
+        from apps.core.services.sessions import changed_by_another, end_sessions
+        moved = changed_by_another(self, kwargs.get('update_fields'))
         super().save(*args, **kwargs)
+        if moved:
+            end_sessions(self.pk, f'{moved} changed by another')
         # After save, keep scalar comm fields and communication tables in sync. The records
         # this makes or claims must not save the contact again (communications.signals).
         from apps.communications.signals import contact_saving

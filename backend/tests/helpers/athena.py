@@ -11,6 +11,6 @@ def athena_clears():
     from apps.docs.services import document_sanitizer as san
     from unittest import mock
     settings.ATHENA_WC_EMAIL = ATHENA
-    Contact.objects.get_or_create(email=ATHENA, defaults={'role': 'agent'})
+    Contact.objects.get_or_create(email=ATHENA, defaults={'role': 'agent', 'config': {'agent': {'key': 'athena'}}})
     with mock.patch.object(san, 'clamav_scan', return_value=('clean', [])):
         return athena_pass.run()

@@ -220,11 +220,9 @@ def check_platform() -> list:
 
 def check_agent_logins() -> list:
     """An agent login that is a superuser passes every gate (security audit H3)."""
-    from django.conf import settings
     from django.db.models import Q
     from apps.core.models import Contact
-    emails = [e for e in (getattr(settings, k, '') for k in ('ALICE_WC_EMAIL', 'ANDI_WC_EMAIL', 'ATHENA_WC_EMAIL')) if e]
-    rows = Contact.objects.filter(is_superuser=True).filter(Q(role='agent') | Q(email__in=emails))
+    rows = Contact.objects.filter(is_superuser=True).filter(Q(role='agent') | Q(config__has_key='agent'))
     names = sorted(rows.values_list('email', flat=True))
     if not names:
         return []

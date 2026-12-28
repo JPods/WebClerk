@@ -2,11 +2,12 @@
 2026-11-29: each human admin is asked, no agent; Alice and Allie cannot confirm it).
 
     manage.py close_agent_confirmations            # report
-    manage.py close_agent_confirmations --apply    # complete them, each through the save door, with a note
+    manage.py close_agent_confirmations --apply --backup FILE    # complete them, each through the save door, with a note
 """
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
+from apps.core.services import named_backup
 
 NOTE = ('Completed: an agent login cannot confirm the system administrator; each human admin is asked '
         '(system_admin.human_admins, 2026-11-29).')
@@ -16,9 +17,10 @@ class Command(BaseCommand):
     help = 'Complete system-administrator confirmations assigned to agent logins (report unless --apply).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Complete them.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from apps.core.models import Action, Contact
         from apps.core.services import system_admin
         from apps.core.services.door import Actor
@@ -33,8 +35,8 @@ class Command(BaseCommand):
         if not rows:
             self.stdout.write('None.')
             return
-        if not options['apply']:
-            self.stdout.write(f'{len(rows)} to complete. Run with --apply.')
+        if not apply:
+            self.stdout.write(f'{len(rows)} to complete. Run with --apply --backup <file>.')
             return
         actor = Actor.system(source='close_agent_confirmations')
         for a in rows:

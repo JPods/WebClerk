@@ -63,7 +63,8 @@ class SpreedlyService:
         """Make authenticated request to Spreedly API: the one way in and out. The path can hold the gateway's
         token, and requests puts the path in the text of its errors; Spreedly's answer can quote the card's
         token. None of them is logged, raised or returned (_without_keys). A refund, a void or a look-up does not
-        name the card it is about, so a token there is known by its form alone (_without_a_token)."""
+        name the card it is about, so a token its answer names nowhere but in a sentence is known by its form
+        (_without_a_token)."""
         does = path.rsplit('/', 1)[-1].removesuffix('.json') if path.startswith('/gateways/') else path
         try:
             resp = requests.request(
@@ -174,12 +175,23 @@ class SpreedlyService:
         signed = txn.get('signed')
         if not isinstance(signed, dict) or signed.get('algorithm') not in SIGNED_WITH:
             return False
-        fields = str(signed.get('fields') or '').split()
-        if 'token' not in fields:
+        named, signature = signed.get('fields'), signed.get('signature')
+        if not isinstance(named, str) or len(named) > NAMES_LIMIT or not isinstance(signature, str) or len(signature) > 200:
             return False
-        said = '|'.join(_as_signed(txn.get(name)) for name in fields)
-        ours = hmac.new(self.signing_key.encode(), said.encode(), getattr(hashlib, signed['algorithm'])).hexdigest()
-        return hmac.compare_digest(ours.encode(), str(signed.get('signature') or '').encode())
+        fields = named.split()
+        # The sender chooses the names, and nothing is proved yet. Each names one plain value of this transaction,
+        # once: so what is joined is never longer than what was sent (a name repeated 8,000 times made 140 MB of
+        # a 56 KB body: review of fix/card-finish, 1).
+        if 'token' not in fields or len(set(fields)) != len(fields) or not all(
+                name in txn and not isinstance(txn[name], (dict, list)) for name in fields):
+            return False
+        try:
+            said = '|'.join(_as_signed(txn[name]) for name in fields).encode()
+            theirs = signature.encode()
+        except UnicodeEncodeError:                       # half a character: Spreedly signed no such text
+            return False
+        ours = hmac.new(self.signing_key.encode(), said, getattr(hashlib, signed['algorithm'])).hexdigest()
+        return hmac.compare_digest(ours.encode(), theirs)
 
     # ── Gateway management ───────────────────────────────────────────
 
@@ -203,8 +215,11 @@ class SpreedlyService:
         return self._request("PUT", f"/payment_methods/{pm_token}/redact.json")
 
 
-#: The form of Spreedly's tokens: one unbroken run of letters and digits, both among them (27 of them in its guides).
-_A_TOKEN = re.compile(r'(?<![A-Za-z0-9])(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{20,}(?![A-Za-z0-9])')
+#: The form of Spreedly's tokens: one unbroken run of 20 or more letters and digits (27 in its guides). It holds a
+#: letter and a digit, or, as about one in a hundred does, no digit but both small and capital letters. The second
+#: net only: a token this call sent or was answered with is known by its value (_card_tokens).
+_A_TOKEN = re.compile(r'(?<![A-Za-z0-9])(?:(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])|(?=[A-Z]*[a-z])(?=[a-z]*[A-Z]))'
+                      r'[A-Za-z0-9]{20,}(?![A-Za-z0-9])')
 
 
 def _without_a_token(text: str, path: str) -> str:
@@ -222,6 +237,8 @@ def _worded_without_a_token(node, path: str):
     return [_worded_without_a_token(value, path) for value in node] if isinstance(node, list) else node
 
 
+#: How long the list of names in `signed.fields` may be. A transaction has about 30 fields.
+NAMES_LIMIT = 2000
 #: The digests a webhook may name. Spreedly's guide shows sha1.
 SIGNED_WITH = ('sha1', 'sha256', 'sha512')
 
@@ -232,15 +249,15 @@ def _as_signed(value) -> str:
 
 
 def _card_tokens(path: str, *bodies) -> set:
-    """The payment method tokens a call names: in its path, in what was sent, and in what came back."""
+    """The payment method tokens a call names: in its path, in what was sent, and in what came back, an answer
+    that refuses included."""
     found = {path.split('/')[2].removesuffix('.json')} if path.startswith('/payment_methods/') else set()
 
     def look(node):
         if isinstance(node, dict):
             method = node.get('payment_method')
-            found.update(t for t in (node.get('payment_method_token'),
-                                     method.get('token') if isinstance(method, dict) else None)
-                         if t and isinstance(t, str))
+            of_it = (method.get('token'), method.get('third_party_token')) if isinstance(method, dict) else ()
+            found.update(t for t in (node.get('payment_method_token'), *of_it) if t and isinstance(t, str))
         for held in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
             look(held)
     look(list(bodies))
@@ -325,6 +342,12 @@ def card_connection():
     if len(rows) > 1:
         raise SeveralInUse('more than one Spreedly Connection is active')
     return rows[0]
+
+
+def takes_events() -> bool:
+    """config.webhook_on of the Connection in use: whether payment events are taken at all (Q792). Asked
+    before anything of an event is read, so it opens no key. Raises NotSetUp when none is in use."""
+    return (card_connection().config or {}).get('webhook_on') is True
 
 
 class SpreedlyError(Exception):

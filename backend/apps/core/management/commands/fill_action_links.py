@@ -5,20 +5,22 @@ A record's refs.links.action[] carries {id, action, assigned_to, dt_deadline, st
 save door keeps them; this fills the ones already there.
 
     manage.py fill_action_links            # lists what it would change
-    manage.py fill_action_links --apply    # writes them (version bumped, as a link side is)
+    manage.py fill_action_links --apply --backup FILE    # writes them (version bumped, as a link side is)
 """
 from django.core.management.base import BaseCommand
 
 from apps.core.services.links_sync import models_with_refs
+from apps.core.services import named_backup
 
 
 class Command(BaseCommand):
     help = "Fill the action display summary on existing refs.links.action[] entries."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write them; without it, only list.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
+        apply = named_backup.asked_to_apply(self, opts)
         from django.db import transaction
         from apps.core.services import action_summary
 
@@ -32,8 +34,8 @@ class Command(BaseCommand):
                     listed = refs['links'][action_summary.KEY]
                     self.stdout.write(f"{model_cls._meta.model_name} #{row['pk']}: "
                                       f"{len(listed) if isinstance(listed, list) else 0} action link(s) to fill")
-        if not opts['apply']:
-            self.stdout.write(f"{len(stale)} to fill. Run with --apply to write them.")
+        if not apply:
+            self.stdout.write(f"{len(stale)} to fill. Run with --apply --backup <file> to write them.")
             return
         written = 0
         for model_cls, pk in stale:

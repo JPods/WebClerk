@@ -12,8 +12,15 @@ from apps.transactions.models import Order, OrderLine
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def _backup(backup_file, monkeypatch):
+    monkeypatch.setitem(globals(), 'BACKUP', backup_file)
+
+
 def _run(**options):
     out = StringIO()
+    if options.get('apply'):
+        options['backup'] = BACKUP                 # noqa: F821  _backup sets it
     call_command('ensure_model_defaults', model='orderline', stdout=out, **options)
     return out.getvalue()
 

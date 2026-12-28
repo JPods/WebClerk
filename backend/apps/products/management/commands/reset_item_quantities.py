@@ -34,9 +34,9 @@ and is corrected by accounted entries, never by a reset. The command refuses any
 that is not demo (core/services/data_set.py).
 
     manage.py reset_item_quantities                       # dry run
-    manage.py reset_item_quantities --apply
-    manage.py reset_item_quantities --apply --on-hand 50  # open physical items at 50
-    manage.py reset_item_quantities --apply --item-id 612
+    manage.py reset_item_quantities --apply --backup FILE
+    manage.py reset_item_quantities --apply --backup FILE --on-hand 50  # open physical items at 50
+    manage.py reset_item_quantities --apply --backup FILE --item-id 612
 """
 from collections import defaultdict
 from decimal import Decimal
@@ -47,6 +47,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models.pending import ALLOCATION_PURPOSE, OPENING_PURPOSE
+from apps.core.services import named_backup
 
 BUCKETS = ('on_hand', 'on_so', 'on_po', 'on_wo', 'on_qt', 'on_in', 'on_rc', 'in_process', 'allocated',
            'available')
@@ -60,7 +61,7 @@ class Command(BaseCommand):
     help = "Reset items to a balanced opening position (Pendings, layers, commitments agree)"
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='write the reset')
+        named_backup.add_arguments(parser)
         parser.add_argument('--on-hand', type=int, default=None,
                             help='open every physical item at this quantity (default: what it holds now)')
         parser.add_argument('--item-id', type=int, default=None, help='one item only')
@@ -68,6 +69,7 @@ class Command(BaseCommand):
                             help='warehouse opening layers land in (default: 1)')
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from django.conf import settings
         from apps.core.models import Pending
         from apps.core.services import data_set
@@ -127,8 +129,8 @@ class Command(BaseCommand):
             f"receipt lines; {sum(1 for p in plan.values() if p['opening'])} opening balances "
             f"({sum(p['opening'] for p in plan.values())} units, warehouse {warehouse.code}); "
             f"{sum(1 for p in plan.values() if p['allocated'])} allocations re-made")
-        if not options['apply']:
-            self.stdout.write(self.style.WARNING('Dry run — pass --apply to write.'))
+        if not apply:
+            self.stdout.write(self.style.WARNING('Dry run — pass --apply --backup <file> to write.'))
             return
 
         now_ms = int(timezone.now().timestamp() * 1000)

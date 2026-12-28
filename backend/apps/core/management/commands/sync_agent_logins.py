@@ -7,6 +7,15 @@ their emails at level 4 (common.levels.EMPLOYEE_LEVEL, Q752), so employees read 
 Run it at install and at every deploy; after a database restore it brings the agents
 back. Without an LLM (OLLAMA_BASE_URL empty) they are passengers — they still log in.
 
+Whatever it repairs, it ends that login's sessions: one opened as Athena before the repair still renewed
+itself and still cleared held files (core/services/sessions.py). The agent signs in again.
+
+Each of the three carries a mark, config.agent, and the doors that open for one agent only read the
+mark, never the address (core/services/agent_logins.py). This command writes it. An agent is found
+by its mark first, so a database copied from another installation has its three logins given this
+installation's addresses and passwords; one made before the mark is found by its address. A person's
+contact at an agent's address is never made into the agent: the command stops and names it.
+
 On a demo with nobody in it yet, the owner comes first: add_owner loads the demo data there, and its
 records keep their ids. A login made before it took contact 1, and the data could not be loaded.
 
@@ -17,9 +26,24 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-AGENTS = (('Alice', 'ALICE_WC_EMAIL', 'ALICE_WC_PASSWORD'),
-          ('Andi', 'ANDI_WC_EMAIL', 'ANDI_WC_PASSWORD'),
-          ('Athena', 'ATHENA_WC_EMAIL', 'ATHENA_WC_PASSWORD'))
+from apps.core.services.agent_logins import AGENTS, agent_key, env_address, marked
+from apps.core.services.sessions import end_sessions
+
+
+def _contact_of(key: str, email: str):
+    """(the contact that is this agent, or None; the ones wrongly marked as it too)."""
+    from apps.core.models import Contact
+    rows = list(marked(key))
+    here = Contact.objects.filter(email__iexact=email).first()
+    contact = next((c for c in rows if here is not None and c.pk == here.pk), None) or (rows[0] if rows else None)
+    if here is not None and (contact is None or contact.pk != here.pk):
+        if agent_key(here) or here.role != 'agent' or contact is not None:
+            raise CommandError(
+                f'Contact #{here.pk} (role {here.role or "none"}) has the address .env gives {key.title()}, and is '
+                f'not {key.title()}\'s login. Nothing was changed. Find out how it got the address, give that contact '
+                f'another one, then run this again.')
+        contact = here                       # made before the mark
+    return contact, [c for c in rows if c.pk != contact.pk]
 
 
 class Command(BaseCommand):
@@ -29,7 +53,8 @@ class Command(BaseCommand):
         from apps.communications.services.attention import raise_with_emails
         from apps.core.models import Contact
         from common.levels import EMPLOYEE_LEVEL
-        missing = [k for _, e, p in AGENTS for k in (e, p) if not getattr(settings, k, '')]
+        missing = [f'{prefix}_{part}' for prefix in AGENTS.values() for part in ('EMAIL', 'PASSWORD')
+                   if not getattr(settings, f'{prefix}_{part}', '')]
         if missing:
             raise CommandError(f'.env is missing {", ".join(missing)} — run: manage.py init_instance_env')
         from apps.core.services import data_set
@@ -39,16 +64,27 @@ class Command(BaseCommand):
                                'before it would take the first. Then run this again.')
         passenger = not settings.OLLAMA_BASE_URL
         with transaction.atomic():
-            for name, email_key, password_key in AGENTS:
-                email = getattr(settings, email_key).strip().lower()
-                password = getattr(settings, password_key)
-                contact = Contact.objects.filter(email__iexact=email).first()
+            for key, prefix in AGENTS.items():
+                name, email = key.title(), env_address(key)
+                password = getattr(settings, f'{prefix}_PASSWORD')
+                contact, others = _contact_of(key, email)
+                for other in others:
+                    other.config = {k: v for k, v in other.config.items() if k != 'agent'}
+                    other.save(update_fields=['config', 'dt_modified'])
+                    end_sessions(other.pk, f'was marked as {name} too')
+                    self.stdout.write(f'  {name:6} contact #{other.pk} was marked as {name} too: mark taken off')
                 created = contact is None
                 if created:
                     contact = Contact.objects.create_user(email=email, name_first=name, name_last='',
                                                           role='agent', source_name='instance agent',
-                                                          security_level=EMPLOYEE_LEVEL)
+                                                          security_level=EMPLOYEE_LEVEL,
+                                                          config={'agent': {'key': key}})
                 changed = []
+                was = (contact.email or '').strip().lower()
+                if was != email:
+                    contact.email = email; changed.append('address')
+                if agent_key(contact) != key:
+                    contact.config = {**(contact.config or {}), 'agent': {'key': key}}; changed.append(f'marked as {name}')
                 if contact.role != 'agent':
                     contact.role = 'agent'; changed.append('role')
                 if contact.is_superuser:                    # an agent is never a superuser (Q574)
@@ -59,6 +95,9 @@ class Command(BaseCommand):
                     contact.set_password(password); changed.append('password')
                 if changed:
                     contact.save()
+                    end_sessions(contact.pk, f'{name}: ' + ', '.join(changed))
+                if was and was != email:             # else it is a second address, and could become the login
+                    contact.emails.filter(email__iexact=was).delete()
                 if raise_with_emails(contact, EMPLOYEE_LEVEL):
                     changed.append(f'security level {EMPLOYEE_LEVEL}')
                 state = 'created' if created else ('repaired: ' + ', '.join(changed) if changed else 'ok')

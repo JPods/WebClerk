@@ -198,7 +198,7 @@ def task_recompute_basic_stats(self, limit=5000, batch_size=500):
 @shared_task(bind=True, max_retries=1, default_retry_delay=120)
 def task_ensure_model_defaults(self, model=None):
     """
-    Add the JSON keys stored records lack (manage.py ensure_model_defaults --apply).
+    Add the JSON keys stored records lack (the work of manage.py ensure_model_defaults).
 
     Run daily to catch any drift. Safe to run again. It adds keys only, and leaves a locked, posted or
     finished document and its lines as they are.
@@ -206,7 +206,8 @@ def task_ensure_model_defaults(self, model=None):
     try:
         logger.info(f"Starting ensure_model_defaults (model={model})")
         out = StringIO()
-        call_command('ensure_model_defaults', apply=True, model=model, stdout=out)
+        from apps.core.management.commands.ensure_model_defaults import Command
+        Command(stdout=out).fill(apply=True, model=model)
         output = out.getvalue()
         logger.info(f"ensure_model_defaults complete:\n{output}")
         result = {'success': True, 'output': output}

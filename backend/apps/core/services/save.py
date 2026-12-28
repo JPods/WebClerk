@@ -301,6 +301,8 @@ SERVER_KEPT_LEAVES = {
     # What is left to apply is the amount less the applications (cash_pending.available_by_journal). The
     # audit trail, the amount held for the gateway's answer and the card's reference are what pay wrote.
     'cash': ('available', 'metadata.audit_trail', 'metadata.payservice', 'refs.card'),
+    # Which agent of this installation the login is (core/services/agent_logins.py): doors open by it.
+    'contact': ('config.agent',),
     # A package is its commands' to write (order~pack, package~tracking, ~insure, ~void); a save changes
     # its comments, tags and links (fulfillment/packages.py, 2026-12-26).
     'package': ('kind', 'status', 'customer_id', 'order_id', 'invoice_id', 'connection_id', 'carrier', 'service', 'tracking',
@@ -323,6 +325,7 @@ NEVER_UNLOCKED = {
                            'config.inline_encoding', 'config.inline_size_bytes'}),
     'sync_bundle': frozenset({'config.payload_path'}),
     'connection': frozenset({'owned_by'}),
+    'contact': frozenset({'config.agent'}),
     'cash': frozenset({'available'}),
     **{m: frozenset({'totals.unallocated'}) for m in TRANSACTION_LINE_MODELS},
 }

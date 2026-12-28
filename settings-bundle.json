@@ -25975,6 +25975,66 @@
             {
               "label": "Certificate",
               "value": "certificate"
+            },
+            {
+              "label": "Video",
+              "value": "video"
+            },
+            {
+              "label": "Spec",
+              "value": "spec"
+            },
+            {
+              "label": "Drawing",
+              "value": "drawing"
+            },
+            {
+              "label": "Receipt",
+              "value": "receipt"
+            },
+            {
+              "label": "QA",
+              "value": "qa"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            },
+            {
+              "label": "Demo document",
+              "value": "demo-seed"
+            },
+            {
+              "label": "Photo",
+              "value": "photo"
+            },
+            {
+              "label": "Hook review",
+              "value": "hook-review"
+            },
+            {
+              "label": "Serial trends",
+              "value": "serial-trends"
+            },
+            {
+              "label": "support-qa",
+              "value": "support-qa"
+            },
+            {
+              "label": "session",
+              "value": "session"
+            },
+            {
+              "label": "help-alice",
+              "value": "help-alice"
+            },
+            {
+              "label": "Checklist",
+              "value": "checklist"
+            },
+            {
+              "label": "Standard answers",
+              "value": "standard-answers"
             }
           ]
         },
