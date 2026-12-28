@@ -60,6 +60,9 @@ RETIRED = (
     'sync_terms',                   # L9c-049: a second list of terms; seed_terms is the one
     'align_action_contacts',        # L9c-051: a person guessed from part of a name
     'populate_project_contacts',    # L9c-102: every contact on every project
+    'set_all_ida_from_pk', 'populate_item_ida', 'fix_totals_nulls', 'fix_line_nulls', 'fix_null_mixin_values',
+    'spread_discount_lines', 'migrate_financial_structure', 'migrate_image_keys',
+    'populate_org_contacts', 'conform_aspects', 'set_security_level',
 )
 
 
