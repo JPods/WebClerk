@@ -12,6 +12,7 @@ What lives here:
 - ``reverse_application`` one reversal, written and applied, or the caller fails
 - ``close_queued``        an application that never applied is closed, not reversed
 - the receivers that fire when a Cash, Invoice or Receipt is deleted
+- the record of a payment recorded, corrected or deleted (``cash-change``, Bill Q557)
 - the two guards that keep a cash Pending permanent and frozen once processed
 
 Plan: ``readmes/assessments/2026-09-22-cash-door-plan.md`` (Fable-reviewed).
@@ -22,13 +23,13 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from django.db.models import Q
-from django.db.models.signals import post_delete, pre_delete, pre_save
+from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
 from apps.core.models.pending import CASH_PURPOSE as AR, CASH_PURPOSES, RECEIPT_CASH_PURPOSE as AP
+from apps.core.models.pending import CASH_CHANGE_PURPOSE
 
 
 class CashDoorError(Exception):
@@ -228,10 +229,51 @@ def _unwind(*, cash=None, target=None, reason: str) -> Dict[str, int]:
     return {'reversed': reversed_count, 'closed': closed}
 
 
+# ── every change in cash is a Pending (Bill, Q557) ────────────────────
+
+def _record_cash_change(cash, event: str, was=(None, None)) -> None:
+    """One finished Pending beside the cash it is about, in its transaction: what was recorded,
+    corrected or deleted, and who did it. Records loaded from a file are history, not a change."""
+    from apps.core.services.caused_by import importing
+    from apps.core.services.door import acting_actor
+    if importing():
+        return
+    actor = acting_actor()
+    _pending_model().objects.create(
+        model_name='cash', record_id=str(cash.pk), purpose=CASH_CHANGE_PURPOSE,
+        name=f'Cash #{cash.pk} {event}: {cash.type} {_d(cash.amount)}',
+        dt_processed=int(timezone.now().timestamp() * 1000),
+        # record_id names the cash. changes has no cash_id: that is what an application says.
+        changes={'event': event, 'amount': float(_d(cash.amount)), 'type': cash.type,
+                 'amount_was': None if was[0] is None else float(_d(was[0])), 'type_was': was[1],
+                 'acted_by': actor.user_id if actor else None})
+
+
+def _before_cash_save(sender, instance, update_fields=None, **kwargs):
+    """What the stored cash says, read before the save changes it."""
+    says = update_fields is None or {'amount', 'type'} & set(update_fields)
+    instance._cash_was = (sender.objects.filter(pk=instance.pk).values_list('amount', 'type').first()
+                          if says and instance.pk else None) or ((None, None) if says else None)
+
+
+def _after_cash_save(sender, instance, **kwargs):
+    was = instance.__dict__.pop('_cash_was', None)
+    if was is None:
+        return
+    amount, kind = was
+    if not amount:                                  # new, or saved empty by `new` or before its card is charged
+        if _d(instance.amount):
+            _record_cash_change(instance, 'recorded')
+    elif (_d(amount), kind) != (_d(instance.amount), instance.type):
+        _record_cash_change(instance, 'corrected', was)
+
+
 def _on_cash_delete(sender, instance, **kwargs):
     """Deleting a cash returns what it had applied: each live application is reversed, so
     the invoice or receipt it settled opens again."""
     result = _unwind(cash=instance, reason=f'cash {instance.pk} deleted')
+    if instance.amount:
+        _record_cash_change(instance, 'deleted', (instance.amount, instance.type))
     logger.info("Cash %s deleted: %s applications reversed, %s queued closed",
                 instance.pk, result['reversed'], result['closed'])
 
@@ -343,6 +385,8 @@ def _on_pending_delete(sender, instance, **kwargs):
     ``delete_orphan_application`` on a disposable data set."""
     if instance.pk in _orphan_delete_ok:
         return
+    if instance.purpose == CASH_CHANGE_PURPOSE:
+        raise CashDoorError(f"pending {instance.pk} is the record of a change in cash {instance.record_id}, and it is permanent.")
     if instance.purpose in CASH_PURPOSES:
         raise CashDoorError(
             f"a cash application (pending {instance.pk}) is permanent: it is the record the "
@@ -354,13 +398,15 @@ def _on_pending_save(sender, instance, **kwargs):
     """Once an application has applied, what it says is what happened. The applier writes
     ``changes`` and ``dt_processed`` in the same save, so the freeze compares the row in
     the database, not the instance (Fable)."""
-    if instance.purpose not in CASH_PURPOSES or not instance.pk:
+    if instance.purpose not in (*CASH_PURPOSES, CASH_CHANGE_PURPOSE) or not instance.pk:
         return
     old = (_pending_model().objects.filter(pk=instance.pk)
            .values('dt_processed', 'changes').first())
     if not old or not old['dt_processed']:
         return
     if (old['changes'] or {}) != (instance.changes or {}):
+        if instance.purpose == CASH_CHANGE_PURPOSE:
+            raise CashDoorError(f"pending {instance.pk} is the record of a change in cash {instance.record_id}, and it cannot be edited.")
         raise CashDoorError(
             f"application {instance.pk} has already applied and cannot be edited. "
             f"Correct it with a new record: unapply it, or record another application.")
@@ -371,6 +417,8 @@ def connect() -> None:
     from apps.core.models.pending import Pending
     from apps.transactions.models import Cash, Invoice, Purchase, Receipt
 
+    pre_save.connect(_before_cash_save, sender=Cash, dispatch_uid='cash_door.cash_was')
+    post_save.connect(_after_cash_save, sender=Cash, dispatch_uid='cash_door.cash_changed')
     pre_delete.connect(_on_cash_delete, sender=Cash, dispatch_uid='cash_door.cash')
     pre_delete.connect(_on_document_delete, sender=Invoice, dispatch_uid='cash_door.invoice')
     pre_delete.connect(_on_document_delete, sender=Receipt, dispatch_uid='cash_door.receipt')

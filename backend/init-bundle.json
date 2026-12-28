@@ -60394,6 +60394,10 @@
               "value": "cash-application-receipt"
             },
             {
+              "label": "Cash — a payment recorded, corrected or deleted",
+              "value": "cash-change"
+            },
+            {
               "label": "Ledger — a document to post to an outside ledger",
               "value": "ledger-sync"
             },

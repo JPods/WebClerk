@@ -54535,6 +54535,10 @@
               "label": "Cash — applied to a receipt (AP)"
             },
             {
+              "label": "Cash — a payment recorded, corrected or deleted",
+              "value": "cash-change"
+            },
+            {
               "value": "ledger-sync",
               "label": "Ledger — a document to post to an outside ledger"
             },
