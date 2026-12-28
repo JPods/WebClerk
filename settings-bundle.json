@@ -20350,8 +20350,6 @@
                 "purpose",
                 "status",
                 "config",
-                "last_login",
-                "is_superuser",
                 "name_first",
                 "name_last",
                 "name_middle",
@@ -20372,11 +20370,8 @@
                 "manufacturer",
                 "rep",
                 "source_name",
-                "role",
                 "is_active",
-                "is_staff",
-                "dt_joined",
-                "password"
+                "dt_joined"
               ],
               "view": "*",
               "create": true,

@@ -354,25 +354,54 @@ def refund(ctx) -> Dict[str, Any]:
     cash.add_audit_entry('refund_requested', {'amount_cents': cents, 'by': ctx.user_id})
     cash.save(update_fields=['metadata', 'version', 'dt_modified'])
     cash_id, user_id = cash.pk, ctx.user_id
-    transaction.on_commit(lambda: refund_card(cash_id, cents, user_id))
-    return {'id': cash_id, 'refund_cents': cents}
+    answer = {'id': cash_id, 'refund_cents': cents, 'message': ''}
+    transaction.on_commit(lambda: answer.update(message=refund_card(cash_id, cents, user_id)))
+    return answer
 
 
-def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> None:
-    """After the commit: ask the gateway to refund; record what it refunded; reverse."""
+@transaction.atomic
+def _refund_unknown(cash_id: int, cents: int, why: str, acted_by: Optional[int]) -> str:
+    """The processor may or may not have refunded (L2b-047): the Cash says so where a person reads it,
+    its comments, and nothing on it or its documents is changed. Returns the same words."""
+    from apps.core.services.comment_stamp import append_comment
     from apps.transactions.models import Cash
+    cash = Cash.objects.select_for_update().get(pk=cash_id)
+    message = (f'The outcome of the refund of {cents / 100:.2f} is unknown: the card processor gave no clear '
+               f'answer, so the money may already have gone back to the customer. Look up the charge '
+               f'{cash.gateway_transaction_id} with the processor before you refund it again. Nothing on this '
+               f'Cash or its invoice was changed.')
+    cash.add_audit_entry('refund_unknown', {'amount_cents': cents, 'message': why, 'by': acted_by})
+    append_comment(cash, 'process', message, user=acted_by, source='cash~refund')
+    cash.save(update_fields=['metadata', 'comments', 'version', 'dt_modified'])
+    return message
+
+
+def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> str:
+    """After the commit: ask the gateway to refund; record what it refunded; reverse. Returns what the
+    person who asked is told: '' for a refund that was made."""
+    from apps.transactions.models import Cash
+    from apps.transactions.services.cash.spreedly_gateway import SpreedlyError
     cash = Cash.objects.get(pk=cash_id)
     full = not _refunds(cash) and cents == _cents(cash.amount)
     try:
-        result = _gateway().refund(cash.gateway_transaction_id, cents, full=full)
-    except Exception as e:  # noqa: BLE001 — nothing refunded that we know of
+        gateway = _gateway()
+    except CannotCharge as e:                            # nothing was sent
         _note(cash_id, 'refund_failed', {'amount_cents': cents, 'message': str(e)})
-        return
+        return str(e)
+    try:
+        result = gateway.refund(cash.gateway_transaction_id, cents, full=full)
+    except SpreedlyError as e:
+        if 400 <= (e.status_code or 0) < 500:            # the gateway said no
+            _note(cash_id, 'refund_failed', {'amount_cents': cents, 'message': str(e)})
+            return f'The card processor refused the refund: {e}'[:300]
+        return _refund_unknown(cash_id, cents, str(e), acted_by)
+    except Exception as e:  # noqa: BLE001 — no answer: it may have refunded
+        return _refund_unknown(cash_id, cents, f'{type(e).__name__}: {e}', acted_by)
     txn = result.get('transaction', {})
     if not txn.get('succeeded'):
         _note(cash_id, 'refund_failed', {'amount_cents': cents,
                                          'message': txn.get('message', '')})
-        return
+        return f"The card processor did not refund it: {txn.get('message', '')}"[:300]
     event_id = txn.get('token') or f'refund-{cash_id}-{timezone.now().timestamp()}'
     record_refund(cash_id, cents, event_id=event_id, acted_by=acted_by)
     try:
@@ -380,6 +409,7 @@ def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> None:
     except Exception as e:  # noqa: BLE001 — recorded; the next refund finishes it
         logger.exception('Cash %s: refund %s recorded, not yet reversed', cash_id, event_id)
         _note(cash_id, 'refund_reversal_pending', {'message': f'{type(e).__name__}: {e}'})
+    return ''
 
 
 @transaction.atomic
@@ -508,7 +538,7 @@ def register() -> None:
     from apps.core.services.verbs import PARTY_POSTS, register_command
     register_command('cash', 'pay', pay, says=('is_cash_price', 'message'),
                      shows={'surcharge': 'amount', 'charged': 'amount'}, posts=PARTY_POSTS)
-    register_command('cash', 'refund', refund, shows={'refund_cents': 'amount'},
+    register_command('cash', 'refund', refund, says=('message',), shows={'refund_cents': 'amount'},
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))
     register_command('cash', 'receive', receive, needs_record=False, public=True, says=('status',),
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))

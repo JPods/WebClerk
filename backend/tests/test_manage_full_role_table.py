@@ -40,7 +40,7 @@ def test_the_rulings():
     assert 'rep' not in roles['export_vcards']
     assert 'agent' in roles['generate_pick_list'] and 'rep' not in roles['generate_pick_list']
     assert set(roles['create_carrier_shipment']) == {'superuser', 'admin', 'warehouse', 'sales', 'support'}
-    assert 'production' in roles['send_email'] and 'production' not in roles['bulk_send']
+    assert 'production' in roles['send_email'] and 'rep' not in roles['send_email']
     assert 'agent' in roles['answer_support_qa'] and 'agent' in roles['save_alice_observation']
     assert set(roles['merge_records']) == {'superuser', 'admin'}
 

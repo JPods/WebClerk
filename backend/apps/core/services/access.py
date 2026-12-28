@@ -589,6 +589,13 @@ OPAQUE_COST = {'pending': frozenset({'changes'})}
 #: A kind of their own: held from everyone outside the company; a rep, who answers for a viable
 #: margin, reads them (Q741).
 LANDED_COSTS = frozenset({'freight', 'duty', 'handling', 'vat', 'unallocated'})
+#: What else is the company's own, by model (S2-001): a login's authority flags and the company's backup of
+#: a contact, and a project's budget and notes. A branch is named by its first part. A kind of its own,
+#: 'internal', held from everyone outside the company as the landed costs are.
+INTERNAL_LEAVES = {
+    'contact': ('role', 'is_staff', 'is_superuser', 'security_level', 'last_login', 'password', 'config.backup'),
+    'project': ('logistics.budget', 'logistics.notes'),
+}
 #: What a rep edits as sales does, leaf for leaf (Q742, Bill 2026-12-26: "Reps have to act like staff relative to
 #: taking orders ... They can just not process them into invoices"; Q743: "they need to do what is necessary to
 #: close the order, even changing their commission"). The edit list is the sales role's own (rep_edits_as_sales).
@@ -606,9 +613,11 @@ def figure_kind(path: str, key: str = '') -> Optional[str]:
     of a document's shipping.costs but `customer`, what the customer is charged; `costs` anywhere
     else is not our cost. 'landed' for the landed costs under totals or allocations (LANDED_COSTS).
     None otherwise. ``key``, the model, adds the leaves OPAQUE_COST names
-    for it."""
+    for it, and 'internal' for those INTERNAL_LEAVES does."""
     if path in OPAQUE_COST.get(key, ()):
         return 'cost'
+    if any(path == leaf or path.startswith(f'{leaf}.') for leaf in INTERNAL_LEAVES.get(key, ())):
+        return 'internal'
     parts = str(path).split('.')
     for i, part in enumerate(parts):
         if 'margin' in part or 'profit' in part:
@@ -635,15 +644,15 @@ def figures_held_from(role: str, key: str, doing: str = 'view') -> frozenset:
     own commission alone (Q571; field_projection). On a quote or order they edit every kind, as sales
     does (REP_SELLS: Q742, Q743); on any other record none of cost, margin, commission and the landed
     costs. Anyone else is outside the company (customer, buyer, vendor, manufacturer,
-    assignee, a guest, a role this code does not know): cost, margin, commission, freight, landed costs
-    and the internal process comments (Q562). On a buying document the cost is the vendor's price, so
+    assignee, a guest, a role this code does not know): cost, margin, commission, freight, landed costs,
+    the internal process comments (Q562) and what INTERNAL_LEAVES names (S2-001). On a buying document the cost is the vendor's price, so
     it, the freight and the landed costs are held from no one."""
     if role in EMPLOYEE_ROLES or role == 'agent':
         return frozenset()
     if role == 'rep':
         kinds = {'cost', 'margin', 'commission', 'landed'} if doing == 'edit' and key not in REP_SELLS else set()
     else:
-        kinds = {*FIGURE_KINDS, *OUTSIDE_KINDS}
+        kinds = {*FIGURE_KINDS, *OUTSIDE_KINDS, *(('internal',) if key in INTERNAL_LEAVES else ())}
     if key in VENDOR_PRICE_MODELS:
         kinds -= {'cost', *OUTSIDE_KINDS}
     return frozenset(kinds)
@@ -660,10 +669,10 @@ def rules_own_set(name: str) -> Optional[str]:
 
 def set_lacks(name: str) -> frozenset:
     """The kinds a set the rule narrowed lacks, read from its name. A copy for people
-    outside the company ('..._commission_process') lacks OUTSIDE_KINDS too; what a rep edits of a customer
+    outside the company ('..._commission_process') lacks OUTSIDE_KINDS and 'internal' too; what a rep edits of a customer
     or a contact ('..._cost_margin_commission') lacks the landed costs."""
     kinds = set(str(name).partition(DERIVED_SET)[2].split('_'))
-    return frozenset(kinds | ({'landed'} if 'commission' in kinds else set()) | ({'freight'} if 'process' in kinds else set()))
+    return frozenset(kinds | ({'landed'} if 'commission' in kinds else set()) | ({'freight', 'internal'} if 'process' in kinds else set()))
 
 
 #: The lists that view figures as staff does: an agent's two (Q670), a rep's view (Q741).
