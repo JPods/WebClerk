@@ -32,6 +32,8 @@ from common.schemas.aspects import party_roles, roles_filled_by
 
 #: What each party gives: the document fields and the org fields they come from.
 SCALARS = {'customer': ('terms', 'price_level', 'source_name'), 'vendor': ('terms', 'source_name')}
+#: What the person is told by name when a change of party changes it.
+SAID = {'terms': 'Terms', 'price_level': 'Price level'}
 ASPECTS = ('addresses', 'emails', 'phones')
 _ZIP = re.compile(r'\b(\d{5})(?:-\d{4})?\s*$')
 
@@ -40,9 +42,36 @@ def take_party(ctx) -> None:
     """The document's before_save: when its customer or vendor changed in this save, take it."""
     obj = ctx.obj
     names = {f.name for f in obj._meta.concrete_fields}
+    if ctx.model_key == 'order' and 'customer' in ctx.changed:
+        _refuse_if_invoiced(ctx)
     for party in ('customer', 'vendor'):
         if party in names and party in ctx.changed and getattr(obj, f'{party}_id', None):
             _take(ctx, getattr(obj, party), party, names)
+
+
+def _was_party(ctx, party: str):
+    """The id of the party the stored document had, or None."""
+    return (ctx.was.get(party) or ctx.was.get(f'{party}_id')) if ctx.is_update else None
+
+
+def _refuse_if_invoiced(ctx) -> None:
+    """An order's customer changes only while the order has no invoice (Bill, 2026-12-28, Q810: "only if there are
+    no invoices"): the invoice was made to the customer the order had."""
+    from apps.core.services.door import Refused
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.transactions.models import Invoice
+    if not _was_party(ctx, 'customer'):
+        return
+    made = list(Invoice.objects.filter(parent_model='order', parent_id=ctx.obj.pk).order_by('pk').values_list('pk', flat=True))
+    if not made:
+        return
+    named = [ida or f'#{pk}' for pk, ida in visible_queryset('invoice', actor=ctx.actor)[1].filter(pk__in=made)
+             .order_by('pk').values_list('pk', 'ida')[:8]]           # the count is the order's; the names, those they may read
+    which = f' ({", ".join(named)})' if named else ''
+    raise Refused(409, 'order_has_invoices',
+                  f'This order has {len(made)} invoice{"" if len(made) == 1 else "s"}{which}, '
+                  f'so its customer was not changed: an invoice goes to the customer the order was for. '
+                  f'Make a new order for the other customer.', {'invoices': len(made)})
 
 
 #: What a party block may be taken from (the ship-to search's tick box picks which is searched;
@@ -210,7 +239,16 @@ def _take(ctx, org, party: str, names: set) -> None:
         if field == 'source_name':
             value = _listed(model_key, field, value)          # the document list's spelling, else none
         if value:
-            setattr(obj, field, named_term(value) if field == 'terms' else value)
+            value = named_term(value) if field == 'terms' else value
+        elif field != 'source_name' and _was_party(ctx, party):
+            value = obj._meta.get_field(field).get_default() or ''    # never the last party's (Q810)
+        else:
+            continue
+        held = getattr(obj, field, None) or ''
+        setattr(obj, field, value)
+        if field != 'source_name' and value != held and _was_party(ctx, party):
+            ctx.messages.append(f'{SAID[field]} changed from {held or "none"} to {value or "none"}, '
+                                f"as {org.company or f'the new {party}'} has.")
 
     snapshot = org.build_company_snapshot()          # contact-driven: attention, address, phone, email
     # The blocks this party fills on this document (the one table: aspects.DOCUMENT_PARTIES).
